@@ -191,6 +191,10 @@ test('with the line\'s provider set, aqeelOS makes the payment itself with keys 
  assert.match(va.text,/BCA Virtual Account \| nomor VA 8077700012345678 \| Rp300\.000 \| berlaku sampai 11\.00 WIB/);assert.equal(calls[1][2].method,'BCAVA');
  const cd=await C.call('cove-support',t2,'create_payment',{kind:'card',name:'Budi',items:[{id:'reta-10mg',qty:1}],order_form:FORM3('Rp3.200.000'),expired:true});
  assert.match(cd.text,/^https:\/\/checkout\.xendit\.co\/web\/6aefe9edcc1f71c06def4151 \| Rp3\.280\.000[\s\S]*card fee 2\.5% Rp80\.000/);assert.equal(calls[2][2].amount,3280000);assert.equal(calls[2][1],'Basic '+Buffer.from('xnd-key:').toString('base64'));
+ // a tester in Test pays the test amount by VA and by card too (not only QRIS), the order total stays in the log
+ const tt=C.begin({agent:'cove-support',line:'140',conversation:'cnv_3',phone:'6281234567892',mode:'test',tester:true});
+ await C.call('cove-support',tt,'create_payment',{kind:'va',bank:'bca',name:'Tes',items:[{id:'bac-water',qty:1}],order_form:FORM3('Rp300.000').replace('1x Reta 10mg','1x Bacteriostatic Water')});assert.equal(calls.at(-1)[2].amount,10000);
+ await C.call('cove-support',tt,'create_payment',{kind:'card',name:'Tes',items:[{id:'reta-10mg',qty:1}],order_form:FORM3('Rp3.200.000')});assert.equal(calls.at(-1)[2].amount,10000);
  // the keys are where the agent's user cannot go, and nowhere in its workspace
  assert.equal(await keys.where('cove-support','TRIPAY_API_KEY'),'app');assert.deepEqual(await keys.exposed(['cove-support']),[]);
  // a provider that fails: no payment, the agent hands off
