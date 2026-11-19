@@ -49,9 +49,12 @@ def main():
     include, exclude = _tool_filters(cfg)
     cfg = _resolve_mcp_server_config(dict(cfg))
     _ensure_mcp_loop()
-    try:
+    def connect():
         with suppress_interactive_oauth():
-            server = _run_on_mcp_loop(_connect_server(name, cfg), timeout=float(cfg.get("connect_timeout", 60)) + 10)
+            return _run_on_mcp_loop(_connect_server(name, cfg), timeout=float(cfg.get("connect_timeout", 60)) + 10)
+
+    try:
+        server = connect()
     except BaseException as e:
         return say({"ready": False, "error": (type(e).__name__ + ": " + str(e))[:400]})
     names = [t.name for t in server._tools]
@@ -68,6 +71,15 @@ def main():
                 say({"id": rid, "ok": False, "error": "this agent has no tool " + tool + " on " + name})
                 continue
             try:
+                if getattr(server, "session", None) is None:
+                    # the connection dropped mid-run (session is None): reconnect once instead of crashing
+                    try:
+                        _run_on_mcp_loop(server.shutdown(), timeout=20)
+                    except BaseException:
+                        pass
+                    server = connect()
+                    if getattr(server, "session", None) is None:
+                        raise RuntimeError("tool server " + name + " is not connected and reconnecting failed")
                 r = _run_on_mcp_loop(server.session.call_tool(tool, req.get("arguments") or {}), timeout=float(req.get("timeout") or 120))
                 say({"id": rid, "ok": True, **content_of(r)})
             except BaseException as e:
