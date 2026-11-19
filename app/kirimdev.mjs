@@ -451,6 +451,9 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   // the line's price list held by aqeelOS (price-catalog.mjs, what quote_order and create_payment charge): the check never saw it and held
   // right prices as "not backed by any source" (Gilang's Tirzepatide 10mg Rp3.600.000, 17 Nov 2026)
   const cat=await catalog.of(agent).catch(()=>null),pl=Object.values(cat?.products||{}).slice(0,80);
+  // the picture tags and the QR limit (i1b17621, 17 Nov 2026): the check held a QRIS above the limit twice, so the customer never got the QR
+  facts.push('A part like [FOTO: name.png] is a picture that is sent as an image, never as text: it is correct and is never a reason to hold. A "---" between parts only separates the messages.');
+  {const pm=line.payment||{},cur=pm.currency||'Rp',hi=Number(pm.max)||0;if(hi>0)facts.push('One QRIS is at most '+cur+hi.toLocaleString('id-ID')+'. aqeelOS splits a bigger total into several QR pictures by itself, so a total above that limit sent with its QR pictures is correct and is never a reason to hold.')}
   if(pl.length)facts.push('Selling prices in the price list aqeelOS charges from (a price that matches this list is backed): '+pl.map(x=>x.name+' '+money(x.price,cat.currency||line.payment?.currency||'Rp')).join('; ')+'.');
   let r;try{r=parseReview(await reviewReply(agent,reviewPrompt({newMessages,history,draft:g.parts,language:line.language||'',facts})))}
   catch(e){if(providerUnavailable(e.message,{now:now()})||engineDown(e.message))throw e;r={ok:false,problems:['the reply could not be checked before sending ('+String(e.message).slice(0,120)+')']}}
