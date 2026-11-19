@@ -61,3 +61,10 @@ test('the Kirimdev check leaves a tester alone who is chatting for real (i877d1a
  assert.deepEqual(quietTesters('x',line,{'x|62811111':now-60e3,'x|62822222':now-60e3},now,30),[]);
  assert.deepEqual(quietTesters('x',line,{},now,30).map(t=>t.who),['A','B']);
 });
+
+test('a tester with a turn still open counts as chatting (i877d1a2d)',async()=>{
+ const {withOpenTurns,quietTesters}=await import('./live-test.mjs');
+ const r=withOpenTurns({},{k:{agent:'x',from:'62811111',messages:['hi']}},{});
+ assert.deepEqual(quietTesters('x',{testers:[{who:'A',phone:'62811111'}]},r),[]);
+ assert.deepEqual(withOpenTurns({},{k:{agent:'x',from:'62811111',messages:['reset']}}),{});
+});

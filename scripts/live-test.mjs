@@ -98,6 +98,10 @@ export const QUIET_MIN=Number(process.env.LIVE_TEST_QUIET_MIN)||30;
 const testersOf=l=>(l?.testers||[]).filter(t=>/\d{6,}/.test(String(t.phone||'').replace(/\D/g,'')));
 export function quietTesters(agent,line,recent={},now=Date.now(),min=QUIET_MIN){
  return testersOf(line).filter(t=>{const n=String(t.phone).replace(/\D/g,''),at=Number((recent||{})[agent+'|'+n])||0;return now-at>min*60e3})}
+// a tester with a pending or running turn (st.pending / st.turns, app/kirimdev.mjs) counts as writing now; a lone reset does not
+export function withOpenTurns(recent={},...turnMaps){const r={...(recent||{})};
+ for(const m of turnMaps)for(const p of Object.values(m||{})){const ms=p?.messages||[];if(!p||!p.agent||!p.from||(ms.length&&ms.every(x=>/^reset$/i.test(String(x).trim()))))continue;
+  const k=p.agent+'|'+String(p.from).replace(/\D/g,'');r[k]=Math.max(Number(r[k])||0,Date.now())}return r}
 async function checkKirimdev(){const lines=(await readJson(path.join(DATA,'kirimdev.json'),{})).lines||{},secrets=await readJson(path.join(DATA,'kirimdev-secrets.json'),{});
  const {testWebhook,sign}=await import('./kirimdev-test-message.mjs');
  // a line in Test mode with a webhook and a tester with a phone (only testers can be written to, never a customer)
@@ -105,6 +109,8 @@ async function checkKirimdev(){const lines=(await readJson(path.join(DATA,'kirim
  // the tester's live chat while they were testing the agent by hand, and their real reply waited behind it. A tester who wrote
  // in the last QUIET_MIN minutes (real inbound, not our own aqtest messages) is left alone; with none quiet the check is skipped.
  const st0=await readJson(path.join(DATA,'kirimdev-state.json'),{});let pick=null,busy=0;
+ // a chat with a turn still waiting for its answer is in progress too, whatever the clock says
+ st0.recent=withOpenTurns(st0.recent,st0.pending,st0.turns);
  for(const [a,l] of Object.entries(lines)){if((l.mode||'test')!=='test'||!(secrets[a]?.secrets||[])[0])continue;
   for(const t of quietTesters(a,l,st0.recent)){pick={a,l,t};break}if(pick)break;if(testersOf(l).length)busy++}
  if(!pick)return busy?{skipped:true,inconclusive:true,why:'every tester wrote to the line in the last '+QUIET_MIN+' min (a real chat in progress), so no test message was sent'}:{skipped:true,why:'no Test-mode line with a webhook and a tester with a phone'};
