@@ -50,3 +50,9 @@ test('a failed engine run keeps its own reason (stderr, stdout), without the run
  await assert.rejects(run('a','q',{session:conversationSession('a','l','c'),run:{line:'l',conversation:'c',phone:'1'}}),e=>/^the agent stopped \(1\): .*session limit · resets 10pm \(UTC\)/.test(e.message)&&!/KEY123|session_id/.test(e.message));
  assert.equal(stoppedWhy({signal:'SIGTERM'},'','') ,'the agent stopped (SIGTERM)');
  assert.ok(stoppedWhy({code:1},'x'.repeat(2000),'').length<340)});
+test('a thread the engine cannot resume or create is retried once on a fresh thread (ic17c5666)',async()=>{
+ const DATA=await mkdtemp(path.join(tmpdir(),'kd-'));const threads=[];
+ const run=createKirimdevAgent({DATA,home:DATA,live:true,execute:(b,a,o,cb)=>{threads.push(a[a.indexOf('--continue')+1]);threads.length===1?cb({code:1},'',"No session found matching 'kirimdev-x' and a new titled session could not be created"):cb(null,'real answer','')}});
+ assert.equal(await run('a','q',{session:conversationSession('a','l','c')}),'real answer');
+ assert.equal(threads.length,2);assert.notEqual(threads[0],threads[1]);assert.match(threads[1],/^kirimdev-[a-f0-9]{64}$/);
+});
