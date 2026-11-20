@@ -638,3 +638,14 @@ test('a HANDOFF post carries the customer\'s earlier orders and past-use answers
  await writeFile(path.join(t.DATA,'payments.jsonl'),JSON.stringify({agent:'cove-support',phone:'628123',ok:true,at:'2026-11-02T10:00:00Z',total:750000,products:['Kit A'],context:{past_use:'twice a week'}})+'\n');
  await t.post(meta('628123','dosisnya berapa ya'));await t.settle();
  const post=t.posts.map(x=>String(x[3])).find(x=>/HANDOFF/.test(x));assert.ok(post,'handed off');assert.match(post,/Earlier orders \(1\):\n- 2026-11-02, 750,000, Kit A/)});
+
+// fixer issue i6cd97e7e: the team answered the HANDOFF post but the hold stayed and the customer got nothing
+test('a team reply to the HANDOFF post ends the hold after a short grace if the agent did not free the chat',async()=>{
+ const team=new Map([['7001','Mira']]);let runs=0;
+ const t=await make({kd:{teamPerson:async(a,uid)=>a==='cove-support'&&team.has(uid)?{name:team.get(uid)}:null},agentSays:q=>(runs++,runs>1||/NOTE: you handed|Do not hand off again/.test(q))?'Siap kak':'HANDOFF: wants a person'});
+ await t.post(meta('628123','mau QRIS'));await t.settle();assert.equal((await t.k.status())[0].holds.length,1);
+ const say=(text,o={})=>t.k.teamMessage('cove-support',{chatId:-100,threadId:3,userId:'7001',text,...o});
+ assert.equal((await say('[Replying to: "❓ HANDOFF (Rory, Ani, +628123)\nCustomer asked"]\n\nsudah kami kirim QRIS')).handled,false);
+ const h=Object.values((await t.k._state()).holds)[0];assert.ok(h.teamAt,'the team answer is noted');
+ t.later(4*60e3);
+ await t.post(meta('628123','halo?'));await t.settle();assert.deepEqual((await t.k._state()).holds,{});assert.ok(t.sent.some(x=>/Siap kak/.test(x.text?.body||'')),'the customer is answered')});

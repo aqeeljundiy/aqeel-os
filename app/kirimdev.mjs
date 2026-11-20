@@ -303,7 +303,10 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  // onEvent (design-guard.mjs EVENTS): 'whatsapp.received' once per batch of customer messages, 'whatsapp.unanswered' when a handoff waited ASK_MIN minutes.
  // Told after the fact and never awaited: an event hook or an event-started run must not hold up or break the line.
  const emit=(agent,type)=>{Promise.resolve().then(()=>onEvent(agent,{type,data:{}})).catch(()=>{})};
- const holdOf=(agent,num)=>{const h=st.holds[agent+'|'+num];return h&&h.until>now()?h:null};
+ // a team member answered the HANDOFF post (teamMessage) but the agent's own relay never freed the chat: after TEAM_GRACE the hold ends by itself,
+ // so the customer is not left in silence (fixer issue i6cd97e7e)
+ const TEAM_GRACE=3*60e3;
+ const holdOf=(agent,num)=>{const h=st.holds[agent+'|'+num];if(h&&h.teamAt&&now()-h.teamAt>=TEAM_GRACE){release(agent,String(num),'the team answered the handoff');return null}return h&&h.until>now()?h:null};
  async function ingest(agent,line,ms){let told=false;if(ms.length)st.last[agent]={at:now(),from:ms[0].from};
   const mode=modeOf(line);
   for(const m of ms){const rk=agent+'|'+m.from;
@@ -733,6 +736,10 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    const num=String(held[0].from);release(agent,num,'released by '+who+' in Telegram');for(const [k,p] of Object.entries(st.pending))if(p.agent===agent&&p.from===num)schedule(k,{debounceSec:5});await saveState();
    await say('✅ The chat ending in '+rd+' is no longer held, released by '+who+'. '+line.persona+' answers its waiting messages in a few seconds.');return {handled:true,released:num}}
   if(t.threadId&&threadId&&String(t.threadId)!==String(threadId))return {handled:false,why:'not the Questions topic'};
+  // a team member's reply to a HANDOFF post: if the agent has not freed the chat within TEAM_GRACE, the hold ends and the waiting messages are answered
+  {const hq=/^\[Replying to[^\n]*?:\s*"([\s\S]*?)"\]\s*\n/.exec(String(text||'')),hm=hq&&/HANDOFF[^\n]*\+(\d{6,})\)/.exec(hq[1]);
+   if(hm&&String(text).slice(hq[0].length).trim().length>=2){const ok=(line.approvers||[]).some(x=>String(x?.telegramId||'')===String(userId||'')&&String(userId||''))||(String(userId||'')&&await teamPerson(agent,String(userId)).catch(()=>null)),h=ok&&st.holds[agent+'|'+hm[1]];
+    if(h&&h.agent===agent&&!h.teamAt){h.teamAt=now();for(const [k,p] of Object.entries(st.pending))if(p.agent===agent&&p.from===hm[1])schedule(k,{debounceSec:Math.ceil(TEAM_GRACE/1000)+5});await saveState();log('kirimdev '+agent+': the team answered the handoff for '+tail(hm[1])+'; the hold ends in '+TEAM_GRACE/60e3+' min if the agent has not freed the chat')}}}
   const waiting=Object.values(st.drafts).filter(d=>d.agent===agent&&d.status==='waiting');if(!waiting.length)return {handled:false,why:'no draft is waiting'};
   const a=parseApproval(text);if(!a)return {handled:false,why:'not an approval'};
   const ap=(line.approvers||[]).find(x=>String(x?.telegramId||'')===String(userId||'')&&String(userId||''));
