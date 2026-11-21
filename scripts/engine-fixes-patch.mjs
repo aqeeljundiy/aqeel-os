@@ -673,6 +673,10 @@ def _redact_phones_enabled() -> bool:
         except Exception:
             pass
 `}]},
+ {tag:'aqeelos:cron-owner-store-same-path',name:'a schedule run accepts the owner store when the registry hands back the same database file',file:'cron/scheduler.py',edits:[
+  {why:'compare the store by file, not by object identity',
+   from:'            if db is not owner[0].db:\n',
+   to:`            # aqeelos:cron-owner-store-same-path (21 Nov 2026): every Threads schedule failed with "cron requires the canonical\n            # owner store" because the registry returned a handle for the owner's own state.db that was not the very same\n            # object. The same file is the same store; a different file still fails closed.\n            def _aq_same_file(a, b):\n                try:\n                    return Path(a.db_path).resolve() == Path(b.db_path).resolve()\n                except Exception:\n                    return False\n            if db is not owner[0].db and not _aq_same_file(db, owner[0].db):\n`}]},
  {tag:'aqeelos:cleanup-stack-on-timeout',name:'a schedule cleanup that runs over its time limit logs where it is stuck',file:'cron/scheduler.py',edits:[
   {why:'the stack of the stuck cleanup',
    from:'    if not done.wait(timeout):\n        logger.error(\n            "Job \'%s\': %s exceeded %.1fs; abandoning cleanup so future runs remain dispatchable",\n            job_id,\n            label,\n            timeout)\n        return False\n',
