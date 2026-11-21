@@ -60,3 +60,7 @@ test('a lost thread ("No session found matching") is tried once more on a fresh 
  assert.equal(seen.length,2);assert.equal(seen[0],s);assert.notEqual(seen[1],s);assert.match(seen[1],/^kirimdev-[a-f0-9]{64}$/);
  const other=createKirimdevAgent({DATA,home:DATA,live:true,execute:(b,args,o,cb)=>cb(Object.assign(Error('exit 1'),{code:1}),'','model busy')});
  await assert.rejects(other('a','q',{session:s}))});
+test('a thread the engine refuses to resume under another tool set gets one fresh thread',async()=>{
+ const DATA=await mkdtemp(path.join(tmpdir(),'kd-rs-'));const seen=[];
+ const run=createKirimdevAgent({DATA,home:DATA,live:true,execute:(b,args,o,cb)=>{seen.push(args[args.indexOf('--continue')+1]);seen.length===1?cb(Object.assign(Error('x'),{code:2}),'','Error: Resume retains gateway session policy; creation overrides are unsupported on resume. -t/--toolsets differs'):cb(null,'ok')}});
+ const s=conversationSession('a','l','c');assert.equal(await run('a','q',{session:s}),'ok');assert.equal(seen.length,2);assert.notEqual(seen[1],s)});

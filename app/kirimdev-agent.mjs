@@ -48,7 +48,7 @@ export function createKirimdevAgent({DATA,home,live,execute=execFile,customer=nu
     (error,out,err)=>error?reject(Error(stoppedWhy(error,out,err,token))):resolve(token?String(out||'').split(token).join(''):String(out||''))));
    // the engine lost or would not make the chat's thread (KD-2, ic17c5666: "No session found matching", 17 Nov 2026): one more try
    // on a fresh thread, so the customer still gets an answer instead of the run failing
-   try{return await go(thread)}catch(e){if(!/No session found matching|could not be created/i.test(e.message))throw e;
+   try{return await go(thread)}catch(e){if(!/No session found matching|could not be created|Resume retains gateway session policy|creation overrides are unsupported on resume/i.test(e.message))throw e;
     return await go('kirimdev-'+createHash('sha256').update(thread+'|fresh|'+randomUUID()).digest('hex'))}
   }finally{await unlink(file).catch(()=>{});if(token)customer?.()?.end(token)}
  };
