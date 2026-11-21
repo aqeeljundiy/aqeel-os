@@ -48,7 +48,11 @@ export function createKirimdevAgent({DATA,home,live,execute=execFile,customer=nu
     (error,out,err)=>error?reject(Error(stoppedWhy(error,out,err,token))):resolve(token?String(out||'').split(token).join(''):String(out||''))));
    // the engine lost or would not make the chat's thread (KD-2, ic17c5666: "No session found matching", 17 Nov 2026): one more try
    // on a fresh thread, so the customer still gets an answer instead of the run failing
-   try{return await go(thread)}catch(e){if(!/No session found matching|could not be created/i.test(e.message))throw e;
+   // a thread made under another tool set ("Resume retains gateway session policy ... -t/--toolsets differs", ibd0323fa): the chat
+   // moves to one stable second thread per tool set, so it is not stuck and later messages keep that thread's history
+   try{return await go(thread)}catch(e){
+    if(/Resume retains gateway session policy|toolsets differs/i.test(e.message))return await go('kirimdev-'+createHash('sha256').update(thread+'|toolsets-v2|'+(token?'customer':'plain')).digest('hex'));
+    if(!/No session found matching|could not be created/i.test(e.message))throw e;
     return await go('kirimdev-'+createHash('sha256').update(thread+'|fresh|'+randomUUID()).digest('hex'))}
   }finally{await unlink(file).catch(()=>{});if(token)customer?.()?.end(token)}
  };
