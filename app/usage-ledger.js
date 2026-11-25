@@ -28,8 +28,10 @@ async function ulDrill(panel,days,key){const box=panel.querySelector('.ul-drill'
   <p class="hint">${d.total.calls.toLocaleString()} AI calls, ${ulNum(Math.round(d.total.tokens/Math.max(1,d.total.calls)))} tokens each on average. Most of a call is usually reading: a smaller instruction set, fewer tools or shorter tool results lower every call.</p>`}
 {const base=PAGES.usage;PAGES.usage=async(p,el)=>{const gone=pageTok(el);await base(p,el);if(gone()||S.me?.admin===false)return;
  const days={'7 days':7,'30 days':30,'90 days':90}[S.tab.usage||'7 days'];
- const panel=document.createElement('div');panel.className='panel card ul';panel.innerHTML='<h2>Every AI call, every provider</h2><div class="skel" style="height:240px"></div>';el.prepend(panel);
- let d;try{d=await UI('/ui/usage/ledger?days='+days)}catch(e){if(!gone())panel.innerHTML='<h2>Every AI call, every provider</h2>'+alertBox(esc(e.message||'Could not read the usage record.'));return}if(gone())return;
+ const panel=document.createElement('div');panel.className='panel card ul';
+ // nothing goes on the page until the record is read: a grey placeholder swapped for the real card moved the whole page (sweep: #/system/usage, layout shift 0.30)
+ let d;try{d=await UI('/ui/usage/ledger?days='+days)}catch(e){if(gone())return;panel.innerHTML='<h2>Every AI call, every provider</h2>'+alertBox(esc(e.message||'Could not read the usage record.'));el.prepend(panel);return}if(gone())return;
+ el.prepend(panel);
  const draw=()=>{const t=d.total,est=t.calls?Math.round(t.est/t.calls*100):0;
   panel.innerHTML=`<div class="ul-top"><div><h2>Every AI call, every provider</h2><p class="sub">${ulNum(t.tokens)} tokens in ${t.calls.toLocaleString()} calls over ${days} days${est?` · ${est}% estimated (Google AI plan)`:''}. Read is what the AI had to read, cached is the part the provider remembered (cheaper), written is its answers.</p></div>
    <div class="seg-mini ul-views" role="tablist">${UL_VIEWS.map(([k,l])=>`<button role="tab" aria-selected="${ULedger.view===k}" class="${ULedger.view===k?'on':''}" data-act="ul-view" data-v="${k}">${esc(l)}</button>`).join('')}</div></div>
