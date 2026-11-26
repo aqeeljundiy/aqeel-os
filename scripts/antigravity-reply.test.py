@@ -122,3 +122,10 @@ async def main():
     return await from_loop()
 check("an async caller can await it and gets the answer", asyncio.run(main()) == {"answer": 2})
 check("the agy run is off the event loop's thread", calls[-1] != loop_thread[0])
+
+# a sync caller inside a running loop still gets the answer at once, not a coroutine
+def sync_call():
+    return safe(x=3)
+async def sync_in_loop():
+    return sync_call()
+check("a sync caller inside a running loop gets the answer at once", asyncio.run(sync_in_loop()) == {"answer": 3})

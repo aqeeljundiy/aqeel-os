@@ -194,5 +194,11 @@ def loop_safe(create):
             asyncio.get_running_loop()
         except RuntimeError:
             return create(*args, **kwargs)
+        # A running loop alone does not mean the caller awaits (a sync agent callback can run inside asyncio.run, and a
+        # coroutine handed back there is never awaited): go async only for a coroutine caller.
+        import inspect
+        import sys
+        if not sys._getframe(1).f_code.co_flags & (inspect.CO_COROUTINE | inspect.CO_ASYNC_GENERATOR | inspect.CO_ITERABLE_COROUTINE):
+            return create(*args, **kwargs)
         return asyncio.to_thread(create, *args, **kwargs)
     return wrapped
