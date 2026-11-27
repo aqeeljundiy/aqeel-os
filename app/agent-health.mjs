@@ -75,7 +75,7 @@ export function scheduleProblems(agent,{ticker,jobs=[]},{now=Date.now(),engineUp
 // the same run. agentOf(row) names the agent or null (not an agent's).
 const SCRIPT=/^(?:\S*\/)?(?:bash|sh|python3?(?:\.\d+)?|node)\s+(?:-\S+\s+)*(\S+\.(?:sh|py|mjs|js))(?:\s|$)/;
 export function duplicateProcesses(rows,agentOf){const byPid=new Map(rows.map(r=>[String(r.pid),r])),key=r=>{const m=SCRIPT.exec(String(r.args||'').trim());if(!m)return null;
-  const f=m[1].startsWith('/')?m[1]:path.join(r.cwd||'?',m[1]);return r.user+'|'+f+'|'+(r.cwd||'')+'|'+String(r.args).trim().split(/\s+/).slice(2).join(' ')};   // same user, script, folder and arguments
+  const f=m[1].startsWith('/')?m[1]:path.join(r.cwd||'?',m[1]);return r.user+'|'+f+'|'+(r.cwd||'')+'|'+String(r.args).trim().split(/\s+/).slice(2).join(' ')+(/mcp/i.test(path.basename(f))?'|ppid'+r.ppid:'')};   // same user, script, folder and arguments; an MCP stdio server is started once per client (its parent), so only copies under one parent are twice (pixel_mcp.py, 27 Nov 2026)
  // the engine's own code kernels (kernel_runner.py, one per chat session in its own /tmp/hermes_rkernel_*) are not an agent's script running twice:
  // their folders often cannot be read for another user, so two sessions looked like one script twice (FX-4, Continue Threads, 18 Nov 2026)
  const groups=new Map();for(const r of rows){if(!(Number(r.age)>120))continue;if(/kernel_runner\.py|hermes_rkernel_/.test(String(r.args||'')+' '+String(r.cwd||'')))continue;const k=key(r);if(!k)continue;const par=byPid.get(String(r.ppid));if(par&&key(par)===k)continue;
