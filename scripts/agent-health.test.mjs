@@ -131,6 +131,8 @@ test('the same script of one agent running twice is a problem; its subshell, oth
   {pid:70,ppid:1,age:900,user:'claude',args:'node /app/guard.mjs x',cwd:'/home/u/workspaces/cove-threads'},{pid:71,ppid:1,age:900,user:'claude',args:'node /app/guard.mjs x',cwd:'/home/u/workspaces/sela'},
   // the engine's code kernels, one per session, their folders unreadable: never "twice" (19 Nov 2026)
   {pid:80,ppid:1,age:900,user:'ag-cove-threads',args:'python3 /home/u/workspaces/cove-threads/kernel_runner.py',cwd:''},{pid:81,ppid:1,age:900,user:'ag-cove-threads',args:'python3 /home/u/workspaces/cove-threads/kernel_runner.py',cwd:''}];
+ // an MCP server started by two different clients (parents) is two clients, not a double run (pixel_mcp.py, 27 Nov 2026)
+ rows.push({pid:90,ppid:530675,age:900,user:'claude',args:'python3 /home/u/workspaces/cove-threads/pixel_mcp.py',cwd:''},{pid:91,ppid:1837893,age:900,user:'claude',args:'python3 /home/u/workspaces/cove-threads/pixel_mcp.py',cwd:''});
  const d=duplicateProcesses(rows,agentOf);
  assert.equal(d.length,1,JSON.stringify(d));assert.equal(d[0].agent,'cove-threads');assert.match(d[0].text,/comment_loop.sh runs 2 times at once/);assert.match(d[0].detail,/10, 30/);
  assert.equal(d[0].topic,'health|cove-threads|twice|comment_loop.sh')});
