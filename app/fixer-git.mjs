@@ -66,10 +66,13 @@ export function createFixerGit({DATA,home,token=null,repo=()=>process.env.AQ_REP
   const slug=repoSlug(await originUrl());if(!slug)return {state:'error',why:'the checkout\'s origin is not a GitHub address'};
   const p=await git(['push','-q','--force','origin','refs/heads/'+branch+':refs/heads/'+branch],{tok});if(!p.ok)return {state:'error',why:'push failed: '+p.err};
   const H={Authorization:'Bearer '+tok,Accept:'application/vnd.github+json','User-Agent':'aqeelos-fixer','X-GitHub-Api-Version':'2022-11-28'};
+  // best-effort: ask GitHub to squash-merge once all required main checks (fixer-gate, tests-from-main, tests) are green
+  const autoMerge=async nodeId=>{if(!nodeId)return false;try{const g=await fetchFn(api+'/graphql',{method:'POST',headers:{...H,'Content-Type':'application/json'},
+    body:JSON.stringify({query:'mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){pullRequest{number}}}',variables:{id:nodeId}}),signal:AbortSignal.timeout(15000)});return !!g?.ok}catch{return false}};
   try{const r=await fetchFn(api+'/repos/'+slug+'/pulls',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({title:String(title||branch).slice(0,200),head:branch,base:'main',body:String(body||'').slice(0,60000)}),signal:AbortSignal.timeout(30000)});
-   const j=await r.json().catch(()=>({}));if(r.status===201)return {state:'pr',url:j.html_url,number:j.number};
+   const j=await r.json().catch(()=>({}));if(r.status===201){await autoMerge(j.node_id);return {state:'pr',url:j.html_url,number:j.number}}
    if(r.status===422){const q=await fetchFn(api+'/repos/'+slug+'/pulls?state=open&head='+encodeURIComponent(slug.split('/')[0]+':'+branch),{headers:H,signal:AbortSignal.timeout(30000)});const l=await q.json().catch(()=>[]);
-    if(Array.isArray(l)&&l[0]?.html_url)return {state:'pr',url:l[0].html_url,number:l[0].number}}
+    if(Array.isArray(l)&&l[0]?.html_url){await autoMerge(l[0].node_id);return {state:'pr',url:l[0].html_url,number:l[0].number}}}
    return {state:'error',why:'GitHub said '+r.status+': '+scrub(j.message||'',tok)}}
   catch(e){return {state:'error',why:scrub(e.message,tok)}}}
  // a merged pull request whose title starts with the issue id (the cloud fixer's, cloud-fixer.mjs); sha is short, as in .deployed-commits
