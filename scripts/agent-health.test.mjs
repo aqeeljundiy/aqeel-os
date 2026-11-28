@@ -46,6 +46,7 @@ test('a bot no longer in its Telegram group is a problem',()=>{
  assert.equal(memberProblem('b',g,{ok:false,description:'Too Many Requests: retry after 5'}),null,'a busy Telegram is not a removal');
  assert.match(memberProblem('b',g,{ok:true,result:{status:'kicked'}}).text,/Removed from the Telegram group Baylabs team/);
  assert.equal(memberProblem('b',g,{ok:false,description:'Bad Request: chat not found'}).topic,'health|b|group|-100398');
+ assert.equal(memberProblem('b',g,{ok:false,description:'Bad Request: group chat was upgraded to a supergroup chat',parameters:{migrate_to_chat_id:-1001234567890}}),null,'upgraded supergroup is not a removal');
 });
 
 test('the owner hears about a new problem once, after two checks, and again only if it comes back',()=>{

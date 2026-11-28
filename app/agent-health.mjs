@@ -91,7 +91,9 @@ export function configuredGroups(agent,{teamGroups={},texts=[]}={}){const out=ne
  // comments are examples, not settings (7 Nov 2026: the engine config's commented "allowed_chats: [-1001234567890]")
  for(const t of texts.map(x=>String(x||'').split('\n').filter(l=>!/^\s*#/.test(l)).join('\n')))for(const m of String(t).matchAll(/(?<![\w-])(-100\d{6,}|-\d{9,12})(?!\d)/g))if(!/1234567890$/.test(m[1]))out.add(m[1]);return out}
 export function memberProblem(agent,chat,ans){const d=String(ans?.description||'').toLowerCase(),st=ans?.result?.status;
- const gone=ans&&(ans.ok===false&&/kicked|not a member|chat not found|bot was blocked|have no rights|chat_write_forbidden|group chat was upgraded/.test(d)||st==='left'||st==='kicked');
+ // a group upgraded to a supergroup gets a new -100... chat_id; the bot was NOT removed
+ if(ans?.ok===false&&(/group chat was upgraded/.test(d)||ans?.parameters?.migrate_to_chat_id))return null;
+ const gone=ans&&(ans.ok===false&&/kicked|not a member|chat not found|bot was blocked|have no rights|chat_write_forbidden/.test(d)||st==='left'||st==='kicked');
  if(!gone)return null;const name=chat.title||chat.id;
  return {topic:'health|'+agent+'|group|'+chat.id,text:'Removed from the Telegram group '+name,detail:'Telegram says: '+(ans.description||'the bot is '+st)+'. Add the bot to the group again, or remove the group from this agent if it is no longer used.'}}
 // which problems to tell the owner now: new ones seen on two checks in a row (a channel that drops for a minute and
