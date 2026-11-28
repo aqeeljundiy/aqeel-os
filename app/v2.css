@@ -79,7 +79,7 @@ html.v2 .k-btn{min-height:var(--h-ctl);font-size:var(--fs-2)}
 html.v2 [data-drag="side"],html.v2 [data-drag="screen"]{outline:none}
 html.v2 [data-drag="side"]::after,html.v2 [data-drag="screen"]::after{content:"";position:absolute;top:50%;left:50%;width:4px;height:36px;margin:calc(-1 * var(--sp-md)) 0 0 calc(-1 * var(--sp-2xs));border-radius:var(--r-sm);background:var(--border);opacity:0;transition:opacity var(--t-fast) var(--ease),background var(--t-fast) var(--ease),height var(--t-med) var(--ease)}
 html.v2 [data-drag="side"]:hover::after,html.v2 [data-drag="screen"]:hover::after,html.v2 [data-drag]:focus-visible::after{opacity:1}
-html.v2 [data-drag]:focus-visible::after,body.dragging [data-drag]::after{background:var(--blue);height:56px;margin-top:calc(-1 * var(--sp-lg))}
+html.v2 [data-drag]:focus-visible::after,body.dragging [data-drag]::after{background:var(--blue);height:56px;margin-top:calc(-1 * var(--sp-xl))}
 html.v2 .screen-float{transition:box-shadow var(--t-med) var(--ease)}
 html.v2 .screen-float.v2-snap{transition:left var(--t-med) var(--ease),top var(--t-med) var(--ease),width var(--t-med) var(--ease),box-shadow var(--t-med) var(--ease)}
 html.v2 body.dragging .screen-float{box-shadow:var(--shadow-float),0 0 0 3px var(--v2-ring)}
