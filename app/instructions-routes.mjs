@@ -9,6 +9,7 @@ import path from 'node:path';
 import {stat} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {readConfig,listedAgent} from './agentops.mjs';
+import {stableKey} from './bottlenecks.mjs';
 export function createInstructionsRoutes({accountsApi,backupModels,bottlenecks,cfgLimit,channelAttention,code,DATA,DESKTOP_RELEASES,displayName,help,instructions,listAgents,localAppVersions,n8n,NAMES,needsFor,newerApp,readBody,releaseAppVersions,security,send,signinsDue,teamFolders,users,versions}){
  return async function handle(req,res,p,url,u){
    // an agent's instructions (instructions.mjs): history, a version with its changes, save, bring back, rewrites waiting for approval, flags
@@ -39,9 +40,11 @@ export function createInstructionsRoutes({accountsApi,backupModels,bottlenecks,c
     // a Help ticket: admins resolve it (the person is told in their Help chat) or put it off a day
     if(id.startsWith('ticket|')){try{return send(res,200,await help.decide(id,p.endsWith('/done')?'done':'later',u)),true}catch(e){return send(res,e.status||400,{error:e.message}),true}}
     // only what this person is shown: a report from an agent they may use, anything else for admins and only when it is there
+    let hit=null;
     if(id.startsWith('report|')){const r=await bottlenecks.find(id);if(!r)return send(res,404,{error:'That one is already gone.'}),true;if(users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),r.agent))return send(res,403,{error:'That agent is not shared with you.'}),true}
-    else{if(!admin)return send(res,403,{error:'Only admins.'}),true;const cur=await bottlenecks.list({admin:true,mayUse:()=>false,signins:[...signinsDue.values()],invites:users.expiredInvites(),accounts:await accountsApi.signedOut().catch(()=>[]),channels:await channelAttention(false).catch(()=>[])});if(!cur.some(x=>x.id===id))return send(res,404,{error:'That one is already gone.'}),true}
-    await (p.endsWith('done')?bottlenecks.done(id):bottlenecks.later(id,admin?null:u.id));return send(res,200,{ok:true}),true}
+    else{if(!admin)return send(res,403,{error:'Only admins.'}),true;const shown=await needsFor(u).catch(()=>[]);hit=shown.find(x=>x.id===id||(x.also||[]).includes(id));if(!hit){const cur=await bottlenecks.list({admin:true,mayUse:()=>false,signins:[...signinsDue.values()],invites:users.expiredInvites(),accounts:await accountsApi.signedOut().catch(()=>[]),channels:await channelAttention(false).catch(()=>[])});hit=cur.find(x=>x.id===id)}if(!hit)return send(res,404,{error:'That one is already gone.'}),true}
+    const sk=hit?stableKey(hit):'';
+    await (p.endsWith('done')?bottlenecks.done(id,sk):bottlenecks.later(id,admin?null:u.id,sk));return send(res,200,{ok:true}),true}
    // Code › Live › Team folders: the shared folders a person is in (admins see every one), read only
    if(p==='/ui/team-folders'&&req.method==='GET')return send(res,200,{folders:await teamFolders.list(u.id,{all:users.isAdmin(u)})}),true;
    if(p==='/ui/code/devices'&&req.method==='GET')return send(res,200,{devices:await code.devices(u.id)}),true;

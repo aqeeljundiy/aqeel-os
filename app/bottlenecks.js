@@ -13,7 +13,7 @@ const Bottlenecks={items:[],
   const foot='<button class="ghost" data-act="close">Close</button>';let d=inside;
   if(d?.isConnected){const bd=d.querySelector('.drawer-body'),ft=d.querySelector('.drawer-foot');bd.innerHTML=body;if(ft)ft.innerHTML=foot}else d=drawer('Bottlenecks',body,foot);
   Why.wire(d);
-  d.querySelectorAll('.bn-acts').forEach(box=>this.paint(box,this.actions(list[+box.dataset.i]),async()=>{await this.check();if(this.items.length)this.open(d);else closeLayers()}))},
+  d.querySelectorAll('.bn-acts').forEach(box=>this.paint(box,this.cardActions(list[+box.dataset.i]),async()=>{await this.check();if(this.items.length)this.open(d);else closeLayers()}))},
  // a schedule name on a button: no [tag] in front, cut at a word, never mid-word
  short(n){n=String(n||'').replace(/^\[[^\]]*\]\s*/,'');return n.length<=26?n:n.slice(0,26).replace(/\s+\S*$/,'').replace(/[:,;.]$/,'')+'…'},
  // acts: [label, run, primary]; only the first primary is drawn as one (one main button per item); run({box,after}) may turn the box into an inline field (a key, words) and call after() itself, then it returns a promise that never settles
@@ -54,16 +54,15 @@ const Bottlenecks={items:[],
  questionActs(x,done){const send=(choice,text)=>post(UI,'/ui/questions/answer',{qid:x.qid,choice,text}).then(r=>{toast('Answered: '+r.answer)});
   const opts=[...x.options].sort((p,q)=>(q.recommended?1:0)-(p.recommended?1:0)),out=opts.map((o,i)=>[o.label,o.go?()=>{closeLayers();go(o.go);return new Promise(()=>{})}:()=>send(o.key),i===0]);
   if(x.allowOther!==false)out.push(['Something else',({box,after,acts})=>this.field({box,after,acts},{ph:'What should happen instead?',go:'Send',rows:true},v=>send('other',v))]);return out},
- actions(x){const ids=[x.id,...(x.also||[])],done=()=>Promise.all(ids.map(id=>post(UI,'/ui/bottlenecks/done',{id}))),later=()=>Promise.all(ids.map(id=>post(UI,'/ui/bottlenecks/later',{id}))).then(()=>toast('Remind you tomorrow'));
-  const base=this.baseActions(x,done,later);if(!base.length)return base;
-  // normalize "Not now" -> "Remind me later" and consistently offer Remind me later, Ignore, and Custom prompt on every card
+ cardActions(x){const ids=[x.id,...(x.also||[])],done=()=>Promise.all(ids.map(id=>post(UI,'/ui/bottlenecks/done',{id}))),later=()=>Promise.all(ids.map(id=>post(UI,'/ui/bottlenecks/later',{id}))).then(()=>toast('Remind you tomorrow'));
+  const base=this.actions(x);if(!base.length)return base;
   const out=base.map(a=>a[0]==='Not now'?['Remind me later',a[1],a[2],a[3]]:a);
   const has=lbl=>out.some(a=>String(a[0]||'').toLowerCase()===lbl);
   if(!has('remind me later')&&!has('keep it paused'))out.push(['Remind me later',later,false]);
   if(!has('ignore'))out.push(['Ignore',()=>done().then(()=>toast('Ignored')),false]);
   if(!has('custom prompt')&&!has('something else'))out.push(['Custom prompt',c=>this.field(c,{ph:'Tell the agent what to do instead…',go:'Send',rows:true},async v=>{await done();const ag=x.agent||'default';closeLayers();if((S.profile||'default')!==ag&&typeof switchAgent==='function')switchAgent(ag);Chat.newChat();const msg='Regarding: '+String(x.title||'')+(x.ask?' ('+x.ask+')':'')+'\n\n'+v;setTimeout(()=>Chat.send(msg),1200);toast('Sent custom prompt to '+(x.agentName||ag))}),false]);
   return out},
- baseActions(x,done,later){
+ actions(x){const ids=[x.id,...(x.also||[])],done=()=>Promise.all(ids.map(id=>post(UI,'/ui/bottlenecks/done',{id}))),later=()=>Promise.all(ids.map(id=>post(UI,'/ui/bottlenecks/later',{id}))).then(()=>toast('Hidden until tomorrow'));
   // an AI account signed out: the same Reconnect as its card on Models (the item goes once it works again)
   if(x.kind==='question')return this.questionActs(x);
   if(x.kind==='account'){const s=x.account.state;if(s==='exhausted'||s==='credit')return [['Add an account',()=>{closeLayers();Connect.add();return new Promise(()=>{})},true],['Not now',later]];
