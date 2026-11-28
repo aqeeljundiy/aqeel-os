@@ -1,0 +1,105 @@
+diff --git a/plugins/platforms/telegram/adapter.py b/plugins/platforms/telegram/adapter.py
+index d139cc91..22ed4546 100644
+--- a/plugins/platforms/telegram/adapter.py
++++ b/plugins/platforms/telegram/adapter.py
+@@ -6481,6 +6481,20 @@ class TelegramAdapter(TelegramHeldInboundMixin, TelegramTopicRoutingMixin, BaseP
+             return True
+         return self._message_matches_mention_patterns(message)
+ 
++    def _telegram_reply_expected(self, message: Message) -> Optional[bool]:
++        """``MessageEvent.reply_expected`` for an admitted message (aqeelos:telegram-reply-expected).
++        True for a group message addressed to the bot (@mention, ``/cmd@botname``, a reply to the bot, a
++        wake word); False for an unaddressed group message that a free-response chat or topic admitted, so
++        a bare silence marker may stand there; None (unknown, keeps the visible fallback) for DMs, channels
++        and groups that need no mention (and while the bot's own identity is not known)."""
++        if not self._is_group_chat(message) or getattr(self, "_bot", None) is None:
++            return None
++        if self._message_mentions_bot(message) or self._is_reply_to_bot(message) or self._message_matches_mention_patterns(message):
++            return True
++        if self._chat_id_str(message) in self._telegram_free_response_chats() or self._telegram_is_free_response_topic(message):
++            return False
++        return None
++
+     async def _ensure_forum_commands(self, message) -> None:
+         """Lazy-register bot commands for forum supergroups (topics don't inherit AllGroupChats scope;
+         Telegram resolves via BotCommandScopeChat)."""
+@@ -7182,7 +7196,8 @@ class TelegramAdapter(TelegramHeldInboundMixin, TelegramTopicRoutingMixin, BaseP
+             message_id=str(message.message_id), platform_update_id=update_id,
+             reply_to_message_id=reply_to_id, reply_to_text=reply_to_text, auto_skill=topic_skill,
+             channel_prompt=group_identity_prompt(self, message, channel_prompt),
+-            edit_revision=self._edit_revision(message, update_id), timestamp=message.date)
++            edit_revision=self._edit_revision(message, update_id), timestamp=message.date,
++            reply_expected=self._telegram_reply_expected(message))
+ 
+     @staticmethod
+     def _edit_revision(message, update_id: Optional[int]) -> Optional[str]:
+diff --git a/tests/gateway/test_telegram_reply_expected.py b/tests/gateway/test_telegram_reply_expected.py
+new file mode 100644
+index 00000000..41c28d21
+--- /dev/null
++++ b/tests/gateway/test_telegram_reply_expected.py
+@@ -0,0 +1,64 @@
++"""The Telegram adapter tells the gateway whether an admitted message was addressed to the bot.
++
++``MessageEvent.reply_expected`` decides whether a bare silence marker may stand
++(``gateway.response_filters.silence_allowed``). In a free-response chat or topic, an unaddressed
++message may stay silent (False); a message that @mentions the bot, replies to it or matches a wake
++word expects an answer (True); DMs, channels and groups that need no mention are unknown (None) and
++keep the visible fallback. aqeelOS patch 2026-11-29-telegram-reply-expected (aqeelos:telegram-reply-expected).
++"""
++import asyncio
++from types import SimpleNamespace
++from unittest.mock import AsyncMock
++
++import pytest
++
++from gateway.platforms.event import MessageType
++from gateway.response_filters import silence_allowed
++from tests.gateway.test_telegram_group_gating import (
++    _bot_command_entity, _dm_message, _group_location_message, _group_message, _make_adapter,
++    _mention_entity, _restore_telegram_env,  # noqa: F401  (autouse fixture)
++)
++
++TOPIC = ["-200:31"]
++
++
++def _mention(text="@hermes_bot is this an order?"):
++    return _group_message(text, chat_id=-200, thread_id=31, entities=[_mention_entity(text)])
++
++
++@pytest.mark.parametrize("config, message, expected", [
++    ({"require_mention": True, "free_response_topics": TOPIC},
++     _group_message("side chatter", chat_id=-200, thread_id=31), False),
++    ({"require_mention": True, "free_response_chats": ["-200"]},
++     _group_message("side chatter", chat_id=-200), False),
++    ({"require_mention": True, "free_response_topics": TOPIC}, _mention(), True),
++    ({"require_mention": True, "free_response_topics": TOPIC},
++     _group_message("thanks", chat_id=-200, thread_id=31, reply_to_bot=True), True),
++    ({"require_mention": True, "free_response_topics": TOPIC, "mention_patterns": [r"(?i)\bops\b"]},
++     _group_message("ops, new order", chat_id=-200, thread_id=31), True),
++    ({"require_mention": True, "free_response_topics": TOPIC},
++     _group_message("/status@hermes_bot", chat_id=-200, thread_id=31,
++                    entities=[_bot_command_entity("/status@hermes_bot", "/status@hermes_bot")]), True),
++    ({"require_mention": True}, _group_message("hi @hermes_bot", entities=[_mention_entity("hi @hermes_bot")]), True),
++    ({"require_mention": False}, _group_message("hello everyone"), None),
++    ({"require_mention": True, "free_response_topics": TOPIC}, _dm_message("hello"), None),
++], ids=["free-topic-unaddressed", "free-chat-unaddressed", "free-topic-mention", "free-topic-reply-to-bot",
++        "free-topic-wake-word", "free-topic-command-at-bot", "require-mention-mention", "no-mention-needed", "dm"])
++def test_event_carries_whether_the_message_was_addressed(config, message, expected):
++    adapter = _make_adapter(**config)
++    event = adapter._build_message_event(message, MessageType.TEXT, update_id=7)
++    assert event.reply_expected is expected
++    # the gateway lets a bare [SILENT] stand only where the message was not addressed to the bot
++    assert silence_allowed(None, event.reply_expected) is (expected is False)
++
++
++def test_free_response_chat_admission_reaches_the_handler_with_reply_expected_false():
++    async def _run():
++        adapter = _make_adapter(require_mention=True, free_response_chats=["-100"])
++        adapter.handle_message = AsyncMock()
++        update = SimpleNamespace(update_id=3003, message=_group_location_message(), effective_message=None)
++        await adapter._handle_location_message(update, SimpleNamespace())
++        adapter.handle_message.assert_awaited_once()
++        assert adapter.handle_message.call_args[0][0].reply_expected is False
++
++    asyncio.run(_run())

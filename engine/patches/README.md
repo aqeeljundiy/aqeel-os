@@ -176,6 +176,30 @@ group, 19 Nov 2026). Now `_observe_group_message` appends it to `<hermes home>/a
 turns it off for an agent. The `aqeelos-group-context` plugin adds the last 72 hours of that file (40 messages at most) as
 context before a reply in that group; `whatsapp: {group_context: false}` in an agent's config.yaml turns that off.
 
+## 2026-11-29-telegram-reply-expected.patch (applied by step 17b)
+
+The engine's Telegram adapter (v0.22.5) never set `MessageEvent.reply_expected`, so `gateway/response_filters.py`
+`silence_allowed` refused a bare `[SILENT]` on every human Telegram turn and `gateway/run_turn_persistence.py` posted its
+"The model returned only a silence marker" fallback into the chat instead. An agent told to stay silent on anything that is
+not its job, in a group topic admitted by `free_response_topics`, therefore posted that error into the team group (Elkiya,
+28 Nov 2026: three times). Slack already had the rule (`_slack_reply_expected`). The patch adds
+`TelegramAdapter._telegram_reply_expected` (marked `aqeelos:telegram-reply-expected`) and passes it in `_build_message_event`:
+
+- True for a group message that @mentions the bot (also `/cmd@botname`), replies to the bot, or matches a wake word;
+- False for any other group message in a `free_response_chats` chat or a `free_response_topics` topic (admitted only because
+  of that), so a bare silence marker stands there and nothing is sent;
+- None (unknown, the visible fallback stays) for DMs, channels, groups that need no mention, and an adapter whose bot is not
+  known yet (some engine tests build one without `_bot`).
+
+Test: `tests/gateway/test_telegram_reply_expected.py` (in the patch; 10 cases, through `_build_message_event` and one real
+handler). Run 29 Nov on a scratch copy of Elkiya's live engine with its own Python (pytest from a /tmp target folder, the engine
+venv has none): 10 passed, 8 of them fail without the change. The engine's Telegram and silence tests (tests/gateway/test_telegram_*,
+tests/plugins/platforms/telegram, tests/plugins/test_telegram_*, test_gateway_silence_tokens): the same 114 failures with and
+without the patch (they fail on this box either way), nothing new. `engine-sim.sh` with the patch: passes on Elkiya and P&P.
+Takes effect after the engine restarts.
+P&P (v0.23.3, caafe538): upstream sets `reply_expected` itself (`telegram_context.py` `group_reply_expected`, which also lets
+unaddressed group chatter without a "?" stay silent), so `v0.23.3/` holds an empty copy and step 17b counts it as in place.
+
 ## v0.23.3: the same fixes for the newer engine (21 Nov 2026, AU-21)
 
 On 20 Nov an "Update tonight" moved P&P's engine from v0.22.5 (bf0203a) to v0.23.3 (caafe538), 17,312 upstream commits later.

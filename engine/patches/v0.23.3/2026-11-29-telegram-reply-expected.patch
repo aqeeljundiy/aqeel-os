@@ -1,0 +1,4 @@
+# Not needed on v0.23.3: upstream sets MessageEvent.reply_expected for Telegram itself (plugins/platforms/telegram/telegram_context.py
+# group_reply_expected, passed in TelegramAdapter._build_message_event). True when a group message is addressed (/command, reply to the
+# bot, @mention, wake word); False for unaddressed group chatter, except a message with "?" or a voice note (None). Checked 29 Nov on
+# P&P (caafe5389a). An empty copy counts as in place (engine-patch-layers.mjs).
