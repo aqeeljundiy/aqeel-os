@@ -20,7 +20,7 @@
 .terminal-resize{position:absolute;top:-4px;left:0;right:0;height:9px;cursor:row-resize;z-index:2;touch-action:none}.terminal-resize::after{content:"";position:absolute;left:50%;top:3px;width:44px;height:3px;margin-left:calc(-1 * var(--sp-lg));border-radius:3px;background:#3a4558;transition:background .15s,width .15s}.terminal-resize:hover::after,.terminal-resize:focus-visible::after,.terminal-resize.dragging::after{background:var(--blue-2);width:72px;margin-left:calc(-1 * var(--sp-xl))}.terminal-resize:focus-visible{outline:none}
 /* Alignment system: every panel starts with a 56px header row; 16px side gutter in the chat; icons and labels share columns. */
 :root{--row:56px;--gutter:16px}
-.sidebar{padding:0 var(--sp-md) var(--sp-md)}.section-title{height:var(--row);padding:0;gap:0;flex:none}.section-title h2{padding-left:var(--sp-sm);font-size:14px}
+.sidebar{padding:0 var(--sp-sm) var(--sp-md)}.section-title{height:var(--row);padding:0;gap:0;flex:none}.section-title h2{padding-left:var(--sp-sm);font-size:14px}
 #projects{gap:var(--sp-2xs)}.project-button{padding:var(--sp-sm) var(--sp-sm) var(--sp-sm) var(--sp-sm);gap:var(--sp-md);min-height:40px;font-size:13px}.project-button::before{margin-left:1px}
 .panel-heading{height:var(--row);padding:0 var(--gutter);gap:var(--sp-xs);flex:none}.panel-heading .small-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:0;padding:0;border:0}
 .panel-heading h1{font-size:16px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.heading-text{display:flex;align-items:center;padding-left:var(--sp-sm)}
@@ -557,7 +557,7 @@ kbd{font-size:11px;line-height:1.5;padding:0 var(--sp-sm);border:1px solid var(-
 .file-tabs{margin-top:var(--sp-2xs)}
 /* one segmented size control: same look in Preview and the side browser */
 .preview-toolbar .devices,.browser-tools .devices{font-size:11.5px;padding:var(--sp-xs)}
-.preview-toolbar .devices button,.browser-tools .devices button{font-size:11.5px;padding:var(--sp-xs) var(--sp-md);min-height:28px;height:28px}
+.preview-toolbar .devices button,.browser-tools .devices button{font-size:11.5px;padding:var(--sp-xs) var(--sp-sm);min-height:28px;height:28px}
 .browser-bar .primary{min-height:30px;height:30px;padding:var(--sp-xs) var(--sp-md)}
 .browser-bar .browser-address{height:32px;min-height:32px}
 .browser-tools{margin-bottom:var(--sp-sm)}
