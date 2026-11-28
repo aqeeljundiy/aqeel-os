@@ -1,0 +1,164 @@
+diff --git a/gateway/shutdown_watchdog.py b/gateway/shutdown_watchdog.py
+index 4b12abc..fbbbd84 100644
+--- a/gateway/shutdown_watchdog.py
++++ b/gateway/shutdown_watchdog.py
+@@ -133,7 +133,7 @@ def start_loop_liveness_watchdog(
+             _write_watchdog_dump(
+                 get_shutdown_watchdog_dump_path(), delay_s=probe_timeout * strikes,
+                 snapshot={"strikes": strikes, "probe_interval_s": probe_interval},
+-                event="loop_liveness_watchdog_fired")
++                event="loop_liveness_watchdog_fired", loop=loop)
+             if stop_event.is_set():
+                 return
+             _mark_exited_quietly(exit_code, "loop_liveness_watchdog")
+@@ -238,15 +238,55 @@ def resolve_shutdown_watchdog_delay(
+     return _coerce_float(drain_timeout, 0.0) + grace
+ 
+ 
++def _loop_thread_report(loop: Optional[asyncio.AbstractEventLoop] = None) -> str:
++    """aqeelos:watchdog-loop-stack: the stack of the thread that runs *loop* (else the main thread),
++    the task it is running and the thread count. Never raises.
++
++    ``faulthandler.dump_traceback`` prints at most 100 threads, newest first, then "...". A gateway
++    serving many profiles runs well over 100 threads, so the event loop thread (one of the first)
++    was always cut off and a liveness death never showed what blocked the loop (Elkiya, 25 to 28
++    Nov 2026: all five liveness dumps ended in "..." without the loop thread)."""
++    import traceback
++    lines: list[str] = []
++    try:
++        ident = getattr(loop, "_thread_id", None) if loop is not None else None
++        if not isinstance(ident, int):
++            ident = threading.main_thread().ident
++        names = {t.ident: t.name for t in threading.enumerate()}
++        lines.append(f"threads alive: {len(names)}; event loop thread {ident} [{names.get(ident, '?')}]")
++        frame = sys._current_frames().get(ident)
++        if frame is None:
++            lines.append("(no frame for the event loop thread)")
++        else:
++            lines.append("Traceback (most recent call last):")
++            lines.extend(x.rstrip("\n") for x in traceback.format_stack(frame))
++        task = None
++        with contextlib.suppress(Exception):
++            task = asyncio.current_task(loop) if loop is not None else None
++        if task is not None:
++            lines.append(f"running task: {task!r}"[:2000])
++            with contextlib.suppress(Exception):
++                for f in task.get_stack(limit=40):
++                    lines.append(f"  task frame: {f.f_code.co_filename}:{f.f_lineno} in {f.f_code.co_name}")
++    except Exception as exc:  # health: allow BLE001 -- a diagnostic must never stop the exit
++        lines.append(f"(event loop thread report failed: {type(exc).__name__}: {exc})")
++    return "\n".join(lines) + "\n"
++
++
+ def _write_watchdog_dump(dump_path: Path, *, delay_s: float, snapshot: Optional[dict[str, Any]],
+-                         event: str = "shutdown_watchdog_fired") -> None:
+-    """Best-effort faulthandler + metadata dump before hard-exit (file, then stderr)."""
++                         event: str = "shutdown_watchdog_fired",
++                         loop: Optional[asyncio.AbstractEventLoop] = None) -> None:
++    """Best-effort faulthandler + metadata dump before hard-exit (file, then stderr). The event loop
++    thread goes first (``_loop_thread_report``): faulthandler stops after 100 threads."""
+     header = {"event": event, "pid": os.getpid(), "delay_s": delay_s,
+               "fired_at": datetime.now(UTC).isoformat(), "snapshot": snapshot or {}}
++    loop_report = _loop_thread_report(loop)
+     with contextlib.suppress(OSError):  # unwritable dir: skip only the file copy, stderr still runs
+         dump_path.parent.mkdir(parents=True, exist_ok=True)
+     with contextlib.suppress(Exception), open(dump_path, "a", encoding="utf-8") as fh:
+-        fh.write(json.dumps(header, default=str) + "\n--- faulthandler dump (all threads) ---\n")
++        fh.write(json.dumps(header, default=str) + "\n--- event loop thread ---\n")
++        fh.write(loop_report)
++        fh.write("--- faulthandler dump (all threads) ---\n")
+         fh.flush()
+         try:
+             faulthandler.dump_traceback(file=fh, all_threads=True)
+@@ -257,6 +297,7 @@ def _write_watchdog_dump(dump_path: Path, *, delay_s: float, snapshot: Optional[
+     with contextlib.suppress(Exception):  # stderr too: journald/launchd get it if disk is wedged
+         sys.stderr.write(f"Gateway {event.replace('_', ' ')} after {delay_s:.0f}s "
+                          f"(pid={os.getpid()}); dumping all thread stacks.\n")
++        sys.stderr.write(loop_report)
+         sys.stderr.flush()
+         faulthandler.dump_traceback(all_threads=True)
+ 
+diff --git a/tests/gateway/test_aqeelos_watchdog_loop_stack.py b/tests/gateway/test_aqeelos_watchdog_loop_stack.py
+new file mode 100644
+index 0000000..b6f1809
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_watchdog_loop_stack.py
+@@ -0,0 +1,78 @@
++"""aqeelos:watchdog-loop-stack: a liveness dump shows the event loop thread even past 100 threads.
++
++faulthandler prints at most 100 threads (newest first), so on a busy gateway the loop thread was
++always cut off and the dump never showed what blocked the loop (Elkiya, 28 Nov 2026)."""
++
++from __future__ import annotations
++
++import asyncio
++import threading
++import time
++
++from gateway.shutdown_watchdog import _loop_thread_report, _write_watchdog_dump
++
++
++def _aq_blocking_callback(release: threading.Event) -> None:
++    release.wait(10)  # a synchronous wait on the loop thread: the loop is frozen until released
++
++
++def _frozen_loop():
++    loop = asyncio.new_event_loop()
++    started, release = threading.Event(), threading.Event()
++
++    def run():
++        asyncio.set_event_loop(loop)
++        loop.call_soon(started.set)
++        loop.call_soon(_aq_blocking_callback, release)
++        loop.run_forever()
++
++    thread = threading.Thread(target=run, name="aq-test-loop", daemon=True)
++    thread.start()
++    assert started.wait(5)
++    time.sleep(0.2)  # the loop is now inside _aq_blocking_callback
++
++    def stop():
++        release.set()
++        loop.call_soon_threadsafe(loop.stop)
++        thread.join(5)
++        loop.close()
++    return loop, stop
++
++
++def test_report_names_the_frame_that_blocks_the_loop():
++    loop, stop = _frozen_loop()
++    try:
++        report = _loop_thread_report(loop)
++    finally:
++        stop()
++    assert "aq-test-loop" in report
++    assert "_aq_blocking_callback" in report
++    assert "threads alive:" in report
++
++
++def test_dump_keeps_the_loop_thread_with_more_than_100_threads(tmp_path):
++    loop, stop = _frozen_loop()
++    idle, park = [], threading.Event()
++    try:
++        for i in range(130):  # newer than the loop thread: faulthandler alone would print only these
++            t = threading.Thread(target=park.wait, name=f"aq-idle-{i}", daemon=True)
++            t.start()
++            idle.append(t)
++        dump_path = tmp_path / "gateway-shutdown-watchdog.log"
++        _write_watchdog_dump(dump_path, delay_s=30.0, snapshot={"strikes": 3},
++                             event="loop_liveness_watchdog_fired", loop=loop)
++    finally:
++        park.set()
++        for t in idle:
++            t.join(5)
++        stop()
++    text = dump_path.read_text(encoding="utf-8")
++    head, _, tail = text.partition("--- faulthandler dump (all threads) ---")
++    assert "--- event loop thread ---" in head
++    assert "_aq_blocking_callback" in head  # written before faulthandler's truncated list
++    assert "--- end dump ---" in tail
++
++
++def test_report_never_raises_without_a_loop():
++    report = _loop_thread_report(None)
++    assert "threads alive:" in report

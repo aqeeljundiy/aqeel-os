@@ -238,3 +238,53 @@ check passed and P&P's live test caught two of them (audio-stt, hold-inbound-dur
   pool-prefer → agent/credential_pool_selection.py);
 - scripts/engine-fixes.test.py and kirim-signature.test.py run against either engine; on v0.23.3: 19/19 and 9/9 with the fixes,
   0/19 and 2/9 without.
+
+## 29 Nov 2026: a frozen loop lost two customer messages; a finished delegation retried for days (applied by step 17b)
+
+Found on Elkiya (engine bf0203a). On 28 Nov at 22:49 WIB two WhatsApp messages from a customer reached the gateway for `sesa`
+("Flushing text batch"), the event loop froze, and at 22:51 the liveness watchdog exited the gateway (code 75). The messages were
+never admitted (`session_admissions` has no row for them), never answered and not replayed after the restart. Separately, since
+27 Nov 09:50 WIB `gateway.log` had "Watch notification not admitted ... admission_conflict" about 2,300 times: three finished
+background delegations (gym research for the Donna AI team topic) offered to their chat every minute, across restarts.
+
+- `2026-11-29-watchdog-loop-stack.patch` (`gateway/shutdown_watchdog.py`, marked `aqeelos:watchdog-loop-stack`): the watchdog's dump
+  never showed what blocked the loop. faulthandler prints at most 100 threads, newest first; the gateway runs well over 100 (18
+  hosted-room drivers, 17 billion-context watchdogs, cron, MCP...), so every liveness dump since 25 Nov ended in "..." without the
+  loop thread. The dump now writes the event loop thread's stack, the task it is running and the thread count first, then the
+  faulthandler dump as before (file and stderr). v0.23.3 does this upstream (`loop_thread_id`): empty copy.
+- `2026-11-29-inflight-inbound.patch` (`gateway/platforms/base.py`, marked `aqeelos:inflight-inbound`): an inbound message is
+  journaled on disk (`<engine root>/aqeelos-held-inbound/<platform>-<key>.inflight-<pid>.lines`, next to the held-message files)
+  from `handle_message` until its handling ends (the session task it started finishes, or the busy path queued it durably). The
+  next engine replays the entries a dead engine left open, 45 s after its handler is set or on the first message: only when the
+  message id has no admission in any agent's `state.db` (else the engine's own recovery owns it), younger than 6 h, not a command,
+  and at most once (a message whose handling kills the engine again is not replayed a second time). The WhatsApp bridge, which has
+  no token, is keyed by its session folder. Not covered: text still waiting in the adapter's batch window (a few seconds) when the
+  engine dies. Tests: `tests/gateway/test_aqeelos_inflight_inbound.py`. v0.23.3 copy: the same code at the same places.
+- `2026-11-29-shared-route-automation.patch` (`gateway/session_automation.py`, marked `aqeelos:shared-route-automation`): the cause
+  of the endless retry. A wake (process notice, delegation result, heartbeat) is admitted by borrowing the route's last committed
+  human envelope, and `snapshot_automation` refused unless that source equalled the wake's source exactly. The wake's source is the
+  route's stored origin (its FIRST sender: AJ in topic 1), the envelope is the LAST human message (xvr), so in a group or forum topic
+  several people share, every wake was refused for as long as someone else had spoken last. Checked on Elkiya's data: the two
+  sources differ only in user_id and user_name and build the same session key; of 196 group automation admissions ever made, none
+  had a last speaker other than the origin user. Now the sender fields are ignored outside DMs when both sources build the same
+  session key; DMs and per-user group routes stay exact (the upstream drift tests still pass). v0.23.3 compares the session key
+  upstream: empty copy.
+- `2026-11-29-admission-conflict-bound.patch` (`gateway/run_notifications.py`, marked `aqeelos:admission-conflict-bound`): any other
+  `admission_conflict` that never clears is no longer retried for ever. After `HERMES_ADMISSION_CONFLICT_RETRIES` (default 60, about
+  an hour at the 60 s retry cap; 0 = off) conflicts of the same notice in one gateway run it counts as permanent: a watch event drops
+  after `_MAX_COMPLETION_INJECTION_ATTEMPTS` (8) more, a durable delegation result spends one delivery attempt per refusal and its
+  row converges to `dropped` (the result stays readable). Applies unchanged on v0.23.3.
+
+Tests (29 Nov, on scratch copies, never the live engine): Elkiya, a clean update of bf0203a plus every step (`engine-sim.sh`: the
+four patches apply, the update equals the live engine plus them), the engine's Python: the 18 new tests passed (they fail without the patches; the shared-topic test reproduces the refusal),
+and 88 related gateway test files (busy, batching, platform base, watch notifications, admissions, watchdog) 615 passed; 4 failed only
+in the parallel run on a copied live tree (one load-timing flake that passes alone, three subprocess tests that pass on the clean
+simulated update). P&P, caafe538 the same way:
+the new tests and the same 88 files, 773 passed, 0 failed. All take effect after the engine restarts.
+
+Clearing the stuck delegation results: with the shared-route patch live, the first retry after the restart admits the three results
+(deleg_5d4e0606, deleg_3ed5904e, deleg_883aebc2, finished 27 Nov 09:50 to 14:13 WIB) into topic 1 of the Donna AI team group, and
+the agent posts them there. To drop them instead, mark them before the restart (main state.db, while the gateway runs is fine):
+`UPDATE async_delegations SET delivery_state='dropped', delivery_claim=NULL, delivery_claimed_at=NULL WHERE delegation_id IN
+('deleg_5d4e0606','deleg_3ed5904e','deleg_883aebc2') AND delivery_state='pending'`. With only the bound patch they drop by
+themselves about 70 minutes after the restart.

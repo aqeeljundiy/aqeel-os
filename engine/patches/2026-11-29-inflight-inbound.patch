@@ -1,0 +1,440 @@
+diff --git a/gateway/platforms/base.py b/gateway/platforms/base.py
+index 6f2778c..cfef4d1 100644
+--- a/gateway/platforms/base.py
++++ b/gateway/platforms/base.py
+@@ -103,6 +103,240 @@ async def _aq_replay_held(adapter, f):
+     finally:
+         adapter._aq_replaying = False
+ 
++
++# aqeelos:inflight-inbound: an inbound message is on disk from the moment the adapter hands it to the
++# gateway until its handling ends. One the engine died holding (the loop watchdog's exit 75, OOM, kill)
++# before it reached the durable admission table is handled again by the next engine. Elkiya, 28 Nov 2026:
++# two WhatsApp messages from a customer were flushed to the gateway at 22:49 WIB, the loop froze, the
++# watchdog exited at 22:51 and nothing anywhere held them, so they were never answered.
++_AQ_INFLIGHT_MAX_AGE = 6 * 3600
++_AQ_INFLIGHT_MAX_REPLAYS = 1  # a message whose own handling kills the engine is replayed once, not for ever
++_AQ_INFLIGHT_TRIM_BYTES = 256 * 1024
++
++
++def _aq_inflight_key(adapter):
++    """``<platform>-<16 hex>``, stable across restarts for the same bot: its token (the held-message key),
++    else the WhatsApp bridge's session folder (one per linked number). None: not journaled."""
++    cfg = getattr(adapter, "config", None)
++    tok = (getattr(cfg, "token", None) or getattr(cfg, "api_key", None) or "") if cfg is not None else ""
++    if not tok and getattr(adapter, "_session_path", None):
++        tok = "session:%s" % adapter._session_path
++    if not tok:
++        return None
++    import hashlib
++    plat = getattr(getattr(adapter, "platform", None), "value", None) or str(getattr(adapter, "platform", ""))
++    return "%s-%s" % (plat, hashlib.sha256(("%s:%s" % (plat, tok)).encode()).hexdigest()[:16])
++
++
++def _aq_inflight_file(adapter, pid=None):
++    key = _aq_inflight_key(adapter)
++    if not key:
++        return None
++    return os.path.join(_aq_held_dir(), "%s.inflight-%d.lines" % (key, pid or os.getpid()))
++
++
++def _aq_inflight_append(f, line):
++    """Append one line; the journal holds message text, so only this user may read it (0600)."""
++    fd = os.open(f, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
++    try:
++        os.write(fd, line.encode("ascii"))
++    finally:
++        os.close(fd)
++
++
++def _aq_event_blob(event):
++    """*event* pickled without what only lives in this process: the platform's raw message and the
++    source's live links (``_transport_adapter_ref``, a weakref; the replay's identity step re-pins it)."""
++    import copy, dataclasses, pickle
++    try:
++        return pickle.dumps(event)
++    except Exception:
++        pass
++    source = copy.copy(event.source)
++    for name, value in list(vars(source).items()):
++        try:
++            pickle.dumps(value)
++        except Exception:
++            delattr(source, name)
++    plain = dataclasses.replace(event, raw_message=None, source=source)
++    if getattr(event, "_aq_replays", None):
++        plain._aq_replays = event._aq_replays
++    return pickle.dumps(plain)
++
++
++def _aq_inflight_note(adapter, event):
++    """Journal *event* before the gateway handles it; its journal id, or None when not journaled (an
++    internal event, a command, a message already replayed, an adapter without a stable identity)."""
++    try:
++        if getattr(event, "internal", False) or event.get_command():
++            return None
++        if int(getattr(event, "_aq_replays", 0) or 0) > _AQ_INFLIGHT_MAX_REPLAYS:
++            return None
++        f = _aq_inflight_file(adapter)
++        if not f:
++            return None
++        import base64
++        blob = _aq_event_blob(event)
++        jid = uuid.uuid4().hex
++        os.makedirs(os.path.dirname(f), mode=0o700, exist_ok=True)
++        _aq_inflight_append(f, "J %s %d %s\n" % (jid, int(time.time()), base64.b64encode(blob).decode("ascii")))
++        open_ids = getattr(adapter, "_aq_inflight_open", None)
++        if open_ids is None:
++            open_ids = adapter._aq_inflight_open = set()
++        open_ids.add(jid)
++        return jid
++    except Exception:
++        logger.debug("[%s] inflight journal: could not note an inbound message", getattr(adapter, "name", "?"),
++                     exc_info=True)
++        return None
++
++
++def _aq_inflight_done(adapter, jid):
++    """The gateway finished with journal entry *jid* (answered, queued durably, refused or ignored)."""
++    if not jid:
++        return
++    try:
++        f = _aq_inflight_file(adapter)
++        open_ids = getattr(adapter, "_aq_inflight_open", None) or set()
++        open_ids.discard(jid)
++        if not f or not os.path.exists(f):
++            return
++        if not open_ids and os.path.getsize(f) > _AQ_INFLIGHT_TRIM_BYTES:
++            os.unlink(f)  # nothing open: a new file starts with the next message
++            return
++        _aq_inflight_append(f, "D %s\n" % jid)
++    except Exception:
++        logger.debug("[%s] inflight journal: could not settle %s", getattr(adapter, "name", "?"), jid, exc_info=True)
++
++
++def _aq_inflight_after(adapter, event, jid):
++    """Settle *jid* when its handling ends: now, or when the session task started for it finishes."""
++    if not jid:
++        return
++    task = getattr(event, "_aq_task", None)
++    if task is not None and hasattr(task, "add_done_callback") and not task.done():
++        task.add_done_callback(lambda _t: _aq_inflight_done(adapter, jid))
++    else:
++        _aq_inflight_done(adapter, jid)
++
++
++def _aq_pid_alive(pid):
++    try:
++        os.kill(pid, 0)
++    except ProcessLookupError:
++        return False
++    except Exception:
++        return True
++    return True
++
++
++def _aq_admitted(message_id):
++    """Whether any agent's state.db already holds an admission for *message_id*: the engine's own
++    recovery owns it then (a replay would answer it twice). Unreadable counts as admitted."""
++    import glob, sqlite3
++    try:
++        from agent.file_safety import _hermes_root_path
++        root = str(_hermes_root_path())
++    except Exception:
++        root = os.path.join(os.path.expanduser("~"), ".hermes")
++    for db in [os.path.join(root, "state.db")] + sorted(glob.glob(os.path.join(root, "profiles", "*", "state.db"))):
++        if not os.path.exists(db):
++            continue
++        conn = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=5)
++        try:
++            if conn.execute("SELECT 1 FROM session_admissions WHERE request_id=? LIMIT 1",
++                            (str(message_id),)).fetchone():
++                return True
++        except sqlite3.OperationalError as exc:
++            if "no such table" not in str(exc):
++                raise
++        finally:
++            conn.close()
++    return False
++
++
++def _aq_inflight_recover_soon(adapter):
++    """Once per adapter: hand the messages a dead engine was holding back to this one."""
++    if getattr(adapter, "_aq_inflight_recovered", False) or not getattr(adapter, "_message_handler", None):
++        return
++    key = _aq_inflight_key(adapter)
++    if not key:
++        return
++    adapter._aq_inflight_recovered = True
++    try:
++        asyncio.get_running_loop().create_task(_aq_inflight_recover(adapter, key))
++    except RuntimeError:
++        adapter._aq_inflight_recovered = False
++
++
++async def _aq_inflight_recover(adapter, key):
++    import base64, glob, pickle
++    for f in sorted(glob.glob(os.path.join(_aq_held_dir(), "%s.inflight-*.lines" % glob.escape(key)))):
++        try:
++            pid = int(f.rsplit(".inflight-", 1)[1].split(".", 1)[0])
++        except (IndexError, ValueError):
++            continue
++        if pid == os.getpid() or _aq_pid_alive(pid):
++            continue  # this engine's own journal, or another engine still running
++        work = f + ".recovering-%d" % os.getpid()
++        try:
++            os.rename(f, work)
++        except OSError:
++            continue  # another engine took it
++        pending, done = {}, set()
++        try:
++            with open(work, encoding="ascii") as fh:
++                for line in fh.read().splitlines():
++                    parts = line.split(" ")
++                    if parts[0] == "J" and len(parts) == 4:
++                        pending[parts[1]] = (int(parts[2]), parts[3])
++                    elif parts[0] == "D" and len(parts) == 2:
++                        done.add(parts[1])
++        except Exception:
++            logger.warning("[%s] inflight journal %s could not be read", adapter.name, os.path.basename(work),
++                           exc_info=True)
++        n = 0
++        for jid, (ts, blob) in pending.items():
++            if jid in done:
++                continue
++            try:
++                event = pickle.loads(base64.b64decode(blob))
++                mid = getattr(event, "message_id", None)
++                if time.time() - ts > _AQ_INFLIGHT_MAX_AGE:
++                    logger.warning("[%s] Not replaying inbound message %s held by stopped engine %d: older than "
++                                   "%d h", adapter.name, mid, pid, _AQ_INFLIGHT_MAX_AGE // 3600)
++                    continue
++                replays = int(getattr(event, "_aq_replays", 0) or 0) + 1
++                if replays > _AQ_INFLIGHT_MAX_REPLAYS:
++                    logger.warning("[%s] Not replaying inbound message %s again: it was already replayed once "
++                                   "and the engine stopped again while handling it", adapter.name, mid)
++                    continue
++                try:
++                    admitted = bool(mid) and await asyncio.to_thread(_aq_admitted, mid)
++                except Exception:
++                    logger.warning("[%s] Not replaying inbound message %s: could not check whether it was "
++                                   "already admitted", adapter.name, mid, exc_info=True)
++                    continue
++                if admitted:
++                    continue  # admitted: the engine's own recovery owns it
++                event._aq_replays = replays
++                event._aq_task = None
++                await adapter.handle_message(event)
++                n += 1
++            except Exception:
++                logger.warning("[%s] An inbound message held by stopped engine %d could not be handled",
++                               adapter.name, pid, exc_info=True)
++        with contextlib.suppress(OSError):
++            os.unlink(work)
++        if n:
++            logger.warning("[%s] Replayed %d inbound message(s) that stopped engine %d received but never "
++                           "admitted", adapter.name, n, pid)
++    # journals of engines that died long ago and were never recovered (another bot identity since)
++    for f in glob.glob(os.path.join(_aq_held_dir(), "*.inflight-*.lines*")):
++        with contextlib.suppress(OSError):
++            if time.time() - os.path.getmtime(f) > 2 * _AQ_INFLIGHT_MAX_AGE:
++                os.unlink(f)
++
+ from utils import normalize_proxy_url
+ from agent.i18n import t
+ from agent.retry_utils import jittered_backoff
+@@ -2395,6 +2629,7 @@ class BasePlatformAdapter(ABC):
+         if handler is not None:  # aqeelos:hold-inbound-during-restart
+             try:
+                 asyncio.get_running_loop().call_later(45, _aq_replay_soon, self)
++                asyncio.get_running_loop().call_later(45, _aq_inflight_recover_soon, self)  # aqeelos:inflight-inbound
+             except RuntimeError:
+                 pass
+ 
+@@ -3992,6 +4227,8 @@ class BasePlatformAdapter(ABC):
+         guard = interrupt_event or asyncio.Event()
+         self._active_sessions[session_key] = guard
+         task = asyncio.create_task(self._process_message_background(event, session_key))
++        with contextlib.suppress(Exception):
++            event._aq_task = task  # aqeelos:inflight-inbound: its journal entry settles when this ends
+         if not self._track_session_task(session_key, task):
+             self._session_tasks.pop(session_key, None)
+             self._release_session_guard(session_key, guard=guard)
+@@ -4093,7 +4330,15 @@ class BasePlatformAdapter(ABC):
+                 )
+             return
+         _aq_replay_soon(self)
++        # aqeelos:inflight-inbound: on disk until handled, so an engine that dies holding it hands it on
++        _aq_inflight_recover_soon(self)
++        _aq_jid = _aq_inflight_note(self, event)
++        try:
++            await self._aq_handle_message_body(event)
++        finally:
++            _aq_inflight_after(self, event, _aq_jid)
+ 
++    async def _aq_handle_message_body(self, event: MessageEvent) -> None:
+         if event.allow_gateway_control:
+             coerce_plaintext_gateway_command(event)
+         # Identity FIRST: every key below (routing check, guard lookup, batch lane) derives from it.
+diff --git a/tests/gateway/test_aqeelos_inflight_inbound.py b/tests/gateway/test_aqeelos_inflight_inbound.py
+new file mode 100644
+index 0000000..ebe9878
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_inflight_inbound.py
+@@ -0,0 +1,156 @@
++"""aqeelos:inflight-inbound: an inbound message is journaled until its handling ends, and one an engine
++died holding (before durable admission) is handled again by the next engine.
++
++Elkiya, 28 Nov 2026: two WhatsApp messages reached the gateway, the loop froze, the liveness watchdog
++exited (code 75) and the messages were never admitted, answered or replayed."""
++import asyncio
++import os
++import sqlite3
++import subprocess
++from types import SimpleNamespace
++
++import pytest
++
++from gateway.platforms import base
++from gateway.platforms.event import MessageEvent
++
++
++def _close(authority):
++    """The test's stores, on either engine layout (authority.db on v0.22, persistence stores on v0.23)."""
++    db = getattr(authority, "db", None)
++    if db is not None:
++        db.close()
++        return
++    from persistence_assembly import close_stores_under
++    close_stores_under(authority.persistence.scope.profile_dir)
++
++
++def _dead_pid():
++    p = subprocess.Popen(["true"])
++    p.wait()
++    return p.pid
++
++
++class _Adapter:
++    """Just what the journal helpers read: a bot identity, a name and handle_message."""
++
++    def __init__(self, token="fixture-token"):
++        self.config = SimpleNamespace(token=token, api_key=None)
++        self.platform = SimpleNamespace(value="discord")
++        self.name = "Discord"
++        self._message_handler = object()
++        self.handled = []
++
++    async def handle_message(self, event):
++        self.handled.append(event)
++
++
++def _event(text="hello", mid="m1"):
++    from gateway.config import Platform
++    from gateway.session import SessionSource
++    return MessageEvent(text=text, message_id=mid,
++                        source=SessionSource(platform=Platform.DISCORD, chat_id="42", chat_type="dm", user_id="42"))
++
++
++@pytest.fixture
++def held(tmp_path, monkeypatch):
++    monkeypatch.setattr(base, "_aq_held_dir", lambda: str(tmp_path))
++    monkeypatch.setattr(base, "_aq_admitted", lambda mid: False)
++    return tmp_path
++
++
++def _as_dead_engine(adapter):
++    """Move this process's journal to the name a dead engine's journal has."""
++    mine = base._aq_inflight_file(adapter)
++    dead = base._aq_inflight_file(adapter, pid=_dead_pid())
++    os.rename(mine, dead)
++    return dead
++
++
++@pytest.mark.asyncio
++async def test_a_message_the_dead_engine_never_finished_is_handled_again(held):
++    adapter = _Adapter()
++    jid = base._aq_inflight_note(adapter, _event("lost one", "m-lost"))
++    assert jid
++    done = base._aq_inflight_note(adapter, _event("answered", "m-done"))
++    base._aq_inflight_done(adapter, done)
++    assert os.stat(base._aq_inflight_file(adapter)).st_mode & 0o777 == 0o600  # message text: owner only
++    dead = _as_dead_engine(adapter)
++
++    await base._aq_inflight_recover(adapter, base._aq_inflight_key(adapter))
++
++    assert [e.text for e in adapter.handled] == ["lost one"]
++    assert adapter.handled[0]._aq_replays == 1
++    assert not os.path.exists(dead)
++
++
++@pytest.mark.asyncio
++async def test_an_admitted_or_already_replayed_message_is_not_handled_again(held, monkeypatch):
++    adapter = _Adapter()
++    monkeypatch.setattr(base, "_aq_admitted", lambda mid: mid == "m-admitted")
++    base._aq_inflight_note(adapter, _event("admitted", "m-admitted"))
++    again = _event("replayed before", "m-again")
++    again._aq_replays = 1  # the engine died again while handling its replay
++    base._aq_inflight_note(adapter, again)
++    _as_dead_engine(adapter)
++
++    await base._aq_inflight_recover(adapter, base._aq_inflight_key(adapter))
++
++    assert adapter.handled == []
++
++
++@pytest.mark.asyncio
++async def test_a_live_engines_journal_and_commands_are_left_alone(held):
++    adapter = _Adapter()
++    assert base._aq_inflight_note(adapter, _event("/restart", "m-cmd")) is None
++    base._aq_inflight_note(adapter, _event("in progress", "m-live"))
++    mine = base._aq_inflight_file(adapter)
++
++    await base._aq_inflight_recover(adapter, base._aq_inflight_key(adapter))
++
++    assert adapter.handled == []
++    assert os.path.exists(mine)
++
++
++def test_whatsapp_bridge_is_keyed_by_its_session_folder(held):
++    adapter = _Adapter(token="")
++    assert base._aq_inflight_key(adapter) is None
++    adapter._session_path = "/srv/whatsapp/session"
++    adapter.platform = SimpleNamespace(value="whatsapp")
++    assert base._aq_inflight_key(adapter).startswith("whatsapp-")
++
++
++def test_admitted_reads_every_agents_state_db(tmp_path, monkeypatch):
++    import agent.file_safety as fs
++    monkeypatch.setattr(fs, "_hermes_root_path", lambda: tmp_path)
++    (tmp_path / "profiles" / "sesa").mkdir(parents=True)
++    db = sqlite3.connect(tmp_path / "profiles" / "sesa" / "state.db")
++    db.execute("CREATE TABLE session_admissions (request_id TEXT)")
++    db.execute("INSERT INTO session_admissions VALUES ('3A2F9804F2C59EC6770B')")
++    db.commit()
++    db.close()
++    sqlite3.connect(tmp_path / "state.db").close()  # a root database without the table
++    assert base._aq_admitted("3A2F9804F2C59EC6770B")
++    assert not base._aq_admitted("3A-NEVER-ADMITTED")
++
++
++@pytest.mark.asyncio
++async def test_a_handled_inbound_turn_leaves_nothing_open(monkeypatch, tmp_path):
++    """Real GatewayRunner, DiscordAdapter and SessionAuthority: the entry settles when the turn ends."""
++    from tests.gateway.test_watch_notification_reset_pin import _gateway
++    monkeypatch.setattr(base, "_aq_held_dir", lambda: str(tmp_path))
++    runner, authority, entry = await _gateway(monkeypatch)
++    try:
++        from gateway.config import Platform
++        adapter = runner.adapters[Platform.DISCORD]
++        for _ in range(200):
++            if not getattr(adapter, "_aq_inflight_open", None):
++                break
++            await asyncio.sleep(0.05)
++        assert not adapter._aq_inflight_open
++        lines = open(base._aq_inflight_file(adapter), encoding="ascii").read().splitlines()
++        started = {line.split(" ")[1] for line in lines if line.startswith("J ")}
++        settled = {line.split(" ")[1] for line in lines if line.startswith("D ")}
++        assert started and started == settled
++    finally:
++        _close(authority)

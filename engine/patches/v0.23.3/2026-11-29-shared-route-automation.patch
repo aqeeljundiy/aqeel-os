@@ -1,0 +1,3 @@
+# Not needed on v0.23.3: upstream's snapshot_automation (gateway/session_automation.py) compares the session key the committed
+# source resolves to with the route's key ("its labels, first speaker and stored profile drift from the latest committed turn"),
+# not the exact source, so a wake in a shared group topic is admitted whoever spoke last. An empty copy counts as in place.

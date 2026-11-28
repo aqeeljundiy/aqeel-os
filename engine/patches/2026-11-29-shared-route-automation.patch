@@ -1,0 +1,181 @@
+diff --git a/gateway/session_automation.py b/gateway/session_automation.py
+index e29c008..8b123b1 100644
+--- a/gateway/session_automation.py
++++ b/gateway/session_automation.py
+@@ -330,6 +330,36 @@ def _route_identity(source):
+     return {key: value for key, value in source.to_dict().items() if key != 'message_id'}
+ 
+ 
++# aqeelos:shared-route-automation: who sent the last message, not which chat or topic it is.
++_SENDER_FIELDS = frozenset({'user_id', 'user_name', 'user_id_alt'})
++
++
++def _same_route(runner, committed, synthetic):
++    """Whether the committed human source and a synthetic wake's source are the same route.
++
++    A wake's source is the route's stored origin (its FIRST sender) and the committed envelope is the
++    route's LAST human message. In a route several people share (a group, or a forum topic, whose
++    session key has no participant) those two differ by sender whenever someone other than the first
++    sender spoke last, and the exact comparison refused every wake there with ``admission_conflict``
++    for ever (Elkiya, 27 Nov 2026: three finished delegations retried every minute for days in a
++    shared Telegram topic). The sender is ignored only outside DMs and when both sources build the
++    same session key, so a DM or a per-user group route (``group_sessions_per_user``) still needs the
++    exact sender."""
++    if _route_identity(committed) == _route_identity(synthetic):
++        return True
++    if 'dm' in (committed.chat_type, synthetic.chat_type):
++        return False
++    try:
++        key = runner.session_store._generate_session_key
++        if key(committed) != key(synthetic):
++            return False
++    except Exception:  # health: allow BLE001 -- no key, no proof: keep the exact comparison's refusal
++        return False
++    def route_only(source):
++        return {k: v for k, v in _route_identity(source).items() if k not in _SENDER_FIELDS}
++    return route_only(committed) == route_only(synthetic)
++
++
+ def committed_route_envelope(authority, entry):
+     """The route's last committed native envelope with connector provenance (what a producer turn
+     borrows), or ``None`` while no human message was admitted there."""
+@@ -366,7 +396,7 @@ def snapshot_automation(authority, adapter, event, identity):
+         key: value for key, value in envelope.items() if key != 'media'}}, runner)
+     # Synthetic wakes clear ``message_id`` (#52694, #123097) while the committed human source keeps
+     # it, so compare the routing/provenance identity, never the platform reply anchor.
+-    if (_route_identity(restored.source) != _route_identity(event.source)
++    if (not _same_route(runner, restored.source, event.source)
+             or runner._adapter_for_source(restored.source) is not adapter):
+         raise RuntimeStoreError('admission_conflict')
+     provenance = deepcopy(envelope['provenance'])
+diff --git a/tests/gateway/test_aqeelos_shared_route_automation.py b/tests/gateway/test_aqeelos_shared_route_automation.py
+new file mode 100644
+index 0000000..d92cbfc
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_shared_route_automation.py
+@@ -0,0 +1,125 @@
++"""aqeelos:shared-route-automation: a wake is admitted in a route several people share even when the
++last person who wrote there is not the route's first sender.
++
++The wake's source is the route's stored origin (first sender); the committed envelope it borrows is
++the last human message. In a shared group thread the two differ by sender, and the exact comparison
++refused every wake there with ``admission_conflict`` for ever (Elkiya, 27 Nov 2026: three finished
++delegations in a shared Telegram topic, retried every minute for days)."""
++import queue
++from types import SimpleNamespace
++
++import pytest
++
++from tests.waiting import async_wait_until
++from tests.gateway.test_watch_notification_reset_pin import _queued_admissions, _settled
++
++
++def _close(authority):
++    """The test's stores, on either engine layout (authority.db on v0.22, persistence stores on v0.23)."""
++    db = getattr(authority, "db", None)
++    if db is not None:
++        db.close()
++        return
++    from persistence_assembly import close_stores_under
++    close_stores_under(authority.persistence.scope.profile_dir)
++
++
++def _runner(group_sessions_per_user=True):
++    from gateway.session import build_session_key
++
++    def key(source):
++        return build_session_key(source, group_sessions_per_user=group_sessions_per_user)
++    return SimpleNamespace(session_store=SimpleNamespace(_generate_session_key=key))
++
++
++def _src(**kw):
++    from gateway.config import Platform
++    from gateway.session import SessionSource
++    base = dict(platform=Platform.TELEGRAM, chat_id='-100200', chat_type='group', chat_name='Team',
++                thread_id='1', user_id='111', user_name='first')
++    base.update(kw)
++    return SessionSource(**base)
++
++
++@pytest.mark.parametrize('per_user', [True, False])
++def test_shared_topic_ignores_who_spoke_last(per_user):
++    from gateway.session_automation import _same_route
++    assert _same_route(_runner(per_user), _src(user_id='222', user_name='second'), _src())
++
++
++def test_a_different_chat_or_topic_is_still_refused():
++    from gateway.session_automation import _same_route
++    assert not _same_route(_runner(), _src(thread_id='2'), _src())
++    assert not _same_route(_runner(), _src(chat_id='-100300'), _src())
++    assert not _same_route(_runner(), _src(chat_name='Renamed'), _src())
++
++
++def test_per_user_routes_still_need_the_exact_sender():
++    from gateway.session_automation import _same_route
++    # a group without a topic under group_sessions_per_user: the session key names the participant
++    assert not _same_route(_runner(True), _src(thread_id=None, user_id='222', user_name='second'),
++                           _src(thread_id=None))
++    # a DM stays exact as upstream tests it (test_native_completion_wake_refuses_other_source_drift)
++    assert not _same_route(_runner(), _src(chat_type='dm', thread_id=None, user_name='renamed'),
++                           _src(chat_type='dm', thread_id=None))
++
++
++def test_a_runner_without_keys_keeps_the_exact_comparison():
++    from gateway.session_automation import _same_route
++    assert not _same_route(SimpleNamespace(), _src(user_id='222'), _src())
++
++
++@pytest.mark.asyncio
++async def test_notice_is_admitted_after_another_member_wrote_last(monkeypatch):
++    """Real GatewayRunner, DiscordAdapter, SessionAuthority and drain over SQLite; no agent turn runs."""
++    from gateway.config import GatewayConfig, Platform, PlatformConfig
++    from gateway.platforms.base import SendResult
++    from gateway.platforms.event import MessageEvent
++    from gateway.run import GatewayRunner
++    from gateway.session_authority import SessionAuthority, initialize_session_authority
++    from gateway.session_results import execution_result
++    from plugins.platforms.discord.adapter import DiscordAdapter
++
++    monkeypatch.setenv('DISCORD_ALLOWED_USERS', '42,43')
++    runner = GatewayRunner(GatewayConfig())
++    adapter = DiscordAdapter(PlatformConfig(enabled=True, token='fixture-token', typing_indicator=False))
++    adapter.gateway_runner = runner
++    runner.adapters = {Platform.DISCORD: adapter}
++    authority = await initialize_session_authority(runner, profile_id='default', instance_id='owner')
++    runner._wire_adapter_handlers(adapter)
++
++    async def send(chat_id, content, reply_to=None, metadata=None):
++        return SendResult(success=True, message_id='sent')
++
++    async def turn(event, source, quick_key, run_generation):
++        captured = execution_result.get()
++        if captured is not None:
++            captured['result'] = {'final_response': 'reply', 'messages': []}
++        return 'reply'
++    monkeypatch.setattr(adapter, 'send', send)
++    monkeypatch.setattr(runner, '_handle_message_with_agent', turn)
++    try:
++        first = adapter.build_source(chat_id='900', chat_type='group', user_id='42', thread_id='7')
++        second = adapter.build_source(chat_id='900', chat_type='group', user_id='43', thread_id='7')
++        key = runner.session_store._generate_session_key(first)
++        assert runner.session_store._generate_session_key(second) == key, 'a shared thread route'
++        for source, mid in ((first, 'm1'), (second, 'm2')):  # the first sender, then another member
++            await adapter.handle_message(MessageEvent(text='hello', source=source, message_id=mid))
++            await async_wait_until(lambda: _settled(authority, runner.session_store.peek_session_id(key)),
++                                   timeout=15, what='the inbound turn to settle')
++        entry = runner.session_store.lookup_by_session_key(key)
++        assert entry.origin.user_id == '42'
++        monkeypatch.setattr(SessionAuthority, '_schedule', lambda self, ref: None)
++        pending = queue.Queue()
++        pending.put({
++            'type': 'watch_match', 'event_id': 'watch_match-1', 'session_id': 'proc_watch', 'started_at': 1.0,
++            'session_key': key, 'parent_session_id': entry.session_id, 'platform': 'discord',
++            'chat_type': 'group', 'chat_id': '900', 'thread_id': '7', 'user_id': '42',
++            'command': 'tail -f build.log', 'pattern': 'READY', 'output': 'READY', 'suppressed': 0,
++            'seq': 1, 'interval': 60, 'elapsed': 60, 'omitted': 0,
++        })
++        await runner._drain_watch_notifications(pending)
++        assert pending.empty(), 'admitted, not requeued with admission_conflict'
++        assert [row['status'] for row in _queued_admissions(authority, entry.session_id)] == ['queued']
++    finally:
++        _close(authority)

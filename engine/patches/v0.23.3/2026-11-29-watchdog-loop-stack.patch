@@ -1,0 +1,2 @@
+# Not needed on v0.23.3: upstream's gateway/shutdown_watchdog.py passes loop_thread_id to _write_watchdog_dump and writes the
+# event loop thread's own stack (_format_loop_thread_section) before faulthandler's all-threads dump. An empty copy counts as in place.
