@@ -874,9 +874,16 @@ PAGES.models=async(p,el)=>{const gone=pageTok(el);
    else{const t=tasks.find(x=>x.task===task)||{task};if(val==='auto|'){t.provider='auto';t.model=''}else{t.provider=provider;t.model=model}const n=tasks.filter(pinned).length;
     const nw=el.querySelector(`[data-now="${CSS.escape(task)}"]`);if(nw)nw.textContent=nowUses(t);const c=el.querySelector('#auxCount');if(c)c.textContent=n?n+' set by hand · '+(tasks.length-n)+' automatic':'All '+tasks.length+' automatic';
     toast(auxLabel(task,tasks)+(val==='auto|'?' is automatic again':' model saved'))}}catch(e){back(sel);fail(e)}};
- $('#mMain').onchange=async e=>{const s=e.target;try{if(await setMainModel(viewing(),s.value,s.dataset.was)){s.dataset.was=s.value;markCurrent(s)}else back(s)}catch(er){back(s);fail(er)}};
+ const GVAR=/^(.+)-(minimal|low|medium|high|xhigh|max|ultra)$/;
+ const mEffOf=(prov,mod)=>{const p=authed.find(x=>x.slug===prov);const m=GVAR.exec(mod||'');if(!p||!m)return null;const base=m[1];const vs=p.models.filter(x=>GVAR.exec(x)?.[1]===base);return vs.length>=2?{base,effort:m[2],byEff:Object.fromEntries(vs.map(x=>[GVAR.exec(x)[2],x]))}:null};
+ const syncEffortFromMain=()=>{const [pv,...mm]=($('#mMain').value||'|').split('|'),mod=mm.join('|'),gv=mEffOf(pv,mod);if(gv&&EFFORTS.includes(gv.effort)){$('#mEffort').value=gv.effort;Chat.setEffort(gv.effort)}};
+ syncEffortFromMain();
+ $('#mMain').onchange=async e=>{const s=e.target;try{if(await setMainModel(viewing(),s.value,s.dataset.was)){s.dataset.was=s.value;markCurrent(s);syncEffortFromMain()}else back(s)}catch(er){back(s);fail(er)}};
  $$('[data-aux]').forEach(s=>s.onchange=e=>setModel('auxiliary',e.target.value,s.dataset.aux,s));
- $('#mEffort').onchange=async e=>{try{await saveConfigPatch(c=>{c.agent=c.agent||{};c.agent.reasoning_effort=e.target.value});Chat.setEffort(e.target.value);toast('Default effort: '+(EFFORT_LABEL[e.target.value]||e.target.value))}catch(er){fail(er)}};
+ $('#mEffort').onchange=async e=>{const eff=e.target.value;try{await saveConfigPatch(c=>{c.agent=c.agent||{};c.agent.reasoning_effort=eff});Chat.setEffort(eff);
+  const s=$('#mMain'),[pv,...mm]=(s?.value||'|').split('|'),mod=mm.join('|'),gv=mEffOf(pv,mod);
+  if(gv&&gv.byEff[eff]&&gv.byEff[eff]!==mod){const nv=pv+'|'+gv.byEff[eff];if(await setMainModel(viewing(),nv,s.dataset.was)){s.value=nv;s.dataset.was=nv;markCurrent(s);return}}
+  toast('Default effort: '+(EFFORT_LABEL[eff]||eff))}catch(er){fail(er)}};
 };
 async function saveConfigPatch(fn,prof){const q='/config'+(prof?'?profile='+encodeURIComponent(prof):'');const c=await H(q);fn(c);await put(H,q,{config:c})}
 ACT['ov-add']=async()=>{const models=await G('/api/model/options');const all=(models.providers||[]).filter(usableProvider).flatMap(x=>x.models);const d=drawer('Effort for one model',`<label>Model</label><select id="ovM">${[...new Set(all)].map(m=>`<option value="${esc(m)}">${esc(modelLabel(m))} · ${esc(m)}</option>`).join('')}</select><label>Effort</label><select id="ovE">${EFFORTS.map(e=>`<option value="${e}" ${e==='medium'?'selected':''}>${EFFORT_LABEL[e]}</option>`).join('')}</select>`,`<button class="ghost" data-act="close">Cancel</button><button class="primary" id="ovGo">Save</button>`);d.querySelector('#ovGo').onclick=async()=>{try{await saveConfigPatch(c=>{c.agent=c.agent||{};c.agent.reasoning_overrides={...(c.agent.reasoning_overrides||{}),[$('#ovM').value]:$('#ovE').value}});closeLayers();toast('Saved');reload()}catch(e){fail(e)}}};

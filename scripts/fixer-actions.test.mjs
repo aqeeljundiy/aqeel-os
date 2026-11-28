@@ -68,8 +68,9 @@ await t('config: allowed keys only, validated values, a copy first, nothing else
  assert.equal((await A.repair('config_set',{agent:'a1',key:'agent.restart_drain_timeout',value:'600'},ctx())).json.changed,false,'already so: no new copy');
  await A.repair('config_set',{agent:'a1',key:'agent.reasoning_effort',value:'high'},ctx());assert.match(await read(cfg('a1')),/reasoning_effort: high\n/);
  const j=await A.journal('i1-1');assert.equal(j.length,1,'one file');assert.equal(await read(j[0].backup),CONFIG,'the first copy is the original');assert.equal(j[0].file,cfg('a1'));
- for(const [key,value] of [['terminal.backend','local'],['model.provider','x'],['agent.restart_drain_timeout','-1'],['agent.restart_drain_timeout','5000'],['agent.restart_drain_timeout','1e2'],['agent.restart_drain_timeout','300\nterminal: x'],['agent.reasoning_effort','max'],['mcp_servers.x.url','http://evil'],['__proto__.x','1'],['../x.y','1'],['model.default','nope-model'],['model.default','a b'],['model.default','x\nterminal.backend: local']])
+ for(const [key,value] of [['terminal.backend','local'],['model.provider','x'],['agent.restart_drain_timeout','-1'],['agent.restart_drain_timeout','5000'],['agent.restart_drain_timeout','1e2'],['agent.restart_drain_timeout','300\nterminal: x'],['agent.reasoning_effort','extreme'],['mcp_servers.x.url','http://evil'],['__proto__.x','1'],['../x.y','1'],['model.default','nope-model'],['model.default','a b'],['model.default','x\nterminal.backend: local']])
   await bad(A.repair('config_set',{agent:'a1',key,value},ctx()),null);
+ assert.equal((await A.repair('config_set',{agent:'a1',key:'agent.reasoning_effort',value:'xhigh'},ctx())).json.ok,true,'xhigh effort is valid');
  assert.equal((await A.repair('config_set',{agent:'a1',key:'model.default',value:'claude-opus-5-5[1m]'},ctx())).json.ok,true,'a model another agent already uses is fine');
  assert.match(await read(cfg('a1')),/terminal:\n  backend: ssh/,'nothing else changed')});
 

@@ -10,13 +10,17 @@ import path from 'node:path';
 import {writeStore} from './store.mjs';
 
 const RETIRED=new Set(['gemini-subscription']);
-const GROUP=slug=>/claude-subscription|^anthropic$/.test(slug)?'Claude':slug==='openai-codex'||slug==='openai-api'?'ChatGPT':/antigravity|^gemini/.test(slug)?'Google':'Other';
-const VARIANT=/^(.+)-(minimal|low|medium|high|xhigh|max)$/;
-const ORDER=['none','minimal','low','medium','high','xhigh','max'];
-// the efforts a model takes, from its family (Google: from its own names, folded below)
-export function effortsOf(slug,model,cap={}){if(cap.reasoning===false)return [];const m=String(model).toLowerCase(),off=cap.can_disable_reasoning?['none']:[];
- if(/claude|anthropic\//.test(m)||/claude-subscription|^anthropic$/.test(slug))return [...off,'low','medium','high','xhigh','max'];
- if(/gpt|openai\//.test(m)||/openai/.test(slug))return [...off,'minimal','low','medium','high','xhigh'];
+const baseSlug=s=>String(s||'').split('#')[0];
+const GROUP=slug=>{const b=baseSlug(slug);return /claude-subscription|^anthropic$/.test(b)?'Claude':b==='openai-codex'||b==='openai-api'?'ChatGPT':/antigravity|^gemini/.test(b)?'Google':'Other'};
+const VARIANT=/^(.+)-(minimal|low|medium|high|xhigh|max|ultra)$/;
+const ORDER=['none','minimal','low','medium','high','xhigh','max','ultra'];
+// the efforts a model takes, from its provider capabilities when reported, else from its family (Google: folded below)
+export function effortsOf(slug,model,cap={}){if(cap.reasoning===false)return [];
+ const rep=Array.isArray(cap.supported_efforts)?cap.supported_efforts:Array.isArray(cap.reasoning_efforts)?cap.reasoning_efforts:null;
+ if(rep&&rep.length){const norm=[...new Set(rep.map(x=>String(x||'').toLowerCase()).filter(x=>ORDER.includes(x)))].sort((a,b)=>ORDER.indexOf(a)-ORDER.indexOf(b));if(norm.length)return norm}
+ const b=baseSlug(slug),m=String(model).toLowerCase(),off=cap.can_disable_reasoning?['none']:[];
+ if(/claude|anthropic\//.test(m)||/claude-subscription|^anthropic$/.test(b))return [...off,'low','medium','high','xhigh','max'];
+ if(/gpt|openai\//.test(m)||/openai/.test(b))return [...off,'minimal','low','medium','high','xhigh'];
  return [...off,'low','medium','high']}
 // the context window a model has (known families; otherwise unknown)
 export function contextOf(model){const m=String(model).toLowerCase();if(/\[1m\]|-1m\b/.test(m))return 1_000_000;const k=/-(\d{3,4})k\b/.exec(m);if(k)return +k[1]*1000;
@@ -31,8 +35,8 @@ export function buildCatalog(options,{seen={},allow=[],now=Date.now(),newFor=7*8
  const small=ctx=>ctx&&need&&ctx<need*1.1?'Too small for this agent: its larger requests are about '+Math.round(need/1000)+'k tokens, this model holds '+Math.round(ctx/1000)+'k':'';
  // a model that keeps failing this agent's work says so (ledger.mjs modelStats: 3 failures or more, a third of its calls or more)
  const warnOf=(slug,ids,ctx)=>small(ctx)||((slug,ids)=>{let c=0,e=0,last='';for(const id of ids){const x=stats[slug+'|'+id];if(x){c+=x.calls;e+=x.errors;last=x.last||last}}return e>=3&&e>=(c+e)/3?'Failed '+e+' of '+(c+e)+' calls for this agent this week'+(last?': '+last:''):''})(slug,ids);
- for(const p of options?.providers||[]){if(!p.authenticated||RETIRED.has(p.slug)||!(p.models||[]).length)continue;
-  if(/nous/i.test(p.slug+' '+(p.name||''))&&!allow.includes(p.slug))continue;if(p.slug==='anthropic'&&!allow.includes('anthropic'))continue;
+ for(const p of options?.providers||[]){const bs=baseSlug(p.slug);if(!p.authenticated||RETIRED.has(bs)||!(p.models||[]).length)continue;
+  if(/nous/i.test(p.slug+' '+(p.name||''))&&!allow.includes(p.slug)&&!allow.includes(bs))continue;if(bs==='anthropic'&&!allow.includes('anthropic')&&!allow.includes(p.slug))continue;
   const caps=p.capabilities||{},ms=[...new Set((p.models||[]).filter(x=>typeof x==='string'))],fam={},plain=[];
   // Google's names carry the effort: one model per family when there are two efforts or more
   for(const m of ms){const v=GROUP(p.slug)==='Google'?VARIANT.exec(m):null;if(v){(fam[v[1]]||=[]).push([v[2],m])}else plain.push(m)}

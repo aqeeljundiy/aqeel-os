@@ -31,6 +31,9 @@ import {createStaleReplayCheck} from './stale-replay.mjs';   // 29 Nov 2026: a d
 /* ---------- the parts that only decide (tested) ---------- */
 const TS=/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)(?:,(\d{1,3}))?\s/;
 const AUTHY=/oauth|unauthori[sz]ed|\b401\b|invalid_grant|invalid_token|hermes mcp login|sign[- ]?in/i;
+const MISSING_SECRET=/\$\{[A-Z0-9_]+\}.*not set|not set in this profile['’]s \.env|secret source|missing required env/i;
+const UPSTREAM_DOWN=/\b(502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\b/i;
+const classifyErr=s=>AUTHY.test(s)?'signin':MISSING_SECRET.test(s)?'config':'failed';
 const names=s=>[...String(s||'').matchAll(/'([^']+)'/g)].map(m=>m[1]);
 // "a (why); b (why (more))": the names, split only where the brackets are closed
 export function splitFailed(s){const out=[];let d=0,cur='';for(let i=0;i<s.length;i++){const ch=s[i];if(ch==='(')d++;else if(ch===')')d--;
@@ -45,9 +48,9 @@ export function parseLogLine(l){const m=TS.exec(l||'');if(!m)return [];const t=D
  // a tool of a server that just worked is the best proof it works (the engine's Test crashed with HTTP 500 on the main agent's
  // two Slack servers while she used them all day, 31 Oct 2026): its name is the server's with - as _
  if(x=/agent\.tool_executor: tool mcp__([a-z0-9_]+?)__[\w-]+ completed/i.exec(l))return [{t,kind:'ok',server:x[1],used:true}];
- if(x=/Failed to connect to MCP server '([^']+)'(?: \(command=[^)]*\))?: (.*)$/.exec(l))return [{t,kind:AUTHY.test(x[2])?'signin':'failed',server:x[1],reason:x[2].slice(0,200)}];
+ if(x=/Failed to connect to MCP server '([^']+)'(?: \(command=[^)]*\))?: (.*)$/.exec(l))return [{t,kind:classifyErr(x[2]),server:x[1],reason:x[2].slice(0,200)}];
  if(x=/MCP: (?:registered )?\d+ tool\(s\) from \d+ server\(s\) \(\d+ failed: (.*)\)\s*$/.exec(l))return splitFailed(x[1]).filter(f=>!/not attempted|retry cooldown/i.test(f.reason)).map(f=>(   // skipped for its cooldown (another copy holds it) is not a failure
-  {t,kind:AUTHY.test(f.reason)?'signin':'failed',server:f.server,reason:f.reason.slice(0,200)}));
+  {t,kind:classifyErr(f.reason),server:f.server,reason:f.reason.slice(0,200)}));
  if(x=/MCP servers reconciled with config \(([^)]*)\): removed=\[([^\]]*)\] added=\[([^\]]*)\]/.exec(l))return [{t,kind:'reconciled',label:x[1],removed:names(x[2]),added:names(x[3])}];
  if(x=/'([^']+)' is not a known tool name/.exec(l))return [{t,kind:'unknown-tool',tool:x[1]}];
  return []}
@@ -58,6 +61,7 @@ export function serverOfTool(tool,byServer){const m=/^mcp__(.+?)__/.exec(tool||'
 export function apply(rec,ev){
  if(ev.kind==='ok'){rec.conn='up';if(rec.state!=='ok'){rec.state='ok';rec.since=0;rec.reason=''}rec.okAt=ev.t;return rec}
  if(ev.kind==='signin'){rec.conn='down';if(rec.state!=='signin'){rec.state='signin';rec.since=ev.t}rec.reason=ev.reason||'needs someone to sign in';return rec}
+ if(ev.kind==='config'){rec.conn='down';if(rec.state!=='config'){rec.state='config';rec.since=ev.t}rec.reason=ev.reason||'missing secret or configuration';return rec}
  if(ev.kind==='parked'){rec.conn='down';if(rec.state!=='parked')rec.since=ev.t;rec.state='parked';rec.reason=ev.reason||rec.reason||'';return rec}
  if(ev.kind==='probing'){rec.conn='down';if(!['parked','probing'].includes(rec.state)){rec.state='probing';rec.since=ev.t}return rec}
  if(ev.kind==='failed'){rec.conn='down';if(!rec.state||rec.state==='ok'||rec.state==='missing'){rec.state='failing';rec.since=ev.t}rec.reason=ev.reason||rec.reason||'';return rec}
@@ -66,7 +70,7 @@ export function apply(rec,ev){
  if(ev.kind==='unknown-tool'){rec.toolAt=ev.t;rec.tool=ev.tool;if(rec.conn!=='up'&&(!rec.state||rec.state==='ok')){rec.state='missing';rec.since=ev.t;rec.reason='an agent called '+ev.tool+' and it was not there'}return rec}
  return rec}
 // what to do about one server now: nothing, a fix, tell that it needs a sign-in, or wait (tried less than 30 min ago)
-export function nextStep(rec,now,{stdio=false,every=30*60e3}={}){if(!rec?.state||rec.state==='ok')return 'none';if(rec.state==='signin')return 'signin';
+export function nextStep(rec,now,{stdio=false,every=30*60e3}={}){if(!rec?.state||rec.state==='ok')return 'none';if(rec.state==='signin')return 'signin';if(rec.state==='config')return 'config';
  const age=now-(rec.since||now),due=rec.state==='parked'||rec.state==='missing'||rec.state==='broken'||rec.state==='failing'&&age>=(stdio?10:30)*60e3||rec.state==='probing'&&age>=30*60e3;
  if(!due)return 'none';return mayTry(rec,now,every)?'repair':'wait'}
 export const mayTry=(rec,now,every=30*60e3)=>!rec?.lastTry||now-rec.lastTry>=every;
@@ -247,8 +251,9 @@ export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConf
  // the whole fix for one server; returns what happened (and tells the owner)
  function repair(a,s,{force=false,why=''}={}){return lane(a,async()=>{await load();const r=rec(a,s),now=Date.now();
   if(!force&&!mayTry(r,now))return {ok:false,why:'tried less than 30 min ago',wait:true};
-  const c=(await servers(a))[s];if(!c)return {ok:false,why:'it is no longer in the agent’s settings'};
+  const c=(await servers(a))[s];if(!c||!enabled(c)){delete db.servers[key(a,s)];forget('srv|'+key(a,s)+'|');await save();return {ok:true,removed:true,why:'it is no longer in the agent’s settings'}}
   if(readOnly)return {ok:false,why:'read only'};if(c.auth==='oauth'&&r.state==='signin'&&!force)return {ok:false,signin:true,why:'needs someone to sign in'};
+  if(r.state==='config'&&!force)return {ok:false,config:true,why:r.reason||'missing secret or configuration'};
   r.lastTry=now;r.tries=(r.tries||0)+1;await save();if(!force){await quiet();await scanLogs();if(r.state==='ok')return {ok:true,already:true,steps:[]}}const steps=[];
   // 1. a broken Python environment under it
   if(c.command){const x=await inspect(c);for(const v of x.venvs){const b=await rebuildVenv(v,{imports:false});if(!b.ok)return fail(a,s,'its Python environment '+v+' could not be built again: '+b.why,steps);if(!b.already)steps.push('rebuilt '+v+' ('+b.packages+' packages)')}
@@ -257,7 +262,10 @@ export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConf
   // 2. the engine's own Test (a fresh copy); the live one may still be parked
   // a Test that crashes (HTTP 5xx) while the server's tools worked in the last 6 hours says nothing about the server
   const t=await test(a,s);if(!t.ok&&/HTTP 5\d\d|Internal Server Error/i.test(t.why)&&r.okAt&&now-r.okAt<6*3600e3){r.state='ok';r.since=0;r.reason='';await save();return {ok:true,already:true,steps:['its tools worked '+Math.round((now-r.okAt)/60e3)+' min ago; the engine’s Test is what failed']}}
-  if(!t.ok){if(AUTHY.test(t.why)){r.state='signin';r.reason=t.why;await save();return {ok:false,signin:true,why:t.why}}return fail(a,s,'the engine’s Test fails: '+t.why,steps)}
+  if(!t.ok){if(AUTHY.test(t.why)){r.state='signin';r.reason=t.why;await save();return {ok:false,signin:true,why:t.why}}
+   if(MISSING_SECRET.test(t.why)){r.state='config';r.reason=t.why;r.failWhy=t.why;await save();return {ok:false,config:true,why:t.why}}
+   if(UPSTREAM_DOWN.test(t.why)){r.failWhy=t.why;await save();return {ok:false,upstream:true,why:t.why}}
+   return fail(a,s,'the engine’s Test fails: '+t.why,steps)}
   // 3. the engine connects it again
   const rc=await reconnect(a,s,c);if(!rc.ok)return fail(a,s,rc.why,steps);steps.push('reconnected'+(rc.added?'':' (the engine did not confirm it yet)'));
   const t2=await test(a,s);if(!t2.ok)return fail(a,s,'after reconnecting, the engine’s Test fails: '+t2.why,steps);
@@ -278,8 +286,14 @@ export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConf
   x.failWhy=b.why;await save();await say('venv|'+dir+'|failed','The Python environment '+path.basename(dir)+' is broken and could not be built again',{detail:String(b.why).replace(/\.$/,'')+'. Open System › Health to try again.',whatsapp:true});return b}
 
  /* ---------- the passes ---------- */
- async function fixPass(){const now=Date.now();const out=[];const signins={};
-  for(const r of Object.values(db.servers)){const st=nextStep(r,now,{stdio:!!r.stdio});
+ async function fixPass(){const now=Date.now();const out=[];const signins={};const cfgs=new Map();let pruned=false;
+  for(const r of Object.values(db.servers)){
+   if(!cfgs.has(r.agent))cfgs.set(r.agent,await servers(r.agent));
+   const cur=cfgs.get(r.agent)[r.name];
+   if(!cur||!enabled(cur)){delete db.servers[key(r.agent,r.name)];forget('srv|'+key(r.agent,r.name)+'|');pruned=true;continue}
+   const st=nextStep(r,now,{stdio:!!r.stdio});
+   // missing secret/env var: notify once (never loop auto-repairing a secret the fixer cannot invent)
+   if(st==='config'){await say('srv|'+key(r.agent,r.name)+'|config',nameOf(r.agent)+': the tool server "'+r.name+'" is missing a secret or setting',{detail:String(r.reason||'').replace(/\.$/,'')+'. Add the key under Models › Keys, or remove "'+r.name+'" if this agent does not need it. aqeelOS will not retry it by itself.',every:Infinity});continue}
    // an app nobody ever signed in to for this agent (no saved sign-in, e.g. an app Sela kept unsigned on purpose
    // 25 Oct 2026) is not a problem: it stays quiet; only a sign-in that existed and was lost is reported
    if(st==='signin'&&!await signedBefore(r.agent,r.name)){r.unused=true;continue}
@@ -299,6 +313,7 @@ export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConf
    delete db.sent[t];for(const k of Object.keys(db.told))if(k.startsWith('srv|'+m[1]+'|signin|'))delete db.told[k];
    if(LIVE&&!readOnly)tell('',{info:true,resolve:t}).catch(()=>{})}
   for(const [dir,v] of Object.entries(db.venvs))if(v.state==='broken'&&!Object.values(db.servers).some(r=>r.venvs?.includes(dir))&&mayTry(v,now))out.push(repairVenv(dir).catch(e=>({ok:false,why:e.message})));
+  if(pruned)await save();
   return Promise.all(out)}
  // the fixes of earlier days, once a day in the daytime (today's wait for tomorrow)
  async function digest(){if(!db.digest.length)return;const now=Date.now(),tz=await zone(),day=localDate(now,tz);if(db.digestDay===day||!isDaytime(now,tz))return;

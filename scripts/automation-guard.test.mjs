@@ -87,3 +87,9 @@ test('a skip list that says a post is unavailable is not a missing tool (25 Nov 
  assert.equal(toolFailed(r),null);
  assert.ok(toolFailed('google_sheets is unavailable right now, so the sync stopped.'));
  assert.ok(toolFailed('The MCP server for airtable is not available.'))});
+
+test('missing secret/env var is classified as config, never retried by auto-repair',()=>{
+ const ev=parseLogLine("2026-11-29 02:07:00 Failed to connect to MCP server 'design-srv': MCP server 'design-srv': ${MCP_DESIGN_API_KEY} in url/headers is not set in this profile's .env or secret source");
+ assert.equal(ev.length,1);assert.equal(ev[0].kind,'config');assert.equal(ev[0].server,'design-srv');
+ const rec=apply({agent:'lead',name:'design-srv',state:'ok'},ev[0]);
+ assert.equal(rec.state,'config');assert.equal(nextStep(rec,Date.now()+3600e3),'config')});

@@ -41,3 +41,14 @@ test('only failures the model is to blame for count against it',async()=>{const 
   {err:'APIConnectionError',msg:'Connection reset'},{err:'error',msg:'x',retry:true},{err:'authentication_error',code:401},{err:'error',msg:'Request timed out'}])
   assert.equal(modelFault(l),false,JSON.stringify(l));
  assert.equal(modelFault({in:5}),false,'a call that worked')});
+
+test('multi-account slugs group properly, ultra folds for Google, and reported efforts apply',()=>{
+ const c=buildCatalog({providers:[
+  {slug:'openai-codex#2',name:'ChatGPT Work',authenticated:true,models:['gpt-6.2-sol']},
+  {slug:'antigravity-subscription#2',name:'Google Work',authenticated:true,models:['gemini-4-neon-medium','gemini-4-neon-ultra']},
+  {slug:'custom-ai',name:'Custom',authenticated:true,models:['reasoner-1'],capabilities:{'reasoner-1':{supported_efforts:['low','xhigh','ultra']}}}]});
+ assert.equal(c.providers.find(p=>p.provider==='openai-codex#2').group,'ChatGPT');
+ const g=c.providers.find(p=>p.provider==='antigravity-subscription#2');
+ assert.equal(g.group,'Google');assert.deepEqual(g.models[0].efforts,['medium','ultra']);
+ assert.equal(resolveModel(c,'antigravity-subscription#2','gemini-4-neon','ultra'),'gemini-4-neon-ultra');
+ assert.deepEqual(c.providers.find(p=>p.provider==='custom-ai').models[0].efforts,['low','xhigh','ultra'])});

@@ -69,3 +69,9 @@ test('cancel on Google, no lasting sign-in, check and remove',async()=>{const t=
  writeFileSync(path.join(t.H,'google_token.json'),JSON.stringify({account:'a@x.test',refresh_token:'r',client_id:'c',client_secret:'s'}));
  assert.deepEqual(await t.g.check('default',''),{ok:true});const t2=setup({refreshOk:false});try{writeFileSync(path.join(t2.H,'google_token.json'),JSON.stringify({account:'a@x.test',refresh_token:'r'}));assert.match((await t2.g.check('default','')).why,/ended this sign-in/)}finally{t2.done()}
  assert.equal((await t.g.remove('default','')).email,'a@x.test');assert.ok(!existsSync(path.join(t.H,'google_token.json')));await t.g.removeClient();assert.equal((await t.g.info()).client,null)}finally{t.done()}});
+
+test('reconnect preserves existing refresh_token when Google omits it on re-consent',async()=>{const t=setup({email:'work@x.test',refresh:''});try{await t.g.saveClient(WEB);
+ writeFileSync(path.join(t.H,'google_token_work.json'),JSON.stringify({account:'work@x.test',refresh_token:'saved-rt',scopes:['https://www.googleapis.com/auth/drive']}));
+ const s=await t.g.start({agent:'default',name:'work',reconnect:true});
+ const r=await t.g.finish('?state='+s.state+'&code=c');assert.equal(r.ok,true);
+ assert.equal(JSON.parse(readFileSync(path.join(t.H,'google_token_work.json'),'utf8')).refresh_token,'saved-rt')}finally{t.done()}});

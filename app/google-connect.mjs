@@ -131,8 +131,10 @@ export function createGoogleConnect({HERMES_HOME,DATA,PUBLIC_URL,homeOf=a=>a==='
   // the same Google account already on this agent under another name: that file is renewed, never a second copy
   const same=!p.reconnect&&email&&have.find(a=>a.email===email);const name=same?same.name:p.name;
   const granted=String(j.scope||p.scopes.join(' ')).split(' ').filter(Boolean);
-  if(!j.refresh_token){const why='Google gave no lasting sign-in. Remove aqeelOS under myaccount.google.com › Security › Third-party access, then press Connect again.';await done({ok:false,error:why});throw Error(why)}
-  const tok={type:'authorized_user',account:email,client_id:c.client_id,client_secret:c.client_secret,refresh_token:j.refresh_token,token:j.access_token,token_uri:TOKEN,universe_domain:'googleapis.com',
+  const prevTok=(p.reconnect||same)?await readJson(path.join(home,fileFor(name))):null;
+  const refreshToken=j.refresh_token||prevTok?.refresh_token||'';
+  if(!refreshToken){const why='Google gave no lasting sign-in. Remove aqeelOS under myaccount.google.com › Security › Third-party access, then press Connect again.';await done({ok:false,error:why});throw Error(why)}
+  const tok={type:'authorized_user',account:email,client_id:c.client_id,client_secret:c.client_secret,refresh_token:refreshToken,token:j.access_token,token_uri:TOKEN,universe_domain:'googleapis.com',
    scopes:granted,expiry:new Date(now()+(Number(j.expires_in)||3600)*1000).toISOString().replace(/\.\d+Z$/,'.000000Z'),aqeelos_connected:now()};
   await mkdir(home,{recursive:true});await put(path.join(home,fileFor(name)),tok);
   log('google: '+(email||'an account')+' connected to '+p.agent+' as '+fileFor(name)+(p.reconnect?' (reconnect)':''));

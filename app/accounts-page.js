@@ -191,8 +191,9 @@ ACT['agent-order']=a=>{const n=a.dataset.agent,d=Pages._acctD||{},src=Pages._acc
  const CH=[['priority','Important work','Follows your Priority list, Claude first, in your order.'],['routine','Routine work','Gemini, then ChatGPT. Never uses Claude.'],['custom','Custom','Its own list: pick which accounts and in what order.']];
  const now=src.find(s=>s.key===r.entry);
  const dr=drawer(ident(n).name,`<p class="hint use-now-line">${esc(modelLabel(r.model)||'No model yet')}${now?' on <b>'+esc(now.name)+'</b>':''}</p><div id="ordBody"></div>
-  <h3 class="use-h">Move it now</h3><p class="hint">Puts it on one account at once, from its next message. Its rule above still decides where it goes when that account runs low.</p>
-  <select id="useNow" aria-label="Move ${esc(ident(n).name)} now to">${src.filter(s=>!s.isTeam||s.key===r.entry).map(s=>`<option value="${esc(s.key)}" ${s.key===r.entry?'selected':''} ${s.ok?'':'disabled'}>${esc(s.name)}${s.used!=null?' · '+s.used+'% used':''}</option>`).join('')}</select>`,
+  <h3 class="use-h">Move it now</h3><p class="hint">Puts it on one account and model at once, from its next message. Its rule above still decides where it goes when that account runs low.</p>
+  <select id="useNow" aria-label="Move ${esc(ident(n).name)} now to">${src.filter(s=>!s.isTeam||s.key===r.entry).map(s=>`<option value="${esc(s.key)}" ${s.key===r.entry?'selected':''} ${s.ok?'':'disabled'}>${esc(s.name)}${s.used!=null?' · '+s.used+'% used':''}</option>`).join('')}</select>
+  <select id="useNowModel" aria-label="Model for ${esc(ident(n).name)}" style="margin-top:8px"></select>`,
   admin?`<button class="ghost" data-act="close">Cancel</button><button class="primary" id="ordGo">Save</button>`:`<button class="ghost" data-act="close">Close</button>`,{size:'sm'});
  // the choices are drawn once; a choice only moves the highlight and folds the custom list open or shut (animated, no redraw)
  const box=dr.querySelector('#ordBody');
@@ -204,7 +205,13 @@ ACT['agent-order']=a=>{const n=a.dataset.agent,d=Pages._acctD||{},src=Pages._acc
  if(admin){box.innerHTML=`<h3 class="use-h">What it may use</h3><div class="use-choices" role="radiogroup" aria-label="What ${esc(ident(n).name)} may use">${CH.map(([k,t,h])=>{const no=k==='routine'&&!canRoutine;return `<button type="button" class="use-choice${mode===k?' on':''}" role="radio" aria-checked="${mode===k}" data-use-mode="${k}"${no?' disabled':''}><b>${t}</b><small>${no?'Add a Gemini or ChatGPT account to Priority first.':h}</small></button>`}).join('')}</div>
   <div class="use-custom${mode==='custom'?' open':''}"><div class="ord-list" aria-label="Order for ${esc(ident(n).name)}"></div></div>`;
   paintList();box.querySelectorAll('[data-use-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.useMode))}
- dr.querySelector('#useNow').onchange=async e=>{const k=e.target.value,pe=main.find(x=>x.key===k);try{await UI('/ui/accounts/use',{method:'POST',body:{profile:n,key:k,model:pe?.model||''}});toast(ident(n).name+' now uses '+(src.find(s=>s.key===k)?.name||k));Pages._acctFresh=true;reload()}catch(er){fail(er);e.target.value=r.entry||''}};
+ const useM=dr.querySelector('#useNowModel');
+ const paintUseModels=(k,sel)=>{const s=src.find(x=>x.key===k),ms=s?.models||[];const cur=sel??(k===r.entry?r.model||'':main.find(x=>x.key===k)?.model||'');
+  useM.hidden=!ms.length;useM.innerHTML=`<option value="">Account default</option>`+ms.map(m=>`<option value="${esc(m)}" ${m===cur?'selected':''}>${esc(modelLabel(m))}</option>`).join('')};
+ paintUseModels(dr.querySelector('#useNow').value);
+ const applyUseNow=async(k,m)=>{try{await UI('/ui/accounts/use',{method:'POST',body:{profile:n,key:k,model:m||''}});toast(ident(n).name+' now uses '+(src.find(s=>s.key===k)?.name||k)+(m?' · '+modelLabel(m):''));Pages._acctFresh=true;reload()}catch(er){fail(er);dr.querySelector('#useNow').value=r.entry||'';paintUseModels(r.entry||'')}};
+ dr.querySelector('#useNow').onchange=async e=>{const k=e.target.value,pe=main.find(x=>x.key===k);paintUseModels(k,pe?.model||'');await applyUseNow(k,useM.value)};
+ useM.onchange=async e=>{await applyUseNow(dr.querySelector('#useNow').value,e.target.value)};
  const go=dr.querySelector('#ordGo');if(go)go.onclick=async e=>{if(mode==='custom'&&list.every(x=>x.off))return toast('Keep at least one account on for this agent','err');e.currentTarget.disabled=true;
   const order=mode==='priority'?null:mode==='routine'?routineOrder(main):list;
   try{await UI('/ui/accounts/order',{method:'PUT',body:{agent:n,order}});closeLayers();toast(ident(n).name+': '+(mode==='priority'?'follows your Priority list':mode==='routine'?'Gemini, then ChatGPT, never Claude':'its own list')+', from its next message');Pages._acctFresh=true;reload()}catch(er){e.currentTarget.disabled=false;fail(er)}}};

@@ -100,10 +100,10 @@ export function createFixerActions({DATA,home,redactText=t=>String(t),run:runCmd
 
  // ---- the repairs. Each: args → the app does it; throws Refused (plain words) when it may not.
  const REPAIRS={
-  config_set:{args:'agent, key, value',does:'Set one value in an agent\'s config.yaml: agent.restart_drain_timeout (0-3600), agent.reasoning_effort (low|medium|high), model.default (a model name already used by another agent here).',
+  config_set:{args:'agent, key, value',does:'Set one value in an agent\'s config.yaml: agent.restart_drain_timeout (0-3600), agent.reasoning_effort (none|minimal|low|medium|high|xhigh|max|ultra), model.default (a model name already used by another agent here).',
    async do(ctx,a){const d=await agentDir(ctx,a.agent),key=S(a.key),v=typeof a.value==='number'?String(a.value):S(a.value);let val;
     if(key==='agent.restart_drain_timeout')val=String(intIn(v,0,3600));
-    else if(key==='agent.reasoning_effort'){if(!['low','medium','high'].includes(v))no('Value: low, medium or high.');val=v}
+    else if(key==='agent.reasoning_effort'){if(!['none','minimal','low','medium','high','xhigh','max','ultra'].includes(v))no('Value: none, minimal, low, medium, high, xhigh, max or ultra.');val=v}
     else if(key==='model.default'){if(!/^[A-Za-z0-9][\w.:\[\]-]{1,80}$/.test(v))no('Not a model name.');
      const cfgs=[path.join(hh,'config.yaml'),...(await readdir(path.join(hh,'profiles')).catch(()=>[])).map(x=>path.join(hh,'profiles',x,'config.yaml'))];let known=false;
      for(const f of cfgs)if((await readFile(f,'utf8').catch(()=>'')).split('\n').some(l=>/^\s+default:/.test(l)&&l.replace(/^\s+default:\s*/,'').trim()===v)){known=true;break}
