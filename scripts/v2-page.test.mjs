@@ -76,7 +76,9 @@ test('on /v2 menus are the kit menu, made from the same items, and menus with co
  assert.match(s,/window\.menu=\(anchor,items,opt=\{\}\)=>\{if\(opt\.html\|\|!anchor\?\.getBoundingClientRect\)return own\(anchor,items,opt\)/,'opt.html menus (date grid) go to the app');
  for(const k of ['sub:i.sub','checked:!!i.on',"tone:i.bad?'danger'",'disabled:!!i.disabled','kbd:i.kbd','title:i.title','keywords:i.find','run:i.run','header:i.header'])assert.ok(s.includes(k),'menu item field '+k);
  assert.match(s,/search:!!opt\.search/);assert.match(s,/opt\.onClose\?\.\(\)/,'onClose still called');
- assert.match(read('app/vendor/admin-kit/manifest.json'),/"version": "0\.27\.0"/,'needs kit 0.27.0 (AdminKit.menu)')});
+ // at least 0.27.0 (AdminKit.menu); a newer kit is fine (0.30.0 brought the spacing steps, 29 Nov 2026)
+ const kv=JSON.parse(read('app/vendor/admin-kit/manifest.json')).version.split('.').map(Number);
+ assert.ok(kv[0]>0||kv[1]>=27,'needs kit 0.27.0 or newer (AdminKit.menu), has '+kv.join('.'))});
 
 test('on /v2 the search is the kit box with the same lists as / (one source) and its live results',()=>{
  const core=read('app/core.js'),s=read('app/v2.js');
