@@ -108,6 +108,12 @@ export function forPopup(items){const out=[],by=new Map(),groupAgents=new Set(it
 // closeReports() closes an agent's reports once a check proves the thing works again (the terminal check, terminal-check.mjs).
 export const REPORT_DAYS=3;
 export const reportStale=(r,now=Date.now())=>now-(Number(r?.updated||r?.created)||0)>REPORT_DAYS*864e5;
+// stable key that survives 5-min timestamp/id refreshes (so Remind me later / Ignore never pop back 5 min later)
+export function stableKey(x){if(!x)return '';
+ if(x.kind==='account')return 'sk:account|'+(x.account?.key||String(x.id||'').split('|')[1]||'');
+ if(x.kind==='channel')return 'sk:channel|'+(x.channel?.agent||'')+'|'+(x.channel?.id||'');
+ if(x.topic)return 'sk:topic|'+x.topic;
+ return String(x.id||'')}
 export function createBottlenecks({DATA,dash,listAgents,names,onInfo=async()=>{},now:clock=()=>Date.now()}){
  const FILE=path.join(DATA,'bottlenecks.json');let db=null;
  const load=async()=>{if(!db){db=await readStore(FILE);db.reports||=[];db.snooze||={};db.fixed||={};db.events||=[]}return db};
@@ -150,13 +156,15 @@ export function createBottlenecks({DATA,dash,listAgents,names,onInfo=async()=>{}
    prune();for(const e of db.events){const k='event|'+e.id;if(!hid(k))out.push({id:k,kind:e.kind,title:e.text,text:e.detail||'',...(e.topic?{topic:e.topic}:{}),...(e.agent?{agent:e.agent,agentName:names(e.agent)}:{}),...(e.told?{told:true}:{}),...(e.data?{data:e.data}:{}),at:e.created})}}
   for(const r of db.reports){if(r.fixed||reportStale(r,clock())||!mayUse(r.agent)||hid('report|'+r.id))continue;out.push({id:'report|'+r.id,kind:r.system?'system':'report',missing:r.missing,agent:r.agent,agentName:names(r.agent),title:r.system?names(r.agent)+' reported a system problem: '+r.missing:names(r.agent)+' is blocked: '+r.missing,text:r.fix?'Would fix it: '+r.fix:'',purpose:r.what?r.what.replace(/^to /i,''):'',from:r.from||null,count:r.count,at:r.updated})}
   return out}
- async function done(id){await load();if(id.startsWith('report|')){const r=db.reports.find(x=>'report|'+x.id===id);if(r){r.fixed=Date.now()}}else db.fixed[id]=Date.now();await save()}
+ const isHid=(k,uid,now)=>(db.snooze[k]||0)>now||uid&&(db.snooze[uid+'#'+k]||0)>now||!!db.fixed[k];
+ async function visible(items,uid){await load();const now=Date.now();return (items||[]).filter(x=>{const sk=stableKey(x);return !isHid(x.id,uid,now)&&!(sk&&isHid(sk,uid,now))})}
+ async function done(id,extra){await load();if(id.startsWith('report|')){const r=db.reports.find(x=>'report|'+x.id===id);if(r){r.fixed=Date.now()}}else{db.fixed[id]=Date.now();if(extra&&extra!==id)db.fixed[extra]=Date.now()}await save()}
  // uid: a member's "Not now" hides it only for them; snoozes that ran out are dropped so the map stays small
- async function later(id,uid){await load();const now=Date.now();for(const [k,t] of Object.entries(db.snooze))if(t<now)delete db.snooze[k];db.snooze[uid?uid+'#'+id:id]=now+24*3600e3;await save()}
+ async function later(id,uid,extra){await load();const now=Date.now();for(const [k,t] of Object.entries(db.snooze))if(t<now)delete db.snooze[k];const until=now+24*3600e3;db.snooze[uid?uid+'#'+id:id]=until;if(extra&&extra!==id)db.snooze[uid?uid+'#'+extra:extra]=until;await save()}
  // the open report behind a "report|<id>", so the caller can check who may act on it
  // the open reports of one agent whose text matches re are closed (a check proved it works again); how many
  async function closeReports(agent,re){await load();let n=0;for(const r of db.reports)if(!r.fixed&&r.agent===agent&&re.test(r.missing+' '+(r.what||''))){r.fixed=clock();r.closedBy='check';n++}if(n)await save();return n}
  async function find(id){await load();return db.reports.find(x=>'report|'+x.id===id&&!x.fixed)||null}
  // the open Health events as they are (the morning line, morning.mjs)
  async function events(){await load();return db.events.map(e=>({...e}))}
- return {report,event,resolve,list,done,later,find,failedSchedules,events,closeReports}}
+ return {report,event,resolve,list,visible,done,later,find,failedSchedules,events,closeReports}}
