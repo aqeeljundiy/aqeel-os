@@ -80,7 +80,7 @@ const Inbox={items:[],needs:[],ids:{},loaded:false,
   if(l.length)h+='<div class="group-label">You started it</div>'+l.map(x=>`<div class="ib-item rm ${x.read?'':'unread'}" data-inbox="${esc(x.id)}" ${st(Math.min(k++,10))}><span class="ic ${esc(x.kind)}">${icon(x.icon,15)}</span><div class="txt"><b>${x.go?`<button type="button" class="row-main">${esc(x.title)}</button>`:esc(x.title)}</b>${x.text?`<span>${esc(x.text)}</span>`:''}<small>${esc(when(x.t))}${x.go?' · '+esc(x.label):''}</small></div><button class="ghost icon ib-x" data-ib-x aria-label="Clear">${icon('x',13)}</button></div>`).join('');
   el.innerHTML=h;
   // the same buttons as Bottlenecks; after one, both lists are drawn again
-  el.querySelectorAll('.bn-acts').forEach(box=>Bottlenecks.paint(box,Bottlenecks.actions(n[+box.dataset.i]),()=>Promise.all([this.load(),Bottlenecks.check()])))}};
+  el.querySelectorAll('.bn-acts').forEach(box=>Bottlenecks.paint(box,Bottlenecks.cardActions(n[+box.dataset.i]),()=>Promise.all([this.load(),Bottlenecks.check()])))}};
 Poll.add(()=>Inbox.load(),60000,1500);
 // a pop-up that is news also lands in the bell's list, and reading it in either place counts; a to-do's pop-up does not
 // 7 Nov 2026 (owner: "annoying"): nothing pops up in the corner any more. News goes to the bell's list, to-dos to
