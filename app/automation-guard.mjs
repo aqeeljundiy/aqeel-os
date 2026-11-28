@@ -26,6 +26,7 @@ import {constants} from 'node:fs';
 import {execFile,spawn} from 'node:child_process';
 import {homedir} from 'node:os';
 import path from 'node:path';
+import {createStaleReplayCheck} from './stale-replay.mjs';   // 29 Nov 2026: a days-old pinned order must not override newer messages
 
 /* ---------- the parts that only decide (tested) ---------- */
 const TS=/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)(?:,(\d{1,3}))?\s/;
@@ -123,6 +124,7 @@ export function foldCopies(agents,nameOf=a=>a){const out=agents.filter(x=>!x.age
  return out}
 export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConfig,withAgent,setKey,dash,busy=()=>0,paused=()=>false,tell=async()=>{},zone=async()=>'UTC',nameOf=a=>a,readOnly=false,quiet:alertQuiet=()=>null,isDaytime=()=>true,localDate=ms=>new Date(ms).toISOString().slice(0,10)}){
  const homeOf=a=>a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);
+ const staleTick=createStaleReplayCheck({hermesHome:HERMES_HOME,logsDir:path.join(homedir(),'logs','aqeelos')});
  const signedBefore=(a,n)=>stat(path.join(homeOf(a),'mcp-tokens',n+'.json')).then(()=>true,()=>false);
  const FILE=path.join(DATA,'automation-guard.json');let db=null;
  const load=async()=>{if(!db){db=await readStore(FILE);for(const k of ['offsets','servers','jobs','venvs','told'])db[k]||={};db.digest||=[]}return db};
@@ -309,7 +311,8 @@ export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConf
   if(LIVE&&!readOnly)await tell('Yesterday aqeelOS fixed these by itself:\n'+lines.join('\n')+(unconfirmed?'\nSome reconnects are not confirmed yet; they show under System › Health if they fail again.':'\nEverything is working again.'),{bell:false,whatsapp:true}).catch(e=>console.warn('automations: day summary',e.message))}
  let ticking=null;
  // a look (and, live, the fixes): logs and replies every time, programs and environments every 15 min
- function tick({fix=true,deep=false}={}){if(ticking)return ticking;ticking=(async()=>{await load();await scanLogs();await scanJobs();if(deep||Date.now()-(db.staticAt||0)>=15*60e3)await staticCheck();db.at=Date.now();await save();
+ function tick({fix=true,deep=false}={}){if(ticking)return ticking;ticking=(async()=>{await load();await scanLogs();await scanJobs();if(!readOnly&&Date.now()-(db.staleAt||0)>=3600e3){db.staleAt=Date.now();await staleTick().catch(e=>console.warn('stale-replay',e.message))}   // old pinned orders in chats, hourly (29 Nov 2026, stale-replay.mjs)
+   if(deep||Date.now()-(db.staticAt||0)>=15*60e3)await staticCheck();db.at=Date.now();await save();
    if(fix&&!readOnly&&!paused())await fixPass();await digest()})().finally(()=>{ticking=null});return ticking}
  if(LIVE&&!readOnly){setInterval(()=>tick().catch(e=>console.warn('automations',e.message)),2*60e3).unref();setTimeout(()=>tick().catch(e=>console.warn('automations',e.message)),45000).unref()}
 

@@ -8,7 +8,7 @@
 import {execFile} from 'node:child_process';
 import path from 'node:path';
 
-export const STALE_REPLAY_PY = String.raw`
+const STALE_REPLAY_PY = String.raw`
 import sqlite3, glob, os, sys, json, time
 HDR = "[STILL IN PROGRESS — this is the active request, restated after the compaction boundary because it was not finished yet. Continue it; do not start over.]"
 root, backup, fix, min_age_h = sys.argv[1], sys.argv[2], sys.argv[3] == "fix", float(sys.argv[4])
