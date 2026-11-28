@@ -301,7 +301,7 @@ export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConf
    if(st==='signin'&&r.agent.includes('--')&&db.servers[key(r.agent.split('--')[0],r.name)]?.state==='signin'){r.unused=false;continue}
    if(st==='signin'){r.unused=false;(signins[r.name]||=[]).push(r.agent);continue}
    if(st!=='repair')continue;
-   await say('srv|'+key(r.agent,r.name)+'|found|'+(r.since||0),nameOf(r.agent)+': the tool server "'+r.name+'" '+(r.state==='broken'?'is broken':r.state==='missing'?'is missing its tools':'stopped connecting'),{info:true,detail:String(r.reason||'').replace(/\.$/,'')+'. aqeelOS is fixing it.',every:Infinity});
+   console.log('automations: repairing',r.agent,r.name,r.reason||r.state);
    out.push(repair(r.agent,r.name,{why:r.reason}).catch(e=>({ok:false,why:e.message})))}
   // one alert per app, naming its agents (11 Nov 2026: Higgsfield on 7 Elkiya agents made one "needs someone to sign in"
   // per agent, four issues for one problem); a new agent joining the list tells again

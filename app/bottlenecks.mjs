@@ -61,8 +61,9 @@ export function personNeed(x){const k=x?.kind,t=[x?.title,x?.missing,x?.text].fi
   case 'github_token':return 'Paste a GitHub token for the fixer: only the aqeel-os repository, pull requests and contents, no admin.';
   case 'ticket':return 'Answer the waiting help tickets.';
   case 'accounts':return 'Keep it if you meant it; otherwise disconnect it.';
-  // a message for the owner that landed here with no channel set: only one that needs them (the fixer's "needs a person")
-  case 'alerts':{const m=/What is needed(?: from you)?: ([^\n]+)/i.exec(String(x.text||''));return /needs a person|What is needed|could not fix this by itself/i.test(t)?(m?m[1].trim():'Do what the message asks.'):null}
+  // a message for the owner that landed here with no channel set: only one that genuinely depends on the owner (not internal box/skill/update noise)
+  case 'alerts':{if(/box is overloaded|night[’']?s page checks|is ready to install|points to \d*\s*files? that|came back after its fix|backup restore test|self-runs yesterday/i.test(t)&&!PERSON_TEXT.test(t))return null;
+   const m=/What is needed(?: from you)?: ([^\n]+)/i.exec(String(x.text||''));return /needs a person|What is needed|could not fix this by itself/i.test(t)?(m?m[1].trim():'Do what the message asks.'):null}
   case 'channel':return x.channel?.needs_link?'Link WhatsApp again: scan the QR code with the phone of that number.':null;
   case 'group':return 'Add the bot back to this Telegram group (a bot cannot add itself). If the agent no longer works there, remove the group from its settings.';
   // an agent's system report is an issue for the fixer at once (server.mjs): if it needs a person, the fixer sends
@@ -82,6 +83,7 @@ export const memberCan=x=>x?.kind==='report'||x?.kind==='instructions'||x?.kind=
 // the same need shown once: a group by its chat, an app sign-in by its apps (across agents), a report by what is missing
 export function popupKey(x){const t=[x.title,x.missing].filter(Boolean).join(' ');
  if(x.kind==='group')return 'group|'+String(x.topic||x.title).replace(/^health\|[^|]+\|/,'');
+ if(x.kind==='alerts')return 'alert|'+(issueOfAlert(x)||String(x.topic||x.title||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().slice(0,80));
  if((x.kind==='report'||x.kind==='system')){if(groupReport(t))return 'group-report|'+x.agent;const apps=appsIn(t);if(apps.length&&/sign[ -]?in|oauth|log ?in|token/i.test(t))return 'apps|'+apps.sort().join(',');
   return 'report|'+String(x.missing||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().slice(0,80)}
  return x.id}

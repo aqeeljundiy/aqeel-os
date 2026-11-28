@@ -19,6 +19,8 @@ import {randomBytes} from 'node:crypto';
 // each list has its own cap (1 Nov 2026, review: one person's app could push the admins' history out); a person's app may
 // add 60 new items in 10 minutes (a new device may bring up to 50 engine restarts), more are refused
 export const CAPS={admins:300,person:150},RATE={n:60,ms:10*60e3},DAYS=30,BELL_DAYS=7;
+// transient loopback blips during restarts and blank "fixing it" lines never belong in Activity or the bell
+const INTERNAL_NOISE=/Connect call failed \('127\.0\.0\.1'|All connection attempts failed.*127\.0\.0\.1|^\.\s*aqeelOS is fixing it\./i;
 // the group of an item from before groups existed: the same problem told again (numbers and times aside)
 export const legacyGroup=x=>{const t=String(x.title||'');if(/^The AI box is low on RAM/.test(t))return 'sys:memory';if(/^Agents restarted for a moment/.test(t))return 'sys:restart';
  return String(x.key||'').split(/[|:@]/)[0]+'|'+t.replace(/\(.*?\)|[0-9]+/g,'#').replace(/\s+/g,' ').trim().slice(0,100)};
@@ -40,10 +42,10 @@ export function createNews({DATA}){const sent=new Map();   // aud -> times of re
  const pub=({aud,read,gone,...x})=>x;
  const sees=(x,u,admin)=>x.aud==='u:'+u.id||(x.aud==='admins'&&admin);
  // key: the same thing told twice (two devices, a check that runs again) lands once for whoever sees it
- async function add({aud='admins',key,icon,kind,title,text,go,label,started=false,group}){await load();title=clip(title,140);if(!title)return null;key=key?clip(key,160):'';
+ async function add({aud='admins',key,icon,kind,title,text,go,label,started=false,group}){await load();title=clip(title,140);if(!title)return null;if(!started&&INTERNAL_NOISE.test(title+' '+String(text||'')))return null;key=key?clip(key,160):'';
   const had=key&&db.items.find(x=>x.key===key&&x.aud===aud);if(had)return pub(had);
   // the same problem again: its open row is updated in place and moves to the top
-  group=group?clip(group,120):'';const now=Date.now();
+  group=group?clip(group,120):(!started?legacyGroup({key,title}):'');const now=Date.now();
   const open=group&&!started&&db.items.find(x=>x.group===group&&x.aud===aud&&!x.resolved&&now-x.t<BELL_DAYS*864e5);
   if(open){Object.assign(open,{t:now,since:open.since||open.t,count:(open.count||1)+1,title,text:excerpt(text,240),read:[]});db.items=[open,...db.items.filter(x=>x!==open)];await save();return pub(open)}
   const it={id:'n'+randomBytes(6).toString('hex'),t:now,aud,key,icon:clip(icon||'clock',24),kind:['blue','ok','warn'].includes(kind)?kind:'blue',title,text:excerpt(text,240),go:/^\/[\w\/.-]{0,120}$/.test(go||'')?go:'',label:clip(label||'Open',24),
