@@ -24,7 +24,7 @@ html.v2{
 html.v2 .item .n,html.v2 .msg-tools .meta,html.v2 .badge,html.v2 .k-btn kbd{font-variant-numeric:tabular-nums}
 
 /* ---------- sidebar: same menu, tighter, one highlight that glides ---------- */
-html.v2 .sections{gap:2px;padding:4px 10px 8px;position:relative}
+html.v2 .sections{gap:var(--sp-2xs);padding:var(--sp-xs) var(--sp-sm) var(--sp-sm);position:relative}
 html.v2 .sec{font-size:var(--fs-2);position:relative;z-index:1;transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
 /* tighter rows on a computer, so more chats fit under the menu; a phone keeps v1's 44px tap targets */
 @media (min-width:761px){html.v2 .sec{min-height:var(--h-ctl)}}
@@ -48,14 +48,14 @@ html.v2 .side-list .more,html.v2 .side-list .code-more{z-index:2}
 html.v2 .item{font-size:var(--fs-2);transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
 html.v2 .item:active{transform:scale(.99)}
 html.v2 .item .more{transition:opacity var(--t-fast) var(--ease),background var(--t-fast) var(--ease)}
-html.v2 .group-label{font-size:var(--fs-1);padding:12px 10px 4px}
+html.v2 .group-label{font-size:var(--fs-1);padding:var(--sp-md) var(--sp-sm) var(--sp-xs)}
 /* chat rows rise in, one after another, the first time each is seen (capped, so a long list is not slow) */
 html.v2 .v2-in{animation:v2rise var(--t-slow) var(--ease) both;animation-delay:calc(min(var(--i,0),12) * 22ms)}
 @keyframes v2rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 
 /* the Chats / Scheduled runs / All switch: one quiet row with an underline that glides, not a pill in a grey track (taste.md) */
-html.v2 .side-sub .tabs{background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0;padding:0 2px;gap:2px;overflow:visible}
-html.v2 .side-sub .tabs button{min-height:var(--h-sm);padding:0 8px!important;font-size:var(--fs-2)!important;color:var(--muted);border-radius:var(--r-sm);margin-bottom:4px;transition:color var(--t-fast) var(--ease),background var(--t-fast) var(--ease)}
+html.v2 .side-sub .tabs{background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0;padding:0 var(--sp-2xs);gap:var(--sp-2xs);overflow:visible}
+html.v2 .side-sub .tabs button{min-height:var(--h-sm);padding:0 var(--sp-sm)!important;font-size:var(--fs-2)!important;color:var(--muted);border-radius:var(--r-sm);margin-bottom:var(--sp-xs);transition:color var(--t-fast) var(--ease),background var(--t-fast) var(--ease)}
 html.v2 .side-sub .tabs button:hover{color:var(--ink);background:var(--soft-2)}
 html.v2 .side-sub .tabs button.on{color:var(--ink);font-weight:600;background:transparent}
 html.v2 .side-sub .tabs .pill{top:auto;bottom:-1px;height:2px;border-radius:var(--r-sm);background:var(--blue);box-shadow:none}
@@ -65,7 +65,7 @@ html.v2 .side-sub>div:first-child>button:first-child{min-height:var(--h-ctl);fon
 @media (max-width:760px){html.v2 .side-sub>div:first-child>button:first-child,html.v2 .side-sub .side-refresh,html.v2 .side-search input,html.v2 .side-sub .tabs button{min-height:44px}html.v2 .side-sub .side-refresh{width:44px}html.v2 .side-search input{height:44px}
  html.v2 .side-list .item{min-height:44px}html.v2 .side-list .more{opacity:1}
  html.v2 .topbar .ghost.icon,html.v2 .topbar .k-btn{min-width:44px;min-height:44px}
- html.v2 .side .item-row>.more{width:44px;height:44px;margin-top:-22px;right:0}html.v2 .side .item-row>.item{padding-right:48px}
+ html.v2 .side .item-row>.more{width:44px;height:44px;margin-top:calc(-1 * var(--sp-lg));right:0}html.v2 .side .item-row>.item{padding-right:var(--sp-2xl)}
  html.v2[data-v2sec="chat"] .composer-bar .ghost.icon,html.v2[data-v2sec="chat"] .composer-bar .pick,html.v2[data-v2sec="chat"] .composer-bar .meter,html.v2[data-v2sec="chat"] .send{min-width:44px;min-height:44px;height:44px}html.v2[data-v2sec="chat"] .msg-tools button{width:44px;min-height:44px;height:44px}
  html.v2[data-v2sec="chat"] .composer textarea{min-height:44px}html.v2[data-v2sec="chat"] .composer textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}html.v2[data-v2sec="chat"] .step-head{min-height:44px}}
 
@@ -77,9 +77,9 @@ html.v2 .k-btn{min-height:var(--h-ctl);font-size:var(--fs-2)}
 
 /* ---------- panels: sidebar and the live screen, resizable at the side or floating as a window ---------- */
 html.v2 [data-drag="side"],html.v2 [data-drag="screen"]{outline:none}
-html.v2 [data-drag="side"]::after,html.v2 [data-drag="screen"]::after{content:"";position:absolute;top:50%;left:50%;width:4px;height:36px;margin:-18px 0 0 -2px;border-radius:var(--r-sm);background:var(--border);opacity:0;transition:opacity var(--t-fast) var(--ease),background var(--t-fast) var(--ease),height var(--t-med) var(--ease)}
+html.v2 [data-drag="side"]::after,html.v2 [data-drag="screen"]::after{content:"";position:absolute;top:50%;left:50%;width:4px;height:36px;margin:calc(-1 * var(--sp-md)) 0 0 calc(-1 * var(--sp-2xs));border-radius:var(--r-sm);background:var(--border);opacity:0;transition:opacity var(--t-fast) var(--ease),background var(--t-fast) var(--ease),height var(--t-med) var(--ease)}
 html.v2 [data-drag="side"]:hover::after,html.v2 [data-drag="screen"]:hover::after,html.v2 [data-drag]:focus-visible::after{opacity:1}
-html.v2 [data-drag]:focus-visible::after,body.dragging [data-drag]::after{background:var(--blue);height:56px;margin-top:-28px}
+html.v2 [data-drag]:focus-visible::after,body.dragging [data-drag]::after{background:var(--blue);height:56px;margin-top:calc(-1 * var(--sp-lg))}
 html.v2 .screen-float{transition:box-shadow var(--t-med) var(--ease)}
 html.v2 .screen-float.v2-snap{transition:left var(--t-med) var(--ease),top var(--t-med) var(--ease),width var(--t-med) var(--ease),box-shadow var(--t-med) var(--ease)}
 html.v2 body.dragging .screen-float{box-shadow:var(--shadow-float),0 0 0 3px var(--v2-ring)}
@@ -102,7 +102,7 @@ html.v2[data-v2sec="chat"] .composer:focus-within{border-color:color-mix(in srgb
 html.v2[data-v2sec="chat"] .composer textarea{font-size:var(--fs-3)}
 /* one control height in the composer row (36px, phones 44px) and the same space left and right (ui-gate, 14 Nov 2026: 34/36px
    buttons side by side, 18px left and 12px right); the text keeps its place by moving its own inset into the field */
-html.v2[data-v2sec="chat"] .composer{padding-left:12px}html.v2[data-v2sec="chat"] .composer textarea{padding-left:6px}
+html.v2[data-v2sec="chat"] .composer{padding-left:var(--sp-md)}html.v2[data-v2sec="chat"] .composer textarea{padding-left:var(--sp-sm)}
 html.v2[data-v2sec="chat"] .composer-bar .ghost.icon{width:var(--h-ctl);min-height:var(--h-ctl);transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease),transform var(--t-fast) var(--ease)}
 html.v2[data-v2sec="chat"] .composer-bar .pick{min-height:var(--h-ctl);font-size:var(--fs-2);transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
 html.v2[data-v2sec="chat"] .composer-bar .pick:not(:hover){background:var(--soft-2)}
@@ -118,7 +118,7 @@ html.v2.dark .sec.on{color:var(--blue-2)}
 html.v2.v2-theming,html.v2.v2-theming *{transition:background-color var(--t-med) var(--ease),border-color var(--t-med) var(--ease),color var(--t-med) var(--ease)!important}
 
 /* ---------- the /v2 mark next to the wordmark: says which version this is, one click back to the main one ---------- */
-html.v2 .v2-chip{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:var(--r-pill);background:var(--blue-soft);color:var(--blue);font-weight:600;letter-spacing:.02em;flex:none;transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+html.v2 .v2-chip{display:inline-flex;align-items:center;height:20px;padding:0 var(--sp-sm);border-radius:var(--r-pill);background:var(--blue-soft);color:var(--blue);font-weight:600;letter-spacing:.02em;flex:none;transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
 html.v2 .v2-chip:hover{background:var(--blue);color:#fff}
 html.v2.dark .v2-chip{color:var(--blue-2)}
 html.v2.dark .v2-chip:hover{color:var(--bg)}
@@ -135,8 +135,8 @@ html.v2 .ak-overlay{background:rgba(11,12,16,.32);backdrop-filter:blur(5px)}
    (owner, 14 Nov 2026: "Do all first"). A pill in a grey track is the one tab look the kit refuses (taste.md); the app's
    sliding marker becomes a 2px blue line under the current tab, as the chat list already shows on /v2. Clicks, arrow keys
    and the marker's glide are the app's (placePills, boot.js). Phones: 44px tabs. */
-html.v2 .tabs{background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0;padding:0 2px;gap:2px}
-html.v2 .tabs button{min-height:var(--h-ctl);padding:0 12px;font-size:var(--fs-2);color:var(--muted);border-radius:var(--r-sm);margin-bottom:4px;transition:color var(--t-fast) var(--ease),background var(--t-fast) var(--ease)}
+html.v2 .tabs{background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0;padding:0 var(--sp-2xs);gap:var(--sp-2xs)}
+html.v2 .tabs button{min-height:var(--h-ctl);padding:0 var(--sp-md);font-size:var(--fs-2);color:var(--muted);border-radius:var(--r-sm);margin-bottom:var(--sp-xs);transition:color var(--t-fast) var(--ease),background var(--t-fast) var(--ease)}
 html.v2 .tabs button:hover{color:var(--ink);background:var(--soft-2)}
 html.v2 .tabs button.on{color:var(--ink);font-weight:600;background:transparent}
 html.v2 .tabs .pill{top:auto;bottom:-1px;height:2px;border-radius:var(--r-sm);background:var(--blue);box-shadow:none}
@@ -194,7 +194,7 @@ html.v2[data-v2sec="automations"] .np-list button{line-height:1.35}
 }
 /* a box inside a card: a soft fill instead of a second border (ui-gate box-in-box: Models, Settings, Health) */
 html.v2 .cf-list .cf-item,html.v2 .inst-note .inst-cmd,html.v2 .backups-card .bk-connect,html.v2 .mt-body .alert{border-color:transparent;background:var(--soft-2)}
-html.v2[data-v2sec="help"] .composer{padding-left:12px}html.v2[data-v2sec="help"] .composer textarea{padding-left:6px}
+html.v2[data-v2sec="help"] .composer{padding-left:var(--sp-md)}html.v2[data-v2sec="help"] .composer textarea{padding-left:var(--sp-sm)}
 
 /* the kit's menus and search drawn as aqeelOS draws its own (owner, 14 Nov 2026: "Adjust Chat first"): the current choice
    and the highlighted search row in the app's blue, headings at 600, search rows 42px at 14px with a 16px field and its
@@ -209,7 +209,7 @@ html.v2 .ak-cmd [cmdk-item][data-selected="true"]{background:var(--blue-soft);co
 html.v2.dark .ak-cmd [cmdk-item][data-selected="true"]{color:var(--blue-2)}
 html.v2 .ak-cmd [cmdk-item][data-selected="true"] .ak-menu__icon{color:inherit}
 html.v2 .ak-cmd [cmdk-root]{position:relative}
-html.v2 .ak-cmd [cmdk-input]{font-size:16px;padding-left:50px}
+html.v2 .ak-cmd [cmdk-input]{font-size:16px;padding-left:var(--sp-2xl)}
 html.v2 .ak-cmd [cmdk-root]::before{content:"";position:absolute;left:20px;top:18px;width:18px;height:18px;background:var(--ink);pointer-events:none;
  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat;
  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat}
