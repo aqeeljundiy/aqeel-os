@@ -96,6 +96,11 @@ export function judge(rec,now,R=RULES){const ev=rec?.ev||[],n=(k,ms,from=0)=>ev.
 // question now = a blip, nobody moves; it fails and so does the next provider of the owner's order = the box's own network, nobody
 // moves (moving would not help); only a provider that fails while the next one answers is an outage.
 export const outageCheck=({answers,other})=>answers?'blip':other===false?'box':'start';
+// a provider the engine does not offer at all, or offers signed out (29 Nov 2026: P&P's antigravity-subscription had been "out" since
+// 11 Nov with nobody moved, and was asked a one-word question 290 times a day although the engine logged "Unknown provider" and Health
+// asked for a sign-in): no question can ever answer, so the outage ends and the provider rests until the engine lists it signed in again.
+// opts: what the engine offers that agent (/api/model/options); null when it did not answer (then nothing is known and probing goes on).
+export const parkWhy=(opts,slug)=>{if(!Array.isArray(opts?.providers))return null;const p=opts.providers.find(x=>x?.slug===slug);return !p?'unknown':p.authenticated?null:'signin'};
 /* ---------- keeping the lists and the switch ---------- */
 const FIRST=1e6;   // the first look at a log reads its last 1 MB
 // schedules pinned to a provider in an outage (21 Nov 2026): each goes to its agent's first backup that is not that provider; an agent with
@@ -245,7 +250,14 @@ export function createBackupModels({DATA,HERMES_HOME,live=false,agents,acc,readC
   return c}
  let ticking=null;
  function tick(now=Date.now()){if(ticking)return ticking;ticking=(async()=>{await load();await scan();
-   for(const [slug,p] of Object.entries(db.p)){const v=judge(p,now,R);if(v==='start'&&now<(p.checkAgain||0))continue;if(v==='start'){const c=await confirmOutage(slug,now);if(c==='start')await start(slug,now);continue}else if(v==='end')await end(slug,now);else if(p.on&&now-(p.lastProbe||0)>=R.probeEvery)await tryIt(slug,now);
+   for(const [slug,p] of Object.entries(db.p)){
+    // nobody moved and the engine cannot use the provider (parkWhy): no probes, the outage ends quietly, and it rests until that changes
+    const nobody=!Object.values(p.moved||{}).some(m=>!m.would)&&!Object.values(p.jobs||{}).some(x=>!x.would);
+    if(p.parked?now-(p.parked.checked||0)>=R.probeEvery:p.on&&nobody&&now-(p.lastProbe||0)>=R.probeEvery){const why=parkWhy(await acc.options(p.home||'default').catch(()=>null),slug);
+     if(why){if(p.on)await end(slug,now);if(!p.parked)console.log('backup models:',p.brand||slug,why==='unknown'?'is unknown to the engine':'needs a sign-in','and nobody was moved: no more tries until that changes');p.parked={why,at:p.parked?.at||now,checked:now};continue}
+     if(p.parked){console.log('backup models:',p.brand||slug,'is usable again; watched as before');delete p.parked}}
+    else if(p.parked)continue;
+    const v=judge(p,now,R);if(v==='start'&&now<(p.checkAgain||0))continue;if(v==='start'){const c=await confirmOutage(slug,now);if(c==='start')await start(slug,now);continue}else if(v==='end')await end(slug,now);else if(p.on&&now-(p.lastProbe||0)>=R.probeEvery)await tryIt(slug,now);
     if(db.p[slug]?.on&&now-(db.p[slug].pinAt||0)>=R.probeEvery)await movePinned(slug).catch(e=>console.warn('backup models: pinned schedules',e.message))}
    await routeHealth(now).catch(e=>console.warn('route health:',e.message));
    db.at=now;await save()})().finally(()=>{ticking=null});return ticking}
