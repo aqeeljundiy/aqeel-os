@@ -67,7 +67,12 @@ const Inbox={items:[],needs:[],ids:{},loaded:false,
    // acting on it clears it: opening what it points to, or the ×
    if(e.target.closest('[data-ib-x]'))return this.clear(x,it);if(x.go){this.clear(x);closeLayers();go(x.go)}});
   this.paintList();this.load()},
- paintList(){const el=$('#inboxList');if(!el)return;const l=this.items,n=this.needs;
+ paintList(force=false){const el=$('#inboxList');if(!el)return;
+  if(!force&&el.querySelector('.bn-in'))return;   // never wipe an open inline input/custom prompt while polling
+  const l=this.items,n=this.needs;
+  const sig=JSON.stringify([n.map(x=>[x.id,x.title,x.ask,x.count||0]),l.map(x=>[x.id,x.read,x.title])]);
+  if(!force&&el.dataset.sig===sig)return;
+  el.dataset.sig=sig;
   if(!l.length&&!n.length){el.innerHTML='<div class="inbox-empty">'+icon('check',22)+'<b>Nothing needs you</b><span>What needs you and what you started shows here. Everything else is in Activity.</span></div>';return}
   const when=t=>{const d=new Date(t),now=new Date();return (d.toDateString()===now.toDateString()?'':d.toLocaleDateString([],{day:'numeric',month:'short'})+' ')+d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})};
   let h='',k=0;

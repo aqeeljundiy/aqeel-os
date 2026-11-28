@@ -46,7 +46,8 @@ export const alertable=x=>!['invite','ticket','access'].includes(x.kind)&&!x.tol
 // kind "customer" (kirimdev.mjs, paid-labels.mjs: a customer left without a reply, an unanswered handoff, a part-paid order) is for the
 // team, who are told in their own Telegram topic: neither the agent nor the code fixer can answer a customer (audit 12 Nov 2026, H7:
 // "a handoff has no answer" went to the agent itself, then 45 minutes later to the fixer)
-export const forLadder=x=>alertable(x)&&!['system','alerts','customer'].includes(x.kind)&&(x.kind==='group'||!personNeed(x));
+// transient CPU load spikes (e.g. local cargo/npm builds) stay visible on Health but never file hopeless Fixer issues or spam Telegram
+export const forLadder=x=>alertable(x)&&!['system','alerts','customer'].includes(x.kind)&&x.topic!=='health|aqeelos|load'&&(x.kind==='group'||!personNeed(x));
 
 // the engine's failed-turn lines → per agent: failed turns in the window, how many were sent again by themselves and
 // worked, the most common cause, and the failures in the last hour that nobody recovered

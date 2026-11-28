@@ -54,7 +54,16 @@ const Bottlenecks={items:[],
  questionActs(x,done){const send=(choice,text)=>post(UI,'/ui/questions/answer',{qid:x.qid,choice,text}).then(r=>{toast('Answered: '+r.answer)});
   const opts=[...x.options].sort((p,q)=>(q.recommended?1:0)-(p.recommended?1:0)),out=opts.map((o,i)=>[o.label,o.go?()=>{closeLayers();go(o.go);return new Promise(()=>{})}:()=>send(o.key),i===0]);
   if(x.allowOther!==false)out.push(['Something else',({box,after,acts})=>this.field({box,after,acts},{ph:'What should happen instead?',go:'Send',rows:true},v=>send('other',v))]);return out},
- actions(x){const ids=[x.id,...(x.also||[])],done=()=>Promise.all(ids.map(id=>post(UI,'/ui/bottlenecks/done',{id}))),later=()=>Promise.all(ids.map(id=>post(UI,'/ui/bottlenecks/later',{id}))).then(()=>toast('Hidden until tomorrow'));
+ actions(x){const ids=[x.id,...(x.also||[])],done=()=>Promise.all(ids.map(id=>post(UI,'/ui/bottlenecks/done',{id}))),later=()=>Promise.all(ids.map(id=>post(UI,'/ui/bottlenecks/later',{id}))).then(()=>toast('Remind you tomorrow'));
+  const base=this.baseActions(x,done,later);if(!base.length)return base;
+  // normalize "Not now" -> "Remind me later" and consistently offer Remind me later, Ignore, and Custom prompt on every card
+  const out=base.map(a=>a[0]==='Not now'?['Remind me later',a[1],a[2],a[3]]:a);
+  const has=lbl=>out.some(a=>String(a[0]||'').toLowerCase()===lbl);
+  if(!has('remind me later')&&!has('keep it paused'))out.push(['Remind me later',later,false]);
+  if(!has('ignore'))out.push(['Ignore',()=>done().then(()=>toast('Ignored')),false]);
+  if(!has('custom prompt')&&!has('something else'))out.push(['Custom prompt',c=>this.field(c,{ph:'Tell the agent what to do instead…',go:'Send',rows:true},async v=>{await done();const ag=x.agent||'default';closeLayers();if((S.profile||'default')!==ag&&typeof switchAgent==='function')switchAgent(ag);Chat.newChat();const msg='Regarding: '+String(x.title||'')+(x.ask?' ('+x.ask+')':'')+'\n\n'+v;setTimeout(()=>Chat.send(msg),1200);toast('Sent custom prompt to '+(x.agentName||ag))}),false]);
+  return out},
+ baseActions(x,done,later){
   // an AI account signed out: the same Reconnect as its card on Models (the item goes once it works again)
   if(x.kind==='question')return this.questionActs(x);
   if(x.kind==='account'){const s=x.account.state;if(s==='exhausted'||s==='credit')return [['Add an account',()=>{closeLayers();Connect.add();return new Promise(()=>{})},true],['Not now',later]];
