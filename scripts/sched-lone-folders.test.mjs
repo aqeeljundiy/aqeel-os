@@ -10,4 +10,4 @@ test('schedLoneFolders names only the folders with exactly one schedule, counted
 test('the page draws a lone folder\'s schedule as a loose row, and joins loose rows that follow each other into one card',()=>{
  assert.match(src,/const lone=schedLoneFolders\(jobs,folderOf\),loose=f=>lone\.has\(f\)&&groups\[f\]\?\.length===1;/);
  assert.match(src,/if\(loose\(f\)\)return `\$\{loose\(order\[i-1\]\)\?'':'<div class="sched-loose"><div class="card list">'\}\$\{row\(l\[0\]\)\}\$\{loose\(order\[i\+1\]\)\?'':'<\/div><\/div>'\}`;/);
- assert.match(readFileSync(new URL('../app/app.css',import.meta.url),'utf8'),/\.sched-loose\{margin-bottom:8px\}/)});
+ assert.match(readFileSync(new URL('../app/app.css',import.meta.url),'utf8'),/\.sched-loose\{margin-bottom:var\(--sp-sm\)\}/)});   // 8px, the scale's sm step (29 Nov 2026)

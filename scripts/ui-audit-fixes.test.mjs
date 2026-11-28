@@ -13,7 +13,8 @@ test('Kirimdev says "every 20 seconds" only when there is something to read',()=
  assert.match(src('kirimdev-page.js'),/d\.reach&&!d\.reach\.ok&&d\.keySaved&&\(d\.lines\|\|\[\]\)\.length/)});
 test('Health says "1 thing needs you" with its number',()=>{assert.match(src('health-page.js'),/pl=\(k,one,many\)=>k===1\?'1 '\+one:k\+' '\+many/)});
 test('the corner sizes and heights come to the scale',()=>{const c=src('app.css');
- assert.match(c,/\.sched-folder,\.hv\{border-radius:var\(--r-card\)\}/);assert.match(c,/\.sel-btn\{min-height:40px;padding-block:9px\}/);assert.match(c,/\.app\.screen-open \.k-btn \.k-label/)});
+ assert.match(c,/\.sched-folder,\.hv\{border-radius:var\(--r-card\)\}/);assert.match(c,/\.sel-btn\{min-height:40px;padding-block:var\(--sp-sm\)\}/);   // 40px still sets the height; 9px padding is the scale's 8px since 29 Nov 2026
+assert.match(c,/\.app\.screen-open \.k-btn \.k-label/)});
 test('a page this person does not have opens the new-chat page, not an error about a chat called after the page',()=>{
  assert.match(src('core.js'),/known=SECTIONS\.find\(s=>s\.id===p\[0\]\),sec=known\|\|SECTIONS\[0\];if\(sec\.id==='chat'\)return\{sec,chat:known\?p\[1\]\|\|null:null\}/)});
 test('the Team view log names the agent and writes a date a person reads',()=>{const s=src('install-page.js');
