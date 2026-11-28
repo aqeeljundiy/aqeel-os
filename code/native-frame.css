@@ -1,7 +1,9 @@
+/* Spacing scale: the spacing-system skill, same steps as app/app.css (meaning of each step there); scripts/spacing-scale.test.mjs */
+:root{--sp-2xs:2px;--sp-xs:4px;--sp-sm:8px;--sp-md:16px;--sp-lg:24px;--sp-xl:32px;--sp-2xl:48px;--sp-3xl:64px}
 /* code by aqeel.exe: the top bar is the window's title bar (see native-frame.js). */
 .native-frame .topbar,.native-frame body>header{-webkit-app-region:drag;app-region:drag;padding-right:0;user-select:none}
 .native-frame .topbar :is(button,a,input,select,label,[role=button]),.native-frame body>header :is(button,a,input,select){-webkit-app-region:no-drag;app-region:no-drag}
-.window-controls{display:flex;align-self:stretch;margin-left:8px;-webkit-app-region:no-drag;app-region:no-drag}
+.window-controls{display:flex;align-self:stretch;margin-left:var(--sp-sm);-webkit-app-region:no-drag;app-region:no-drag}
 .window-controls button{display:grid;place-items:center;width:46px;height:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--ink-2,#2e3038);transition:background .12s,color .12s}
 .window-controls button:hover{background:rgba(127,127,127,.14);color:var(--ink,#0b0c10)}
 .window-controls .wc-close:hover{background:#e81123;color:#fff}

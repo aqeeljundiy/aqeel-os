@@ -15,4 +15,5 @@ test('each fork follows the chat it came from, forks of forks one step deeper; a
  assert.deepEqual(out.map(x=>x.forkDepth||0),[0,1,2,0,0,0]);assert.equal(out[1].nestedUnder,'a');assert.equal(out[4].nestedUnder,undefined)});
 test('a nested fork shows a branch mark and its name without "Fork of"; one not nested says Fork',()=>{
  assert.match(side,/String\(c\.title\)\.replace\(\/\^\(Fork of \)\+\/,''\)/);assert.match(side,/if\(c\.forkedFrom&&!nested\)b\.append\(el\('span','pin','Fork'\)\)/);
- assert.match(css,/\.tree-chat\.fork \.chat-row\{padding-left:calc\(8px \+ 14px \* var\(--fork-depth,1\)\)/)});
+ // one indent step per fork level; on the spacing scale since 29 Nov 2026 (8px + 16px a level, was 8px + 14px)
+ assert.match(css,/\.tree-chat\.fork \.chat-row\{padding-left:calc\(var\(--sp-sm\) \+ var\(--sp-md\) \* var\(--fork-depth,1\)\)/)});

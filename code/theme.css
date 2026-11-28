@@ -1,3 +1,5 @@
+/* Spacing scale: the spacing-system skill, same steps as app/app.css (meaning of each step there); scripts/spacing-scale.test.mjs */
+:root{--sp-2xs:2px;--sp-xs:4px;--sp-sm:8px;--sp-md:16px;--sp-lg:24px;--sp-xl:32px;--sp-2xl:48px;--sp-3xl:64px}
 /* Dark mode for the Usage, Connections and Backlog pages (same tokens as the workspace). */
 .dark{--bg:#12151c;--surface:#171c25;--soft:#1d2430;--soft-2:#121722;--blue-soft:#1b3153;--ink:#f0f3fa;--ink-2:#c2c9d5;--muted:#a1adbf;--border:#303a4b;--blue:#6ca9ff;--blue-2:#8fbcff;--blue-deep:#4a8eef;--sky-1:#1b2b45;--sky-2:#171c25;--shadow-card:0 1px 2px rgba(0,0,0,.3),0 12px 40px -24px rgba(0,0,0,.6);--shadow-float:0 30px 80px -30px rgba(0,0,0,.7),0 2px 6px rgba(0,0,0,.3);color-scheme:dark}
 .dark body{background:var(--bg);color:var(--ink)}
@@ -16,10 +18,10 @@
 .dark .page-head{background:transparent}
 /* phones: the page header keeps one row; its links scroll sideways instead of overflowing */
 @media (max-width:700px){
- header,.topbar{flex-wrap:nowrap;gap:10px;padding-left:16px;padding-right:16px}
+ header,.topbar{flex-wrap:nowrap;gap:var(--sp-sm);padding-left:var(--sp-md);padding-right:var(--sp-md)}
  header>span,.topbar>span{display:none}
  .page-nav{overflow-x:auto;scrollbar-width:none;flex:1 1 auto;justify-content:flex-end;min-width:0}
- .page-nav a{white-space:nowrap;padding:7px 10px;font-size:13px}
+ .page-nav a{white-space:nowrap;padding:var(--sp-sm) var(--sp-sm);font-size:13px}
  .wordmark{font-size:18px}
 }
 @media (max-width:700px){
