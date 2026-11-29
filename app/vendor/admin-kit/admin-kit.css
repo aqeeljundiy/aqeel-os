@@ -608,7 +608,8 @@ ak-date[block] .ak-date__trigger { width: 100%; }
 .ak-menu:not([data-sheet]) [cmdk-input], .ak-menu:not([data-sheet]) [cmdk-input]:focus, .ak-cmd [cmdk-input], .ak-cmd [cmdk-input]:focus { box-shadow: none; border-radius: 0; min-height: 0; }
 .ak-menu[data-sheet] [cmdk-input]:focus { border-color: var(--ak-accent); box-shadow: none; }
 .ak-menu [cmdk-list] { flex: 1; min-height: 0; max-height: min(var(--available-height, 60vh), calc(var(--ak-space) * 95)); overflow-y: auto; padding: var(--ak-sp-sm); scroll-padding-block: calc(var(--ak-space) * 1.5); }
-.ak-menu [cmdk-item] { display: flex; align-items: center; gap: var(--ak-sp-sm); min-height: var(--ak-control-h); padding: var(--ak-sp-sm) var(--ak-sp-sm); border-radius: calc(var(--ak-radius-pop) * 0.6); cursor: default; user-select: none; transition: background-color var(--ak-dur-fast) var(--ak-ease); }
+/* Menu rows are a dense list: compact step top and bottom (0.30.1). At sm a 9-row menu that fitted in 0.29 scrolled by 5px. */
+.ak-menu [cmdk-item] { display: flex; align-items: center; gap: var(--ak-sp-sm); min-height: var(--ak-control-h); padding: var(--ak-sp-xs) var(--ak-sp-sm); border-radius: calc(var(--ak-radius-pop) * 0.6); cursor: default; user-select: none; transition: background-color var(--ak-dur-fast) var(--ak-ease); }
 .ak-menu [cmdk-item][data-selected="true"] { background: var(--ak-surface-2); }
 .ak-menu [cmdk-item][data-disabled="true"] { opacity: 0.45; }
 .ak-menu [cmdk-item][data-tone="danger"] { color: var(--ak-danger); }

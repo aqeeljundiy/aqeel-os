@@ -1,12 +1,12 @@
 {
-  "version": "0.30.0",
+  "version": "0.30.1",
   "files": {
-    "admin-kit.js": "34cbc878aa74a904645d62c880b067cfa79c2b0a4c78aa0667ce048b31d4fccb",
-    "admin-kit-editor.js": "a99dbb4f7f79fc8ab417606935327c884611edb0ad34bcf2f39b69463f1990cd",
-    "admin-kit.css": "4291066f497fd5e1d849b2cd04161a37dc96000adaa307cf4caf413011a12db2",
-    "admin-kit-agents.js": "21bf52ba71aae020ef22c1f053ff3c4a1aebc98d25bd9d9f3350d037be8eb633"
+    "admin-kit.js": "a536458eabd2ba241df29f8c8efd952bdc32ff41c9c069548aa88e1e84c66afb",
+    "admin-kit-editor.js": "9f19c91aabfb31127dbd19da887125d8aa5b766ebdbbc85218d16778681d888c",
+    "admin-kit.css": "f53585b8321157393e568591c8a20477783760fbfc47a85497039f2e9a2a2bf8",
+    "admin-kit-agents.js": "423c1f87f33f0852d110e5292095b7a0a559d952dd1ee3ee87acb636a4aa2c40"
   },
   "mcp": {
-    "ak-mcp.mjs": "85c36bcff45b7b5e15f0b441d08d82b950a33007ee6f5a0489aa0ea372d7b718"
+    "ak-mcp.mjs": "d1c17a33eabe720f20af70e4141fcc6e003c529c9300a6b59ac1f76287d4e027"
   }
 }
