@@ -288,3 +288,12 @@ the agent posts them there. To drop them instead, mark them before the restart (
 `UPDATE async_delegations SET delivery_state='dropped', delivery_claim=NULL, delivery_claimed_at=NULL WHERE delegation_id IN
 ('deleg_5d4e0606','deleg_3ed5904e','deleg_883aebc2') AND delivery_state='pending'`. With only the bound patch they drop by
 themselves about 70 minutes after the restart.
+
+## 2026-11-29-telegram-dedup.patch (applied by step 17b)
+
+Packing topic, 29 Nov 2026: one Telegram message (same message id date) reached the agent twice, 7 h apart, and was stored twice in
+the chat history. The engine's v0.22.5 Telegram adapter admitted every update it was handed, so a redelivery or an `edited_message`
+with unchanged text became a new turn. The patch adds `TelegramAdapter._telegram_already_seen` (marked `aqeelos:telegram-dedup`):
+a bounded in-memory map of (chat id, message id) to a hash of the text; `_handle_text_message` and `_handle_media_message` drop a
+message whose entry matches. An edit that changes the text still passes. A restart forgets the map. Test:
+`tests/gateway/test_telegram_dedup.py` (in the patch). Not copied to `v0.23.3/` (not checked against that engine).
