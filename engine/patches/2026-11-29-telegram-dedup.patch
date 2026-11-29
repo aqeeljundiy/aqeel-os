@@ -1,0 +1,78 @@
+diff --git a/plugins/platforms/telegram/adapter.py b/plugins/platforms/telegram/adapter.py
+index d139cc9..c714b19 100644
+--- a/plugins/platforms/telegram/adapter.py
++++ b/plugins/platforms/telegram/adapter.py
+@@ -6540,6 +6540,8 @@ class TelegramAdapter(TelegramHeldInboundMixin, TelegramTopicRoutingMixin, BaseP
+             return
+         if not self._gate_or_observe(msg, update, MessageType.TEXT):
+             return
++        if self._telegram_already_seen(msg):
++            return
+         await self._ensure_forum_commands(update.message)
+         self._enqueue_text_event(await self._build_triggered_event(msg, update, MessageType.TEXT))
+ 
+@@ -6868,6 +6870,8 @@ class TelegramAdapter(TelegramHeldInboundMixin, TelegramTopicRoutingMixin, BaseP
+                 await self._cache_observed_media(msg, _event)
+                 self._observe_unmentioned_group_message(msg, _event.message_type, update_id=update.update_id, event=_event)
+             return
++        if self._telegram_already_seen(msg):
++            return
+         event = self._build_message_event(msg, self._media_message_type(msg), update_id=update.update_id)
+         if msg.caption:
+             from plugins.platforms.telegram.telegram_context import group_trigger_text
+@@ -7184,6 +7188,32 @@ class TelegramAdapter(TelegramHeldInboundMixin, TelegramTopicRoutingMixin, BaseP
+             channel_prompt=group_identity_prompt(self, message, channel_prompt),
+             edit_revision=self._edit_revision(message, update_id), timestamp=message.date)
+ 
++    def _telegram_already_seen(self, message) -> bool:
++        """True when this exact message (chat, message id, same text) was already admitted (aqeelos:telegram-dedup).
++        Telegram redelivers a message after a gateway restart or reconnect, and an edit that leaves the text as it was
++        arrives as ``edited_message``; both reached the agent as a new turn and were stored twice (Packing topic,
++        29 Nov 2026: one form, same Telegram date, 7 h apart). An edit that changes the text has another fingerprint
++        and still passes. Bounded, in memory (a restart forgets it)."""
++        try:
++            chat_id = getattr(getattr(message, "chat", None), "id", None)
++            message_id = getattr(message, "message_id", None)
++            if chat_id is None or message_id is None:
++                return False
++            text = (getattr(message, "text", None) or getattr(message, "caption", None) or "").encode()
++            fp = hashlib.sha256(text).hexdigest()[:16]
++            seen = self.__dict__.setdefault("_aqeelos_seen_messages", {})
++            key = (str(chat_id), str(message_id))
++            if seen.get(key) == fp:
++                logger.info("[Telegram] Dropping redelivered message %s in chat %s", message_id, chat_id)
++                return True
++            seen.pop(key, None)
++            seen[key] = fp
++            while len(seen) > 4000:
++                seen.pop(next(iter(seen)))
++        except Exception:
++            logger.debug("[Telegram] dedup check failed", exc_info=True)
++        return False
++
+     @staticmethod
+     def _edit_revision(message, update_id: Optional[int]) -> Optional[str]:
+         """Identity of one edit of a message, None for a new send. ``edit_date`` has whole-second
+diff --git a/tests/gateway/test_telegram_dedup.py b/tests/gateway/test_telegram_dedup.py
+new file mode 100644
+index 0000000..000ed05
+--- /dev/null
++++ b/tests/gateway/test_telegram_dedup.py
+@@ -0,0 +1,17 @@
++"""The Telegram adapter drops a redelivered message and a same-text edit (aqeelos:telegram-dedup, 29 Nov 2026)."""
++from types import SimpleNamespace
++
++from plugins.platforms.telegram.adapter import TelegramAdapter
++
++
++def _msg(mid, text, chat=-100123):
++    return SimpleNamespace(chat=SimpleNamespace(id=chat), message_id=mid, text=text, caption=None)
++
++
++def test_redelivery_and_same_text_edit_are_dropped_but_changed_edit_passes():
++    a = TelegramAdapter.__new__(TelegramAdapter)
++    assert a._telegram_already_seen(_msg(180, "Formulir")) is False
++    assert a._telegram_already_seen(_msg(180, "Formulir")) is True
++    assert a._telegram_already_seen(_msg(180, "Formulir v2")) is False
++    assert a._telegram_already_seen(_msg(181, "Formulir")) is False
++    assert a._telegram_already_seen(_msg(180, "Formulir", chat=-5)) is False
