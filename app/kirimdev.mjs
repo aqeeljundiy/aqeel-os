@@ -41,6 +41,15 @@ export const TOLERANCE=300,MAX_BODY=1024*1024,API=(process.env.KIRIMDEV_API||'ht
 export const FOOTER=/\n*\(Answered with [^)]*\)\s*$/;
 export const MODES=['test','draft','live'],EVENTS=['message.received','message.sent'];
 export const RETRY_MIN=[1,5,15,30,60],DEFAULT_PAUSE=15;
+// AI hours (30 Nov 2026, the team: "AI every day 22:00–07:00", people the other hours): lines.<agent>.hours.ai, weekly windows
+// {days:[0 Sun..6 Sat],from,to} in Jakarta time (fixed UTC+7, as payment-providers.mjs) when a Live line's agent is the whole CS.
+// Outside them a Live line works as Draft (the agent drafts, a person approves); Test and Draft stay as they are. A window whose
+// from is after its to crosses midnight and belongs to the day it starts. No hours: no schedule. Worked out each time, never saved.
+const HM=/^([01]\d|2[0-3]):[0-5]\d$/,hm=s=>HM.test(s)?s.slice(0,2)*60+ +s.slice(3):NaN;
+function aiHoursNow(ai,ms){const d=new Date(ms+7*3600e3),day=d.getUTCDay(),m=d.getUTCHours()*60+d.getUTCMinutes();
+ return ai.some(w=>{const D=Array.isArray(w?.days)?w.days:[],f=hm(w?.from),t=hm(w?.to);return D.includes(day)&&m>=f&&(f>t||m<t)||f>t&&D.includes((day+6)%7)&&m<t})}
+const modeSet=line=>MODES.includes(line?.mode)?line.mode:'test';
+export const modeAt=(line,ms)=>{const m=modeSet(line),ai=line?.hours?.ai;return m==='live'&&Array.isArray(ai)&&ai.length&&!aiHoursNow(ai,ms)?'draft':m};
 // Kirimdev contact labels (8 Nov 2026, LABEL_SOP.md): the agent may set only the line's allowed labels (lines.<agent>.labels.allowed);
 // these never: who someone is (Internal, Boss, Influencer) and what they paid for (Customer, S-…), which only a confirmed
 // payment sets (paid-labels.mjs). At most LABEL_MAX changes in one call or one run.
@@ -225,7 +234,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   return L};
  const lineOf=async agent=>AGENT.test(agent)?(await lines())[agent]||null:null;
  const secretsOf=async agent=>((await readStore(SEC,{}))[agent]?.secrets)||[];
- const modeOf=line=>MODES.includes(line?.mode)?line.mode:'test';
+ const modeOf=line=>modeAt(line,now());   // the mode that applies now: the one set, or Draft for a Live line outside its AI hours
 
  async function api(p,body,{idem,method}={}){const key=await apiKey();if(!key)throw Error('No Kirimdev API key is saved (KIRIMDEV_API_KEY).');
   const m=method||(body?'POST':'GET');
@@ -590,7 +599,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   if(await superseded(agent,line,p,key))return;
   if(g.attached?.length)log('kirimdev '+agent+': the reply promised the QRIS without its picture; attached '+g.attached.join(' '));
   if(g.dropped?.length)log('kirimdev '+agent+': dropped '+g.dropped.length+' note(s) from the reply');
-  if(mode==='draft')return makeDraft(agent,line,p,g.parts);
+  if(mode==='draft'||modeOf(line)==='draft')return makeDraft(agent,line,p,g.parts);   // AI hours ended while it wrote: a person approves it
   p.outbound=[];for(const part of withCaptions(g.parts)){const id=await prepare(agent,line,p.from,part);if(id)p.outbound.push(id)}await saveState();
   // every part was a picture tag aqeelOS has no picture for: nothing to send, and the customer must not be left with silence (audit H7)
   if(!p.outbound.length){delete p.outbound;await alertTeam(agent,line,{key:'empty|'+p.from,title:'the agent\'s reply was only pictures aqeelOS does not have',detail:'Customer wrote: '+String(lastQ).slice(0,300)+'\nThe reply: '+g.parts.join(' ').slice(0,200)+'\nNothing was sent.',from:p.from,conversationId:p.conversationId,name:p.name});return}
@@ -950,7 +959,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
 
  async function status(){const L=await lines(),sec=await readStore(SEC,{});await state();const t=now();
   return Promise.all(Object.entries(L).map(async([agent,l])=>{const tg=await target(agent);const seen=new Set();
-   return {agent,persona:l.persona,business:l.business,mode:modeOf(l),testers:(l.testers||[]).map(t=>t.who),connected:!!sec[agent]?.secrets?.length,
+   return {agent,persona:l.persona,business:l.business,mode:modeSet(l),modeNow:modeOf(l),testers:(l.testers||[]).map(t=>t.who),connected:!!sec[agent]?.secrets?.length,
     hearsTeam:EVENTS.every(e=>(sec[agent]?.events||[]).includes(e)),last:st.last[agent]?.at||null,pauseMin:Number(l.pauseMin??15),
     team:tg?{chatId:tg.chatId,questions:tg.threadId}:null,
     paused:Object.entries(st.paused).filter(([k,v])=>k.startsWith(agent+'|')&&v>t&&/^\d+$/.test(k.split('|')[1])).map(([k,v])=>({who:tail(k.split('|')[1]),until:v})).filter(x=>!seen.has(x.who)&&seen.add(x.who)),
@@ -959,7 +968,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     holds:Object.values(st.holds).filter(h=>h.agent===agent&&h.until>t).map(h=>({ref:holdRef(h.from),who:tail(h.from),since:h.at,until:h.until,wrote:h.n||0})),noReply:{today:st.noreply?.[agent]?.day===new Date(t).toISOString().slice(0,10)?st.noreply[agent].n:0,last:st.noreply?.[agent]?.last||null},modeSet:st.modes[agent]||null,
     delivery:pollsNow(agent,l,sec)?'poll':'webhook',polledAt:st.poll?.[agent]?.at||null,pollError:st.poll?.[agent]?.error||null,
     settings:{persona:l.persona||'',business:l.business||'',language:l.language||'',pauseMin:Number(l.pauseMin??DEFAULT_PAUSE),review:l.review==='off'?'off':'on',quietSec:secs(l.quietSec,QUIET,600),maxWaitSec:secs(l.maxWaitSec,MAXWAIT,1800),resetWords:l.resetWords||['reset'],resetText:l.resetText||'',
-     testers:(l.testers||[]).map(t=>({who:t.who||'',phone:String(t.phone||''),chat:!!t.conversationId})),payment:l.payment||null,orders:l.orders||null,labels:l.labels?.allowed||[],approvers:(l.approvers||[]).map(a=>({who:a.who||'',telegramId:String(a.telegramId||'')}))}}}))}
+     testers:(l.testers||[]).map(t=>({who:t.who||'',phone:String(t.phone||''),chat:!!t.conversationId})),payment:l.payment||null,orders:l.orders||null,labels:l.labels?.allowed||[],hours:Array.isArray(l.hours?.ai)&&l.hours.ai.length?l.hours:null,approvers:(l.approvers||[]).map(a=>({who:a.who||'',telegramId:String(a.telegramId||'')}))}}}))}
  // a mode change is always a person's, on the page: written down with who and when, shown in the bell, logged (audit M6)
  async function setMode(agent,mode,by=''){if(!MODES.includes(mode))throw Error('Mode is test, draft or live.');const c=await readStore(CONF,{lines:{}});if(!c.lines?.[agent])throw Error('No line for '+agent+'.');await state();
   const was=st.modes[agent]?.mode||c.lines[agent].mode||'test';c.lines[agent].mode=mode;await put(CONF,c,0o644);st.modes[agent]={mode,at:now(),by:String(by||'an admin'),was};await saveState();
@@ -1023,6 +1032,12 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   if('labels' in b){const A=[...new Set((Array.isArray(b.labels)?b.labels:[]).map(x=>str(x,50)).filter(Boolean))];if(A.length>120)throw Error('120 labels at most.');
    const bad=A.filter(x=>LABEL_NEVER.test(x));if(bad.length)throw Error(bad.join(', ')+': only a person or a confirmed payment sets '+(bad.length>1?'these':'this')+', never the agent.');
    if(A.length)l.labels={...(l.labels||{}),allowed:A};else delete l.labels}
+  // AI hours (see aiHoursNow): none left = no schedule
+  if('hours' in b){const A=Array.isArray(b.hours?.ai)?b.hours.ai:[];if(A.length>14)throw Error('Fourteen AI hours windows at most.');
+   const ai=A.map(w=>{const days=[...new Set(Array.isArray(w?.days)?w.days:[])].sort(),from=str(w?.from,5),to=str(w?.to,5);
+    if(!days.length||days.some(d=>!Number.isInteger(d)||d<0||d>6))throw Error('Pick the days of each AI hours window.');
+    if(!HM.test(from)||!HM.test(to))throw Error('AI hours are times like 22:00 or 07:00.');if(from===to)throw Error('AI hours start and end at different times.');return {days,from,to}});
+   if(ai.length)l.hours={ai};else delete l.hours}
   return l}
  // ---- contact labels (8 Nov 2026). Kirimdev's labels are the account's (GET labels, cached 10 minutes); a contact's are
  // read before each change, so adding one it has or removing one it lacks does nothing (safe to repeat).

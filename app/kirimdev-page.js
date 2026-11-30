@@ -12,8 +12,10 @@
    message. Without a public address the line shows "Checking every 20 s" (polling) instead of "Webhook". */
 const Kirim={
  when:t=>{if(!t)return '';const d=new Date(t),n=new Date(),tm=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});return d.toDateString()===n.toDateString()?tm:d.toLocaleDateString([],{day:'numeric',month:'short'})+' '+tm},
+ // AI hours (kirimdev.mjs aiHoursNow): "every day 22:00–07:00 · Mon, Tue 09:00–17:00", Jakarta time
+ hoursText:h=>'AI hours (WIB): '+h.ai.map(w=>(w.days.length===7?'every day':WEEKDAYS.filter(([v])=>w.days.includes(+v)).map(([,n])=>n).join(', '))+' '+w.from+'–'+w.to).join(' · ')+'.',
  chip:(cls,t)=>`<span class="chip km-chip${cls?' '+cls:''}"><i class="dot"></i>${esc(t)}</span>`,
- modeText:l=>l.mode==='live'?'Live: answers every customer.':l.mode==='draft'?'Draft: writes every reply; a person approves it in Telegram or here before it is sent.':'Test: answers only '+(l.testers.join(', ')||'its testers')+'.',
+ modeText:l=>l.mode==='live'?(!l.settings?.hours?'Live: answers every customer.':l.modeNow==='live'?'Live, AI now: answers every customer in its AI hours.':'Live, humans now – AI writes drafts: outside its AI hours a person approves every reply.'):l.mode==='draft'?'Draft: writes every reply; a person approves it in Telegram or here before it is sent.':'Test: answers only '+(l.testers.join(', ')||'its testers')+'.',
  acct(d){const a=d.account;
   const [cls,label]=!d.keySaved&&!a?.ok?['bad','No key']:!a?['','Not checked yet']:a.ok?['ok','Working']:a.why==='key'?['bad','Key refused']:a.why==='nokey'?['bad','No key']:['warn','Not answering'];
   const who=a?.ok?[a.org,a.label?'key “'+a.label+'”':'',a.last4?'ending '+a.last4:''].filter(Boolean).join(' · '):a?.text||(d.keySaved?'Saved; the first check runs within a minute.':'Add the API key from Kirimdev (Settings, API keys) to connect.');
@@ -23,7 +25,7 @@ const Kirim={
  hook(l){if(l.gone)return ['bad','No longer in Kirimdev'];if(l.delivery==='poll')return [l.pollError?'warn':'ok','Checking every 20 s'];const w=l.health?.webhook;if(!w)return ['ok','Webhook'];
   return {ok:['ok','Webhook'],none:['ok','Checking every 20 s'],off:['bad','Webhook off'],late:['warn','Messages not arriving'],failing:['warn','Webhook failing'],unknown:['warn','Webhook unknown']}[w.state]||['','Webhook']},
  line(l,team){const [ac,at]=Kirim.api(l.health),[hc,ht]=Kirim.hook(l),h=l.health||{};
-  const facts=[Kirim.modeText(l),
+  const facts=[Kirim.modeText(l),l.settings?.hours?Kirim.hoursText(l.settings.hours):'',
    h.api&&!h.api.ok?h.api.text:'',
    l.gone?'Kirimdev no longer has this number. Connect it in Kirimdev again, or disconnect the line.':'',
    l.gone?'':l.delivery==='poll'?(l.pollError?'The last look at Kirimdev failed: '+l.pollError:'No webhook: aqeelOS reads new messages from Kirimdev every 20 seconds'+(l.polledAt?', last look '+Kirim.when(l.polledAt):'')+'.')+(l.last?' Last customer message '+Kirim.when(l.last)+'.':'')
@@ -84,6 +86,9 @@ const Kirim={
     <div class="km-2"><div>${i('kmf-persona','Name customers see',s.persona,'Gino','maxlength="40"')}</div><div>${i('kmf-biz','Business',s.business??(num?.name||''),'Bay by Neolab','maxlength="80"')}</div></div></section>
    <section class="km-sec"><h3>Testers</h3><p class="hint">In Test the agent answers only these numbers. Country code first, like 6281234567890.</p><div id="kmf-testers"></div>
     <button type="button" class="ghost km-add" id="kmf-addt">${icon('plus',15)}Add tester</button></section>
+   <section class="km-sec"><h3>AI hours</h3><p class="hint">When the line is Live, the agent is the whole CS only in these hours (Jakarta time, WIB). Outside them people do CS: the agent writes drafts and a person approves each one. No hours: the agent answers all day.</p><div id="kmf-hours"></div>
+    <button type="button" class="ghost km-add" id="kmf-addh">${icon('plus',15)}Add AI hours</button>
+    <p class="hint km-hnow">${esc(!edit?'A new line starts in Test; AI hours count once it is Live.':l.mode!=='live'?'The line is in '+(l.mode==='draft'?'Draft':'Test')+' now; AI hours count once it is Live.':!s.hours?'AI now: no AI hours, so the agent answers all day.':l.modeNow==='live'?'AI now: inside its AI hours, the agent answers every customer.':'Humans now – AI writes drafts: outside its AI hours, a person approves each reply.')}</p></section>
    <section class="km-sec"><h3>Handoffs</h3><p class="hint">A question the agent cannot answer goes to this Telegram group and topic, for a person.</p>
     <label for="kmf-group">Group</label>${Kirim.field('kmf-group','No group yet')}<div class="km-reveal" id="kmf-gbox" hidden>${i('kmf-gid','Group id','','-1001234567890','inputmode="numeric"')}</div>
     <label for="kmf-topic">Topic</label>${Kirim.field('kmf-topic','The main chat')}<div class="km-reveal" id="kmf-tbox" hidden>${i('kmf-tn','Topic number','','3','inputmode="numeric"')}</div></section>
@@ -117,6 +122,13 @@ const Kirim={
    r.querySelector('.kmf-tw').value=t.who||'';r.querySelector('.kmf-tp').value=t.phone||'';if(t.chat&&!t.phone)r.querySelector('.kmf-tp').placeholder='Known by their chat';r.querySelector('button').onclick=()=>{r.classList.add('closing');setTimeout(()=>r.remove(),170)};tbox.append(r);return r};
   (s.testers||[]).forEach(t=>addT(t,false));if(!(s.testers||[]).length)addT({},false);
   q('#kmf-addt').onclick=()=>addT().querySelector('input').focus();
+  const hbox=q('#kmf-hours');
+  const addH=(w={days:[0,1,2,3,4,5,6],from:'22:00',to:'07:00'},anim=true)=>{const r=document.createElement('div');r.className='km-trow km-hrow'+(anim?' km-in':'');
+   r.innerHTML=`<div class="daychips" role="group" aria-label="Days">${WEEKDAYS.map(([v,n])=>`<button type="button" data-day="${v}" class="${w.days.includes(+v)?'on':''}" aria-pressed="${w.days.includes(+v)}">${n}</button>`).join('')}</div>
+    <div class="km-hft"><input data-pick="time" class="kmf-hf" aria-label="AI from" value="${esc(w.from)}"><span>to</span><input data-pick="time" class="kmf-ht" aria-label="AI until" value="${esc(w.to)}"></div><button type="button" class="ghost icon km-hx" aria-label="Remove these AI hours">${icon('x',16)}</button>`;
+   r.querySelector('.daychips').onclick=e=>{const b=e.target.closest('[data-day]');if(!b)return;const on=!b.classList.contains('on');b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)};
+   r.querySelector('.km-hx').onclick=()=>{r.classList.add('closing');setTimeout(()=>r.remove(),170)};hbox.append(r);return r};
+  (s.hours?.ai||[]).forEach(w=>addH(w,false));q('#kmf-addh').onclick=()=>addH().querySelector('.kmf-hf').focus();
   // labels the agent may set: chips that rise in and fold away; the menu offers Kirimdev's own labels not chosen yet
   const lbox=q('#kmf-labels'),chosen=()=>[...lbox.querySelectorAll('.km-chip:not(.closing)')].map(c=>c.dataset.v);
   const paintL=()=>{lbox.dataset.empty=chosen().length?'':'None yet: the agent sets no labels.'};
@@ -153,7 +165,7 @@ const Kirim={
     language:V.lang==='other'?val('#kmf-lo'):V.lang,pauseMin:val('#kmf-quiet'),quietSec:val('#kmf-qs'),maxWaitSec:val('#kmf-mw'),review:V.review,resetWords:val('#kmf-rw'),resetText:val('#kmf-rt'),
     // the limits are kept whatever the helper: Automatic leaves the helper to the payment tool (customer-tools.mjs), as before
     orders:{chatId:val('#kmf-oc'),threadId:val('#kmf-ot')},payment:pay||card||val('#kmf-min')||val('#kmf-max')||val('#kmf-cmax')||val('#kmf-vmax')?{card,cardMax:val('#kmf-cmax'),vaMax:val('#kmf-vmax'),...(pay?{helper:{path:pay,style:V.ptype?V.style:cfg.helpers.find(h=>h.path===pay)?.style||'picture'}}:{}),currency:val('#kmf-cur'),min:val('#kmf-min'),max:val('#kmf-max')}:null,
-    labels:chosen(),team:group?{chatId:group,questions:topic??''}:null};
+    labels:chosen(),hours:{ai:[...hbox.querySelectorAll('.km-hrow:not(.closing)')].map(r=>({days:[...r.querySelectorAll('.daychips .on')].map(b=>+b.dataset.day),from:r.querySelector('.kmf-hf').value.trim(),to:r.querySelector('.kmf-ht').value.trim()}))},team:group?{chatId:group,questions:topic??''}:null};
    const bt=ok.textContent;ok.disabled=true;
    try{if(fresh){ok.innerHTML='<span class="spinner tiny"></span>Making the agent…';note.textContent='Making '+fresh+' with aqeelOS’s tools and its own space on the AI box. This takes about a minute.';
      await post(H,'/profiles',{name:fresh,description:'Answers customers on '+(num.name||num.phone)+' (Kirimdev)',clone_from_default:false});
