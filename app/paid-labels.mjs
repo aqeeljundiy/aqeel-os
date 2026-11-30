@@ -11,6 +11,8 @@
 // Paid orders (8 Nov 2026): the same moment a payment is confirmed, its order form is posted once to the line's Orders topic (kirimdev.json
 // lines.<agent>.orders), code, no AI; and to the topics in lines.<agent>.forwardPaidTo (30 Nov 2026). statusFor answers the customer tool check_payment; postOrder is the customer tool post_order.
 // Payments labelled before this existed have no order mark and are never posted by themselves.
+// The protocol after a paid order (30 Nov 2026): protocol(agent,{phone,conversation,since,paidAt,last}) (kirimdev.mjs paidProtocol) is asked at about
+// +2, +10 and +30 min after the payment was confirmed, until it says the PDF was sent or the team was told; the record's protocol.end says which.
 // Events (12 Nov 2026, event-hooks.mjs): the provider is polled, nothing calls us when a payment succeeds, so this is the moment aqeelOS learns it.
 // onEvent(agent,{type,data:{kind}}) is told 'payment.paid' (a payment of the agent's is now confirmed PAID) and 'order.posted' (its order
 // form went to the Orders topic, now or on a retry), once the state is saved; never an amount, a name or a number. A failing listener changes nothing.
@@ -19,7 +21,7 @@ import {writeStore,readStore,storeBad} from './store.mjs';
 import {readFile,writeFile,rename,mkdir} from 'node:fs/promises';
 import path from 'node:path';
 
-const WINDOW=3*3600e3,CARD_WINDOW=25*3600e3,TRIES=5,NOREF=15*60e3,CARD_SLOW=3600e3,CARD_EVERY=10*60e3,SLOW_EVERY=10*60e3;
+const WINDOW=3*3600e3,CARD_WINDOW=25*3600e3,TRIES=5,NOREF=15*60e3,CARD_SLOW=3600e3,CARD_EVERY=10*60e3,SLOW_EVERY=10*60e3,PROTO=[2,10,30].map(m=>m*60e3);
 export const TRIPAY='https://tripay.co.id/api',XENDIT='https://api.xendit.co';
 const HEX=/^[0-9a-f]{24}$/;
 
@@ -29,7 +31,7 @@ const RESERVED=new Set(['kind','amounts','bank','name','order_form','order_total
 export function orderContextOf(pr){const c=pr?.orderContext||{};return {title:String(c.title||'Buyer details').slice(0,60),missing:String(c.missing||'not asked').slice(0,40),
  fields:(Array.isArray(c.fields)?c.fields:[]).filter(f=>/^[a-z][a-z0-9_]{0,30}$/.test(String(f?.key||''))&&!RESERVED.has(f.key)&&f.label).slice(0,6).map(f=>({key:f.key,label:String(f.label).slice(0,60),ask:String(f.ask||f.label).slice(0,300)}))}}
 
-export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>null,post=async()=>false,failed=async()=>{},onEvent=()=>{},callbackActive=async()=>false,fetchImpl=fetch,now=()=>Date.now(),log=m=>console.log(m),base=TRIPAY,xendit=XENDIT}){
+export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>null,post=async()=>false,failed=async()=>{},onEvent=()=>{},callbackActive=async()=>false,protocol=null,fetchImpl=fetch,now=()=>Date.now(),log=m=>console.log(m),base=TRIPAY,xendit=XENDIT}){
  const F=path.join(DATA,'paid-labels.json');
  const tell=list=>{for(const k of new Set(list.map(e=>e.agent+'|'+e.type+'|'+e.kind))){const [agent,type,kind]=k.split('|');Promise.resolve().then(()=>onEvent(agent,{type,data:{kind}})).catch(()=>{})}};
  const readJson=async(f,d)=>{try{return JSON.parse(await readFile(f,'utf8'))}catch{return d}};
@@ -111,6 +113,9 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
    const card=p.kind==='card';
    // a paid order whose post did not go through: tried again each minute, a few times
    if(db.done[key]?.order?.state==='failed'&&p.ok){db.done[key].order=await sendOrder(p,db.done[key].refs||[],'',db.done[key].order);changed=true;if(db.done[key].order.state==='posted')evs.push({agent:p.agent,type:'order.posted',kind:p.kind||'qris'});if(db.done[key].state)continue}
+   // the protocol after a paid order: the next of its checks, once it is due (shortcut: it runs inside this serial tick, so a slow member app delays post_order; move it out if that shows)
+   const pr=db.done[key]?.protocol;if(protocol&&pr&&!pr.end&&t-pr.at>=PROTO[pr.n]){const r=await protocol(p.agent,{phone:p.phone,conversation:p.conversation,since:at,paidAt:pr.at,last:pr.n===PROTO.length-1}).catch(e=>{log('paid orders: '+p.agent+' protocol check: '+e.message);return 'wait'});
+    pr.n++;if(r!=='wait'||pr.n>=PROTO.length)pr.end=r;changed=true}
    if(!p.ok||!p.agent||!p.conversation||!(t-at<(card?CARD_WINDOW:WINDOW))||db.done[key]?.state==='labelled'||db.done[key]?.state==='closed'||db.done[key]?.state==='partly')continue;
    const d=db.done[key]||{tries:0};
    // an old unpaid card link is asked about every 10 minutes, not every minute; once the provider's paid callback is known to arrive for this agent
@@ -134,13 +139,13 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
     db.done[key]={state:'closed',why:st.join(','),at:t};changed=true;continue}
    if(!st.length||!st.every(s=>s==='PAID'))continue;
    // the order goes to the team whatever happens with the labels, and only once
-   if(!d.paid){d.paid=true;evs.push({agent:p.agent,type:'payment.paid',kind:p.kind||'qris'})}
+   if(!d.paid){d.paid=true;if(protocol)d.protocol={at:t,n:0};evs.push({agent:p.agent,type:'payment.paid',kind:p.kind||'qris'})}
    if(!d.order){d.order=await sendOrder(p,refs,'');d.refs=refs;changed=true;if(d.order.state==='posted')evs.push({agent:p.agent,type:'order.posted',kind:p.kind||'qris'})}
    try{const r=await label(p.agent,{conversationId:p.conversation,phone:p.phone,add:['Customer',...(p.products||[])],remove:['Checkout'],source:'payment',run:p.run||'pay',...(p.form?{form:p.form}:{})});
-    db.done[key]={state:'labelled',at:t,refs,changed:r?.changed||[],...(r?.set===false?{why:r.why}:{}),order:d.order};res.push({agent:p.agent,total:p.total,...r})}
+    db.done[key]={state:'labelled',at:t,refs,changed:r?.changed||[],...(r?.set===false?{why:r.why}:{}),order:d.order,protocol:d.protocol};res.push({agent:p.agent,total:p.total,...r})}
    // the record of a failed try carries its time like every other: without it the clean-up below took it for 1970 and deleted it in the same
    // tick, so the next tick started from nothing and posted the order to the team again, every minute (audit H1, 12 Nov 2026)
-   catch(e){d.tries++;d.error=e.message;d.at=t;db.done[key]=d.tries>=TRIES?{state:'closed',why:'labels failed: '+e.message,at:t,order:d.order,refs}:d;log('paid labels: '+p.agent+' labelling failed (try '+d.tries+'): '+e.message)}
+   catch(e){d.tries++;d.error=e.message;d.at=t;db.done[key]=d.tries>=TRIES?{state:'closed',why:'labels failed: '+e.message,at:t,order:d.order,refs,protocol:d.protocol}:d;log('paid labels: '+p.agent+' labelling failed (try '+d.tries+'): '+e.message)}
    changed=true}
   // a week after its last change a record goes; one with no time yet (written before 12 Nov 2026) gets one now instead of being deleted
   for(const [k,v] of Object.entries(db.done)){if(typeof v.at!=='number'){v.at=t;changed=true}else if(t-v.at>7*86400e3){delete db.done[k];changed=true}}
