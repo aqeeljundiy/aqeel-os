@@ -972,7 +972,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     holds:Object.values(st.holds).filter(h=>h.agent===agent&&h.until>t).map(h=>({ref:holdRef(h.from),who:tail(h.from),since:h.at,until:h.until,wrote:h.n||0})),noReply:{today:st.noreply?.[agent]?.day===new Date(t).toISOString().slice(0,10)?st.noreply[agent].n:0,last:st.noreply?.[agent]?.last||null},modeSet:st.modes[agent]||null,
     delivery:pollsNow(agent,l,sec)?'poll':'webhook',polledAt:st.poll?.[agent]?.at||null,pollError:st.poll?.[agent]?.error||null,
     settings:{persona:l.persona||'',business:l.business||'',language:l.language||'',pauseMin:Number(l.pauseMin??DEFAULT_PAUSE),review:l.review==='off'?'off':'on',quietSec:secs(l.quietSec,QUIET,600),maxWaitSec:secs(l.maxWaitSec,MAXWAIT,1800),resetWords:l.resetWords||['reset'],resetText:l.resetText||'',
-     testers:(l.testers||[]).map(t=>({who:t.who||'',phone:String(t.phone||''),chat:!!t.conversationId})),payment:l.payment||null,orders:l.orders||null,labels:l.labels?.allowed||[],approvers:(l.approvers||[]).map(a=>({who:a.who||'',telegramId:String(a.telegramId||'')}))}}}))}
+     testers:(l.testers||[]).map(t=>({who:t.who||'',phone:String(t.phone||''),chat:!!t.conversationId})),payment:l.payment||null,orders:l.orders||null,forwardPaidTo:l.forwardPaidTo||[],labels:l.labels?.allowed||[],approvers:(l.approvers||[]).map(a=>({who:a.who||'',telegramId:String(a.telegramId||'')}))}}}))}
  // a mode change is always a person's, on the page: written down with who and when, shown in the bell, logged (audit M6)
  async function setMode(agent,mode,by=''){if(!MODES.includes(mode))throw Error('Mode is test, draft or live.');const c=await readStore(CONF,{lines:{}});if(!c.lines?.[agent])throw Error('No line for '+agent+'.');await state();
   const was=st.modes[agent]?.mode||c.lines[agent].mode||'test';c.lines[agent].mode=mode;await put(CONF,c,0o644);st.modes[agent]={mode,at:now(),by:String(by||'an admin'),was};await saveState();
@@ -1033,6 +1033,13 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     l.payment=o}}
   // where paid orders are posted (paid-labels.mjs): the team group's id and its Orders topic; both empty = not posted
   if('orders' in b){const c=String(b.orders?.chatId??'').trim(),t=String(b.orders?.threadId??'').trim();if(!c&&!t)delete l.orders;else{if(!/^-?\d{5,20}$/.test(c))throw Error('The Orders group is a Telegram chat id, like -1001234567890.');if(t&&!/^\d{1,10}$/.test(t))throw Error('The Orders topic is a number, the last part of the topic\u2019s link.');l.orders={chatId:Number(c),...(t?{threadId:Number(t)}:{})}}}
+  // more topics that get the same paid order post (30 Nov 2026: the company group's Sales and Packing topics): a list, or the page's text
+  // "group:topic, group:topic"; "test" after one (test:true) also gets Test-mode orders, so the team can try it on a test topic
+  if('forwardPaidTo' in b){const one=x=>{const m=/^(\S*?)(?::(\S*))?(?:\s+(test))?$/.exec(x.trim());return m?{chatId:m[1],threadId:m[2],test:!!m[3]}:{chatId:x.trim()}};
+   const F=(Array.isArray(b.forwardPaidTo)?b.forwardPaidTo:String(b.forwardPaidTo??'').split(',').map(one)).map(f=>({c:String(f?.chatId??'').trim(),t:String(f?.threadId??'').trim(),test:f?.test===true})).filter(f=>f.c||f.t);
+   if(F.length>5)throw Error('Five more topics for paid orders at most.');
+   l.forwardPaidTo=F.map(f=>{if(!/^-?\d{5,20}$/.test(f.c))throw Error('Also post paid orders to: '+(f.c||'a topic')+' needs a Telegram group id, like -1001234567890:12.');if(f.t&&!/^\d{1,10}$/.test(f.t))throw Error('Also post paid orders to: the topic after '+f.c+': is a number, the last part of the topic\u2019s link.');
+    return {chatId:Number(f.c),...(f.t?{threadId:Number(f.t)}:{}),...(f.test?{test:true}:{})}});if(!l.forwardPaidTo.length)delete l.forwardPaidTo}
   if('labels' in b){const A=[...new Set((Array.isArray(b.labels)?b.labels:[]).map(x=>str(x,50)).filter(Boolean))];if(A.length>120)throw Error('120 labels at most.');
    const bad=A.filter(x=>LABEL_NEVER.test(x));if(bad.length)throw Error(bad.join(', ')+': only a person or a confirmed payment sets '+(bad.length>1?'these':'this')+', never the agent.');
    if(A.length)l.labels={...(l.labels||{}),allowed:A};else delete l.labels}

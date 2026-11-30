@@ -9,7 +9,7 @@
 // tmp/payments.jsonl, where the helpers write it. Card payments (8 Nov 2026) are Xendit invoices, valid 24 hours: their
 // status comes from Xendit with the agent's own .secrets/XENDIT_SECRET_KEY.
 // Paid orders (8 Nov 2026): the same moment a payment is confirmed, its order form is posted once to the line's Orders topic (kirimdev.json
-// lines.<agent>.orders), code, no AI. statusFor answers the customer tool check_payment; postOrder is the customer tool post_order.
+// lines.<agent>.orders), code, no AI; and to the topics in lines.<agent>.forwardPaidTo (30 Nov 2026). statusFor answers the customer tool check_payment; postOrder is the customer tool post_order.
 // Payments labelled before this existed have no order mark and are never posted by themselves.
 // Events (12 Nov 2026, event-hooks.mjs): the provider is polled, nothing calls us when a payment succeeds, so this is the moment aqeelOS learns it.
 // onEvent(agent,{type,data:{kind}}) is told 'payment.paid' (a payment of the agent's is now confirmed PAID) and 'order.posted' (its order
@@ -62,7 +62,11 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
   // the customer's earlier orders and their past-use answers go with the order (owner, 14 Nov 2026: a forwarded order needs the context of
   // the customer's previous use), from the payments the install already keeps (customer-history.mjs)
   const c0=contextOf(t),hist=await customerHistory(DATA,p.agent,p.phone,{before:Date.parse(p.at)||Infinity,currency:t.currency||'',fields:c0.fields,missing:c0.missing}).catch(()=>'');
-  const mid=await post(p.agent,t,orderText(p,refs,form,t,ctx,hist)).catch(()=>false);if(mid){log('paid orders: '+p.agent+' order of '+p.total+' posted');
+  const text=orderText(p,refs,form,t,ctx,hist),mid=await post(p.agent,t,text).catch(()=>false);if(mid){log('paid orders: '+p.agent+' order of '+p.total+' posted');
+   // the same post in the line's other topics (forwardPaidTo, 30 Nov 2026: the company group's Sales and Packing topics, copied by hand before);
+   // a Test order only where the target says test:true. Only after the main post went through, and a failed one never fails or repeats it.
+   // shortcut: no retry per forward target, add per-target state if a forward is ever missed
+   await Promise.all((t.forward||[]).filter(f=>p.mode!=='test'||f.test===true).map(f=>post(p.agent,{...t,chatId:f.chatId,threadId:f.threadId||null},text).catch(()=>false).then(ok=>ok||log('paid orders: '+p.agent+' order of '+p.total+' not forwarded to '+f.chatId+(f.threadId?' topic '+f.threadId:'')))));
    const c=contextOf(t),v=filled(c,ctx||p),gap=c.fields.filter(f=>!v[f.key]||v[f.key].toLowerCase()===String(c.missing).toLowerCase());/* the line's own "not asked" word is a gap too */if(gap.length)await failed(p.agent,'order-context|'+p.at,'A paid order went to the Orders topic without buyer context','Order of '+money(p.total,t.currency)+' from …'+String(p.phone).slice(-4)+': '+gap.map(f=>f.label).join(' and ')+' not asked. Ask the customer and send it to the team, then always pass them to create_payment.').catch(()=>{});
    return {state:'posted',at:now()}}
   const tries=(prev.tries||0)+1;log('paid orders: '+p.agent+' could not post an order (try '+tries+')');

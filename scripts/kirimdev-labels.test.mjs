@@ -149,6 +149,17 @@ test('Line settings saves with a tester known by their chat only (Aqeel on Sam\'
  await t.k.saveLine('cove-support',{phoneNumberId:'111111',testers:[{who:'Aqeel (3417)',phone:''},{who:'Team',phone:'628123'}],labels:['New Leads']});
  assert.deepEqual(JSON.parse(await readFile(f,'utf8')).lines['cove-support'].testers,[{who:'Aqeel (3417)',conversationId:'cnv_Q'},{who:'Team',phone:'628123'}]);
  await assert.rejects(t.k.saveLine('cove-support',{phoneNumberId:'111111',testers:[{who:'Someone new',phone:''}]}),/not a phone number/,'a new tester still needs a number')});
+// more topics for paid orders (30 Nov 2026): the page's "group:topic" text or a list, checked like the Orders topic, five at most
+test('Line settings keeps the extra paid-order topics, from the page text or a list, and refuses a bad one',async()=>{const t=await make(),f=path.join(t.DATA,'kirimdev.json'),fw=async()=>JSON.parse(await readFile(f,'utf8')).lines['cove-support'].forwardPaidTo;
+ await t.k.saveLine('cove-support',{phoneNumberId:'111111',forwardPaidTo:'-1001234567890:12, -1001234567890:34 test,-1009876543210'});
+ assert.deepEqual(await fw(),[{chatId:-1001234567890,threadId:12},{chatId:-1001234567890,threadId:34,test:true},{chatId:-1009876543210}]);
+ assert.deepEqual((await t.k.status())[0].settings.forwardPaidTo,await fw(),'the page gets them back');
+ await t.k.saveLine('cove-support',{phoneNumberId:'111111',persona:'Sam'});assert.equal((await fw()).length,3,'a save that does not mention them keeps them');
+ for(const [bad,why] of [['-1001234567890:abc',/topic after -1001234567890: is a number/],['12345:6 later',/needs a Telegram group id/],[Array(6).fill('-1001234567890:1').join(','),/Five more topics/],[[{chatId:'x'}],/needs a Telegram group id/]])
+  await assert.rejects(t.k.saveLine('cove-support',{phoneNumberId:'111111',forwardPaidTo:bad}),why);
+ assert.equal((await fw()).length,3,'a refused save changes nothing');
+ await t.k.saveLine('cove-support',{phoneNumberId:'111111',forwardPaidTo:[{chatId:'-100555',threadId:'9',test:true}]});assert.deepEqual(await fw(),[{chatId:-100555,threadId:9,test:true}]);
+ await t.k.saveLine('cove-support',{phoneNumberId:'111111',forwardPaidTo:''});assert.equal(await fw(),undefined,'empty removes them')});
 
 test('Line settings: the card helper is kept, emptied for Automatic, and must be a file in the agent\'s folder',async()=>{const t=await make();const P='111111',pay=async()=>(await t.k.status())[0].settings.payment;
  await t.k.saveLine('cove-support',{phoneNumberId:P,payment:{card:'.tools/card2',currency:'Rp',min:'10000',max:'5000000'}});assert.equal((await pay()).card,'.tools/card2');
