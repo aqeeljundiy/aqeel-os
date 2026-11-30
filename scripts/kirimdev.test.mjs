@@ -585,6 +585,33 @@ test('a team reply to the HANDOFF post ends the hold 3 minutes later; others do 
  const h=Object.values((await t.k._state()).holds)[0];assert.ok(h.teamAt&&h.until-h.teamAt<=3*60e3,'the hold now ends within 3 minutes');
  const until=h.until;assert.equal((await say(quote+'oh ya satu lagi')).graced,'628123');assert.equal(Object.values((await t.k._state()).holds)[0].until,until,'a second reply does not move it');
  t.later(3*60e3+1000);assert.equal((await t.k.status())[0].holds.length,0,'3 minutes later the chat is no longer held')});
+// 29 Nov 2026 (…3124): the team's reply to the HANDOFF post was an instruction to the agent (it saved a rule), nobody wrote to the customer, and
+// their card question sat unanswered after the hold until they wrote again. Now one turn answers it, unless a person or aqeelOS already did.
+const cardChat=[{direction:'inbound',content:'bisa bayar pakai kartu kredit?',created_at:'2026-11-29T10:03:00.000Z',type:'text'}];
+const cardQuote='[Replying to: "❓ HANDOFF (Rory, Ari, +628123)\nCustomer asked: bisa bayar pakai kartu kredit?"]\n\n';
+const cardSays=()=>{let n=0;return ()=>++n===1?'HANDOFF: card payment is not in the sheet':'Bisa kak, pakai kartu kredit ya'};
+const cardTeam=(t,text)=>t.k.teamMessage('cove-support',{chatId:-100,threadId:3,userId:'7001',text:cardQuote+text});
+test('29 Nov 2026: the hold ends after the team answered the agent, not the customer: one turn answers the customer\'s last message',async()=>{
+ const t=await make({kd:protoTeam(),chat:cardChat,agentSays:cardSays()});
+ await t.post(meta('628123','bisa bayar pakai kartu kredit?'));await t.settle();assert.equal((await t.k.status())[0].holds.length,1);const s=t.sent.length;
+ assert.equal((await cardTeam(t,'catat ya: kartu kredit bisa, biaya 3%')).graced,'628123');
+ await t.settle();assert.equal(t.asked.length,1,'the hold still runs: the team goes first');
+ t.later(3*60e3+1000);await t.settle();assert.equal(t.asked.length,2,'one turn when the hold ends');
+ assert.match(t.asked[1][1],/New inbound messages[^\n]*\nCUSTOMER: bisa bayar pakai kartu kredit\?/,'it answers the customer\'s last message');
+ assert.deepEqual(t.sent.slice(s).map(b=>b.text.body),['Bisa kak, pakai kartu kredit ya']);
+ t.later(60e3);await t.k._tick();await t.settle();assert.equal(t.asked.length,2,'once')});
+test('29 Nov 2026: no turn after the hold when a person already replied to the customer',async()=>{
+ const t=await make({kd:protoTeam(),chat:cardChat,agentSays:cardSays()});
+ await t.post(meta('628123','bisa bayar pakai kartu kredit?'));await t.settle();const s=t.sent.length;
+ await cardTeam(t,'saya yang jawab');t.later(60e3);await t.postSent(sentEv('628123','dashboard','msg_person'));await t.settle();
+ t.later(3*60e3);await t.k._tick();await t.settle();assert.equal(t.asked.length,1,'no turn');assert.equal(t.sent.length,s,'nothing sent')});
+test('29 Nov 2026: no turn after the hold when the customer\'s last message was already answered',async()=>{
+ // the HANDOFF post fails, the customer writes again and the agent answers; the post goes out on a later try and the chat is held
+ const t=await make({kd:protoTeam(),chat:cardChat,agentSays:cardSays(),postOk:false});
+ await t.post(meta('628123','bisa bayar pakai kartu kredit?'));await t.settle();await t.post(meta('628123','halo kak?'));await t.settle();
+ assert.equal(t.sent.at(-1).text.body,'Bisa kak, pakai kartu kredit ya','the agent answered');
+ t.tg.ok=true;t.later(61e3);await t.k._tick();assert.equal((await t.k.status())[0].holds.length,1);const s=t.sent.length;
+ await cardTeam(t,'ok');t.later(3*60e3+1000);await t.k._tick();await t.settle();assert.equal(t.asked.length,2,'no turn');assert.equal(t.sent.length,s,'nothing sent')});
 test('parseRelease: release/lepas/buka and at least 4 digits; anything else is nothing',()=>{
  for(const [t,want] of [['release 4567','4567'],['Lepas 0812-0000-4567','081200004567'],['buka chat +62 812 4567','628124567'],['@team lepaskan tahanan 4567.','4567'],['[Replying to: "x"]\n\nrelease 4567','4567']])assert.equal(parseRelease(t),want,t);
  for(const t of ['release','release 312','tolong release 4567','release 4567 ya','ok','lepas aja'])assert.equal(parseRelease(t),null,t)});
