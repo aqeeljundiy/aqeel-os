@@ -42,12 +42,12 @@ export function catalogRows(cat){if(!cat)return {exists:false,currency:'Rp',prod
   cardFee:cat.fees?.card?.percent??''}}
 
 const whole=(v,what)=>{const s=String(v??'').replace(/[\s.,]/g,'');if(!/^\d+$/.test(s))throw Error(what+' is a whole number, like 3200000.');return Number(s)};
-// rows from the page → a price list; the old list supplies what the page does not show (labels, free items, the source file)
+// rows from the page → a price list; the old list supplies what the page does not show (labels, a bundle's parts, free items, the source file)
 export function catalogFromRows(old,b){const prev=old||{products:{},shipping:{},discounts:{},free:{},fees:{}},out={currency:str(b.currency,6)||prev.currency||'Rp',products:{},shipping:{},discounts:{},free:{},fees:{},source:prev.source||'',updated:new Date().toISOString().slice(0,10)};
  const rows=k=>{const r=Array.isArray(b[k])?b[k]:[];if(r.length>300)throw Error('Too many rows in '+k+'.');return r};
  const idFor=(taken,r,name)=>{let id=str(r.id,60);if(id&&/^[A-Za-z0-9][\w.+-]{0,60}$/.test(id)&&!taken[id])return id;const base=slug(name)||'item';id=base;let n=2;while(taken[id])id=base+'-'+n++;return id};
  for(const r of rows('products')){const name=str(r.name,120);if(!name)throw Error('Every product needs a name.');const price=whole(r.price,'The price of '+name);
-  const id=idFor(out.products,r,name);out.products[id]={name,price,...(prev.products[id]?.label?{label:prev.products[id].label}:{})}}
+  const id=idFor(out.products,r,name);out.products[id]={name,price,...(prev.products[id]?.label?{label:prev.products[id].label}:{}),...(prev.products[id]?.parts?{parts:prev.products[id].parts}:{})}}
  if(!Object.keys(out.products).length)throw Error('A price list needs at least one product.');
  for(const r of rows('shipping')){const name=str(r.name,80);if(!name)throw Error('Every shipping choice needs a name.');const id=idFor(out.shipping,r,name);out.shipping[id]={name,price:whole(r.price,'The shipping price of '+name),...(r.default?{default:true}:{})}}
  for(const r of rows('discounts')){const code=str(r.code,31).toUpperCase();if(!/^[A-Z0-9][A-Z0-9_-]{1,30}$/.test(code))throw Error('A promo code is letters and digits, like THREADS5.');

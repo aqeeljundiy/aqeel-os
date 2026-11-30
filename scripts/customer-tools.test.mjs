@@ -135,6 +135,29 @@ test('the price list prices the order: products, quantities, a listed promo code
  // the strike-through price (coret) is kept (19 Nov 2026), and an id written in the line wins over the name's slug
  assert.deepEqual(parsePriceList('- Promo bundle Reta + Pen (any colour; quote_order id: reta-pen-bundle): jual Rp3.900.000 FIXED | coret Rp5.500.000'),{'reta-pen-bundle':{name:'Promo bundle Reta + Pen',price:3900000,was:5500000}});
  assert.deepEqual(p,{'reta-10mg':{name:'Reta 10mg',price:3200000,was:4000000},'premium-reusable-pen':{name:'Premium Reusable Pen',price:1000000,was:1500000},'CL-RTGLP3-10MG':{name:'Product A · 10 mg',price:3200000},'rt-glp3-10mg':{name:'RT-GLP3 10mg',price:3800000}})});
+// a bundle with parts (30 Nov 2026): charged its own price; the payment log's "lines" record it as its parts for the sales recap and the kit sheet's stock
+const BUNDLES={currency:'Rp',products:{'reta-pen-10mg':{name:'Retatrutide Ready-to-Use Pen 10mg',price:4600000,label:'S-Reta',parts:[{name:'Retatrutide 10mg',price:3600000,label:'S-Reta'},{name:'Add On Pen',price:1000000,label:'S-Pen'}]},
+ kit3:{name:'Starter Kit',price:1000000,parts:[{name:'Part A',price:400000},{name:'Part B',price:400000},{name:'Part C',price:400000}]},'reta-10mg':{name:'Reta 10mg',price:3200000,label:'S-Reta'},'bac-water':{name:'Bacteriostatic Water',price:300000}},
+ shipping:{free:{name:'Gratis',price:0,default:true},jawa:{name:'Ongkir Jawa',price:100000}},discounts:{THREADS5:{percent:5},ALL10:{percent:10,on:'total'}}};
+test('a bundle is charged its own price and recorded as its parts, the charged amount shared out by the parts\' prices',()=>{const B=cleanCatalog(BUNDLES);
+ // Biomarkers' pen: Rp4.600.000 less 5% is Rp4.370.000, recorded as Rp3.420.000 + Rp950.000
+ const q=quote(B,{items:[{id:'reta-pen-10mg'}],discount:'THREADS5'});assert.equal(q.total,4370000,'the price is unchanged');assert.deepEqual(q.labels,['S-Reta']);
+ assert.deepEqual(q.sold,[{id:'reta-pen-10mg',bundle:'Retatrutide Ready-to-Use Pen 10mg',name:'Retatrutide 10mg',qty:1,amount:3420000,label:'S-Reta'},{id:'reta-pen-10mg',bundle:'Retatrutide Ready-to-Use Pen 10mg',name:'Add On Pen',qty:1,amount:950000,label:'S-Pen'}]);
+ // three equal parts of Rp1.000.000: rounded to whole rupiah, the last part takes the remainder, the parts add up exactly
+ assert.deepEqual(quote(B,{items:[{id:'kit3',qty:2}]}).sold.map(x=>[x.name,x.qty,x.amount]),[['Part A',2,666667],['Part B',2,666667],['Part C',2,666666]]);
+ assert.deepEqual(quote(cleanCatalog({products:{g:{name:'Gift kit',price:1000001,parts:[{name:'A',price:4},{name:'B',price:4},{name:'Gift',price:0}]}}}),{items:[{id:'g'}]}).sold.map(x=>x.amount),[500001,500000,0],'a part priced 0 gets nothing, not the remainder');
+ // a product without parts: one line, its amount less its share of the discount; the order lines stay as they were
+ const p=quote(B,{items:[{id:'reta-10mg'},{id:'bac-water',qty:2}],discount:'THREADS5'});assert.deepEqual(p.sold,[{id:'reta-10mg',name:'Reta 10mg',qty:1,amount:3040000,label:'S-Reta'},{id:'bac-water',name:'Bacteriostatic Water',qty:2,amount:570000}]);
+ assert.deepEqual(p.lines,[{id:'reta-10mg',name:'Reta 10mg',qty:1,price:3200000,free:false,amount:3200000,label:'S-Reta'},{id:'bac-water',name:'Bacteriostatic Water',qty:2,price:300000,free:false,amount:600000}]);
+ // a discount on the total shares itself with shipping, so the lines are the total less shipping
+ const t=quote(B,{items:[{id:'reta-10mg'}],shipping:'jawa',discount:'ALL10'});assert.equal(t.total,2970000);assert.equal(t.sold[0].amount,2880000);
+ // parts that cannot share anything out are dropped, the product stays
+ for(const parts of [[{name:'A',price:0}],[{name:'',price:5}],[{name:'A',price:'x'}],'A+B',Array(11).fill({name:'A',price:1})])assert.deepEqual(cleanCatalog({products:{k:{name:'K',price:9,parts}}}).products.k,{name:'K',price:9})});
+test('the payment log carries "lines" beside the fields it always had, which a bundle does not change',async()=>{
+ const plain=JSON.parse(JSON.stringify(BUNDLES));delete plain.products['reta-pen-10mg'].parts;
+ const rows=[];for(const cat of [cleanCatalog(BUNDLES),cleanCatalog(plain)]){const t=await shop({cat});assert.match((await t.pay({items:[{id:'reta-pen-10mg'}],discount_code:'THREADS5',order_form:FORM3('Rp4.370.000')})).text,/FOTO/);rows.push((await t.log())[0])}
+ const [b,p]=rows,old=({at,run,lines,...x})=>x;assert.deepEqual(old(b),old(p));assert.deepEqual([b.total,b.priced,b.discount,b.items],[4370000,'list','THREADS5',[{id:'reta-pen-10mg',qty:1}]]);
+ assert.deepEqual(b.lines.map(x=>[x.name,x.amount]),[['Retatrutide 10mg',3420000],['Add On Pen',950000]]);assert.deepEqual(p.lines.map(x=>[x.name,x.amount]),[['Retatrutide Ready-to-Use Pen 10mg',4370000]])});
 test('the model cannot set the amount: Rp10.000 for an order of millions is refused for a customer; the price list total is charged (audit C2)',async()=>{const t=await shop();
  // the audit's case: the model read "testers pay Rp10.000" and passes it
  const low=await t.pay({items:[{id:'reta-10mg',qty:1}],discount_code:'THREADS5',order_form:FORM3('Rp3.040.000'),order_total:10000,amounts:[10000]});assert.equal(low.isError,true);assert.match(low.text,/No payment was made[\s\S]*never yours to set/);

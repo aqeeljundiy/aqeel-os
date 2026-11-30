@@ -8,6 +8,9 @@
 // { "<agent>": {
 //    "currency": "Rp",
 //    "products":  { "<id>": {"name": "Reta 10mg", "price": 3200000, "label": "S-Reta"} },   // label: the sales label set once paid (optional)
+//                 a bundle may have "parts": [{"name": "Retatrutide 10mg", "price": 3600000, "label": "S-Reta"}, {"name": "Add On Pen", "price": 1000000}]
+//                 (30 Nov 2026: the kit sheet's stock tracks each item). The customer still pays the product's own price; the parts' prices
+//                 (their normal prices) only share out what the product was charged, in the "lines" of the payment log (quote().sold).
 //    "shipping":  { "free": {"name": "Gratis", "price": 0}, "jawa": {"name": "Ongkir Jawa", "price": 100000} },   // none = no shipping line
 //    "discounts": { "THREADS5": {"percent": 5, "until": "2026-12-31", "min": 0} },   // or {"amount": 50000}; on: "products" (default) | "total"
 //    "free":      { "<id>": {"over": 5000000, "max": 1} },   // a product that may be given free when the paid products reach "over"
@@ -34,10 +37,15 @@ export function splitAmounts(total,{min=1,max=1e9}={}){total=int(total);if(!(tot
  const n=Math.ceil(total/max);if(n>5)return null;const parts=Array(n-1).fill(max);let rest=total-max*(n-1);
  if(rest<min){parts[parts.length-1]-=min-rest;rest=min}parts.push(rest);return parts.every(x=>x>=min&&x<=max)?parts:null}
 
+// a whole amount shared out by weight, rounded to whole units; the last share with a weight takes what rounding left, so the shares add up exactly
+function shareOut(total,weights){const sum=weights.reduce((a,b)=>a+b,0),out=weights.map(w=>sum>0?Math.round(total*w/sum):0),last=weights.findLastIndex(w=>w>0);if(last>=0)out[last]+=total-out.reduce((a,b)=>a+b,0);return out}
+// a bundle's parts: 1 to 10, each with a name and a whole-number price, at least one above zero; anything else and the product has no parts
+const cleanParts=p=>{const x=Array.isArray(p?.parts)&&p.parts.length<=10?p.parts.map(q=>({name:String(q?.name||'').trim().slice(0,120),price:int(q?.price),...(/^S-/.test(q?.label||'')?{label:String(q.label)}:{})})):[];
+ return x.length&&x.every(q=>q.name&&q.price>=0)&&x.some(q=>q.price>0)?{parts:x}:{}};
 export function cleanCatalog(c){if(!c||typeof c!=='object'||!c.products||typeof c.products!=='object')return null;const ID=/^[A-Za-z0-9][\w.+-]{0,60}$/;const out={currency:String(c.currency||''),products:{},shipping:{},discounts:{},free:{},fees:{},updated:String(c.updated||''),source:String(c.source||'')};
  // was: the strike-through price (harga coret) the team set, kept when it is above the selling price (19 Nov 2026: the check before sending
  // needs it from here, not from prices typed into a line's settings that go stale when the list changes)
- for(const [id,p] of Object.entries(c.products)){const price=int(p?.price),was=int(p?.was);if(!ID.test(id)||!(price>=0)||!p?.name)continue;out.products[id]={name:String(p.name).slice(0,120),price,...(was>price?{was}:{}),...(p.label&&/^S-/.test(p.label)?{label:String(p.label)}:{})}}
+ for(const [id,p] of Object.entries(c.products)){const price=int(p?.price),was=int(p?.was);if(!ID.test(id)||!(price>=0)||!p?.name)continue;out.products[id]={name:String(p.name).slice(0,120),price,...(was>price?{was}:{}),...(p.label&&/^S-/.test(p.label)?{label:String(p.label)}:{}),...cleanParts(p)}}
  for(const [id,s] of Object.entries(c.shipping||{})){const price=int(s?.price);if(!ID.test(id)||!(price>=0))continue;out.shipping[id]={name:String(s.name||id).slice(0,80),price,...(s.default?{default:true}:{})}}
  for(const [code,d] of Object.entries(c.discounts||{})){const k=String(code).trim().toUpperCase(),pc=Number(d?.percent),am=int(d?.amount);if(!/^[A-Z0-9][A-Z0-9_-]{1,30}$/.test(k))continue;
   if(pc>0&&pc<=100)out.discounts[k]={percent:pc};else if(am>0)out.discounts[k]={amount:am};else continue;
@@ -70,7 +78,12 @@ export function quote(cat,order={},{now=Date.now()}={}){const fail=why=>({ok:fal
  if(discount){const d=cat.discounts[discount.code],base=discount.on==='total'?subtotal+(shipping?.price||0):subtotal;discount.amount=Math.min(base,d.percent?Math.round(base*d.percent/100):d.amount)}
  const total=subtotal-(discount?.amount||0)+(shipping?.price||0);if(!(total>0))return fail('The order comes to nothing to pay.');
  const pct=order.kind==='card'?cat.fees?.card?.percent||0:0,fee=pct?Math.round(total*pct/100):0;
- return {ok:true,lines,subtotal,discount,shipping,total,fee,feePercent:pct,charge:total+fee,labels:[...new Set(lines.map(l=>l.label).filter(Boolean))]}}
+ // sold: what the sales recap counts (payments.jsonl "lines"). Each product line less its share of the discount (a discount on the total shares
+ // it with shipping), so the lines add up to the total without shipping and card fee; a bundle is its parts, its amount shared out by their prices
+ const w=[...lines.map(l=>l.amount),...(discount?.on==='total'?[shipping?.price||0]:[])],got=shareOut(w.reduce((a,b)=>a+b,0)-(discount?.amount||0),w);
+ const sold=lines.flatMap((l,i)=>{const pt=cat.products[l.id].parts;if(!pt)return [{id:l.id,name:l.name,qty:l.qty,amount:got[i],...(l.label?{label:l.label}:{})}];
+  const a=shareOut(got[i],pt.map(x=>x.price));return pt.map((x,j)=>({id:l.id,bundle:l.name,name:x.name,qty:l.qty,amount:a[j],...(x.label?{label:x.label}:{})}))});
+ return {ok:true,lines,subtotal,discount,shipping,total,fee,feePercent:pct,charge:total+fee,labels:[...new Set(lines.map(l=>l.label).filter(Boolean))],sold}}
 export function quoteText(q,cur=''){if(!q.ok)return q.why;
  return [...q.lines.map(l=>l.qty+'x '+l.name+' ['+l.id+']: '+(l.free?'FREE':money(l.amount,cur))),'Subtotal: '+money(q.subtotal,cur),
   ...(q.discount?['Discount '+q.discount.code+(q.discount.percent?' ('+q.discount.percent+'%)':'')+': -'+money(q.discount.amount,cur)]:[]),

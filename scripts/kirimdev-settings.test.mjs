@@ -29,6 +29,8 @@ test('approvers: picked people store all their ids; approvers nobody matches are
  // a person with only one of two ids on the list is not "picked"
  assert.deepEqual(approverState(people,[{who:'Ari',telegramId:'1000000002'}]).picked,[])});
 
+test('saving the price rows keeps a bundle\'s parts, which the page does not show (30 Nov 2026)',()=>{const parts=[{name:'Retatrutide 10mg',price:3600000},{name:'Add On Pen',price:1000000}];
+ const c=catalogFromRows(cleanCatalog({products:{kit:{name:'Pen kit',price:4600000,parts}}}),{products:[{id:'kit',name:'Pen kit',price:'4.700.000'}]});assert.deepEqual(c.products.kit,{name:'Pen kit',price:4700000,parts})});
 test('price rows: saved as a list the code prices from; labels and free items the page does not show are kept; mistakes are said plainly',()=>{
  const old=cleanCatalog({currency:'Rp',source:'PRICELIST.md',products:{reta10:{name:'Reta 10mg',price:3200000,label:'S-Reta'},pen:{name:'Pen',price:100000}},free:{pen:{over:5000000,max:1}},shipping:{free:{name:'Gratis',price:0}},discounts:{OLD5:{percent:5}},fees:{card:{percent:2.5}}});
  const c=catalogFromRows(old,{currency:'Rp',
