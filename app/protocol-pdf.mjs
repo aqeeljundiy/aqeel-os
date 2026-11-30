@@ -41,7 +41,10 @@ export function createProtocolPdf({WORK,keyOf=null,fetchFn=(...a)=>fetch(...a)})
   const id=Number(hits[0].id);if(!Number.isInteger(id))return {none:'The member has no usable id.'};
   const detail=await call('/api/admin/customers/'+id);if(!(detail?.protocols||[]).length)return {none:'The member has no protocol set yet.'};
   return {id,detail,call}}
- async function make(agent,phone,cfg){const m=await member(agent,phone,cfg);if(m.none)return {none:m.none};
+ async function make(agent,phone,cfg,since=0){const m=await member(agent,phone,cfg);if(m.none)return {none:m.none};
+  // since (the protocol after a paid order, kirimdev.mjs paidProtocol, 30 Nov 2026): only a protocol set since the payment link counts, because a
+  // returning member's last month is still active and would otherwise go out at once instead of the month just paid for
+  if(since&&!m.detail.protocols.some(p=>['active','not_started'].includes(p?.status)&&Date.parse(p.createdAt)>=since))return {none:'No protocol was set for this member since the order.'};
   const pdf=await m.call('/api/protocols/export-all.pdf?customerId='+m.id+'&lang='+encodeURIComponent(cfg.lang||'id'),null,true);
   if(!pdf.subarray(0,4).equals(Buffer.from('%PDF')))throw Error('the member app did not return a PDF');
   // 30 Nov 2026: named like the team's own files ("Raka - Retatrutide 10mg Month 2.pdf"): the member and the protocols the PDF holds
