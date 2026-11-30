@@ -77,7 +77,7 @@ export const TOOLS=(pay,pr={},lr={},card=false,orders=false,protocol=false,form=
    :pay?'Create a REAL QR payment with your payment helper for THIS customer\'s CONFIRMED order total. Returns [FOTO: …] lines: put each on its own line in your reply so the QR picture is sent. Use once per confirmed order; again only if the customer says it expired (expired true).':'Create a REAL payment with your payment helper for THIS customer\'s CONFIRMED order.')+(card?' kind card, only when the customer chose credit or debit card: one link for the whole order, never split, '+amt(lo)+' to '+amt(cardMaxOf(pr))+'. Returns a checkout link: put it in your reply exactly as given. Never ask for card numbers in chat.':'')
    +(cat?' You never give an amount: give the items (product ids and quantities, as in quote_order), the shipping choice and the promo code, and aqeelOS charges the price list\'s total. The order form the customer confirmed must show that same total, or the payment is refused.':' The amount is the total line of the order form the customer confirmed ("Total Pembayaran: Rp…"); order_total must be that same number.'),
   inputSchema:{type:'object',properties:{kind:{type:'string',enum:[...(pay==='pay'||pay==='app'?['qris','va']:pay?['qris']:[]),...(card?['card']:[])]},
-   ...(cat?{items:{type:'array',minItems:1,maxItems:20,items:{type:'object',properties:{id:{type:'string',enum:ids},qty:{type:'integer',minimum:1,maximum:20},free:{type:'boolean'}},required:['id']},description:'What the order buys: product ids of the price list with quantities'},shipping:{type:'string',enum:Object.keys(cat.shipping)},discount_code:{type:'string',description:'The promo code the customer gave, if any; only codes of the price list count'}}
+   ...(cat?{items:{type:'array',minItems:1,maxItems:20,items:{type:'object',properties:{id:{type:'string',enum:ids},qty:{type:'integer',minimum:1,maximum:20},free:{type:'boolean'}},required:['id']},description:'What the order buys: product ids of the price list with quantities'},shipping:{type:'string',enum:Object.keys(cat.shipping)},discount_code:{type:'string',description:'The promo code the customer gave, if any; only codes of the price list count (a code it does not have is checked with the line\'s store)'}}
     :{amounts:{type:'array',items:{type:'integer',minimum:lo,maximum:Math.max(hi,card?cardMaxOf(pr):0,pay==='pay'||pay==='app'?vaMaxOf(pr):0)},minItems:1,maxItems:5,description:'Optional: the parts of the total; left out, aqeelOS splits it'}}),
    bank:{type:'string',description:'The bank code the payment helper accepts, e.g. BCA'},name:{type:'string',description:'The customer\'s name from the order form'},order_form:{type:'string',maxLength:3000,description:'The filled order form exactly as the customer confirmed it, with its total line. The team gets it in their Orders topic once this payment is paid.'},order_total:{type:'integer',description:'The total on the confirmed order form'},expired:{type:'boolean'},...ctxProps('Ask before the order is final. '),
    products:{type:'array',items:sales.length?{type:'string',enum:sales}:{type:'string'},maxItems:12,description:'What the order buys, as the sales labels'+(sales.length?'':' (S- names)')+': one per product in the order form (a reusable pen is S-Pen). Set on the customer\'s contact only once the payment is confirmed paid.'}},required:cat?['items','name','order_form']:['name','order_total','order_form']}},
@@ -92,23 +92,44 @@ export const withRun=tools=>tools.map(t=>({...t,inputSchema:{...t.inputSchema,pr
 
 // a payment the helper made but could not deliver to the customer ('status failed' in its answer) is not a payment made for the customer (11 Nov 2026, taken into git from the box's drift)
 export const deliveryFailed=out=>/\bstatus failed\b/i.test(String(out||''));
-export function createCustomerTools({WORK,DATA,catalogOf=async()=>null,providers=null,keyOf=null,noteSend=null,fileRules=async()=>null,protocolText=null,formRules=async()=>null,fetchFn=(...a)=>fetch(...a),payments=null,ordersOf=async()=>null,payRules=async()=>({}),labelRules=async()=>({}),labelContact=null,pdfRules=async()=>null,sendProtocolPdf=null,labs=null,googleCall,chatFind,history,runAsAgent,log=m=>console.log(m),now=()=>Date.now(),random=n=>randomBytes(n)}){
+export function createCustomerTools({WORK,DATA,catalogOf=async()=>null,saveDiscount=async()=>{},providers=null,keyOf=null,noteSend=null,fileRules=async()=>null,protocolText=null,formRules=async()=>null,fetchFn=(...a)=>fetch(...a),payments=null,ordersOf=async()=>null,payRules=async()=>({}),labelRules=async()=>({}),labelContact=null,pdfRules=async()=>null,sendProtocolPdf=null,labs=null,googleCall,chatFind,history,runAsAgent,log=m=>console.log(m),now=()=>Date.now(),random=n=>randomBytes(n)}){
  const runs=new Map();
  // website_form: the line's store admin API (settings: formRules(agent) -> {baseUrl, username, secret, types, days}); login cached 10 min
  const formLogins=new Map();
  const normPhone=x=>{let d=String(x||'').replace(/\D/g,'');if(d.startsWith('0'))d='62'+d.slice(1);return d};
- async function websiteForm(agent,phone){const f=await formRules(agent).catch(()=>null);if(!f?.baseUrl||!f?.username||!f?.secret)return {isError:true,text:'This line has no website form source.'};
-  if(!/^[A-Za-z0-9_]+$/.test(String(f.secret)))return {isError:true,text:'The website form setting is wrong.'};
-  const me=normPhone(phone);if(me.length<8)return {isError:true,text:'This chat has no customer number.'};
+ // a GET from that store admin API, logged in once per 10 minutes (also for promo codes, storeCode below)
+ async function storeGet(agent,f,rel){if(!/^[A-Za-z0-9_]+$/.test(String(f.secret)))throw new Error('the store setting is wrong');
   const base=String(f.baseUrl).replace(/\/+$/,''),key=agent+' '+base;
   const login=async()=>{const pw=keyOf?await keyOf(agent,String(f.secret)):(await readFile(path.join(WORK,agent,'.secrets',String(f.secret)),'utf8')).trim();if(!pw)throw new Error('the store password is not saved for this line');
-   const x=await fetchFn(base+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:f.username,password:pw})});
+   const x=await fetchFn(base+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:f.username,password:pw}),signal:AbortSignal.timeout(20e3)});
    if(!x.ok)throw new Error('store login failed ('+x.status+')');const ck=(typeof x.headers.getSetCookie==='function'?x.headers.getSetCookie():[x.headers.get('set-cookie')||'']).map(c=>String(c).split(';')[0]).filter(Boolean).join('; ');
    const v={cookie:ck,at:now()};formLogins.set(key,v);return v};
   let l=formLogins.get(key);if(!l||now()-l.at>10*60e3)l=await login();
-  const get=c=>fetchFn(base+'/api/admin/business?days='+(Number(f.days)||30),{headers:{cookie:c.cookie,accept:'application/json'}});
-  let x=await get(l);if(x.status===401||x.status===403){l=await login();x=await get(l)}if(!x.ok)throw new Error('store answered '+x.status);
-  const d=await x.json(),ids=new Set((d.contacts||[]).filter(c=>c&&normPhone(c.phone)===me).map(c=>c.id));
+  const get=c=>fetchFn(base+rel,{headers:{cookie:c.cookie,accept:'application/json'},signal:AbortSignal.timeout(20e3)});
+  let x=await get(l);if(x.status===401||x.status===403){l=await login();x=await get(l)}if(!x.ok)throw new Error('store answered '+x.status);return x.json()}
+ // a promo code the price list does not have (29 Nov 2026: SYLVIA5 is valid in the Continue store, the list knew only IG5, AMRI5 and THREADS5,
+ // so the reply was held and the card link went out 20 minutes late): ask the line's store (the website_form login) and keep a valid code
+ // in the list for a day (source "store"). A code with a condition aqeelOS cannot apply is refused with the reason; a store that cannot be
+ // asked never lets a code through. A line without a store, or a code the store does not have, is refused as before (quote()).
+ // Returns null when cat is ready for quote(), else the tool's refusal. Biomarkers' Shopify is not asked: aqeelOS holds no key for it.
+ async function storeCode(agent,r,cat,raw){const code=String(raw||'').trim().toUpperCase(),had=cat.discounts[code];
+  if(!/^[A-Z0-9][A-Z0-9_-]{1,30}$/.test(code)||/^(NONE|NO|TIDAK)$/.test(code)||had&&(had.source!=='store'||now()-Date.parse(had.checkedAt)<864e5))return null;
+  const f=await formRules(agent).catch(()=>null);if(!f?.baseUrl||!f?.username||!f?.secret)return null;
+  let v;try{const d=await storeGet(agent,f,'/api/admin/business?days=1');
+   // a store login without the vouchers permission gets an empty list: that is not "the code does not exist"
+   if(!Array.isArray(d?.vouchers)||!d.vouchers.length)throw new Error('the store login sees no vouchers');v=d.vouchers.find(x=>String(x?.code||'').toUpperCase()===code&&!x.archived)}
+  catch(e){log('customer run '+agent+' '+r.id+': promo code '+code+' could not be checked with the store ('+e.message+')');
+   return {isError:true,text:'The promo code '+code+' is not on the price list and the store could not be checked just now ('+e.message+'). No discount may be given for it now: tell the customer the team will confirm the code, and hand off.'}}
+  const today=new Date(now()+7*3600e3).toISOString().slice(0,10);   // the store's dates are Jakarta days
+  const gone=!v||!v.active||v.starts&&v.starts>today||v.ends&&v.ends<today,why=gone?'':v.products?.length?'only applies to some products ('+v.products.map(p=>p.title).filter(Boolean).join(', ')+')':v.oncePerCustomer?'can be used once per customer only':v.limit?'can be used on '+v.limit+' orders only':!(['percent','fixed'].includes(v.type)&&Number(v.value)>0)?'has a discount aqeelOS does not know':'';
+  if(gone||why){delete cat.discounts[code];if(had)await saveDiscount(agent,code,null).catch(()=>{})}if(gone)return null;   // quote() refuses it as before
+  if(why){log('customer run '+agent+' '+r.id+': promo code '+code+' refused, it '+why);return {isError:true,text:'The promo code '+code+' is valid in the store, but it '+why+', which aqeelOS cannot check. No discount may be given for it here: hand off so the team applies it.'}}
+  const d={...(v.type==='percent'?{percent:Number(v.value)}:{amount:Math.round(v.value)}),...(v.ends?{until:v.ends}:{}),...(v.minimum>0?{min:Math.round(v.minimum)}:{}),source:'store',checkedAt:new Date(now()).toISOString()};
+  cat.discounts[code]=d;await saveDiscount(agent,code,d).catch(e=>log('price list: '+code+' not saved ('+e.message+')'));log('customer run '+agent+' '+r.id+': promo code '+code+' taken from the store');return null}
+ async function websiteForm(agent,phone){const f=await formRules(agent).catch(()=>null);if(!f?.baseUrl||!f?.username||!f?.secret)return {isError:true,text:'This line has no website form source.'};
+  if(!/^[A-Za-z0-9_]+$/.test(String(f.secret)))return {isError:true,text:'The website form setting is wrong.'};
+  const me=normPhone(phone);if(me.length<8)return {isError:true,text:'This chat has no customer number.'};
+  const d=await storeGet(agent,f,'/api/admin/business?days='+(Number(f.days)||30)),ids=new Set((d.contacts||[]).filter(c=>c&&normPhone(c.phone)===me).map(c=>c.id));
   const types=Array.isArray(f.types)&&f.types.length?f.types:['program_quiz','consultation_submitted'];
   const acts=(d.activities||[]).filter(a=>a&&ids.has(a.contactId)&&types.includes(a.type)).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,5);
   if(!acts.length)return {text:'No website quiz or form from this customer\'s number in the last '+(Number(f.days)||30)+' days. If they say they filled it, they may have used another number: ask them for the answers.'};
@@ -151,6 +172,7 @@ export function createCustomerTools({WORK,DATA,catalogOf=async()=>null,providers
    if(name==='past_chats'){const scope=args.scope==='answers'?'answers':'mine';const x=await chatFind(agent,String(args.query||''),{limit:args.limit,scope,conversation:r.conversation||''});log('customer run '+agent+' '+r.id+': past_chats ('+scope+')');return {isError:!!x.error,text:String(x.text||'')}}
    if(name==='quote_order'){const cat=await catalogOf(agent).catch(()=>null);if(!cat)return {isError:true,text:'This line has no price list in aqeelOS. Take prices from your knowledge sheet; the total of an order is the total line of the order form.'};
     if(!Array.isArray(args.items)||!args.items.length)return {text:listText(cat)};
+    const sc=await storeCode(agent,r,cat,args.discount_code);if(sc)return sc;
     const q=quote(cat,{items:args.items,shipping:args.shipping,discount:args.discount_code,kind:args.kind},{now:now()});
     return q.ok?{text:quoteText(q,cat.currency)+'\nUse exactly these numbers in the order form. Never change a price, a discount or the total yourself.'}:{isError:true,text:q.why}}
    if(name==='create_payment'){const k=String(args.kind||'qris');if(!['qris','va','card'].includes(k))return {isError:true,text:'kind is qris, va or card.'};
@@ -171,7 +193,7 @@ export function createCustomerTools({WORK,DATA,catalogOf=async()=>null,providers
     if(given.length&&given.some(x=>!Number.isInteger(x)||x<lo||x>hi))return {isError:true,text:'Each amount is a whole number from '+lo+' to '+hi+'.'};
     // ---- the amount comes from code (audit C2): the price list when the line has one, else the total line of the confirmed form
     const cat=await catalogOf(agent).catch(()=>null),ft=formTotal(form);let q=null,orderTotal,pay;
-    if(cat){q=quote(cat,{items:args.items,shipping:args.shipping,discount:args.discount_code,kind:k},{now:now()});if(!q.ok)return {isError:true,text:q.why+(Array.isArray(args.items)&&args.items.length?'':'\n\n'+listText(cat))};
+    if(cat){const sc=await storeCode(agent,r,cat,args.discount_code);if(sc)return sc;q=quote(cat,{items:args.items,shipping:args.shipping,discount:args.discount_code,kind:k},{now:now()});if(!q.ok)return {isError:true,text:q.why+(Array.isArray(args.items)&&args.items.length?'':'\n\n'+listText(cat))};
      orderTotal=q.total;pay=k==='card'?q.charge:q.total;
      if(ft==null)return {isError:true,text:'The order form has no total line. The customer must have confirmed the total they pay: put "Total Pembayaran: '+money(q.total,cat.currency)+'" in the form (the price list\'s total), ask them to confirm, then call again.\n'+quoteText(q,cat.currency)};
      if(ft!==q.total&&ft!==q.charge)return {isError:true,text:'No payment was made. The order form says '+money(ft,cat.currency)+' but the price list gives '+money(q.total,cat.currency)+':\n'+quoteText(q,cat.currency)+'\nSend the customer the corrected order form and ask them to confirm it, then call again. Never change a price, a discount or the total yourself; if the customer was promised another price, hand off.'};

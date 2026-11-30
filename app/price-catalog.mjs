@@ -41,7 +41,8 @@ export function cleanCatalog(c){if(!c||typeof c!=='object'||!c.products||typeof 
  for(const [id,s] of Object.entries(c.shipping||{})){const price=int(s?.price);if(!ID.test(id)||!(price>=0))continue;out.shipping[id]={name:String(s.name||id).slice(0,80),price,...(s.default?{default:true}:{})}}
  for(const [code,d] of Object.entries(c.discounts||{})){const k=String(code).trim().toUpperCase(),pc=Number(d?.percent),am=int(d?.amount);if(!/^[A-Z0-9][A-Z0-9_-]{1,30}$/.test(k))continue;
   if(pc>0&&pc<=100)out.discounts[k]={percent:pc};else if(am>0)out.discounts[k]={amount:am};else continue;
-  if(d.on==='total')out.discounts[k].on='total';if(d.until&&!isNaN(Date.parse(d.until)))out.discounts[k].until=String(d.until);if(int(d.min)>0)out.discounts[k].min=int(d.min)}
+  if(d.on==='total')out.discounts[k].on='total';if(d.until&&!isNaN(Date.parse(d.until)))out.discounts[k].until=String(d.until);if(int(d.min)>0)out.discounts[k].min=int(d.min);
+  if(d.source==='store'&&!isNaN(Date.parse(d.checkedAt)))Object.assign(out.discounts[k],{source:'store',checkedAt:String(d.checkedAt)})}   // checked with the line's store (customer-tools.mjs storeCode), cached a day
  for(const [id,f] of Object.entries(c.free||{}))if(out.products[id]&&int(f?.over)>=0)out.free[id]={over:int(f.over),max:Math.max(1,int(f.max)||1)};
  if(Number(c.fees?.card?.percent)>0&&Number(c.fees.card.percent)<=20)out.fees.card={percent:Number(c.fees.card.percent)};
  return Object.keys(out.products).length?out:null}
@@ -104,4 +105,6 @@ export function createCatalog({DATA,log=m=>console.log(m)}){const F=path.join(DA
  async function of(agent){const c=(await read())[String(agent).split('--')[0]];return cleanCatalog(c)}
  async function set(agent,cat){const c=cleanCatalog(cat);if(!c)throw Error('A price list needs at least one product with a name and a whole-number price.');const saved=await updateStore(F,{},all=>{all[agent]={...c,updated:c.updated||new Date().toISOString().slice(0,10)};return all[agent]},{mode:0o600});
   log('price list: '+agent+' has '+Object.keys(c.products).length+' products');return saved}
- return {of,set,file:F}}
+ // one promo code checked with the line's store (customer-tools.mjs storeCode): saved, or with null removed. A code a person entered is never touched.
+ const addDiscount=(agent,code,d)=>updateStore(F,{},all=>{const c=all[String(agent).split('--')[0]];if(!c?.products||c.discounts?.[code]&&c.discounts[code].source!=='store')return false;c.discounts||={};if(d)c.discounts[code]=d;else delete c.discounts[code]},{mode:0o600});
+ return {of,set,addDiscount,file:F}}

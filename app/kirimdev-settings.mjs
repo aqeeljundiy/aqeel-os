@@ -52,7 +52,9 @@ export function catalogFromRows(old,b){const prev=old||{products:{},shipping:{},
  for(const r of rows('shipping')){const name=str(r.name,80);if(!name)throw Error('Every shipping choice needs a name.');const id=idFor(out.shipping,r,name);out.shipping[id]={name,price:whole(r.price,'The shipping price of '+name),...(r.default?{default:true}:{})}}
  for(const r of rows('discounts')){const code=str(r.code,31).toUpperCase();if(!/^[A-Z0-9][A-Z0-9_-]{1,30}$/.test(code))throw Error('A promo code is letters and digits, like THREADS5.');
   const d={};if(Number(r.percent)>0){const p=Number(r.percent);if(!(p>0&&p<=100))throw Error(code+': the percent is from 1 to 100.');d.percent=p}else if(Number(String(r.amount??'').replace(/[\s.,]/g,''))>0)d.amount=whole(r.amount,'The amount of '+code);else throw Error(code+' needs a percent or an amount.');
-  if(r.on==='total')d.on='total';if(r.until){if(isNaN(Date.parse(r.until)))throw Error(code+': the end date is not a date (like 2026-12-31).');d.until=String(r.until).slice(0,10)}if(Number(r.min)>0)d.min=whole(r.min,'The lowest order for '+code);out.discounts[code]=d}
+  if(r.on==='total')d.on='total';if(r.until){if(isNaN(Date.parse(r.until)))throw Error(code+': the end date is not a date (like 2026-12-31).');d.until=String(r.until).slice(0,10)}if(Number(r.min)>0)d.min=whole(r.min,'The lowest order for '+code);
+  // a code taken from the line's store and left as it was stays the store's (checked again after a day); changed here, it is the person's
+  const p=prev.discounts?.[code];if(p?.source==='store'&&['percent','amount','on','until','min'].every(k=>(p[k]||'')===(d[k]||'')))Object.assign(d,{source:'store',checkedAt:p.checkedAt});out.discounts[code]=d}
  for(const [id,f] of Object.entries(prev.free||{}))if(out.products[id])out.free[id]=f;   // free items stay as they were
  if(b.cardFee!==''&&b.cardFee!=null){const c=Number(b.cardFee);if(!(c>0&&c<=20))throw Error('The card fee is a percent from 0.1 to 20, or empty for none.');out.fees.card={percent:c}}
  const c=cleanCatalog(out);if(!c)throw Error('That price list is not valid.');return c}
