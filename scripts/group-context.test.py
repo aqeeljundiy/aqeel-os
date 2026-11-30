@@ -96,6 +96,24 @@ def test_skips_tools_old_and_compressed():
         assert gone not in out, gone
 
 
+def test_each_message_once_and_no_compaction_notes():
+    db, c = make()
+    c.execute("DROP TABLE messages")
+    c.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, timestamp REAL, active INTEGER, "
+              "_compressed_summary INTEGER, message_uid TEXT)")
+    session(c, "sales", KEY + "7", thread="7")
+    rows = [("user", "[Bo] launch moved", "u1"), ("user", "[Bo] launch moved", "u1"), ("user", "[Bo] launch moved", "u1"),
+            ("assistant", "link sent", "a1"), ("assistant", "link sent", "a1"),
+            ("user", "[CONTEXT COMPACTION — REFERENCE ONLY] old stuff", "c1"), ("assistant", "[PRIOR CONTEXT — for reference only] x", "c2")]
+    for role, text, uid in rows:
+        c.execute("INSERT INTO messages (session_id, role, content, timestamp, active, _compressed_summary, message_uid) VALUES (?,?,?,?,1,0,?)",
+                  ("sales", role, text, NOW - 60, uid))
+    c.commit()
+    out = run(db)
+    assert out.count("launch moved") == 1 and out.count("link sent") == 1, out
+    assert "CONTEXT COMPACTION" not in out and "PRIOR CONTEXT" not in out, out
+
+
 def test_bounds():
     db, c = make()
     session(c, "sales", KEY + "7", thread="7")
