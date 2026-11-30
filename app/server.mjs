@@ -1567,7 +1567,7 @@ const tebar=createTebar({DATA,onEvent:(a,ev)=>emitEvent(a,ev),publicUrl:()=>Stri
 if(LIVE_APP)setTimeout(()=>kirimdev.resume().catch(e=>console.warn('kirimdev resume',e.message)),30000).unref();
 // a confirmed payment labels the contact (Customer, S-…, no Checkout): code, every minute, on the live box only
 // a paid order goes to the line's Orders topic with the same check (8 Nov 2026)
-const lineOrders=async a=>{const l=(await kirimdev.lines().catch(()=>({})))[a],o=l?.orders;return o?.chatId?{chatId:o.chatId,threadId:o.threadId||null,persona:l.persona||a,currency:l.payment?.currency||'',context:l.payment?.orderContext||null}:null};
+const lineOrders=async a=>{const l=(await kirimdev.lines().catch(()=>({})))[a],o=l?.orders;return o?.chatId?{chatId:o.chatId,threadId:o.threadId||null,persona:l.persona||a,currency:l.payment?.currency||'',context:l.payment?.orderContext||null,forward:l.forwardPaidTo}:null};
 // event hooks (event-hooks.mjs): the script runs as the agent's user; output goes to the schedule's chat
 const eventHooks=createEventHooks({DATA,WORK:path.join(homedir(),'workspaces'),enabled:()=>LIVE_APP,
  runAs:async(a,remote,ms)=>{const c=await readConfig(a).catch(()=>null)||{};const user=String(pick(c,'terminal.ssh_user')||'');if(!/^ag-[\w-]+$/.test(user))return {ok:false,err:'this agent has no own user'};

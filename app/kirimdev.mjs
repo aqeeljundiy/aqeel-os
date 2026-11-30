@@ -30,6 +30,7 @@ import {customerHistory} from './customer-history.mjs';
 import {orderContextOf} from './paid-labels.mjs';
 import {orderFacts,afterPaidPicks,tidyText,squashText,mediaKey,REPEAT_MIN,templateCover,quizData} from './order-facts.mjs';
 import {readStore,writeStore} from './store.mjs';
+import {safeName} from './doc-links.mjs';   // a document's name: ends in .pdf, nothing Windows refuses
 import {readFile,writeFile,rename,mkdir,unlink,stat,appendFile,readdir} from 'node:fs/promises';
 import {publicUrl} from './install.mjs';   // Your address (System › Settings), read at the moment a webhook is made
 import {createHmac,createHash,timingSafeEqual,randomUUID} from 'node:crypto';
@@ -419,6 +420,11 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    await state();const p=st.turns[key]||st.pending[key];if(!p)return;st.turns[key]=p;const line=await lineOf(p.agent);if(!line)return;
    const pu=pausedUntil(p.agent,p.conversationId,p.from);if(pu>now()){later=true;delete st.turns[key];schedule(key,{debounceSec:Math.ceil((pu-now())/1000)+5});return}
    const hd=holdOf(p.agent,p.from);if(hd&&!p.outbound){later=true;delete st.turns[key];schedule(key,{debounceSec:Math.ceil((hd.until-now())/1000)+5});return}
+   // after a team answer (teamMessage): only while the customer's last message has no reply from a person or aqeelOS (the handoff and wait texts are none)
+   if(p.rerun){const w=[handoffText(line),line.humanWaitText].filter(Boolean).map(squashText);
+    if(humanAt(p.agent,p.conversationId,p.from)>=p.rerun||Object.values(st.outbox).some(o=>o.agent===p.agent&&o.to===p.from&&o.at>=p.rerun&&o.receipt?.id&&!w.includes(squashText(bodyText(o.body))))){
+     log('kirimdev '+p.agent+': the hold ended and '+tail(p.from)+' was answered meanwhile; nothing more to send');if(st.pending[key]?.token===p.token)delete st.pending[key];delete st.turns[key];await saveState();return}
+    log('kirimdev '+p.agent+': hold ended with the customer still waiting; answering '+tail(p.from))}
    // waited so long that an answer would come out of the blue (a provider outage, a long hold): past WhatsApp's 24 hours it is let go,
    // past 2 hours a person gets it instead of a late answer from the agent (audit M7)
    if(!p.outbound&&now()-p.at>24*3600e3){log('kirimdev '+p.agent+': a message from '+tail(p.from)+' waited more than 24 hours; let go');if(st.pending[key]?.token===p.token)delete st.pending[key];delete st.turns[key];await saveState();return}
@@ -626,6 +632,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   await saveState();return !!mid}
  // a handoff is posted first; the customer hears it was passed on only once Telegram confirmed the post.
  // One open handoff per chat (audit H4, M5): a second request refreshes the team's alert and is never dropped; the customer is not told twice.
+ const handoffText=line=>line?.handoff?.customerText||'Thanks, I am passing this question to our team. They will get back to you shortly.';
  async function postHandoff(h,line){const t=await target(h.agent),hk=h.agent+'|'+h.from;
   // the person taking over sees the customer's earlier orders and past-use answers (owner, 14 Nov 2026), not only the last question
   if(h.history==null){const oc=orderContextOf(line?.payment);h.history=await customerHistory(DATA,h.agent,h.from,{currency:line?.payment?.currency||'',fields:oc.fields,missing:oc.missing}).catch(()=>'')}
@@ -636,7 +643,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    if(h.kind)countNoReply(h.agent);
    // nothing else the agent queued goes to this chat any more: a send still waiting for a retry would arrive after "passed to the team" (audit M7)
    cancelOutbound(h.agent,h.from);
-   const text=line.handoff?.customerText||'Thanks, I am passing this question to our team. They will get back to you shortly.';
+   const text=handoffText(line);
    const tellIt=!again&&h.notify&&within24h(h.agent,h.from)&&pausedUntil(h.agent,h.conversationId,h.from)<=now()&&!sentLately(h.agent,h.from,text);
    if(tellIt)await send(h.agent,line,h.from,text).catch(e=>log('kirimdev '+h.agent+': sending failed: '+e.message));
    // waiting for the team's answer: the team is told again when nobody answered within ASK_MIN minutes
@@ -645,7 +652,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    // the agent stays silent in this chat (audit H4) until a person answers, someone releases it on the Kirimdev page, or
    // lines.<agent>.handoff.releaseMin minutes pass (default 720 = 12 hours)
    const rel=Math.max(5,Number(line.handoff?.releaseMin??720)||720),old=holdOf(h.agent,h.from);
-   if(h.hold!==false)st.holds[hk]={id:old?.id||h.id,agent:h.agent,from:h.from,conversationId:h.conversationId,name:h.name,at:old?.at||now(),until:now()+rel*60e3,wait:old?.wait||0,nudged:now(),n:old?.n||0};
+   if(h.hold!==false)st.holds[hk]={id:old?.id||h.id,agent:h.agent,from:h.from,conversationId:h.conversationId,name:h.name,lastQ:h.lastQ,at:old?.at||now(),until:now()+rel*60e3,wait:old?.wait||0,nudged:now(),n:old?.n||0};
    // no team reply within lines.<agent>.humanWaitMin minutes (default 5, 0 = never): the customer gets humanWaitText once; the agent does NOT take the chat back
    const wm=Math.max(0,Number(line.humanWaitMin??5)||0);if(tellIt&&wm&&line.humanWaitText)(st.waits||={})[h.id]={agent:h.agent,from:h.from,conversationId:h.conversationId,name:h.name,at:now(),due:now()+wm*60e3};
    await saveState();return true}
@@ -798,7 +805,13 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   {const rq=/^\[Replying to:[^\n]*?HANDOFF[^\n]*?\+(\d{5,15})/.exec(String(text||''));if(rq&&String(userId||'')){
    const who=(line.approvers||[]).some(x=>String(x?.telegramId||'')===String(userId))||!!(await teamPerson(agent,String(userId)).catch(()=>null));
    const h=who&&Object.values(st.holds).find(x=>x.agent===agent&&String(x.from)===rq[1]);
-   if(h&&!h.teamAt){h.teamAt=now();h.until=Math.min(h.until,now()+TEAM_GRACE);for(const [k,p] of Object.entries(st.pending))if(p.agent===agent&&p.from===h.from)schedule(k,{debounceSec:Math.round(TEAM_GRACE/1000)+5});
+   if(h&&!h.teamAt){h.teamAt=now();h.until=Math.min(h.until,now()+TEAM_GRACE);
+     // 29 Nov 2026 (…3124): the answer was for the agent (a new rule), nobody wrote to the customer, and their question sat 13 minutes after the
+     // hold. Their last message now waits like one written during the hold; run() answers it only if nobody has since (p.rerun)
+     const conv=h.conversationId||st.known[agent+'|'+h.from]?.conv||'';
+     if(h.lastQ&&!Object.values(st.pending).some(p=>p.agent===agent&&p.from===h.from)&&within24h(agent,h.from)&&(modeOf(line)!=='test'||testerNow(agent,line,h.from,conv)))
+      st.pending[agent+'|'+line.phoneNumberId+'|'+(conv||h.from)]={agent,from:h.from,conversationId:conv,name:h.name||'customer',messages:[h.lastQ],at:now(),token:randomUUID(),rerun:st.recent[agent+'|'+h.from]};
+     for(const [k,p] of Object.entries(st.pending))if(p.agent===agent&&p.from===h.from)schedule(k,{debounceSec:Math.round(TEAM_GRACE/1000)+5});
      await saveState();log('kirimdev '+agent+': the team answered the handoff for …'+String(h.from).slice(-4)+'; the hold ends in '+Math.round(TEAM_GRACE/60e3)+' min')}
    // row 9/40: a reply that says protokol ("protokol sudah diset"): the post names the chat, whose hold may be over already (releaseMin); the
    // turn waits for the hold's TEAM_GRACE like the customer's own messages, so the team's answer goes first
@@ -825,7 +838,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   if(modeOf(line)==='draft')throw Error('This line is in Draft: the team sends files.');
   if(modeOf(line)==='test'&&!testerNow(agent,line,num))throw Error('This line is in Test, so it only answers its testers.');
   if(!/^https:\/\//.test(String(link||'')))throw Error('The file needs a public https link.');
-  const id=randomUUID();st.outbox[id]={id,agent,pid:String(line.phoneNumberId),to:num,body:{messaging_product:'whatsapp',recipient_type:'individual',to:num,type:'document',document:{link,filename:String(filename||'file.pdf').slice(0,200),...(caption?{caption:String(caption).slice(0,1024)}:{})}},at:now(),status:'pending'};await saveState();
+  const id=randomUUID();st.outbox[id]={id,agent,pid:String(line.phoneNumberId),to:num,body:{messaging_product:'whatsapp',recipient_type:'individual',to:num,type:'document',document:{link,filename:safeName(filename),...(caption?{caption:String(caption).slice(0,1024)}:{})}},at:now(),status:'pending'};await saveState();
   return deliver(id)}
  async function send(agent,line,to,part){const id=await prepare(agent,line,to,part);await saveState();return deliver(id)}
  // what a picture, video or template part sends ({type, image|video}), null when this line has no such file, undefined for a text part
@@ -968,7 +981,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     holds:Object.values(st.holds).filter(h=>h.agent===agent&&h.until>t).map(h=>({ref:holdRef(h.from),who:tail(h.from),since:h.at,until:h.until,wrote:h.n||0})),noReply:{today:st.noreply?.[agent]?.day===new Date(t).toISOString().slice(0,10)?st.noreply[agent].n:0,last:st.noreply?.[agent]?.last||null},modeSet:st.modes[agent]||null,
     delivery:pollsNow(agent,l,sec)?'poll':'webhook',polledAt:st.poll?.[agent]?.at||null,pollError:st.poll?.[agent]?.error||null,
     settings:{persona:l.persona||'',business:l.business||'',language:l.language||'',pauseMin:Number(l.pauseMin??DEFAULT_PAUSE),review:l.review==='off'?'off':'on',quietSec:secs(l.quietSec,QUIET,600),maxWaitSec:secs(l.maxWaitSec,MAXWAIT,1800),resetWords:l.resetWords||['reset'],resetText:l.resetText||'',
-     testers:(l.testers||[]).map(t=>({who:t.who||'',phone:String(t.phone||''),chat:!!t.conversationId})),payment:l.payment||null,orders:l.orders||null,labels:l.labels?.allowed||[],hours:Array.isArray(l.hours?.ai)&&l.hours.ai.length?l.hours:null,approvers:(l.approvers||[]).map(a=>({who:a.who||'',telegramId:String(a.telegramId||'')}))}}}))}
+     testers:(l.testers||[]).map(t=>({who:t.who||'',phone:String(t.phone||''),chat:!!t.conversationId})),payment:l.payment||null,orders:l.orders||null,forwardPaidTo:l.forwardPaidTo||[],labels:l.labels?.allowed||[],hours:Array.isArray(l.hours?.ai)&&l.hours.ai.length?l.hours:null,approvers:(l.approvers||[]).map(a=>({who:a.who||'',telegramId:String(a.telegramId||'')}))}}}))}
  // a mode change is always a person's, on the page: written down with who and when, shown in the bell, logged (audit M6)
  async function setMode(agent,mode,by=''){if(!MODES.includes(mode))throw Error('Mode is test, draft or live.');const c=await readStore(CONF,{lines:{}});if(!c.lines?.[agent])throw Error('No line for '+agent+'.');await state();
   const was=st.modes[agent]?.mode||c.lines[agent].mode||'test';c.lines[agent].mode=mode;await put(CONF,c,0o644);st.modes[agent]={mode,at:now(),by:String(by||'an admin'),was};await saveState();
@@ -1029,6 +1042,13 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     l.payment=o}}
   // where paid orders are posted (paid-labels.mjs): the team group's id and its Orders topic; both empty = not posted
   if('orders' in b){const c=String(b.orders?.chatId??'').trim(),t=String(b.orders?.threadId??'').trim();if(!c&&!t)delete l.orders;else{if(!/^-?\d{5,20}$/.test(c))throw Error('The Orders group is a Telegram chat id, like -1001234567890.');if(t&&!/^\d{1,10}$/.test(t))throw Error('The Orders topic is a number, the last part of the topic\u2019s link.');l.orders={chatId:Number(c),...(t?{threadId:Number(t)}:{})}}}
+  // more topics that get the same paid order post (30 Nov 2026: the company group's Sales and Packing topics): a list, or the page's text
+  // "group:topic, group:topic"; "test" after one (test:true) also gets Test-mode orders, so the team can try it on a test topic
+  if('forwardPaidTo' in b){const one=x=>{const m=/^(\S*?)(?::(\S*))?(?:\s+(test))?$/.exec(x.trim());return m?{chatId:m[1],threadId:m[2],test:!!m[3]}:{chatId:x.trim()}};
+   const F=(Array.isArray(b.forwardPaidTo)?b.forwardPaidTo:String(b.forwardPaidTo??'').split(',').map(one)).map(f=>({c:String(f?.chatId??'').trim(),t:String(f?.threadId??'').trim(),test:f?.test===true})).filter(f=>f.c||f.t);
+   if(F.length>5)throw Error('Five more topics for paid orders at most.');
+   l.forwardPaidTo=F.map(f=>{if(!/^-?\d{5,20}$/.test(f.c))throw Error('Also post paid orders to: '+(f.c||'a topic')+' needs a Telegram group id, like -1001234567890:12.');if(f.t&&!/^\d{1,10}$/.test(f.t))throw Error('Also post paid orders to: the topic after '+f.c+': is a number, the last part of the topic\u2019s link.');
+    return {chatId:Number(f.c),...(f.t?{threadId:Number(f.t)}:{}),...(f.test?{test:true}:{})}});if(!l.forwardPaidTo.length)delete l.forwardPaidTo}
   if('labels' in b){const A=[...new Set((Array.isArray(b.labels)?b.labels:[]).map(x=>str(x,50)).filter(Boolean))];if(A.length>120)throw Error('120 labels at most.');
    const bad=A.filter(x=>LABEL_NEVER.test(x));if(bad.length)throw Error(bad.join(', ')+': only a person or a confirmed payment sets '+(bad.length>1?'these':'this')+', never the agent.');
    if(A.length)l.labels={...(l.labels||{}),allowed:A};else delete l.labels}
