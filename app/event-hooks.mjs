@@ -46,7 +46,8 @@ export function cleanHook(h){if(!h||typeof h!=='object')return null;const on=[].
  return {id,on,run:String(h.run).trim(),deliver:h.deliver?String(h.deliver):null,feed:h.feed?String(h.feed).replace(/^\.\//,''):null,gap:Number.isFinite(+h.minGapSec)?Math.max(0,+h.minGapSec):GAP,
   timeoutSec:Number.isFinite(+h.timeoutSec)&&+h.timeoutSec>0?Math.min(1800,+h.timeoutSec):TIMEOUT,keep:h.keep!=null?String(h.keep):null,prefix:String(h.prefix||'').slice(0,40),dedupe:h.dedupe===true}}
 
-// the agent's own rows of the payment log and its paid state, written where its scripts read them (what the 2-minute feed schedule did)
+// the agent's own rows of the payment log and its paid state, written where its scripts read them (what the 2-minute feed schedule did);
+// a row priced from the price list carries "lines", what it sold with bundles as their parts (customer-tools.mjs, at payLog)
 export async function writeFeed({DATA,WORK,agent,dir}){const out=path.join(WORK,base(agent),dir),changed=[];await mkdir(out,{recursive:true});
  const pays=(await readFile(path.join(DATA,'payments.jsonl'),'utf8').catch(()=>'')).split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(p=>p&&p.agent===agent);
  let done={};try{done=JSON.parse(await readFile(path.join(DATA,'paid-labels.json'),'utf8')).done||{}}catch{}

@@ -73,6 +73,10 @@ test('a paid order is posted once with its form, nothing before it is paid',asyn
  await s.P.tick();assert.equal(s.posts.length,0);s.state.v='PAID';await s.P.tick();await s.P.tick();
  assert.equal(s.posts.length,1);assert.deepEqual(s.posts[0][1].threadId,101);assert.match(s.posts[0][2],/PAID ORDER \(Sam, Nadia, \+628000000001\)/);assert.match(s.posts[0][2],/Produk: Widget/);assert.equal(s.labels.length,1);
  assert.equal((await s.P.postOrder(A,PHONE,'again')).already,true);assert.equal(s.posts.length,1)});
+test('a paid bundle\'s post lists its parts with their share of the amount; an order with no bundle has no Items line (30 Nov 2026)',async()=>{
+ const s=await make();await s.pay({lines:[{id:'kit',bundle:'Ready-to-Use Pen',name:'Retatrutide 10mg',qty:1,amount:3420000},{id:'kit',bundle:'Ready-to-Use Pen',name:'Add On Pen',qty:1,amount:950000}]});s.state.v='PAID';await s.P.tick();
+ assert.match(s.posts[0][2],/Products: S-MotsC\nItems: 1x Retatrutide 10mg Rp 3,420,000, 1x Add On Pen Rp 950,000\n/);
+ const n=await make();await n.pay({lines:[{id:'w',name:'Widget',qty:1,amount:1187500}]});n.state.v='PAID';await n.P.tick();assert.doesNotMatch(n.posts[0][2],/Items:/)});
 test('a failed post is tried again without labelling twice; a line with no Orders topic posts nothing',async()=>{let fail=2,sent=0;const s=await make({post:async()=>{if(fail-->0)return false;sent++;return 5}});await s.pay();s.state.v='PAID';
  await s.P.tick();await s.P.tick();assert.equal(sent,0);await s.P.tick();await s.P.tick();assert.equal(sent,1);assert.equal(s.labels.length,1);
  const n=await make({orders:null});await n.pay();n.state.v='PAID';await n.P.tick();assert.equal(n.posts.length,0);assert.equal(n.labels.length,1);assert.match((await n.P.postOrder(A,PHONE,'x')).why,/No Orders topic/)});
