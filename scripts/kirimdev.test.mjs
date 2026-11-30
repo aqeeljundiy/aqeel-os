@@ -1,7 +1,7 @@
 // Tests for the Kirimdev WhatsApp channel (app/kirimdev.mjs). Run: node --test scripts/kirimdev.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,mkdir,readFile} from 'node:fs/promises';
+import {mkdtemp,writeFile,mkdir,readFile,utimes} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHmac} from 'node:crypto';
@@ -636,6 +636,38 @@ test('row 9/40: a team reply to the HANDOFF post that says protokol runs that tu
  u.later(6*60e3);assert.equal((await u.k.status())[0].holds.length,0);const m=u.asked.length;
  const r2=await u.k.teamMessage('cove-support',{chatId:-100,threadId:3,userId:'7001',text:quote+'Protokol sudah ada di member app'});assert.deepEqual([r2.handled,r2.protocol],[true,'628123']);assert.match(u.posts.at(-1)[3],/sends its PDF in a few seconds/);
  await u.settle();assert.equal(u.asked.length,m+1);assert.match(u.asked.at(-1)[1],/NOTE from aqeelOS/)});
+
+// 30 Nov 2026 (Biomarkers has no member app): the team replies to the HANDOFF post with a PDF it made elsewhere, and that PDF goes to the chat
+// the post names, within the line's rules. The engine notes the file's path, or the hook's 500-character cut hides it: then the newest PDF of
+// the last 2 minutes in the agent's own cache/documents. A file anywhere else is refused.
+test('a PDF on a team reply to the HANDOFF post goes to that chat: by its noted path or the fresh one in the cache; nothing outside it; Draft and Test hold',async()=>{
+ const mk=async(o={})=>{const cache=await mkdtemp(path.join(tmpdir(),'kc-')),docLinks=createDocLinks({DATA:await mkdtemp(path.join(tmpdir(),'dl-')),PUBLIC_URL:'https://ai.example'});
+  return {t:await make({kd:{...protoTeam(),docCache:a=>a==='cove-support'?cache:'/nowhere'},docLinks,agentSays:'HANDOFF: wants a person',...o}),cache,docLinks}};
+ const pdf=async(dir,name)=>{const f=path.join(dir,'doc_0123456789ab_'+name);await writeFile(f,'%PDF-1.4\n% a made-up test file\n');return f};
+ const note=f=>"[The user sent a document: '"+path.basename(f).slice(17)+"'. It is saved at: "+f+". Its text is not inlined here (it's a binary format such as PDF or DOCX).]\n\n";
+ const quote=(n='628123')=>'[Replying to: "❓ HANDOFF (Rory, Ari, +'+n+')\nCustomer asked: mau ngomong sama orang"]\n\n';
+ const say=(t,text,o={})=>t.k.teamMessage('cove-support',{chatId:-100,threadId:3,userId:'7001',text,...o});
+ {const {t,cache,docLinks}=await mk();await t.post(meta('628123','protokolnya mana kak?'));await t.settle();const f=await pdf(cache,'Protokol Ari.pdf'),n=t.sent.length;
+  assert.equal((await say(t,quote()+note(f)+'ini protokolnya kak',{userId:'9999'})).file,undefined,'not on the team: nothing');assert.equal(t.sent.length,n);
+  const r=await say(t,quote()+note(f)+'ini protokolnya kak');assert.equal(r.handled,true);assert.equal(r.file,'Protokol Ari.pdf');
+  const b=t.sent.at(-1);assert.deepEqual([b.type,b.to,b.document.filename,b.document.caption],['document','628123','Protokol Ari.pdf','ini protokolnya kak']);assert.match(b.document.link,/^https:\/\/ai\.example\/doc\/[\w-]{43}\/Protokol%20Ari\.pdf$/);
+  assert.match(t.posts.at(-1)[3],/^✅ Rory sent Protokol Ari\.pdf to …8123\./);assert.equal(docLinks.count(),1,'the link stays until the delivery is known');
+  await say(t,quote()+note(f)+'ini protokolnya kak');assert.equal(t.sent.length,n+1,'the same file again (a hook that fired twice): sent once')}
+ // the note is past the hook's cut: the fresh PDF in the cache, never an older one, never for a short reply that has no file
+ {const {t,cache}=await mk();await t.post(meta('628123','halo kak'));await t.settle();const old=await pdf(cache,'Lama.pdf'),was=new Date(Date.now()-5*60e3);await utimes(old,was,was);
+  await pdf(cache,'Protokol Ari.pdf');const n=t.sent.length;
+  assert.equal((await say(t,quote()+'sudah saya jawab kak')).file,undefined,'a whole reply with no file note: no file');assert.equal(t.sent.length,n);
+  const r=await say(t,[...(quote()+'Customer asked: mau tanya soal hasil lab kak '.repeat(20))].slice(0,500).join(''));assert.equal(r.file,'Protokol Ari.pdf');
+  const b=t.sent.at(-1);assert.deepEqual([b.type,b.to,b.document.filename,b.document.caption],['document','628123','Protokol Ari.pdf',undefined],'no caption from a cut reply');
+  await say(t,[...(quote()+'lagi '.repeat(120))].slice(0,500).join(''));assert.equal(t.sent.length,n+1,'the old PDF stays where it is')}
+ // a path outside the agent's own cache folder, also by way of ..
+ {const {t,cache}=await mk();await t.post(meta('628123','halo kak'));await t.settle();const away=await pdf(await mkdtemp(path.join(tmpdir(),'kx-')),'Rahasia.pdf'),n=t.sent.length;
+  for(const f of [away,path.join(cache,'..',path.basename(path.dirname(away)),path.basename(away))]){const r=await say(t,quote()+note(f)+'kirim ya');assert.equal(r.file,undefined);
+   assert.equal(t.sent.length,n,'nothing sent');assert.match(t.posts.at(-1)[3],/^✋ Rory did not send Rahasia\.pdf to …8123: the file is not in Rory’s own file folder/)}}
+ for(const [o,from,conv,why] of [[{mode:'draft'},'628123','cnv_A',/Draft/],[{},'628999','cnv_Z',/Test, so it only answers its testers/]]){
+  const {t,cache,docLinks}=await mk(o);await t.post(meta(from,'halo kak','wamid.'+Math.random(),conv));await t.settle();const f=await pdf(cache,'Protokol.pdf'),n=t.sent.length;
+  const r=await say(t,quote(from)+note(f)+'ini kak');assert.equal(r.file,undefined);assert.equal(t.sent.length,n,'nothing sent');
+  assert.match(t.posts.at(-1)[3],/^✋ Rory did not send Protokol\.pdf to …/);assert.match(t.posts.at(-1)[3],why);assert.equal(docLinks.count(),0,'its link is dropped at once')}});
 
 // wait for the customer to finish (owner, 14 Nov 2026): answer once they are quiet, all of it together
 test('the agent waits until the customer has been quiet (90 s by default), never past the longest wait (180 s)',async()=>{const t=await make();
