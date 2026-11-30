@@ -411,6 +411,11 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    await state();const p=st.turns[key]||st.pending[key];if(!p)return;st.turns[key]=p;const line=await lineOf(p.agent);if(!line)return;
    const pu=pausedUntil(p.agent,p.conversationId,p.from);if(pu>now()){later=true;delete st.turns[key];schedule(key,{debounceSec:Math.ceil((pu-now())/1000)+5});return}
    const hd=holdOf(p.agent,p.from);if(hd&&!p.outbound){later=true;delete st.turns[key];schedule(key,{debounceSec:Math.ceil((hd.until-now())/1000)+5});return}
+   // after a team answer (teamMessage): only while the customer's last message has no reply from a person or aqeelOS (the handoff and wait texts are none)
+   if(p.rerun){const w=[handoffText(line),line.humanWaitText].filter(Boolean).map(squashText);
+    if(humanAt(p.agent,p.conversationId,p.from)>=p.rerun||Object.values(st.outbox).some(o=>o.agent===p.agent&&o.to===p.from&&o.at>=p.rerun&&o.receipt?.id&&!w.includes(squashText(bodyText(o.body))))){
+     log('kirimdev '+p.agent+': the hold ended and '+tail(p.from)+' was answered meanwhile; nothing more to send');if(st.pending[key]?.token===p.token)delete st.pending[key];delete st.turns[key];await saveState();return}
+    log('kirimdev '+p.agent+': hold ended with the customer still waiting; answering '+tail(p.from))}
    // waited so long that an answer would come out of the blue (a provider outage, a long hold): past WhatsApp's 24 hours it is let go,
    // past 2 hours a person gets it instead of a late answer from the agent (audit M7)
    if(!p.outbound&&now()-p.at>24*3600e3){log('kirimdev '+p.agent+': a message from '+tail(p.from)+' waited more than 24 hours; let go');if(st.pending[key]?.token===p.token)delete st.pending[key];delete st.turns[key];await saveState();return}
@@ -618,6 +623,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   await saveState();return !!mid}
  // a handoff is posted first; the customer hears it was passed on only once Telegram confirmed the post.
  // One open handoff per chat (audit H4, M5): a second request refreshes the team's alert and is never dropped; the customer is not told twice.
+ const handoffText=line=>line?.handoff?.customerText||'Thanks, I am passing this question to our team. They will get back to you shortly.';
  async function postHandoff(h,line){const t=await target(h.agent),hk=h.agent+'|'+h.from;
   // the person taking over sees the customer's earlier orders and past-use answers (owner, 14 Nov 2026), not only the last question
   if(h.history==null){const oc=orderContextOf(line?.payment);h.history=await customerHistory(DATA,h.agent,h.from,{currency:line?.payment?.currency||'',fields:oc.fields,missing:oc.missing}).catch(()=>'')}
@@ -628,7 +634,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    if(h.kind)countNoReply(h.agent);
    // nothing else the agent queued goes to this chat any more: a send still waiting for a retry would arrive after "passed to the team" (audit M7)
    cancelOutbound(h.agent,h.from);
-   const text=line.handoff?.customerText||'Thanks, I am passing this question to our team. They will get back to you shortly.';
+   const text=handoffText(line);
    const tellIt=!again&&h.notify&&within24h(h.agent,h.from)&&pausedUntil(h.agent,h.conversationId,h.from)<=now()&&!sentLately(h.agent,h.from,text);
    if(tellIt)await send(h.agent,line,h.from,text).catch(e=>log('kirimdev '+h.agent+': sending failed: '+e.message));
    // waiting for the team's answer: the team is told again when nobody answered within ASK_MIN minutes
@@ -637,7 +643,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    // the agent stays silent in this chat (audit H4) until a person answers, someone releases it on the Kirimdev page, or
    // lines.<agent>.handoff.releaseMin minutes pass (default 720 = 12 hours)
    const rel=Math.max(5,Number(line.handoff?.releaseMin??720)||720),old=holdOf(h.agent,h.from);
-   if(h.hold!==false)st.holds[hk]={id:old?.id||h.id,agent:h.agent,from:h.from,conversationId:h.conversationId,name:h.name,at:old?.at||now(),until:now()+rel*60e3,wait:old?.wait||0,nudged:now(),n:old?.n||0};
+   if(h.hold!==false)st.holds[hk]={id:old?.id||h.id,agent:h.agent,from:h.from,conversationId:h.conversationId,name:h.name,lastQ:h.lastQ,at:old?.at||now(),until:now()+rel*60e3,wait:old?.wait||0,nudged:now(),n:old?.n||0};
    // no team reply within lines.<agent>.humanWaitMin minutes (default 5, 0 = never): the customer gets humanWaitText once; the agent does NOT take the chat back
    const wm=Math.max(0,Number(line.humanWaitMin??5)||0);if(tellIt&&wm&&line.humanWaitText)(st.waits||={})[h.id]={agent:h.agent,from:h.from,conversationId:h.conversationId,name:h.name,at:now(),due:now()+wm*60e3};
    await saveState();return true}
@@ -790,7 +796,13 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   {const rq=/^\[Replying to:[^\n]*?HANDOFF[^\n]*?\+(\d{5,15})/.exec(String(text||''));if(rq&&String(userId||'')){
    const who=(line.approvers||[]).some(x=>String(x?.telegramId||'')===String(userId))||!!(await teamPerson(agent,String(userId)).catch(()=>null));
    const h=who&&Object.values(st.holds).find(x=>x.agent===agent&&String(x.from)===rq[1]);
-   if(h&&!h.teamAt){h.teamAt=now();h.until=Math.min(h.until,now()+TEAM_GRACE);for(const [k,p] of Object.entries(st.pending))if(p.agent===agent&&p.from===h.from)schedule(k,{debounceSec:Math.round(TEAM_GRACE/1000)+5});
+   if(h&&!h.teamAt){h.teamAt=now();h.until=Math.min(h.until,now()+TEAM_GRACE);
+     // 29 Nov 2026 (…3124): the answer was for the agent (a new rule), nobody wrote to the customer, and their question sat 13 minutes after the
+     // hold. Their last message now waits like one written during the hold; run() answers it only if nobody has since (p.rerun)
+     const conv=h.conversationId||st.known[agent+'|'+h.from]?.conv||'';
+     if(h.lastQ&&!Object.values(st.pending).some(p=>p.agent===agent&&p.from===h.from)&&within24h(agent,h.from)&&(modeOf(line)!=='test'||testerNow(agent,line,h.from,conv)))
+      st.pending[agent+'|'+line.phoneNumberId+'|'+(conv||h.from)]={agent,from:h.from,conversationId:conv,name:h.name||'customer',messages:[h.lastQ],at:now(),token:randomUUID(),rerun:st.recent[agent+'|'+h.from]};
+     for(const [k,p] of Object.entries(st.pending))if(p.agent===agent&&p.from===h.from)schedule(k,{debounceSec:Math.round(TEAM_GRACE/1000)+5});
      await saveState();log('kirimdev '+agent+': the team answered the handoff for …'+String(h.from).slice(-4)+'; the hold ends in '+Math.round(TEAM_GRACE/60e3)+' min')}
    // row 9/40: a reply that says protokol ("protokol sudah diset"): the post names the chat, whose hold may be over already (releaseMin); the
    // turn waits for the hold's TEAM_GRACE like the customer's own messages, so the team's answer goes first
