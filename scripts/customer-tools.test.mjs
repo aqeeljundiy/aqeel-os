@@ -106,7 +106,7 @@ test('a payment whose delivery to the customer failed is not "made": not counted
 });
 
 // ---- customer-safety audit, 12 Nov 2026: C2 (the amount comes from code), H2 (no direct sends), H8a (one member), M9, C1 (past chats)
-import {quote,formTotal,splitAmounts,parsePriceList,parseMoney,cleanCatalog,shareOut} from '../app/price-catalog.mjs';
+import {quote,formTotal,splitAmounts,parsePriceList,parseMoney,cleanCatalog} from '../app/price-catalog.mjs';
 import {createPaymentProviders} from '../app/payment-providers.mjs';
 import {createAgentKeys} from '../app/agent-keys.mjs';
 const CAT=cleanCatalog({currency:'Rp',products:{'reta-10mg':{name:'Reta 10mg',price:3200000,label:'S-Reta'},'reta-30mg':{name:'Reta 30mg',price:6000000},pen:{name:'Premium Reusable Pen',price:1000000,label:'S-Pen'},'bac-water':{name:'Bacteriostatic Water',price:300000}},
@@ -145,7 +145,7 @@ test('a bundle is charged its own price and recorded as its parts, the charged a
  assert.deepEqual(q.sold,[{id:'reta-pen-10mg',bundle:'Retatrutide Ready-to-Use Pen 10mg',name:'Retatrutide 10mg',qty:1,amount:3420000,label:'S-Reta'},{id:'reta-pen-10mg',bundle:'Retatrutide Ready-to-Use Pen 10mg',name:'Add On Pen',qty:1,amount:950000,label:'S-Pen'}]);
  // three equal parts of Rp1.000.000: rounded to whole rupiah, the last part takes the remainder, the parts add up exactly
  assert.deepEqual(quote(B,{items:[{id:'kit3',qty:2}]}).sold.map(x=>[x.name,x.qty,x.amount]),[['Part A',2,666667],['Part B',2,666667],['Part C',2,666666]]);
- assert.deepEqual(shareOut(1000000,[1,1,1]),[333333,333333,333334]);assert.deepEqual(shareOut(5,[0,2,0]),[0,5,0],'a weight of nothing gets nothing, not the remainder');
+ assert.deepEqual(quote(cleanCatalog({products:{g:{name:'Gift kit',price:1000001,parts:[{name:'A',price:4},{name:'B',price:4},{name:'Gift',price:0}]}}}),{items:[{id:'g'}]}).sold.map(x=>x.amount),[500001,500000,0],'a part priced 0 gets nothing, not the remainder');
  // a product without parts: one line, its amount less its share of the discount; the order lines stay as they were
  const p=quote(B,{items:[{id:'reta-10mg'},{id:'bac-water',qty:2}],discount:'THREADS5'});assert.deepEqual(p.sold,[{id:'reta-10mg',name:'Reta 10mg',qty:1,amount:3040000,label:'S-Reta'},{id:'bac-water',name:'Bacteriostatic Water',qty:2,amount:570000}]);
  assert.deepEqual(p.lines,[{id:'reta-10mg',name:'Reta 10mg',qty:1,price:3200000,free:false,amount:3200000,label:'S-Reta'},{id:'bac-water',name:'Bacteriostatic Water',qty:2,price:300000,free:false,amount:600000}]);

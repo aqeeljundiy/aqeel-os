@@ -38,7 +38,7 @@ export function splitAmounts(total,{min=1,max=1e9}={}){total=int(total);if(!(tot
  if(rest<min){parts[parts.length-1]-=min-rest;rest=min}parts.push(rest);return parts.every(x=>x>=min&&x<=max)?parts:null}
 
 // a whole amount shared out by weight, rounded to whole units; the last share with a weight takes what rounding left, so the shares add up exactly
-export function shareOut(total,weights){const sum=weights.reduce((a,b)=>a+b,0),out=weights.map(w=>sum>0?Math.round(total*w/sum):0),last=weights.findLastIndex(w=>w>0);if(last>=0)out[last]+=total-out.reduce((a,b)=>a+b,0);return out}
+function shareOut(total,weights){const sum=weights.reduce((a,b)=>a+b,0),out=weights.map(w=>sum>0?Math.round(total*w/sum):0),last=weights.findLastIndex(w=>w>0);if(last>=0)out[last]+=total-out.reduce((a,b)=>a+b,0);return out}
 // a bundle's parts: 1 to 10, each with a name and a whole-number price, at least one above zero; anything else and the product has no parts
 const cleanParts=p=>{const x=Array.isArray(p?.parts)&&p.parts.length<=10?p.parts.map(q=>({name:String(q?.name||'').trim().slice(0,120),price:int(q?.price),...(/^S-/.test(q?.label||'')?{label:String(q.label)}:{})})):[];
  return x.length&&x.every(q=>q.name&&q.price>=0)&&x.some(q=>q.price>0)?{parts:x}:{}};
