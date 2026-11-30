@@ -31,7 +31,8 @@ import {orderContextOf} from './paid-labels.mjs';
 import {orderFacts,afterPaidPicks,tidyText,squashText,mediaKey,REPEAT_MIN,templateCover,quizData} from './order-facts.mjs';
 import {readStore,writeStore} from './store.mjs';
 import {safeName} from './doc-links.mjs';   // a document's name: ends in .pdf, nothing Windows refuses
-import {readFile,writeFile,rename,mkdir,unlink,stat,appendFile,readdir} from 'node:fs/promises';
+import {readFile,writeFile,rename,mkdir,unlink,stat,appendFile,readdir,realpath} from 'node:fs/promises';
+import {homeOf} from './agentops.mjs';
 import {publicUrl} from './install.mjs';   // Your address (System › Settings), read at the moment a webhook is made
 import {createHmac,createHash,timingSafeEqual,randomUUID} from 'node:crypto';
 import path from 'node:path';
@@ -191,7 +192,7 @@ export const BRIDGE={url:process.env.WHATSAPP_BRIDGE_URL||'http://127.0.0.1:3000
 // otherwise it is an ordinary stop (the breaker below).
 const ENGINE_DOWN=/the agent stopped \((SIGINT|SIGTERM|SIGKILL)\)|Gateway did not answer|No session found matching|couldn't start the model connection|didn't produce a reply|Send `?continue`? to|Your message was not sent|ECONNREFUSED 127\.0\.0\.1|socket hang up/i;
 const engineDown=t=>ENGINE_DOWN.test(String(t||''));
-export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,qrSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,teamPerson=async()=>null}){
+export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,qrSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,teamPerson=async()=>null,docCache=a=>path.join(homeOf(a),'cache','documents')}){
  const pub=()=>String(PUBLIC_URL??publicUrl()).replace(/\/+$/,'');   // the address given (tests) or the install's current one
  const ASK_MIN=30;   // minutes a handoff may wait for the team's answer before Health shows it
  const catalog=createCatalog({DATA,log}),CONF=path.join(DATA,'kirimdev.json'),SEC=path.join(DATA,'kirimdev-secrets.json'),ST=path.join(DATA,'kirimdev-state.json');
@@ -806,9 +807,11 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
      await saveState();log('kirimdev '+agent+': the team answered the handoff for …'+String(h.from).slice(-4)+'; the hold ends in '+Math.round(TEAM_GRACE/60e3)+' min')}
    // row 9/40: a reply that says protokol ("protokol sudah diset"): the post names the chat, whose hold may be over already (releaseMin); the
    // turn waits for the hold's TEAM_GRACE like the customer's own messages, so the team's answer goes first
-   let pt=null;if(who&&line.protocolPdf&&/proto[ck]ol/i.test(cmdText(text))){pt=await protocolTurn(agent,line,rq[1],'the team (a reply to the HANDOFF post)');
+   // 30 Nov 2026 (Biomarkers): a PDF attached to the reply goes to that chat (handoffFile); a file there is never also a protocol request
+   const fl=who?await handoffFile(agent,line,rq[1],text):null;if(fl)await telegram(agent,t.chatId,threadId||t.threadId,fl.say).catch(()=>false);
+   let pt=null;if(who&&!fl&&line.protocolPdf&&/proto[ck]ol/i.test(cmdText(text))){pt=await protocolTurn(agent,line,rq[1],'the team (a reply to the HANDOFF post)');
     await telegram(agent,t.chatId,threadId||t.threadId,pt?'✋ '+line.persona+' does not send the protocol of the chat ending in '+rq[1].slice(-4)+': '+pt+'.':'✅ '+line.persona+' checks the protocol of the chat ending in '+rq[1].slice(-4)+' on the member profile and sends its PDF'+(holdOf(agent,rq[1])?' when the hold ends (within '+Math.round(TEAM_GRACE/60e3)+' min)':' in a few seconds')+'. If none is found, it hands off again with what it found.').catch(()=>false)}
-   if(h||pt==='')return {handled:true,...(h?{graced:String(h.from)}:{}),...(pt===''?{protocol:rq[1]}:{})}}}
+   if(h||pt===''||fl?.sent)return {handled:true,...(h?{graced:String(h.from)}:{}),...(pt===''?{protocol:rq[1]}:{}),...(fl?.sent?{file:fl.sent}:{})}}}
   if(t.threadId&&threadId&&String(t.threadId)!==String(threadId))return {handled:false,why:'not the Questions topic'};
   const waiting=Object.values(st.drafts).filter(d=>d.agent===agent&&d.status==='waiting');if(!waiting.length)return {handled:false,why:'no draft is waiting'};
   const a=parseApproval(text);if(!a)return {handled:false,why:'not an approval'};
@@ -822,6 +825,28 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   try{const r=await draft(agent,d.id,a.action==='discard'?'discard':'send',a.action==='text'?a.text:'',by,{human:true,via:'telegram',userId:String(userId)});
    await say(r.dropped?'🗑 Draft #'+d.id+' dropped by '+(ap.who||'the team')+'. Nothing was sent.':'✅ Draft #'+d.id+' sent to the customer ('+r.sent+' message'+(r.sent===1?'':'s')+'), approved by '+(ap.who||'the team')+'.');return {handled:true,draft:d.id,...r}}
   catch(e){await say('⚠️ Draft #'+d.id+' was not sent: '+e.message);return {handled:false,why:e.message,draft:d.id}}}
+ // 30 Nov 2026 (Biomarkers has no member app): the team makes a protocol PDF elsewhere and replies to the HANDOFF post with it, but the agent
+ // only had the file on disk and its WhatsApp tool takes a public link. The engine saves a Telegram file in the agent's own cache/documents and
+ // notes its path in the text; the hook gets only the first 500 characters, so a long quoted post can hide the note: then the newest PDF of
+ // the last 2 minutes there. Only a file directly in that folder, each file once (a hook that fires twice sends nothing more); sendDocument
+ // keeps the line's rules (24 hours, Test only testers, Draft never sends). null: no file in this reply.
+ const usedFiles=new Set();
+ async function handoffFile(agent,line,num,text){const s=String(text||''),cut=[...s].length>=500,dir=docCache(agent);
+  let f=/\[The user sent a document: '[^\n]*?'\. It is saved at: ([^\n]+?)\. Its text/.exec(s)?.[1];
+  if(!f){if(!cut&&!/\[The user sent a document: /.test(s))return null;let best=null;
+   for(const n of await readdir(dir).catch(()=>[])){if(!/\.pdf$/i.test(n)||usedFiles.has(n))continue;const fs=await stat(path.join(dir,n)).catch(()=>null);if(fs?.isFile()&&now()-fs.mtimeMs<2*60e3&&(!best||fs.mtimeMs>best.t))best={f:path.join(dir,n),t:fs.mtimeMs}}
+   if(!best)return null;f=best.f}
+  const [rd,rf]=await Promise.all([realpath(dir).catch(()=>''),realpath(f).catch(()=>'')]),name=path.basename(f).replace(/^doc_[0-9a-f]{12}_/,'');
+  const no=why=>({say:'✋ '+line.persona+' did not send '+name+' to '+tail(num)+': '+why});
+  if(!rd||!rf||path.dirname(rf)!==rd)return no('the file is not in '+line.persona+'’s own file folder.');
+  if(usedFiles.has(path.basename(rf)))return null;usedFiles.add(path.basename(rf));
+  if(!/\.pdf$/i.test(rf))return no('only a PDF goes to a customer.');if(!docLinks)return no('this install has no file links.');
+  // a caption only when the whole reply arrived: a cut one would end mid-sentence
+  const caption=cut?'':cmdText(s).replace(/^\[The user sent a document:[^\n]*\]\s*/,'').trim();
+  try{const dl=await docLinks.put({buffer:await readFile(rf),name,agent});
+   try{await sendDocument(agent,num,{link:dl.url,filename:name,...(caption?{caption}:{})})}catch(e){await dl.revoke();throw e}
+   log('kirimdev '+agent+': the team’s file '+name+' sent to '+tail(num));return {sent:name,say:'✅ '+line.persona+' sent '+name+' to '+tail(num)+'.'}}
+  catch(e){return no(e.message)}}
  // one part: text, or a picture from the agent's media/staff (urls.txt for [FOTO], templates.json for [TEMPLATE])
  // a document (the member's protocol PDF) to the chat's own number: same rules as a reply (24 hours, Test only testers); Draft lines never send by themselves (12 Nov 2026, issue i19b649d9). link: a public https link, which Kirimdev's document message needs (never bytes)
  async function sendDocument(agent,to,{link,filename,caption}={}){const line=await lineOf(agent);if(!line)throw Error('This agent has no Kirimdev line.');await state();
