@@ -787,3 +787,27 @@ test('a delivery check message that arrives after the check gave up corrects the
  assert.equal(lateProbe(res,'aqeelos-probe:zzzzzzzzzzzzw',151000),null,'another check\'s message');
  assert.equal(lateProbe({...res,why:'Kirimdev did not give this line\'s phone number.'},'aqeelos-probe:abc123def456w',151000),null,'a different failure stays');
  assert.equal(lateProbe(fixed,'aqeelos-probe:abc123def456w',160000),null,'once')});
+
+// AI hours (30 Nov 2026): the clock rules are in kirimdev-hours.test.mjs; here, a line that has them
+const ALL=[0,1,2,3,4,5,6];
+test('AI hours on a line: outside them a Live line drafts for a person, inside it answers; a run that ends after them drafts',async()=>{
+ const h=3600e3,n=Date.now(),at=ms=>{const d=new Date(ms+7*h);return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')};let cross=false,t;
+ // the AI's window is 3 to 5 hours from now, every day
+ t=await make({mode:'live',extra:{hours:{ai:[{days:ALL,from:at(n+3*h),to:at(n+5*h)}]}},agentSays:async()=>{if(cross)t.later(2*h);return 'Halo kak'}});
+ const line=async()=>(await t.k.status()).find(l=>l.agent==='cove-support');
+ assert.equal((await line()).mode,'live','the mode set stays Live');assert.equal((await line()).modeNow,'draft');
+ await t.post(meta('628501','halo',undefined,'cnv_H1'));await t.settle();
+ assert.equal(t.sent.length,0);assert.match(t.posts[0][3],/^📝 DRAFT #1/);
+ assert.equal(JSON.parse(await readFile(path.join(t.DATA,'kirimdev.json'),'utf8')).lines['cove-support'].mode,'live','the Draft of the hour is never saved');
+ t.later(4*h);assert.equal((await line()).modeNow,'live');
+ await t.post(meta('628502','halo',undefined,'cnv_H2'));await t.settle();assert.deepEqual(t.sent.map(b=>b.to),['628502']);
+ cross=true;await t.post(meta('628503','halo',undefined,'cnv_H3'));await t.settle();
+ assert.deepEqual(t.sent.map(b=>b.to),['628502'],'written in AI hours, finished after them: not sent');assert.ok(t.posts.some(x=>/^📝 DRAFT #2/.test(x[3])),'a person approves it')});
+test('AI hours are saved from the line dialog: days 0 to 6, times like 22:00, start and end apart; none = no schedule',async()=>{const t=await make({mode:'live',extra:{phoneNumberId:'111111'}});
+ const save=hours=>t.k.saveLine('cove-support',{hours}),line=async()=>(await t.k.status()).find(l=>l.agent==='cove-support');
+ for(const [w,re] of [[{days:ALL,from:'24:00',to:'07:00'},/times like 22:00/],[{days:ALL,from:'7:00',to:'09:00'},/times like 22:00/],[{days:ALL,from:'22:00'},/times like 22:00/],[{days:[],from:'22:00',to:'07:00'},/Pick the days/],[{days:[7],from:'22:00',to:'07:00'},/Pick the days/],[{days:['1'],from:'22:00',to:'07:00'},/Pick the days/],[{days:ALL,from:'08:00',to:'08:00'},/different times/]])
+  await assert.rejects(save({ai:[w]}),re,JSON.stringify(w));
+ await save({ai:[{days:[6,0,1,2,3,4,5,5],from:'22:00',to:'07:00'},{days:[1],from:'09:00',to:'12:00'}]});
+ assert.deepEqual((await line()).settings.hours,{ai:[{days:ALL,from:'22:00',to:'07:00'},{days:[1],from:'09:00',to:'12:00'}]});
+ await t.k.saveLine('cove-support',{persona:'Sam'});assert.equal((await line()).settings.hours.ai.length,2,'a save without hours keeps them');
+ await save({ai:[]});assert.equal((await line()).settings.hours,null);assert.equal((await line()).modeNow,'live','no hours: Live all day')});
