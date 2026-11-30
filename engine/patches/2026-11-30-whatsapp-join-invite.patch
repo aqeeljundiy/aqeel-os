@@ -1,0 +1,60 @@
+diff --git a/scripts/whatsapp-bridge/bridge.js b/scripts/whatsapp-bridge/bridge.js
+index 3aaed1b..f3b9f42 100644
+--- a/scripts/whatsapp-bridge/bridge.js
++++ b/scripts/whatsapp-bridge/bridge.js
+@@ -1,4 +1,6 @@
+       const isGroup = chatId.endsWith('@g.us');
+       // aqeelOS add-on: read-only log of watched groups (never replies; see group_watch.js)
+       if (isGroup) watchGroupMessage(sock, SESSION_DIR, msg, chatId, downloadMediaMessage);
++      // aqeelOS add-on: accepts a group invite link an agent dropped in <session>/../join_group (join_invite.js)
++      import('./join_invite.js').then((m) => m.watchJoinRequests(sock, SESSION_DIR)).catch(() => {});
+       const senderNumber = resolvedSenderId.replace(/@.*/, '');
+diff --git a/scripts/whatsapp-bridge/join_invite.js b/scripts/whatsapp-bridge/join_invite.js
+new file mode 100644
+index 0000000..de1e911
+--- /dev/null
++++ b/scripts/whatsapp-bridge/join_invite.js
+@@ -0,0 +1,43 @@
++// Local add-on (aqeelOS): join a WhatsApp group from an invite link on the bridge's OWN socket (a second socket on the same
++// session would kick the live one off). An agent drops <session>/../join_group/<name>.json = {"invite":"<link or code>"};
++// the bridge accepts it with sock.groupAcceptInvite and writes <name>.result.json = {ok, groupId|error}. Checked every 5 s
++// once the bridge has seen its first group message (the socket is live then). Nothing is sent to the group.
++import path from 'path';
++import { mkdirSync, readdirSync, readFileSync, writeFileSync, unlinkSync, statSync } from 'fs';
++
++export function inviteCode(v) {
++  const m = String(v || '').trim().match(/^(?:https?:\/\/)?(?:chat\.whatsapp\.com\/)?([A-Za-z0-9]{10,40})\/?(?:\?.*)?$/);
++  return m ? m[1] : '';
++}
++
++let current = null;
++let timer = null;
++
++async function sweep(dir) {
++  let names = [];
++  try { names = readdirSync(dir); } catch { return; }
++  for (const f of names) {
++    if (!f.endsWith('.json') || f.endsWith('.result.json')) continue;
++    const file = path.join(dir, f);
++    const out = path.join(dir, f.replace(/\.json$/, '.result.json'));
++    let result;
++    try {
++      if (Date.now() - statSync(file).mtimeMs > 24 * 3600 * 1000) { unlinkSync(file); continue; }
++      const code = inviteCode(JSON.parse(readFileSync(file, 'utf8')).invite);
++      if (!code) result = { ok: false, error: 'not a WhatsApp invite link' };
++      else result = { ok: true, groupId: await current.groupAcceptInvite(code) };
++    } catch (err) {
++      result = { ok: false, error: String(err?.message || err).slice(0, 300) };
++    }
++    try { writeFileSync(out, JSON.stringify(result)); unlinkSync(file); } catch { /* retried next sweep */ }
++  }
++}
++
++export function watchJoinRequests(sock, sessionDir) {
++  current = sock;
++  if (timer) return;
++  const dir = path.join(sessionDir, '..', 'join_group');
++  try { mkdirSync(dir, { recursive: true }); } catch { return; }
++  timer = setInterval(() => { sweep(dir).catch(() => {}); }, 5000);
++  timer.unref?.();
++}
