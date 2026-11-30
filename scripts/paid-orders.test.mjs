@@ -151,3 +151,21 @@ test('the order post lists the customer\'s earlier orders; the line\'s own "not 
  await u.pay({past_use:'not asked',setup:'Kit: ready made'});u.state.v='PAID';await u.P.tick();
  assert.match(u.posts.at(-1)[2],/Earlier orders \(1\):\n- 2026-11-01, [^\n]*300,000, Kit A\n  Past use: Widget twice a week/);
  assert.ok(u.alerts.length>=1,'"not asked" raised the missing-context alert')});
+
+// paid orders also go to the line's other topics (forwardPaidTo, 30 Nov 2026: the company group's Sales and Packing topics, copied by hand before)
+const MAIN={chatId:-100123,threadId:101,persona:'Sam',currency:'Rp'},FWD=[{chatId:-100999,threadId:7},{chatId:-100999,threadId:8}];
+const where=s=>s.posts.map(x=>[x[1].chatId,x[1].threadId]);
+test('a paid order goes to the Orders topic, then once to each forward topic with the same text; a failed forward changes nothing else',async()=>{
+ const s=await make({orders:{...MAIN,forward:[...FWD,{chatId:-100777}]}});await s.pay();s.state.v='PAID';await s.P.tick();await s.P.tick();
+ assert.deepEqual(where(s),[[-100123,101],[-100999,7],[-100999,8],[-100777,null]],'a target with no topic does not take the Orders topic');assert.ok(s.posts.every(x=>x[2]===s.posts[0][2]),'the same text');
+ const sent=[],f=await make({orders:{...MAIN,forward:FWD},post:async(a,o)=>{sent.push(o.threadId);return o.threadId!==7}});await f.pay();f.state.v='PAID';await f.P.tick();f.later(60e3);await f.P.tick();
+ assert.deepEqual(sent,[101,7,8],'no retry of the forward, no second main post');assert.equal(f.alerts.length,0);assert.equal(f.labels.length,1);
+ assert.equal(Object.values(JSON.parse(await readFile(path.join(f.D,'paid-labels.json'),'utf8')).done)[0].order.state,'posted');
+ const tried=[],m=await make({orders:{...MAIN,forward:FWD},post:async(a,o)=>{tried.push(o.threadId);return false}});await m.pay();m.state.v='PAID';await m.P.tick();assert.deepEqual(tried,[101],'no forward before the main post went through');
+ assert.match(await readFile(new URL('../app/server.mjs',import.meta.url),'utf8'),/const lineOrders=[^\n]*forward:l\.forwardPaidTo/,'the line\'s forwardPaidTo reaches sendOrder')});
+test('a Test-mode order goes to the Orders topic only, and to a forward target marked test:true',async()=>{
+ const s=await make({orders:{...MAIN,forward:FWD}});await s.pay({mode:'test'});s.state.v='PAID';await s.P.tick();
+ assert.deepEqual(where(s),[[-100123,101]]);assert.match(s.posts[0][2],/^🧪 TEST /);
+ const t=await make({orders:{...MAIN,forward:[...FWD,{chatId:-100555,threadId:9,test:true}]}});await t.pay({mode:'test'});t.state.v='PAID';await t.P.tick();
+ assert.deepEqual(where(t),[[-100123,101],[-100555,9]]);
+ const l=await make({orders:{...MAIN,forward:[{chatId:-100555,threadId:9,test:true}]}});await l.pay();l.state.v='PAID';await l.P.tick();assert.deepEqual(where(l),[[-100123,101],[-100555,9]],'a test target gets live orders too')});
