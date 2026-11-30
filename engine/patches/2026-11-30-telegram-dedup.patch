@@ -20,9 +20,10 @@ index d139cc9..c714b19 100644
          event = self._build_message_event(msg, self._media_message_type(msg), update_id=update.update_id)
          if msg.caption:
              from plugins.platforms.telegram.telegram_context import group_trigger_text
-@@ -7184,6 +7188,32 @@ class TelegramAdapter(TelegramHeldInboundMixin, TelegramTopicRoutingMixin, BaseP
+@@ -7197,7 +7201,33 @@ class TelegramAdapter(TelegramHeldInboundMixin, TelegramTopicRoutingMixin, BaseP
              channel_prompt=group_identity_prompt(self, message, channel_prompt),
-             edit_revision=self._edit_revision(message, update_id), timestamp=message.date)
+             edit_revision=self._edit_revision(message, update_id), timestamp=message.date,
+             reply_expected=self._telegram_reply_expected(message))
  
 +    def _telegram_already_seen(self, message) -> bool:
 +        """True when this exact message (chat, message id, same text) was already admitted (aqeelos:telegram-dedup).
