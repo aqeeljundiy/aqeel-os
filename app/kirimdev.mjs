@@ -30,6 +30,7 @@ import {customerHistory} from './customer-history.mjs';
 import {orderContextOf} from './paid-labels.mjs';
 import {orderFacts,afterPaidPicks,tidyText,squashText,mediaKey,REPEAT_MIN,templateCover,quizData} from './order-facts.mjs';
 import {readStore,writeStore} from './store.mjs';
+import {safeName} from './doc-links.mjs';   // a document's name: ends in .pdf, nothing Windows refuses
 import {readFile,writeFile,rename,mkdir,unlink,stat,appendFile,readdir} from 'node:fs/promises';
 import {publicUrl} from './install.mjs';   // Your address (System › Settings), read at the moment a webhook is made
 import {createHmac,createHash,timingSafeEqual,randomUUID} from 'node:crypto';
@@ -816,7 +817,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   if(modeOf(line)==='draft')throw Error('This line is in Draft: the team sends files.');
   if(modeOf(line)==='test'&&!testerNow(agent,line,num))throw Error('This line is in Test, so it only answers its testers.');
   if(!/^https:\/\//.test(String(link||'')))throw Error('The file needs a public https link.');
-  const id=randomUUID();st.outbox[id]={id,agent,pid:String(line.phoneNumberId),to:num,body:{messaging_product:'whatsapp',recipient_type:'individual',to:num,type:'document',document:{link,filename:String(filename||'file.pdf').slice(0,200),...(caption?{caption:String(caption).slice(0,1024)}:{})}},at:now(),status:'pending'};await saveState();
+  const id=randomUUID();st.outbox[id]={id,agent,pid:String(line.phoneNumberId),to:num,body:{messaging_product:'whatsapp',recipient_type:'individual',to:num,type:'document',document:{link,filename:safeName(filename),...(caption?{caption:String(caption).slice(0,1024)}:{})}},at:now(),status:'pending'};await saveState();
   return deliver(id)}
  async function send(agent,line,to,part){const id=await prepare(agent,line,to,part);await saveState();return deliver(id)}
  // what a picture, video or template part sends ({type, image|video}), null when this line has no such file, undefined for a text part

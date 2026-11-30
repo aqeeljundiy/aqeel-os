@@ -10,6 +10,7 @@
 // so nothing is given.
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
+import {safeName} from './doc-links.mjs';
 
 export const normPhone=x=>{let d=String(x||'').replace(/\D/g,'');if(d.startsWith('0'))d='62'+d.slice(1);return d};
 const UA='Mozilla/5.0 (X11; Linux x86_64) aqeelOS-protocol/1.0';
@@ -43,7 +44,11 @@ export function createProtocolPdf({WORK,keyOf=null,fetchFn=(...a)=>fetch(...a)})
  async function make(agent,phone,cfg){const m=await member(agent,phone,cfg);if(m.none)return {none:m.none};
   const pdf=await m.call('/api/protocols/export-all.pdf?customerId='+m.id+'&lang='+encodeURIComponent(cfg.lang||'id'),null,true);
   if(!pdf.subarray(0,4).equals(Buffer.from('%PDF')))throw Error('the member app did not return a PDF');
-  return {pdf,filename:String(cfg.filename||'Protocol.pdf').slice(0,200),caption:cfg.caption?String(cfg.caption).slice(0,1024):''}}
+  // 30 Nov 2026: named like the team's own files ("Raka - Retatrutide 10mg Month 2.pdf"): the member and the protocols the PDF holds
+  // (export-all takes the active and not-started ones). The line's fixed filename is only the fallback.
+  const d=m.detail,names=(d.protocols||[]).filter(p=>['active','not_started'].includes(p?.status)).map(p=>String(p.name||'').trim()).filter(Boolean).join(' + ');
+  const own=names&&[String(d.displayName||'').trim(),names].filter(Boolean).join(' - ');
+  return {pdf,filename:safeName(own||cfg.filename||'Protocol.pdf'),caption:cfg.caption?String(cfg.caption).slice(0,1024):''}}
  // the same member's protocols as plain text (the get_protocol tool): one member only, as make()
  make.text=async function(agent,phone,cfg){const m=await member(agent,phone,cfg);if(m.none)return {none:m.none};const d=m.detail,out=[];
   for(const p of d.protocols||[]){const pd=p.product||{},prod=[pd.name,pd.strength?String(pd.strength)+(pd.strengthUnit||''):null,pd.format].filter(Boolean).join(' ');
@@ -62,6 +67,7 @@ export function createProtocolPdf({WORK,keyOf=null,fetchFn=(...a)=>fetch(...a)})
 export function createProtocolSender({make,docLinks,sendDocument,log=()=>{}}){
  return async function send(agent,{phone,conversation},cfg){
   const m=await make(agent,phone,cfg);if(m.none)return {none:m.none};
-  const dl=await docLinks.put({buffer:m.pdf,name:m.filename,agent});
+  // the link's own name stays plain: the member's name and dose would otherwise sit in a URL that proxies log; WhatsApp shows m.filename
+  const dl=await docLinks.put({buffer:m.pdf,name:'Protocol.pdf',agent});
   try{await sendDocument(agent,phone,{link:dl.url,filename:m.filename,caption:m.caption});log('protocol PDF sent for '+agent+' ('+m.pdf.length+' bytes); its link stays until the delivery is known');return {sent:true,filename:m.filename}}
   catch(e){await dl.revoke();throw e}}}

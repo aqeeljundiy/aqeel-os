@@ -9,7 +9,10 @@ import path from 'node:path';
 
 export const DOC_TTL=15*60e3,DOC_MAX_HITS=6,DOC_MAX_BYTES=20*1024*1024;
 const hash=t=>createHash('sha256').update(String(t)).digest('hex');
-export const safeName=n=>String(n||'file.pdf').replace(/[^\w.\- ()]+/g,'-').replace(/^[.\s-]+/,'').replace(/(\.pdf)?$/i,'.pdf').slice(0,120);
+// 30 Nov 2026: the name a customer saves on Windows too. Letters of any language stay (a member's name); \/:*?"<>| and the rest become
+// '-'; the length is cut BEFORE .pdf is added (it was cut after, so a long name lost its .pdf); never half an emoji; CON, NUL, COM1... get a '_' in front.
+export const safeName=n=>{const s=String(n||'').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}_.\- ()+]+/gu,'-').replace(/^[.\s-]+/,'').replace(/\.pdf$/i,'').slice(0,116).replace(/[\uD800-\uDBFF]$/,'')||'file';
+ return (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(s)?'_'+s:s)+'.pdf'};
 
 export function createDocLinks({DATA,PUBLIC_URL,now=()=>Date.now(),random=n=>randomBytes(n)}){
  const DIR=path.join(DATA,'doc-links'),links=new Map();let ready=null;

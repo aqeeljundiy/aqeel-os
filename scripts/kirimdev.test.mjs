@@ -470,6 +470,8 @@ test('sendDocument: a document message with a public https link, to a number tha
  assert.equal(t.sent.length,n);
  await t.k.sendDocument('cove-support','628123',{link:'https://ai.example/doc/T/Protokol.pdf',filename:'Protokol.pdf',caption:'Ini protokolnya, kak.'});
  const b=t.sent.at(-1);assert.deepEqual([b.type,b.to,b.document.link,b.document.filename,b.document.caption],['document','628123','https://ai.example/doc/T/Protokol.pdf','Protokol.pdf','Ini protokolnya, kak.']);
+ // 30 Nov 2026: every document name ends in .pdf and holds nothing Windows refuses, whoever made it
+ await t.k.sendDocument('cove-support','628123',{link:'https://ai.example/doc/T/Protokol.pdf',filename:'Protokol: Raka/Ani'});assert.equal(t.sent.at(-1).document.filename,'Protokol- Raka-Ani.pdf');
  const d=await make({mode:'draft'});await d.post(meta('628123','halo'));await d.settle();
  await assert.rejects(d.k.sendDocument('cove-support','628123',{link:'https://ai.example/doc/x/a.pdf'}),/Draft/)});
 
