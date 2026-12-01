@@ -158,6 +158,12 @@ html.v2 .drawer.stack,html.v2 .scrim.stack{pointer-events:auto}
 html.v2 .ak-modal:has(.drawer){width:min(560px,calc(100vw - 24px));max-height:min(88vh,920px)}
 html.v2 .ak-modal:has(.drawer.sm){width:min(440px,calc(100vw - 24px))}
 html.v2 .ak-modal:has(.drawer.lg){width:min(780px,calc(100vw - 24px))}
+/* the old look's own widths (.drawer.pop.md:has(.cn-p) 620px, .km-dlg 600px) beat width:auto above, so the box was wider than
+   its 560px sheet and the sheet scrolled it sideways: the left edge was cut off (P&P, 1 Dec 2026, Connections › a Google
+   login). Inside a sheet the box always fills it; the sheet takes the wider size instead */
+html.v2 .ak-sheet .drawer{width:auto!important;max-width:100%!important}
+html.v2 .ak-modal:has(.drawer.md .cn-p){width:min(620px,calc(100vw - 32px))}
+html.v2 .ak-modal:has(.drawer.km-dlg){width:min(600px,calc(100vw - 24px))}
 html.v2 .ak-sheet[data-vaul-drawer-direction="right"]:has(.drawer){width:min(460px,100vw)}
 html.v2 .ak-sheet[data-vaul-drawer-direction="bottom"]:has(.drawer){max-height:92dvh}
 html.v2 .scrim.stack{z-index:85}html.v2 .drawer.stack,html.v2 .pop.stack{z-index:86}html.v2 .menu{z-index:87}
