@@ -129,3 +129,20 @@ def sync_call():
 async def sync_in_loop():
     return sync_call()
 check("a sync caller inside a running loop gets the answer at once", asyncio.run(sync_in_loop()) == {"answer": 3})
+
+# 1 Dec 2026: Gemini neon falls back to a calmer Gemini model on the same plan after empty replies or looping past turn_stop
+loop_msgs = [
+    {"role": "user", "content": "old turn"},
+    {"role": "tool", "content": "[aqeelOS turn stop] old refusal 1"},
+    {"role": "tool", "content": "[aqeelOS turn stop] old refusal 2"},
+    {"role": "assistant", "content": "done"},
+    {"role": "user", "content": "new turn"},
+    {"role": "tool", "content": '{"error": "[aqeelOS turn stop] 6 refused"}'},
+    {"role": "tool", "content": '{"error": "[aqeelOS turn stop] 7 refused"}'},
+]
+check("turn_stop_count only counts refusals in the current turn", rf.turn_stop_count(loop_msgs) == 2 and rf.turn_stop_count(loop_msgs[:-1]) == 1)
+check("neon falls back on empty replies", rf.fallback_model_for("gemini-4-neon-high", empty=True) == rf.NEON_FALLBACK_MODEL)
+check("neon falls back when looping past turn_stop", rf.fallback_model_for("gemini-4-neon-high", turn_stops=2) == rf.NEON_FALLBACK_MODEL)
+check("neon stays put on a normal turn or single stop", rf.fallback_model_for("gemini-4-neon-high", turn_stops=1) is None)
+check("non-neon and already-fallback models never loop-swap", rf.fallback_model_for(rf.NEON_FALLBACK_MODEL, empty=True) is None and rf.fallback_model_for("claude-opus-5-5", empty=True, turn_stops=5) is None)
+print(n, "passed")
