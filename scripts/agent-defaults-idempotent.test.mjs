@@ -27,4 +27,6 @@ assert.ok(/async function toolSigs\(\)\{const out=\{\};for\(const a of await age
 assert.ok(srv.includes("restart:why=>{if(/^n8n connected for /.test(why)&&testAgentShown(why))return;"),'n8n setup for a test agent restarts nothing');
 // EN-13 (owner, 19 Nov 2026): a second message waits its turn (busy_input_mode queue), set once per agent so a later change sticks
 assert.ok(src.includes("if(!once[a]?.queue){if(String(pick(c,'display.busy_input_mode')??'')!=='queue')changes.push(['display.busy_input_mode','queue']);"),'messages queue by default, once');
+// 1 Dec 2026: lower excessive max_turns / delegation.max_iterations caps once per agent; values raised later stay
+assert.ok(src.includes("if(!once[a]?.turnCap){")&&src.includes("changes.push(['agent.max_turns','80'])")&&src.includes("changes.push(['delegation.max_iterations','80'])"),'excessive max_turns caps lowered once per agent');
 console.log('agent-defaults-idempotent ok');
