@@ -242,4 +242,13 @@ await t('a proof that only waits for the next scheduled run needs no person (AU-
  assert.equal(waitOnly(need),true);assert.equal(noPersonNeeded(need),true,'ifc5ef972 would not have gone to a person');
  assert.equal(waitOnly('Wait for the next scheduled run, then the owner must sign in to Meta Ads'),false,'a sign-in is still a person');
  assert.equal(noPersonNeeded('The owner must top up the OpenAI credit'),false)});
+// 2 Dec 2026 (Elkiya): Health filed the same failed run again after an engine restart; a person had closed it, and each time a new issue and a new message came
+await t('the same failed run again after Close or a fix is counted, never filed or told again; the next run is its own issue',async()=>{const S=await setup();
+ const k='sched|a1|j1|2026-12-01T08:00',f=o=>S.I.file({agent:'a1',missing:'A schedule failed: Morning check-in',evidence:'delivery_failed',source:'health',...o});
+ const a=await f({healthKey:k});await S.I.close(a.issue.id,'Owner');const told=quietAll(S.said);
+ const b=await f({healthKey:k});assert.equal(b.issue.id,a.issue.id);assert.equal(b.held,'same run');assert.equal(b.issue.state,'closed');assert.equal(quietAll(S.said),told,'nobody told');
+ assert.equal((await S.I._db()).items.filter(x=>x.key==='health|'+k).length,1,'no second issue');
+ const k2='sched|a1|j2|2026-12-01T17:00',c=await f({healthKey:k2,missing:'A schedule failed: Daily report'});(await S.I._db()).items.find(x=>x.id===c.issue.id).state='fixed';
+ assert.equal((await f({healthKey:k2,missing:'A schedule failed: Daily report'})).held,'same run','a fixed run reported again is not "came back"');
+ const d=await f({healthKey:'sched|a1|j1|2026-12-02T08:00'});assert.notEqual(d.issue.id,a.issue.id);assert.equal(d.issue.state,'queued');assert.equal(d.again,undefined,'the next failed run is new')});
 console.log(n+' passed');

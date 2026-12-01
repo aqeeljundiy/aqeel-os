@@ -391,6 +391,11 @@ export function createIssues({DATA,home,bin,fixerHome,now=()=>Date.now(),reply=a
   // filed again after the sorter merged it into another issue that is still open: that one counts it, no new sorting
   {const g=db.items.find(x=>x.key===key&&x.mergedInto),to=g&&db.items.find(x=>x.id===g.mergedInto);
    if(to&&[...OPEN,'needs_human','open','deploy','stuck'].includes(to.state)){to.count=(to.count||1)+1;to.updated=now();await save();return {issue:view(to),again:true,merged:true}}}
+  // 2 Dec 2026 (Elkiya, the owner: "annoying as hell"): a failed schedule's Health key is that one run (bottlenecks.mjs sched|agent|job|time). After an
+  // engine restart Health saw the same old run anew and filed it again: a person had just closed it (or it was fixed), and a new issue and a new message
+  // followed for each. The same run after Close or a proven fix is counted on that issue, with no new issue and no message; the next failed run has its own key.
+  if(o.healthKey){const done=db.items.filter(x=>x.key===key&&['closed','fixed'].includes(x.state)).sort((a,b)=>(b.updated||0)-(a.updated||0))[0];
+   if(done){done.count=(done.count||1)+1;done.reportedAt=now();await save();log('issue '+done.id+' ('+done.state+') reported again for the same run: no new issue');return {issue:view(done),again:true,held:'same run'}}}
   // HEALTH-9: the same problem for the same agent in other words joins the open one (the sorter also merges across agents)
   if(!o.healthKey){const d=db.items.find(x=>x.agent===o.agent&&[...OPEN,'queued','needs_human','open','deploy','cloud','cloud_wait'].includes(x.state)&&similar(x.missing,m)>=0.8);
    if(d){merge(d,{agent:o.agent,missing:m,evidence:o.evidence,at:now()});await save();log('issue merged into '+d.id+' (same problem)');return {issue:view(d),again:true,merged:true}}}
