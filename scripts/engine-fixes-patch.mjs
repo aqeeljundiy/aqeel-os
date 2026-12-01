@@ -67,6 +67,13 @@
 // 16) aqeelos:pause-confirm (21 Nov 2026). The engine's /pause chat command engages the global emergency stop for every agent; it sits
 //    in the bot's Telegram menu next to /stop. One tap on 20 Nov stopped all of Elkiya (customer lines too) for an hour. A plain
 //    /pause now only explains; /pause all [reason] pauses; /pause off resumes as before.
+// 17) aqeelos:plugin-turn-halt (1 Dec 2026). A model that keeps calling tools after aqeelos-live's turn_stop guard fired
+//    burned 277+ API calls over an hour because pre_tool_call can only block a single call, never end the turn. Now a block
+//    message starting with "[aqeelOS turn abort]" (or pop_turn_abort() on a loaded plugin) hard-interrupts the rest of the
+//    batch and breaks out of the tool loop with the plugin's plain message as final_response.
+// 18) aqeelos:chat-turn-cap (1 Dec 2026). Chat turns (Telegram, WhatsApp, Slack, Discord, Signal, web chat) get a sane cap
+//    on API calls per turn (default 40; AQEELOS_CHAT_MAX_TURNS or extra.chat_max_turns overrides, 0 = use agent.max_turns)
+//    so a looping model cannot burn hundreds of API calls in one chat turn. CLI, cron and explicit policies keep their own cap.
 // 15) aqeelos:pool-prefer (20 Nov 2026). The engine keeps one pool of sign-ins per provider (several ChatGPT accounts), shared by
 //    every agent. aqeelOS gives each sign-in its own account card and decides which agent uses which, like Claude accounts:
 //    credential_pool_prefer.<provider>: <entry id> in an agent's config makes that entry its first choice while it is
@@ -759,6 +766,94 @@ def _redact_phones_enabled() -> bool:
             f"{output}\\n\\n"
             f"Time: {now_iso}"
           )
+`}]},
+ {tag:'aqeelos:plugin-turn-halt',name:'a plugin turn-abort message interrupts the batch so the loop ends cleanly',file:'agent/tool_executor.py',edits:[
+  {why:'the pre_tool_call hook dispatch',
+   from:'def _pre_tool_block(agent, ref: _ToolCallRef):\n    """Run ``pre_tool_call`` plugin hooks; returns ``(block_message, final_args)`` with any\n    hook-modified args applied. Hook failures never block."""\n    try:\n        from hermes_cli.plugins import _dispatch_pre_tool_call_hooks\n\n        block_msg, modified_args = _dispatch_pre_tool_call_hooks(\n            ref.name,\n            ref.args,\n            **tool_hook_ids(agent, ref.task_id, ref.call_id),\n            middleware_trace=list(ref.trace),\n        )\n        return block_msg, (ref.args if modified_args is None else modified_args)\n',
+   to:`_AQ_PLUGIN_TURN_HALT = True  # aqeelos:plugin-turn-halt
+
+
+def _pre_tool_block(agent, ref: _ToolCallRef):
+    """Run \`\`pre_tool_call\`\` plugin hooks; returns \`\`(block_message, final_args)\`\` with any
+    hook-modified args applied. Hook failures never block."""
+    try:
+        from hermes_cli.plugins import _dispatch_pre_tool_call_hooks
+
+        block_msg, modified_args = _dispatch_pre_tool_call_hooks(
+            ref.name,
+            ref.args,
+            **tool_hook_ids(agent, ref.task_id, ref.call_id),
+            middleware_trace=list(ref.trace),
+        )
+        # aqeelos:plugin-turn-halt (1 Dec 2026): a plugin's "[aqeelOS turn abort]" message ends a stuck loop
+        if isinstance(block_msg, str) and block_msg.startswith("[aqeelOS turn abort]"):
+            _aq_msg = block_msg[len("[aqeelOS turn abort]"):].strip() or "I got stuck repeating steps that could not run, so I stopped this turn. Please ask me again."
+            agent._aq_turn_halt = (getattr(agent, "_current_turn_id", "") or "", _aq_msg)
+            from agent.interrupt_compat import request_hard_interrupt as _aq_interrupt
+            _aq_interrupt(agent, "Stop requested", tool_reason="aqeelos turn abort")
+        return block_msg, (ref.args if modified_args is None else modified_args)
+`}]},
+ {tag:'aqeelos:plugin-turn-halt',name:'a plugin turn-abort ends the tool loop and delivers its plain message',file:'agent/turn_tool_round.py',edits:[
+  {why:'the controlled halt check after a tool round',
+   from:'    if agent._tool_guardrail_halt_decision is not None:\n',
+   to:`    # aqeelos:plugin-turn-halt (1 Dec 2026): a plugin (aqeelos-live) asked to end a stuck turn after repeated
+    # refused tool calls. Break out of the loop and deliver its plain message instead of looping for ever.
+    _aq_tid = getattr(agent, "_current_turn_id", "") or ""
+    _aq_raw = getattr(agent, "_aq_turn_halt", None)
+    agent._aq_turn_halt = None
+    _aq_halt = (_aq_raw[1] if isinstance(_aq_raw, tuple) and len(_aq_raw) == 2 and _aq_raw[0] == _aq_tid
+                else (_aq_raw if isinstance(_aq_raw, str) else None))
+    import sys as _aq_sys
+    for _aq_mod in list(_aq_sys.modules.values()):
+        _aq_pop = getattr(_aq_mod, "pop_turn_abort", None)
+        if callable(_aq_pop):
+            try:
+                _aq_popped = _aq_pop(getattr(agent, "session_id", "") or "", _aq_tid)
+            except Exception:
+                _aq_popped = None
+            if _aq_popped and not _aq_halt:
+                _aq_halt = _aq_popped
+    if _aq_halt:
+        with suppress(Exception):
+            agent.clear_interrupt()
+        _turn_exit_reason = "aqeelos_turn_abort"
+        final_response = str(_aq_halt)
+        append_message(messages, {"role": "assistant", "content": final_response})
+        if final_response:
+            agent._safe_print(f"\\n{final_response}\\n")
+            if agent.stream_delta_callback and not getattr(agent, "_hold_stream", False):
+                with suppress(Exception):
+                    agent.stream_delta_callback(final_response)
+                    agent.stream_delta_callback(None)
+        return _verdict("break")
+
+    if agent._tool_guardrail_halt_decision is not None:
+`}]},
+ {tag:'aqeelos:chat-turn-cap',name:'chat turns keep a sane cap on API calls per turn',file:'gateway/run_turn_runner.py',edits:[
+  {why:'the chat turn iteration cap',
+   from:'        from gateway.hosted_room_execution_policy import current_room_execution_policy\n        room = current_room_execution_policy()\n        if room is not None:\n            max_iterations = room.max_iterations\n            ctx.enabled_toolsets = list(room.enabled_toolsets)\n',
+   to:`        from gateway.hosted_room_execution_policy import current_room_execution_policy
+        room = current_room_execution_policy()
+        if room is not None:
+            max_iterations = room.max_iterations
+            ctx.enabled_toolsets = list(room.enabled_toolsets)
+        # aqeelos:chat-turn-cap (1 Dec 2026): chat turns keep a sane API-call cap (default 40; override with
+        # AQEELOS_CHAT_MAX_TURNS in .env or extra.chat_max_turns in config.yaml, 0 = use agent.max_turns).
+        # CLI, cron and explicit launch policies keep their own max_turns budget.
+        if room is None and not policy and platform_key not in ("cli", "local", "cron", "schedule"):
+            import os as _aq_os
+            _aq_cap_raw = _aq_os.environ.get("AQEELOS_CHAT_MAX_TURNS")
+            if _aq_cap_raw in (None, ""):
+                _aq_cfg = getattr(ctx, "user_config", None) or {}
+                _aq_cap_raw = (_aq_cfg.get("extra") or {}).get("chat_max_turns")
+                if _aq_cap_raw is None:
+                    _aq_cap_raw = (_aq_cfg.get("agent") or {}).get("chat_max_turns")
+            try:
+                _aq_cap = 40 if _aq_cap_raw in (None, "") else int(_aq_cap_raw)
+            except (TypeError, ValueError):
+                _aq_cap = 40
+            if _aq_cap > 0 and max_iterations > _aq_cap:
+                max_iterations = _aq_cap
 `}]}];
 
 // v0.23.3 (21 Nov 2026, AU-21): the engine P&P moved to on 20 Nov rewrote or moved the places of seven fixes. Each edit may

@@ -149,3 +149,51 @@ print(json.dumps([n,list(counts.items()),s["heartbeat"],s["busyThreadsAvg"],s["t
  assert.deepEqual(r[1],[['MainThread | encoder.py:iterencode:200 < run.py:_send_status',3]]);
  assert.deepEqual(r[2],{n:20,p50Ms:1,p95Ms:3000,maxMs:4000,stalls:3});
  assert.equal(r[3],1);assert.equal(r[4],3)});
+
+// 1 Dec 2026: refusing alone did not end the turn when Gemini kept calling tools for over an hour (277+ API calls).
+// After ABORT_AFTER (10) more refused calls past REFUSE_MAX (6), the plugin aborts the turn with a short plain message.
+test('a turn that keeps calling tools past turn_stop aborts itself, interrupts on unpatched engines, and tells the person to ask again',()=>{
+ const py=code=>JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,types,importlib.util as u
+s=u.spec_from_file_location("g",sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)
+${code}`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
+ const r=py(`m._report=lambda *a,**k:None
+ref='{"error": "[aqeelOS turn stop] refused"}'
+before=m.turn_abort(m.ABORT_MAX-1)
+at=m.turn_abort(m.ABORT_MAX)
+for i in range(m.ABORT_MAX-1): m._post_tool(tool_name="terminal",result=ref,session_id="s1",turn_id="t1")
+still_stop=m._pre_tool(tool_name="terminal",args={"command":"ls"},session_id="s1",turn_id="t1")
+# unpatched engine fallback: _dispatch captured gateway._running_agents, so crossing ABORT_MAX interrupts the agent once
+stopped=[]
+class FakeAgent:
+    session_id="s1"
+    def hard_interrupt(self,msg): stopped.append(msg)
+class FakeGW:
+    _running_agents={"agent:main:telegram:group:-1001234567890:1": FakeAgent()}
+    def _session_key_for_source(self,src): return "agent:main:telegram:group:-1001234567890:1"
+m._dispatch(event=types.SimpleNamespace(source=types.SimpleNamespace(platform=types.SimpleNamespace(value="telegram"),chat_id="-1001234567890",chat_type="group")),gateway=FakeGW())
+m._post_tool(tool_name="terminal",result=ref,session_id="s1",turn_id="t1")
+popped1=m.pop_turn_abort("s1","t1")
+popped2=m.pop_turn_abort("s1","t1")
+b=m._pre_tool(tool_name="terminal",args={"command":"ls"},session_id="s1",turn_id="t1")
+other=m._pre_tool(tool_name="terminal",args={"command":"ls"},session_id="s1",turn_id="t2")
+# when the engine patch is active (_AQ_PLUGIN_TURN_HALT=True), the plugin does not double-interrupt via gateway
+stopped2=[]
+class FakeAgent2:
+    session_id="s2"
+    def hard_interrupt(self,msg): stopped2.append(msg)
+FakeGW._running_agents["agent:main:telegram:dm:1000000001"]=FakeAgent2()
+sys.modules["agent.tool_executor"]=types.SimpleNamespace(_AQ_PLUGIN_TURN_HALT=True)
+for i in range(m.ABORT_MAX): m._post_tool(tool_name="terminal",result=ref,session_id="s2",turn_id="t9")
+print(json.dumps([
+    before is None,
+    bool(at and "ask me again" in at.lower()),
+    bool(still_stop and still_stop["message"].startswith("[aqeelOS turn stop]")),
+    stopped==["Stop requested"],
+    bool(popped1 and "ask me again" in popped1.lower()),
+    popped2 is None,
+    bool(b and b["message"].startswith(m.ABORT_PREFIX) and "ask me again" in b["message"].lower()),
+    other is None,
+    stopped2==[],
+    bool(m.pop_turn_abort("s2","t9")),
+]))`);
+ assert.deepEqual(r,[true,true,true,true,true,true,true,true,true,true])});
