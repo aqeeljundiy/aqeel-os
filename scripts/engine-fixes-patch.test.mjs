@@ -72,3 +72,17 @@ test('a dashboard action drops a proxy on this box but keeps a real one, on both
  const py=`action_env={"HTTPS_PROXY":"http://127.0.0.1:45613","https_proxy":"http://127.0.0.1:45613","HTTP_PROXY":"http://proxy.corp:3128","SSL_CERT_FILE":"/x"}\n${body}\nprint(sorted(action_env))`;
  const out=execFileSync('python3',['-c',py],{encoding:'utf8'}).trim();assert.equal(out,"['HTTP_PROXY', 'SSL_CERT_FILE']");
 });
+
+// 1 Dec 2026: n8n and Airtable (tool servers over HTTP) went through billion-context's proxy on 127.0.0.1 and got 502s
+test('a tool server never rides a proxy on this box, but still uses a real one; engines without the helper are skipped',()=>{
+ const src='import os, urllib.parse, urllib.request\ndef is_loopback_host(h): return h in ("127.0.0.1", "localhost")\ndef should_bypass_proxy(u): return False\n'+
+  'def _mcp_proxy_mounts(httpx_mod, url, ssl_verify, client_cert, server_name):\n    """doc"""\n    host = urllib.parse.urlsplit(url).hostname or ""\n    if not host or is_loopback_host(host) or should_bypass_proxy(url) or urllib.request.proxy_bypass(host):\n        return None\n    return {"https://": "proxied"}\n';
+ const r=fixFile('tools/mcp_tool_transport.py',src);assert.ok(r.applied.some(n=>/plugin proxy on this box/.test(n)),JSON.stringify(r.errors));
+ assert.match(r.out,/aqeelos:mcp-no-loopback-proxy/);assert.equal(fixFile('tools/mcp_tool_transport.py',r.out).out,null,'a second run changes nothing');
+ const run=env=>execFileSync('python3',['-c',r.out+'\nprint(_mcp_proxy_mounts(None, "https://n8n.example.com/mcp", True, None, "n8n"))'],{encoding:'utf8',env:{PATH:process.env.PATH,...env}}).trim();
+ assert.equal(run({HTTPS_PROXY:'http://127.0.0.1:48197'}),'None','the plugin proxy is not mounted');
+ assert.equal(run({https_proxy:'http://localhost:48197'}),'None');
+ assert.equal(run({HTTPS_PROXY:'http://proxy.corp:3128'}),"{'https://': 'proxied'}",'a real proxy still applies');
+ assert.equal(run({}),"{'https://': 'proxied'}",'nothing set: as before');
+ assert.deepEqual(fixFile('tools/mcp_tool_transport.py','def other():\n    pass\n'),{out:null,applied:[],errors:[]},'an engine without the helper is left alone, no warning');
+});

@@ -76,6 +76,10 @@
 //    daily fee approval script (00:01) failed on 19 Nov with "ProxyError: Unable to connect to proxy
 //    127.0.0.1:48197" (issue i24e19fb5) because that proxy was down for a moment; the script talks to a shop API
 //    and never to a model. A script schedule now gets back the proxy settings the plugin replaced (none on our boxes).
+// 17) aqeelos:mcp-no-loopback-proxy (1 Dec 2026). The same plugin proxy also carried the tool servers (MCP over HTTP/SSE: n8n,
+//    Airtable): their client rebuilds the environment's proxy as mounts (tools/mcp_tool_transport.py, _mcp_proxy_mounts), so
+//    n8n answered "502" through a proxy meant only for the model, and the busy proxy's failures took the engine with it. A
+//    proxy on this box (127.x, localhost, ::1) is never used for a tool server; a real proxy elsewhere still is.
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import path from 'node:path';
 // an edit's place: as written, else one of its alts (the same change for a newer engine, 21 Nov 2026, AU-21)
@@ -710,6 +714,20 @@ def _redact_phones_enabled() -> bool:
         _aq_val = (action_env or {}).get(_aq_key) or ""
         if any(h in _aq_val for h in ("://127.", "://localhost", "://[::1]")):
             action_env.pop(_aq_key, None)
+`}]},
+ {tag:'aqeelos:mcp-no-loopback-proxy',name:'a tool server (n8n, Airtable) never rides a plugin proxy on this box',file:'tools/mcp_tool_transport.py',ifHas:'def _mcp_proxy_mounts(',edits:[
+  {why:'loopback proxies are not mounted for tool servers',
+   from:'    host = urllib.parse.urlsplit(url).hostname or ""\n    if not host or is_loopback_host(host) or should_bypass_proxy(url) or urllib.request.proxy_bypass(host):\n',
+   to:`    host = urllib.parse.urlsplit(url).hostname or ""
+    # aqeelos:mcp-no-loopback-proxy (1 Dec 2026): the billion-context plugin points HTTPS_PROXY at its own proxy on 127.0.0.1
+    # (for the model's traffic) and this rebuilt it for every tool server too: n8n and Airtable went through it and got
+    # "502", and its failures restarted the engine. A proxy on this box is never a tool server's; a real one elsewhere is.
+    _aq_sch = (urllib.parse.urlsplit(url).scheme or "https").lower()
+    _aq_px = (os.environ.get(_aq_sch + "_proxy") or os.environ.get(_aq_sch.upper() + "_PROXY")
+              or os.environ.get("all_proxy") or os.environ.get("ALL_PROXY") or "")
+    if any(h in _aq_px for h in ("://127.", "://localhost", "://[::1]")):
+        return None
+    if not host or is_loopback_host(host) or should_bypass_proxy(url) or urllib.request.proxy_bypass(host):
 `}]},
  {tag:'aqeelos:script-failure-held',name:'a failed script-only schedule reports to aqeelOS and alerts once, never a raw traceback',file:'cron/scheduler.py',edits:[
   {why:'the script-failed alert',
