@@ -1134,7 +1134,7 @@ const addons=createAddons({DATA});
 // who an add-on was added by, for the admins' list: the person, or the person an agent acts for
 const addonBy=u=>({id:u?.id||null,name:u?.name||(u?.role==='owner'?'Owner':null)});
 const addonByAgent=a=>{const o=users.agentPerson(a);return {id:o?.id||null,name:(o?.name||'Owner')+' (via '+(NAMES[a]||a)+')'}};
-const ownsAgent=(u,a)=>!!u&&users.level(u,String(a||'default'))==='owner';
+const ownsAgent=(u,a)=>!!u&&(users.isAdmin(u)||users.level(u,String(a||'default'))==='owner');
 users.hooks.revoke=id=>revokeSessions(id);
 const accountAuth=createAccountAuth({users,send,readBody,publicUrl:()=>String(PUBLIC_URL),revoke:id=>revokeSessions(id),signIn:id=>({'set-cookie':'hui='+makeCookie(id)+'; '+cookieAttrs(SESSION_DAYS*86400)}),
 

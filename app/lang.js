@@ -67,7 +67,7 @@ const ID_PATTERNS=[
 const Brand={name:'aqeelOS',logo:null,custom:false,
  mark(){const l=String(this.logo||'').trim();return /^(\/(?!\/)|https:\/\/)/.test(l)?l:'/ui/brand/logo'},   // the server's choice: an uploaded logo, else BRAND_LOGO_FALLBACK, else the aqeelOS mark
  // the logo as <img>: the aqeelOS mark (no upload, no other fallback: aq from /ui/brand) in its light and dark drawings, CSS shows the one for the theme (17 Nov 2026)
- markImg(){const u=this.mark().replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));return !this.logo&&this.aq?'<img class="mark aq-mark aq-dark" src="/assets/aqeelos-mark.svg" alt=""><img class="mark aq-mark aq-light" src="/assets/aqeelos-mark-light.svg" alt="">':'<img class="mark" src="'+u+'" alt="">'},
+ markImg(){return !this.logo&&this.aq?'<img class="mark aq-mark aq-dark" src="/assets/aqeelos-mark.svg" alt=""><img class="mark aq-mark aq-light" src="/assets/aqeelos-mark-light.svg" alt="">':'<img class="mark" src="'+String(this.mark()).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))+'" alt="">'},
  async load(){try{const b=await (await fetch('/ui/brand',{cache:'no-store'})).json();Object.assign(this,b)}catch{}this.apply()},
  apply(){document.title=this.name;const ic=document.querySelector('link[rel="icon"]');if(ic)ic.href=this.mark();if(this.custom&&typeof Lang!=='undefined')Lang.run(document.body)}};
 const Lang={

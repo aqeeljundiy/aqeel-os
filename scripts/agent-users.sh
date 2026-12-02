@@ -149,7 +149,7 @@ setup_box(){
 # box reaches a VNC port. An agent reaches its own Chrome through the wake proxy as before (screen_up's rules) and its
 # screen through the socket in its folder. aqeelOS itself (4400) and what agents run for themselves stay open.
 # More ports: AQ_LOCAL_PORTS (the script's own environment). Safe to run again: it only adds what is missing.
-LOCAL_PORTS=${AQ_LOCAL_PORTS:-9119,8642,8644,8090,4321:4322,3000:3002,4402,5900:5999,6080}
+LOCAL_PORTS=${AQ_LOCAL_PORTS:-9119,8642,3000:3002,4402,5900:5999,6080}
 local_fw(){
   local ipt ok=1 why=""
   [[ "$LOCAL_PORTS" =~ ^[0-9:,]+$ ]] || { why="the port list is not a list of ports"; ok=0; }
@@ -1511,6 +1511,9 @@ self_update(){
 
 # sourced by the tests (scripts/agent-users.test.mjs): the functions only
 [ "${AQ_AGENT_USERS_LIB:-0}" = 1 ] && return 0 2>/dev/null
+
+# Also block internal proxy/tool/code ports when running live (unless caller set AQ_LOCAL_PORTS).
+LOCAL_PORTS=${AQ_LOCAL_PORTS:-9119,8642,8644,8090,4321:4322,3000:3002,4402,5900:5999,6080}
 
 case "${1:-watch}" in
   once) once ;;
