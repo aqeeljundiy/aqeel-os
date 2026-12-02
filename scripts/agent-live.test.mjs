@@ -73,6 +73,14 @@ ${code}`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
  assert.deepEqual(py('print(json.dumps([m.should_roll("dm","telegram",7,200000,1),m.should_roll("dm","telegram",7,1000,4),m.should_roll("dm","telegram",2,900000,9),m.should_roll("group","telegram",9,900000,9),m.should_roll("dm","webhook",9,900000,9),m.should_roll("dm","telegram",7,1000,1)]))'),[true,true,false,false,false,false]);
  assert.deepEqual(py('c={};print(json.dumps([bool(m.repeat_block(c,"t:{}")) for _ in range(5)]+[bool(m.repeat_block(c,"t:{\\"x\\":1}"))]))'),[false,false,false,true,true,false])});
 
+// 2 Dec 2026 (Elkiya): the owner's Finances topic ran as one chat for a month; a group he lists starts fresh like a direct chat, others never do
+test('a listed group starts fresh after a quiet gap like a direct chat; an unlisted group and a customer line never do',()=>{
+ const py=code=>JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,importlib.util as u
+s=u.spec_from_file_location("g",sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)
+${code}`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
+ assert.deepEqual(py('print(json.dumps([m.should_roll("group","telegram",7,200000,1,True),m.should_roll("group","telegram",7,1000,4,True),m.should_roll("group","telegram",2,900000,9,True),m.should_roll("group","telegram",9,900000,9,False),m.should_roll("group","webhook",9,900000,9,True)]))'),[true,true,false,false,false]);
+ assert.deepEqual(py('print(json.dumps([sorted(m.roll_groups({"groups":["-1001",-1002," ",""]})),sorted(m.roll_groups({})),sorted(m.roll_groups({"groups":"-1001"})),sorted(m.roll_groups(None))]))'),[['-1001','-1002'],[],[],[]])});
+
 test('a group chat is named as it is now, with its topic role; a group the bot left is said so',async()=>{const {L}=await make();
  const c=await L.context('cove-support',{platform:'telegram',sender:'1000000001',chat:{chat_id:'-1001',thread_id:'89',chat_type:'group',chat_name:'Longevity - Support Agents / topic 89'}});
  assert.match(c.text,/This chat now: "Continue - Support Agent", topic Questions \(topic 89\) \(earlier messages may call it "Longevity - Support Agents": that is its old name\)/);

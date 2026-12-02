@@ -145,9 +145,27 @@ QUIET_H, BIG_TOKENS, OLD_DAYS = 6, 150_000, 3
 _rolled = set()  # session keys started fresh here: their first turn is told where the earlier chat is
 
 
-def should_roll(chat_type, platform, idle_h, tokens, age_d):
-    """Pure rule (tested): start a direct team chat fresh after a quiet gap when it is long or old."""
-    if str(chat_type or "").lower() not in ("dm", "private", "direct"):
+# 2 Dec 2026 (Elkiya, the owner: "how do we make sure it doesn't get heavy"): the owner's own group topics never started fresh, so his
+# Finances topic ran from 2 Nov as one chat; it was compacted mid-turn and one answer took 35 minutes. A group listed in
+# <root>/aqeelos-rollover.json {"groups": ["<chat id>", ...]} follows the same rule as a direct chat. Groups not listed (customers,
+# outside teams) are left alone as before.
+def roll_groups(conf):
+    """Pure rule (tested): the chat ids listed for a fresh start, as strings."""
+    g = conf.get("groups") if isinstance(conf, dict) else None
+    return {str(x).strip() for x in g if str(x).strip()} if isinstance(g, list) else set()
+
+
+def _roll_conf():
+    try:
+        _, root = _agent_and_root()
+        return json.loads((root / "aqeelos-rollover.json").read_text())
+    except Exception:
+        return {}
+
+
+def should_roll(chat_type, platform, idle_h, tokens, age_d, listed=False):
+    """Pure rule (tested): start a direct team chat, or a listed group, fresh after a quiet gap when it is long or old."""
+    if str(chat_type or "").lower() not in ("dm", "private", "direct") and not listed:
         return False
     if str(platform or "").lower() in CUSTOMER_PLATFORMS - {"whatsapp"} or str(platform or "").lower() in ("cron", "api_server", "cli", "local"):
         return False
@@ -244,7 +262,8 @@ def _dispatch(event=None, gateway=None, session_store=None, **_):
         age_d = (now - _t(getattr(entry, "created_at", None))).total_seconds() / 86400
         tokens = int(getattr(entry, "last_prompt_tokens", 0) or 0)
         platform = getattr(getattr(src, "platform", None), "value", "") or ""
-        if should_roll(getattr(src, "chat_type", ""), platform, idle_h, tokens, age_d):
+        listed = str(getattr(src, "chat_id", "") or "") in roll_groups(_roll_conf())
+        if should_roll(getattr(src, "chat_type", ""), platform, idle_h, tokens, age_d, listed):
             if session_store.suspend_session(key):
                 _rolled.add(key)
                 logger.info("aqeelos-live: %s chat %s starts fresh (quiet %.1f h, %d tokens, %.1f days old)", platform, key, idle_h, tokens, age_d)
