@@ -67,16 +67,23 @@ def digest(db_path, session_key: str, chat_id: str, thread_id: str, now: float =
             topics[sid] = str(name) or "topic " + str(thread)
         if not topics:
             return ""
-        marks = ",".join("?" * len(topics))
         # a compressed chat keeps several live copies of a message (same message_uid): show each once
         cols = {r[1] for r in con.execute("PRAGMA table_info(messages)")}
         once = (" AND id IN (SELECT MIN(id) FROM messages WHERE COALESCE(active, 1) = 1 "
                 "GROUP BY session_id, COALESCE(message_uid, '#' || id))" if {"id", "message_uid"} <= cols else "")
-        rows = con.execute(
-            "SELECT session_id, role, content, timestamp FROM messages WHERE session_id IN (" + marks + ") "
-            "AND role IN ('user', 'assistant') AND timestamp >= ? AND COALESCE(active, 1) = 1 "
-            "AND COALESCE(_compressed_summary, 0) = 0" + once + " ORDER BY timestamp DESC LIMIT ?",
-            [*topics, now - HOURS * 3600, MAX_MESSAGES * 3]).fetchall()
+        sids = list(topics)
+        rows = []
+        for i in range(0, len(sids), 500):
+            chunk = sids[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows.extend(con.execute(
+                "SELECT session_id, role, content, timestamp FROM messages WHERE session_id IN (" + marks + ") "
+                "AND role IN ('user', 'assistant') AND timestamp >= ? AND COALESCE(active, 1) = 1 "
+                "AND COALESCE(_compressed_summary, 0) = 0" + once + " ORDER BY timestamp DESC LIMIT ?",
+                [*chunk, now - HOURS * 3600, MAX_MESSAGES * 3]).fetchall())
+        if len(sids) > 500:
+            rows.sort(key=lambda r: r[3], reverse=True)
+            rows = rows[:MAX_MESSAGES * 3]
     finally:
         con.close()
     lines, used = [], len(HEADER)
@@ -169,6 +176,22 @@ def wa_digest(path, now: float = None) -> str:
     return WA_HEADER + "\n" + "\n".join(reversed(lines)) if lines else ""
 
 
+_wa_off = {}  # config file -> (modified time, switched off)
+
+
+def _wa_switched_off(home: Path) -> bool:
+    f = home / "config.yaml"
+    try:
+        at = f.stat().st_mtime
+        if _wa_off.get(f, (None,))[0] != at:
+            import yaml
+            cfg = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+            _wa_off[f] = (at, (cfg.get("whatsapp") or {}).get("group_context") is False)
+        return _wa_off[f][1]
+    except Exception:
+        return False
+
+
 def _wa_context(get_session_env):
     """Before a reply in a WhatsApp group: what was said there without tagging the agent (off: whatsapp: {group_context: false})."""
     if str(get_session_env("HERMES_SESSION_CHAT_TYPE") or "") != "group":
@@ -177,13 +200,8 @@ def _wa_context(get_session_env):
     if not chat:
         return None
     home = _home()
-    try:
-        import yaml
-        cfg = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8")) or {}
-        if (cfg.get("whatsapp") or {}).get("group_context") is False:
-            return None
-    except Exception:
-        pass
+    if _wa_switched_off(home):
+        return None
     root = home.parent.parent if home.parent.name == "profiles" else home
     import re
     text = wa_digest(root / "aqeelos-observed" / "whatsapp" / (re.sub(r"[^0-9A-Za-z@._-]", "_", chat)[:120] + ".jsonl"))

@@ -663,6 +663,8 @@ def anatomy(system_prompt, request_messages, request) -> dict:
 
 def _acct_of(provider: str) -> str:
     """the account the provider plugin says it used for this thread's last call (antigravity-subscription keeps one)"""
+    if provider and provider != "antigravity-subscription":
+        return ""
     try:
         for mod in list(sys.modules.values()):
             f = getattr(mod, "AQEELOS_LAST_ACCOUNT", None)
@@ -675,9 +677,10 @@ def _acct_of(provider: str) -> str:
 
 def _pre_api(api_request_id="", system_prompt=None, request_messages=None, request=None, approx_input_tokens=0, tool_count=0, **_):
     try:
-        if len(_pending) > 500:
-            _pending.clear()
-        _pending[str(api_request_id)] = {"an": anatomy(system_prompt, request_messages, request), "approx": int(approx_input_tokens or 0), "n": int(tool_count or 0)}
+        with _lock:
+            while len(_pending) >= 500:
+                _pending.pop(next(iter(_pending)), None)
+            _pending[str(api_request_id)] = {"an": anatomy(system_prompt, request_messages, request), "approx": int(approx_input_tokens or 0), "n": int(tool_count or 0)}
     except Exception as e:
         logger.debug("aqeelos-live ledger pre: %s", e)
 
@@ -765,15 +768,15 @@ def _context(session_id="", platform="", sender_id="", is_first_turn=False, **_)
             pass
         if session_id and sender_id:
             with _lock:
-                if len(_senders) > 5000:
-                    _senders.clear()
+                while len(_senders) >= 5000:
+                    _senders.pop(next(iter(_senders)), None)
                 _senders[session_id] = {"sender": str(sender_id), "tagged": tag[0], "bot": tag[1]}
         r = _post("/context", {"platform": platform or "", "sender": sender_id or "", "session": session_id or "",
                                "first": bool(is_first_turn), "seen": last, "chat": chat}, 3)
         if r.get("hash"):
             with _lock:
-                if len(_seen) > 5000:
-                    _seen.clear()
+                while len(_seen) >= 5000:
+                    _seen.pop(next(iter(_seen)), None)
                 _seen[session_id or ""] = r["hash"]
         text = str(r.get("text") or "").strip()
         if is_first_turn and _rolled:
@@ -782,8 +785,8 @@ def _context(session_id="", platform="", sender_id="", is_first_turn=False, **_)
                 k = get_session_env("HERMES_SESSION_KEY") or ""
             except Exception:
                 k = ""
-            if k in _rolled or (not k and len(_rolled) == 1):
-                _rolled.discard(k) if k else _rolled.clear()
+            if k and k in _rolled:
+                _rolled.discard(k)
                 text = ("[aqeelOS] This chat started fresh after a quiet gap, so it stays fast. What was said before is in your "
                         "past sessions (session_search) and your memory; look there when the person refers to it.\n\n" + text).strip()
         return {"context": text} if text else None

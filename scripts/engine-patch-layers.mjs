@@ -70,12 +70,16 @@ export function applyLayers(engine,files){
 // in place or applies; otherwise the first version-specific copy that is in place or applies (variantsOf lists them, newest
 // engine first); otherwise the original, which then reports as a misfit. Returns applyLayers' answer plus `variant`
 // ({name: version folder}) for the ones that came from a version folder.
+const semverOf=s=>{const m=/v?(\d+)\.(\d+)\.(\d+)/.exec(String(s||''));return m?[+m[1],+m[2],+m[3]]:null};
+const semverGe=(a,b)=>a[0]!==b[0]?a[0]>b[0]:a[1]!==b[1]?a[1]>b[1]:a[2]>=b[2];
+const engineVer=engine=>{try{return semverOf(execFileSync('git',['-C',engine,'describe','--tags','--abbrev=0'],{stdio:['ignore','pipe','ignore'],encoding:'utf8'}).trim())}catch{return null}};
 export function applyWithVariants(engine,files,variantsOf=()=>[]){
  const ok=(args,f)=>{try{execFileSync('git',['-C',engine,'apply',...args,f],{stdio:'pipe'});return true}catch{return false}};
- const st=layerState(engine,files),variant={};
+ const st=layerState(engine,files),variant={},curVer=engineVer(engine);
  const chosen=files.map((f,i)=>{if(st[i].inPlace||applyFresh(engine,f,{checkOnly:true}))return f;
-  // a copy with no diff in it says "upstream does this itself on that version": in place, nothing to apply
-  for(const v of variantsOf(f))if(!patchPaths(readFileSync(v,'utf8')).length&&!/^@@/m.test(readFileSync(v,'utf8'))){variant[path.basename(f)]=path.basename(path.dirname(v))+', upstream';return null}
-   else if(ok(['--reverse','--check'],v)||applyFresh(engine,v,{checkOnly:true})){variant[path.basename(f)]=path.basename(path.dirname(v));return v}
+  // a copy with no diff in it says "upstream does this itself on that version": only skip when engine version >= variant version (or version unknown)
+  for(const v of variantsOf(f)){const vd=path.basename(path.dirname(v)),vv=semverOf(vd),body=readFileSync(v,'utf8');
+   if(!patchPaths(body).length&&!/^@@/m.test(body)){if(curVer&&vv&&!semverGe(curVer,vv))continue;variant[path.basename(f)]=vd+', upstream';return null}
+   if(ok(['--reverse','--check'],v)||applyFresh(engine,v,{checkOnly:true})){variant[path.basename(f)]=vd;return v}}
   return f});
  const r=applyLayers(engine,chosen.filter(Boolean));r.inPlace.push(...files.filter((f,i)=>!chosen[i]).map(f=>path.basename(f)));return {...r,variant}}

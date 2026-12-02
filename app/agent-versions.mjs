@@ -23,6 +23,8 @@ import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import path from 'node:path';
 import {TOOL_HELP,TOOL_PROPS} from './design-guard.mjs';
 import {providerUnavailable,retryAt} from './provider-limits.mjs';
+import {readStore,writeStore,updateStore} from './store.mjs';
+import {tailSync} from './shutdown.mjs';
 
 const run=(c,a,{cwd,timeout=60000,env}={})=>new Promise(res=>execFile(c,a,{cwd,timeout,env:env||process.env,maxBuffer:16e6},(e,o,er)=>res({ok:!e,code:e?.code??0,out:String(o||''),err:String(er||e?.message||'')})));
 const clip=(s,n)=>{s=String(s??'');return s.length>n?s.slice(0,n)+'…':s};
@@ -83,15 +85,15 @@ export function createAgentVersions({guard=()=>null,DATA,HERMES_HOME,DASH,DASH_T
  ping=null,tellOwner=async()=>{},quiet=()=>null,log=m=>console.log(m),now=()=>Date.now(),live=false,extraHealth=async()=>[],limits=null,outageAt=null,restartLog=path.join(process.env.HOME||'',  'logs','aqeelos','ui.log')}){
  // did the engine restart in the RESTART_WINDOW before t (or just after)? ui.log has a "gateway restart:" line for each (UTC times).
  // A "gateway did not answer" right after one is the restart; without one it may be the change itself (review 21 Nov 2026)
- const restartNear=t=>{try{return readFileSync(restartLog,'utf8').slice(-2e6).split('\n').some(l=>{if(!/gateway restart/.test(l))return false;
+ const restartNear=t=>{try{return tailSync(restartLog,2e6).split('\n').some(l=>{if(!/gateway restart/.test(l))return false;
   const x=Date.parse(l.slice(0,19).replace(' ','T')+'Z');return x>=t-RESTART_WINDOW&&x<=t+2*60e3})}catch{return false}};
  const home=a=>a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);
  const dir=a=>path.join(DATA,'agent-versions',a);
  const api=(p,o={})=>fetch(DASH+'/api'+p,{signal:AbortSignal.timeout(o.timeout||60000),...o,headers:{'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'}}).then(async r=>{const j=await r.json().catch(()=>null);if(!r.ok)throw Error(j?.detail||'HTTP '+r.status);return j});
  const dbs=new Map(),chains=new Map();
- const lock=(a,fn)=>{const p=(chains.get(a)||Promise.resolve()).then(fn);chains.set(a,p.catch(()=>{}));return p};
- async function load(a){if(dbs.has(a))return dbs.get(a);let d;try{d=JSON.parse(await readFile(path.join(dir(a),'index.json'),'utf8'))}catch{d={}}d.items||=[];d.seq||=0;d.watch||=null;d.events||=[];dbs.set(a,d);return d}
- async function save(a){const d=dbs.get(a);await mkdir(dir(a),{recursive:true});const f=path.join(dir(a),'index.json'),t=f+'.'+randomBytes(3).toString('hex')+'.tmp';await writeFile(t,JSON.stringify(d,null,1));await rename(t,f)}
+ const lock=(a,fn)=>{const p=(chains.get(a)||Promise.resolve()).then(fn);const t=p.catch(()=>{});chains.set(a,t);t.finally(()=>{if(chains.get(a)===t)chains.delete(a)});return p};
+ async function load(a){if(dbs.has(a))return dbs.get(a);const d=await readStore(path.join(dir(a),'index.json'),{});d.items||=[];d.seq||=0;d.watch||=null;d.events||=[];dbs.set(a,d);return d}
+ async function save(a){const d=dbs.get(a);await mkdir(dir(a),{recursive:true});await writeStore(path.join(dir(a),'index.json'),JSON.stringify(d,null,1))}
  const view=x=>({id:x.id,kind:x.kind,target:x.target,what:x.what,why:x.why,by:x.by,at:x.at,state:x.state,undoneAt:x.undoneAt||null,undoneBy:x.undoneBy||null,undoable:x.undoable!==false});
 
  // ---- recording ----
@@ -225,13 +227,13 @@ export function createAgentVersions({guard=()=>null,DATA,HERMES_HOME,DASH,DASH_T
   // the provider's own signature (it cannot sign the way the engine checks): checked here with a key the agent saved
   let verify=null;if(args.verify_header){const scheme=['hmac-sha256-hex','hmac-sha512-hex','token'].includes(args.verify_scheme)?args.verify_scheme:'hmac-sha256-hex';const key=String(args.verify_key_name||'').trim().toUpperCase();
    if(!/^[A-Z][A-Z0-9_]{2,60}$/.test(key))return {isError:true,text:'verify_key_name is the name of the key you saved (ask_secret save or request_secret_link), for example TRIPAY_PRIVATE_KEY.'};
-   verify={header:String(args.verify_header).toLowerCase(),scheme,key};const v=await readJson(verFile,{});v[full]={agent:a,secret,verify};await writeFile(verFile,JSON.stringify(v,null,1),{mode:0o600})}
-  else{const v=await readJson(verFile,{});v[full]={agent:a,secret,verify:null};await writeFile(verFile,JSON.stringify(v,null,1),{mode:0o600})}
+   verify={header:String(args.verify_header).toLowerCase(),scheme,key};await updateStore(verFile,{},v=>{v[full]={agent:a,secret,verify}},{mode:0o600})}
+  else{await updateStore(verFile,{},v=>{v[full]={agent:a,secret,verify:null}},{mode:0o600})}
   await record(a,{kind:'webhook',target:full,what:'made webhook '+full+(verify?' (checks '+verify.header+' with '+verify.key+')':''),why:args.why,by,before:null,after:{name:full}});
   const url=(PUBLIC_URL||'')+'/webhooks/'+a+'/'+full;
   return {text:'Webhook ready: '+url+'\n'+(verify?'Give the provider this address. aqeelOS checks its '+verify.header+' signature with your key '+verify.key+' (save it with ask_secret or request_secret_link if you have not), then runs your prompt. A call without a valid signature is refused.':'Callers must sign each call: header X-Webhook-Timestamp (unix seconds) and X-Webhook-Signature-V2 = hex HMAC-SHA256 of "<timestamp>.<body>" with the secret aqeelOS keeps for it; for a provider that signs its own way, make it again with verify_header, verify_scheme and verify_key_name.')+'\nIt takes calls at once (no restart). Undo with undo_my_change.'}}
  async function webhookRemove(a,full){const s=await readJson(subsFile,{});if(s[full]&&s[full].profile!==a)throw Error('Not your webhook.');if(s[full]){const r=await run(bin,['-p','default','webhook','remove',full],{timeout:60000,env:{...process.env,HOME:path.dirname(HERMES_HOME)}});if(!r.ok)throw Error('Could not remove it: '+clip(r.out+r.err,200))}
-  const v=await readJson(verFile,{});delete v[full];await writeFile(verFile,JSON.stringify(v,null,1),{mode:0o600})}
+  await updateStore(verFile,{},v=>{delete v[full]},{mode:0o600})}
  // the public /webhooks/<agent>/<name> address: a provider signature is checked and signed again for the engine
  async function hookGate(agent,name,headers,raw){const v=(await readJson(verFile,{}))[name];if(!v||v.agent!==agent||!v.verify)return {pass:true};
   const env=await readFile(path.join(home(agent),'.env'),'utf8').catch(()=>'');const key=(new RegExp('^'+v.verify.key+'=["\']?([^"\'\\n]+)','m').exec(env)||[])[1];

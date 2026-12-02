@@ -1,7 +1,7 @@
 // Usage per person and per agent, added up from Hermes' chats (each chat knows its agent, model and tokens;
 // aqeelOS knows who started it). Used by System › Usage and by per-person daily limits.
-import {readFile,writeFile,rename,mkdir} from 'node:fs/promises';
 import path from 'node:path';
+import {readStore,writeStore} from './store.mjs';
 import {readRecords,summarize} from './route-order.mjs';
 export function createUsage(DASH,TOKEN,DATA,opt={}){
  const cache=new Map(),flying=new Map();   // agent → {t,full,since,list}; agent → the read in progress
@@ -12,7 +12,7 @@ export function createUsage(DASH,TOKEN,DATA,opt={}){
   if(!r.ok)throw new Error('the engine answered '+r.status);return (await r.json())?.sessions||[]};
  // newest first, back only to `stop`: a cached list is topped up with what changed since it was read (usually one page),
  // and read in full again every 10 minutes so deleted chats drop out
- async function read(agent,since){const hit=cache.get(agent),warm=hit&&hit.since<=since&&Date.now()-hit.full<FULL,stop=warm?Math.min(since,hit.t/1000-120):since;
+ async function read(agent,since){const hit=cache.get(agent),warm=hit&&hit.since<=since&&Date.now()-hit.full<FULL,stop=warm?Math.max(since,hit.t/1000-120):since;
   const got=[];let off=0;for(;off<CAP;off+=100){const pg=await page(agent,off);got.push(...pg);if(pg.length<100||pg.some(s=>at(s,true)<stop))break}
   let list=got;if(warm){const m=new Map(hit.list.map(s=>[s.id,s]));for(const s of got)m.set(s.id,s);list=[...m.values()]}
   const e={t:Date.now(),full:warm?hit.full:Date.now(),since:warm?hit.since:since,list};cache.set(agent,e);return e}
@@ -34,7 +34,7 @@ export function createUsage(DASH,TOKEN,DATA,opt={}){
  // a minute, read again behind the scenes for the next visit (stale-while-revalidate). Only an answer older than 6 hours,
  // or none yet, waits; fresh=true always waits for a new one.
  const REP_TTL=opt.ttl??60000,REP_STALE=opt.stale??6*3600e3;
- const rep=new Map();let running=0;const waiting=[];
+ const rep=new Map();const repSet=(k,v)=>{if(rep.has(k))rep.delete(k);rep.set(k,v);while(rep.size>64)rep.delete(rep.keys().next().value)};let running=0;const waiting=[];
  const slot=()=>running<3?(running++,Promise.resolve()):new Promise(r=>waiting.push(r)),free=()=>{const n=waiting.shift();n?n():running--};
  async function report(kind,agent,days,{fresh=false}={}){const k=kind+'|'+agent+'|'+days,hit=rep.get(k),age=hit?.d?Date.now()-hit.t:Infinity;
   if(!fresh&&age<REP_STALE){if(age>=REP_TTL&&!hit.p)reread(k,kind,agent,days,hit).catch(()=>{});return hit.d}
@@ -42,10 +42,10 @@ export function createUsage(DASH,TOKEN,DATA,opt={}){
  function reread(k,kind,agent,days,hit){
   const p=(async()=>{await slot();try{for(let i=0;;i++){try{const r=await fetch(`${DASH}/api/analytics/${kind}?days=${days}&profile=${encodeURIComponent(agent)}`,{headers:{'x-hermes-session-token':TOKEN},signal:AbortSignal.timeout(45000)});
      if(!r.ok){const t=await r.text().catch(()=>'');throw Object.assign(new Error((()=>{try{const j=JSON.parse(t);return j.detail?.message||j.detail||j.error}catch{}})()||'the engine answered '+r.status),{status:r.status})}
-     const d=await r.json();if(d&&typeof d==='object')d.read_at=Math.round(Date.now()/1000);rep.set(k,{t:Date.now(),d});return d}
-    catch(e){if(i<1&&e.name!=='TimeoutError'&&!(e.status>=400&&e.status<500))continue;if(hit?.d&&Date.now()-hit.t<1800000){console.warn('usage report',agent,e.message,'(serving the last one)');rep.set(k,{...hit,p:null});return {...hit.d,stale_at:Math.round(hit.t/1000)}}
-     rep.set(k,{...(hit||{t:0}),p:null});console.warn('usage report',agent,e.message);throw e}}}finally{free()}})();
-  rep.set(k,{...(hit||{t:0}),p});return p}
+     const d=await r.json();if(d&&typeof d==='object')d.read_at=Math.round(Date.now()/1000);repSet(k,{t:Date.now(),d});return d}
+    catch(e){if(i<1&&e.name!=='TimeoutError'&&!(e.status>=400&&e.status<500))continue;if(hit?.d&&Date.now()-hit.t<1800000){console.warn('usage report',agent,e.message,'(serving the last one)');repSet(k,{...hit,p:null});return {...hit.d,stale_at:Math.round(hit.t/1000)}}
+     repSet(k,{...(hit||{t:0}),p:null});console.warn('usage report',agent,e.message);throw e}}}finally{free()}})();
+  repSet(k,{...(hit||{t:0}),p});return p}
  const add=(o,s)=>{o.chats++;o.messages+=s.message_count||0;o.input+=s.input_tokens||0;o.output+=s.output_tokens||0;o.cache+=(s.cache_read_tokens||0)+(s.cache_write_tokens||0);o.cost+=Number(s.estimated_cost_usd||s.actual_cost_usd||0)};
  const blank=()=>({chats:0,messages:0,input:0,output:0,cache:0,cost:0});
  // ownerOf(sessionId) → person id
@@ -61,15 +61,15 @@ export function createUsage(DASH,TOKEN,DATA,opt={}){
  // sight of an older chat today is not counted (seen on every message a member sends, so the gap is small).
  const DAYF=DATA?path.join(DATA,'usage-day.json'):null;let day=null,first=null,saving=Promise.resolve();
  const dayKey=d=>d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();
- async function base(k){if(!day){first||=DAYF?readFile(DAYF,'utf8').then(JSON.parse).catch(()=>null):Promise.resolve(null);day=day||await first}if(!day||day.day!==k||typeof day.base!=='object')day={day:k,base:{}};return day.base}
- const keep=()=>{if(!DAYF)return;const snap=JSON.stringify(day);saving=saving.then(async()=>{await mkdir(DATA,{recursive:true});const tmp=DAYF+'.'+process.pid+'.tmp';await writeFile(tmp,snap);await rename(tmp,DAYF)}).catch(e=>console.warn('usage day',e.message))};
+ async function base(k){if(!day){first||=DAYF?readStore(DAYF,null,{replace:true}):Promise.resolve(null);day=day||await first}if(!day||day.day!==k||typeof day.base!=='object')day={day:k,base:{}};return day.base}
+ const keep=()=>{if(!DAYF)return;const snap=JSON.stringify(day);saving=saving.then(()=>writeStore(DAYF,snap)).catch(e=>console.warn('usage day',e.message))};
  // tokens a person used since midnight (server time), across all agents
  async function today(agents,uid,ownerOf){const d=new Date();d.setHours(0,0,0,0);const since=d.getTime()/1000;const b=await base(dayKey(d));let t=0,m=0,added=false;
   // an agent that can't be read counts nothing this time (a limit never blocks a message because the engine is slow)
   const per=await each(agents,a=>chats(a,since,true).catch(()=>[]));
   agents.forEach((a,ai)=>{for(const s of per[ai]){const tok=(s.input_tokens||0)+(s.output_tokens||0),msg=s.message_count||0,k=a+'|'+s.id;
    if(!b[k]){b[k]=(s.started_at||0)>=since?{t:0,m:0}:{t:tok,m:msg};added=true}
-   if(ownerOf(s.id)===uid){t+=Math.max(0,tok-b[k].t);m+=Math.ceil(Math.max(0,msg-b[k].m)/2)}}});
+   if(ownerOf(s.id,s)===uid){t+=Math.max(0,tok-b[k].t);m+=Math.ceil(Math.max(0,msg-b[k].m)/2)}}});
   if(added)keep();return {tokens:t,messages:m}}
  return {breakdown,today,report,forget:()=>{cache.clear();rep.clear()}};
 }

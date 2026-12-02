@@ -498,7 +498,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    delete st.fails?.[key];
    // Only consume the snapshot we answered, never a newer arrival.
    if(st.pending[key]?.token===p.token)delete st.pending[key];
-   else if(st.pending[key]&&(st.cut[key]||'')===epoch){st.pending[key].messages=st.pending[key].messages.slice((p.messages||[]).length);if(p.protocol)delete st.pending[key].protocol}   // the protocol was checked in this turn
+   else if(st.pending[key]&&(st.cut[key]||'')===epoch){const cur=st.pending[key].messages||[],ans=p.messages||[];if(ans.length&&cur.length>=ans.length&&ans.every((m,i)=>cur[i]===m))st.pending[key].messages=cur.slice(ans.length);if(p.protocol)delete st.pending[key].protocol}   // the protocol was checked in this turn
    delete st.turns[key];await saveState();
   }finally{running.delete(key);if(acquired)active--;
    if(st?.pending[key]&&!later)schedule(key,{debounceSec:5})}}
@@ -1102,7 +1102,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     const card='card' in p?str(p.card,120):str(cur?.payment?.card,120);if(card){if(!/^[\w.\/-]+$/.test(card)||card.split('/').includes('..')||card.startsWith('/'))throw Error('The card helper is a file in the agent’s folder, like .tools/card.');o.card=card}
     if(p.currency)o.currency=str(p.currency,6);for(const k of ['min','max'])if(p[k]!==''&&p[k]!=null){const n=Number(p[k]);if(!Number.isInteger(n)||n<0)throw Error('Payment amounts are whole numbers.');o[k]=n}
     if(o.min!=null&&o.max!=null&&o.min>o.max)throw Error('The lowest payment is above the highest.');
-    for(const k of ['testAmount','orderContext'])if(cur?.payment?.[k]!=null)o[k]=cur.payment[k];   // set in kirimdev.json; the page's save keeps them
+    for(const k of ['testAmount','orderContext','provider','prices','protocol'])if(cur?.payment?.[k]!=null)o[k]=cur.payment[k];   // set in kirimdev.json; the page's save keeps them
     // the highest card link: empty = the default (customer-tools.mjs); a save that does not mention it keeps it
     const cm='cardMax' in p?p.cardMax:cur?.payment?.cardMax;if(cm!==''&&cm!=null){const n=Number(cm);if(!Number.isInteger(n)||n<=0)throw Error('The highest card amount is a whole number.');if(o.min!=null&&n<o.min)throw Error('The highest card amount is below the lowest payment.');o.cardMax=n}
     // the highest virtual account, one VA for the whole total: same rules
@@ -1119,7 +1119,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     return {chatId:Number(f.c),...(f.t?{threadId:Number(f.t)}:{}),...(f.test?{test:true}:{})}});if(!l.forwardPaidTo.length)delete l.forwardPaidTo}
   if('labels' in b){const A=[...new Set((Array.isArray(b.labels)?b.labels:[]).map(x=>str(x,50)).filter(Boolean))];if(A.length>120)throw Error('120 labels at most.');
    const bad=A.filter(x=>LABEL_NEVER.test(x));if(bad.length)throw Error(bad.join(', ')+': only a person or a confirmed payment sets '+(bad.length>1?'these':'this')+', never the agent.');
-   if(A.length)l.labels={...(l.labels||{}),allowed:A};else delete l.labels}
+   if(A.length)l.labels={...(l.labels||{}),allowed:A};else if(l.labels){const next={...l.labels};delete next.allowed;if(Object.keys(next).length)l.labels=next;else delete l.labels}}
   // AI hours (see aiHoursNow): none left = no schedule
   if('hours' in b){const A=Array.isArray(b.hours?.ai)?b.hours.ai:[];if(A.length>14)throw Error('Fourteen AI hours windows at most.');
    const ai=A.map(w=>{const days=[...new Set(Array.isArray(w?.days)?w.days:[])].sort(),from=str(w?.from,5),to=str(w?.to,5);
