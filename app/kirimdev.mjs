@@ -196,10 +196,9 @@ export const BRIDGE={url:process.env.WHATSAPP_BRIDGE_URL||'http://127.0.0.1:3000
  async result(id){try{return JSON.parse(await readFile(path.join(HH(),'platforms','whatsapp','probes',id+'.json'),'utf8'))}catch{return null}}};
 // The engine was down or restarting, not the reply or the customer: a run stopped by a signal, a gateway that does not answer yet, a session
 // it lost, or the engine's own error text in place of a reply ("No reply: ... didn't produce a reply", "Send continue") (17 Nov 2026,
-// i0003b8dc, ic88fca57). The engine's own words never go to a customer. While a restart is actually under way (engineRestarting: the app
-// started or aqeelOS restarted the engine in the last 10 minutes), such a turn waits and is answered again;
-// otherwise it is an ordinary stop (the breaker below).
-const ENGINE_DOWN=/the agent stopped \((SIGINT|SIGTERM|SIGKILL)\)|Gateway did not answer|No session found matching|couldn't start the model connection|didn't produce a reply|Send `?continue`? to|Your message was not sent|ECONNREFUSED 127\.0\.0\.1|socket hang up/i;
+// i0003b8dc, ic88fca57). The engine's own words never go to a customer. Such a turn waits and is answered again (the run below), whether
+// the engine is restarting or only too busy to answer (2 Dec 2026: "Gateway connection failed (TimeoutError)" too).
+const ENGINE_DOWN=/the agent stopped \((SIGINT|SIGTERM|SIGKILL)\)|Gateway did not answer|Gateway connection failed|No session found matching|couldn't start the model connection|didn't produce a reply|Send `?continue`? to|Your message was not sent|ECONNREFUSED 127\.0\.0\.1|socket hang up/i;
 const engineDown=t=>ENGINE_DOWN.test(String(t||''));
 export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,qrSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,protocolMake=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,teamPerson=async()=>null,docCache=a=>path.join(homeOf(a),'cache','documents')}){
  const pub=()=>String(PUBLIC_URL??publicUrl()).replace(/\/+$/,'');   // the address given (tests) or the install's current one
@@ -456,9 +455,22 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     // the engine was restarting (a deploy, a restart of the agents): the run, its check before sending or its second try was cut, or
     // the engine did not answer yet. That says nothing about the reply or the customer (17 Nov 2026: Gilang's reply was written, its
     // check was stopped by a deploy's restart, the second try met "Gateway did not answer session.resume", and the tester's chat went
-    // to the team). The message stays and is answered again every 30 s while the engine comes back (10 minutes at most, then as below).
-    if(engineDown(e.message)&&(p.engineTries||0)<ENGINE_TRIES&&await engineRestarting().catch(()=>false)){p.engineTries=(p.engineTries||0)+1;later=true;await saveState();
-     log('kirimdev '+p.agent+': the engine was not answering ('+String(e.message).slice(0,100)+'); '+tail(p.from)+' is answered again in '+ENGINE_WAIT+' s ('+p.engineTries+'/'+ENGINE_TRIES+')');schedule(key,{debounceSec:ENGINE_WAIT});return}
+    // to the team). The message stays and is answered again every 30 s while the engine comes back (10 minutes at most).
+    // Not only during a restart (2 Dec 2026, Elkiya 18:20-20:00 WIB): the engine's gateway was too busy to answer session.create /
+    // session.resume for minutes at a time, every chat of every line counted it as "the agent stopped", and after 3 tries in 9 minutes
+    // two customers went to the team as "the agent stopped 3 times in a row", with the engine's error text as the reason. A busy engine is
+    // no more the chat's fault than a restart: the chat waits the same 10 minutes, ONE Health problem per line says the engine is not
+    // answering (not during a restart, which is expected), the first good answer clears it, and a chat that still could not run after
+    // 10 minutes goes to the team saying so, in words a person can act on.
+    if(engineDown(e.message)){const n=(p.engineTries||0)+1,restart=await engineRestarting().catch(()=>false);
+     if(n<=ENGINE_TRIES){p.engineTries=n;later=true;await saveState();
+      log('kirimdev '+p.agent+': the engine was not answering'+(restart?' (restarting)':'')+' ('+String(e.message).slice(0,100)+'); '+tail(p.from)+' is answered again in '+ENGINE_WAIT+' s ('+n+'/'+ENGINE_TRIES+')');schedule(key,{debounceSec:ENGINE_WAIT});
+      if(!restart&&!st.engine?.[p.agent]){(st.engine||={})[p.agent]=now();await saveState();await problem?.(p.agent,'kirimdev|engine','Kirimdev line ('+line.persona+'): the engine is not answering','The engine did not start the agent run ('+String(e.message).slice(0,200)+'). Customers are not answered meanwhile; their messages wait and are answered by themselves when it answers again (a chat that waits more than 10 minutes goes to the Questions topic). This clears itself with the first good answer. If it keeps coming back, the engine is overloaded: its loop is measured in ~/.hermes/logs/gateway-loop.jsonl.').catch(()=>{})}
+      return}
+     delete st.fails?.[key];if(st.pending[key]?.token===p.token)delete st.pending[key];delete st.turns[key];
+     const lastQ=(p.messages||[]).slice(-1)[0]||'-';log('kirimdev '+p.agent+': the engine did not answer for '+ENGINE_TRIES*ENGINE_WAIT/60+' min on '+tail(p.from)+'; the chat was handed to the team');
+     await postHandoff({id:'h'+(++st.seq),agent:p.agent,from:p.from,conversationId:p.conversationId,name:p.name,lastQ,why:'The engine was too busy or down and did not start the agent for '+ENGINE_TRIES*ENGINE_WAIT/60+' minutes, so this customer was not answered. Nothing was sent to the customer, so a person needs to answer. (Engine said: '+String(e.message).slice(0,160)+')',notify:false,kind:'engine',hold:false,tries:0,at:now()},line);
+     await saveState();return}
     const lim=providerUnavailable(e.message,{now:now()});
     // ROOT CAUSE of the 'agent stopped' loops (12 Nov 2026): the engine run exits 1 because the Claude/GPT account is used up or throttled (HTTP 429 'session limit'), for every chat of the line at once; the two
     // always-active tester chats showed it. That is not the chat's fault: it waits for the reset time (30 min at most, else 2/5/10/15 min), the customer's message stays, ONE Health problem names the reason, and the first good answer clears it
@@ -473,6 +485,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     await postHandoff({id:'h'+(++st.seq),agent:p.agent,from:p.from,conversationId:p.conversationId,name:p.name,lastQ,why:'The agent stopped '+n+' times in a row on this chat ('+e.message+'). Nothing was sent to the customer, so a person needs to answer.',notify:false,kind:'stopped',hold:false,tries:0,at:now()},line);
     await problem?.(p.agent,'stopped|'+key,'Kirimdev line ('+line.persona+'): the agent keeps stopping on one chat','The agent stopped '+n+' times in a row on the chat with …'+String(p.from).slice(-4)+' ('+e.message+'). It is not tried again by itself; the chat is in the Questions topic. Its next message from the customer starts a fresh try.').catch(()=>{});await saveState();return}
    if(st.provider?.[p.agent]){delete st.provider[p.agent];await solved?.(p.agent,'kirimdev|provider').catch(()=>{})}
+   if(st.engine?.[p.agent]){delete st.engine[p.agent];await solved?.(p.agent,'kirimdev|engine').catch(()=>{})}
    if(st.stopped?.[key]){delete st.stopped[key];await solved?.(p.agent,'stopped|'+key).catch(()=>{})}
    delete st.fails?.[key];
    // Only consume the snapshot we answered, never a newer arrival.
@@ -485,17 +498,22 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  // a customer's photo: read once by the agent's own model (no tools, kirimdev-agent.mjs createImageReader), and the short description
  // kept, so the run knows a receipt or product photo arrived (8 Nov 2026: it only saw "[image]" and asked for the receipt twice). At most
  // three new photos per reply; a photo that cannot be opened stays "[image]". A photo never confirms a payment: check_payment does.
+// A photo the engine could not read because it was busy or down is not given up (2 Dec 2026: "a customer photo could not be read:
+// Gateway did not answer", and the reply went out from "[image]"): the turn waits for the engine like any engine stop (run above),
+// and the photo is read on the next try.
  const msgText=m=>{const t=String(m.content||'').replace(FOOTER,'').trim(),d=m.type==='image'&&m.direction==='inbound'&&st?.images?.[m.id]?.d;return d?'[customer photo: '+d+']'+(t?' '+t:''):(t||'['+m.type+']')};
  // the words in a photo are kept whole (up to 1200 characters, was 400) and up to five new photos are read per reply (was three)
  const IMAGE_TEXT=1200,IMAGE_PER_RUN=5;
  async function noteImages(agent,l){if(!describeImage)return;
   const todo=l.filter(m=>m.type==='image'&&m.direction==='inbound'&&m.id&&/^https:\/\//.test(m.media_url||'')&&!st.images[m.id]).slice(-IMAGE_PER_RUN);
+  let down=null;
   for(const m of todo){let f=null;try{const r=await fetchImpl(m.media_url,{signal:AbortSignal.timeout(30000)});const type=String(r.headers?.get?.('content-type')||''),ext=(/image\/(jpeg|png|webp)/.exec(type)||[])[1];
     if(!r.ok||!ext)throw Error('answered '+r.status+' '+type.slice(0,30));const b=Buffer.from(await r.arrayBuffer());if(b.length>IMAGE_MAX)throw Error('too large');
     await mkdir(DATA,{recursive:true});f=path.join(DATA,'kirimdev-image-'+randomUUID()+'.'+ext);await writeFile(f,b,{mode:0o600});
     const d=String(await describeImage(agent,f)||'').replace(/[\[\]]/g,'').replace(/\s+/g,' ').trim().slice(0,IMAGE_TEXT);if(d)st.images[m.id]={d,at:now()}}
-   catch(e){log('kirimdev '+agent+': a customer photo could not be read: '+e.message)}
+   catch(e){log('kirimdev '+agent+': a customer photo could not be read: '+e.message);if(engineDown(e.message))down=e}
    finally{if(f)await unlink(f).catch(()=>{})}}
+  if(down)throw Error('a customer photo could not be read: '+down.message)
   const old=Object.entries(st.images).sort((a,b)=>a[1].at-b[1].at).slice(0,-300);for(const [k] of old)delete st.images[k]}
  // the second look before sending (kirim-review.mjs): on unless the line says review 'off'. The guard's result passes through unless the
  // reviewer holds it; a reviewer that fails holds it too (fail closed), except when the AI provider itself is down (the run waits for it)
