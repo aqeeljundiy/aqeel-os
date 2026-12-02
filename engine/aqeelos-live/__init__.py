@@ -238,6 +238,7 @@ def _note_tag(event, gateway):
 
 
 def _dispatch(event=None, gateway=None, session_store=None, **_):
+    watch_start()  # only the gateway dispatches messages, so only the gateway watches its loop
     try:
         _note_tag(event, gateway)
     except Exception as e:
@@ -702,6 +703,122 @@ def _group_replies(args=None, session_id="", **_):
                                                    "bot": bool(turn.get("bot")), "args": args or {}}, 60))
     except Exception as e:
         return json.dumps({"error": "aqeelOS did not answer, so nothing changed: " + str(e)[:160]})
+
+
+# ---- 4) gateway loop watch ----
+# Elkiya, 2 Dec 2026, 18:20-20:00 WIB: every Kirimdev line got "Gateway did not answer session.create / session.resume" and
+# "Gateway connection failed (TimeoutError)", customer photos could not be read, and two customers were handed to the team as
+# "the agent stopped 3 times". One thread of the engine's gateway sat at 100% of a core while the box used about half of its 12,
+# so a bigger box would not have helped; and the container cannot be profiled from outside (no ptrace). So the gateway watches
+# itself: a daemon thread looks 5 times a second at what every busy Python thread is running, and once a second at how late the
+# gateway's event loop answers a heartbeat. Every 5 minutes it writes one line to <home>/logs/gateway-loop.jsonl: the heartbeat
+# delay (p50 / p95 / max, and how many waited over 2 s) and the stacks that took the time, busiest first. That says what to
+# fix, and it stays on as the warning before customers feel it. Read only and fail open; AQEELOS_LOOP_WATCH=0 turns it off.
+LOOP_FILE = "gateway-loop.jsonl"
+LOOP_EVERY, LOOP_SAMPLE, LOOP_STALL, LOOP_KEYS, LOOP_MAX_BYTES = 300.0, 0.2, 2.0, 4000, 5 * 1024 * 1024
+# the innermost call of a thread that is waiting, not working (a selector, a lock, a queue, a socket, a sleep)
+_IDLE = re.compile(r"^(select|poll|epoll|_poll|wait|_wait_for_tstate_lock|acquire|sleep|recv|recv_into|_recv|accept|readline|"
+                   r"readinto|read|get|_get|_worker|run_forever|_run_once|serve_forever|join|handle_request|_handle_request_noblock)$")
+_loops = {}  # id(loop) -> loop: the event loops the gateway's hooks ran on
+_watch = {"pid": 0}
+
+
+def _stack_of(frame, depth=8):
+    """Innermost first: 'file.py:function:line' for the innermost frame, 'file.py:function' for the callers."""
+    out = []
+    while frame is not None and len(out) < depth:
+        c = frame.f_code
+        out.append(Path(c.co_filename).name + ":" + c.co_name + (":" + str(frame.f_lineno) if not out else ""))
+        frame = frame.f_back
+    return out
+
+
+def loop_sample(frames, names, counts, keys=LOOP_KEYS):
+    """One look: every thread whose innermost frame is working (not waiting) counts its stack under its name. -> how many were busy."""
+    busy = 0
+    for ident, frame in frames.items():
+        st = _stack_of(frame)
+        if not st or _IDLE.match(st[0].split(":")[1]):
+            continue
+        busy += 1
+        key = re.sub(r"[-_]?\d+$", "", str(names.get(ident) or "thread")) + " | " + " < ".join(st)
+        if key in counts or len(counts) < keys:
+            counts[key] = counts.get(key, 0) + 1
+    return busy
+
+
+def loop_summary(delays, counts, samples, busy, now, waiting=0.0, top=12):
+    """The 5-minute line: heartbeat delays (seconds) as p50 / p95 / max in ms, the stalls, and the busiest stacks."""
+    d = sorted(delays)
+    q = (lambda f: round(d[min(len(d) - 1, int(f * len(d)))] * 1000)) if d else (lambda f: None)
+    return {"at": int(now * 1000), "pid": os.getpid(), "samples": samples, "busyThreadsAvg": round(busy / samples, 1) if samples else 0,
+            "heartbeat": {"n": len(d), "p50Ms": q(0.5), "p95Ms": q(0.95), "maxMs": round(max(d[-1] if d else 0, waiting) * 1000),
+                          "stalls": sum(1 for x in d if x >= LOOP_STALL) + (1 if waiting >= LOOP_STALL else 0)},
+            "top": sorted(counts.items(), key=lambda kv: -kv[1])[:top]}
+
+
+def _note_loop():
+    try:
+        import asyncio
+        loop = asyncio.get_running_loop()
+    except Exception:
+        return
+    if id(loop) not in _loops and len(_loops) < 8:
+        _loops[id(loop)] = loop
+
+
+def _beat(lid, t0, delays, pending):
+    delays.append(time.time() - t0)
+    pending.pop(lid, None)
+
+
+def _write_loop(line):
+    p = _home() / "logs" / LOOP_FILE
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if p.exists() and p.stat().st_size > LOOP_MAX_BYTES:
+        os.replace(p, p.with_name(LOOP_FILE + ".1"))
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(json.dumps(line, ensure_ascii=False) + "\n")
+
+
+def _watch_run():
+    counts, delays, pending, samples, busy = {}, [], {}, 0, 0
+    start = last_beat = time.time()
+    me = threading.get_ident()
+    while True:
+        time.sleep(LOOP_SAMPLE)
+        try:
+            now = time.time()
+            names = {t.ident: t.name for t in threading.enumerate()}
+            busy += loop_sample({k: v for k, v in sys._current_frames().items() if k != me}, names, counts)
+            samples += 1
+            if now - last_beat >= 1.0:
+                last_beat = now
+                for lid, loop in list(_loops.items()):
+                    if loop.is_closed():
+                        _loops.pop(lid, None)
+                    elif lid not in pending:  # one still unanswered keeps its start, so its delay keeps growing
+                        pending[lid] = now
+                        loop.call_soon_threadsafe(_beat, lid, now, delays, pending)
+            if now - start >= LOOP_EVERY:
+                waiting = max((now - t for t in list(pending.values())), default=0.0)
+                _write_loop(loop_summary(list(delays), counts, samples, busy, now, waiting))
+                counts, samples, busy, start = {}, 0, 0, now
+                del delays[:]
+        except Exception as e:  # never stop watching for one bad look
+            logger.debug("aqeelos-live loop watch: %s", e)
+
+
+def watch_start():
+    """Start the watch once per process (the plugin is registered once per agent), and note the loop this hook runs on."""
+    try:
+        _note_loop()
+        if _watch["pid"] == os.getpid() or os.environ.get("AQEELOS_LOOP_WATCH", "1") == "0":
+            return
+        _watch["pid"] = os.getpid()
+        threading.Thread(target=_watch_run, name="aqeelos-loop-watch", daemon=True).start()
+    except Exception as e:
+        logger.debug("aqeelos-live loop watch start: %s", e)
 
 
 def register(ctx) -> None:

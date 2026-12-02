@@ -134,3 +134,18 @@ b=m._pre_tool(tool_name="terminal",args={"command":"ls"},session_id="s",turn_id=
 o=m._pre_tool(tool_name="terminal",args={"command":"ls"},session_id="s",turn_id="t2")
 print(json.dumps(out+[bool(b and "turn stop" in b["message"]),o is None,m.turn_stop(5) is None]))`);
  assert.deepEqual(r,[true,false,true,true,true,true])});
+test('gateway loop watch: waiting threads are skipped, busy stacks counted, and the 5-minute line says how late the loop answered (2 Dec 2026, Kirimdev "Gateway did not answer")',()=>{
+ const py=code=>JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,importlib.util as u,types
+s=u.spec_from_file_location("g",sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)
+F=lambda f,n,l,b=None: types.SimpleNamespace(f_code=types.SimpleNamespace(co_filename="/x/"+f,co_name=n),f_lineno=l,f_back=b)
+${code}`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
+ const r=py(`busy=F("json/encoder.py","iterencode",200,F("gateway/run.py","_send_status",88))
+idle=F("selectors.py","select",468,F("asyncio/base_events.py","_run_once",1900))
+counts={}
+n=[m.loop_sample({1:busy,2:idle},{1:"MainThread",2:"Thread-12"},counts) for _ in range(3)]
+s=m.loop_summary([0.001]*18+[2.5,3.0],counts,3,sum(n),1000.0,waiting=4.0)
+print(json.dumps([n,list(counts.items()),s["heartbeat"],s["busyThreadsAvg"],s["top"][0][1]]))`);
+ assert.deepEqual(r[0],[1,1,1]);
+ assert.deepEqual(r[1],[['MainThread | encoder.py:iterencode:200 < run.py:_send_status',3]]);
+ assert.deepEqual(r[2],{n:20,p50Ms:1,p95Ms:3000,maxMs:4000,stalls:3});
+ assert.equal(r[3],1);assert.equal(r[4],3)});

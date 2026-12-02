@@ -450,8 +450,24 @@ test('the wait is for the model that failed: an agent moved to another model sin
  route='claude-subscription-directsdk-experimental/claude-sonnet-5-5[1m]';await t.post(meta('628777','halo lagi','m3','cnv_X'));await t.settle();
  assert.ok(runs>=2,'moved to Claude: run at once, no 30-minute wait');assert.ok(t.sent.some(b=>/Halo kak/.test(b.text?.body||'')),'answered');assert.deepEqual(t.oks.map(x=>x[1]),['kirimdev|provider'],'the Health item clears')});
 test('a stop that is not the provider keeps the breaker, and its reason reaches the Health problem (12 Nov 2026)',async()=>{
- let runs=0;const t=await make({health:true,agentSays:async()=>{runs++;throw Error('the agent stopped (1): Gateway did not answer session.create')}});
- await t.post(meta('628123','tolong','m1'));await t.settle();assert.equal(runs,3);assert.ok(t.probs.some(x=>x[1].startsWith('stopped|')&&/Gateway did not answer session.create/.test(x[3])),'the reason is in the problem');assert.ok(!t.probs.some(x=>x[1]==='kirimdev|provider'))});
+ let runs=0;const t=await make({health:true,agentSays:async()=>{runs++;throw Error('the agent stopped (1): Traceback: KeyError tools')}});
+ await t.post(meta('628123','tolong','m1'));await t.settle();assert.equal(runs,3);assert.ok(t.probs.some(x=>x[1].startsWith('stopped|')&&/KeyError tools/.test(x[3])),'the reason is in the problem');assert.ok(!t.probs.some(x=>x[1]==='kirimdev|provider'))});
+// 2 Dec 2026, Elkiya 18:20-20:00 WIB: the engine's gateway was too busy to answer session.create / session.resume (no restart), every
+// line counted it as "the agent stopped", and two customers went to the team as "the agent stopped 3 times in a row" after 9 minutes.
+test('a busy engine (no restart) is a wait, not the agent stopping: one Health problem per line, cleared by the first good answer',async()=>{
+ let runs=0,down=true;const t=await make({health:true,agentSays:async()=>{runs++;if(down)throw Error("the agent stopped (1): aqeelOS couldn't start the model connection: Gateway did not answer session.resume. Your message was not sent.");return 'Halo kak'}});
+ await t.post(meta('628123','tolong','m1'));await t.post(meta('628777','halo','m2','cnv_X'));
+ for(let i=0;i<5&&runs<8;i++){const fns=[...t.due.values()];t.due.clear();await Promise.all(fns.map(f=>f()))}
+ assert.ok(runs>=4,'kept trying: '+runs);assert.equal(t.posts.length,0,'nobody handed to the team');assert.ok(!t.probs.some(x=>x[1].startsWith('stopped|')),'not "keeps stopping"');
+ assert.deepEqual(t.probs.map(x=>x[1]),['kirimdev|engine'],'one problem for the line, not one per chat');assert.match(t.probs[0][3],/Gateway did not answer session.resume/);
+ assert.ok(t.delays.includes(30000),'waits 30 s');
+ down=false;await t.settle();assert.ok(t.sent.some(b=>/Halo kak/.test(b.text?.body||'')),'answered once it answers');assert.deepEqual(t.oks.map(x=>x[1]),['kirimdev|engine'])});
+test('an engine that does not answer for 10 minutes hands the chat to the team saying so, once, without the "agent stopped" loop',async()=>{
+ let runs=0;const t=await make({health:true,agentSays:async()=>{runs++;throw Error('Gateway connection failed (TimeoutError)')}});
+ await t.post(meta('628123','tolong','m1'));for(let i=0;i<5;i++)await t.settle();
+ assert.equal(runs,21,'the first try and 20 more, 30 s apart');assert.equal(t.posts.length,1,'handed to the team once');
+ assert.match(String(t.posts[0][3]),/engine was too busy or down/);assert.doesNotMatch(String(t.posts[0][3]),/stopped 3 times/);
+ assert.ok(!t.probs.some(x=>x[1].startsWith('stopped|')));assert.equal(t.due.size,0,'nothing left retrying')});
 
 // i46c89d69: a send the line itself held ("Outbound held by current line policy": a person's pause, the 24 hours, Test or Draft) is the
 // policy working, not the agent stopping: it is never retried 3 times, never handed off as 'keeps stopping' and leaves no Health problem
@@ -761,6 +777,17 @@ test('a QRIS made in an earlier reply counts: "the QRIS above" is sent with that
  await t.post(meta('628123','qrisnya mana kak'));await t.settle();
  assert.ok(t.sent.length>=1,'sent, not handed off');assert.ok(!t.posts.some(x=>/HANDOFF/.test(String(x[3]))));
  assert.ok(asked.every(s=>s<Date.now()-50*60e3),'looked back over the payment window, not only this run')});
+
+// 2 Dec 2026: "a customer photo could not be read: Gateway did not answer" and the reply went out from "[image]"
+test('a photo the busy engine could not read makes the turn wait, and it is read on the next try',async()=>{
+ const photo=[{id:'imgA',direction:'inbound',type:'image',media_url:'https://media.test/a.jpg',content:'',created_at:'2026-11-05T10:00:00.000Z'}];
+ let read=0;const t=await make({chat:photo,describeImage:async()=>{if(++read===1)throw Error('the agent stopped (1): Gateway did not answer session.create');return 'Text: receipt Rp 150.000'}});
+ await t.post(meta('628123','sudah transfer'));await t.settle();
+ assert.equal(read,2,'read again');assert.equal(t.asked.length,1,'the agent ran once, after the photo was read');assert.match(t.asked[0][1],/customer photo: Text: receipt Rp 150\.000/);assert.equal(t.posts.length,0)});
+test('a photo that cannot be opened at all still stays "[image]" and the reply goes on',async()=>{
+ const photo=[{id:'imgB',direction:'inbound',type:'image',media_url:'https://media.test/b.jpg',content:'',created_at:'2026-11-05T10:00:00.000Z'}];
+ let read=0;const t=await make({chat:photo,describeImage:async()=>{read++;throw Error('too large')}});
+ await t.post(meta('628123','ini'));await t.settle();assert.equal(read,1);assert.equal(t.asked.length,1);assert.match(t.asked[0][1],/\[image\]/)});
 
 // customer photos (14 Nov 2026, owner: "questions with an attached photo must be read word by word"): every word reaches the agent
 test('a customer photo: its words are asked for exactly, kept whole, and up to five new photos are read per reply',async()=>{
