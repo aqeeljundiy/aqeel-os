@@ -65,9 +65,9 @@ const ID_PATTERNS=[
 ];
 /* The name and logo of this install (aqeelOS). The Branding page was removed on 24 Oct 2026; the stored values are still read. */
 const Brand={name:'aqeelOS',logo:null,custom:false,
- mark(){return this.logo||'/ui/brand/logo'},   // the server's choice: an uploaded logo, else BRAND_LOGO_FALLBACK, else the aqeelOS mark
+ mark(){const l=String(this.logo||'').trim();return /^(\/(?!\/)|https:\/\/)/.test(l)?l:'/ui/brand/logo'},   // the server's choice: an uploaded logo, else BRAND_LOGO_FALLBACK, else the aqeelOS mark
  // the logo as <img>: the aqeelOS mark (no upload, no other fallback: aq from /ui/brand) in its light and dark drawings, CSS shows the one for the theme (17 Nov 2026)
- markImg(){return !this.logo&&this.aq?'<img class="mark aq-mark aq-dark" src="/assets/aqeelos-mark.svg" alt=""><img class="mark aq-mark aq-light" src="/assets/aqeelos-mark-light.svg" alt="">':'<img class="mark" src="'+this.mark()+'" alt="">'},
+ markImg(){const u=this.mark().replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));return !this.logo&&this.aq?'<img class="mark aq-mark aq-dark" src="/assets/aqeelos-mark.svg" alt=""><img class="mark aq-mark aq-light" src="/assets/aqeelos-mark-light.svg" alt="">':'<img class="mark" src="'+u+'" alt="">'},
  async load(){try{const b=await (await fetch('/ui/brand',{cache:'no-store'})).json();Object.assign(this,b)}catch{}this.apply()},
  apply(){document.title=this.name;const ic=document.querySelector('link[rel="icon"]');if(ic)ic.href=this.mark();if(this.custom&&typeof Lang!=='undefined')Lang.run(document.body)}};
 const Lang={
@@ -85,9 +85,9 @@ const Lang={
   .replace(/\bhermes_(?=[a-z])/g,'aqeelos_').replace(/\/hermes-agent(?=\/|\s|$|['")])/g,'/aqeelos-agent').replace(/NousResearch\/hermes-official-plugins/g,'Official plugins').replace(/(\w)\/hermes-(?=[\w-])/g,'$1/')},
  rebrand(s){return Brand.custom&&Brand.name!=='aqeelOS'?String(s).replace(/aqeelOS/g,Brand.name):s},
  run(root){if(!root)return;const id=this.cur==='id';
-  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement?.closest('.thread,textarea,[contenteditable],pre,code,.pv-doc,.pv-code,[data-raw],.fwrap')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement?.closest('.thread,textarea,[contenteditable],pre,code,.pv-doc,.pv-code,[data-raw],.fwrap,.ak-menu-pop,.ak-pop,.ak-dialog,.plug-host')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
   for(let n;(n=w.nextNode());){const v=n.nodeValue;if(!v||!v.trim())continue;let t=/hermes|nous research/i.test(v)||(Brand.custom&&v.includes('aqeelOS'))?this.rebrand(this.brand(v)):v;if(id&&!n.parentElement?.closest('[data-notr],.msg,pre,code,.log,.action-log')&&this.known(t))t=this.t(t);if(t!==v)n.nodeValue=t}
-  (root.querySelectorAll?root:document).querySelectorAll('[placeholder],[title],[aria-label]').forEach(e=>{if(e.closest('textarea,[contenteditable]'))return;for(const k of ['placeholder','title','aria-label']){const v=e.getAttribute(k);if(!v)continue;let t=/hermes|nous research/i.test(v)?this.brand(v):v;if(id&&this.known(t))t=this.t(t);if(t!==v)e.setAttribute(k,t)}})},
+  (root.querySelectorAll?root:document).querySelectorAll('[placeholder],[title],[aria-label]').forEach(e=>{if(e.closest('.thread,textarea,[contenteditable],.ak-menu-pop,.ak-pop,.ak-dialog,.plug-host'))return;for(const k of ['placeholder','title','aria-label']){const v=e.getAttribute(k);if(!v)continue;let t=/hermes|nous research/i.test(v)?this.brand(v):v;if(id&&this.known(t))t=this.t(t);if(t!==v)e.setAttribute(k,t)}})},
  start(){if(this.cur==='id')document.documentElement.lang='id';let q=false;
   const todo=new Set();new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes)todo.add(n.nodeType===3?n.parentElement:n);if(q)return;q=true;requestAnimationFrame(()=>{q=false;const l=[...todo];todo.clear();for(const n of l)if(n&&n.isConnected&&n.nodeType===1)this.run(n)})}).observe(document.body,{childList:true,subtree:true,characterData:false});this.run(document.body)},
 };

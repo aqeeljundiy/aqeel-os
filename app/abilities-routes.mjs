@@ -59,7 +59,7 @@ async function unlockTools(a){const c=await readConfig(a);if(!c)throw new Error(
    // abilities across agents: who has what, copy to other agents, rename an MCP tool (admins, or owners of both agents)
    if(p==='/ui/share/used'&&req.method==='GET'){const kind=url.searchParams.get('kind')||'';const all=await sharing.usedBy(kind);if(!users.isAdmin(u)){for(const k of Object.keys(all))all[k]=all[k].filter(a=>users.gate(u,'/ui/screens/'+a,'GET',new URLSearchParams(),a)===null)}return send(res,200,all),true}
    if(p==='/ui/share'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,8192))}catch{}const from=String(b.from||''),to=(Array.isArray(b.to)?b.to:[]).map(String);
-    const may=a=>users.isAdmin(u)||users.gate(u,'/hapi/profiles/'+a+'/soul','PUT',new URLSearchParams(),a)===null;if(!may(from)||!to.every(may))return send(res,403,{error:'You can only share between agents you can edit.'}),true;
+    const may=a=>['owner','edit'].includes(users.level(u,a));if(!may(from)||!to.every(may))return send(res,403,{error:'You can only share between agents you can edit.'}),true;
     if(!users.isAdmin(u)&&b.kind==='mcp')return send(res,403,{error:'Only admins can copy MCP tools between agents.'}),true;
     // the same rights as doing it on each agent directly: plugins on agents they own (addonCheck), skills and schedules need that permission
     if(!users.isAdmin(u)&&b.kind==='plugin'){const no=to.map(a=>users.addonCheck(u,a,'plugin')).find(Boolean);if(no)return send(res,403,{error:no}),true}

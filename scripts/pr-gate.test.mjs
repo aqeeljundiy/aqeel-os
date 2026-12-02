@@ -6,12 +6,12 @@ const CFG={owner:'own',reviewAllUntil:''},F=(filename,status='modified',addition
 const fix=(files,o={})=>decide({files,author:'claude[bot]',headRef:'claude/i0123abcd',headSha:'abc',config:CFG,...o});
 
 test('a small fix in the app with a new test merges by itself',()=>{
- const d=fix([F('app/kirimdev.mjs'),F('scripts/kirimdev-fix.test.mjs','added',30,0),F('engine/patches/2026-11-12-x.patch','added')]);assert.equal(d.ok,true);assert.equal(d.kind,'auto')});
+ const d=fix([F('app/kirimdev.mjs'),F('scripts/kirimdev-fix.test.mjs','added',30,0)]);assert.equal(d.ok,true);assert.equal(d.kind,'auto')});
 
 test('what gates or ships a change never merges by itself',()=>{
  for(const f of ['.github/workflows/tests.yml','.github/workflows/fixer-gate.yml','.github/fixer-gate.json','.github/CODEOWNERS','scripts/pr-gate.mjs','scripts/check-globals.mjs','scripts/deploy.sh','scripts/box-deploy.sh','scripts/box-live.sh','scripts/auto-update.mjs',
-  'scripts/agent-users.sh','scripts/services.sh','scripts/apply-skill-patches.mjs','package.json','code/package.json','code/aqeelos.mjs','code/desktop/main.cjs','docs/cloud-fixer.md','server.mjs','engine/apply.sh','skills/x/SKILL.md','VERSION',
-  'app/issues.mjs','app/cloud-fixer.mjs','app/users.mjs','app/proxy-agent.mjs','app/account-auth.mjs']){
+  'scripts/agent-users.sh','scripts/services.sh','scripts/apply-skill-patches.mjs','package.json','code/package.json','code/aqeelos.mjs','code/desktop/main.cjs','docs/cloud-fixer.md','server.mjs','engine/apply.sh','engine/patches/2026-11-12-x.patch','skills/x/SKILL.md','VERSION',
+  'app/server.mjs','app/issues.mjs','app/cloud-fixer.mjs','app/fixer-actions.mjs','app/users.mjs','app/role-scope.mjs','app/proxy-agent.mjs','app/account-auth.mjs','app/screens.mjs','app/share.mjs']){
   const d=fix([F('app/kirimdev.mjs'),F(f)]);assert.equal(d.ok,false,f);assert.equal(d.kind,'owner');assert.ok(d.why.some(w=>w.includes(f)),f)}});
 
 test('an existing test may not be edited, deleted or renamed away; a rename out of a protected path counts as touching it',()=>{

@@ -176,12 +176,12 @@ ACT['cn-ads']=a=>{const r=Cx.cur,on=a.dataset.on==='1';if(!r)return;const was=a.
 // and the public return address is set first. The tab opens on the click itself (a tab opened after waiting is
 // blocked as a pop-up, so nothing seemed to happen) and the link always shows in the panel.
 ACT['cn-signin']=async a=>{const r=Cx.cur;if(!r)return;const ag=r.owner||'default',st_=Cx.d?.querySelector('.cn-signst');a.disabled=true;
- const w=window.open('about:blank','_blank');
+ const w=window.open('about:blank','_blank');if(w)w.opener=null;
  const say=html=>{if(st_){st_.hidden=false;st_.innerHTML=html}};
- try{const f=await post(UI,'/ui/mcp/start-signin',{agent:ag,name:r.id});const id=f.flow_id||f.id,url=f.authorization_url||f.auth_url||f.url;
-  if(!url){w?.close();say(esc(f.error||'The app did not give a sign-in page. Try again in a minute.'));return}
-  if(w&&!w.closed){try{w.location=url}catch{}}else window.open(url,'_blank','noopener');
-  say(`Finish signing in in the tab that opened, then come back. <a href="${esc(url)}" target="_blank" rel="noopener">Open the sign-in page</a>`);
+ try{const f=await post(UI,'/ui/mcp/start-signin',{agent:ag,name:r.id});const id=f.flow_id||f.id,url=String(f.authorization_url||f.auth_url||f.url||'').trim();
+  if(!/^https?:\/\//i.test(url)){w?.close();say(esc(f.error||'The app did not give a sign-in page. Try again in a minute.'));return}
+  if(w&&!w.closed){try{w.location=url}catch{}}else window.open(url,'_blank','noopener,noreferrer');
+  say(`Finish signing in in the tab that opened, then come back. <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open the sign-in page</a>`);
   for(let i=0;i<150&&Cx.d?.isConnected&&id;i++){await sleep(2000);const s=await H(prof('/mcp/oauth/flows/'+encodeURIComponent(id),ag)).catch(()=>({}));if(/complete|success|done|approved/.test(s.status||'')){toast('Signed in to '+r.name);await Cx.refresh();return}if(/fail|error|expired|cancel/.test(s.status||'')){say('Signing in did not finish ('+esc(pretty(s.status))+(s.error?': '+esc(s.error):'')+'). Try again.');return}}}
  catch(e){w?.close();fail(e)}finally{if(a.isConnected)a.disabled=false}};
 

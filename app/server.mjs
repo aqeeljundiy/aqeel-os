@@ -1,3 +1,4 @@
+import {writeNoFollow} from './safe-write.mjs';
 import {channelsPause,payHook,beforeEngineStop,issueReply} from './route-handlers.mjs';
 import {setStoreHooks,sweepTmp,writeStore} from './store.mjs';
 import {spawn} from 'node:child_process';
@@ -1133,10 +1134,7 @@ const addons=createAddons({DATA});
 // who an add-on was added by, for the admins' list: the person, or the person an agent acts for
 const addonBy=u=>({id:u?.id||null,name:u?.name||(u?.role==='owner'?'Owner':null)});
 const addonByAgent=a=>{const o=users.agentPerson(a);return {id:o?.id||null,name:(o?.name||'Owner')+' (via '+(NAMES[a]||a)+')'}};
-// an action about ONE agent's own connections (its apps and keys, its channels, its Google accounts): an admin, or that
-// agent's owner (11 Nov 2026: an employee could not fix, reconnect or remove anything on his own agent). Install-wide
-// things (branding, plugins, sharing between agents, every agent's list) stay admin-only.
-const ownsAgent=(u,a)=>!!u&&(users.isAdmin(u)||users.level(u,String(a||'default'))==='owner');
+const ownsAgent=(u,a)=>!!u&&users.level(u,String(a||'default'))==='owner';
 users.hooks.revoke=id=>revokeSessions(id);
 const accountAuth=createAccountAuth({users,send,readBody,publicUrl:()=>String(PUBLIC_URL),revoke:id=>revokeSessions(id),signIn:id=>({'set-cookie':'hui='+makeCookie(id)+'; '+cookieAttrs(SESSION_DAYS*86400)}),
 
@@ -1518,7 +1516,7 @@ const plainSecretName=n=>/^SECRET_[A-Z0-9_]{1,54}$/.test(n)||SECRETISH.test(n)&&
 async function saveSecret(base,name,value,{admin=false}={}){if(!admin&&RESERVED_KEY.test(name))throw new Error(name+' is part of how aqeelOS itself is wired; pick another name for this secret.');
  if(!admin&&!plainSecretName(name))throw new Error(name+' is not a name for a secret. Use a name that ends in _KEY, _TOKEN, _SECRET or _PASSWORD, or starts with SECRET_.');const home=base==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',base);
  await editEnv(path.join(home,'.env'),cur=>{const lines=cur.split('\n').filter(l=>!l.startsWith(name+'='));while(lines.length&&lines[lines.length-1]==='')lines.pop();return [...lines,name+'='+value.replace(/[\r\n]/g,''),''].join('\n')});
- const dir=secretDir(base);await mkdir(dir,{recursive:true,mode:0o770});await writeFile(path.join(dir,name),value,{mode:0o660});await secretAccess.saved(base,name)?.catch(()=>{})}   // group-shared: an agent with its own user reads its own lock box; still closed to other agents
+ await writeNoFollow(path.join(homedir(),'workspaces',base),'.secrets/'+name,value,{dirMode:0o770,mode:0o660});await secretAccess.saved(base,name)?.catch(()=>{})}
 const secretHow=(base,name)=>'To enter it on your screen, click the field and call type_secret with name '+name+'. In a command use "$(cat ~/workspaces/'+base+'/.secrets/'+name+')". Never print, echo or show the value.';
 /* One-time secret links (secret-links.mjs, 4 Nov 2026): request_secret_link gives the agent a link to send on Telegram or
    WhatsApp; the person opens it on their phone, outside aqeelOS, and the value is saved like ask_secret's "save" (never as
@@ -2205,7 +2203,7 @@ async function hermesCall(req,res,u,url){
    let store={};try{store=JSON.parse(await readFile(path.join(HERMES_HOME,'webhook_subscriptions.json'),'utf8'))}catch{}
    const subs=(d.subscriptions||[]).map(x=>{const ag=(store[x.name]?.profile)||'default';return {...x,agent:ag,url_path:ag==='default'?'/webhooks/'+x.name:'/webhooks/'+ag+'/'+x.name}}).filter(x=>x.agent===wa);
    return send(res,200,{...d,subscriptions:subs})}
-  // turning webhooks on is for the one shared listener (the main agent's)
+  if(whM&&whM[1]==='enable'&&req.method==='POST'&&!users.isAdmin(u))return send(res,403,{error:'Admins only.'});
   if(whM&&whM[1]==='enable'&&req.method==='POST'&&wa!=='default'){req.url=req.url.replace(/([?&]profile=)[^&]*/,'$1default');let b={};try{b=JSON.parse((body||Buffer.from('{}')).toString('utf8')||'{}')}catch{}b.profile='default';body=Buffer.from(JSON.stringify(b))}
   // the public address takes names of up to 64 characters, so longer ones are refused when made (the main agent's too)
   if(whM&&!whM[1]&&req.method==='POST'&&wa==='default'){body=body||await readRaw(req,65536);let b={};try{b=JSON.parse(body.toString('utf8'))}catch{}if(String(b.name||'').trim().length>64)return send(res,400,{error:'Keep the name to 64 characters or fewer.'})}
@@ -2218,7 +2216,7 @@ async function hermesCall(req,res,u,url){
     const secret=b.secret||randomBytes(24).toString('hex');const args=['-p','default','webhook','subscribe',name,'--route-profile',wa,'--secret',secret];
     if(b.prompt)args.push('--prompt',String(b.prompt));if(b.description)args.push('--description',String(b.description));if(b.events?.length)args.push('--events',b.events.join(','));
     if(b.skills?.length)args.push('--skills',b.skills.join(','));if(b.deliver)args.push('--deliver',String(b.deliver));if(b.deliver_chat_id)args.push('--deliver-chat-id',String(b.deliver_chat_id));
-    if(b.deliver_only)args.push('--deliver-only');if(b.script)args.push('--script',String(b.script));
+    if(b.deliver_only)args.push('--deliver-only');if(b.script){if(!users.isAdmin(u)&&!users.can(u,'unsafe'))return send(res,403,{error:'Script webhooks require unsafe tool access.'});args.push('--script',String(b.script))}
     const {execFile}=await import('node:child_process');const r=await new Promise(d=>execFile(path.join(homedir(),'.local','bin','hermes'),args,{timeout:90000},(e,o,er)=>d({ok:!e,out:String(o||'')+String(er||'')})));
     const er=/^Error:\s*(.+)$/m.exec(r.out)||(/not enabled|webhook channel/i.test(r.out)&&['','Turn on webhooks first.']);
     if(!r.ok||er)return send(res,400,{error:((er&&er[1])||r.out.trim().split('\n').pop()||'Could not create the webhook').slice(0,300)});
@@ -2370,7 +2368,7 @@ async function openBrowser(res,agent){
  if(agent&&await screens.valid(agent)&&(await screens.status(agent)).kind==='desktop'){const e=await screens.displayEnv(agent);if(!e.DISPLAY)return send(res,409,{error:"This agent's screen is off. Start it first."});disp=e;udd=path.join(screens.homeOf(agent),'bot-desktop','browser-profile')}
  // --no-sandbox: Chrome's own sandbox can't start inside this container (Hermes' browser runs the same way);
  // the container plus the network lock are the isolation here.
- const p=spawn(bin,['--no-sandbox','--test-type','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--start-maximized','--user-data-dir='+udd,'about:blank'],{env:{...process.env,...disp},detached:true,stdio:'ignore'});
+ const p=spawn(bin,['--no-sandbox','--test-type','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--start-maximized','--user-data-dir='+udd,'about:blank'],{env:{...process.env,...(disp.DISPLAY?{DISPLAY:disp.DISPLAY}:{}),...(disp.XAUTHORITY?{XAUTHORITY:disp.XAUTHORITY}:{})},detached:true,stdio:'ignore'});
  p.on('error',()=>{});p.unref();send(res,200,{ok:true});
 }
 
@@ -2420,7 +2418,7 @@ const server=createServer(async(req,res)=>{
   if(await boxRoutes(req,res,p,url))return;
   if(await notifyToolsRoutes(req,res,p))return;
   // private Live apps: Traefik asks here before each request (forwardAuth); /live-login sends a signed-in person back with a pass
-  if(p==='/live-auth')return live.auth(req,res,id=>users.user(id)).catch(()=>{if(!res.headersSent){res.writeHead(503);res.end()}});
+  if(p==='/live-auth')return live.auth(req,res,id=>users.user(id),id=>revoked[id]||0).catch(()=>{if(!res.headersSent){res.writeHead(503);res.end()}});
   if(p==='/live-login'&&req.method==='GET')return live.login(req,res,await me(req)).catch(()=>{if(!res.headersSent)send(res,500,'Try again.')});
   if(await hooksRoutes(req,res,p,url))return;
   // an old Approve / Decline link (issues.mjs before 7 Nov 2026): it only shows where the issue is now
@@ -2432,7 +2430,7 @@ const server=createServer(async(req,res)=>{
   if(await codeDeviceRoutes(req,res,p,url))return;
   if(p==='/ui/brand'&&req.method==='GET')return send(res,200,{...await brand.get(),aq:/aqeelos-mark/.test(env.BRAND_LOGO_FALLBACK||'aqeelos-mark'),owner:legalOwner(),pwa:await pwa.info().catch(()=>null)});
   if(p==='/ui/brand/logo'&&req.method==='GET'){const l=await brand.logo();if(!l){res.writeHead(302,{location:env.BRAND_LOGO_FALLBACK||'/assets/aqeelos-mark.svg'});return res.end()}res.writeHead(200,{'content-type':l.type,'cache-control':'public, max-age=86400','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'",'x-content-type-options':'nosniff'});return res.end(l.data)}
-  if(p==='/aqeelos-login'&&req.method==='GET'){res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer'});return res.end(n8n.page())}
+  if(p==='/aqeelos-login'&&req.method==='GET'){res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-frame-options':'DENY','x-content-type-options':'nosniff'});return res.end(n8n.page())}
   if(p==='/aqeelos-login/go'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}
    try{const set=await n8n.go(b.t,b.b);res.writeHead(200,{'content-type':'application/json','cache-control':'no-store','set-cookie':set});return res.end('{"ok":true}')}catch(e){return send(res,400,{error:e.message})}}
   if(p.startsWith('/screen/')){if(!validCookie(req))return send(res,401,'Sign in first.');return screenLink.page(req,res)}

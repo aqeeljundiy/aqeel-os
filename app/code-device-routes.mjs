@@ -17,7 +17,7 @@ export function createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefa
  return async function handle(req,res,p,url){
   // aqeelOS Code (the desktop app) calls these with the key it got when it was paired; nothing else may
   if(p.startsWith('/ui/code/')&&/^Bearer aqc_/.test(req.headers.authorization||'')){const dev=await code.who(String(req.headers.authorization).slice(7));if(!dev)return send(res,401,{error:'This computer is not paired any more. Open Code in aqeelOS to pair it again.'}),true;
-   let who=users.byId(dev.user);if(!who)return send(res,401,{error:'The person this computer was paired for no longer exists.'}),true;
+   let who=users.byId(dev.user);if(!who||who.disabled)return send(res,401,{error:'The person this computer was paired for no longer has access.'}),true;
    // the box's own Code copy is paired as the owner but used by everyone on Code online: listing and asking agents and
    // publishing, models and engine runs act only as a person aqeelOS signed for (x-aq-act: <uid>.<exp>.<sig>, a few
    // minutes), never as the owner. The box's copy is known by the flag aqeelOS set when it paired it, not by its name.
@@ -25,7 +25,7 @@ export function createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefa
    if(BOX&&!onlineCodeOn())return send(res,410,{error:ONLINE_CODE_MSG}),true;   // a leftover workspace on the server is refused too
    if(BOX&&/^\/ui\/code\/(ask|publish|agents|agent-model|run-ticket|engine\/(run|stop|approval))$/.test(p)){const [uid,exp,sg]=String(req.headers['x-aq-act']||'').split('.');
     const ok=!!uid&&Number(exp)>Date.now()&&Number(exp)<Date.now()+600e3&&!!sg&&(()=>{const x=Buffer.from(sg),y=Buffer.from(sign('code-act:'+uid+'.'+exp));return x.length===y.length&&timingSafeEqual(x,y)})();
-    who=ok?users.byId(uid):null;if(!who)return send(res,403,{error:'Online Code can do this only for a signed-in person. Use Code on your own computer for now.'}),true}
+    who=ok?users.byId(uid):null;if(!who||who.disabled)return send(res,403,{error:'Online Code can do this only for a signed-in person. Use Code on your own computer for now.'}),true}
    /* Team folders (Plan 4, 25 Oct 2026): a person's own Code shares a project folder, pushes and pulls, as the person the
       device key is for. git's smart HTTP is at /ui/code/team/git/<id>.git/...; the rest are small JSON calls. The box's own
       copy is used by everyone, so it has no team folders: they live on each person's computer. */
@@ -99,7 +99,8 @@ export function createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefa
      // the other agents attached to this message: the engine may ask them (code_ask_agent) while the turn goes on
      const attached=[a,...new Set((Array.isArray(b.agents)?b.agents:[]).map(String).filter(x=>x!==a))].slice(0,6);for(const x of attached.slice(1))if(!may.includes(x)||await isTestAgent(x))return send(res,403,{error:'You can’t use one of the attached agents.'}),true;
      // a member: within their daily limit (Chat and Code together) and only on models they may use, as in Chat
-     let provider=String(b.provider||''),model=String(b.model||'');{const eff=String(b.effort||''),o=await accountHooks.options?.(a).catch(()=>null);if(o&&provider&&model){const c=buildCatalog(o),m=c.providers.find(x=>x.provider===provider)?.models.find(x=>x.id===model);if(m?.effortIds)model=m.effortIds[eff]||m.effortIds[m.defaultEffort]}}   // model-catalog.mjsif(!/^[\w.:/@+-]{0,120}(\[[0-9]{1,4}[km]\])?$/.test(provider+model))return send(res,400,{error:'Invalid model name.'}),true;   // [1m]: the Claude sign-in's context suffix (15 Nov 2026)
+     let provider=String(b.provider||''),model=String(b.model||'');{const eff=String(b.effort||''),o=await accountHooks.options?.(a).catch(()=>null);if(o&&provider&&model){const c=buildCatalog(o),m=c.providers.find(x=>x.provider===provider)?.models.find(x=>x.id===model);if(m?.effortIds)model=m.effortIds[eff]||m.effortIds[m.defaultEffort]}}   // model-catalog.mjs
+     if(!/^[\w.:/@+-]{0,120}(\[[0-9]{1,4}[km]\])?$/.test(provider+model))return send(res,400,{error:'Invalid model name.'}),true;   // [1m]: the Claude sign-in's context suffix (15 Nov 2026)
      if(!users.isAdmin(who)){const lim=users.limitOf(who);if(lim?.tokens){const t=await usage.today(await listAllProfiles(),who.id,users.ownerOf);if(t.tokens+await code.usedToday(who.id)>=lim.tokens)return send(res,429,{error:'You reached today\'s limit. It resets at midnight.'}),true}
       const allowed=users.allowedModels(who);if(allowed){const d=await agentModel(a),isDef=!model||model===d.model&&(!provider||provider===d.provider);
        if(!isDef){if(!users.modelOk(who,provider,model))return send(res,403,{error:'You can\'t use that model. Ask the owner.'}),true}
@@ -166,7 +167,7 @@ export function createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefa
    // Live: Code publishes a project as a zip (the body), as the person this computer is paired for
    // Live from Code: is an address free, and how is a publish going
    if(p==='/ui/code/live-name'&&req.method==='GET')return send(res,200,await live.nameCheck(who,url.searchParams.get('slug')||'')),true;
-   if(p==='/ui/code/live-status'&&req.method==='GET'){try{const a=await live.check(String(url.searchParams.get('id')||''));return send(res,200,{status:a.stopped?'offline':a.status,error:a.error||'',url:live.urlOf(a.slug)}),true}catch(e){return send(res,404,{error:e.message}),true}}
+   if(p==='/ui/code/live-status'&&req.method==='GET'){try{const a=await live.check(String(url.searchParams.get('id')||''));if(!users.isAdmin(who)&&a.owner&&a.owner!==who.id)return send(res,403,{error:'Not your app.'}),true;return send(res,200,{status:a.stopped?'offline':a.status,error:a.error||'',url:live.urlOf(a.slug)}),true}catch(e){return send(res,404,{error:e.message}),true}}
    if(p==='/ui/code/publish'&&req.method==='POST'){const chunks=[];let n=0;for await(const c of req){n+=c.length;if(n>90e6)return send(res,413,{error:'The project is over 90 MB. Leave big files (videos, data) out of it.'}),true;chunks.push(c)}
     const q=url.searchParams;try{const a=await live.publish(who,{name:q.get('name'),slug:q.get('slug'),repo:q.get('repo'),database:q.get('db')==='1',visibility:q.get('visibility')||undefined,zip:Buffer.concat(chunks)});console.log('live: '+(who.name||who.id)+' published',a.slug);return send(res,200,a),true}catch(e){return send(res,400,{error:e.message}),true}}
    // the people an online project can be shared with (names only)

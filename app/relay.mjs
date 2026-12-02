@@ -3,7 +3,7 @@
 // text, the engine delivers it to the chosen chat, then the job and script are removed. No AI runs, no tokens.
 import {readStore,writeStore} from './store.mjs';
 import {readFile,writeFile,mkdir,rename,rm,readdir} from 'node:fs/promises';
-import {randomBytes,createHmac} from 'node:crypto';
+import {randomBytes,createHmac,timingSafeEqual} from 'node:crypto';
 import path from 'node:path';
 import {LIVE_APP} from './agentops.mjs';
 
@@ -109,7 +109,7 @@ export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links
 
  /* the "notify me" tool agents call: a tiny MCP server, one address per agent, signed so only that agent uses it */
  const sig=a=>createHmac('sha256',SECRET).update('relay:'+a).digest('base64url').slice(0,32);
- async function mcp(agent,token,msg){if(token!==sig(agent))return {status:403,body:{error:'bad token'}};
+ async function mcp(agent,token,msg){const want=sig(agent),a=Buffer.from(String(token||'')),b=Buffer.from(want);if(a.length!==b.length||!timingSafeEqual(a,b))return {status:403,body:{error:'bad token'}};
   const reply=result=>({status:200,body:{jsonrpc:'2.0',id:msg.id,result}});
   if(msg.method==='initialize')return reply({protocolVersion:msg.params?.protocolVersion||'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'aqeelos-notify',version:'1.0.0'}});
   if(msg.method==='notifications/initialized'||msg.id==null)return {status:202,body:null};

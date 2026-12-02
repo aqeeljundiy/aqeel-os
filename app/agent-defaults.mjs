@@ -8,7 +8,8 @@
 // The owner's own accounts (Slack, Notion, Google and so on) are never handed out by these defaults; each agent can
 // connect apps with its own sign-in. Applied at every start (an engine update can reset settings) and to new agents.
 import {writeStore} from './store.mjs';
-import {readFile,writeFile,mkdir,stat,rename,readdir} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,stat,lstat,rename,readdir} from 'node:fs/promises';
+import {writeNoFollow} from './safe-write.mjs';
 import path from 'node:path';
 import {homedir,userInfo} from 'node:os';
 import {execFile} from 'node:child_process';
@@ -66,10 +67,11 @@ export function createAgentDefaults({DATA,giveSkills,trimSkills=async()=>0,locke
   if(!await stat(path.join(PY,'bin','python')).catch(()=>null))await run('/usr/bin/python3',['-m','venv',PY]);
   await new Promise((res,rej)=>execFile(path.join(PY,'bin','pip'),['install','-q','--disable-pip-version-check',...PY_PKGS],{timeout:600000},e=>e?rej(e):res()));
   await run('chmod',['-R','a+rX',PY]);await writeFile(mark,PY_PKGS.join(' '));log('agents\' shared Python ready: '+PY_PKGS.join(', '))})().catch(e=>{pyReady=null;throw e});
- async function agentShell(ws){await sharedPython();const env=path.join(ws,'.aqeelos-env'),line='[ -f ~/.aqeelos-env ] && . ~/.aqeelos-env';
+ async function agentShell(ws){await sharedPython();const line='[ -f ~/.aqeelos-env ] && . ~/.aqeelos-env';
+  const readSafe=async f=>{const p=path.join(ws,f),s=await lstat(p).catch(()=>null);if(s?.isSymbolicLink())throw new Error('symlink not allowed');return s?readFile(p,'utf8').catch(()=>''):''};
   const want='# written by aqeelOS: the shared Python (python, python3, pip) with the skills\' libraries\nexport PATH="'+path.join(PY,'bin')+':$HOME/.local/bin:$PATH"\n';
-  if((await readFile(env,'utf8').catch(()=>''))!==want)await writeFile(env,want);
-  for(const f of ['.bashrc','.profile']){const p=path.join(ws,f),cur=await readFile(p,'utf8').catch(()=>'');if(!cur.includes(line))await writeFile(p,cur+(cur&&!cur.endsWith('\n')?'\n':'')+line+'\n')}}
+  if(await readSafe('.aqeelos-env')!==want)await writeNoFollow(ws,'.aqeelos-env',want);
+  for(const f of ['.bashrc','.profile']){const cur=await readSafe(f);if(!cur.includes(line))await writeNoFollow(ws,f,cur+(cur&&!cur.endsWith('\n')?'\n':'')+line+'\n')}}
  async function ensureOnce(a){const c=await readConfig(a).catch(()=>null);if(!c)return 0;const changes=[];
   const own=!(await trusted()).has(a),ws=path.join(homedir(),'workspaces',a),isolated=own&&await ready(a);
   // the full bundles include the terminal: an agent meant to have its own user gets them only once that user exists

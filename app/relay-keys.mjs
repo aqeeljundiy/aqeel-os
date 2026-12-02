@@ -11,7 +11,7 @@
 import {readFileSync,writeFileSync,existsSync,renameSync,unlinkSync,chmodSync,mkdirSync} from 'node:fs';
 import {readFile,writeFile,readdir,rename,stat} from 'node:fs/promises';
 import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto';import path from 'node:path';
-export const LABELS=['relay:','google-files:','self-runs:','code-bridge:'];
+export const LABELS=['relay:','google-files:','tool-call:','self-runs:','code-bridge:'];
 export const sigOf=(key,label,agent)=>createHmac('sha256',key).update(label+agent).digest('base64url').slice(0,32);
 const FILE=d=>path.join(d,'relay-secret'),PREV=d=>path.join(d,'relay-secret.prev');
 const readPrev=d=>{try{const p=JSON.parse(readFileSync(PREV(d),'utf8'));return p&&typeof p.key==='string'&&p.key.length>=32?p:null}catch{return null}};
@@ -65,5 +65,5 @@ export function healText(text,sign){let n=0,t=String(text);
 export const guardConf=({base,agent,sig})=>'{"base": "'+base+'", "agent": "'+agent+'", "sig": "'+sig+'"}\n';
 // Every signed address of aqeelOS's own routes, hidden wherever text is shown or sent on (logs an agent or a person
 // reads, evidence sent to a fixer). The signature is 32 characters, under what the general "long token" rule catches.
-export const hideSigned=t=>String(t).replace(/(\/(?:mcp\/[\w-]+|run-gate|event-hook|posting-(?:gate|record|check|sending|cancel)|google-files)\/(?:[\w.-]+\/){1,2})[A-Za-z0-9_-]{16,}/g,'$1(hidden)');
+export const hideSigned=t=>String(t).replace(/(\/(?:mcp\/[\w-]+|run-gate|event-hook|posting-(?:gate|record|check|sending|cancel|withdrawn)|google-files|agent-ops|tool-call|fixer-ops|team-message)\/(?:[\w.-]+\/){1,2})[A-Za-z0-9_-]{16,}/g,'$1(hidden)');
 export const hasRelayFile=DATA=>existsSync(FILE(DATA));
