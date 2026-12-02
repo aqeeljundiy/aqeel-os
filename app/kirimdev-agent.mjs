@@ -30,7 +30,7 @@ export function createReviewer({home,live,execute=execFile}){
  return (agent,prompt)=>new Promise((resolve,reject)=>{if(!live)return reject(Error('not on the live box'));
   execute(path.join(home,'.local','bin','hermes'),['-p',agent,'chat','-Q','--source','tool','-t',CUSTOMER_TOOLSET,'-q',prompt],
    {cwd:path.join(home,'workspaces',agent),timeout:120e3,maxBuffer:1e6},(error,out,err)=>error?reject(Error(stoppedWhy(error,out,err))):resolve(cleanImageText(out)))})}
-export function createKirimdevAgent({DATA,home,live,execute=execFile,customer=null}){
+export function createKirimdevAgent({DATA,home,live,execute=execFile,customer=null,retryMs=5000}){
  return async(agent,query,{session,run}={})=>{
   if(!live)throw Error('not on the live box');
   if(!/^kirimdev-[a-f0-9]{64}$/.test(session||''))throw Error('Missing isolated Kirimdev session');
@@ -50,7 +50,11 @@ export function createKirimdevAgent({DATA,home,live,execute=execFile,customer=nu
    // on a fresh thread, so the customer still gets an answer instead of the run failing
    // a thread made under another tool set ("Resume retains gateway session policy ... -t/--toolsets differs", ibd0323fa): the chat
    // moves to one stable second thread per tool set, so it is not stuck and later messages keep that thread's history
-   try{return await go(thread)}catch(e){
+   // the gateway was too busy to answer session.resume / session.create (2 Dec 2026, i2d4739af): nothing was sent, so the same thread is
+   // tried again twice, a few seconds apart, before the run is reported as failed (the caller then waits and tries again by itself)
+   const BUSY=/Gateway did not answer session\.(resume|create)/i;
+   const goBusy=async t=>{for(let i=0;;i++){try{return await go(t)}catch(e){if(i>=2||!BUSY.test(e.message))throw e;await new Promise(r=>setTimeout(r,retryMs*(i+1)))}}};
+   try{return await goBusy(thread)}catch(e){
     if(/Resume retains gateway session policy|toolsets differs/i.test(e.message))return await go('kirimdev-'+createHash('sha256').update(thread+'|toolsets-v2|'+(token?'customer':'plain')).digest('hex'));
     if(!/No session found matching|could not be created/i.test(e.message))throw e;
     return await go('kirimdev-'+createHash('sha256').update(thread+'|fresh|'+randomUUID()).digest('hex'))}

@@ -60,3 +60,11 @@ test('a lost thread ("No session found matching") is tried once more on a fresh 
  assert.equal(seen.length,2);assert.equal(seen[0],s);assert.notEqual(seen[1],s);assert.match(seen[1],/^kirimdev-[a-f0-9]{64}$/);
  const other=createKirimdevAgent({DATA,home:DATA,live:true,execute:(b,args,o,cb)=>cb(Object.assign(Error('exit 1'),{code:1}),'','model busy')});
  await assert.rejects(other('a','q',{session:s}))});
+test('a gateway too busy for session.resume is tried again on the same thread before the run fails (i2d4739af)',async()=>{
+ const DATA=await mkdtemp(path.join(tmpdir(),'kd-busy-'));const threads=[];let n=0;
+ const run=createKirimdevAgent({DATA,home:DATA,live:true,retryMs:1,execute:(bin,args,opts,cb)=>{threads.push(args[args.indexOf('--continue')+1]);
+  if(++n<3)cb({code:1},'',"aqeelOS couldn't start the model connection: Gateway did not answer session.resume. Your message was not sent.");else cb(null,'Halo')}});
+ const session=conversationSession('agent','line','customer');
+ assert.equal(await run('agent','q',{session}),'Halo');assert.equal(n,3);assert.deepEqual([...new Set(threads)],[session]);
+ n=-9;await assert.rejects(run('agent','q',{session}),/Gateway did not answer session.resume/);assert.equal(n,-6,'three tries, then it fails for the caller to wait');
+});
