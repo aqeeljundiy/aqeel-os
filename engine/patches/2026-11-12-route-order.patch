@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..b28f4e0
 --- /dev/null
 +++ b/agent/aqeelos_route.py
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,218 @@
 +"""aqeelOS route order: when a run may leave the model it was asked for.
 +
 +Elkiya, 11 Nov 2026: 9 of 34 fixer runs that asked for a Claude model ran on GPT or Gemini, and so did agents' chats and
@@ -16,7 +16,8 @@ index 0000000..b28f4e0
 +      does not leave the model while the app's policy file says such an account exists;
 +  (b) a background run (fixer, schedule) waits when the reset is near (waitMinutes);
 +  (c) the owner's explicit fallback list (fallback_providers, written by backup-models.mjs from Models > If an account fails),
-+      in its order, only for a failure of the ACCOUNT (billing, used up, signed out), never for a transient error;
++      in its order, only for a failure of the ACCOUNT (billing, used up, signed out), never for a transient error,
++      except in a chat whose retries are all spent: a person is waiting, so the fallback answers rather than nobody;
 +  (d) otherwise the run stops, with the reason in the reply.
 +Every switch and every refusal is one line in <HERMES_HOME>/logs/route-switches.jsonl (asked model, actual model, reason, step);
 +the app reads it (backup-models.mjs) for the run, Usage and Health.
@@ -114,15 +115,22 @@ index 0000000..b28f4e0
 +
 +
 +def decide(*, asked_model: str, cand_model: str, reason=None, message: str = "", policy: dict | None = None,
-+           background: bool = False, reset_in_s: float | None = None) -> tuple[bool, str, str]:
++           background: bool = False, reset_in_s: float | None = None, retries_spent: bool = False) -> tuple[bool, str, str]:
 +    """May a run asked for `asked_model` move to `cand_model`? -> (allowed, step, why).
 +
-+    step: 'same-family' | 'explicit' | 'pool' | 'wait' | 'not-account' ; why: one plain sentence for the reply and the record."""
++    step: 'same-family' | 'explicit' | 'person-waiting' | 'pool' | 'wait' | 'not-account' ; why: one plain sentence for the reply and the record."""
 +    policy = policy or {}
 +    if family_of(asked_model) and family_of(asked_model) == family_of(cand_model):
 +        return True, "same-family", "the same model family"
 +    cls = failure_class(reason, message)
 +    if cls != "account":
++        # Elkiya, 2 Dec 2026: Donna told Finances "I couldn't reach any of my models" three times (a 9-minute Claude throttle,
++        # then a stream error) while GPT-6 Luna, the owner's fallback, had room. A chat whose retries are spent moves on;
++        # a background run (fixer, schedule) still stops and runs again later.
++        if retries_spent and not background:
++            return True, "person-waiting", (
++                "a person is waiting and every retry failed (" + (reason_name(reason) or "no failure named")
++                + "), so the owner's fallback list is used")
 +        return False, "not-account", (
 +            "it is not a failure of the account (" + (reason_name(reason) or "no failure named")
 +            + "), so aqeelOS does not switch to another model; it retries instead")
@@ -176,8 +184,10 @@ index 0000000..b28f4e0
 +        return False
 +
 +
-+def gate(agent, reason, message, fb_provider, fb_model, reset_at=None, home=None, now: float | None = None) -> tuple[bool, str]:
-+    """The engine's hook (chat_completion_helpers.try_activate_fallback): may this candidate be used? Records a refusal."""
++def gate(agent, reason, message, fb_provider, fb_model, reset_at=None, home=None, now: float | None = None,
++         final: bool = False) -> tuple[bool, str]:
++    """The engine's hook (chat_completion_helpers.try_activate_fallback): may this candidate be used? Records a refusal.
++    final: the call after the attempt cycle's retries are spent (turn_api_error.settle_unrecovered_error)."""
 +    try:
 +        primary = getattr(agent, "_primary_runtime", None) or {}
 +        asked = str(primary.get("model") or getattr(agent, "model", "") or "")
@@ -185,7 +195,7 @@ index 0000000..b28f4e0
 +        env_kind = run_kind(platform=platform)
 +        ok, step, why = decide(
 +            asked_model=asked, cand_model=fb_model, reason=reason, message=message, policy=load_policy(home, now),
-+            background=is_background(platform=platform), reset_in_s=reset_in(reset_at, now))
++            background=is_background(platform=platform), reset_in_s=reset_in(reset_at, now), retries_spent=final)
 +        if not ok:
 +            note({"denied": True, "kind": env_kind, "platform": platform, "session": str(getattr(agent, "session_id", "") or ""),
 +                  "asked": asked, "candidate": str(fb_model), "candidateProvider": str(fb_provider),
@@ -208,37 +218,41 @@ index 0000000..b28f4e0
 +        note({"kind": run_kind(platform=platform), "platform": platform, "session": str(getattr(agent, "session_id", "") or ""),
 +              "asked": asked, "askedProvider": str(primary.get("provider") or old_provider or ""),
 +              "actual": str(fb_model), "actualProvider": str(fb_provider), "reason": reason_name(reason),
-+              "step": "same-family" if family_of(asked) == family_of(fb_model) else "explicit", "why": why}, home)
++              "step": "same-family" if family_of(asked) == family_of(fb_model)
++              else "person-waiting" if str(why).startswith("a person is waiting") else "explicit", "why": why}, home)
 +    except Exception:
 +        pass
 diff --git a/agent/chat_completion_helpers.py b/agent/chat_completion_helpers.py
 index 6b21961..676382a 100644
 --- a/agent/chat_completion_helpers.py
 +++ b/agent/chat_completion_helpers.py
-@@ -2051,7 +2051,7 @@ def _buffer_fallback_notice(agent, notice: str) -> None:
+@@ -2051,7 +2051,8 @@ def _buffer_fallback_notice(agent, notice: str) -> None:
          agent._pending_fallback_notice = [str(pending), notice] if pending else [notice]
  
  
 -def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=None) -> bool:
-+def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=None, message: str | None = None) -> bool:
++def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=None, message: str | None = None,
++                          final: bool = False) -> bool:
      """Switch to the next fallback model/provider in the chain; False when exhausted. Swaps client,
      model slug and provider in place so the retry loop continues on the new backend; client
      construction goes through resolve_provider_client (no duplicated provider→key mappings)."""
-@@ -2072,6 +2072,13 @@ def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=
+@@ -2072,6 +2073,15 @@ def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=
          fb_model = (fb.get("model") or "").strip()
          if _should_skip_fallback_candidate(agent, fb, fb_key, fb_provider, fb_model, unavailable):
              continue
 +        # aqeelos:route-order: only an account failure may leave the asked model, never while the pool has room or a
 +        # background run's reset is near; every refusal and every switch is recorded (agent/aqeelos_route.py)
 +        from agent.aqeelos_route import gate as _aq_gate
-+        _aq_ok, _aq_why = _aq_gate(agent, reason, message, fb_provider, fb_model, reset_at)
++        _aq_ok, _aq_why = _aq_gate(agent, reason, message, fb_provider, fb_model, reset_at, final=final)
 +        if not _aq_ok:
 +            logger.warning("aqeelos-route-refused: %s/%s not used: %s", fb_provider, fb_model, _aq_why)
++            if getattr(agent, "_aq_refused_index", None) is None:
++                agent._aq_refused_index = agent._fallback_index - 1  # offered again once the retries are spent
 +            continue
  
          try:
              from agent.route_binding import bind_route_entry
-@@ -2096,6 +2103,8 @@ def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=
+@@ -2096,6 +2106,8 @@ def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=
              agent._provider_fallback_active = True
              agent._provider_fallback_route = (str(fb_model), str(fb_provider))
              _log_fallback_activated(agent, reason, old_model, old_provider, fb_model, fb_provider)
@@ -260,12 +274,18 @@ index d82217d..b7d191b 100644
                  # Direct ``return _verdict("break")`` is load-bearing: the restart handler
                  # re-runs the pre-API preflight against the fallback's context window.
                  active_system_prompt = _arm_fallback_restart(agent, api_messages, active_system_prompt, _retry)
-@@ -390,7 +390,7 @@ def settle_unrecovered_error(
+@@ -390,7 +390,13 @@ def settle_unrecovered_error(
          if agent._has_pending_fallback():
              agent._buffer_diagnostic_status(f"⚠️ Max retries ({max_retries}) exhausted — trying fallback...")
          reset_at = error_context.get("reset_at") if isinstance(error_context, dict) else None
 -        if agent._try_activate_fallback(reason=classified.reason, reset_at=reset_at):
-+        if agent._try_activate_fallback(reason=classified.reason, reset_at=reset_at, message=classified.message):
++        # aqeelos:route-order: the retries are spent. A candidate refused earlier in this cycle (an eager switch on a short
++        # 429) is offered again, and a chat may now use it: a person is waiting (agent/aqeelos_route.py, "person-waiting")
++        _aq_ri = getattr(agent, "_aq_refused_index", None)
++        agent._aq_refused_index = None
++        if _aq_ri is not None and _aq_ri < agent._fallback_index:
++            agent._fallback_index = _aq_ri
++        if agent._try_activate_fallback(reason=classified.reason, reset_at=reset_at, message=classified.message, final=True):
              # Direct ``return _verdict("break")`` is load-bearing: the restart handler
              # re-runs the pre-API preflight against the fallback's context window.
              active_system_prompt = _arm_fallback_restart(agent, api_messages, active_system_prompt, _retry)
@@ -305,7 +325,7 @@ new file mode 100644
 index 0000000..54d5c1d
 --- /dev/null
 +++ b/tests/agent/test_aqeelos_route.py
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,140 @@
 +"""Route order (agent/aqeelos_route.py): a run leaves the model it was asked for only in the owner's order."""
 +import json
 +import time
@@ -424,3 +444,25 @@ index 0000000..54d5c1d
 +        def _primary_runtime(self):
 +            raise RuntimeError("boom")
 +    assert r.gate(Bad(), Reason("billing"), "", "p", "m", home=tmp_path)[0] is True
++
++
++def test_a_chat_whose_retries_are_spent_uses_the_fallback():
++    # Elkiya, 2 Dec 2026: a 9-minute Claude throttle ("a short limit, the account is fine") and a stream error left Finances
++    # with "I couldn't reach any of my models" three times while the owner's fallback had room
++    msg = "Server is temporarily limiting requests (a short limit, the account is fine) · bili is holding outbound sends"
++    for reason in ("rate_limit", "unknown", "timeout", None):
++        kw = dict(asked_model="claude-opus-5[1m]", cand_model="gpt-6-luna", reason=Reason(reason) if reason else None, message=msg)
++        assert r.decide(**kw)[:2] == (False, "not-account")
++        assert r.decide(retries_spent=True, **kw)[:2] == (True, "person-waiting")
++        assert r.decide(retries_spent=True, background=True, **kw)[:2] == (False, "not-account")
++
++
++def test_gate_lets_a_spent_chat_through_and_records_the_step(tmp_path):
++    msg = "Server is temporarily limiting requests (a short limit, the account is fine)"
++    assert r.gate(Agent(), Reason("rate_limit"), msg, "openai-codex", "gpt-6-luna", home=tmp_path)[0] is False
++    ok, why = r.gate(Agent(), Reason("rate_limit"), msg, "openai-codex", "gpt-6-luna", home=tmp_path, final=True)
++    assert ok is True and why.startswith("a person is waiting")
++    assert r.gate(Agent(platform="cron"), Reason("rate_limit"), msg, "openai-codex", "gpt-6-luna", home=tmp_path, final=True)[0] is False
++    a = Agent()
++    r.switched(a, Reason("rate_limit"), a.model, a.provider, "gpt-6-luna", "openai-codex", why, home=tmp_path)
++    assert _lines(tmp_path)[-1]["step"] == "person-waiting"

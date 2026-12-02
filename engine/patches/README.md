@@ -145,6 +145,11 @@ imports) and one hook in `try_activate_fallback` (`agent/chat_completion_helpers
 3. a background run (fixer `AQEELOS_FIXER=1`, schedule `platform=cron`) waits when the provider's reset is within `waitMinutes`;
 4. then the owner's explicit list (`fallback_providers`, written from Models › If an account fails), in its order; else the run stops and
    the reply says why.
+5. one exception to 1 (2 Dec 2026): a chat whose retries are all spent uses the owner's list (step `person-waiting`), because a person
+   is waiting. Elkiya, 2 Dec: Donna answered Finances "I couldn't reach any of my models" three times, during a 9-minute Claude throttle
+   ("a short limit, the account is fine") and a stream error, while GPT-6 Luna had room. Only the call after the retries
+   (`turn_api_error.settle_unrecovered_error`, `final=True`) may do this, so a short blip still retries on Claude. A candidate refused
+   by an earlier eager switch in the same cycle is offered again there (`agent._aq_refused_index`). A fixer or schedule still stops and runs later.
 
 Every switch and every refusal is a line in `<home>/logs/route-switches.jsonl` (asked model, actual model, reason, step, kind chat /
 schedule / fixer). The app reads them (backup-models.mjs) for Health (System › Health › Tools and schedules, the fixer card), Usage
