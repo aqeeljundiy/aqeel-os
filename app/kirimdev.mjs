@@ -340,6 +340,10 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     // result now says the line does receive, slowly
     {const late=lateProbe(st.probes?.[agent],String(m.text||''),now());if(late){st.probes[agent]=late;log('kirimdev '+agent+': delivery check: '+late.why)}}
     continue}
+   // a reaction (🙏 👍 ❤️ on a message) is the customer acknowledging, not asking: it never starts a reply (2 Dec 2026, Dillah on
+   // biomarkers-support: the team closed the chat with "sehat selalu kaa", she reacted 🙏 two hours later, and the agent answered
+   // "fotonya sudah kami terima" about a payment photo from the day before). It still opens WhatsApp's 24 hours (above). Polling skips them too.
+   if(m.type==='reaction'){log('kirimdev '+agent+': '+tail(m.from)+' reacted to a message; not answered');continue}
    const tester=isTester(line,m);
    if(tester&&m.conversationId&&(line.testers||[]).some(t=>t.conversationId===m.conversationId))st.testerNums[rk]=m.conversationId;else if(!tester)delete st.testerNums[rk];
    if(mode==='test'&&!tester){log('kirimdev '+agent+': a message from a number that is not a tester (Test mode), not answered');continue}

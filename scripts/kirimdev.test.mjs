@@ -838,3 +838,12 @@ test('AI hours are saved from the line dialog: days 0 to 6, times like 22:00, st
  assert.deepEqual((await line()).settings.hours,{ai:[{days:ALL,from:'22:00',to:'07:00'},{days:[1],from:'09:00',to:'12:00'}]});
  await t.k.saveLine('cove-support',{persona:'Sam'});assert.equal((await line()).settings.hours.ai.length,2,'a save without hours keeps them');
  await save({ai:[]});assert.equal((await line()).settings.hours,null);assert.equal((await line()).modeNow,'live','no hours: Live all day')});
+
+// 2 Dec 2026, Dillah on biomarkers-support: the team had closed the chat, she reacted 🙏, and the agent answered about an old photo
+test('a reaction never starts a reply, but a real message after it is answered',async()=>{
+ const t=await make({mode:'live'});
+ const react=JSON.parse(meta('628123','x','wamid.r1'));const m=react.entry[0].changes[0].value.messages[0];delete m.text;m.type='reaction';m.reaction={message_id:'wamid.old',emoji:'🙏'};
+ await t.post(JSON.stringify(react));await t.settle();
+ assert.equal(t.asked.length,0,'the agent did not run');assert.equal(t.sent.length,0,'nothing sent');assert.equal(t.due.size,0,'nothing waiting');
+ await t.post(meta('628123','kak paketnya kapan sampai?','wamid.m2'));await t.settle();assert.equal(t.asked.length,1,'a real message is answered');
+ assert.doesNotMatch(t.asked[0][1],/\[reaction\]/)});
