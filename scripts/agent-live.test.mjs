@@ -197,3 +197,16 @@ print(json.dumps([
     bool(m.pop_turn_abort("s2","t9")),
 ]))`);
  assert.deepEqual(r,[true,true,true,true,true,true,true,true,true,true])});
+test('gateway loop watch: a thread blocked in a C call (its Python caller innermost) counts only when it used CPU; the line says which threads used it (3 Dec 2026)',()=>{
+ const py=code=>JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,importlib.util as u,types
+s=u.spec_from_file_location("g",sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)
+F=lambda f,n,l,b=None: types.SimpleNamespace(f_code=types.SimpleNamespace(co_filename="/x/"+f,co_name=n),f_lineno=l,f_back=b)
+${code}`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
+ const r=py(`pump=F("mcp_tool_config.py","_pump",84)
+work=F("json/encoder.py","iterencode",200)
+c1,c2={},{}
+a=m.loop_sample({1:pump,2:work},{1:"mcp-stderr",2:"MainThread"},c1,active={2})
+b=m.loop_sample({1:pump,2:work},{1:"mcp-stderr",2:"MainThread"},c2)
+s=m.loop_summary([0.001],c1,1,a,1000.0,cpu={"MainThread":250,"mcp-stderr":0})
+print(json.dumps([a,list(c1),b,s["cpuSec"][0],"cpuSec" in m.loop_summary([],{},0,0,1.0)]))`);
+ assert.deepEqual(r,[1,['MainThread | encoder.py:iterencode:200'],2,['MainThread',2.5],false])});

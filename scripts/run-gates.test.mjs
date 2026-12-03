@@ -10,10 +10,10 @@ const T=Date.parse('2026-11-11T15:00:00Z');
 const sched=expr=>({kind:'cron',expr,display:expr});
 const job=(id,name,o={})=>({id,name,prompt:'x',script:null,no_agent:false,enabled:true,state:'scheduled',schedule:sched('*/10 * * * *'),next_run_at:'2026-11-11T22:10:00.000000+07:00',...o});
 
-async function make(jobsByAgent,{now=T,approved}={}){const root=await mkdtemp(path.join(tmpdir(),'gates-'));const H=path.join(root,'hermes'),DATA=path.join(root,'data'),WORK=path.join(root,'work');
+async function make(jobsByAgent,{now=T,approved,rq=null}={}){const root=await mkdtemp(path.join(tmpdir(),'gates-'));const H=path.join(root,'hermes'),DATA=path.join(root,'data'),WORK=path.join(root,'work');
  for(const [a,jobs] of Object.entries(jobsByAgent)){const h=a==='default'?H:path.join(H,'profiles',a);await mkdir(path.join(h,'cron'),{recursive:true});await mkdir(path.join(h,'scripts'),{recursive:true});
   await writeFile(path.join(h,'cron','jobs.json'),JSON.stringify({jobs,updated_at:'x'},null,2))}
- const locks=[];const G=createRunGates({HERMES_HOME:H,DATA,WORK,PORT:4400,sig:a=>'sig-'+a,lock:async(f,fn)=>{locks.push(f);return fn()},now:()=>now,log:()=>{}});
+ const locks=[];const G=createRunGates({rq,HERMES_HOME:H,DATA,WORK,PORT:4400,sig:a=>'sig-'+a,lock:async(f,fn)=>{locks.push(f);return fn()},now:()=>now,log:()=>{}});
  const jobsOf=async a=>JSON.parse(await readFile(path.join(a==='default'?H:path.join(H,'profiles',a),'cron','jobs.json'),'utf8')).jobs;
  const logTo=async(a,t)=>{const d=path.join(a==='default'?H:path.join(H,'profiles',a),'logs');await mkdir(d,{recursive:true});await writeFile(path.join(d,'agent.log'),t)};
  return {G,H,DATA,WORK,locks,jobsOf,logTo,root}}
@@ -95,6 +95,14 @@ test('check: no pause means go, counted as a run; a job we do not know also goes
  const {G,DATA}=await make({sales:[job('p1','plain')]},{now:T});
  assert.equal((await G.check('sales','p1')).trim().split('\n').pop(),'{"wakeAgent": true}');assert.equal((await G.check('sales','ghost')).trim().split('\n').pop(),'{"wakeAgent": true}');
  assert.equal(JSON.parse(await readFile(path.join(DATA,'run-gates.json'),'utf8')).jobs['sales/p1'].runs,1)});
+
+test('check: a schedule waits in the engine\'s queue before it goes and says how long; Run now does not wait (3 Dec 2026)',async()=>{
+ const asked=[];const rq={slot:async(kind,o)=>{asked.push([kind,o.label]);return {waitedMs:3*60e3,forced:false}}};
+ const {G}=await make({sales:[job('p1','plain'),job('p2','other')]},{now:T,rq});
+ const a=await G.check('sales','p1');assert.equal(a.trim().split('\n').pop(),'{"wakeAgent": true}');assert.match(a,/waited 3 min for the engine to have room/);
+ assert.deepEqual(asked,[['schedule','sales "plain"']]);
+ G.noteManual('sales','p2');const b=await G.check('sales','p2');assert.equal(b.trim().split('\n').pop(),'{"wakeAgent": true}');assert.equal(asked.length,1,'Run now is not queued');
+ assert.match(gateBody({port:4400,agent:'sales',jobId:'p1',sig:'s'}),/curl -sf -m 1500 "\$U"/,'the gate script waits long enough for the queue')});
 
 test('check: a job\'s own check saying nothing to do is counted as a skip',async()=>{
  const {G}=await make({sales:[job('p1','plain')]},{now:T});const a=await G.check('sales','p1',{nothing:true});assert.equal(a.trim().split('\n').pop(),'{"wakeAgent": false}');assert.equal((await G.view()).jobs[0].skippedBy['nothing to do'],1)});

@@ -1,0 +1,45 @@
+// Busy-aware run queue (3 Dec 2026). About 20 model runs at once (each a `claude` process the engine starts and whose stream
+// the one engine process reads) froze the engine for up to 42 s at a time: "Gateway connection failed", a schedule that could
+// not start, a good change of Continue Support undone. The box had CPU to spare; the engine process did not.
+// The load is counted where every run shows, whoever started it (app chats, Kirimdev, Telegram, the engine's own schedules,
+// the fixer): the live `claude` processes of this user. Background work (schedules, fixer runs, checks) waits for room, in
+// priority order and one start at a time; chats with customers and the owner never wait here.
+import {readdirSync,readFileSync} from 'node:fs';
+
+// how many model runs the engine can carry before background work waits; the AQEELOS_MAX_MODEL_RUNS env overrides.
+// The fixer waits for more room than a schedule.
+export const RUN_ROOM={limit:10,fixerHeadroom:2,pollMs:2000,cacheMs:2000,startMs:15e3};
+const RANK={schedule:1,check:2,fixer:3};
+
+// live processes named `comm` owned by this user (one /proc pass; 0 where there is no /proc)
+export function countModelProcs({proc='/proc',comm='claude',uid=process.getuid?.()}={}){let n=0,dirs;
+ try{dirs=readdirSync(proc)}catch{return 0}
+ for(const d of dirs){if(!/^\d+$/.test(d))continue;
+  try{if(readFileSync(proc+'/'+d+'/comm','utf8').trim()!==comm)continue;
+   if(uid!=null){const m=/^Uid:\s+(\d+)/m.exec(readFileSync(proc+'/'+d+'/status','utf8'));if(!m||+m[1]!==uid)continue}
+   n++}catch{}}
+ return n}
+
+export function roomLimit(env=process.env){const v=Number(env.AQEELOS_MAX_MODEL_RUNS);return Number.isFinite(v)&&v>=2?Math.floor(v):RUN_ROOM.limit}
+
+export function createRunQueue({count=()=>countModelProcs(),limit=()=>RUN_ROOM.limit,now=()=>Date.now(),sleep=ms=>new Promise(r=>setTimeout(r,ms)),log=()=>{},pollMs=RUN_ROOM.pollMs,cacheMs=RUN_ROOM.cacheMs}={}){
+ let seen={n:0,at:-Infinity},seq=0;const waiting=[],starts=[];
+ // a run let through a moment ago may not be a process yet: it counts for RUN_ROOM.startMs
+ const load=()=>{const t=now();if(t-seen.at>=cacheMs)seen={n:Number(count())||0,at:t};while(starts.length&&t-starts[0]>=RUN_ROOM.startMs)starts.shift();return seen.n+starts.length};
+ const roomFor=kind=>Math.max(1,limit()-(kind==='fixer'?RUN_ROOM.fixerHeadroom:0));
+ // is there room for this kind right now, with nobody of a higher rank waiting? take() also counts it as started. For callers
+ // that try again on their own next tick (the fixer).
+ const room=kind=>load()<roomFor(kind)&&!waiting.some(w=>w.rank<(RANK[kind]||9));
+ const take=kind=>{if(!room(kind))return false;starts.push(now());return true};
+ // wait until there is room and this waiter is first in line (rank, then arrival); after maxWait it goes ahead anyway (a run is
+ // never lost to the queue). -> {waitedMs, forced}
+ async function slot(kind='schedule',{maxWait=20*60e3,label=''}={}){const me={kind,rank:RANK[kind]||9,seq:++seq,at:now()};waiting.push(me);
+  try{for(;;){waiting.sort((a,b)=>a.rank-b.rank||a.seq-b.seq);const t=now(),waited=t-me.at;
+    if(waited>=maxWait){log('run queue: '+(label||kind)+' waited '+Math.round(waited/60e3)+' min; starts anyway (engine at '+load()+' runs)');starts.push(t);return {waitedMs:waited,forced:true}}
+    if(waiting[0]===me&&room(kind)){starts.push(t);if(waited>0)log('run queue: '+(label||kind)+' starts after '+Math.round(waited/1000)+' s');return {waitedMs:waited,forced:false}}
+    await sleep(pollMs)}}
+  finally{waiting.splice(waiting.indexOf(me),1)}}
+ return {load,room,take,slot,status:()=>({runs:load(),limit:limit(),waiting:waiting.map(w=>w.kind)})}}
+
+// the box's one queue (server.mjs passes it as rq to the run gates, the fixer and the agent-versions watch)
+export const RQ=createRunQueue({limit:()=>roomLimit(),log:m=>console.log(m)});
