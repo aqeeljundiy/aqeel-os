@@ -744,6 +744,12 @@ test('the wait settings are checked when saved, and kept',async()=>{const t=awai
  assert.equal(c.lines['cove-support'].quietSec,45);assert.equal(c.lines['cove-support'].maxWaitSec,120)});
 
 // the check before sending (kirim-review.mjs, 14 Nov 2026): a draft that misreads or misses a question is written again, then a person gets it
+test('the check before sending is told the promo codes quote_order settled, and a sync or failing lookup never stops the reply (3 Dec 2026)',async()=>{
+ for(const codesSince of [()=>[{code:'ASAL123',ok:false,why:'not on the list'}],async()=>[{code:'ASAL123',ok:false,why:'not on the list'}],()=>{throw Error('x')},async()=>{throw Error('x')}]){const seen=[];
+  const t=await make({mode:'live',kd:{codesSince},agentSays:'Kode ASAL123 belum aktif ya kak',reviewReply:async(a,prompt)=>{seen.push(prompt);return '{"ok":true}'}});
+  await t.post(meta('628123','kode ASAL123 bisa?'));await t.settle();
+  assert.deepEqual(t.sent.map(b=>b.text?.body),['Kode ASAL123 belum aktif ya kak']);
+  if(codesSince.toString().includes('ASAL123'))assert.match(seen[0],/checked the promo code ASAL123 with quote_order[\s\S]*NOT accepted/)}});
 test('the check before sending holds a draft that misses the question; the agent rewrites it with the reasons',async()=>{const seen=[];let n=0;
  const t=await make({mode:'live',agentSays:q=>/check before sending found problems/.test(q)?'Dosis 1.5 mg itu serum saja kak, belum termasuk water.':'Halo kak',
   reviewReply:async(a,prompt)=>{seen.push(prompt);return ++n===1?'{"ok":false,"problems":["it does not answer whether 1.5 mg includes the water"]}':'{"ok":true}'}});

@@ -538,7 +538,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   for(const f of Array.isArray(line.reviewFacts)?line.reviewFacts.slice(0,20):[])if(String(f).trim())facts.push(String(f).trim().slice(0,400));
   if(protocol)facts.push(PROTOCOL_FACT);
   // promo codes quote_order checked for this customer during this answer (customer-tools.mjs noteCode): the check sees only the chat
-  for(const c of codesSince&&from?await codesSince(agent,from,since).catch(()=>[]):[])facts.push('aqeelOS checked the promo code '+c.code+' with quote_order while writing this reply (price list, then the store where the line has one): '+(c.ok?'it is valid.':'it was NOT accepted'+(c.why?' ('+c.why+')':'')+'. Telling the customer it was checked and is not valid or not active is backed by this.'));
+  for(const c of codesSince&&from?await Promise.resolve().then(()=>codesSince(agent,from,since)).catch(()=>[])||[]:[])facts.push('aqeelOS checked the promo code '+c.code+' with quote_order while writing this reply (price list, then the store where the line has one): '+(c.ok?'it is valid.':'it was NOT accepted'+(c.why?' ('+c.why+')':'')+'. Telling the customer it was checked and is not valid or not active is backed by this.'));
   // the line's price list held by aqeelOS (price-catalog.mjs, what quote_order and create_payment charge): the check never saw it and held
   // right prices as "not backed by any source" (Gilang's Tirzepatide 10mg Rp3.600.000, 17 Nov 2026)
   const cat=await catalog.of(agent).catch(()=>null),pl=Object.values(cat?.products||{}).slice(0,80);
