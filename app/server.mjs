@@ -1,6 +1,8 @@
 import {writeNoFollow} from './safe-write.mjs';
 import {channelsPause,payHook,beforeEngineStop,issueReply} from './route-handlers.mjs';
-import {setStoreHooks,sweepTmp,writeStore} from './store.mjs';
+import {setStoreHooks,sweepTmp,writeStore,atomicWrite,flushStores} from './store.mjs';
+import {installShutdown,tailSync} from './shutdown.mjs';
+import {singleFlight} from './loop-guard.mjs';
 import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {setDefaultResultOrder} from 'node:dns';
@@ -242,7 +244,7 @@ let longOne=null;const longFetch=()=>{if(!longOne){const d=globalThis[Symbol.for
 // a provider's name as the chat's model menu shows it (core.js provLabel)
 const codeProvName=p=>{const s=String(p?.slug||''),n=String(p?.name||s);if(s==='moa')return 'Team of models';if(/claude-subscription|^claude-code/.test(s))return 'Claude';if(/codex/.test(s))return 'ChatGPT';if(s==='openrouter')return 'OpenRouter';if(/gemini/.test(s))return 'Gemini';return n.replace(/\s*\((experimental|beta)\)$/i,'')};
 function liveStart(key,user){const rec={user,chunks:[],size:0,subs:new Set(),done:false,t:Date.now(),last:Date.now(),gw:gwPidNow};LIVE.set(key,rec);return rec}
-setInterval(()=>{for(const [k,r] of LIVE)if(!r.done&&!r.asking&&Date.now()-r.last>20*60e3){console.warn('live stream idle for 20 min, ending it:',k);liveEnd(k,r)}},60000).unref();
+setInterval(()=>{for(const [k,r] of LIVE)if(!r.done&&Date.now()-r.last>(r.asking?4*3600e3:20*60e3)){console.warn('live stream idle, ending it:',k);liveEnd(k,r)}},60000).unref();
 function liveEnd(key,rec){if(rec.done)return;rec.done=true;resumeLiveEnd(rec);saveThinking(key,rec);for(const r of rec.subs)r.end();rec.subs.clear();setTimeout(()=>{if(LIVE.get(key)===rec)LIVE.delete(key)},120000)}
 // A file from the engine's file routes (an agent may have written it) is shown inline only when it is a picture, sound, video or
 // PDF; everything else (html, svg, js, xml...) is a download of plain bytes, sandboxed (audit B-M3, 12 Nov 2026).
@@ -260,16 +262,15 @@ function proxy(req,res,target,prefix,authHeaders,{transform,body,live}={}){
  Object.assign(headers,authHeaders,{host:target.host});
  if(body!==undefined){delete headers['transfer-encoding'];headers['content-length']=String(body.length)}
  if(transform)delete headers['accept-encoding'];
- const up=httpRequest({hostname:target.hostname,port:target.port,path:upstreamPath,method:req.method,headers},r=>{
-  // a reply the engine refused never started: its journal entry (resume.mjs) ends here
+ const up=httpRequest({hostname:target.hostname,port:target.port,path:upstreamPath,method:req.method,headers,...(live?{}:{timeout:120000})},r=>{
   if(live?.jid&&!((r.statusCode||500)<300&&String(r.headers['content-type']||'').includes('text/event-stream')))resume.end(live.jid);
   const out={...r.headers};delete out['set-cookie'];delete out['content-security-policy'];
   if(String(r.headers['content-type']||'').includes('text/event-stream')){out['cache-control']='no-cache';out['x-accel-buffering']='no';res.socket?.setNoDelay(true)}
-  if(transform&&String(r.headers['content-type']||'').includes('json')){const chunks=[];r.on('data',c=>chunks.push(c));r.on('end',async()=>{let txt=Buffer.concat(chunks).toString('utf8');
+  if(transform&&String(r.headers['content-type']||'').includes('json')){const chunks=[];let sz=0;r.on('data',c=>{sz+=c.length;if(sz>32e6)r.destroy();else chunks.push(c)});r.on('error',()=>{if(!res.headersSent)send(res,502,{error:'Upstream interrupted'})});r.on('end',async()=>{let txt=Buffer.concat(chunks).toString('utf8');
     if((r.statusCode||500)<300){try{txt=JSON.stringify(await transform(JSON.parse(txt)))}catch{res.writeHead(502,{'content-type':'application/json',...security});return res.end('{"error":"Could not check what you may see. Try again."}')}}delete out['content-length'];delete out['content-encoding'];res.writeHead(r.statusCode||502,{...out,...security});res.end(txt)});return}
   if(live&&(r.statusCode||500)<300&&String(r.headers['content-type']||'').includes('text/event-stream')){
    const rec=liveStart(live.key,live.user);rec.jid=live.jid||'';res.writeHead(r.statusCode,{...out,...security});
-   r.on('data',c=>{rec.last=Date.now();rec.size+=c.length;rec.chunks.push(c);if(rec.size>8e6){const head=rec.chunks.slice(0,40);let tail=[],sz=0;for(let i=rec.chunks.length-1;i>=40&&sz<4e6;i--){tail.unshift(rec.chunks[i]);sz+=rec.chunks[i].length}rec.chunks=[...head,...tail];rec.size=rec.chunks.reduce((a,b)=>a+b.length,0)}{const t=c.toString('utf8');if(!rec.runId){const m=/"run_id"\s*:\s*"([^"]+)"/.exec(t);if(m){rec.runId=m[1];runOwner.set(m[1],{user:rec.user,t:Date.now()});if(runOwner.size>2000)for(const k of [...runOwner.keys()].slice(0,500))runOwner.delete(k)}}if(/approval\.request/.test(t))rec.asking=true;if(/approval\.responded/.test(t))rec.asking=false;{const mt=/(?:"type"\s*:\s*"|^event: *|\nevent: *)run\.(completed|failed|cancelled|interrupted)\b/.exec(t);if(mt)rec.term=mt[1]}}if(!res.writableEnded&&!res.destroyed)res.write(c);for(const sub of rec.subs)sub.write(c)});
+   r.on('data',c=>{rec.last=Date.now();rec.size+=c.length;rec.chunks.push(c);if(rec.size>8e6){const head=rec.chunks.slice(0,40);let tail=[],sz=0;for(let i=rec.chunks.length-1;i>=40&&sz<4e6;i--){tail.unshift(rec.chunks[i]);sz+=rec.chunks[i].length}rec.chunks=[...head,...tail];rec.size=rec.chunks.reduce((a,b)=>a+b.length,0)}{const t=c.toString('utf8');if(!rec.runId){const m=/"run_id"\s*:\s*"([^"]+)"/.exec(t);if(m){rec.runId=m[1];runOwner.set(m[1],{user:rec.user,t:Date.now()});if(runOwner.size>2000)for(const k of [...runOwner.keys()].slice(0,500))runOwner.delete(k)}}if(/approval\.request/.test(t))rec.asking=true;if(/approval\.responded/.test(t))rec.asking=false;{const mt=/(?:"type"\s*:\s*"|^event: *|\nevent: *)run\.(completed|failed|cancelled|interrupted)\b/.exec(t);if(mt)rec.term=mt[1]}}if(!res.writableEnded&&!res.destroyed)res.write(c);for(const sub of rec.subs)if(!sub.writableEnded&&!sub.destroyed&&sub.writableLength<2e6)sub.write(c)});
    r.on('end',()=>{liveEnd(live.key,rec);if(!res.writableEnded)res.end()});r.on('error',()=>{liveEnd(live.key,rec);res.end()});live.started=true;return}
   // a file uploaded through the engine (chat attachments, /hapi/files): readable by the agents once it is written (OPS-18; the engine's own
   // writer has the same fix, this covers an engine without it)
@@ -976,7 +977,7 @@ if(LIVE_APP)setInterval(()=>browserChecks.tick().catch(e=>console.warn('browser 
 if(relayKeys.old&&LIVE_APP)setTimeout(async()=>{try{const names=new Set(['default',...await listAgents().catch(()=>[])]);for(const p of await readdir(path.join(HERMES_HOME,'profiles')).catch(()=>[]))names.add(p);
   const ch=await reissueSigned({HERMES_HOME,agents:[...names],cur:relayKeys.cur,old:relayKeys.old,log:m=>console.warn(m)});relayKeys.done();console.log('relay keys: re-issued the agents\' signed addresses after a rotation ('+ch.length+' files). Reload the agents once nothing is running.');
   if(ch.length)restartLater('tool addresses of the agents were re-issued')}catch(e){console.warn('relay keys: re-issue failed: '+e.message)}},3000);
-if(LIVE_APP)setInterval(async()=>{const f=path.join(DATA,'auto-update.json');let a;try{a=JSON.parse(await readFile(f,'utf8'))}catch{return}const l=a.last;if(!l||!/failed|refused/.test(l.result)||a.told===l.at)return;a.told=l.at;await writeFile(f,JSON.stringify(a,null,1)).catch(()=>{});await bottlenecks.event('update',l.result==='refused'?'An automatic update was skipped':'An automatic update failed',l.why).catch(()=>{})},5*60000).unref();
+if(LIVE_APP)setInterval(singleFlight(async()=>{const f=path.join(DATA,'auto-update.json');let a;try{a=JSON.parse(await readFile(f,'utf8'))}catch{return}const l=a.last;if(!l||!/failed|refused/.test(l.result)||a.told===l.at)return;a.told=l.at;await atomicWrite(f,JSON.stringify(a,null,1)).catch(()=>{});await bottlenecks.event('update',l.result==='refused'?'An automatic update was skipped':'An automatic update failed',l.why).catch(()=>{})}),5*60000).unref();
 // The desktop app for everyone: the public GitHub release (.github/workflows/desktop-app.yml). DESKTOP_RELEASES points elsewhere for a
 // private build; files in DATA/desktop are used when they are newer, or when no release can be reached.
 const DESKTOP_RELEASES=(env.DESKTOP_RELEASES||'https://github.com/aqeeljundiy/aqeel-os/releases/latest/download').replace(/\/$/,'');
@@ -1908,10 +1909,7 @@ async function resumeTickOnce(){resume.beat();
  if(look){rtLedger=led;rtGw=gw;rtFull=Date.now();loops.note('resume check (30 s)',{ms:0})}else loops.note('resume check (30 s)',{ran:false});   // two Python starts, or none
  if(resume.pending())await resume.run()}
 if(LIVE_APP){setTimeout(()=>resumeTick().catch(e=>console.warn('resume',e.message)),20e3).unref();setInterval(()=>resumeTick().catch(e=>console.warn('resume',e.message)),30e3).unref();Object.assign(loops.row('resume check (30 s)'),{every:30e3,why:'was two Python starts every 30 s'})}
-// a signal means the app is being replaced (a deploy, an update, a restart by hand): the moment is noted so what was in
-// progress is continued by the next start. A crash leaves no note; the journal itself covers it.
-for(const sig of ['SIGTERM','SIGHUP','SIGINT'])process.on(sig,()=>{try{resume.planned('restart')}catch{}process.exit(0)});
-if(LIVE_APP){setTimeout(()=>health.tick().catch(e=>console.warn('health',e.message)),3*60e3).unref();setInterval(()=>{health.tick().catch(e=>console.warn('health',e.message));chatReview.tick().catch(()=>{});termCheck.tick().catch(()=>{})},5*60e3).unref()}
+if(LIVE_APP){setTimeout(()=>health.tick().catch(e=>console.warn('health',e.message)),3*60e3).unref();setInterval(singleFlight(async()=>{await health.tick().catch(e=>console.warn('health',e.message));await chatReview.tick().catch(()=>{});await termCheck.tick().catch(()=>{})}),5*60e3).unref()}
 /* Self-repair kit (agent-versions.mjs, workstream E, 6 Nov 2026): each agent's own changes are versions with undo
    (Edit agent › Changes and undo_my_change), a ping run checks it still answers after a self-change and undoes the
    changes by itself when it does not; own-scope tools (my_logs, my_runs, my_health, my_deliveries, my_schedules,
@@ -1922,18 +1920,14 @@ const avPing=a=>new Promise(res=>{const f=path.join(DATA,'agent-versions-ping-'+
  execFile(path.join(homedir(),'.local','bin','aqeelos'),['-p',a,'chat','--oneshot','-Q','--source','tool','--query-file',f],{cwd:path.join(homedir(),'workspaces',a),timeout:240e3,maxBuffer:4e6},(e,o,er)=>res(e?{ok:false,unsure:!!gwRestarting||Date.now()-lastOwnRestart<5*60e3,why:'it did not answer ('+(e.code??e.signal)+'): '+(String(er||'').trim().split('\n').pop()||String(o||'').trim().slice(-300))}:/\bOK\b/i.test(String(o))?{ok:true}:{ok:false,why:'answered without OK: '+String(o).slice(0,200)}))).catch(e=>res({ok:false,why:e.message}))});
 const versions=createAgentVersions({guard:()=>designGuard,DATA,HERMES_HOME,DASH:DASH.origin,DASH_TOKEN,PUBLIC_URL,listAgents:()=>listAgents(),nameOf:a=>NAMES[a]||a,readConfig,setKey,pick,
  instructions,kirimdev,issues,health,teamGroups,selfRuns,bin:path.join(homedir(),'.local','bin','aqeelos'),ping:avPing,tellOwner:srToOwner,quiet:alertQuiet,live:LIVE_APP,extraHealth:a=>agentLive.healthLines(a),limits:providerLimits,
- // an older rollback whose reason did not say why ("it did not answer (1)"): a limit in the engine's error log within 15 minutes of it
- outageAt:t=>{try{const f=path.join(HERMES_HOME,'logs','errors.log'),n=readFileSync(f,'utf8').slice(-3e6);return n.split('\n').some(l=>/hit your session limit|HTTP 429|credential pool is exhausted/.test(l)&&Math.abs(Date.parse(l.slice(0,19).replace(' ','T')+'Z')-t)<15*60e3)}catch{return false}}});
-// every agent's home gets the engine plugin aqeelos-live (live context each message, tracebacks held back): installed at
-// start and every 10 minutes (new agents too); when it was new or changed, the engine reloads once no reply runs
-// a Telegram group's current name and the bot's place in it, asked of Telegram with the agent's own bot (10-minute cache)
+ outageAt:t=>{try{const n=tailSync(path.join(HERMES_HOME,'logs','errors.log'),3e6);return n.split('\n').some(l=>/hit your session limit|HTTP 429|credential pool is exhausted/.test(l)&&Math.abs(Date.parse(l.slice(0,19).replace(' ','T')+'Z')-t)<15*60e3)}catch{return false}}});
 const chatSeen=new Map();
 async function telegramChat(agent,chatId){const k=agent+'|'+chatId,c=chatSeen.get(k);if(c&&Date.now()-c.at<600e3)return c.v;
  const tok=(/^TELEGRAM_BOT_TOKEN=["']?([^"'\s]+)/m.exec(await readFile(path.join(agent==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',agent),'.env'),'utf8').catch(()=>''))||[])[1];if(!tok)return null;
  const api=(m,b)=>fetch('https://api.telegram.org/bot'+tok+'/'+m,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(8000)}).then(r=>r.json()).catch(()=>null);
  const g=await api('getChat',{chat_id:chatId});let v=null;if(g?.ok)v={title:g.result.title||''};else if(/kicked|not a member|chat not found/i.test(g?.description||''))v={title:'',gone:true};
  if(v&&!v.gone){const me=tok.split(':')[0];const m=await api('getChatMember',{chat_id:chatId,user_id:Number(me)});if(m?.ok&&/left|kicked/.test(m.result?.status||''))v.gone=true}
- chatSeen.set(k,{at:Date.now(),v});return v}
+ if(chatSeen.size>1000)chatSeen.delete(chatSeen.keys().next().value);chatSeen.set(k,{at:Date.now(),v});return v}
 const agentLive=createAgentLive({HERMES_HOME,DATA,chatInfo:(a,pf,id)=>pf==='telegram'?telegramChat(a,id):null,
  topicName:async(a,chatId,thread)=>{const g=await teamGroups.get(a).catch(()=>null);if(!g||String(g.chatId)!==String(chatId))return null;const r=Object.entries(g.topics||{}).find(([,v])=>String(v)===String(thread));return r?pretty0(r[0])+' (topic '+thread+')':null},listAgents:()=>listAgents(),readConfig,setKey,pick,capabilities:a=>versions.capabilities(a),policy:()=>issues.policy(),nameOf:a=>NAMES[a]||a,engineDir:path.join(here,'..','engine','aqeelos-live'),teamEmpty:pf=>bottlenecks.event('channel','Nobody is on the team list','Messages come in on '+pf+' but System › Teams names no owner or member, so agents treat every sender as unverified. Add the people with their '+pf+' accounts.',{topic:'team-empty'})});
 // shipped engine plugins stay current in every home; the engine reloads after an update (plugin-sync.mjs)
@@ -2310,17 +2304,13 @@ async function hermesCall(req,res,u,url){
    for(const x of users.filter(u,p,{sessions:page},agent).sessions){if(seen>=skip&&out.length<lim)out.push(x);seen++}
    if(page.length<100){end=true;break}if(out.length>=lim||Date.now()-t0>8000)break}
   return send(res,200,{...raw,sessions:out,total:seen,...(end?{}:{more:true})})}
- // the engine's status takes ~2 s and every page draw asks for it: the last answer (5 s) at once, read again behind the
- // scenes; a poll waiting for a restart sends x-fresh. Not read yet or the engine failed: the plain pass-through below
- if(p==='/hapi/status'&&req.method==='GET'){const k=q.toString(),hit=hapiStatus.peek(k);
+ if(p==='/hapi/status'&&req.method==='GET'){const pr=q.get('profile')||'',k=pr?'profile='+encodeURIComponent(pr):'',hit=hapiStatus.peek(k);
   const read=()=>fetch(DASH.origin+'/api/status'+(k?'?'+k:''),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()});
   if(hit&&'v' in hit&&!req.headers['x-fresh'])return send(res,200,transform(await hapiStatus.get(k,read)));
   try{return send(res,200,transform(await hapiStatus.get(k,read,{force:true})))}catch{}}
- // the agent list and the active agent too (11 Nov 2026): the page draws nothing until both answer, and P&P's dashboard took
- // 0.5 to 18 s under load, so the page stayed blank. Each person's own filter (transform) still runs on every answer.
- if((p==='/hapi/tools/toolsets'||p==='/hapi/skills'||p==='/hapi/profiles'||p==='/hapi/profiles/active')&&req.method==='GET'&&!req.headers['x-fresh']){const k=p+'?'+q.toString();
-  const read=()=>fetch(DASH.origin+'/api'+p.slice(5)+'?'+q.toString(),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()});
-  try{return send(res,200,transform(await hapiLists.get(k,read)))}catch{}}   // the engine failed: the plain pass-through below says why
+ if((p==='/hapi/tools/toolsets'||p==='/hapi/skills'||p==='/hapi/profiles'||p==='/hapi/profiles/active')&&req.method==='GET'&&!req.headers['x-fresh']){const pr=q.get('profile')||'',qs=pr?'profile='+encodeURIComponent(pr):'',k=p+'?'+qs;
+  const read=()=>fetch(DASH.origin+'/api'+p.slice(5)+(qs?'?'+qs:''),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()});
+  try{return send(res,200,transform(await hapiLists.get(k,read)))}catch{}}
  if(p.startsWith('/hapi/'))return proxy(req,res,DASH,'/hapi',{'x-hermes-session-token':DASH_TOKEN},{transform,body});
  const live=chatM&&req.method==='POST'?{key:agent+'|'+decodeURIComponent(chatM[1]),user:u.id}:undefined;
  // a new message starts a new turn: the person's browser lifts a Stop they pressed in this chat
@@ -2328,7 +2318,7 @@ async function hermesCall(req,res,u,url){
  // a steer: sent to the engine, then added to the live reply so other tabs on the same chat show it too
  {const sm=/^\/gapi(\/p\/[^/]+)?\/v1\/runs\/([^/]+)\/steer$/.exec(p);
   if(sm&&req.method==='POST'){const raw=body||await readRaw(req,65536);
-   const r=await fetch(GATE.origin+(sm[1]||'')+'/v1/runs/'+sm[2]+'/steer',{method:'POST',headers:{authorization:'Bearer '+API_KEY,'content-type':'application/json'},body:raw}).catch(e=>({ok:false,status:502,text:async()=>JSON.stringify({error:e.message})}));const t=await r.text();
+   const r=await fetch(GATE.origin+(sm[1]||'')+'/v1/runs/'+sm[2]+'/steer',{method:'POST',headers:{authorization:'Bearer '+API_KEY,'content-type':'application/json'},body:raw,signal:AbortSignal.timeout(30000)}).catch(e=>({ok:false,status:502,text:async()=>JSON.stringify({error:e.message})}));const t=await r.text();
    if(r.ok){let text='';try{text=String(JSON.parse(raw.toString('utf8')).text||'')}catch{}
     for(const rec of LIVE.values())if(rec.runId===sm[2]&&!rec.done){const c=Buffer.from('event: aqeelos.steer\ndata: '+JSON.stringify({type:'aqeelos.steer',text,run_id:sm[2],from:u.id})+'\n\n');rec.chunks.push(c);for(const sub of rec.subs)sub.write(c)}}
    res.writeHead(r.status,{'content-type':'application/json',...security});return res.end(t)}}
@@ -2557,4 +2547,4 @@ server.listen(PORT,HOST,()=>console.log(`aqeelOS on http://${HOST}:${PORT} → d
 // Skills and Schedules show at once from the first visit: their slow engine answers are asked for once, one agent at a time
 setTimeout(async()=>{schedules.info().catch(()=>{});try{for(const a of await listAgents())await skillsCached(a).catch(()=>{})}catch{}},3000).unref();
 
-process.on('unhandledRejection',e=>console.error('unhandled:',e?.stack||e));process.on('uncaughtException',e=>console.error('uncaught:',e?.stack||e));
+installShutdown({server,resume,flushStores});

@@ -139,7 +139,9 @@ def _write_state(change) -> None:
         st = _read_state()
         change(st)
         with contextlib.suppress(Exception):
-            _STATE.write_text(json.dumps(st))
+            tmp = _STATE.with_name(f"{_STATE.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps(st), encoding="utf-8")
+            os.replace(tmp, _STATE)
 
 
 def order_accounts(accounts: list[dict], state: dict, now: float) -> list[dict]:
@@ -234,9 +236,10 @@ def _make_client_class():
                         if n + 1 < len(accts):
                             continue
                     rest = quota_rest(str(e)) if _QUOTA.search(str(e)) else 6 * 3600 if missing or acct["id"] != "main" and re.search(r"auth|sign.?in|unauthori[sz]ed|\b401\b", str(e), re.I) else 0
-                    if n + 1 < len(accts) and rest:
+                    if rest:
                         _write_state(lambda st: st.setdefault("cool", {}).__setitem__(acct["id"], time.time() + rest))
-                        continue
+                        if n + 1 < len(accts):
+                            continue
                     raise
                 day = time.strftime("%Y-%m-%d", time.gmtime())
                 _write_state(lambda st: st.__setitem__("used", {day: {**((st.get("used") or {}).get(day) or {}), acct["id"]: int(((st.get("used") or {}).get(day) or {}).get(acct["id"], 0)) + 1}}))
@@ -264,6 +267,21 @@ def _make_client_class():
                 args += ["--effort", effort]
             proc = subprocess.Popen(args, cwd=str(work), env=_env(home), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, text=True, encoding="utf-8")
+            stderr_chunks = []
+            def _drain_stderr():
+                try:
+                    if proc.stderr:
+                        while True:
+                            chunk = proc.stderr.read(4096)
+                            if not chunk:
+                                break
+                            stderr_chunks.append(chunk)
+                            if sum(len(x) for x in stderr_chunks) > 32768:
+                                stderr_chunks[:] = ["".join(stderr_chunks)[-8192:]]
+                except Exception:
+                    pass
+            stderr_thread = threading.Thread(target=_drain_stderr, daemon=True)
+            stderr_thread.start()
             with self._active_process_lock:
                 self._active_processes.add(proc)
             conv_id, steps, final, error, tool_seen = "", {}, None, "", ""
@@ -327,8 +345,9 @@ def _make_client_class():
                 timer.cancel()
                 with self._active_process_lock:
                     self._active_processes.discard(proc)
+                stderr_thread.join(timeout=2)
                 fell_back = log.exists() and bool(_FALLBACK_MARK.search(log.read_text(encoding="utf-8", errors="replace")))
-                stderr = (proc.stderr.read() if proc.stderr else "")[-600:]
+                stderr = "".join(stderr_chunks)[-600:]
                 shutil.rmtree(work, ignore_errors=True)
                 if conv_id:   # agy's own copy of the conversation: aqeelOS keeps the chat, agy keeps nothing
                     agy_home = _agy_dir(home)

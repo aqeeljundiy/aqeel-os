@@ -609,7 +609,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
   if(p==='/ui/accounts/unlist'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const k=String(b.key||'');if(!(d.priority||[]).some(e=>e.key===k))return send(res,400,{error:'That account is not in the priority list.'});return send(res,200,await unlist(k))}
   if(p==='/ui/accounts/priority'&&req.method==='PUT'){let b={};try{b=JSON.parse(await readBody(req,16384))}catch{}
    // an account may be in the list more than once, with another model each time (more than 4 entries, 6 Nov 2026)
-   const seenE=new Set();const pr=(Array.isArray(b.priority)?b.priority:[]).filter(e=>e&&typeof e.key==='string'&&/^(claude:[a-z0-9-]+|p:[a-z0-9_.-]+)$/.test(e.key)).map(e=>({key:e.key,model:String(e.model||'').slice(0,120)}))
+   const seenE=new Set();const pr=(Array.isArray(b.priority)?b.priority:[]).filter(e=>e&&typeof e.key==='string'&&/^(claude:[a-z0-9-]+|p:[a-z0-9_.-]+(?:#[a-z0-9_-]+)?)$/.test(e.key)).map(e=>({key:e.key,model:String(e.model||'').slice(0,120)}))
     .filter(e=>{const k=e.key+'|'+e.model;if(seenE.has(k))return false;seenE.add(k);return true}).slice(0,20);
    // pool members are kept next to each other; solo: the entries taken out of their pool ("key|model"), kept as they are when not sent
    const nz=normalise(pr,Array.isArray(b.solo)?b.solo.filter(x=>typeof x==='string'&&x.length<=200).slice(0,40):d.solo||[]);
@@ -639,7 +639,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
   if(p==='/ui/accounts/label'&&req.method==='PUT'){let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const k=String(b.key||''),l=String(b.label||'').trim().slice(0,60);
    const cm=/^claude:([a-z0-9-]+)$/.exec(k);if(cm){const id=cm[1];if(!all(d).some(a=>a.id===id))return send(res,404,{error:'Unknown account'});if(!l&&id!=='main')return send(res,400,{error:'Type a name.'});
     await update(x=>{const a=x.accounts.find(y=>y.id===id);if(id==='main')x.mainLabel=l;else if(a)a.label=l});cache.drop(id);return send(res,200,{ok:true})}
-   if(!/^p:[a-z0-9_.-]+$/.test(k))return send(res,400,{error:'Unknown account'});
+   if(!/^p:[a-z0-9_.-]+(?:#[a-z0-9_-]+)?$/.test(k))return send(res,400,{error:'Unknown account'});
    await update(x=>{x.labels||={};if(l)x.labels[k]=l;else delete x.labels[k]});return send(res,200,{ok:true})}
   // connected on purpose through the Connect dialog: Nous and Anthropic show as accounts from then on (see SKIP)
   if(p==='/ui/accounts/allow'&&req.method==='GET')return send(res,200,{allow:d.allow||[]});
