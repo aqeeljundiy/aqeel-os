@@ -386,3 +386,19 @@ test('cost: a schedule over 40M tokens a week, over 250k a run, or twice the wee
   assert.deepEqual(await x.G.decide('bot','c1','keep'),{ok:true,kept:true});
   assert.deepEqual((await x.G.needs(true,{force:true}))[0].jobs.map(j=>j.job),['c2','s1'],'kept until its tokens double')
  }finally{x.close()}});
+
+// 3 Dec 2026: "ERROR AdmissionSight Sales->Notion sync failed" reached the team chat every hour while the Notion sign-in was out
+test('a script-only schedule sends the same text once, again only after 20 hours, and again after the problem went away and came back',{skip:!bash&&'no bash here'},async()=>{
+ const {withRepeatGuard}=await import('../app/design-guard.mjs');
+ const d=await mkdtemp(path.join(tmpdir(),'dg-rep-')),bin=path.join(d,'bin');await mkdir(bin);await writeFile(path.join(bin,'ssh'),'#!/bin/bash\nfor last; do :; done\neval "$last"\n',{mode:0o755});
+ const f=path.join(d,'aq-script-x.sh'),msg=path.join(d,'msg');const go=()=>{try{return execFileSync('bash',[f],{encoding:'utf8',cwd:d,env:{...process.env,PATH:bin+path.delimiter+process.env.PATH}})}catch(e){return String(e.stdout||'')}};
+ await writeFile(f,jobScript({agent:'bot',user:'ag-bot',key:'/k/id',cwd:'.',cmd:'cat msg',keep:'ERROR'}),{mode:0o755});
+ await writeFile(msg,'ERROR sync failed: HTTP 400\n');assert.equal(go(),'ERROR sync failed: HTTP 400\n','told the first time');
+ assert.equal(go(),'','the same text an hour later is not sent again');
+ await writeFile(msg,'ERROR sync failed: HTTP 500\n');assert.equal(go(),'ERROR sync failed: HTTP 500\n','a different problem is told');
+ const sent=await readFile(f+'.sent','utf8');await writeFile(f+'.sent',sent.split(' ')[0]+' '+(Math.floor(Date.now()/1000)-21*3600)+'\n');
+ assert.equal(go(),'ERROR sync failed: HTTP 500\n','told again after 20 hours');
+ await writeFile(msg,'all fine\n');assert.equal(go(),'');await writeFile(msg,'ERROR sync failed: HTTP 500\n');assert.equal(go(),'ERROR sync failed: HTTP 500\n','it went away and came back: told again');
+ // the scripts written before: upgraded once, anything else left alone
+ const old=jobScript({agent:'bot',user:'ag-bot',key:'/k/id',cwd:'.',cmd:'true'}).split('\n').filter(l=>!/\$0\.sent|^ if \[ -f|^ echo "\$h/.test(l)).join('\n');
+ assert.ok(!old.includes('$0.sent'));const up=withRepeatGuard(old);assert.ok(up.includes('$0.sent'));assert.equal(withRepeatGuard(up),null,'only once');assert.equal(withRepeatGuard('#!/bin/bash\necho mine\n'),null,'not one aqeelOS wrote')});
