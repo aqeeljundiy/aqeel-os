@@ -27,9 +27,9 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from .reply_fix import clean as _clean, whole as _whole, retry_note as _retry_note, with_retries as _with_retries, engine_call, with_calls as _with_calls, own_turn as _own_turn, loop_safe as _loop_safe
+    from .reply_fix import clean as _clean, whole as _whole, retry_note as _retry_note, with_retries as _with_retries, engine_call, with_calls as _with_calls, own_turn as _own_turn, loop_safe as _loop_safe, turn_stop_count as _turn_stop_count, fallback_model_for as _fallback_model
 except ImportError:  # loaded as a plain module (the engine's plugin loader or a test)
-    from reply_fix import clean as _clean, whole as _whole, retry_note as _retry_note, with_retries as _with_retries, engine_call, with_calls as _with_calls, own_turn as _own_turn, loop_safe as _loop_safe
+    from reply_fix import clean as _clean, whole as _whole, retry_note as _retry_note, with_retries as _with_retries, engine_call, with_calls as _with_calls, own_turn as _own_turn, loop_safe as _loop_safe, turn_stop_count as _turn_stop_count, fallback_model_for as _fallback_model
 from providers import register_provider
 from providers.base import ProviderProfile
 
@@ -183,9 +183,15 @@ def _make_client_class():
             # awaitable for the engine's async callers (the image tool), unchanged for everyone else; reply_fix.loop_safe
             self.chat.completions.create = _loop_safe(self._create_chat_completion)
 
-        def _create_chat_completion(self, *, messages=None, **kw):
+        def _create_chat_completion(self, *, messages=None, model=None, **kw):
+            # 1 Dec 2026: if Gemini neon keeps calling tools after [aqeelOS turn stop] fired in this turn, step down
+            # to a calmer Gemini model on the same plan so it reads the stop and answers instead of looping
+            fb = _fallback_model(model, turn_stops=_turn_stop_count(messages))
+            if fb:
+                logging.getLogger("aqeelos.antigravity").warning("aqeelos-agy-loop-fallback from=%s to=%s", model, fb)
+                model = fb
             # Gemini sees its own earlier tool calls with their arguments (reply_fix.with_calls, 21 Nov 2026)
-            return super()._create_chat_completion(messages=_with_calls(messages or []), **kw)
+            return super()._create_chat_completion(messages=_with_calls(messages or []), model=model, **kw)
 
         def _run_prompt(self, prompt_text: str, *, timeout_seconds: float, model: str | None = None) -> tuple[str, str]:
             # a stop because Gemini reached for an agy tool of its own is tried once more, told to write the call as text
@@ -202,8 +208,24 @@ def _make_client_class():
                     logging.getLogger("aqeelos.antigravity").warning("aqeelos-agy-account-failed account=%s model=%s error=%s", acct["id"], model, str(e)[:300])
                     # out of quota: rests an hour; an extra account whose sign-in stopped working: rests 6 hours (Models › Accounts says so)
                     # a model this account's plan does not offer: rests 6 hours and the request goes on to the next account
-                    if str(e) == "Antigravity: empty answer" and n + 1 < len(accts):
-                        continue
+                    if str(e) == "Antigravity: empty answer":
+                        if n + 1 < len(accts):
+                            continue
+                        fb = _fallback_model(model, empty=True)
+                        if fb:
+                            logging.getLogger("aqeelos.antigravity").warning("aqeelos-agy-empty-fallback from=%s to=%s account=%s", model, fb, accts[0]["id"])
+                            try:
+                                out = _with_retries(lambda t: self._run_once(t, timeout_seconds=timeout_seconds, model=fb, home=accts[0]["home"]), prompt_text)
+                                acct = accts[0]
+                            except RuntimeError:
+                                raise e
+                            else:
+                                day = time.strftime("%Y-%m-%d", time.gmtime())
+                                _write_state(lambda st: st.__setitem__("used", {day: {**((st.get("used") or {}).get(day) or {}), acct["id"]: int(((st.get("used") or {}).get(day) or {}).get(acct["id"], 0)) + 1}}))
+                                AQEELOS_LAST_ACCOUNT[threading.get_ident()] = acct["id"]
+                                if len(AQEELOS_LAST_ACCOUNT) > 256:
+                                    AQEELOS_LAST_ACCOUNT.clear()
+                                return out
                     missing = bool(_MODEL_MISSING.search(str(e)))
                     if missing and offers(acct["home"], _split_model(model)[0]) is not False:
                         # 22 Nov 2026: agy said "not recognized" for a model its own list shows (its list failed to load on a busy

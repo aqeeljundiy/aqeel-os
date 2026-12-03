@@ -237,8 +237,36 @@ def _note_tag(event, gateway):
     _tags[key] = (tag, bool(getattr(getattr(msg, "from_user", None), "is_bot", False)))
 
 
+def _note_gateway(event, gateway):
+    """Remember the gateway runner, event loop and chat source for this session key so a runaway turn can still be
+    interrupted and answered cleanly even on an engine without the aqeelos:plugin-turn-halt patch."""
+    if gateway is None:
+        return
+    try:
+        import asyncio
+        loop = asyncio.get_running_loop()
+    except Exception:
+        loop = None
+    _last_gateway[0], _last_gateway[1] = gateway, loop
+    src = getattr(event, "source", None)
+    if src is None:
+        return
+    try:
+        key = gateway._session_key_for_source(src)
+    except Exception:
+        key = ""
+    if key:
+        if len(_gateways) > 2000:
+            _gateways.clear()
+        _gateways[key] = (gateway, src, event, loop)
+
+
 def _dispatch(event=None, gateway=None, session_store=None, **_):
     watch_start()  # only the gateway dispatches messages, so only the gateway watches its loop
+    try:
+        _note_gateway(event, gateway)
+    except Exception as e:
+        logger.debug("aqeelos-live gateway note: %s", e)
     try:
         _note_tag(event, gateway)
     except Exception as e:
@@ -293,9 +321,19 @@ def repeat_block(counts, fp):
 # 21 Nov 2026 (Elkiya, Threads): Gemini sent tool_call with empty arguments 25 times in 75 minutes and never answered the owner.
 # The engine refused each one before pre_tool_call ran, so the repeat count above never saw them. Refusals are counted from
 # post_tool_call too; after REFUSE_MAX in one turn every further tool call is refused and the agent is told to answer now.
+# 1 Dec 2026: refusing alone did not end the turn when Gemini kept calling tools for over an hour (277+ API calls, 312 refusals).
+# After ABORT_AFTER more refused calls past REFUSE_MAX (ABORT_MAX in all), end the turn cleanly and tell the person to ask again.
 REFUSE_MAX = 6
+ABORT_AFTER = 10
+ABORT_MAX = REFUSE_MAX + ABORT_AFTER
+ABORT_PREFIX = "[aqeelOS turn abort] "
+ABORT_REPLY = "I got stuck repeating steps that could not run, so I stopped this turn. Please ask me again."
 _refused = {}  # (session, turn) -> refusals so far
-_REFUSAL = re.compile(r"The tool was NOT invoked|\[aqeelOS loop guard\]|\[aqeelOS turn stop\]")
+_abort_pending = {}  # (session, turn) -> plain reply for the engine's aqeelos:plugin-turn-halt
+_aborted = set()  # (session, turn) already logged, reported and interrupted
+_gateways = {}  # session key -> (gateway, source, event, loop), recorded in _dispatch()
+_last_gateway = [None, None]  # [gateway, loop] fallback when session key lookup misses
+_REFUSAL = re.compile(r"The tool was NOT invoked|\[aqeelOS loop guard\]|\[aqeelOS turn stop\]|\[aqeelOS turn abort\]")
 
 
 def is_refusal(result):
@@ -312,6 +350,98 @@ def turn_stop(refused):
     return None
 
 
+def turn_abort(refused):
+    """Pure rule (tested): the short plain reply once a turn keeps calling tools past turn_stop, else None."""
+    if refused >= ABORT_MAX:
+        return ABORT_REPLY
+    return None
+
+
+def pop_turn_abort(session_id="", turn_id=""):
+    """Consume the pending abort reply for this turn (read by the engine's aqeelos:plugin-turn-halt patch)."""
+    return _abort_pending.pop((session_id or "", turn_id or ""), None)
+
+
+def _find_running_agent(gateway, session_key="", session_id=""):
+    """Find the live AIAgent for this session on the gateway runner (pure over duck-typed gateway; tested)."""
+    if gateway is None:
+        return None
+    snap = getattr(gateway, "_snapshot_running_agents", None)
+    running = snap() if callable(snap) else (getattr(gateway, "_running_agents", None) or {})
+    if not isinstance(running, dict):
+        return None
+    has_stop = lambda a: a is not None and (callable(getattr(a, "hard_interrupt", None)) or callable(getattr(a, "interrupt", None)))
+    if session_key and has_stop(running.get(session_key)):
+        return running[session_key]
+    if session_id:
+        for agent in running.values():
+            if has_stop(agent) and str(getattr(agent, "session_id", "") or "") == str(session_id):
+                return agent
+    return None
+
+
+def _interrupt_agent(agent, reason="Stop requested", tool_reason="aqeelos turn abort"):
+    """Hard-interrupt a live agent the same way /stop does (tested)."""
+    if agent is None:
+        return False
+    try:
+        from agent.interrupt_compat import request_hard_interrupt
+        return bool(request_hard_interrupt(agent, reason, tool_reason=tool_reason))
+    except Exception:
+        pass
+    for name in ("hard_interrupt", "interrupt"):
+        fn = getattr(agent, name, None)
+        if callable(fn):
+            try:
+                fn(reason)
+                return True
+            except Exception:
+                return False
+    return False
+
+
+def _fallback_interrupt_and_notify(session_id, msg):
+    """Fallback when the engine does not carry aqeelos:plugin-turn-halt: interrupt via gateway._running_agents and send msg."""
+    skey = ""
+    try:
+        from gateway.session_context import get_session_env
+        skey = str(get_session_env("HERMES_SESSION_KEY") or "")
+    except Exception:
+        pass
+    gw, src, ev, loop = _gateways.get(skey) or (_last_gateway[0], None, None, _last_gateway[1])
+    agent = _find_running_agent(gw, skey, session_id)
+    if not _interrupt_agent(agent):
+        return False
+    if gw is not None and src is not None and loop is not None and not loop.is_closed():
+        try:
+            import asyncio
+            adapter = gw._delivery_adapter_for(src) if hasattr(gw, "_delivery_adapter_for") else None
+            if adapter is not None and hasattr(adapter, "send"):
+                meta = gw._event_thread_metadata(ev, src) if ev is not None and hasattr(gw, "_event_thread_metadata") else (
+                    {"thread_id": src.thread_id} if getattr(src, "thread_id", None) else None)
+                asyncio.run_coroutine_threadsafe(adapter.send(src.chat_id, msg, metadata=meta), loop)
+        except Exception as e:
+            logger.debug("aqeelos-live turn abort notify: %s", e)
+    return True
+
+
+def _record_abort(session_id, turn_id, tool_name, msg):
+    key = (session_id or "", turn_id or "")
+    if len(_abort_pending) > 2000:
+        _abort_pending.clear()
+    _abort_pending[key] = msg
+    if key in _aborted:
+        return
+    if len(_aborted) > 2000:
+        _aborted.clear()
+    _aborted.add(key)
+    n = _refused.get(key, ABORT_MAX)
+    logger.warning("aqeelos-live: turn abort after %d refused calls in session %s (last %s)", n, session_id, tool_name)
+    threading.Thread(target=_report, args=("Turn abort: " + str(n) + " refused tool calls in one turn (last: " + str(tool_name) + ")", "loop", session_id), daemon=True).start()
+    if not getattr(sys.modules.get("agent.tool_executor"), "_AQ_PLUGIN_TURN_HALT", False):
+        _fallback_interrupt_and_notify(session_id, msg)
+
+
 def _post_tool(tool_name="", result=None, session_id="", turn_id="", **_):
     try:
         if is_refusal(result):
@@ -322,6 +452,9 @@ def _post_tool(tool_name="", result=None, session_id="", turn_id="", **_):
             if _refused[key] == REFUSE_MAX:
                 logger.warning("aqeelos-live: turn stop after %d refused calls in session %s (last %s)", REFUSE_MAX, session_id, tool_name)
                 threading.Thread(target=_report, args=("Turn stop: " + str(REFUSE_MAX) + " refused tool calls in one turn (last: " + str(tool_name) + ")", "loop", session_id), daemon=True).start()
+            abort_msg = turn_abort(_refused[key])
+            if abort_msg:
+                _record_abort(session_id, turn_id, tool_name, abort_msg)
     except Exception as e:
         logger.debug("aqeelos-live turn stop: %s", e)
 
@@ -389,7 +522,12 @@ def design_block(tool_name, args, post=None):
 
 def _pre_tool(tool_name="", args=None, session_id="", turn_id="", **_):
     try:
-        stop = turn_stop(_refused.get((session_id or "", turn_id or ""), 0))
+        refused = _refused.get((session_id or "", turn_id or ""), 0)
+        abort_msg = turn_abort(refused)
+        if abort_msg:
+            _record_abort(session_id, turn_id, tool_name, abort_msg)
+            return {"action": "block", "message": ABORT_PREFIX + abort_msg}
+        stop = turn_stop(refused)
         if stop:
             return {"action": "block", "message": stop}
     except Exception as e:

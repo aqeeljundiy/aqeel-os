@@ -91,6 +91,12 @@ export function createAgentDefaults({DATA,giveSkills,trimSkills=async()=>0,locke
   // the interrupted turn ended with "Your request was not processed"). Set once per agent, like the line above.
   if(!once[a]?.queue){if(String(pick(c,'display.busy_input_mode')??'')!=='queue')changes.push(['display.busy_input_mode','queue']);
    once[a]={...(once[a]||{}),queue:Date.now()};await writeFile(onceF,JSON.stringify(once))}
+  // 1 Dec 2026: agent.max_turns=500 and delegation.max_iterations=250 let a looping model burn hundreds of API calls in one turn.
+  // Lower excessive caps once per agent (chat turns also have a 40-call cap in the engine, aqeelos:chat-turn-cap); a value raised later stays.
+  if(!once[a]?.turnCap){const mt=Number(pick(c,'agent.max_turns')),di=Number(pick(c,'delegation.max_iterations'));
+   if(!Number.isFinite(mt)||mt<=0||mt>80)changes.push(['agent.max_turns','80']);
+   if(!Number.isFinite(di)||di<=0||di>80)changes.push(['delegation.max_iterations','80']);
+   once[a]={...(once[a]||{}),turnCap:Date.now()};await writeFile(onceF,JSON.stringify(once))}
   if(!own||isolated)for(const p of PLATFORMS){const cur=[].concat(pts[p]||[]),add=[bundle(p),...(p==='api_server'?API_EXTRA:[])].filter(x=>!cur.includes(x));if(add.length)changes.push(['platform_toolsets.'+p,cur.includes(bundle(p))?[...cur,...add]:[...add,...cur]])}
   if(!isolated&&pick(c,'bot_desktop.auto_start')!==true)changes.push(['bot_desktop.auto_start','true']);
   if(isolated){const want={'terminal.backend':'ssh','terminal.ssh_host':'127.0.0.1','terminal.ssh_user':userOf(a),'terminal.ssh_port':'22','terminal.ssh_key':KEY,'terminal.cwd':ws};

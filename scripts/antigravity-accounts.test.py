@@ -140,4 +140,26 @@ with tempfile.TemporaryDirectory() as t:
     except RuntimeError as e:
         got = str(e)
     check("empty from every account is an error the engine sees", got == "Antigravity: empty answer")
+
+    # 1 Dec 2026: when Gemini neon returns empty on every account, fall back once to a calmer Gemini model on the same plan
+    tried_models = []
+    def once_fb(prompt, *, timeout_seconds, model=None, home=None):
+        tried_models.append(model)
+        if model == "gemini-4-neon-high":
+            raise RuntimeError("Antigravity: empty answer")
+        return ("OK-FLASH", "")
+    c._run_once = once_fb
+    out = c._run_prompt("hi", timeout_seconds=60, model="gemini-4-neon-high")
+    check("empty neon across all accounts falls back to flash on the same plan", out[0] == "OK-FLASH" and tried_models == ["gemini-4-neon-high", "gemini-4-neon-high", "gemini-3.8-flash-high"])
+
+    # and when the current turn already hit [aqeelOS turn stop] twice, _create_chat_completion steps neon down to flash
+    seen_models = []
+    acp.CopilotACPClient._create_chat_completion = lambda self, *, messages=None, model=None, **kw: (seen_models.append(model) or {"model": model})
+    Client2 = ag._make_client_class()
+    c2 = object.__new__(Client2)
+    normal = [{"role": "user", "content": "hi"}]
+    looping = [{"role": "user", "content": "hi"}, {"role": "tool", "content": "[aqeelOS turn stop] 1"}, {"role": "tool", "content": "[aqeelOS turn stop] 2"}]
+    c2._create_chat_completion(messages=normal, model="gemini-4-neon-high")
+    c2._create_chat_completion(messages=looping, model="gemini-4-neon-high")
+    check("looping neon steps down to flash while normal turns stay on neon", seen_models == ["gemini-4-neon-high", "gemini-3.8-flash-high"])
 print(n, "passed")
