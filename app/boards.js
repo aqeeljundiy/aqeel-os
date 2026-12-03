@@ -72,7 +72,7 @@ function kbPaint(el){const area=el.querySelector('#kbArea');if(!area)return;cons
  const nShown=KCOLS.filter(([id])=>id in byCol&&(['todo','ready','running','done','archived'].includes(id)||raw[id].length)).length;
  area.innerHTML=`${total?'':`<div class="empty-hero" style="margin-bottom:16px"><b style="display:block;font-size:17px;margin-bottom:6px">Hand work to your agents</b><span style="color:var(--ink-2)">Add a task, give it to an agent and move it to Ready. The agent picks it up, works on it, and moves it along.</span></div>`}<p class="kswipe" aria-hidden="true">Swipe for more columns ${icon('chevR',14)}</p><div class="kboard ${KSel.size?'selecting':''} ${nShown>5?'kwide':''}">${cols.join('')}</div>`;
  kbWarn(el);kbBulk(el);kbDrag(el);
- const fit=()=>{const k=el.querySelector('.kboard');if(!k)return;k.style.height=Math.max(320,innerHeight-k.getBoundingClientRect().top-18)+'px'};fit();window.removeEventListener('resize',Pages._kbFit||fit);Pages._kbFit=fit;window.addEventListener('resize',fit);
+ const fit=()=>{const k=el.isConnected&&el.querySelector('.kboard');if(!k){window.removeEventListener('resize',fit);if(Pages._kbFit===fit)Pages._kbFit=null;return}k.style.height=Math.max(320,innerHeight-k.getBoundingClientRect().top-18)+'px'};fit();window.removeEventListener('resize',Pages._kbFit||fit);Pages._kbFit=fit;window.addEventListener('resize',fit);
  {const k=area.querySelector('.kboard');if(k){k.scrollLeft=sx;
   // on a phone the columns scroll sideways: the fade at the edge and the swipe hint go once the last column is in view
   const end=()=>{const e=k.scrollLeft+k.clientWidth>=k.scrollWidth-8;k.classList.toggle('kend',e);area.querySelector('.kswipe')?.classList.toggle('gone',e)};k.addEventListener('scroll',end,{passive:true});requestAnimationFrame(end)}area.querySelectorAll('.kcol').forEach(c=>{const l=c.querySelector('.klist');if(l&&cs[c.dataset.col])l.scrollTop=cs[c.dataset.col]})}}
@@ -154,8 +154,9 @@ function kbLive(){const slug=kbSlug()||'default',w=Pages._kbWs;if(w&&w._slug===s
  ws.onopen=()=>{Pages._kbBack=1000;Pages._kbWsOn=true};
  ws.onmessage=m=>{if(route().page?.id!=='kanban'){ws.close();return}let x;try{x=JSON.parse(m.data)}catch{return}if(!x?.events?.length)return;const ids=new Set(x.events.map(e=>e.task_id).filter(Boolean));
   clearTimeout(Pages._kbSoon);Pages._kbSoon=setTimeout(()=>{if(Pages._kbDrag){Pages._kbPending=1;return}const el=kbEl();if(el)kbLoad(el).catch(()=>{});const d=Pages._kbD;if(d&&ids.has(d.id))kbDrawerLive()},250)};
- ws.onclose=ev=>{if(Pages._kbWs!==ws)return;Pages._kbWs=null;Pages._kbWsOn=false;if(ev.code===1008||route().page?.id!=='kanban')return;const b=Pages._kbBack=Math.min((Pages._kbBack||1000)*2,30000);setTimeout(()=>{if(route().page?.id==='kanban'&&!Pages._kbWs)kbLive()},b)}}
-addEventListener('hashchange',()=>{if(route().page?.id!=='kanban'){KSel.clear();KFail.clear()}if(route().page?.id!=='kanban'&&Pages._kbWs){const w=Pages._kbWs;Pages._kbWs=null;Pages._kbWsOn=false;try{w.close()}catch{}}});
+ ws.onclose=ev=>{if(Pages._kbWs!==ws)return;Pages._kbWs=null;Pages._kbWsOn=false;if(ev.code===1008||route().page?.id!=='kanban')return;const b=Pages._kbBack=Math.min((Pages._kbBack||1000)*2,30000);setTimeout(()=>{if(route().page?.id==='kanban'&&!Pages._kbWs&&!document.hidden)kbLive()},b)}}
+addEventListener('visibilitychange',()=>{if(!document.hidden&&route().page?.id==='kanban'&&!Pages._kbWs)kbLive()});
+addEventListener('hashchange',()=>{if(route().page?.id!=='kanban'){KSel.clear();KFail.clear();if(Pages._kbFit){window.removeEventListener('resize',Pages._kbFit);Pages._kbFit=null}}if(route().page?.id!=='kanban'&&Pages._kbWs){const w=Pages._kbWs;Pages._kbWs=null;Pages._kbWsOn=false;try{w.close()}catch{}}});
 
 /* ---------- boards: switch, create, settings, archive ---------- */
 function kbSwitch(slug){store.set('kb-board',slug);KSel.clear();KFail.clear();Pages._kbSig=null;const w=Pages._kbWs;Pages._kbWs=null;Pages._kbWsOn=false;try{w?.close()}catch{}const el=kbEl();if(el){el.innerHTML=skeleton();kbLoad(el).then(()=>kbLive()).catch(e=>showError(el,e))}kbBoards()}

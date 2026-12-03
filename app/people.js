@@ -318,8 +318,8 @@ function pplCardRepaint(id){const u=pplFind(id),old=document.querySelector(`.peo
 async function pplSave(dr,body,msg='Saved',{repaint=true}={}){const id=dr.dataset.id;try{await UI('/ui/people/'+encodeURIComponent(id),{method:'PATCH',body});toast(msg)}catch(e){fail(e);if(dr.isConnected)pplRepaint(dr);return false}
  try{Pages._ppl=await UI('/ui/people')}catch{return true}pplCardRepaint(id);if(repaint&&dr.isConnected&&!dr.classList.contains('closing'))pplRepaint(dr);return true}
 // leave this panel before another one opens (one panel at a time); once that one closes, People shows what changed
-const ppThen=fn=>{closeLayers();setTimeout(async()=>{await fn();const mo=new MutationObserver(()=>{if(document.querySelector('.drawer:not(.closing)'))return;mo.disconnect();if(route().page?.id==='people')reload()});
- mo.observe(document.body,{childList:true,subtree:false,attributes:true,attributeFilter:['class']})},230)};
+const ppThen=fn=>{closeLayers();setTimeout(async()=>{await fn();const mo=new MutationObserver(()=>{if(document.querySelector('.drawer:not(.closing),ak-drawer[open]'))return;mo.disconnect();if(route().page?.id==='people')reload()});
+ mo.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','open']})},230)};
 ACT['ppl-open']=async a=>{const u=pplFind(a.dataset.id);if(!u)return;if(u.role==='member'&&!Chat.models)await Chat.loadModels().catch(()=>{});
  const dr=sideDrawer('Edit access',`<div class="pp-body">${pplBody(Pages._ppl,u)}</div>`,`${pplCan(u)?`<button class="ghost" data-menu="person" data-id="${esc(u.id)}">${icon('more',16)}More</button><span class="pp-gap"></span>`:''}<button class="primary" data-act="close">Done</button>`);
  dr.classList.add('ppl-panel');dr.dataset.id=u.id;
@@ -1008,7 +1008,7 @@ async function reconnectChannel(ag,pf){const main=ag.split('--')[0]==='default'&
 
 // the bell (Inbox lives in notices.js, which loads before the action table)
 ACT['inbox']=()=>{if($('.drawer.inbox'))return closeLayers();Inbox.open()};
-setTimeout(()=>Inbox.paintBell(),300);setInterval(()=>{if(!document.hidden)Inbox.paintBell()},2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)Inbox.load()});
+setTimeout(()=>Inbox.paintBell(),300);document.addEventListener('visibilitychange',()=>{if(!document.hidden){Inbox.paintBell();Inbox.load()}});
 
 // engine restarts land in the bell with the reason in plain words (so a channel dropping for a moment is explained)
 const SysEvents={async check(){if(document.hidden||!S.signedIn||S.me?.admin===false)return;let ev=[];try{ev=(await UI('/ui/system-events')).events||[]}catch{return}

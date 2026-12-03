@@ -152,7 +152,7 @@
  let queued=false;
  const tick=()=>{queued=false;chip();handles();rows();for(const [b,o,k] of GLIDES)glide(b,o,k)};
  const later=()=>{if(!queued){queued=true;requestAnimationFrame(tick)}};
- new MutationObserver(ms=>{if(ms.every(m=>m.target.classList?.contains('v2-glide')||m.target.classList?.contains('v2-in')))return;later()})
+ new MutationObserver(ms=>{if(ms.every(m=>m.target.classList?.contains('v2-glide')||m.target.classList?.contains('v2-in')||m.target.closest?.('#thread,.chat-scroll,#pg,.drawer')))return;later()})
   .observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
  addEventListener('resize',later);
  later();
