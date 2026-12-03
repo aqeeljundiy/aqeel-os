@@ -1987,7 +1987,6 @@ const designGuard=createDesignGuard({HERMES_HOME,DATA,WORK:path.join(homedir(),'
  ownOf:async a=>{const c=await readConfig(a).catch(()=>null)||{};return {user:pick(c,'terminal.backend')==='ssh'?String(pick(c,'terminal.ssh_user')||''):'',cwd:String(pick(c,'terminal.cwd')||path.join(homedir(),'workspaces',String(a).split('--')[0]))}},
  jobs:a=>versions.myJobs(a),updateJob:(a,id,up)=>versions.updateJob(a,id,up),record:(a,e)=>versions.noteSelfChange(String(a).split('--')[0],{...e,by:'aqeelOS',undoable:false}),
  eventRules:{get:async a=>(await eventRuns.view()).rules[a]||[],set:(a,l)=>eventRuns.setRules(a,l)}});
-// the script-only schedules written before the repeat guard get it once (3 Dec 2026, design-guard.mjs withRepeatGuard)
 if(LIVE_APP)setTimeout(()=>designGuard.upgradeScripts().catch(e=>console.log('design guard upgrade: '+e.message)),60000).unref?.();
 const agentCare=createAgentCare({HERMES_HOME,DATA,fpKey:()=>agentLive.key(),teamOf:async a=>((await issues.policy())?.teams||[]).find(t=>(t.agents||[]).includes(a))?.name||null,WORK:path.join(homedir(),'workspaces'),homes:()=>agentLive.homes(),readConfig,pick,jobs:a=>versions.myJobs(a),updateJob:(a,id,up)=>versions.updateJob(a,id,up),
  record:(a,e)=>versions.noteSelfChange(a,{...e,by:'aqeelOS',undoable:false}),notices:agentLive,extraRetired:async()=>JSON.parse(await readFile(path.join(DATA,'retired-setup.json'),'utf8').catch(()=>'[]'))});
