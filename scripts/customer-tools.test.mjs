@@ -190,6 +190,11 @@ test('quote_order gives the list and the price; without a price list it says so'
  assert.match((await t.C.call('cove-support',t.tok,'quote_order',{})).text,/reta-10mg: Reta 10mg, Rp3\.200\.000[\s\S]*PROMO CODES: THREADS5 \(5%\)/);
  assert.match((await t.C.call('cove-support',t.tok,'quote_order',{items:[{id:'reta-10mg'}],discount_code:'THREADS5'})).text,/TOTAL: Rp3\.040\.000/);
  const n=await shop({cat:null});assert.equal((await n.C.call('cove-support',n.tok,'quote_order',{})).isError,true)});
+test('the promo codes quote_order settled are kept per customer for the reply check (codesSince, 3 Dec 2026: ASAL123)',async()=>{const t=await shop(),since=0;   // the shop's clock is its own
+ await t.C.call('cove-support',t.tok,'quote_order',{items:[{id:'reta-10mg'}],discount_code:'asal123'});await t.C.call('cove-support',t.tok,'quote_order',{items:[{id:'reta-10mg'}],discount_code:'THREADS5'});
+ await t.C.call('cove-support',t.tok,'quote_order',{items:[{id:'reta-10mg'}],discount_code:'none'});
+ const got=t.C.codesSince('cove-support','6281234567890',since).map(x=>[x.code,x.ok]);assert.deepEqual(got,[['ASAL123',false],['THREADS5',true]]);
+ assert.deepEqual(t.C.codesSince('cove-support','62800000000',since),[]);assert.deepEqual(t.C.codesSince('cove-support','6281234567890',Infinity),[])});
 test('a helper that sends by itself is refused in Draft and Live, and counts as ours in Test (audit H2)',async()=>{
  const form=FORM3('Rp3.040.000'),args={kind:'qris',items:[{id:'reta-10mg',qty:1}],discount_code:'THREADS5',order_form:form};
  for(const mode of ['draft','live']){const t=await shop({mode,helper:'pay'});const x=await t.pay(args);assert.equal(x.isError,true);assert.match(x.text,/sends to the customer by itself[\s\S]*No payment was made/);assert.equal(t.ran.length,0)}
