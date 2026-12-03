@@ -16,7 +16,7 @@ import {allowed as skillAllowed,setRule as setSkillRule,rules as skillRules} fro
 import {createAgentDefaults} from './agent-defaults.mjs';
 import {createWhy} from './why.mjs';
 import {createChatHistory} from './chat-history.mjs';
-import {createIssues,engineSortRun,personOf} from './issues.mjs';import {createFixerRunUsage} from './fixer-usage.mjs';import {createLabResults} from './lab-results.mjs';import {createDashWatch} from './dash-watch.mjs';
+import {createIssues,engineSortRun,personOf,signinWorks} from './issues.mjs';import {createFixerRunUsage} from './fixer-usage.mjs';import {createLabResults} from './lab-results.mjs';import {createDashWatch} from './dash-watch.mjs';
 import {createLimitState} from './provider-limits.mjs';
 import {createAgentMemory} from './agent-memory.mjs';
 import {createTeamSettings} from './team-settings.mjs';
@@ -1780,7 +1780,7 @@ const issues=createIssues({DATA,watch:createFixerWatch({list:()=>protectedFiles(
  onFixed:async i=>{const k=String(i.healthKey||'');if(k.startsWith('report|'))await bottlenecks.done(k);else if(i.report)await bottlenecks.done('report|'+i.report)},
  // the sweep's checks (issues.mjs whyGone): is the problem an item is about gone by itself?
  checks:{apps:async a=>Object.keys((await readConfig(a).catch(()=>null)||{}).mcp_servers||{}),
-  appSignedIn:async(a,n)=>!!await stat(path.join(a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a),'mcp-tokens',n+'.json')).catch(()=>null),
+  appSignedIn:async(a,n)=>signinWorks(await stat(path.join(a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a),'mcp-tokens',n+'.json')).catch(()=>null),signinsDue.get(a+'|'+n),signinsAt),
   exists:async p=>!!await stat(String(p).replace(/^~(?=\/)/,homedir())).catch(()=>null),
   // the commits the box runs: each deploy writes their history next to the app (.deployed-commits)
   commitLive:async c=>(await readFile(path.join(root,'.deployed-commits'),'utf8').catch(()=>'')).split('\n').some(l=>l&&l.startsWith(c.toLowerCase())),

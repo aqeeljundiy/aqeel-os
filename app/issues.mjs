@@ -316,6 +316,11 @@ export const ENDED=['fixed','declined','gone','closed','expired'],CAP=300;
 export function capItems(items,cap=CAP){const live=items.filter(i=>!ENDED.includes(i.state)).length;if(items.length<=cap)return {items,dropped:[],live,over:false};
  const drop=new Set(items.filter(i=>ENDED.includes(i.state)).sort((a,b)=>(a.updated||a.created||0)-(b.updated||b.created||0)).slice(0,items.length-cap).map(i=>i.id));
  return {items:items.filter(i=>!drop.has(i.id)),dropped:[...drop],live,over:live>cap}}
+// Is an app's sign-in working, for "fixed by itself"? Its token file being there is not enough (3 Dec 2026: Donna's AdmissionSight Notion
+// sign-in ran out on 1 Dec and Notion refused to renew it, the file stayed, and issue i38c1e471 was closed as "signed in now" 12 minutes
+// after it was filed; it was filed again and the owner was told twice, while the hourly sync kept failing). It works only when the sign-in
+// check has run since the app started and does not list it as needing a sign-in, unless the file is newer than that finding (a new sign-in).
+export function signinWorks(tok,due,checkedAt){if(!tok||!(tok.size>2)||!checkedAt)return false;return !due||(tok.mtimeMs||0)>(due.last||0)+1000}
 export function createIssues({DATA,home,bin,fixerHome,now=()=>Date.now(),reply=async()=>false,tellOwner=async()=>{},toTeam=async()=>false,busy=async()=>0,ready=async()=>true,
  apply=async()=>({ok:true}),usageOf=async()=>null,nameOf=a=>a,codeRoots=[],onFixed=async()=>{},checks={},quiet=()=>null,log=m=>console.log(m),launch=null,alive=null,stopProcess=null,envFiles=async()=>[],watch=null,
  // tz: the install's time zone (the daily runs and Skip reset at its midnight); sortRun: one short model call, {prompt,agent,model,effort} → its output

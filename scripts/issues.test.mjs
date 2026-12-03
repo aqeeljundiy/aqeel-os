@@ -251,4 +251,13 @@ await t('the same failed run again after Close or a fix is counted, never filed 
  const k2='sched|a1|j2|2026-12-01T17:00',c=await f({healthKey:k2,missing:'A schedule failed: Daily report'});(await S.I._db()).items.find(x=>x.id===c.issue.id).state='fixed';
  assert.equal((await f({healthKey:k2,missing:'A schedule failed: Daily report'})).held,'same run','a fixed run reported again is not "came back"');
  const d=await f({healthKey:'sched|a1|j1|2026-12-02T08:00'});assert.notEqual(d.issue.id,a.issue.id);assert.equal(d.issue.state,'queued');assert.equal(d.again,undefined,'the next failed run is new')});
+// 3 Dec 2026: Donna's Notion sign-in ran out; the token file stayed, and its issue was closed as "signed in now" 12 minutes after filing
+await t('a sign-in counts as working only when the sign-in check found nothing wrong, or it was signed in again since',async()=>{
+ const {signinWorks}=await import('../app/issues.mjs');const tok={size:371,mtimeMs:1000e3};
+ assert.equal(signinWorks(tok,{why:'the sign-in ran out',last:1000e3},5),false,'the file is there but the check says it ran out');
+ assert.equal(signinWorks(tok,undefined,0),false,'not checked since the app started: unknown is not "signed in"');
+ assert.equal(signinWorks(null,undefined,5),false,'no file');
+ assert.equal(signinWorks(tok,undefined,5),true,'checked, nothing wrong');
+ assert.equal(signinWorks({size:371,mtimeMs:2000e3},{why:'the sign-in ran out',last:1000e3},5),true,'signed in again after the finding')});
 console.log(n+' passed');
+
