@@ -2,7 +2,7 @@ diff --git a/scripts/whatsapp-bridge/bridge.js b/scripts/whatsapp-bridge/bridge.
 index 3aaed1b..f3b9f42 100644
 --- a/scripts/whatsapp-bridge/bridge.js
 +++ b/scripts/whatsapp-bridge/bridge.js
-@@ -1,4 +1,6 @@
+@@ -550,4 +550,6 @@
        const isGroup = chatId.endsWith('@g.us');
        // aqeelOS add-on: read-only log of watched groups (never replies; see group_watch.js)
        if (isGroup) watchGroupMessage(sock, SESSION_DIR, msg, chatId, downloadMediaMessage);
