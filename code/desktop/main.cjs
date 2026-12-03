@@ -132,7 +132,7 @@ const ctl=http.createServer(async(req,res)=>{const send=(c,o)=>{res.writeHead(c,
 const BACKGROUND=process.argv.includes('--background');
 async function open(){win=new BrowserWindow({width:1440,height:920,show:!BACKGROUND&&!!HOME_URL,minWidth:900,minHeight:600,title:appName(),backgroundColor:!HOME_URL&&nativeTheme.shouldUseDarkColors?'#0e1015':'#ffffff',autoHideMenuBar:true,
   icon:path.join(BUNDLED,'assets',process.platform==='win32'?'icon.ico':'icon-512.png'),
-  webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegrationInSubFrames:true,sandbox:false,additionalArguments:['--cba-port='+CODE_PORT]}});
+  webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegrationInSubFrames:false,sandbox:true,additionalArguments:['--cba-port='+CODE_PORT]}});
  win.webContents.setWindowOpenHandler(({url})=>{if(/^https?:/.test(url))shell.openExternal(url);return {action:'deny'}});
  win.on('resize',place);
  // closing the window keeps aqeelOS running in the background (Code keeps working for agents and other browsers); Quit is in the tray
@@ -185,7 +185,7 @@ app.whenReady().then(()=>{
   {label:'View',submenu:[{role:'reload'},{role:'forceReload'},{type:'separator'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'},{role:'toggleDevTools'}]},
   {role:'windowMenu'}]));
  const menuFor=(wc,p,inTab)=>{const items=[];
-  if(p.linkURL){items.push({label:'Open link in your browser',click:()=>shell.openExternal(p.linkURL)},{label:'Copy link',click:()=>require('electron').clipboard.writeText(p.linkURL)},{type:'separator'})}
+  if(p.linkURL&&/^https?:\/\//i.test(p.linkURL)){items.push({label:'Open link in your browser',click:()=>shell.openExternal(p.linkURL)},{label:'Copy link',click:()=>require('electron').clipboard.writeText(p.linkURL)},{type:'separator'})}
   if(p.isEditable)items.push({role:'undo',enabled:p.editFlags.canUndo},{role:'redo',enabled:p.editFlags.canRedo},{type:'separator'},{role:'cut',enabled:p.editFlags.canCut},{role:'copy',enabled:p.editFlags.canCopy},{role:'paste',enabled:p.editFlags.canPaste},{role:'selectAll'});
   else if(p.selectionText)items.push({role:'copy'},{role:'selectAll'});
   if(inTab){if(items.length)items.push({type:'separator'});items.push({label:'Back',enabled:wc.navigationHistory.canGoBack(),click:()=>wc.navigationHistory.goBack()},{label:'Forward',enabled:wc.navigationHistory.canGoForward(),click:()=>wc.navigationHistory.goForward()},{label:'Reload',click:()=>wc.reload()})}

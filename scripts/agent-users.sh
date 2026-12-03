@@ -1512,6 +1512,9 @@ self_update(){
 # sourced by the tests (scripts/agent-users.test.mjs): the functions only
 [ "${AQ_AGENT_USERS_LIB:-0}" = 1 ] && return 0 2>/dev/null
 
+# Also block internal proxy/tool/code ports when running live (unless caller set AQ_LOCAL_PORTS).
+LOCAL_PORTS=${AQ_LOCAL_PORTS:-9119,8642,8644,8090,4321:4322,3000:3002,4402,5900:5999,6080}
+
 case "${1:-watch}" in
   once) once ;;
   reset) ok_name "${2:-}" && echo "$2" | own_add "$RESET" && take_resets ;;

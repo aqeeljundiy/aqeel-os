@@ -279,7 +279,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
    return no()}
   return no()}
  // A member's file calls must stay inside ~/people/<id>. A change (delete, rename, write) is for what is in it, never the folder itself.
- function filePathOk(u,fp,change){if(isAdmin(u))return true;const base=home(u);const r=path.resolve(String(fp||''));if(!change&&r===base||r.startsWith(base+path.sep))return true;
+ function filePathOk(u,fp,change){if(isAdmin(u))return true;const base=realish(home(u));const r=realish(fp);if(!change&&r===base||r.startsWith(base+path.sep))return true;
   // the workspace of an agent they own or edit (roles design, 19 Nov 2026), by its real location (an agent's link out of it never counts); never the main agent's
   const a=workspaceAgent(fp,{root:WORKSPACES,real:realish});return !!a&&a!=='default'&&channelRouteOk({admin:false,level:level(u,a),agent:a})&&(!change||realish(fp)!==realish(path.join(WORKSPACES,a)))}
 

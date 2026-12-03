@@ -10,7 +10,8 @@
 //   - CHECKS: read-only looks (a log tail, a schedule's state, a skill's missing files, a test message as a tester, ...), secrets hidden.
 // Anything else is not allowed: the run ends with "needs a person" and the exact command for the owner. Nothing here reads a key,
 // writes a sign-in, changes a tool, app or permission of an agent, or runs a command the caller wrote.
-import {readFile,writeFile,mkdir,lstat,realpath,readdir,copyFile,stat,chmod,appendFile} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,lstat,realpath,readdir,copyFile,stat,chmod,appendFile,rename} from 'node:fs/promises';
+import {randomBytes} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {updateStore} from './store.mjs';
@@ -93,7 +94,7 @@ export function createFixerActions({DATA,home,redactText=t=>String(t),run:runCmd
   const b=path.join(dir,'bak-'+n+'-'+path.basename(file).replace(/[^\w.-]/g,'_'));await copyFile(file,b);return b}
  // change a text file in place (so its owner and its access list stay), after a copy
  async function edit(ctx,file,fn){const before=await readFile(file,'utf8'),after=fn(before);if(after===before)return {ok:true,changed:false,note:'Nothing to change: it is already so.'};
-  const b=await backup(ctx,file);await writeFile(file,after);await note(ctx,{kind:'edit',file,backup:b});return {ok:true,changed:true,note:'Changed '+path.basename(file)+'; a copy was kept.'}}
+  const b=await backup(ctx,file),st=await stat(file).catch(()=>null),tmp=file+'.'+process.pid+'.'+randomBytes(4).toString('hex')+'.tmp';await writeFile(tmp,after,st?{mode:st.mode&0o777}:undefined);await rename(tmp,file);await note(ctx,{kind:'edit',file,backup:b});return {ok:true,changed:true,note:'Changed '+path.basename(file)+'; a copy was kept.'}}
  // what a run changed, as the issue module reads it: [{file, backup}] with the FIRST copy of each file (the original)
  async function journal(run){const seen=new Map();for(const e of await entries(run))if(e.kind==='edit'&&!seen.has(e.file))seen.set(e.file,{file:e.file,backup:e.backup});return [...seen.values()]}
  const added=async run=>(await entries(run)).filter(e=>e.kind==='add'||e.kind==='acl'||e.kind==='mode').map(e=>({kind:e.kind,file:e.file,...(e.agent?{agent:e.agent}:{})}));
@@ -130,6 +131,7 @@ export function createFixerActions({DATA,home,redactText=t=>String(t),run:runCmd
     return edit(ctx,u.path,t=>{const n=t.split(find).length-1;if(n!==1)no('The text to replace occurs '+n+' times; it must occur exactly once.');return t.replace(find,()=>rep)})}},
   skill_restore_file:{args:'skill, file, to, from',does:'Put a missing file of a skill back by copying it from another copy of the same skill (never overwrites). to / from: shared | <agent> | workspace:<agent>.',
    async do(ctx,a){const sk=skillName(a.skill),rel=relPath(a.file,{depth:4});if(!SKILL_EXT.test(rel)||SECRETISH.test(rel))no('That kind of file is not given back by a repair.');
+    if(S(a.from).startsWith('workspace:')&&(S(a.to)==='shared'||!S(a.to).startsWith('workspace:')))no('Cannot restore skill files from an agent workspace into a profile or shared skill.');
     const toRoot=await skillRoot(ctx,a.to,{write:true}),fromRoot=await skillRoot(ctx,a.from);const src=await under(fromRoot,sk+'/'+rel),dst=await under(toRoot,sk+'/'+rel);
     if(!src.exists||!await isFile(src.path))no('The source copy does not have that file.');if(dst.exists)no('The file is already there; nothing is overwritten.');
     if((await stat(src.path)).size>5e6)no('The file is larger than 5 MB.');if(!await isDir(path.join(toRoot,sk)))no('The skill folder does not exist at the target.');
@@ -154,7 +156,7 @@ export function createFixerActions({DATA,home,redactText=t=>String(t),run:runCmd
  // one schedule of an agent's jobs.json: the engine's own file, changed in place, nothing else in it touched
  async function jobs(ctx,d,id,fn){const f=path.join(d,'cron','jobs.json');if(!await isFile(f))no('That agent has no schedules.');const raw=await readFile(f,'utf8');let j;try{j=JSON.parse(raw)}catch{no('The schedules file cannot be read; a person must look at it.')}
   const list=Array.isArray(j)?j:j?.jobs;const job=Array.isArray(list)?list.find(x=>x&&x.id===id):null;if(!job)no('No schedule with that id.');const what=fn(job);if(!Array.isArray(j)&&j)j.updated_at=new Date(now()).toISOString();
-  const b=await backup(ctx,f);await writeFile(f,JSON.stringify(j,null,2));await note(ctx,{kind:'edit',file:f,backup:b});return {ok:true,changed:true,note:'Schedule '+id+': '+what+'.'}}
+  const b=await backup(ctx,f),st=await stat(f).catch(()=>null),tmp=f+'.'+process.pid+'.'+randomBytes(4).toString('hex')+'.tmp';await writeFile(tmp,JSON.stringify(j,null,2),st?{mode:st.mode&0o777}:undefined);await rename(tmp,f);await note(ctx,{kind:'edit',file:f,backup:b});return {ok:true,changed:true,note:'Schedule '+id+': '+what+'.'}}
 
  // ---- the checks: read-only, secrets hidden, short answers
  const out=(t,max=6000)=>({ok:true,text:redactText(String(t)).slice(-max)});

@@ -92,7 +92,8 @@ export function createCode({DATA,SRC,PUBLIC_URL,ROOT}){
  const RUNS=path.join(DATA,'code-runs.jsonl');
  async function addRun(dev,r){const line={time:Date.now(),user:dev.user,device:dev.name,agent:/^[a-z0-9][a-z0-9_-]{0,63}(--[a-z0-9_-]{1,64})?$/.test(String(r.agent||''))?String(r.agent):'',project:String(r.projectName||r.projectId||'').slice(0,80),provider:String(r.provider||'').slice(0,80),model:String(r.model||'').slice(0,120),input:Math.max(0,+r.input||0),output:Math.max(0,+r.output||0),cache:Math.max(0,+r.cachedInput||0),state:String(r.state||'').slice(0,40)};
   await mkdir(DATA,{recursive:true});await writeFile(RUNS,JSON.stringify(line)+'\n',{flag:'a'});await addUsage(dev.user,line.input+line.output)}
- async function runs(days,uid){const since=Date.now()-days*86400e3;const out={byPerson:Object.create(null),byAgent:Object.create(null),byProject:Object.create(null)};let text='';   // keys come from what a computer reportedtry{text=await readFile(RUNS,'utf8')}catch{}
+ async function runs(days,uid){const since=Date.now()-days*86400e3;const out={byPerson:Object.create(null),byAgent:Object.create(null),byProject:Object.create(null)};let text='';   // keys come from what a computer reported
+  try{text=await readFile(RUNS,'utf8')}catch{}
   for(const l of text.split('\n')){if(!l)continue;let r;try{r=JSON.parse(l)}catch{continue}if(r.time<since||(uid&&r.user!==uid))continue;
    for(const [m,k] of [['byPerson',r.user],['byAgent',r.agent||'(no agent)'],['byProject',r.project||'(unnamed)']]){const o=out[m][k]??={runs:0,input:0,output:0,cache:0};o.runs++;o.input+=r.input;o.output+=r.output;o.cache+=r.cache}}return out}
  // what a computer's Code has connected (GitHub accounts, tool servers), shown under Connected apps › Code

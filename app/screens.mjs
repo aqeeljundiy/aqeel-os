@@ -4,7 +4,7 @@
 // This module reports each agent's screen, starts/stops it on request, keeps every agent's settings right,
 // and connects the viewer's WebSocket to the right screen's private Unix socket (app/screen-link.mjs).
 import {execFile} from 'node:child_process';
-import {readFile,readdir,mkdir,stat,utimes} from 'node:fs/promises';
+import {readFile,readdir,mkdir,stat,lstat,realpath,utimes} from 'node:fs/promises';
 import {connect} from 'node:net';
 import {homedir} from 'node:os';
 import path from 'node:path';
@@ -19,8 +19,8 @@ const SHARED={host:'127.0.0.1',port:5900};   // x11vnc of the shared :99 screen 
 const NAME=/^[a-z0-9][a-z0-9_-]{0,63}$/;
 const run=(cmd,args,env={},timeout=60000)=>new Promise(res=>execFile(cmd,args,{env:{...process.env,...env},timeout,maxBuffer:4e6,cwd:HOME},(err,stdout,stderr)=>res({ok:!err,out:String(stdout||''),err:String(stderr||err?.message||'')})));
 
-export function createScreens({keepOn=()=>false,wake=async()=>false,tickets=null,recheckMs=60000}={}){   // keepOn(agent): something runs on its screen (its own AdsPower), so it is never stopped as idle
- const homeOf=a=>a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);
+export function createScreens({keepOn=()=>false,wake=async()=>false,tickets=null,recheckMs=60000,hermesHome=HERMES_HOME,workspaces=WORKSPACES}={}){   // keepOn(agent): something runs on its screen (its own AdsPower), so it is never stopped as idle
+ const homeOf=a=>a==='default'?hermesHome:path.join(hermesHome,'profiles',a);
  const sockOf=a=>path.join(homeOf(a),'bot-desktop','rfb.sock');
  const agents=async()=>(await agentNames()).filter(n=>NAME.test(n));
  async function valid(a){if(!NAME.test(a||''))return false;try{return (await stat(homeOf(a))).isDirectory()}catch{return false}}
@@ -89,8 +89,18 @@ export function createScreens({keepOn=()=>false,wake=async()=>false,tickets=null
   const tick=setInterval(async()=>{if(own){const t=new Date();utimes(act,t,t).catch(()=>{})}if(!await still().catch(()=>false))end(1008)},recheckMs);
   const end=pipeWs(sock,connect(target),headBuf,()=>{clearInterval(tick);if(own)watching.set(agent,Math.max(0,(watching.get(agent)||1)-1))})}
 
- // DISPLAY etc. of a running agent screen, so a spare browser window can open on it.
- async function displayEnv(a){const t=await readFile(path.join(homeOf(a),'bot-desktop','env'),'utf8').catch(()=>'');const e={};for(const l of t.split('\n')){const m=/^(?:export\s+)?([A-Z_]+)=['"]?(.*?)['"]?$/.exec(l.trim());if(m)e[m[1]]=m[2]}return e}
+ // DISPLAY and XAUTHORITY of a running agent screen, strictly validated so an agent-writable env file cannot inject PATH/LD_PRELOAD (P0-1).
+ const dispOnly=e=>({...(e?.DISPLAY?{DISPLAY:e.DISPLAY}:{}),...(e?.XAUTHORITY?{XAUTHORITY:e.XAUTHORITY}:{})});
+ async function displayEnv(a){const t=await readFile(path.join(homeOf(a),'bot-desktop','env'),'utf8').catch(()=>'');const e={};
+  const roots=[path.join(homeOf(a),'bot-desktop'),path.join(workspaces,a,'.screen')];
+  for(const l of t.split('\n')){const m=/^(?:export\s+)?(DISPLAY|XAUTHORITY)=['"]?(.*?)['"]?$/.exec(l.trim());if(!m)continue;
+   const [,k,v]=m;
+   if(k==='DISPLAY'){if(/^:\d+(?:\.\d+)?$/.test(v))e.DISPLAY=v}
+   else if(k==='XAUTHORITY'&&v&&!v.includes('\0')&&path.isAbsolute(v)&&!v.split(/[\\/]/).includes('..')){
+    const st=await lstat(v).catch(()=>null);if(!st||!st.isFile()||st.isSymbolicLink())continue;
+    const rv=await realpath(v).catch(()=>null);if(!rv)continue;
+    for(const r of roots){const rr=await realpath(r).catch(()=>path.resolve(r));const rel=path.relative(rr,rv);if(rel&&!rel.startsWith('..')&&!path.isAbsolute(rel)){e.XAUTHORITY=rv;break}}}}
+  return e}
 
  // A secret goes only into a sign-in field: a password, user name, email or code box on a page. Never a search box,
  // the address bar or any other field (21 Oct 2026: a password typed while a Google search box had focus became a search).
@@ -137,7 +147,7 @@ export function createScreens({keepOn=()=>false,wake=async()=>false,tickets=null
    const search=f.type==='search'||/search|combobox/.test(f.role)||/(^|\s)(q|query|search)(\s|$)/i.test(f.words);
    const ok=f.kind==='input'&&!search&&(f.type==='password'||['email','tel','number','text',''].includes(f.type)&&SIGNIN.test(f.words));
    if(!ok)throw new Error('The focused box on '+(f.url||'the page')+' is not a sign-in field'+(search?' (it is a search box)':'')+'. Click the password or user name box, then try again. Nothing was typed.');return}
-  const w=await run('xdotool',['getactivewindow','getwindowname'],env,5000);const name=String(w.out||'').trim();
+  const w=await run('xdotool',['getactivewindow','getwindowname'],dispOnly(env),5000);const name=String(w.out||'').trim();
   if(/search|google search|bing|duckduckgo|new tab|youtube/i.test(name)&&!/sign.?in|log.?in|account/i.test(name))throw new Error('The window in front ("'+name.slice(0,60)+'") looks like a search page, not a sign-in page. Open the sign-in page and click its password box, then try again. Nothing was typed.')}
  // Typing into a screen: text from the person goes straight to the focused field there. Never logged.
  async function typeInto(a,text,{enter=false,ads=false,secret=false}={}){
@@ -150,8 +160,9 @@ export function createScreens({keepOn=()=>false,wake=async()=>false,tickets=null
   if(secret)await secretFieldOk(a,env);
   if(!onShared&&!await woken(a))throw new Error('This agent’s screen is not running. Open it (or let the agent open its browser) first.');
   if(!env.DISPLAY)throw new Error('The screen is not running.');
-  const r=await run('xdotool',['type','--clearmodifiers','--delay','12','--',String(text)],env,90000);if(!r.ok)throw new Error('Could not type into the screen.');
-  if(enter)await run('xdotool',['key','--clearmodifiers','Return'],env,10000);
+  const safe=dispOnly(env);
+  const r=await run('xdotool',['type','--clearmodifiers','--delay','12','--',String(text)],safe,90000);if(!r.ok)throw new Error('Could not type into the screen.');
+  if(enter)await run('xdotool',['key','--clearmodifiers','Return'],safe,10000);
   if(!onShared){const t=new Date();await utimes(path.join(homeOf(a),'bot-desktop','activity'),t,t).catch(()=>{})}
   return true}
  const readJson=req=>new Promise(ok=>{let d='';req.on('data',c=>{d+=c;if(d.length>40000)req.destroy()});req.on('end',()=>{try{ok(JSON.parse(d||'{}'))}catch{ok({})}});req.on('error',()=>ok({}))});

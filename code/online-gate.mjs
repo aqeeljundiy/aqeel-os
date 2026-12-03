@@ -16,7 +16,7 @@ const same=(a,b)=>{a=Buffer.from(String(a));b=Buffer.from(String(b));return a.le
 const read=(t,kind)=>{const [uid,role,exp,s]=String(t||'').split('.');if(!uid||!exp||Number(exp)<Date.now()||!same(s,sig(kind+':'+uid+'.'+role+'.'+exp)))return null;return {uid,role}};
 const cookieFor=(uid,role)=>{const exp=Date.now()+7*86400e3;return [uid,role,exp,sig('code-cookie:'+uid+'.'+role+'.'+exp)].join('.')};
 const ticketFor=(uid,role)=>{const exp=Date.now()+120000;return [uid,role,exp,sig('code-ticket:'+uid+'.'+role+'.'+exp)].join('.')};
-const fromCookie=req=>{const m=/(?:^|;\s*)aqc=([^;]+)/.exec(req.headers.cookie||'');return m?read(decodeURIComponent(m[1]),'code-cookie'):null};
+const fromCookie=req=>{const m=/(?:^|;\s*)aqc=([^;]+)/.exec(req.headers.cookie||'');if(!m)return null;try{return read(decodeURIComponent(m[1]),'code-cookie')}catch{return null}};
 const attrs='; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800; Secure';
 const hostOf=req=>String(req.headers['x-forwarded-host']||req.headers.host||'').split(',')[0].trim().split(':')[0].toLowerCase();
 const page=(res,code,title,text)=>{res.writeHead(code,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'});res.end(`<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>${title}</title><body style="font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;color:#0b0c10"><div style="max-width:420px;text-align:center"><h1 style="font-size:20px">${title}</h1><p style="color:#646875">${text}</p><p><a href="${HOME}/#/code/code" target="_top" style="color:#0158cb">Open Code in aqeelOS</a></p></div>`)};
@@ -24,7 +24,7 @@ function pass(req,res,port,who){const target='127.0.0.1:'+port;const h={...req.h
  if(h.origin)h.origin='http://'+target;if(h.referer)h.referer=h.referer.replace(/^https?:\/\/[^/]+/,'http://'+target);delete h['x-forwarded-host'];delete h['x-forwarded-for'];delete h['x-real-ip'];
  const up=http.request({host:'127.0.0.1',port,method:req.method,path:req.url,headers:h},r=>{const out={...r.headers};if(out.location)out.location=String(out.location).replace('http://127.0.0.1:4321','https://'+HOST).replace('http://127.0.0.1:4322','https://'+PREVIEW_HOST);res.writeHead(r.statusCode||502,out);r.pipe(res)});
  up.on('error',()=>{if(!res.headersSent)page(res,502,'Code online is starting','It starts by itself; try again in a minute.');else res.end()});req.pipe(up)}
-http.createServer((req,res)=>{const h=hostOf(req);const w=h===HOST?'app':h===PREVIEW_HOST?'preview':null;const url=new URL(req.url,'http://x');
+http.createServer((req,res)=>{try{const h=hostOf(req);const w=h===HOST?'app':h===PREVIEW_HOST?'preview':null;const url=new URL(req.url,'http://x');
  if(url.pathname==='/healthz'){res.writeHead(200,{'content-type':'text/plain'});return res.end('ok')}
  if(!w){res.writeHead(404);return res.end()}
  // only inside aqeelOS
@@ -34,4 +34,4 @@ http.createServer((req,res)=>{const h=hostOf(req);const w=h===HOST?'app':h===PRE
    res.writeHead(303,{location:'https://'+PREVIEW_HOST+'/aqeelos-login?t='+encodeURIComponent(ticketFor(t.uid,t.role))+'&back='+encodeURIComponent(back),'set-cookie':'aqc='+cookieFor(t.uid,t.role)+attrs,'cache-control':'no-store','referrer-policy':'no-referrer'});return res.end()}
   const back=url.searchParams.get('back')||'';res.writeHead(303,{location:back.startsWith('https://'+HOST+'/')?back:'https://'+HOST+'/','set-cookie':'aqc='+cookieFor(t.uid,t.role)+attrs,'cache-control':'no-store','referrer-policy':'no-referrer'});return res.end()}
  const who=fromCookie(req);if(!who){if(req.method==='GET'&&!url.pathname.startsWith('/api/'))return page(res,401,'Open Code from aqeelOS','Online projects are behind your aqeelOS sign-in.');res.writeHead(401,{'content-type':'application/json'});return res.end(JSON.stringify({error:'Open Code from aqeelOS first.'}))}
- pass(req,res,w==='app'?4321:4322,who)}).listen(PORT,()=>console.log('online gate on :'+PORT));
+ pass(req,res,w==='app'?4321:4322,who)}catch{if(!res.headersSent){res.writeHead(400,{'content-type':'text/plain'});res.end('Bad request')}}}).listen(PORT,()=>console.log('online gate on :'+PORT));

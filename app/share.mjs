@@ -9,7 +9,7 @@ import {homedir} from 'node:os';
 import {hermes as hq} from './agentops.mjs';
 
 const HERMES=process.env.HERMES_BIN||path.join(homedir(),'.local','bin','hermes');
-const NAME=/^[\w.@-]{1,80}$/;
+const NAME=/^(?!\.{1,2}$)[a-zA-Z0-9][a-zA-Z0-9._@-]{0,79}$/;
 
 export function createShare({DASH,TOKEN,HERMES_HOME,listAgents}){
  const homeOf=a=>a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);
@@ -46,7 +46,7 @@ export function createShare({DASH,TOKEN,HERMES_HOME,listAgents}){
     // the agent's own copy (maybe switched off, maybe changed) is only replaced when the person said so
     if(!replace&&(await findSkillDir(t,name)||await access(path.join(homeOf(t),'skills',rel)).then(()=>1,()=>0))){failed.push({agent:t,error:'it has its own copy already',exists:true});continue}
     await cp(src,path.join(homeOf(t),'skills',rel),{recursive:true,force:true})}
-   else if(kind==='plugin'){const own=path.join(homeOf(from),'plugins',name);if(await stat(own).then(s=>s.isDirectory(),()=>false))await cp(own,path.join(homeOf(t),'plugins',name),{recursive:true,force:true});
+   else if(kind==='plugin'){const pRoot=path.join(homeOf(from),'plugins'),own=path.join(pRoot,name),relP=path.relative(pRoot,own);if(!relP||relP.startsWith('..')||path.isAbsolute(relP))throw new Error('Bad name');if(await stat(own).then(s=>s.isDirectory(),()=>false))await cp(own,path.join(homeOf(t),'plugins',name),{recursive:true,force:true});
     const r=await run(['-p',t,'plugins','enable',name]);if(!r.ok)throw new Error((r.err||r.out).trim().split('\n').pop())}
    else if(kind==='schedule'){const jobs=await api('/cron/jobs'+q(from));const j=(Array.isArray(jobs)?jobs:jobs.jobs||[]).find(x=>x.id===name);if(!j)throw new Error('schedule not found');
     await api('/cron/jobs'+q(t),{method:'POST',body:JSON.stringify({name:j.name,prompt:j.prompt||j.prompt_preview||'',schedule:j.schedule?.expr||j.schedule_display||j.schedule,deliver:/^bot-chat/.test(j.deliver||'')?'bot-chat:'+t:(j.deliver||'local')})})}

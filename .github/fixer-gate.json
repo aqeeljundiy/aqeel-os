@@ -4,5 +4,5 @@
  "reviewAllUntil": "",
  "maxLines": 400,
  "maxFiles": 15,
- "allow": ["app/**", "scripts/*.test.mjs", "engine/patches/**"]
+ "allow": ["app/**", "scripts/*.test.mjs"]
 }

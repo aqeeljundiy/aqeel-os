@@ -14,6 +14,7 @@
 // once; more inside minGapSec become one run when the gap is over. A run that fails twice in a row is one health line with the script's error.
 import {readStore,writeStore} from './store.mjs';
 import {readFile,writeFile,rename,mkdir} from 'node:fs/promises';
+import {ensureDirNoFollow,writeNoFollow} from './safe-write.mjs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {matching} from './event-runs.mjs';
@@ -48,12 +49,12 @@ export function cleanHook(h){if(!h||typeof h!=='object')return null;const on=[].
 
 // the agent's own rows of the payment log and its paid state, written where its scripts read them (what the 2-minute feed schedule did);
 // a row priced from the price list carries "lines", what it sold with bundles as their parts (customer-tools.mjs, at payLog)
-export async function writeFeed({DATA,WORK,agent,dir}){const out=path.join(WORK,base(agent),dir),changed=[];await mkdir(out,{recursive:true});
+export async function writeFeed({DATA,WORK,agent,dir}){const ws=path.join(WORK,base(agent)),out=await ensureDirNoFollow(ws,dir),changed=[];
  const pays=(await readFile(path.join(DATA,'payments.jsonl'),'utf8').catch(()=>'')).split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(p=>p&&p.agent===agent);
  let done={};try{done=JSON.parse(await readFile(path.join(DATA,'paid-labels.json'),'utf8')).done||{}}catch{}
  const state=Object.fromEntries(Object.entries(done).filter(([k])=>k.startsWith(agent+'|')));
  for(const [name,text] of [['payments.jsonl',pays.map(p=>JSON.stringify(p)+'\n').join('')],['paid-labels.json',JSON.stringify({done:state},null,1)]]){const f=path.join(out,name);
-  if((await readFile(f,'utf8').catch(()=>null))===text)continue;const t=f+'.'+process.pid+'.tmp';await writeFile(t,text,{mode:0o640});await rename(t,f);changed.push(name)}
+  if((await readFile(f,'utf8').catch(()=>null))===text)continue;await writeNoFollow(ws,path.join(dir,name),text,{mode:0o640});changed.push(name)}
  return changed}
 
 export const fallbackScript=({agent,id,port,sig})=>['#!/bin/bash','# Written by aqeelOS (hooks-wire.mjs): the slow fallback of the event hook "'+id+'". No model: it asks aqeelOS (this box only) for the same run as on a payment.',
