@@ -52,6 +52,9 @@ function aiHoursNow(ai,ms){const d=new Date(ms+7*3600e3),day=d.getUTCDay(),m=d.g
  return ai.some(w=>{const D=Array.isArray(w?.days)?w.days:[],f=hm(w?.from),t=hm(w?.to);return D.includes(day)&&m>=f&&(f>t||m<t)||f>t&&D.includes((day+6)%7)&&m<t})}
 const modeSet=line=>MODES.includes(line?.mode)?line.mode:'test';
 export const modeAt=(line,ms)=>{const m=modeSet(line),ai=line?.hours?.ai;return m==='live'&&Array.isArray(ai)&&ai.length&&!aiHoursNow(ai,ms)?'draft':m};
+// outside AI hours (2 Dec 2026, the team: "no drafts while people do CS"): hours.outside 'silent' = a Live line says nothing then and
+// writes no drafts; people answer in Kirimdev. Default (no outside) = drafts, as before. Everything a Draft line holds back stays held.
+export const silentAt=(line,ms)=>line?.hours?.outside==='silent'&&modeSet(line)==='live'&&modeAt(line,ms)==='draft';
 // Kirimdev contact labels (8 Nov 2026, LABEL_SOP.md): the agent may set only the line's allowed labels (lines.<agent>.labels.allowed);
 // these never: who someone is (Internal, Boss, Influencer) and what they paid for (Customer, S-…), which only a confirmed
 // payment sets (paid-labels.mjs). At most LABEL_MAX changes in one call or one run.
@@ -347,6 +350,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    const tester=isTester(line,m);
    if(tester&&m.conversationId&&(line.testers||[]).some(t=>t.conversationId===m.conversationId))st.testerNums[rk]=m.conversationId;else if(!tester)delete st.testerNums[rk];
    if(mode==='test'&&!tester){log('kirimdev '+agent+': a message from a number that is not a tester (Test mode), not answered');continue}
+   if(silentAt(line,now())){log('kirimdev '+agent+': '+tail(m.from)+' wrote outside AI hours; the line is silent then, people answer');continue}
    if(!told){told=true;emit(agent,'whatsapp.received')}
    const key=agent+'|'+line.phoneNumberId+'|'+(m.conversationId||m.from);
    const mid=m.id&&'message|'+agent+'|'+line.phoneNumberId+'|'+m.id;
@@ -628,6 +632,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   if(await superseded(agent,line,p,key))return;
   if(g.attached?.length)log('kirimdev '+agent+': the reply promised the QRIS without its picture; attached '+g.attached.join(' '));
   if(g.dropped?.length)log('kirimdev '+agent+': dropped '+g.dropped.length+' note(s) from the reply');
+  if(mode!=='draft'&&silentAt(line,now())){log('kirimdev '+agent+': AI hours ended while the reply to '+tail(p.from)+' was written; the line is silent then, not sent');return}
   if(mode==='draft'||modeOf(line)==='draft')return makeDraft(agent,line,p,g.parts);   // AI hours ended while it wrote: a person approves it
   p.outbound=[];for(const part of withCaptions(g.parts)){const id=await prepare(agent,line,p.from,part);if(id)p.outbound.push(id)}await saveState();
   // every part was a picture tag aqeelOS has no picture for: nothing to send, and the customer must not be left with silence (audit H7)
@@ -1120,7 +1125,8 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    const ai=A.map(w=>{const days=[...new Set(Array.isArray(w?.days)?w.days:[])].sort(),from=str(w?.from,5),to=str(w?.to,5);
     if(!days.length||days.some(d=>!Number.isInteger(d)||d<0||d>6))throw Error('Pick the days of each AI hours window.');
     if(!HM.test(from)||!HM.test(to))throw Error('AI hours are times like 22:00 or 07:00.');if(from===to)throw Error('AI hours start and end at different times.');return {days,from,to}});
-   if(ai.length)l.hours={ai};else delete l.hours}
+   if(b.hours?.outside!=null&&!['draft','silent'].includes(b.hours.outside))throw Error('Outside AI hours the agent writes drafts or stays silent.');
+   if(ai.length)l.hours={ai,...(b.hours?.outside==='silent'?{outside:'silent'}:{})};else delete l.hours}
   return l}
  // ---- contact labels (8 Nov 2026). Kirimdev's labels are the account's (GET labels, cached 10 minutes); a contact's are
  // read before each change, so adding one it has or removing one it lacks does nothing (safe to repeat).
