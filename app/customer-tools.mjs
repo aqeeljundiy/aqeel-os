@@ -158,7 +158,7 @@ export function createCustomerTools({WORK,DATA,catalogOf=async()=>null,saveDisco
  // promo codes quote_order settled per customer, kept a day: [{code, ok, why, at}] (the reply check in kirimdev.mjs, codesSince)
  const codeChecks=new Map();
  function noteCode(r,code,ok,why){const k=r.agent+'|'+r.phone,l=(codeChecks.get(k)||[]).filter(x=>x.code!==code&&now()-x.at<864e5);l.push({code,ok,why:String(why||'').slice(0,300),at:now()});codeChecks.set(k,l.slice(-10))}
- const codesSince=(agent,phone,since)=>(codeChecks.get(agent+'|'+String(phone||'').replace(/\D/g,''))||[]).filter(x=>x.at>=since-1000);
+ const codesSince=async(agent,phone,since)=>(codeChecks.get(agent+'|'+String(phone||'').replace(/\D/g,''))||[]).filter(x=>x.at>=since-1000);
  function runOf(agent,token){const r=runs.get(String(token||''));if(!r||r.agent!==agent||now()-r.at>15*60e3)return null;return r}
  async function files(a){const out=[];const W=path.join(WORK,a),fr=await fileRules(a).catch(()=>null)||{};const walk=async(d,depth)=>{for(const e of await readdir(path.join(W,d),{withFileTypes:true}).catch(()=>[])){const rel=d?d+'/'+e.name:e.name;
    if(e.isDirectory()&&depth<2&&!e.name.startsWith('.'))await walk(rel,depth+1);else if(e.isFile()&&readable(rel,fr))out.push(rel)}};await walk('',0);return out.sort()}
