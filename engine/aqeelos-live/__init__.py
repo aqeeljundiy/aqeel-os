@@ -687,8 +687,10 @@ def _pre_api(api_request_id="", system_prompt=None, request_messages=None, reque
 
 def ledger_line(*, agent, session_id, platform, task_id, model, provider, usage, assistant_chars, tool_calls, duration, pre, acct, aux="") -> dict:
     u = usage or {}
-    inp = int(u.get("input_tokens") or u.get("prompt_tokens") or 0)
     cr, cw = int(u.get("cache_read_tokens") or 0), int(u.get("cache_write_tokens") or 0)
+    # input_tokens is the new (uncached) part; prompt_tokens includes the cache. A fully cached call has input_tokens 0, and
+    # falling back to prompt_tokens counted its cache twice (usage audit, 3 Dec 2026).
+    inp = int(u["input_tokens"] or 0) if "input_tokens" in u else max(0, int(u.get("prompt_tokens") or 0) - cr - cw)
     out = int(u.get("output_tokens") or u.get("completion_tokens") or 0)
     an = (pre or {}).get("an") or {}
     est = not (inp or cr or cw or out)

@@ -123,6 +123,16 @@ print(json.dumps([an,real,est]))`);
  assert.deepEqual([real.in,real.cr,real.out,real.est,real.ms],[100,900,50,false,1500]);assert.ok(Math.abs(Object.values(real.an).reduce((a,b)=>a+b,0)-1000)<=5,'the parts add up to what was read');
  assert.deepEqual([est.in,est.out,est.est,est.acct],[700,140,true,'g000001'])});
 
+// usage audit 3 Dec 2026: a fully cached call (input_tokens 0) took prompt_tokens, which already holds the cache, so the cache counted twice
+test('usage ledger: input is the uncached part only, also on a fully cached call',()=>{
+ const r=JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,importlib.util as u
+s=u.spec_from_file_location("g",sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)
+L=lambda us:m.ledger_line(agent="a",session_id="s",platform="cron",task_id="t",model="claude-opus-5-5",provider="p",usage=us,assistant_chars=0,tool_calls=0,duration=1,pre=None,acct="")
+a=L({"input_tokens":0,"prompt_tokens":5100,"cache_read_tokens":5000,"cache_write_tokens":100,"output_tokens":20})
+b=L({"prompt_tokens":5300,"cache_read_tokens":5000,"cache_write_tokens":100,"output_tokens":20})
+print(json.dumps([[a["in"],a["cr"],a["cw"],a["out"],a["est"]],[b["in"],b["cr"],b["cw"]]]))`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
+ assert.deepEqual(r,[[0,5000,100,20,false],[200,5000,100]])});
+
 test('a turn with too many refused calls stops using tools and answers (21 Nov 2026, Threads looped 75 min)',()=>{
  const py=code=>JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,importlib.util as u
 s=u.spec_from_file_location("g",sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)
