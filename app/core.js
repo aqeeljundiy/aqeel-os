@@ -27,9 +27,9 @@ const Prefs={q:{},gone:new Set(),t:0,ready:false,loaded:null,
  flush(closing){const set=this.q,del=[...this.gone];if(!Object.keys(set).length&&!del.length)return;this.q={};this.gone.clear();
   // batches under 60 KB (a closing tab can only send that much)
   const batches=[];let cur={set:{},del},size=0;for(const [k,v] of Object.entries(set)){const n=k.length+String(v).length+8;if(size+n>60000&&Object.keys(cur.set).length){batches.push(cur);cur={set:{},del:[]};size=0}cur.set[k]=v;size+=n}batches.push(cur);
-  for(const b of batches)fetch('/ui/prefs',{method:'PUT',headers:{'x-hui':'1','content-type':'application/json'},body:JSON.stringify(b),keepalive:!!closing}).then(r=>{if(!r.ok)throw new Error(r.status)}).catch(()=>{
-   // put the batch back unless a newer change to the same key is already waiting, and try again later
-   for(const [k,v] of Object.entries(b.set))if(!(k in this.q)&&!this.gone.has(k))this.q[k]=v;b.del.forEach(k=>{if(!(k in this.q))this.gone.add(k)});if(!closing){clearTimeout(this.t);this.t=setTimeout(()=>this.flush(),15000)}})},
+  for(const b of batches)fetch('/ui/prefs',{method:'PUT',headers:{'x-hui':'1','content-type':'application/json'},body:JSON.stringify(b),keepalive:!!closing}).then(r=>{if(!r.ok)throw new Error(r.status);this._retry=0}).catch(()=>{
+   // put the batch back unless a newer change to the same key is already waiting, and try again later with bounded backoff
+   for(const [k,v] of Object.entries(b.set))if(!(k in this.q)&&!this.gone.has(k))this.q[k]=v;b.del.forEach(k=>{if(!(k in this.q))this.gone.add(k)});if(!closing&&(this._retry=(this._retry||0)+1)<=8){clearTimeout(this.t);this.t=setTimeout(()=>this.flush(),Math.min(15000*2**(this._retry-1),300000))}})},
  load(uid){return this.loaded??=(async()=>{try{const r=await fetch('/ui/prefs',{headers:{'x-hui':'1'}});if(!r.ok)return;const {prefs={}}=await r.json();
    const keys=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(this.mine(k))keys.push(k)}
    // someone else used this browser before: their settings leave with them
@@ -71,14 +71,14 @@ function pressBusy(p){const b=Press.btn;if(!b||Date.now()-Press.at>600||!b.isCon
 // kept 5 s. Cleared by every page draw (reload too) and by any change, so a save never shows old data. Each caller gets
 // its own copy: one part sorting a list can't change another's. opt.fresh: a polling loop (waiting for a restart) always asks the server.
 const ReadShare={m:new Map(),keep:/^(\/ui\/(identities|agents|access|channels|box)|\/hapi\/(profiles|status|config|skills|messaging\/platforms))(\?|$)/,clear(){this.m.clear()}};
-async function call(base,path,opt={}){const read=(!opt.method||opt.method==='GET')&&!opt.raw&&!opt.signal;if(!read)ReadShare.clear();
+async function call(base,path,opt={}){const read=(!opt.method||opt.method==='GET')&&!opt.raw&&!opt.signal;if(!read&&!opt.noBust)ReadShare.clear();
  const k=read&&!opt.fresh&&(S._nav||0)+'|'+base+path,hit=k&&ReadShare.m.get(k);
  if(hit&&(hit.live||Date.now()-hit.t<5000))return hit.p.then(d=>d&&typeof d==='object'?structuredClone(d):d);
- const get=!opt.method||opt.method==='GET';if(!get)Swr.clear();
+ const get=!opt.method||opt.method==='GET';if(!get&&!opt.noBust)Swr.clear();
  // a page being drawn gets the last-known answer at once, and the read is asked again behind it (Swr, below)
  const last=k?Swr.take(base+path,()=>callRaw(base,path,opt)):undefined;
  const req=last!==undefined?Promise.resolve(last):callRaw(base,path,opt);if(last===undefined){pressBusy(req);if(read)Swr.fly(req)}
- if(!read){req.finally(()=>{ReadShare.clear();if(!get)Swr.clear()}).catch(()=>{});return req}
+ if(!read){if(!opt.noBust)req.finally(()=>{ReadShare.clear();if(!get)Swr.clear()}).catch(()=>{});return req}
  if(last===undefined)req.then(d=>Swr.put(base+path,d),()=>{});
  if(!k)return req;
  const e={p:req,live:true,t:0};ReadShare.m.set(k,e);
@@ -118,8 +118,8 @@ const put=(fn,p,body)=>fn(p,{method:'PUT',body});
 const del=(fn,p,body)=>fn(p,{method:'DELETE',body});
 const qp=o=>{const q=new URLSearchParams();for(const[k,v]of Object.entries(o))if(v!==undefined&&v!==null&&v!=='')q.set(k,v);const s=q.toString();return s?'?'+s:''};
 
-// Background actions (doctor, backup, update…): poll their log until they finish.
-async function followAction(name,onLines){for(let i=0;i<600;i++){let st;try{st=await H('/actions/'+encodeURIComponent(name)+'/status?lines=400')}catch(e){onLines([e.message],true);return}onLines(st.lines||[],!st.running,st.exit_code);if(!st.running)return st;await sleep(1500)}}
+// Background actions (doctor, backup, update…): poll their log until they finish (or caller stops).
+async function followAction(name,onLines,alive){for(let i=0;i<600;i++){if(alive&&!alive())return;let st;try{st=await H('/actions/'+encodeURIComponent(name)+'/status?lines=400')}catch(e){onLines([e.message],true);return}if(alive&&!alive())return;if(onLines(st.lines||[],!st.running,st.exit_code)===false)return;if(!st.running)return st;await sleep(1500)}}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- formatting ---------- */
@@ -177,13 +177,16 @@ function md(src){
  const out=[];const lines=String(src||'').replace(/\r/g,'').split('\n');let i=0;
  // inline: code and images are lifted out first so nothing inside them gets rewritten
  const inline=t=>{const keep=[];const put=h=>'\u0000'+(keep.push(h)-1)+'\u0000';
+  const em=s=>esc(s).replace(/(?<![\w\/.-])Hermes Agent\b/g,'aqeelOS').replace(/(?<![\w\/.-])Hermes(?![\w-])/g,'aqeelOS').replace(/(?<![\w\/.-])hermes(?=[\s-])/g,'aqeelos').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/__([^_]+)__/g,'<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g,'$1<i>$2</i>').replace(/~~([^~]+)~~/g,'<s>$1</s>');
   const FILE=/^(?:\/home\/[\w.-]+|~)\/[^\s`<>"']*[^\s`<>"'/]\.[A-Za-z0-9]{1,6}$/;
   t=t.replace(/`([^`]+)`/g,(m,c)=>put(FILE.test(c)?fileChip(c.replace(/^~/,boxHome())):'<code>'+esc(c)+'</code>'))
    .replace(/(^|[\s(])((?:\/home\/[\w.-]+|~)\/[^\s`<>"']*[^\s`<>"'/.,;:)]\.[A-Za-z0-9]{1,6})(?=$|[\s.,;:)])/g,(m,pre,f)=>pre+put(fileChip(f.replace(/^~/,boxHome()))))
    .replace(/\[\[([^\[\]\n]{1,24})\]\]/g,(m,w)=>put(statusChip(w.trim())))
-   .replace(/!\[([^\]]*)\]\(((?:data:image\/[a-z+.-]+;base64,[A-Za-z0-9+/=]+)|(?:https?:\/\/[^)\s]+)|(?:\/ui\/media\?path=[^)\s]+))\)/g,(m,alt,u)=>put(`<img class="md-img" src="${esc(u)}" alt="${esc(alt)}" loading="lazy">`));
-  t=esc(t).replace(/(?<![\w\/.-])Hermes Agent\b/g,'aqeelOS').replace(/(?<![\w\/.-])Hermes(?![\w-])/g,'aqeelOS').replace(/(?<![\w\/.-])hermes(?=[\s-])/g,'aqeelos').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/__([^_]+)__/g,'<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g,'$1<i>$2</i>').replace(/~~([^~]+)~~/g,'<s>$1</s>')
-   .replace(/\[([^\]]+)\]\((mailto:[^)\s"]+)\)/g,(m,t,u)=>`<a href="${u}">${t}</a>`).replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,(m,t,u)=>codeOpen(u,t)||linkChip(u,t)).replace(/(^|\s)(https?:\/\/[^\s<]+)/g,(m,pre,u)=>pre+linkChip(u));
+   .replace(/!\[([^\]]*)\]\(((?:data:image\/[a-z+.-]+;base64,[A-Za-z0-9+/=]+)|(?:https?:\/\/[^)\s]+)|(?:\/ui\/media\?path=[^)\s]+))\)/g,(m,alt,u)=>put(`<img class="md-img" src="${esc(u)}" alt="${esc(alt)}" loading="lazy">`))
+   .replace(/\[([^\]]+)\]\((mailto:[^)\s"]+)\)/g,(m,l,u)=>put(`<a href="${esc(u)}">${em(l)}</a>`))
+   .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,(m,l,u)=>{const eu=esc(u),el=em(l);return put(codeOpen(eu,el)||linkChip(eu,el))})
+   .replace(/(^|\s)(https?:\/\/[^\s<]+)/g,(m,pre,u)=>pre+put(linkChip(esc(u))));
+  t=em(t);
   return t.replace(/\u0000(\d+)\u0000/g,(m,n)=>keep[+n])};
  const isItem=l=>/^\s*(?:[-*+]|\d+[.)])\s+/.test(l),indent=l=>l.match(/^\s*/)[0].replace(/\t/g,'  ').length;
  // a list block, nested by indentation; indented lines under an item continue it
@@ -211,7 +214,7 @@ function md(src){
   if(isItem(l)){out.push(list());continue}
   if(/^\|.*\|\s*$/.test(l)&&/^\|[\s:|-]+\|\s*$/.test(lines[i+1]||'')){const row=r=>r.trim().replace(/^\||\|$/g,'').split('|').map(c=>c.trim());const head=row(l);i+=2;const body=[];while(i<lines.length&&/^\|.*\|\s*$/.test(lines[i]))body.push(row(lines[i++]));out.push(`<div class="table-wrap"><table><thead><tr>${head.map(h=>`<th>${inline(h)}</th>`).join('')}</tr></thead><tbody>${body.map(r=>`<tr>${r.map(c=>`<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);continue}
   if(/^>\s?/.test(l)){const b=[];while(i<lines.length&&/^>\s?/.test(lines[i]))b.push(lines[i++].replace(/^>\s?/,''));const warn=/^\s*(⚠|❗|\*\*(warning|heads up|careful|note)\b)/i.test(b[0]||'');out.push('<blockquote'+(warn?' class="warn"':'')+'>'+md(b.join('\n'))+'</blockquote>');continue}
-  {const lc=/^\s*\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)\s*$/.exec(l);if(lc&&/^\s*$/.test(lines[i+1]||'')){out.push(codeOpen(lc[2],esc(lc[1]))&&'<p>'+codeOpen(lc[2],esc(lc[1]))+'</p>'||linkCard(esc(lc[2]),esc(lc[1])));i++;continue}}
+  {const lc=/^\s*\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)\s*$/.exec(l);if(lc&&/^\s*$/.test(lines[i+1]||'')){const co=codeOpen(lc[2],esc(lc[1]));out.push(co?'<p>'+co+'</p>':linkCard(esc(lc[2]),esc(lc[1])));i++;continue}}
   const p=[];while(i<lines.length&&!/^\s*$/.test(lines[i])&&!/^\s*```|^#{1,6}\s|^>\s?|^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(lines[i])&&!(isItem(lines[i])&&p.length===0)&&!(isItem(lines[i])))p.push(inline(lines[i++]));out.push('<p>'+p.join('<br>')+'</p>');
  }
  return out.join('');
@@ -499,7 +502,7 @@ const Stage={ms:450,max:2200,hard:6000,
  // the middle of something on it (a pop-up open, typing in a field): then a little later
  again(n=0){const v=$('#view'),nav=S._nav;if(!v||!v._run||!$('#pg')||route().chat!==undefined||route().help)return;
   if($('#pg iframe,#pg video,#pg audio'))return;   // a page holding something live (Code's own window) is never drawn again by itself
-  const a=document.activeElement,busy=$('dialog[open],.menu,.aq-menu,.drawer,.palette,.cron-pop')||a&&a!==document.body&&a.closest?.('#pg')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='checkbox';
+  const a=document.activeElement,busy=$('dialog[open],.menu,.aq-menu,.ak-menu-pop,.ak-pop--cal,.ak-cmd,.ak-dialog,.drawer,.palette,.cron-pop')||a&&a!==document.body&&a.closest?.('#pg')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='checkbox';
   if(busy){if(n<6)setTimeout(()=>{if(nav===S._nav)this.again(n+1)},1500);return}
   ReadShare.clear();this.same(v,v._run)}};
 /* Last-known answers while a page is being drawn (stale-while-revalidate, the rule of the server's swr.mjs, for the
@@ -753,7 +756,7 @@ function enhanceSelect(sel){if(sel.dataset.enhanced||sel.multiple)return;sel.dat
  // set from code (a cancelled or failed change put back, a picker held while saving): the button follows at once
  for(const k of ['value','selectedIndex','disabled']){const pd=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,k);if(pd?.set)Object.defineProperty(sel,k,{configurable:true,get(){return pd.get.call(this)},set(v){pd.set.call(this,v);sync()}})}
  btn.onclick=e=>{e.stopPropagation();const items=[];let grp=null;for(const o of sel.options){const g=o.parentElement.tagName==='OPTGROUP'?o.parentElement.label:null;if(g!==grp){grp=g;if(g)items.push({header:g})}items.push({label:o.textContent,on:o.selected,disabled:o.disabled,run:()=>{if(sel.value===o.value)return;sel.value=o.value;sel.dispatchEvent(new Event('input',{bubbles:true}));sel.dispatchEvent(new Event('change',{bubbles:true}))}})}
-  btn.classList.add('open');menu(btn,items,{matchWidth:true,search:sel.options.length>12,onClose:()=>{btn.classList.remove('open');btn.focus()}});const obs=new MutationObserver(()=>{if(!$('.menu')){btn.classList.remove('open');obs.disconnect()}});obs.observe(document.body,{childList:true})};
+  btn.classList.add('open');menu(btn,items,{matchWidth:true,search:sel.options.length>12,onClose:()=>{btn.classList.remove('open');btn.focus()}});const obs=new MutationObserver(()=>{if(!$('.menu,.ak-menu-pop')){btn.classList.remove('open');obs.disconnect()}});obs.observe(document.body,{childList:true})};
  btn.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();btn.click()}}}
 new MutationObserver(muts=>{for(const m of muts)for(const n of m.addedNodes){if(n.nodeType!==1)continue;if(n.tagName==='SELECT')enhanceSelect(n);else n.querySelectorAll?.('select').forEach(enhanceSelect)}}).observe(document.documentElement,{childList:true,subtree:true});
 /* ---------- time and date: the app's own pickers, never the browser's. Values stay what the code sends: "HH:MM",
@@ -769,7 +772,7 @@ function timePick(inp,step=5){if(inp.dataset.picked)return;inp.dataset.picked='1
  const open=()=>{const cur=timeNorm(inp.value),items=[];for(let t=0;t<1440;t+=step){const v=pad2(t/60|0)+':'+pad2(t%60);items.push({label:v,on:v===cur,find:v.replace(':','')+' '+(t/60|0)+':'+pad2(t%60),run:()=>{set(v);last=v}})}
   if(cur&&!items.some(i=>i.on))items.unshift({label:cur,on:true,run:()=>{}});wrap.classList.add('open');menu(wrap,items,{search:true,matchWidth:true,onClose:()=>{wrap.classList.remove('open');inp.focus()}});
   // closed by an outside click or Tab too: the field stops looking open
-  const m=$('.menu'),obs=new MutationObserver(()=>{if(!m?.isConnected){wrap.classList.remove('open');obs.disconnect()}});obs.observe(document.body,{childList:true})};
+  const m=$('.menu,.ak-menu-pop'),obs=new MutationObserver(()=>{if(!m?.isConnected&&!$('.menu,.ak-menu-pop')){wrap.classList.remove('open');obs.disconnect()}});obs.observe(document.body,{childList:true})};
  b.onclick=e=>{e.stopPropagation();open()};inp.addEventListener('keydown',e=>{if(e.key==='ArrowDown'&&e.altKey){e.preventDefault();open()}});
  // typed: tidied when you leave the field; something that is not a time goes back to the last good one
  let last=timeNorm(inp.value)||inp.value;inp.addEventListener('blur',()=>{const v=timeNorm(inp.value);if(v){last=v;if(v!==inp.value)set(v)}else if(inp.value!==last){set(last);toast('Type a time like 08:30','err')}})}
@@ -793,7 +796,7 @@ function dateTimePick(inp){if(inp.dataset.picked)return;inp.dataset.picked='1';i
  const push=()=>{inp.value=day+'T'+time;inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}))};
  for(const ev of ['input','change'])ti.addEventListener(ev,e=>{e.stopPropagation();const v=timeNorm(ti.value);if(v&&v!==time){time=v;push()}});
  timePick(ti);label();db.onclick=e=>{e.stopPropagation();db.classList.add('open');datePop(db,day,v=>{day=v;label();push()})};
- new MutationObserver((r,o)=>{if(!db.isConnected)return o.disconnect();if(!$('.date-menu'))db.classList.remove('open')}).observe(document.body,{childList:true})}
+ new MutationObserver((r,o)=>{if(!db.isConnected)return o.disconnect();if(!$('.date-menu,.ak-pop--cal'))db.classList.remove('open')}).observe(document.body,{childList:true})}
 // fields drawn with data-pick="time" / "datetime" become these pickers, like every <select> becomes a menu
 new MutationObserver(muts=>{for(const m of muts)for(const n of m.addedNodes){if(n.nodeType!==1)continue;for(const i of [n,...(n.querySelectorAll?.('input[data-pick]')||[])])if(i.tagName==='INPUT'&&i.dataset.pick)(i.dataset.pick==='datetime'?dateTimePick:timePick)(i)}}).observe(document.documentElement,{childList:true,subtree:true});
 const sideDrawer=(t,b,f)=>drawer(t,b,f,{side:true});

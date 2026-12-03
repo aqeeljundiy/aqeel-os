@@ -195,7 +195,7 @@ const Chat={
    if(this.live[id]?.running)return;const ms=d.messages||[];
    // messages queued for this chat (here, or before switching agents) wait on through the reload
    const pk=this.parked?.[S.profile||'default'],old=this.live[id]||pk?.[id];if(pk)delete pk[id];
-   this.live[id]={turns:this.toTurns(ms),running:false,seenAt:Date.now()/1000,more:ms.length>=lim,lim,queue:old?.queue||[],paused:!!old?.paused};this._opening=id;this.paint();this.follow(id);
+   this.live[id]={turns:this.toTurns(ms),running:false,seenAt:Date.now()/1000,more:ms.length>=lim,lim,queue:old?.queue||[],paused:!!old?.paused};this.pruneLive(id);this._opening=id;this.paint();this.follow(id);
    // the thinking shown while each reply streamed (saved by aqeelOS; some models keep none themselves)
    UI('/ui/thinking?session='+encodeURIComponent(id)).then(x=>{const s=this.live[id];if(!s||s.running||!(x.items||[]).length)return;let changed=false;const T=s.turns;
     for(let i=0;i<T.length-1;i++){if(T[i].role!=='user')continue;const ai=T[i+1];if(ai?.role!=='ai'||ai.think)continue;const q=String(T[i].text||'').slice(0,300);const hit=x.items.find(y=>y.u===q||(q&&y.u.startsWith(q.slice(0,120))));if(hit){ai.think=hit.think;changed=true}}
@@ -266,16 +266,20 @@ const Chat={
  resumeLine(why,going){return `<div class="resume-line${going?' going':''}">${going?'<span class="spinner"></span>':icon('refresh',13)}Interrupted by ${why==='update'||why==='an update'?'an update':'a restart'}, ${going?'continuing…':'continued by itself'}</div>`},
  gaveUpLine(why){return `<div class="resume-line gave-up">${icon('refresh',13)}Interrupted by a restart, and not continued: ${esc(why)}. Press Retry to go on.</div>`},
  turnHtml(t,i,s){
+  const last=i===s.turns.length-1,live=s.running&&last;
+  const ck=!live&&[i,last?1:0,s.running?1:0,t.role,t.text?.length||0,t.text?.slice(-12)||'',t.think?.length||0,t.thinkOpen?1:0,t.thinkSecs||0,t.steps?.length||0,t.steps?.at(-1)?.done?1:0,t.steps?.at(-1)?.out?.length||0,t.error||'',t.dropped?1:0,t.steer||'',t.approval?.resolved||'',t.meta||'',t.result?1:0,this._folds?.has(i+'')?1:0,S.profile||''].join('|');
+  if(ck&&t._hk===ck)return t._hh;
+  const done=h=>{if(ck){t._hk=ck;t._hh=h}return h};
   if(t.role==='user'){const rm=this.RESUME_RE.exec(t.text||'');if(rm){const rest=t.text.slice(rm[0].length).trim(),going=s.running&&i>=s.turns.length-2;
-   return this.resumeLine(rm[1],going)+(rest?`<div class="msg user">${this.userHtml(rest,t)}</div>`:'')}}
-  if(t.role==='sys'||t.role==='handoff')return `<details class="sys-msg ${t.role}"${t.at?` title="${esc(msgStamp(t.at))}"`:''}><summary>${icon(t.role==='handoff'?'layers':'sliders',14)}${t.role==='handoff'?'Context handoff: the chat so far, summarised':'System message'}${icon('chevR',13)}</summary><div class="sys-body">${esc(t.text)}</div></details>`;
-  if(t.role==='user')return `<div class="msg user"${t.at?` title="${esc(msgStamp(t.at))}"`:''}>${this.userHtml(t.text,t)}${t.images&&!(t.imgs||[]).length?`<span class="attach">${icon('clip',12)} ${plural(t.images,'image')}</span>`:''}</div>${t.steer&&t.steer!=='delivered'?`<div class="steer-meta ${t.steer}">${t.steer==='failed'?icon('alert',12)+esc(t.err||'Not delivered'):t.steer==='sending'?'Sending…':`<span class="sm-hint" title="${esc(AGENT())} reads it as soon as the step it is on finishes, without stopping its work">In the reply in progress</span><button class="steer-now" data-act="steer-now" title="Stops the step it is on and sends this message right away">Send now</button>`}</div>`:''}`;
-  const last=i===s.turns.length-1;if(!last&&!t.text&&!(t.steps||[]).length&&!t.think&&!t.approval&&!t.error&&!t.dropped)return '';
+   return done(this.resumeLine(rm[1],going)+(rest?`<div class="msg user">${this.userHtml(rest,t)}</div>`:''))}}
+  if(t.role==='sys'||t.role==='handoff')return done(`<details class="sys-msg ${t.role}"${t.at?` title="${esc(msgStamp(t.at))}"`:''}><summary>${icon(t.role==='handoff'?'layers':'sliders',14)}${t.role==='handoff'?'Context handoff: the chat so far, summarised':'System message'}${icon('chevR',13)}</summary><div class="sys-body">${esc(t.text)}</div></details>`);
+  if(t.role==='user')return done(`<div class="msg user"${t.at?` title="${esc(msgStamp(t.at))}"`:''}>${this.userHtml(t.text,t)}${t.images&&!(t.imgs||[]).length?`<span class="attach">${icon('clip',12)} ${plural(t.images,'image')}</span>`:''}</div>${t.steer&&t.steer!=='delivered'?`<div class="steer-meta ${t.steer}">${t.steer==='failed'?icon('alert',12)+esc(t.err||'Not delivered'):t.steer==='sending'?'Sending…':`<span class="sm-hint" title="${esc(AGENT())} reads it as soon as the step it is on finishes, without stopping its work">In the reply in progress</span><button class="steer-now" data-act="steer-now" title="Stops the step it is on and sends this message right away">Send now</button>`}</div>`:''}`);
+  if(!last&&!t.text&&!(t.steps||[]).length&&!t.think&&!t.approval&&!t.error&&!t.dropped)return done('');
   const rm=t.text?reasonMarkup(t.text):null,thinkTxt=[t.think,rm?.think].filter(Boolean).join('\n\n');
   const think=thinkTxt?`<button class="think" data-act="think" data-i="${i}" aria-expanded="${!!t.thinkOpen}">${icon('brain',15)}${s.running&&last&&!t.text?'Thinking…':'Thought'}${t.thinkSecs?' for '+t.thinkSecs+' s':''}${icon('chevR',14)}</button><div class="think-body" ${t.thinkOpen?'':'hidden'}>${esc(thinkTxt)}</div>`:'';
   const sys=(t.sys||[]).map(x=>`<details class="sys-msg"><summary>${icon('sliders',14)}System message${icon('chevR',13)}</summary><div class="sys-body">${esc(x)}</div></details>`).join('');
   // steps stay lean: slim rows; a longer run folds into one line ("Ran 6 steps"), the latest two stay in view while working
-  const stp=t.steps||[],live=s.running&&last,fold=live?stp.length>3:stp.length>2;
+  const stp=t.steps||[],fold=live?stp.length>3:stp.length>2;
   const rows=(list,off)=>list.map((x,k)=>this.stepHtml(x,i+'-'+(k+off))).join('');
   const failed=stp.filter(x=>x.failed).length;
   const steps=!stp.length?'':!fold?`<div class="steps">${rows(stp,0)}</div>`:live
@@ -287,7 +291,7 @@ const Chat={
   const text=t.text?`<div class="text md ${s.running&&last?'streaming':''}">${body}</div>`:typing?'<div class="text"><span class="typing"><i></i><i></i><i></i></span></div>':'';
   const err=t.error||t.dropped&&!(s.running&&last)&&!s.interrupted?this.errHtml(t,last):'';
   const tools=!s.running||!last?`<div class="msg-tools"><button title="Copy" aria-label="Copy" data-act="copymsg" data-i="${i}">${icon('copy',15)}</button>${last?`<button title="Retry" aria-label="Retry" data-act="retry">${icon('retry',15)}</button>`:''}${last?`<button title="Fork this chat" aria-label="Fork this chat" data-act="fork">${icon('fork',15)}</button>`:''}${t.meta?`<span class="meta">${esc(t.meta)}</span>`:''}</div>`:'';
-  return `<div class="msg ai"><span class="who">${agentAvatar(S.profile||'default',28,{title:false})}</span><div class="body">${sys}${think}${steps}${appr}${text}${err}${last&&!s.running&&t.result?RunStatus.endHtml(t.result):''}${tools}</div></div>`},
+  return done(`<div class="msg ai"><span class="who">${agentAvatar(S.profile||'default',28,{title:false})}</span><div class="body">${sys}${think}${steps}${appr}${text}${err}${last&&!s.running&&t.result?RunStatus.endHtml(t.result):''}${tools}</div></div>`)},
  // a reply's text: tagged reasoning as labelled cards (its thinking goes in the Thought fold), the rest as markdown
  replyHtml(text,rm=reasonMarkup(text)){return rm?rm.segs.map(x=>x.type==='prose'?md(x.t):`<div class="rm-card ${x.type}"><span class="rm-l">${x.type==='action'?'Action':'Result'}</span>${md(x.t)}</div>`).join(''):md(text)},
  // what went wrong with a reply, in plain words, and what you can do about it right there
@@ -368,7 +372,7 @@ const Chat={
   if(!id){try{const body=this.cwd?{cwd:this.cwd}:{};const d=await post(G,'/api/sessions',body);id=d.session?.id||d.id;}catch(e){return fail(e)}
    // the agent was switched while the chat was being made: don't send through the new one
    if((S.profile||'default')!==prof)return toast('You switched agents before the chat started, so the message was not sent','err');
-   S.sessions.unshift({id,title:'',preview:text.replace(this.TOOL_RE,'').slice(0,80),source:'api_server',last_active:Date.now()/1000,is_active:true});this.id=id;history.replaceState(null,'','#/chat/'+id);this.live[id]={turns:[],running:false};if($('#scroll'))$('#scroll').innerHTML='<div class="thread" id="thread"></div>'}
+   S.sessions.unshift({id,title:'',preview:text.replace(this.TOOL_RE,'').slice(0,80),source:'api_server',last_active:Date.now()/1000,is_active:true});this.id=id;history.replaceState(null,'','#/chat/'+id);this.live[id]={turns:[],running:false};this.pruneLive(id);if($('#scroll'))$('#scroll').innerHTML='<div class="thread" id="thread"></div>'}
   const s=this.live[id]||(this.live[id]={turns:[],running:false});
   s.gaveUp=null;s.turns.push({role:'user',text,images:images.length||0,imgs:images.map(f=>f.url),local:this.takeSent()});const ai={role:'ai',steps:[],text:'',think:''};s.turns.push(ai);s.ai=ai;s.runTurns=[ai];
   s.running=true;s.started=Date.now();s.lastAct=Date.now();RunStatus.askNotify();if(this.id===id){this.paint();this.paintComposerBar()}paintSide();
@@ -484,7 +488,9 @@ const Chat={
   try{await post(G,'/v1/runs/'+s.runId+'/stop')}catch{}setTimeout(()=>s.abort?.abort(),1500)},
  // the button's own turn (found by request_id): an earlier turn's Approve used to look only at the last turn
  async approve(choice,rid){const s=this.live[this.id];const t=rid?s?.turns.find(x=>x.approval?.request_id===rid):[...(s?.turns||[])].reverse().find(x=>x.approval&&!x.approval.resolved);if(!s?.runId||!t?.approval)return;try{await post(G,'/v1/runs/'+s.runId+'/approval',{choice,...(t.approval.request_id?{request_id:t.approval.request_id}:{})});t.approval.resolved=choice;this.paint()}catch(e){fail(e)}},
- resetLive(from){const keep={};for(const [id,s] of Object.entries(this.live||{})){s?.abort?.abort();if(s?.queue?.length)keep[id]={queue:s.queue,paused:s.paused}}(this.parked??={})[from||'default']=keep;this.live={}},
+ revokeChat(s){for(const t of s?.turns||[])for(const u of Object.values(t?.local||{}))if(typeof u==='string'&&u.startsWith('blob:'))try{URL.revokeObjectURL(u)}catch{}},
+ pruneLive(keepId){const keys=Object.keys(this.live||{});if(keys.length<=12)return;for(const k of keys){if(Object.keys(this.live).length<=12)break;const v=this.live[k];if(k===keepId||k===this.id||v?.running||v?.queue?.length)continue;this.revokeChat(v);delete this.live[k]}},
+ resetLive(from){const keep={};for(const [id,s] of Object.entries(this.live||{})){s?.abort?.abort();this.revokeChat(s);if(s?.queue?.length)keep[id]={queue:s.queue,paused:s.paused}}(this.parked??={})[from||'default']=keep;this.live={}},
  async newChat(){this.id=null;go('/chat')},
  async retry(){const s=this.live[this.id];if(!s||s.running)return;const lastUser=[...s.turns].reverse().find(t=>t.role==='user');if(lastUser)this.send(lastUser.text,(lastUser.imgs||[]).filter(Boolean).map(url=>({url})))},
  async fork(id=this.id){if(!id)return;try{const d=await post(G,'/api/sessions/'+encodeURIComponent(id)+'/fork',{});const nid=d.session?.id||d.id;await this.loadSessions();if(nid)go('/chat/'+nid);toast('Forked into a new chat')}catch(e){fail(e)}},
