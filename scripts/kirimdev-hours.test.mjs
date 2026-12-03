@@ -3,7 +3,7 @@
 // (drafts outside, answers inside, a reply finished after them, saving) is tested in kirimdev.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {modeAt} from '../app/kirimdev.mjs';
+import {modeAt,silentAt} from '../app/kirimdev.mjs';
 
 const wib=s=>Date.parse(s+':00+07:00');
 test('AI hours: Live inside a window, Draft outside; a window past midnight belongs to its start day; Test and Draft stay as set',()=>{
@@ -21,3 +21,11 @@ test('AI hours: Live inside a window, Draft outside; a window past midnight belo
  for(const mode of ['test','draft'])assert.equal(modeAt({...live,mode},wib('2026-11-30T10:00')),mode,mode+' is never raised to Live');
  assert.equal(modeAt({mode:'live'},wib('2026-11-29T12:00')),'live','no hours: no schedule');assert.equal(modeAt({mode:'live',hours:{ai:[]}},wib('2026-11-29T12:00')),'live');
  assert.equal(modeAt({mode:'live',hours:{ai:[{days:[0],from:'9',to:'x'}]}},wib('2026-11-29T12:00')),'draft','a window edited wrong by hand never makes it the AI\'s')});
+
+test('outside AI hours a Live line set to silent says nothing; default and other modes are never silent',()=>{
+ const ai=[{days:[1],from:'09:00',to:'17:00'}],quiet={mode:'live',hours:{ai,outside:'silent'}};
+ assert.equal(silentAt(quiet,wib('2026-11-30T08:59')),true,'Monday before its window');assert.equal(silentAt(quiet,wib('2026-11-30T09:00')),false,'inside: it answers');
+ assert.equal(modeAt(quiet,wib('2026-11-30T08:59')),'draft','still held back like Draft everywhere else');
+ assert.equal(silentAt({mode:'live',hours:{ai}},wib('2026-11-30T08:59')),false,'no outside setting: drafts, as before');
+ for(const mode of ['test','draft'])assert.equal(silentAt({...quiet,mode},wib('2026-11-30T08:59')),false,mode+' is never silent');
+ assert.equal(silentAt({mode:'live',hours:{ai:[],outside:'silent'}},wib('2026-11-30T08:59')),false,'no windows: answers all day')});
