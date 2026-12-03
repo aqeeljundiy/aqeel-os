@@ -82,7 +82,7 @@ export async function recordAgentChange(e={}){if(!current||!e.agent)return null;
  return current(e.agent,{kind,target,what,why:e.why||'',by,before:setting?{value:e.before??null}:e.before,after:setting?{value:e.after??null}:e.after,undoable:setting||kind==='webhook'})}
 export function createAgentVersions({guard=()=>null,DATA,HERMES_HOME,DASH,DASH_TOKEN,PUBLIC_URL='',listAgents,nameOf=a=>a,readConfig,setKey,pick,
  instructions=null,kirimdev=null,issues=null,health=null,teamGroups=null,selfRuns=null,bin,python=async()=>null,
- ping=null,tellOwner=async()=>{},quiet=()=>null,log=m=>console.log(m),now=()=>Date.now(),live=false,extraHealth=async()=>[],limits=null,outageAt=null,restartLog=path.join(process.env.HOME||'',  'logs','aqeelos','ui.log')}){
+ ping=null,rq=null,tellOwner=async()=>{},quiet=()=>null,log=m=>console.log(m),now=()=>Date.now(),live=false,extraHealth=async()=>[],limits=null,outageAt=null,restartLog=path.join(process.env.HOME||'',  'logs','aqeelos','ui.log')}){
  // did the engine restart in the RESTART_WINDOW before t (or just after)? ui.log has a "gateway restart:" line for each (UTC times).
  // A "gateway did not answer" right after one is the restart; without one it may be the change itself (review 21 Nov 2026)
  const restartNear=t=>{try{return tailSync(restartLog,2e6).split('\n').some(l=>{if(!/gateway restart/.test(l))return false;
@@ -259,6 +259,8 @@ export function createAgentVersions({guard=()=>null,DATA,HERMES_HOME,DASH,DASH_T
   // a deleted agent (tombstone in profiles/.deleted, its dir may linger) is gone on purpose, not broken: disarm, never roll back
   if(await stat(path.join(HERMES_HOME,'profiles','.deleted',a)).catch(()=>null)){await lock(a,async()=>{const d1=await load(a);if(d1.watch){d1.watch=null;d1.events.push({kind:'ok',at:now(),text:'agent deleted; watch stopped'});await save(a)}});continue}
   // its own chats running right now count as answering; otherwise a short ping run of its own
+  // the engine carries too many runs (run-queue.mjs): a ping would add to it and could only time out; asked again later, no miss
+  if(rq&&!rq.room('check')){await lock(a,async()=>{const d1=await load(a);if(d1.watch){d1.watch.due=now()+4*60e3;await save(a)}});continue}
   let ok=false,why='',unsure=false;try{const r=await ping(a);ok=r.ok===true;unsure=!!r.unsure;why=r.why||''}catch(e){why=e.message}
   // a ping that could not tell (the engine was restarting) is not a "did not answer": try again later, no fail counted
   // the same when the AI provider could not answer (rate limit, account used up, no model reachable): that says nothing about

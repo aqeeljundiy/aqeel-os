@@ -860,6 +860,7 @@ LOOP_EVERY, LOOP_SAMPLE, LOOP_STALL, LOOP_KEYS, LOOP_MAX_BYTES = 300.0, 0.2, 2.0
 # the innermost call of a thread that is waiting, not working (a selector, a lock, a queue, a socket, a sleep)
 _IDLE = re.compile(r"^(select|poll|epoll|_poll|wait|_wait_for_tstate_lock|acquire|sleep|recv|recv_into|_recv|accept|readline|"
                    r"readinto|read|get|_get|_worker|run_forever|_run_once|serve_forever|join|handle_request|_handle_request_noblock)$")
+_TICKS = (os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100) or 100
 _loops = {}  # id(loop) -> loop: the event loops the gateway's hooks ran on
 _watch = {"pid": 0}
 
@@ -874,12 +875,28 @@ def _stack_of(frame, depth=8):
     return out
 
 
-def loop_sample(frames, names, counts, keys=LOOP_KEYS):
-    """One look: every thread whose innermost frame is working (not waiting) counts its stack under its name. -> how many were busy."""
+def _thread_cpu(threads):
+    """CPU clock ticks each Python thread has used ({ident: ticks}), from /proc/self/task; None where there is no /proc."""
+    out = {}
+    for t in threads:
+        try:
+            with open("/proc/self/task/%d/stat" % t.native_id, "rb") as f:
+                f = f.read().rsplit(b")", 1)[1].split()
+            out[t.ident] = int(f[11]) + int(f[12])  # utime + stime
+        except (OSError, TypeError, ValueError, IndexError):
+            if not out and not os.path.isdir("/proc/self/task"):
+                return None
+    return out
+
+
+def loop_sample(frames, names, counts, keys=LOOP_KEYS, active=None):
+    """One look: every thread whose innermost frame is working (not waiting) counts its stack under its name. -> how many were busy.
+    active: the threads that used CPU since the last second's look. A thread blocked in a C call (a pipe read, a lock) shows
+    its Python caller as innermost frame, so its name cannot say it waits (3 Dec 2026: mcp-stderr _pump topped the list idle)."""
     busy = 0
     for ident, frame in frames.items():
         st = _stack_of(frame)
-        if not st or _IDLE.match(st[0].split(":")[1]):
+        if not st or _IDLE.match(st[0].split(":")[1]) or (active is not None and ident not in active):
             continue
         busy += 1
         key = re.sub(r"[-_]?\d+$", "", str(names.get(ident) or "thread")) + " | " + " < ".join(st)
@@ -888,14 +905,15 @@ def loop_sample(frames, names, counts, keys=LOOP_KEYS):
     return busy
 
 
-def loop_summary(delays, counts, samples, busy, now, waiting=0.0, top=12):
+def loop_summary(delays, counts, samples, busy, now, waiting=0.0, top=12, cpu=None):
     """The 5-minute line: heartbeat delays (seconds) as p50 / p95 / max in ms, the stalls, and the busiest stacks."""
     d = sorted(delays)
     q = (lambda f: round(d[min(len(d) - 1, int(f * len(d)))] * 1000)) if d else (lambda f: None)
     return {"at": int(now * 1000), "pid": os.getpid(), "samples": samples, "busyThreadsAvg": round(busy / samples, 1) if samples else 0,
             "heartbeat": {"n": len(d), "p50Ms": q(0.5), "p95Ms": q(0.95), "maxMs": round(max(d[-1] if d else 0, waiting) * 1000),
                           "stalls": sum(1 for x in d if x >= LOOP_STALL) + (1 if waiting >= LOOP_STALL else 0)},
-            "top": sorted(counts.items(), key=lambda kv: -kv[1])[:top]}
+            "top": sorted(counts.items(), key=lambda kv: -kv[1])[:top],
+            **({"cpuSec": [[k, round(v / _TICKS, 1)] for k, v in sorted(cpu.items(), key=lambda kv: -kv[1])[:top]]} if cpu else {})}
 
 
 def _note_loop():
@@ -923,15 +941,25 @@ def _write_loop(line):
 
 
 def _watch_run():
-    counts, delays, pending, samples, busy = {}, [], {}, 0, 0
+    counts, delays, pending, samples, busy, cpu = {}, [], {}, 0, 0, {}
     start = last_beat = time.time()
     me = threading.get_ident()
+    prev, active = {}, None
     while True:
         time.sleep(LOOP_SAMPLE)
         try:
             now = time.time()
-            names = {t.ident: t.name for t in threading.enumerate()}
-            busy += loop_sample({k: v for k, v in sys._current_frames().items() if k != me}, names, counts)
+            threads = threading.enumerate()
+            names = {t.ident: t.name for t in threads}
+            if now - last_beat >= 1.0:  # once a second: which threads used CPU, and how much each kind of thread used
+                cur = _thread_cpu(threads)
+                if cur is not None:
+                    active = {i for i, v in cur.items() if v > prev.get(i, v)}
+                    for i in active:
+                        k = re.sub(r"[-_]?\d+$", "", re.sub(r" \(.*\)$", "", str(names.get(i) or "thread")))
+                        cpu[k] = cpu.get(k, 0) + cur[i] - prev[i]
+                    prev = cur
+            busy += loop_sample({k: v for k, v in sys._current_frames().items() if k != me}, names, counts, active=active)
             samples += 1
             if now - last_beat >= 1.0:
                 last_beat = now
@@ -943,8 +971,8 @@ def _watch_run():
                         loop.call_soon_threadsafe(_beat, lid, now, delays, pending)
             if now - start >= LOOP_EVERY:
                 waiting = max((now - t for t in list(pending.values())), default=0.0)
-                _write_loop(loop_summary(list(delays), counts, samples, busy, now, waiting))
-                counts, samples, busy, start = {}, 0, 0, now
+                _write_loop(loop_summary(list(delays), counts, samples, busy, now, waiting, cpu=cpu))
+                counts, samples, busy, start, cpu = {}, 0, 0, now, {}
                 del delays[:]
         except Exception as e:  # never stop watching for one bad look
             logger.debug("aqeelos-live loop watch: %s", e)

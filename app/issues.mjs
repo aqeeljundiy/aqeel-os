@@ -323,7 +323,7 @@ export function capItems(items,cap=CAP){const live=items.filter(i=>!ENDED.includ
 // after it was filed; it was filed again and the owner was told twice, while the hourly sync kept failing). It works only when the sign-in
 // check has run since the app started and does not list it as needing a sign-in, unless the file is newer than that finding (a new sign-in).
 export function signinWorks(tok,due,checkedAt){if(!tok||!(tok.size>2)||!checkedAt)return false;return !due||(tok.mtimeMs||0)>(due.last||0)+1000}
-export function createIssues({DATA,home,bin,fixerHome,now=()=>Date.now(),reply=async()=>false,tellOwner=async()=>{},toTeam=async()=>false,busy=async()=>0,ready=async()=>true,
+export function createIssues({rq:runQueue=null,DATA,home,bin,fixerHome,now=()=>Date.now(),reply=async()=>false,tellOwner=async()=>{},toTeam=async()=>false,busy=async()=>0,ready=async()=>true,
  apply=async()=>({ok:true}),usageOf=async()=>null,nameOf=a=>a,codeRoots=[],onFixed=async()=>{},checks={},quiet=()=>null,log=m=>console.log(m),launch=null,alive=null,stopProcess=null,envFiles=async()=>[],watch=null,
  // tz: the install's time zone (the daily runs and Skip reset at its midnight); sortRun: one short model call, {prompt,agent,model,effort} → its output
  tz=()=>'',sortRun=null,
@@ -575,6 +575,8 @@ export function createIssues({DATA,home,bin,fixerHome,now=()=>Date.now(),reply=a
    const r=await apply('ui','fixer '+d.id+' (files put back)').catch(e=>({ok:false,why:e.message}));if(!r?.ok){d.uiDirty=true;await save();log('issues: '+d.id+' reload of the put-back files waits: '+(r?.why||'not done'))}return}}
   if(!await ready().catch(()=>false))return;
   if(limits?.hold?.())return;   // the AI provider is not available: nothing that needs a model starts until its reset time
+  // the engine carries too many runs (run-queue.mjs): no fix or proof run starts; the next tick looks again
+  const roomy=()=>{if(!runQueue||runQueue.take('fixer'))return true;if(db.roomNoted!==today()){db.roomNoted=today();log('issues: the engine is full ('+runQueue.load()+' runs); fixer runs wait for room')}return false};
   // the line in its order (proof runs, urgent, the rest, or as a person moved them); the daily limit holds back fixes
   // that are not urgent, never proof runs
   // the money caps: a fix run is not started for an issue that has used up its share, nor (urgent agents aside) once the day's spend is over its limit
@@ -584,8 +586,8 @@ export function createIssues({DATA,home,bin,fixerHome,now=()=>Date.now(),reply=a
    const kind=i.state==='verify'?'proof':'fix',cp=capHit(db.runs,i,kind,pol,today());
    if(cp==='total'){await capOut(i,pol);continue}if(cp==='day'){i.notBefore=nextDay(now(),tz());await save();continue}
    if(kind==='fix'&&topicCost(db.items,db.runs,i,now())>=cc.issue){await capOut(i,pol,'cost');continue}
-   if(kind==='proof')return await start(i,pol,'proof');
-   if(!i.urgent&&(held||capped))continue;return await start(i,pol,'fix')}}finally{running=null}}
+   if(kind==='proof')return roomy()?await start(i,pol,'proof'):undefined;
+   if(!i.urgent&&(held||capped))continue;return roomy()?await start(i,pol,'fix'):undefined}}finally{running=null}}
  // ---- the cloud fixer: sent once, again only on new evidence or Try again; the nightly batch sends what waits; a fix that did not hold is sent again, up to CLOUD_MAX
  const fixBit=f=>f?{summary:clip(f.summary,800),check:clip(f.check,800),proof:clip(f.proof,800)}:null;
  async function toCloud(i,o={}){const prev=i.cloud||{},fix=o.fix||prev.fix||null;

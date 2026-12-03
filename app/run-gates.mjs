@@ -132,7 +132,7 @@ export function gateBody({port,agent,jobId,sig,original,posting=false}){const U=
   '# and costs nothing. If aqeelOS does not answer, the run goes ahead.',
   original?MARK+original:'# aqeelos-run-gate original=',
   'U="'+U+'"','D="$(cd "$(dirname "$0")" && pwd)"',
-  'out=$(curl -sf -m 15 "$U" 2>/dev/null) || out=""',
+  'out=$(curl -sf -m 1500 "$U" 2>/dev/null) || out=""',   // up to 20 min in the engine's queue (run-queue.mjs), then it runs anyway
   'last=$(printf \'%s\\n\' "$out" | awk \'NF\' | tail -n 1)',
   'if printf \'%s\' "$last" | grep -q \'"wakeAgent": *false\'; then printf \'%s\\n\' "$out"; exit 0; fi',
   'C="$D/'+CHECK_PREFIX+jobId+'.sh"; cpass=""',
@@ -150,7 +150,7 @@ export function gateBody({port,agent,jobId,sig,original,posting=false}){const U=
   ...(original&&!posting?['exec bash "$D/'+original+'"']
    :['[ -n "$out" ] || out=$(printf \'aqeelOS run check: clear to run.\\n{"wakeAgent": true}\')','printf \'%s\\n\' "$out"']),''].join('\n')}
 
-export function createRunGates({limitsText=null,strict=async()=>({}),HERMES_HOME,DATA,WORK,PORT,sig,live=true,lock=async(f,fn)=>fn(),skipAgent=async()=>false,names=a=>a,rule:ruleFn=()=>true,runCheck=RUN_CHECK,now=()=>Date.now(),log=m=>console.log(m),dayOf=t=>new Date(t).toISOString().slice(0,10).replace(/-/g,'')}){
+export function createRunGates({rq:queue=null,limitsText=null,strict=async()=>({}),HERMES_HOME,DATA,WORK,PORT,sig,live=true,lock=async(f,fn)=>fn(),skipAgent=async()=>false,names=a=>a,rule:ruleFn=()=>true,runCheck=RUN_CHECK,now=()=>Date.now(),log=m=>console.log(m),dayOf=t=>new Date(t).toISOString().slice(0,10).replace(/-/g,'')}){
  const FILE=path.join(DATA,'run-gates.json'),OFF=path.join(HERMES_HOME,'.aqeelos-run-gates-off');
  const home=a=>a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);
  let db=null;
@@ -185,7 +185,7 @@ export function createRunGates({limitsText=null,strict=async()=>({}),HERMES_HOME
   if(await hasCheck(a,job.id)||await hasEvent(a,job.id))return null;return c}
 
  // the gate's answer for one run of one job. Never throws: whatever goes wrong, the run goes ahead.
- async function check(a,jobId,{nothing=false}={}){await load();const t=now();let row,job=null;
+ async function check(a,jobId,{nothing=false}={}){await load();const t=now();let row,job=null,manualAsked=false;
   try{job=jobsOf(await readJobs(a)).find(x=>x.id===jobId)||null}catch{}
   row=job?jobRow(a,job):(db.jobs[key(a,jobId)]||={name:'',runs:0,skips:0,by:{},since:t});if(job)row.name=job.name||row.name;
   const skip=async(why,text)=>{row.by[why]=(row.by[why]||0)+1;row.skips++;row.lastSkipAt=t;row.lastSkipWhy=why;row.lastSkipText=text;
@@ -203,11 +203,13 @@ export function createRunGates({limitsText=null,strict=async()=>({}),HERMES_HOME
     if(pd&&!pd.allow)return await skip('limits','aqeelOS run check: no run started, the posting limits do not allow a post now. '+pd.reason);
     if(pd&&limitsText)limits=await limitsText(a,pk).catch(()=>'')}
    // the 30-minute rule: no check of its own and no event rule, so at most one start per 30 minutes
-   const asked=takeManual(a,jobId),cad=asked?null:await unchecked(a,job);
+   const asked=manualAsked=takeManual(a,jobId),cad=asked?null:await unchecked(a,job);
    if(cad!=null&&row.lastRunAt&&t-row.lastRunAt<SLOT_MS)return await skip('cadence','aqeelOS run check: no run started. This schedule starts every '+cad+' min and has no check that says whether there is anything to do, so it starts at most once every '+MIN_CADENCE+' minutes ('+Math.round((t-row.lastRunAt)/60e3)+' min since the last start).')
   }catch(e){log('run gate '+a+'/'+jobId+': '+e.message)}
-  row.runs++;row.lastRunAt=t;await save().catch(()=>{});
-  return (limits?limits.replace(/\n?\{"wakeAgent": (?:true|false)\}\s*$/,'')+'\n':'aqeelOS run check: clear to run.\n')+'{"wakeAgent": true}'}
+  // the engine's room (run-queue.mjs): a schedule waits while the engine carries too many runs; Run now does not wait
+  let waitNote='';if(queue&&!manualAsked){try{const w=await queue.slot('schedule',{label:a+' "'+(row.name||jobId)+'"'});if(w.waitedMs>=60e3)waitNote='aqeelOS run check: waited '+Math.round(w.waitedMs/60e3)+' min for the engine to have room'+(w.forced?' (started anyway)':'')+'.\n'}catch{}}
+  row.runs++;row.lastRunAt=now();await save().catch(()=>{});
+  return waitNote+(limits?limits.replace(/\n?\{"wakeAgent": (?:true|false)\}\s*$/,'')+'\n':'aqeelOS run check: clear to run.\n')+'{"wakeAgent": true}'}
 
  // the kinds a schedule posts: [] = the agent's one rule (a schedule marked as posting, or run through the posting gate), null = it does not post.
  // Names are only read for an agent whose limits are set per kind; with the one old rule only a marked schedule is limited, as before.
