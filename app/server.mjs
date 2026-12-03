@@ -120,6 +120,7 @@ import {createGoogleFiles} from './google-files.mjs';
 import {createGoogleTools,GOOGLE_TOOLS,GOOGLE_TOOL_NAMES} from './google-tools.mjs';   // Google with no terminal (11 Nov 2026)
 import {createKirimdev,publicReach,LABEL_NEVER} from './kirimdev.mjs';
 import {createKirimdevAgent,createImageReader,createReviewer} from './kirimdev-agent.mjs';
+import {createRepeatLookup} from './repeat-customer.mjs';
 import {createPostingLimits} from './posting-limits.mjs';
 import {engineToolList} from './silent-ok.mjs';
 import {open as openFile} from 'node:fs/promises';
@@ -1548,6 +1549,8 @@ const kirimdev=createKirimdev({onEvent:(a,ev)=>emitEvent(a,ev),DATA,docLinks,pro
   console.log('kirimdev: a new API key was saved (ending '+key.slice(-4)+')')},
  apiKey:async()=>{if(!LIVE_APP)return null;const t=await readFile(path.join(HERMES_HOME,'secrets','kirimdev.env'),'utf8').catch(()=>'');return (/^KIRIMDEV_API_KEY=["']?([^"'\s]+)/m.exec(t)||[])[1]||null},
  runAgent:createKirimdevAgent({DATA,home:homedir(),live:LIVE_APP,customer:()=>customerTools}),describeImage:createImageReader({home:homedir(),live:LIVE_APP}),reviewReply:createReviewer({home:homedir(),live:LIVE_APP}),
+ // returning customers from the team's sales recap (repeat-customer.mjs): read with the agent's own Google files lock, like read_sheet
+ repeatCustomer:createRepeatLookup({call:(a,req)=>googleFiles.call(a,req),log:m=>console.log(m)}),
  paidSince:(a,ph,t)=>customerTools.paidSince(a,ph,t),
  qrSince:(a,ph,t)=>customerTools.qrSince(a,ph,t),
  telegram:(a,c,t,x)=>teamPost.send(a,c,t,x),   // the post's id once Telegram confirmed it; kept in the topic's conversation (team-post.mjs)

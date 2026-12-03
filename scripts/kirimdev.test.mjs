@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHmac} from 'node:crypto';
 import {createDocLinks} from '../app/doc-links.mjs';
+import {createRepeatLookup} from '../app/repeat-customer.mjs';
 import {createKirimdev,verifySignature,parseInbound,parseSent,splitReply,withCaptions,parseApproval,parseRelease,chunkText} from '../app/kirimdev.mjs';
 
 test('configured protocol tools are explained without treating an old payment as protocol evidence',async()=>{
@@ -858,3 +859,28 @@ test('a reaction never starts a reply, but a real message after it is answered',
  assert.equal(t.asked.length,0,'the agent did not run');assert.equal(t.sent.length,0,'nothing sent');assert.equal(t.due.size,0,'nothing waiting');
  await t.post(meta('628123','kak paketnya kapan sampai?','wamid.m2'));await t.settle();assert.equal(t.asked.length,1,'a real message is answered');
  assert.doesNotMatch(t.asked[0][1],/\[reaction\]/)});
+
+// 3 Dec 2026, the team: Randy told customers who had bought before (through the team or the website) that he had no history of them
+const RECAP={sheetId:'1c0ZnPWzzMWy-CqhWRPdPggnfzQ1DiRywkX3YXQNXuVo',tab:'Continue | Sales Recap'};
+const recapRows=[['No','Date','','','Phone','','Product'],[1,46000,'','','081234567890','','Reta 10mg'],[2,46300,'','','','','NAD+ 500mg',...Array(9).fill(''),'6281234567890'],[3,46100,'','','0899999999','','Tirz 5mg']];
+test('a customer in the team\'s sales recap is named returning in the turn, with no name; slow or failing reads never hold the reply',async()=>{
+ const reads=[];const call=async(a,req)=>{reads.push([a,req]);return {status:200,json:{values:recapRows}}};
+ let t=await make({kd:{repeatCustomer:createRepeatLookup({call})},extra:{repeatLookup:RECAP}});
+ await t.post(meta('6281234567890','halo kak'));await t.settle();
+ assert.match(t.asked[0][1],/Returning customer \(the team's sales recap, every channel\): 2 earlier orders, last NAD\+ 500mg on 2026-10-05\. Follow your rules for repeat customers/);
+ assert.doesNotMatch(t.asked[0][1],/Rania|Tirz/,'no name, no other customer');
+ assert.deepEqual(reads[0],['cove-support',{service:'sheets',version:'v4',method:'spreadsheets.values.get',params:{spreadsheetId:RECAP.sheetId,range:"'Continue | Sales Recap'!A:Q",valueRenderOption:'UNFORMATTED_VALUE'}}]);
+ await t.post(meta('6281234567890','lagi')); await t.settle();assert.equal(reads.length,1,'cached: one read for both turns');
+ // not set on the line: no read at all
+ const none=[];t=await make({kd:{repeatCustomer:createRepeatLookup({call:async()=>{none.push(1);return {status:200,json:{values:recapRows}}}})}});
+ await t.post(meta('6281234567890','halo'));await t.settle();assert.equal(none.length,0);assert.doesNotMatch(t.asked[0][1],/Returning customer/);
+ // a read that hangs or fails: the reply goes out without the fact
+ for(const call of [()=>new Promise(()=>{}),async()=>{throw Error('boom')},async()=>({status:403,json:{error:'not your file'}})]){
+  t=await make({kd:{repeatCustomer:createRepeatLookup({call,waitMs:20})},extra:{repeatLookup:RECAP}});
+  await t.post(meta('6281234567890','halo'));await t.settle();assert.doesNotMatch(t.asked[0][1],/Returning customer/);assert.equal(t.sent[0].text.body,'Halo kak 😊')}});
+test('the sales recap is saved from the line dialog: a link or id and a tab; both empty = none',async()=>{const t=await make({extra:{phoneNumberId:'111111'}});
+ const save=repeatLookup=>t.k.saveLine('cove-support',{repeatLookup}),line=async()=>(await t.k.status()).find(l=>l.agent==='cove-support').settings.repeatLookup;
+ await assert.rejects(save({sheetId:'nope',tab:'X'}),/Google Sheets link or its id/);await assert.rejects(save({sheetId:RECAP.sheetId,tab:''}),/name the tab/);
+ await save({sheetId:'https://docs.google.com/spreadsheets/d/'+RECAP.sheetId+'/edit#gid=1',tab:' Continue | Sales Recap '});assert.deepEqual(await line(),RECAP);
+ await t.k.saveLine('cove-support',{persona:'Sam'});assert.deepEqual(await line(),RECAP,'a save without it keeps it');
+ await save({sheetId:'',tab:''});assert.equal(await line(),null)});
