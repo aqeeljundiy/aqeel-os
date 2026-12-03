@@ -861,7 +861,7 @@ test('a reaction never starts a reply, but a real message after it is answered',
  assert.doesNotMatch(t.asked[0][1],/\[reaction\]/)});
 
 // 3 Dec 2026, the team: Randy told customers who had bought before (through the team or the website) that he had no history of them
-const RECAP={sheetId:'1c0ZnPWzzMWy-CqhWRPdPggnfzQ1DiRywkX3YXQNXuVo',tab:'Continue | Sales Recap'};
+const RECAP={sheetId:'test-sales-recap-sheet-id',tab:'Continue | Sales Recap'};
 const recapRows=[['No','Date','','','Phone','','Product'],[1,46000,'','','081234567890','','Reta 10mg'],[2,46300,'','','','','NAD+ 500mg',...Array(9).fill(''),'6281234567890'],[3,46100,'','','0899999999','','Tirz 5mg']];
 test('a customer in the team\'s sales recap is named returning in the turn, with no name; slow or failing reads never hold the reply',async()=>{
  const reads=[];const call=async(a,req)=>{reads.push([a,req]);return {status:200,json:{values:recapRows}}};
