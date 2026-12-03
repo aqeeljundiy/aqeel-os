@@ -155,6 +155,10 @@ export function createCustomerTools({WORK,DATA,catalogOf=async()=>null,saveDisco
  // a run's key: made by aqeelOS when it starts a customer run, ends with it (15 minutes at most)
  function begin({agent,line,conversation,phone,mode,tester=false,since=''}){const token=random(24).toString('base64url');runs.set(token,{agent,line,conversation,since,phone:String(phone||'').replace(/\D/g,''),mode,tester:!!tester,at:now(),payments:0,labels:0,id:'r'+random(4).toString('hex')});return token}
  function end(token){runs.delete(token)}
+ // promo codes quote_order settled per customer, kept a day: [{code, ok, why, at}] (the reply check in kirimdev.mjs, codesSince)
+ const codeChecks=new Map();
+ function noteCode(r,code,ok,why){const k=r.agent+'|'+r.phone,l=(codeChecks.get(k)||[]).filter(x=>x.code!==code&&now()-x.at<864e5);l.push({code,ok,why:String(why||'').slice(0,300),at:now()});codeChecks.set(k,l.slice(-10))}
+ const codesSince=(agent,phone,since)=>(codeChecks.get(agent+'|'+String(phone||'').replace(/\D/g,''))||[]).filter(x=>x.at>=since-1000);
  function runOf(agent,token){const r=runs.get(String(token||''));if(!r||r.agent!==agent||now()-r.at>15*60e3)return null;return r}
  async function files(a){const out=[];const W=path.join(WORK,a),fr=await fileRules(a).catch(()=>null)||{};const walk=async(d,depth)=>{for(const e of await readdir(path.join(W,d),{withFileTypes:true}).catch(()=>[])){const rel=d?d+'/'+e.name:e.name;
    if(e.isDirectory()&&depth<2&&!e.name.startsWith('.'))await walk(rel,depth+1);else if(e.isFile()&&readable(rel,fr))out.push(rel)}};await walk('',0);return out.sort()}
@@ -172,7 +176,10 @@ export function createCustomerTools({WORK,DATA,catalogOf=async()=>null,saveDisco
    if(name==='past_chats'){const scope=args.scope==='answers'?'answers':'mine';const x=await chatFind(agent,String(args.query||''),{limit:args.limit,scope,conversation:r.conversation||''});log('customer run '+agent+' '+r.id+': past_chats ('+scope+')');return {isError:!!x.error,text:String(x.text||'')}}
    if(name==='quote_order'){const cat=await catalogOf(agent).catch(()=>null);if(!cat)return {isError:true,text:'This line has no price list in aqeelOS. Take prices from your knowledge sheet; the total of an order is the total line of the order form.'};
     if(!Array.isArray(args.items)||!args.items.length)return {text:listText(cat)};
-    const sc=await storeCode(agent,r,cat,args.discount_code);if(sc)return sc;
+    // the promo code this check settled, for the reply check (codesSince): it held "ASAL123 is not valid" as unchecked although quote_order
+    // had refused it in the same run (3 Dec 2026), because the reviewer sees the chat, not the agent's tool calls
+    const dc=String(args.discount_code||'').trim().toUpperCase(),seen=(ok,why)=>{if(dc&&!/^(NONE|NO|TIDAK)$/.test(dc))noteCode(r,dc,ok,why)};
+    const sc=await storeCode(agent,r,cat,args.discount_code);if(sc){seen(false,sc.text);return sc}seen(!!cat.discounts[dc],'');
     const q=quote(cat,{items:args.items,shipping:args.shipping,discount:args.discount_code,kind:args.kind},{now:now()});
     return q.ok?{text:quoteText(q,cat.currency)+'\nUse exactly these numbers in the order form. Never change a price, a discount or the total yourself.'}:{isError:true,text:q.why}}
    if(name==='create_payment'){const k=String(args.kind||'qris');if(!['qris','va','card'].includes(k))return {isError:true,text:'kind is qris, va or card.'};
@@ -312,4 +319,4 @@ export function createCustomerTools({WORK,DATA,catalogOf=async()=>null,saveDisco
   for(const l of (await readFile(path.join(DATA,'payments.jsonl'),'utf8').catch(()=>'')).split('\n').filter(Boolean)){try{const p=JSON.parse(l);
    if(p.agent===agent&&p.phone===ph&&p.ok&&Date.parse(p.at)>=since-1000)for(const t of p.tags||[...String(p.out||'').matchAll(/\[FOTO:[^\]]+\]/g)].map(m=>m[0]))tags.push(t)}catch{}}
   return tags.slice(-1)}
- return {begin,end,call,mcp,files,runOf,safeEq,paidSince,qrSince}}
+ return {begin,end,call,mcp,files,runOf,safeEq,paidSince,qrSince,codesSince}}

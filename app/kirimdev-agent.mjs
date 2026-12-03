@@ -19,6 +19,9 @@ export const IMAGE_ASK='A customer sent this picture in a WhatsApp chat. First, 
 // session.create"); the bare exit code hid it and two chats were retried for it ~290 times a day. Last 300 characters, the run key and session lines removed.
 export const stoppedWhy=(error,out,err,token='')=>{const t=(String(err||'')+'\n'+String(out||'')).split(token||'\0').join('').split('\n').filter(l=>l.trim()&&!/^\s*session_id:/.test(l)).join(' ').replace(/\s+/g,' ').trim();
  return 'the agent stopped ('+(error?.code??error?.signal)+')'+(t?': '+t.slice(-300):'')};
+// the engine's own notice on stdout ahead of the answer (3 Dec 2026: "Warning: Unknown toolsets: billion-context" led every Randy reply,
+// and the reply check held each one as leaked system text): never part of what the customer reads
+export const dropEngineNotes=out=>String(out||'').split('\n').filter(l=>!/^\s*Warning: Unknown toolsets?:/i.test(l)).join('\n');
 export const cleanImageText=out=>String(out||'').split('\n').filter(l=>!/^\s*session_id:/.test(l)).join(' ').trim();
 export function createImageReader({home,live,execute=execFile}){
  return (agent,file)=>new Promise((resolve,reject)=>{if(!live)return reject(Error('not on the live box'));
@@ -45,7 +48,7 @@ export function createKirimdevAgent({DATA,home,live,execute=execFile,customer=nu
    const go=t=>new Promise((resolve,reject)=>execute(path.join(home,'.local','bin','hermes'),
     ['-p',agent,'chat','--oneshot','-Q','--source','tool',...(token?['-t',CUSTOMER_TOOLSET]:[]),'--continue',t,'--create-if-missing','--no-restore-cwd','--query-file',file],
     {cwd:path.join(home,'workspaces',agent),timeout:400e3,maxBuffer:4e6,...(token?{env:{...process.env,TERMINAL_AQEELOS_CUSTOMER_RUN:token}}:{})},
-    (error,out,err)=>error?reject(Error(stoppedWhy(error,out,err,token))):resolve(token?String(out||'').split(token).join(''):String(out||''))));
+    (error,out,err)=>error?reject(Error(stoppedWhy(error,out,err,token))):resolve(dropEngineNotes(token?String(out||'').split(token).join(''):out))));
    // the engine lost or would not make the chat's thread (KD-2, ic17c5666: "No session found matching", 17 Nov 2026): one more try
    // on a fresh thread, so the customer still gets an answer instead of the run failing
    // a thread made under another tool set ("Resume retains gateway session policy ... -t/--toolsets differs", ibd0323fa): the chat

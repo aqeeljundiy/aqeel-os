@@ -204,7 +204,7 @@ export const BRIDGE={url:process.env.WHATSAPP_BRIDGE_URL||'http://127.0.0.1:3000
 // the engine is restarting or only too busy to answer (2 Dec 2026: "Gateway connection failed (TimeoutError)" too).
 const ENGINE_DOWN=/the agent stopped \((SIGINT|SIGTERM|SIGKILL)\)|Gateway did not answer|Gateway connection failed|No session found matching|couldn't start the model connection|didn't produce a reply|Send `?continue`? to|Your message was not sent|ECONNREFUSED 127\.0\.0\.1|socket hang up/i;
 const engineDown=t=>ENGINE_DOWN.test(String(t||''));
-export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,qrSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,protocolMake=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,teamPerson=async()=>null,googleFiles=null,repeatCustomer=googleFiles&&createRepeatLookup({call:(a,req)=>googleFiles.call(a,req),log}),docCache=a=>path.join(homeOf(a),'cache','documents')}){
+export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,qrSince=null,codesSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,protocolMake=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,teamPerson=async()=>null,googleFiles=null,repeatCustomer=googleFiles&&createRepeatLookup({call:(a,req)=>googleFiles.call(a,req),log}),docCache=a=>path.join(homeOf(a),'cache','documents')}){
  const pub=()=>String(PUBLIC_URL??publicUrl()).replace(/\/+$/,'');   // the address given (tests) or the install's current one
  const ASK_MIN=30;   // minutes a handoff may wait for the team's answer before Health shows it
  const catalog=createCatalog({DATA,log}),CONF=path.join(DATA,'kirimdev.json'),SEC=path.join(DATA,'kirimdev-secrets.json'),ST=path.join(DATA,'kirimdev-state.json');
@@ -527,7 +527,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  // the second look before sending (kirim-review.mjs): on unless the line says review 'off'. The guard's result passes through unless the
  // reviewer holds it; a reviewer that fails holds it too (fail closed), except when the AI provider itself is down (the run waits for it)
  const reviewOn=line=>String(line?.review??'on')!=='off';
- async function review(agent,line,g,{newMessages=[],history='',protocol=false}={}){if(!reviewReply||!reviewOn(line))return g;
+ async function review(agent,line,g,{newMessages=[],history='',protocol=false,from='',since=0}={}){if(!reviewReply||!reviewOn(line))return g;
   // in Test every payment is the small test amount on purpose (customer-tools.mjs); the check held those as wrong amounts and two holds handed the chat to the team (19 Nov 2026)
   const ta=Number(line.payment?.testAmount)>0?Number(line.payment.testAmount):10000,facts=modeOf(line)==='test'?['This line is in TEST mode: every QRIS, VA or card payment is made for the test amount of '+(line.payment?.currency||'Rp')+ta.toLocaleString('id-ID')+' on purpose, instead of the order total. A payment, QR or receipt of that amount is correct and is never a reason to hold.']:[];
   // the line's own fixed facts for the check (kirimdev.json lines.<agent>.reviewFacts), e.g. a strike-through price set by the team that
@@ -537,6 +537,8 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   facts.push('A QRIS has a top amount, so a bigger total is split into several QRs; several QRs adding up to the order total are correct.');
   for(const f of Array.isArray(line.reviewFacts)?line.reviewFacts.slice(0,20):[])if(String(f).trim())facts.push(String(f).trim().slice(0,400));
   if(protocol)facts.push(PROTOCOL_FACT);
+  // promo codes quote_order checked for this customer during this answer (customer-tools.mjs noteCode): the check sees only the chat
+  for(const c of codesSince&&from?await codesSince(agent,from,since).catch(()=>[]):[])facts.push('aqeelOS checked the promo code '+c.code+' with quote_order while writing this reply (price list, then the store where the line has one): '+(c.ok?'it is valid.':'it was NOT accepted'+(c.why?' ('+c.why+')':'')+'. Telling the customer it was checked and is not valid or not active is backed by this.'));
   // the line's price list held by aqeelOS (price-catalog.mjs, what quote_order and create_payment charge): the check never saw it and held
   // right prices as "not backed by any source" (Gilang's Tirzepatide 10mg Rp3.600.000, 17 Nov 2026)
   const cat=await catalog.of(agent).catch(()=>null),pl=Object.values(cat?.products||{}).slice(0,80);
@@ -618,7 +620,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    // the first reply without the team's greeting template (TS-7)
    if(greet.text&&!quizData((p.messages||[]).join('\n'))){const c=templateCover(g.parts.filter(x=>!TAGGED.test(x)).join('\n'),greet.text);
     if(c!==null&&c<0.4)return {...g,kinds:['greeting'],hold:'This is the first reply to a new lead and it leaves out the team\'s greeting template ('+greet.from+'). Write it again with the template, as your rules say: answer their question first if they asked one, then the template, in one message.'}}
-   return await review(agent,line,g,{newMessages:(p.messages||[]).map(m=>m||'(a photo or file)'),history:hist,protocol:!!(p.protocol&&line.protocolPdf)})};
+   return await review(agent,line,g,{newMessages:(p.messages||[]).map(m=>m||'(a photo or file)'),history:hist,protocol:!!(p.protocol&&line.protocolPdf),from:p.from,since:runAt})};
   let g=await check(out);
   // held by the exit guard (audit H6): the customer gets nothing wrong. The reply is written once more with the reason; if that is
   // held too (or is nothing), a person gets the chat with the held text, which only the team sees.

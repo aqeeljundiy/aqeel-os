@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {createKirimdevAgent,conversationSession,stoppedWhy} from '../app/kirimdev-agent.mjs';
+import {createKirimdevAgent,conversationSession,stoppedWhy,dropEngineNotes} from '../app/kirimdev-agent.mjs';
 test('runner uses supported named continue, unique private files, cleanup on success and error',async()=>{
  const DATA=await mkdtemp(path.join(tmpdir(),'kd-runner-'));const pending=[];
  const run=createKirimdevAgent({DATA,home:DATA,live:true,execute:(bin,args,opts,cb)=>{pending.push({args,cb})}});
@@ -68,3 +68,6 @@ test('a gateway too busy for session.resume is tried again on the same thread be
  assert.equal(await run('agent','q',{session}),'Halo');assert.equal(n,3);assert.deepEqual([...new Set(threads)],[session]);
  n=-9;await assert.rejects(run('agent','q',{session}),/Gateway did not answer session.resume/);assert.equal(n,-6,'three tries, then it fails for the caller to wait');
 });
+test('the engine\'s toolset notice never reaches the reply (3 Dec 2026)',()=>{
+ assert.equal(dropEngineNotes('Warning: Unknown toolsets: billion-context\nHalo Kak\n---\nWarning: keep this'),'Halo Kak\n---\nWarning: keep this');
+ assert.equal(dropEngineNotes(undefined),'')});
