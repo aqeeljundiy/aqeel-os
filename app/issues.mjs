@@ -132,6 +132,8 @@ const SAME_TOPIC_DAYS=7;
 export const topicCost=(items,runs,issue,now=Date.now())=>{if(!issue?.key||issue.runBase)return runCost(runs,issue);   // after Try again: its own fresh count only
  let c=0;
  for(const x of items||[])if(x.id===issue.id||x.key===issue.key&&(Number(x.created)||0)>now-SAME_TOPIC_DAYS*864e5)c+=runCost(runs,x);return c};
+// the same topic's other reports in the last 7 days (the ones topicCost adds up)
+const topicMates=(items,issue,now=Date.now())=>!issue?.key||issue.runBase?[]:(items||[]).filter(x=>x.id!==issue.id&&x.key===issue.key&&(Number(x.created)||0)>now-SAME_TOPIC_DAYS*864e5);
 export const costToday=(runs,day)=>{let c=0;for(const r of Object.values(runs||{}))if(r.day===day&&!r.notStarted)c+=Number(r.usage?.cost)||0;return c};
 // MODEL-3b: "something changed" means the evidence changed, not that the same problem was reported again. The fingerprint is of the words of the
 // problem and its evidence with the parts that change on every report left out (times, dates, ids, counters): the same words, the same fingerprint.
@@ -157,7 +159,7 @@ export const cameBackMs=pol=>{const h=Number(pol?.fixer?.comeBackHours);return (
 // uses the provider's own wording (a report ABOUT rate limits is a real result).
 export function runUnavailable(out,res,now=Date.now()){if(res&&!['failed','not_proven'].includes(res.status))return null;
  return res?providerUnavailable([res.summary,res.proof,res.need].join(' '),{now,strict:true}):providerUnavailable(String(out||'').slice(-4000),{now})}
-export const notStarted=out=>/couldn'?t start the model connection|Gateway draining|not_ready|Connection refused.*gateway/i.test(String(out||'').slice(-3000));
+export const notStarted=out=>/couldn'?t start the model connection|Gateway draining|Gateway connection failed|not_ready|Connection refused.*gateway/i.test(String(out||'').slice(-3000));
 
 // the values set in an .env text: {KEY: value}
 export function envValues(t){const o={};for(const l of String(t||'').split('\n')){const m=/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(l);if(m)o[m[1]]=m[2].trim().replace(/^(['"])(.*)\1$/,'$2')}return o}
@@ -614,9 +616,14 @@ export function createIssues({DATA,home,bin,fixerHome,now=()=>Date.now(),reply=a
  // an issue at its total cap becomes one "needs a person" item, once (it is not queued again by new reports; Try again gives a fresh count)
  async function capOut(i,pol,why='runs'){if(i.capped)return;const c=runCounts(db.runs,i,today()),m=runCaps(pol),spent=topicCost(db.items,db.runs,i,now());
   i.capped={at:now(),proofs:c.proofTotal,fixes:c.fixTotal,...(why==='cost'?{cost:Math.round(spent*100)/100}:{})};i.state='needs_human';i.updated=now();i.notBefore=0;
-  i.need=why==='cost'?'aqeelOS spent about $'+spent.toFixed(2)+' of AI usage on this problem in '+c.fixTotal+' fix run'+(c.fixTotal===1?'':'s')+' (the limit is $'+costCaps(pol).issue+' per problem) and it is still not solved. It stops here so it does not use up the AI accounts; a person must look at it. Try again starts a fresh count.'
+  // 3 Dec 2026: a monthly schedule cut off by a restart stayed "failing" for a month; each time Health filed it again it was at the shared
+  // limit at once, and the owner got the same "stopped trying" message 10 times, reading "in 0 fix runs". The count is the topic's now,
+  // and a report of a topic a person was already told about in the last 7 days is parked without a new message.
+  const mates=topicMates(db.items,i,now()),fixes=c.fixTotal+mates.reduce((n,x)=>n+runCounts(db.runs,x,today()).fixTotal,0),toldBefore=why==='cost'&&mates.find(x=>x.capped&&x.told);
+  i.need=why==='cost'?'aqeelOS spent about $'+spent.toFixed(2)+' of AI usage on this problem in '+fixes+' fix run'+(fixes===1?'':'s')+(mates.length?' (with its earlier reports this week)':'')+' (the limit is $'+costCaps(pol).issue+' per problem) and it is still not solved. It stops here so it does not use up the AI accounts; a person must look at it. Try again starts a fresh count.'
    :'aqeelOS ran this '+c.fixTotal+' time'+(c.fixTotal===1?'':'s')+' as a fix and '+c.proofTotal+' time'+(c.proofTotal===1?'':'s')+' as a proof (the limit is '+m.fixTotal+' and '+m.proofTotal+' per problem) and it is still not solved. It stops here so it does not use up the AI accounts; a person must look at it. Try again starts a fresh count.';
   i.history.push({kind:'cap',at:now(),status:'needs_human',summary:why==='cost'?'Stopped at the spending limit for one problem ($'+spent.toFixed(2)+')':'Stopped at the limit of runs for one problem ('+c.fixTotal+' fix, '+c.proofTotal+' proof)'});await save();
+  if(toldBefore){i.told=toldBefore.told;i.history.push({kind:'cap',at:now(),status:'quiet',summary:'Already told about this problem ('+toldBefore.id+'); no new message'});await save();log('issues: '+i.id+' at its spending limit again; already told ('+toldBefore.id+'), no new message');return}
   const to=await tell(i,nameOf(i.agent)+': aqeelOS stopped trying to fix this by itself\n\nProblem: '+i.missing+'\nWhat is needed from you: '+i.need);i.told=to;await save();log('issues: '+i.id+' at its '+(why==='cost'?'spending limit ($'+spent.toFixed(2)+')':'run limit ('+c.fixTotal+' fix, '+c.proofTotal+' proof)')+'; needs a person, told '+to)}
  async function start(i,pol,kind){const n=kind==='fix'?i.tries+1:i.tries,id=i.id+'-'+n+(kind==='proof'?'p':''),dir=path.join(DIR,id);await mkdir(dir,{recursive:true,mode:0o700});
   // a run id comes back (a proof tried again keeps its number): the last try's exit and output would end this run at its first check,

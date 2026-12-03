@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {createIssues,fingerprint,costCaps,turnLimit,runCost,costToday,cameBackMs,fixerModel,repairPrompt,proofPrompt,turnLine,COST_CAPS,TURNS,COST_EVERY,topicCost} from '../app/issues.mjs';
+import {createIssues,fingerprint,costCaps,turnLimit,runCost,costToday,cameBackMs,fixerModel,repairPrompt,proofPrompt,turnLine,COST_CAPS,TURNS,COST_EVERY,topicCost,notStarted} from '../app/issues.mjs';
 import {fakeFixerSandbox} from './lib/fake-fixer-sandbox.mjs';
 
 const T=Date.UTC(2026,10,12,8,0);
@@ -102,6 +102,14 @@ test('MODEL-4: an issue that used up its money is not run again: one needs-a-per
  await fx.tick();assert.equal(started.length,0);assert.equal(i.state,'needs_human');assert.equal(i.capped.cost,2.2);assert.match(i.need,/\$2\.20/);assert.match(i.need,/\$2 per problem/);assert.equal(told.length,1);
  await fx.tick();assert.equal(told.length,1,'once');
  await fx.retry(i.id);assert.equal(i.state,'queued');assert.equal(runCost(db.runs,i),0);await fx.tick();assert.equal(started.length,1,'runs again after Try again')});
+
+test('a topic at its spending limit that Health files again is parked without a second message; the count is the topic\'s runs (3 Dec 2026)',async()=>{
+ const {fx,started,told,step}=await mk({fixer:{maxCostPerIssue:2}});const o={agent:'default',healthKey:'sched|default|j1',missing:'A schedule failed: Monthly sync',evidence:'interrupted'};
+ await fx.file(o);const db=await fx._db(),a=db.items[0];db.runs.r1=run('r1',a.id,{cost:1.3});db.runs.r2=run('r2',a.id,{cost:0.9});
+ await fx.tick();assert.equal(a.state,'needs_human');assert.equal(told.length,1);assert.match(a.need,/in 2 fix runs/);
+ a.state='gone';a.updated=+a.updated+1;step(3600e3);await fx.file(o);const b=db.items.find(x=>x.id!==a.id&&x.key===a.key);assert.ok(b,'filed again');
+ await fx.tick();assert.equal(b.state,'needs_human');assert.equal(started.length,0);assert.equal(told.length,1,'not told again');
+ assert.match(b.need,/in 2 fix runs \(with its earlier reports this week\)/);assert.match(b.history.at(-1).summary,/Already told/)});
 
 test('MODEL-4: a proof run is not held back by the issue\'s spending (it costs cents and ends the story)',async()=>{
  const {fx,started}=await mk({fixer:{maxCostPerIssue:1}});await fx.file({agent:'a',missing:'The agent cannot reply to X',evidence:'e'});const db=await fx._db(),i=db.items[0];
@@ -209,3 +217,7 @@ test('a question held for an issue that has ended is withdrawn; the question nam
  i.state='gone';await fx.tick();assert.deepEqual(retired,[{kind:'fixer',issue:i.id}]);assert.equal(i.heldQ,undefined);
  await fx.tick();assert.equal(retired.length,1,'once');
  const src=(await import('node:fs')).readFileSync(new URL('../app/issues.mjs',import.meta.url),'utf8');assert.match(src,/question:clip\('Let the fixer change '\+prot\.map/,'the question names the files and the problem')});
+
+test('a fix run that could not reach the engine ("Gateway connection failed") never reached the model: not a try, costs nothing',()=>{
+ assert.ok(notStarted("aqeelOS couldn't start the model connection: Gateway connection failed; no local fallback (TimeoutError)"));
+ assert.ok(notStarted('Gateway connection failed (TimeoutError)'));assert.ok(!notStarted('RESULT: no_change'))});
