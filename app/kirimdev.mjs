@@ -27,6 +27,7 @@
 import {reviewPrompt,parseReview} from './kirim-review.mjs';
 import {createCatalog,money} from './price-catalog.mjs';
 import {customerHistory} from './customer-history.mjs';
+import {createRepeatLookup} from './repeat-customer.mjs';   // returning customers from the team's sales recap, read with the agent's own Google files lock (google-files.mjs) like read_sheet
 import {orderContextOf} from './paid-labels.mjs';
 import {orderFacts,afterPaidPicks,tidyText,squashText,mediaKey,REPEAT_MIN,templateCover,quizData} from './order-facts.mjs';
 import {readStore,writeStore} from './store.mjs';
@@ -203,7 +204,7 @@ export const BRIDGE={url:process.env.WHATSAPP_BRIDGE_URL||'http://127.0.0.1:3000
 // the engine is restarting or only too busy to answer (2 Dec 2026: "Gateway connection failed (TimeoutError)" too).
 const ENGINE_DOWN=/the agent stopped \((SIGINT|SIGTERM|SIGKILL)\)|Gateway did not answer|Gateway connection failed|No session found matching|couldn't start the model connection|didn't produce a reply|Send `?continue`? to|Your message was not sent|ECONNREFUSED 127\.0\.0\.1|socket hang up/i;
 const engineDown=t=>ENGINE_DOWN.test(String(t||''));
-export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,qrSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,protocolMake=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,teamPerson=async()=>null,docCache=a=>path.join(homeOf(a),'cache','documents')}){
+export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,qrSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,protocolMake=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,teamPerson=async()=>null,googleFiles=null,repeatCustomer=googleFiles&&createRepeatLookup({call:(a,req)=>googleFiles.call(a,req),log}),docCache=a=>path.join(homeOf(a),'cache','documents')}){
  const pub=()=>String(PUBLIC_URL??publicUrl()).replace(/\/+$/,'');   // the address given (tests) or the install's current one
  const ASK_MIN=30;   // minutes a handoff may wait for the team's answer before Health shows it
  const catalog=createCatalog({DATA,log}),CONF=path.join(DATA,'kirimdev.json'),SEC=path.join(DATA,'kirimdev-secrets.json'),ST=path.join(DATA,'kirimdev-state.json');
@@ -575,8 +576,10 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   const mine=String(line.persona||'AGENT').toUpperCase()+': ',first=!!p.conversationId&&!!hist.trim()&&!hist.split('\n').some(l=>l.startsWith(mine));
   const greet=first&&langOf((p.messages||[]).join('\n'))!=='en'?await greetingOf(agent,line).catch(()=>({text:''})):{text:''};
   const hadMedia=Object.keys(st.sent?.[agent+'|'+p.from]?.m||{}).map(x=>x.slice(x.indexOf(':')+1));
+  // bought before outside this line (repeat-customer.mjs, 3 Dec 2026): one fact from the team's sales recap; '' when unknown, slow or failing
+  const back=line.repeatLookup&&repeatCustomer?await repeatCustomer(agent,line.repeatLookup,p.from).catch(()=>''):'';
   const pre=(greet.text?'\n\nThis is the FIRST reply in this chat (a new lead, or a chat started again). The team\'s greeting template for a new lead ('+greet.from+') is below. Use it as your rules say (if they asked something, answer it first, then the template, in ONE message); never replace it with a greeting of your own.\n<<<\n'+greet.text+'\n>>>':'')
-   +(hadMedia.length?'\n\nAlready sent to this customer, never send again (if they ask, say it is above in the chat): '+hadMedia.join(', ')+'.':'');
+   +(back?'\n\n'+back:'')+(hadMedia.length?'\n\nAlready sent to this customer, never send again (if they ask, say it is above in the chat): '+hadMedia.join(', ')+'.':'');
   const ask=async note=>{const t=String(await runAgent(agent,q+pre+(note||''),ctxRun)||'').replace(FOOTER,'').trim();if(engineDown(t))throw Error('the engine answered with its own error instead of a reply: '+t.slice(0,160));return t};
   // the log is readable on the box: the chat is named by its last four digits, never by the customer's name (audit M2)
   log('kirimdev '+agent+': answering '+tail(p.from));const runAt=now();let out=await ask('');
@@ -1049,7 +1052,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     holds:Object.values(st.holds).filter(h=>h.agent===agent&&h.until>t).map(h=>({ref:holdRef(h.from),who:tail(h.from),since:h.at,until:h.until,wrote:h.n||0})),noReply:{today:st.noreply?.[agent]?.day===new Date(t).toISOString().slice(0,10)?st.noreply[agent].n:0,last:st.noreply?.[agent]?.last||null},modeSet:st.modes[agent]||null,
     delivery:pollsNow(agent,l,sec)?'poll':'webhook',polledAt:st.poll?.[agent]?.at||null,pollError:st.poll?.[agent]?.error||null,
     settings:{persona:l.persona||'',business:l.business||'',language:l.language||'',pauseMin:Number(l.pauseMin??DEFAULT_PAUSE),review:l.review==='off'?'off':'on',quietSec:secs(l.quietSec,QUIET,600),maxWaitSec:secs(l.maxWaitSec,MAXWAIT,1800),resetWords:l.resetWords||['reset'],resetText:l.resetText||'',
-     testers:(l.testers||[]).map(t=>({who:t.who||'',phone:String(t.phone||''),chat:!!t.conversationId})),payment:l.payment||null,orders:l.orders||null,forwardPaidTo:l.forwardPaidTo||[],labels:l.labels?.allowed||[],hours:Array.isArray(l.hours?.ai)&&l.hours.ai.length?l.hours:null,approvers:(l.approvers||[]).map(a=>({who:a.who||'',telegramId:String(a.telegramId||'')}))}}}))}
+     testers:(l.testers||[]).map(t=>({who:t.who||'',phone:String(t.phone||''),chat:!!t.conversationId})),payment:l.payment||null,orders:l.orders||null,forwardPaidTo:l.forwardPaidTo||[],labels:l.labels?.allowed||[],hours:Array.isArray(l.hours?.ai)&&l.hours.ai.length?l.hours:null,repeatLookup:l.repeatLookup||null,approvers:(l.approvers||[]).map(a=>({who:a.who||'',telegramId:String(a.telegramId||'')}))}}}))}
  // a mode change is always a person's, on the page: written down with who and when, shown in the bell, logged (audit M6)
  async function setMode(agent,mode,by=''){if(!MODES.includes(mode))throw Error('Mode is test, draft or live.');const c=await readStore(CONF,{lines:{}});if(!c.lines?.[agent])throw Error('No line for '+agent+'.');await state();
   const was=st.modes[agent]?.mode||c.lines[agent].mode||'test';c.lines[agent].mode=mode;await put(CONF,c,0o644);st.modes[agent]={mode,at:now(),by:String(by||'an admin'),was};await saveState();
@@ -1127,6 +1130,9 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     if(!HM.test(from)||!HM.test(to))throw Error('AI hours are times like 22:00 or 07:00.');if(from===to)throw Error('AI hours start and end at different times.');return {days,from,to}});
    if(b.hours?.outside!=null&&!['draft','silent'].includes(b.hours.outside))throw Error('Outside AI hours the agent writes drafts or stays silent.');
    if(ai.length)l.hours={ai,...(b.hours?.outside==='silent'?{outside:'silent'}:{})};else delete l.hours}
+  // the team's sales recap tab for returning customers (repeat-customer.mjs): a spreadsheet id or link and the tab; both empty = none
+  if('repeatLookup' in b){const r=b.repeatLookup||{},v=str(r.sheetId??r.sheet,300),tab=str(r.tab,100),id=(/\/d\/([\w-]{20,})/.exec(v)||[])[1]||v;
+   if(!id&&!tab)delete l.repeatLookup;else{if(!/^[\w-]{20,100}$/.test(id))throw Error('Returning customers: the sales recap is a Google Sheets link or its id.');if(!tab)throw Error('Returning customers: name the tab, like Continue | Sales Recap.');l.repeatLookup={sheetId:id,tab}}}
   return l}
  // ---- contact labels (8 Nov 2026). Kirimdev's labels are the account's (GET labels, cached 10 minutes); a contact's are
  // read before each change, so adding one it has or removing one it lacks does nothing (safe to repeat).
