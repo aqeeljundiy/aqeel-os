@@ -17,7 +17,7 @@
 //     better design and a button that applies it where that is mechanical (convert).
 //  5. "Why this trigger" is kept per schedule (DATA/design-guard.json) and shown on its card (triggers).
 import {readStore,writeStore} from './store.mjs';
-import {readFile,writeFile,rename,mkdir,stat,chmod,realpath,open} from 'node:fs/promises';
+import {readFile,writeFile,rename,mkdir,stat,chmod,realpath,open,readdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {budgetStatus} from './ledger.mjs';
@@ -168,7 +168,17 @@ const pattern=(v,what)=>{const s=String(v??'');if(!s)return '';if(s.length>120||
 const sshRun=({user,local=false,key,cwd,cmd})=>{if(local&&!user){if(/'/.test(String(cwd)))throw Error('this folder cannot be used');return `cd '${cwd}' && echo ${b64(cmd)} | base64 -d | bash`}
  if(!/^ag-[\w-]+$/.test(user)||/'/.test(key+cwd))throw Error('this agent has no own Linux user');
  return `ssh -i '${key}' -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 '${user}@127.0.0.1' "cd '${cwd}' && echo ${b64(cmd)} | base64 -d | bash"`};
-// a script-only schedule: the command's lines, filtered by keep and drop, each with the prefix; nothing printed when nothing is left
+// a script-only schedule: the command's lines, filtered by keep and drop, each with the prefix; nothing printed when nothing is left.
+// The same text as the last one sent is not sent again for 20 hours (3 Dec 2026: "ERROR AdmissionSight Sales->Notion sync failed: HTTP
+// Error 400" reached the team chat every hour while the Notion sign-in was out). What was sent is remembered next to the script
+// (<script>.sent: its hash and time); a run with nothing to say forgets it, so the same problem coming back later is told again.
+const REPEAT_GUARD=['S="$0.sent"; if [ -n "$out" ]; then h=$(printf \'%s\' "$out" | sha1sum | cut -c1-40); t=$(date +%s)',
+ ' if [ -f "$S" ] && [ "$(cut -d" " -f1 "$S")" = "$h" ] && [ $((t-$(cut -d" " -f2 "$S"))) -lt 72000 ]; then exit $rc; fi',
+ ' echo "$h $t" > "$S" 2>/dev/null; else rm -f "$S"; fi'];
+const PRINT_LINE='[ -n "$out" ] && printf \'%s\\n\' "$out" | while IFS= read -r l; do [ -n "$l" ] && printf \'%s%s\\n\' "$P" "$l"; done';
+// a script aqeelOS wrote before the guard existed gets it, once (upgradeScripts below); anything else is left alone
+export function withRepeatGuard(text){const s=String(text||'');if(!/^# Made by aqeelOS \(design-guard\.mjs\)/m.test(s)||s.includes('$0.sent')||!s.includes(PRINT_LINE))return null;
+ return s.replace(PRINT_LINE,()=>REPEAT_GUARD.join('\n')+'\n'+PRINT_LINE)}
 const asWho=(user,local)=>local&&!user?'as the box user it already runs as':'as its own user';
 export function jobScript({agent,user,local=false,key,cwd,cmd,keep='',drop='',prefix=''}){return ['#!/bin/bash',
  '# Made by aqeelOS (design-guard.mjs) for '+agent+'\'s script-only schedule: runs its own command '+asWho(user,local)+', no model.',
@@ -177,7 +187,8 @@ export function jobScript({agent,user,local=false,key,cwd,cmd,keep='',drop='',pr
  ...(keep?['K=$(echo '+b64(keep)+' | base64 -d); out=$(printf \'%s\\n\' "$out" | grep -E -- "$K")']:[]),
  ...(drop?['X=$(echo '+b64(drop)+' | base64 -d); out=$(printf \'%s\\n\' "$out" | grep -Ev -- "$X")']:[]),
  ...(prefix?['P=$(echo '+b64(prefix)+' | base64 -d)']:['P=""']),
- '[ -n "$out" ] && printf \'%s\\n\' "$out" | while IFS= read -r l; do [ -n "$l" ] && printf \'%s%s\\n\' "$P" "$l"; done',
+ ...REPEAT_GUARD,
+ PRINT_LINE,
  'exit $rc',''].join('\n')}
 // a schedule's own check: the run gate runs it before the AI (run-gates.mjs gateBody). Nothing printed = nothing to do. What it prints is
 // handed to the run, so the prompt need not run it again. A check that fails never stops a run.
@@ -406,5 +417,10 @@ export function createDesignGuard({HERMES_HOME,DATA,WORK,PORT=4400,sig=()=>'',ow
   return out}
  // what my_schedules list adds: the agent's event hooks
  async function listLines(a){const l=await hooksOf(a);return l.length?['','Event hooks (a script that runs with no AI when something happens):',...l.map(h=>'- hook:'+h.id+' · on '+h.on.join(', ')+' · runs '+h.run+(h.deliver?' · to '+h.deliver:''))]:[]}
- return {before,engineCall,classifyJob:async(a,j)=>classify({prompt:j.prompt,schedule:j.schedule,no_agent:!!j.no_agent,hasCheck:await hasCheck(a,j.id)||!!(await ownScript(a,j.script)),hasEvent:(await eventsOf(a,j.id)).length>0}),
+ // the script-only schedules written before the repeat guard get it (on start, once per script; 3 Dec 2026)
+ async function upgradeScripts(){let n=0;for(const a of await homes().catch(()=>[])){const d=path.join(home(a),'scripts');
+  for(const f of await readdir(d).catch(()=>[])){if(!/^aq-(script|job)-[\w-]+\.sh$/.test(f))continue;const p=path.join(d,f);
+   const t=withRepeatGuard(await readFile(p,'utf8').catch(()=>''));if(t){await writeFile(p,t,{mode:0o700}).catch(()=>{});n++}}}
+  if(n)log('design guard: '+n+' script-only schedule(s) now send the same text at most once in 20 hours');return n}
+ return {before,engineCall,upgradeScripts,classifyJob:async(a,j)=>classify({prompt:j.prompt,schedule:j.schedule,no_agent:!!j.no_agent,hasCheck:await hasCheck(a,j.id)||!!(await ownScript(a,j.script)),hasEvent:(await eventsOf(a,j.id)).length>0}),
   ownScript,adviceFor,convert,review,needs,decide,triggers,hooksOf,removeHook,listLines,setTrigger}}

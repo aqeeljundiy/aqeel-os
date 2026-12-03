@@ -656,7 +656,7 @@ export function createConnectedAccounts({DATA,HERMES_HOME,WORK=path.join(homedir
    if(x.provider==='slack'&&tok?.access_token){try{const r=await fetch(API.slack+'/auth.revoke',{method:'POST',headers:{authorization:'Bearer '+tok.access_token},signal:AbortSignal.timeout(15000)}).then(r=>r.json());revoked=!!r.ok||r.error==='invalid_auth'||r.error==='token_revoked'}catch{revoked=false}}
    for(const a of await listAgents())if((await servers(a))[x.mcp]&&(x.agents||[]).includes(a)){const r=await withAgent(a,()=>dash('DELETE','/api/mcp/servers/'+encodeURIComponent(x.mcp)+q(a)));if(r.ok||r.status===404)done.push(nameOf(a))}
    const dirs=new Set();for(const y of x.tokens||[])dirs.add(path.dirname(y.rp));
-   for(const d of dirs)for(const f of await readdir(d).catch(()=>[]))if(f.startsWith(x.mcp+'.')&&/^\.(json|meta\.json|client\.json|json\.aqbak|json\.refresh\.lock)$/.test(f.slice(x.mcp.length)))await rmF(path.join(d,f));
+   for(const d of dirs)for(const f of await readdir(d).catch(()=>[]))if(f.startsWith(x.mcp+'.')&&/^\.(json|meta\.json|client\.json|json\.aqbak|meta\.json\.aqbak|client\.json\.aqbak|json\.refresh\.lock)$/.test(f.slice(x.mcp.length)))await rmF(path.join(d,f));
    await access?.forget?.('mcp',x.mcp).catch(()=>{})}
   else if(x.kind==='telegram-user'){for(const f of x.files){await rmF(f.path);await rmF(f.path.replace(/\.paused$/,'')+'-journal')}}
   else if(x.manual&&x.where){await rmF(tilde(x.where))}

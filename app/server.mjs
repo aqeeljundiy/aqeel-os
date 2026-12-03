@@ -16,7 +16,7 @@ import {allowed as skillAllowed,setRule as setSkillRule,rules as skillRules} fro
 import {createAgentDefaults} from './agent-defaults.mjs';
 import {createWhy} from './why.mjs';
 import {createChatHistory} from './chat-history.mjs';
-import {createIssues,engineSortRun,personOf,signinWorks} from './issues.mjs';import {createFixerRunUsage} from './fixer-usage.mjs';import {createLabResults} from './lab-results.mjs';import {createDashWatch} from './dash-watch.mjs';
+import {createIssues,engineSortRun,personOf,signinWorks} from './issues.mjs';import {keepSignin,restoreSignin} from './signin-backup.mjs';import {createFixerRunUsage} from './fixer-usage.mjs';import {createLabResults} from './lab-results.mjs';import {createDashWatch} from './dash-watch.mjs';
 import {createLimitState} from './provider-limits.mjs';
 import {createAgentMemory} from './agent-memory.mjs';
 import {createTeamSettings} from './team-settings.mjs';
@@ -1224,9 +1224,8 @@ async function startSignin(agent,tool){const k=agent+'|'+tool,prev=signinFlows.g
   if(f&&f.authorization_url&&/authorization_required|pending/.test(f.status||'')&&seen&&Date.now()-seen<240e3)return f;
   if(f&&/authorization_required|pending/.test(f.status||''))await fetch(DASH.origin+'/api/mcp/oauth/flows/'+encodeURIComponent(prev),{method:'DELETE',headers:h}).catch(()=>{})}
  // a sign-in starts by deleting the saved tokens; keep a copy and put it back if this one doesn't finish
- const home=agent==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',agent),tok=path.join(home,'mcp-tokens',tool+'.json'),bak=tok+'.aqbak';
- await readFile(tok).then(b=>writeFile(bak,b,{mode:0o600})).catch(()=>{});
- setTimeout(async()=>{const has=await stat(tok).then(()=>true,()=>false);if(!has&&await stat(bak).then(()=>true,()=>false)){await rename(bak,tok).catch(()=>{});console.log('sign-in',agent,tool,'did not finish; put the earlier tokens back')}},6.5*60e3).unref?.();
+ const home=agent==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',agent),tok=path.join(home,'mcp-tokens',tool+'.json');
+ await keepSignin(tok);setTimeout(()=>restoreSignin(tok).then(r=>r&&console.log('sign-in',agent,tool,'did not finish; put the earlier sign-in back')),6.5*60e3).unref?.();
  // the engine frees a cancelled sign-in a moment later, so retry briefly while it says "already in progress"
  let r,j;for(let i=0;i<8;i++){r=await fetch(DASH.origin+'/api/mcp/servers/'+encodeURIComponent(tool)+'/auth?profile='+encodeURIComponent(agent),{method:'POST',headers:h,body:'{}'});j=await r.json().catch(()=>({}));
   if(!/already in progress/i.test(j.detail||j.error||''))break;await new Promise(res=>setTimeout(res,1500))}
@@ -1988,6 +1987,7 @@ const designGuard=createDesignGuard({HERMES_HOME,DATA,WORK:path.join(homedir(),'
  ownOf:async a=>{const c=await readConfig(a).catch(()=>null)||{};return {user:pick(c,'terminal.backend')==='ssh'?String(pick(c,'terminal.ssh_user')||''):'',cwd:String(pick(c,'terminal.cwd')||path.join(homedir(),'workspaces',String(a).split('--')[0]))}},
  jobs:a=>versions.myJobs(a),updateJob:(a,id,up)=>versions.updateJob(a,id,up),record:(a,e)=>versions.noteSelfChange(String(a).split('--')[0],{...e,by:'aqeelOS',undoable:false}),
  eventRules:{get:async a=>(await eventRuns.view()).rules[a]||[],set:(a,l)=>eventRuns.setRules(a,l)}});
+if(LIVE_APP)setTimeout(()=>designGuard.upgradeScripts().catch(e=>console.log('design guard upgrade: '+e.message)),60000).unref?.();
 const agentCare=createAgentCare({HERMES_HOME,DATA,fpKey:()=>agentLive.key(),teamOf:async a=>((await issues.policy())?.teams||[]).find(t=>(t.agents||[]).includes(a))?.name||null,WORK:path.join(homedir(),'workspaces'),homes:()=>agentLive.homes(),readConfig,pick,jobs:a=>versions.myJobs(a),updateJob:(a,id,up)=>versions.updateJob(a,id,up),
  record:(a,e)=>versions.noteSelfChange(a,{...e,by:'aqeelOS',undoable:false}),notices:agentLive,extraRetired:async()=>JSON.parse(await readFile(path.join(DATA,'retired-setup.json'),'utf8').catch(()=>'[]'))});
 if(LIVE_APP){const careTick=()=>agentCare.tick().then(r=>{if(Object.keys(r).length)console.log('agent-care: '+JSON.stringify(r))}).catch(e=>{console.warn('agent-care',e.message);throw e});
