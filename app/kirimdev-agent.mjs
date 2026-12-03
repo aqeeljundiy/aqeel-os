@@ -23,16 +23,22 @@ export const stoppedWhy=(error,out,err,token='')=>{const t=(String(err||'')+'\n'
 // and the reply check held each one as leaked system text): never part of what the customer reads
 export const dropEngineNotes=out=>String(out||'').split('\n').filter(l=>!/^\s*Warning: Unknown toolsets?:/i.test(l)).join('\n');
 export const cleanImageText=out=>String(out||'').split('\n').filter(l=>!/^\s*session_id:/.test(l)).join(' ').trim();
-export function createImageReader({home,live,execute=execFile}){
- return (agent,file)=>new Promise((resolve,reject)=>{if(!live)return reject(Error('not on the live box'));
+// the engine's gateway was too busy to take the connection or to answer session.create / session.resume (2 Dec 2026, i2d4739af; 3 Dec
+// 2026, i2de4c80d: "couldn't start the model connection: Gateway connection failed; no local fallback (TimeoutError)" on a Randy customer
+// photo run, and photos and the review had no retry at all). Nothing reached the model, so the same call is tried twice more, a few
+// seconds apart, before it fails (the caller then waits and tries again by itself)
+export const ENGINE_BUSY=/Gateway did not answer session\.(resume|create)|Gateway connection failed/i;
+export async function busyRetry(f,retryMs=5000){for(let i=0;;i++){try{return await f()}catch(e){if(i>=2||!ENGINE_BUSY.test(e?.message||''))throw e;await new Promise(r=>setTimeout(r,retryMs*(i+1)))}}}
+export function createImageReader({home,live,execute=execFile,retryMs=5000}){
+ return (agent,file)=>busyRetry(()=>new Promise((resolve,reject)=>{if(!live)return reject(Error('not on the live box'));
   execute(path.join(home,'.local','bin','hermes'),['-p',agent,'chat','-Q','--source','tool','-t',CUSTOMER_TOOLSET,'--image',file,'-q',IMAGE_ASK],
-   {cwd:path.join(home,'workspaces',agent),timeout:90e3,maxBuffer:1e6},(error,out,err)=>error?reject(Error(stoppedWhy(error,out,err))):resolve(cleanImageText(out)))})}
+   {cwd:path.join(home,'workspaces',agent),timeout:90e3,maxBuffer:1e6},(error,out,err)=>error?reject(Error(stoppedWhy(error,out,err))):resolve(cleanImageText(out)))}),retryMs)}
 // the second look at a draft (kirim-review.mjs): the agent's own model and profile (its instructions and knowledge), the customer
 // tool set with no run key so every tool refuses, no thread kept. Answers one line of JSON.
-export function createReviewer({home,live,execute=execFile}){
- return (agent,prompt)=>new Promise((resolve,reject)=>{if(!live)return reject(Error('not on the live box'));
+export function createReviewer({home,live,execute=execFile,retryMs=5000}){
+ return (agent,prompt)=>busyRetry(()=>new Promise((resolve,reject)=>{if(!live)return reject(Error('not on the live box'));
   execute(path.join(home,'.local','bin','hermes'),['-p',agent,'chat','-Q','--source','tool','-t',CUSTOMER_TOOLSET,'-q',prompt],
-   {cwd:path.join(home,'workspaces',agent),timeout:120e3,maxBuffer:1e6},(error,out,err)=>error?reject(Error(stoppedWhy(error,out,err))):resolve(cleanImageText(out)))})}
+   {cwd:path.join(home,'workspaces',agent),timeout:120e3,maxBuffer:1e6},(error,out,err)=>error?reject(Error(stoppedWhy(error,out,err))):resolve(cleanImageText(out)))}),retryMs)}
 export function createKirimdevAgent({DATA,home,live,execute=execFile,customer=null,retryMs=5000}){
  return async(agent,query,{session,run}={})=>{
   if(!live)throw Error('not on the live box');
@@ -55,8 +61,8 @@ export function createKirimdevAgent({DATA,home,live,execute=execFile,customer=nu
    // moves to one stable second thread per tool set, so it is not stuck and later messages keep that thread's history
    // the gateway was too busy to answer session.resume / session.create (2 Dec 2026, i2d4739af): nothing was sent, so the same thread is
    // tried again twice, a few seconds apart, before the run is reported as failed (the caller then waits and tries again by itself)
-   const BUSY=/Gateway did not answer session\.(resume|create)/i;
-   const goBusy=async t=>{for(let i=0;;i++){try{return await go(t)}catch(e){if(i>=2||!BUSY.test(e.message))throw e;await new Promise(r=>setTimeout(r,retryMs*(i+1)))}}};
+   // ("Gateway connection failed" too, 3 Dec 2026, i2de4c80d: busyRetry above)
+   const goBusy=t=>busyRetry(()=>go(t),retryMs);
    try{return await goBusy(thread)}catch(e){
     if(/Resume retains gateway session policy|toolsets differs/i.test(e.message))return await go('kirimdev-'+createHash('sha256').update(thread+'|toolsets-v2|'+(token?'customer':'plain')).digest('hex'));
     if(!/No session found matching|could not be created/i.test(e.message))throw e;
