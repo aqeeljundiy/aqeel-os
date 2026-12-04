@@ -381,7 +381,7 @@ export function createBackups({DATA,HOME,HERMES_HOME,tz=()=>'',ENV_ACCOUNT=proce
   const child=spawn(cmd,args,{detached:true,stdio:'ignore',cwd:HOME,env:{...process.env,AQ_BACKUP_JOB:JSON.stringify({DATA,HOME,HERMES_HOME,TMP,LOCALDIR,MIN,tz:tz(),ENV_ACCOUNT,why,at,name})}});
   child.on('error',e=>{ctl.error=e.message});child.unref();return follow(at,ctl)}
  // what the job process runs (backup-job.mjs): the same pack(), its progress and result in the job file, never backups.json
- async function job2({why,at,name}){let phase='packing',detail=null,end=null;const w=async()=>{const t=JOB+'.'+process.pid+'.tmp';await mkdir(DATA,{recursive:true});await writeFile(t,JSON.stringify({pid:process.pid,at,name,why,phase,detail,beat:Date.now(),...(end||{})}),{mode:0o600});await rename(t,JOB)};
+ async function job2({why,at,name}){let phase='packing',detail=null,end=null;const w=async()=>{await atomicWrite(JOB,JSON.stringify({pid:process.pid,at,name,why,phase,detail,beat:Date.now(),...(end||{})}),{mode:0o600})};
   await w();const hb=setInterval(()=>{if(!end)w().catch(()=>{})},Math.min(30e3,Math.max(50,jobQuiet/6)));
   try{await load();const r=await pack(why,at,name,(p,d)=>{phase=p;detail=d||null});end={done:true,last:r.last,note:r.note}}catch(e){end={done:true,error:String(e?.message||e),code:e?.code||''}}
   clearInterval(hb);await w();return end}

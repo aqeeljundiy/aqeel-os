@@ -1,6 +1,6 @@
 import {writeNoFollow} from './safe-write.mjs';
 import {channelsPause,payHook,beforeEngineStop,issueReply} from './route-handlers.mjs';
-import {setStoreHooks,sweepTmp,writeStore,atomicWrite,flushStores} from './store.mjs';
+import {setStoreHooks,sweepTmp,readStore,writeStore,atomicWrite,flushStores} from './store.mjs';
 import {installShutdown,tailSync} from './shutdown.mjs';
 import {singleFlight} from './loop-guard.mjs';
 import {spawn} from 'node:child_process';
@@ -357,7 +357,7 @@ const NAMES={};   // agents' display names (refreshed with the agent context), f
 const agentName=agentNameFrom(NAMES);   // agent-name.mjs: display names everywhere, never a profile id
 // names and notes people give their Google accounts, "<agent>|<account name>" → {label, note}
 let GLABELS=null;const googleLabels=async()=>GLABELS??=await readFile(path.join(DATA,'google-accounts.json'),'utf8').then(JSON.parse).catch(()=>({}));
-async function writeJsonAtomic(f,v){await mkdir(path.dirname(f),{recursive:true});const t=f+'.'+process.pid+'.'+Math.random().toString(36).slice(2)+'.tmp';await writeFile(t,JSON.stringify(v,null,1));await rename(t,f)}
+async function writeJsonAtomic(f,v){await atomicWrite(f,JSON.stringify(v,null,1))}
 // the Google accounts an agent has, with what the person called them, for its working notes
 async function googleContext(a){const home=a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);const L=await googleLabels();const out=[];
  for(const f of (await readdir(home).catch(()=>[])).sort()){const m=/^google_token(?:_([\w.-]+))?\.json$/.exec(f);if(!m)continue;let email='';try{email=JSON.parse(await readFile(path.join(home,f),'utf8')).account||''}catch{}
@@ -542,7 +542,7 @@ if(LIVE_APP)rec.add('n8n users',{run:()=>n8nForAll(),reads:['cfg'],files:[path.j
 async function useOwnerSigninsOnce(){const flag=path.join(DATA,'once-owner-signins.json');if(await stat(flag).catch(()=>null))return;const l=await access.list('mcp').catch(()=>null);if(!l)return;const done=[];
  for(const x of [...signinsDue.values()]){if(x.why!=='not signed in')continue;const it=l.items.find(y=>y.id===x.name);const own=it&&it.owner!==x.agent&&(it.users||[]).find(u2=>u2.id===it.owner&&u2.signed);if(!own)continue;
   try{await access.grant('mcp',x.name,x.agent);done.push(x.name+' for '+(NAMES[x.agent]||x.agent))}catch(e){console.warn('owner sign-in',x.name,x.agent+':',e.message)}}
- await writeFile(flag,JSON.stringify({at:Date.now(),done},null,1));await freshSignins();console.log('used owners’ sign-ins:',done.join(', ')||'none')}
+ await atomicWrite(flag,JSON.stringify({at:Date.now(),done},null,1));await freshSignins();console.log('used owners’ sign-ins:',done.join(', ')||'none')}
 if(LIVE_APP){setTimeout(()=>checkSignins().then(()=>useOwnerSigninsOnce()).catch(()=>{}),120000);setInterval(()=>checkSignins().catch(()=>{}),3*3600e3).unref()}
 if(LIVE_APP){setTimeout(()=>writeAgentContext().catch(()=>{}),25000);setInterval(loops.track('agent context (10 min)',()=>writeAgentContext().catch(()=>{}),{every:600e3,why:'reads many live sources, writes only on change: not moved'}),600000).unref()}
 /* Slack: every agent with its own Slack bot answers in any channel it is invited to (private ones too) when a team
@@ -662,7 +662,7 @@ async function saveThinking(key,rec){try{const sid=key.split('|').slice(1).join(
   if(ty==='run.started'){const c=e.user_message?.content;user=typeof c==='string'?c:Array.isArray(c)?c.map(x=>x.text||'').join(''):''}
   if(ty==='reasoning.delta'||ty==='assistant.reasoning'||(ty==='tool.progress'&&e.tool_name==='_thinking')){const d=e.delta||e.text||'';if(d)think+=d}}
  if(!think.trim()||!user)return;const f=path.join(DATA,'thinking',sid+'.json');const l=await readFile(f,'utf8').then(JSON.parse).catch(()=>[]);
- l.push({u:user.slice(0,300),think:think.slice(0,20000),by:rec.user,t:Date.now()});await mkdir(path.dirname(f),{recursive:true});await writeFile(f,JSON.stringify(l.slice(-200)))}catch(e){console.warn('save thinking',e.message)}}
+ l.push({u:user.slice(0,300),think:think.slice(0,20000),by:rec.user,t:Date.now()});await mkdir(path.dirname(f),{recursive:true});await atomicWrite(f,JSON.stringify(l.slice(-200)))}catch(e){console.warn('save thinking',e.message)}}
 const liveCount=()=>[...LIVE.values()].filter(r=>!r.done).length;
 /* Agents the engine itself has mid-turn (a long task, a job from WhatsApp or a schedule, not only replies aqeelOS proxies).
    Read from the same /api/status the watchdog uses; kept 4 s so loops don't hammer it; 0 when the engine does not answer,
@@ -700,7 +700,7 @@ function restartGateway(why,{wait=true,waitMax=360,auto=false,bridges=false,rest
   gwAgain={why:gwAgain?.why||why,bridges:!!(gwAgain?.bridges||bridges)};return gwRestarting.then(()=>{if(!gwAgain)return gwRestarting||undefined;const a=gwAgain;gwAgain=null;return restartGateway(a.why,{bridges:a.bridges})})}if(auto){autoRestarts=autoRestarts.filter(t=>Date.now()-t<30*60e3);if(autoRestarts.length>=3){if(Date.now()-(globalThis.__rf||0)>30*60e3){globalThis.__rf=Date.now();noteSys('restart-failed','The engine kept stopping, so it was left off. Open System › Host and press Start.')}return Promise.resolve()}autoRestarts.push(Date.now())}if(!LIVE_APP){console.log('gateway restart skipped (test copy):',why);return Promise.resolve()}
  const run=gwRun={bridges,stopping:false};gwRestarting=(async()=>{if(wait){let said=false;for(let i=0;i<waitMax&&(liveCount()>0||await engineAgents()>0||resume.openOf('deleg')>0);i++){if(!said&&i===12){said=true;console.log('gateway restart: still waiting for',Math.max(liveCount(),engAgents.n),'agent(s) and',resume.openOf('deleg'),'background task(s) at work:',why);
    // no new scheduled runs meanwhile (engine fix aqeelos:hold-cron-for-restart), so agents at work finish and none start: the quiet moment comes
-   await writeFile(path.join(HERMES_HOME,'aqeelos-hold-cron'),JSON.stringify({why,at:Date.now()})).catch(()=>{})}await new Promise(r=>setTimeout(r,5000))}
+   await atomicWrite(path.join(HERMES_HOME,'aqeelos-hold-cron'),JSON.stringify({why,at:Date.now()})).catch(()=>{})}await new Promise(r=>setTimeout(r,5000))}
    await unlink(path.join(HERMES_HOME,'aqeelos-hold-cron')).catch(()=>{})}
   console.log('gateway restart:',why);gwStopped=false;lastOwnRestart=Date.now();noteSys('restart',why);run.stopping=true;
   // --yes: the engine refuses to stop while chats are live, and then nothing restarted at all (5 Nov 2026: a gateway the
@@ -864,10 +864,10 @@ async function codeAsk(who,a,task,{project='',plan=false}={}){const pre=a!=='def
 // the box's own Code copy (online projects) is paired with this aqeelOS by itself, and again if its key is lost
 if(LIVE_APP)syncOnlineCodeMarker();   // the box's start script reads it: no marker, no Code workspace process
 if(LIVE_APP&&onlineCodeOn())setTimeout(async()=>{try{const f=path.join(homedir(),'apps','aqeel-code','data','aqeelos.json');let l={};try{l=JSON.parse(await readFile(f,'utf8'))}catch{}if(l.token&&await code.who(l.token)){await code.markBox(l.token);return}
- const token=await code.pair('owner','AI box · online',{box:true});await mkdir(path.dirname(f),{recursive:true});await writeFile(f,JSON.stringify({base:'http://127.0.0.1:'+PORT,token,user:users.people?.()?.[0]?.name||'Owner',pairedAt:Date.now()},null,1),{mode:0o600});console.log('code: paired the online copy')}catch(e){console.warn('code: online pairing',e.message)}},8000).unref();
+ const token=await code.pair('owner','AI box · online',{box:true});await mkdir(path.dirname(f),{recursive:true});await atomicWrite(f,JSON.stringify({base:'http://127.0.0.1:'+PORT,token,user:users.people?.()?.[0]?.name||'Owner',pairedAt:Date.now()},null,1),{mode:0o600});console.log('code: paired the online copy')}catch(e){console.warn('code: online pairing',e.message)}},8000).unref();
 // After the server was off: tell the owner on the main agent's channel how long (it cannot report while it is off;
 // a check from outside, .github/workflows/uptime.yml, emails while it is down). A heartbeat every minute marks it alive.
-if(LIVE_APP){const HB=path.join(DATA,'heartbeat.json');readFile(HB,'utf8').then(t=>JSON.parse(t).t||0).catch(()=>0).then(last=>{const beat=()=>writeFile(HB,JSON.stringify({t:Date.now()})).catch(()=>{});beat();setInterval(beat,60000).unref();
+if(LIVE_APP){const HB=path.join(DATA,'heartbeat.json');readFile(HB,'utf8').then(t=>JSON.parse(t).t||0).catch(()=>0).then(last=>{const beat=()=>atomicWrite(HB,JSON.stringify({t:Date.now()})).catch(()=>{});beat();setInterval(beat,60000).unref();
  const gap=Date.now()-last;if(!last||gap<5*60e3)return;setTimeout(async()=>{try{const ch=await relay.channelsFor('default');const c=ch.find(x=>x.platform==='whatsapp')||ch[0];if(!c)return;
   const at=t=>new Date(t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:tzNow}),mins=Math.round(gap/60000);
   // it started again by itself, so a short break is not something to act on (31 Oct 2026); an hour or more is shown
@@ -1173,7 +1173,7 @@ const MCP_OAUTH_BASE=urlRef('/mcp-oauth');   // follows Your address
 // agent|tool → open sign-in flow id, kept across restarts (the engine keeps the flow open meanwhile)
 const FLOWS_FILE=path.join(DATA,'signin-flows.json');let signinFlows=new Map();
 readFile(FLOWS_FILE,'utf8').then(t=>{signinFlows=new Map(Object.entries(JSON.parse(t)))}).catch(()=>{});
-const saveFlows=()=>writeFile(FLOWS_FILE,JSON.stringify(Object.fromEntries(signinFlows))).catch(()=>{});
+const saveFlows=()=>atomicWrite(FLOWS_FILE,JSON.stringify(Object.fromEntries(signinFlows))).catch(()=>{});
 const linkSeen=new Map();   // flow|link → when that link was first handed out
 /* connect_mcp_tool with a url (11 Nov 2026): an agent adds an MCP address the person gave it to itself, with no terminal.
    The same checks as Connections › Add › An app by its address (mcpAddProblem, the admins' block list, a public address,
@@ -1439,7 +1439,7 @@ async function approvePerson(agent,pf,id,name){const home=agent==='default'?HERM
   const f=path.join(home,'platforms','pairing',pf+'-approved.json');await mkdir(path.dirname(f),{recursive:true});
   const cur=await readFile(f,'utf8').then(JSON.parse,e=>{if(e.code==='ENOENT')return {};throw new Error('The approved list for '+pf+' could not be read, so nothing was changed.')});
   if(!cur||typeof cur!=='object'||Array.isArray(cur))throw new Error('The approved list for '+pf+' is not in the shape expected, so nothing was changed.');
-  cur[id]={user_name:name,approved_at:Date.now()/1000};const t=f+'.'+process.pid+'.'+Date.now().toString(36)+'.tmp';await writeFile(t,JSON.stringify(cur,null,2),{mode:0o600});await rename(t,f);return 'file'});
+  cur[id]={user_name:name,approved_at:Date.now()/1000};await atomicWrite(f,JSON.stringify(cur,null,2),{mode:0o600});return 'file'});
  approveChain=run.catch(()=>{});return run}
 let attention={t:0,list:[]};
 async function channelAttention(fresh){if(!fresh&&Date.now()-attention.t<10*60e3)return attention.list;const list=[];
@@ -1448,7 +1448,7 @@ async function channelAttention(fresh){if(!fresh&&Date.now()-attention.t<10*60e3
    if(!c.paused&&(c.needs_link||(c.enabled&&/fatal|error|failed/.test(c.state||''))))list.push({agent:a,base:a.split('--')[0],id:c.id,name:c.name,account:c.account||null,needs_link:!!c.needs_link,state:c.state})}}
  // since: when it first went wrong (Bottlenecks keys on it), kept on disk so a restart of aqeelOS does not bring Cleared items back
  const SF=path.join(DATA,'channel-since.json'),was=await readFile(SF,'utf8').then(JSON.parse).catch(()=>({})),now={};for(const x of list){const k=x.agent+'|'+x.id;x.since=was[k]||Date.now();now[k]=x.since}
- if(JSON.stringify(now)!==JSON.stringify(was))await writeFile(SF,JSON.stringify(now)).catch(()=>{});
+ if(JSON.stringify(now)!==JSON.stringify(was))await atomicWrite(SF,JSON.stringify(now)).catch(()=>{});
  const before=new Map(attention.list.map(x=>[x.agent+'|'+x.id,x]));
  for(const x of list)if(!before.has(x.agent+'|'+x.id))console.warn('channel check:',x.name,'on',x.agent,x.needs_link?'is logged out':'is '+x.state);
  attention={t:Date.now(),list};return list}
@@ -1668,7 +1668,7 @@ async function namesTick(){if(!LIVE_APP)return;const F=path.join(DATA,'names-hea
   if(!await srEligible(a).catch(()=>false)){try{await issues.file({agent:a,what:'Things with no plain name or description',missing:items.slice(0,15).map(x=>x.what).join('; '),evidence:namesPrompt(items),proposed_fix:'Call name_thing (aqeelos-notify) for each one with a plain name and one line on what it is for.',origin:{}});st.asked[a]=Date.now();started++}catch(e){console.warn('names check',a,e.message)}continue}
   try{await selfRuns.start({agent:a,args:{prompt:namesPrompt(items),reason:'aqeelOS: name and describe '+items.length+' of your things',timeout_minutes:15},origin:{ok:true,by:{kind:'aqeelos',name:'aqeelOS names check'}},ws:path.join(homedir(),'workspaces',a)});
    st.asked[a]=Date.now();started++;console.log('names: asked',a,'to describe',items.length)}catch(e){console.warn('names check',a,e.message)}}
- await writeFile(F,JSON.stringify(st,null,1)).catch(()=>{})}
+ await atomicWrite(F,JSON.stringify(st,null,1)).catch(()=>{})}
 if(LIVE_APP){setTimeout(()=>namesTick().catch(e=>console.warn('names check',e.message)),15*60000).unref();setInterval(()=>namesTick().catch(()=>{}),6*3600e3).unref()}
 // name_thing: an agent names and describes one of its own things (a skill it has, a key in its .env, an app in its setup)
 async function nameThing(base,A){const kind=String(A.kind||''),id=String(A.id||'').trim();
@@ -1783,7 +1783,7 @@ const issues=createIssues({rq:RQ,DATA,watch:createFixerWatch({list:()=>protected
 const smokeWatch=new Map();
 async function customerSmoke(){if(!LIVE_APP)return;const F=path.join(DATA,'customer-smoke.json');
  const mark=String(Math.round((await stat(fileURLToPath(import.meta.url))).mtimeMs));const prev=JSON.parse(await readFile(F,'utf8').catch(()=>'{}')||'{}');if(prev.mark===mark)return;
- const L=await kirimdev.lines().catch(()=>({}));const a=Object.keys(L).find(k=>L[k]?.mode==='test');const done=async x=>{await writeFile(F,JSON.stringify({mark,at:Date.now(),agent:a||null,...x},null,1));console.log('customer smoke test:',a||'-',x.ok?'ok':'FAILED',x.detail||'')};
+ const L=await kirimdev.lines().catch(()=>({}));const a=Object.keys(L).find(k=>L[k]?.mode==='test');const done=async x=>{await atomicWrite(F,JSON.stringify({mark,at:Date.now(),agent:a||null,...x},null,1));console.log('customer smoke test:',a||'-',x.ok?'ok':'FAILED',x.detail||'')};
  if(!a)return done({ok:true,detail:'no Kirimdev line in Test, skipped'});
  const calls=[];const wrap={begin:o=>{const t=customerTools.begin(o);smokeWatch.set(t,calls);return t},end:t=>{smokeWatch.delete(t);customerTools.end(t)}};
  const run=createKirimdevAgent({DATA,home:homedir(),live:true,customer:()=>wrap});
@@ -1961,7 +1961,7 @@ async function toolSigs(){const out={};for(const a of await agentLive.homes()){i
   const cust=pick(c||{},'mcp_servers.aqeelos-customer')?((await customerTools.mcp(a,undefined,{jsonrpc:'2.0',id:1,method:'tools/list'})).body?.result?.tools||[]).map(t=>t.name+(t.name==='create_payment'?':'+t.inputSchema?.properties?.kind?.enum+t.description:'')).sort().join(','):'';
   out[a]=createHash('sha1').update((j.result?.tools||[]).map(t=>t.name+':'+createHash('sha1').update(JSON.stringify(t.inputSchema||{})+(t.description||'')).digest('hex').slice(0,8)).sort().join(',')+(cust?'|'+cust:'')).digest('hex').slice(0,12)}catch{}}return out}
 if(LIVE_APP){const sigFile=path.join(DATA,'agent-live','tool-sigs.json');const toolTick=async()=>{const now=await toolSigs();if(!Object.keys(now).length)return;const old=JSON.parse(await readFile(sigFile,'utf8').catch(()=>'{}')||'{}');
-  const changed=Object.keys(now).filter(a=>old[a]!==now[a]);await mkdir(path.dirname(sigFile),{recursive:true});await writeFile(sigFile,JSON.stringify(now));
+  const changed=Object.keys(now).filter(a=>old[a]!==now[a]);await mkdir(path.dirname(sigFile),{recursive:true});await atomicWrite(sigFile,JSON.stringify(now));
   if(changed.length&&Object.keys(old).length){console.log('agent tools changed for',changed.join(', '));restartLater('new or changed aqeelOS tools for '+changed.length+' agent(s)')}};
  rec.add('tool lists',{run:toolTick,reads:['cfg'],every:3600e3,why:'was every 10 min: one HTTP call per agent'})}
 // Better design by default (design-guard.mjs; no timer: read when Health opens, POST /ui/design-guard/review)
@@ -1999,7 +1999,7 @@ async function srPlace(a){const c=await readConfig(a).catch(()=>null);if(!c)retu
   if(r.managed)m[a+'|'+pf]=true;else delete m[a+'|'+pf]}
  // no restart of its own (each one is a gap where agents drop, 5 Nov 2026): the lists take effect at the engine's next
  // restart, and until then run_self is refused on those channels anyway (judge in self-runs.mjs)
- if(JSON.stringify(m)!==before)await writeFile(SR_PLACED,JSON.stringify(m));if(changed)console.log('self-run tool lists updated for',a,'(in effect from the next engine restart)')}
+ if(JSON.stringify(m)!==before)await atomicWrite(SR_PLACED,JSON.stringify(m));if(changed)console.log('self-run tool lists updated for',a,'(in effect from the next engine restart)')}
 // every 5 seconds: runs that started or ended, trusted-person codes that arrived, and (live) the 08:00 summary
 let srTicking=false;setInterval(()=>{if(srTicking)return;srTicking=true;(async()=>{await selfRuns.check();
   const codes=await selfRuns.pendingCodes();if(codes.length){const hits=await srBox.findCodes(await listAllProfiles(),Math.min(...codes.map(c=>c.at))-60e3);
@@ -2159,7 +2159,7 @@ async function hermesCall(req,res,u,url){
    // its extra numbers (copies, with their WhatsApp sessions) go in the same backup, each as <copy>/ plus a list
    // of them (.aqeel-copies.json), so Restore brings them back too
    const copies=[];for(const l of await links.list(name).catch(()=>[]))if(await stat(path.join(HERMES_HOME,'profiles',l.name)).catch(()=>null))copies.push(l);
-   const meta=path.join(trash,'.copies-'+process.pid+'-'+Date.now());await mkdir(meta,{recursive:true});await writeFile(path.join(meta,'.aqeel-copies.json'),JSON.stringify(copies));
+   const meta=path.join(trash,'.copies-'+process.pid+'-'+Date.now());await mkdir(meta,{recursive:true});await atomicWrite(path.join(meta,'.aqeel-copies.json'),JSON.stringify(copies));
    const extra=copies.flatMap(l=>['--exclude='+l.name+'/cache','--exclude='+l.name+'/sandboxes','-C',path.join(HERMES_HOME,'profiles'),l.name]);
    // tar exits 1 when a file changed while it was read (a busy agent); the backup is still good if it was written
    const ok=await new Promise(r=>execFile('tar',['-czf',file,'--warning=no-file-changed','--ignore-failed-read','--exclude=./cache','--exclude=./sandboxes','-C',dir,'.',...extra,'-C',meta,'.aqeel-copies.json'],{timeout:180000,maxBuffer:1e6},e=>r(!e||e.code===1)))&&(await stat(file).then(x=>x.size>0,()=>false));
@@ -2448,7 +2448,7 @@ const server=createServer(async(req,res)=>{
    if(p==='/ui/activity'&&req.method==='GET')return send(res,200,{items:await news.activity(u,users.isAdmin(u))});
    if(p==='/ui/notify-settings'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins.'});
     if(req.method==='GET')return send(res,200,await notifySettings());
-    if(req.method==='PUT'){let b={};try{b=JSON.parse(await readBody(req,2048))}catch{}const v={...await notifySettings(),daily:!!b.daily};await writeFile(path.join(DATA,'notify.json'),JSON.stringify(v));return send(res,200,v)}}
+    if(req.method==='PUT'){let b={};try{b=JSON.parse(await readBody(req,2048))}catch{}const v={...await notifySettings(),daily:!!b.daily};await atomicWrite(path.join(DATA,'notify.json'),JSON.stringify(v));return send(res,200,v)}}
    if(p.startsWith('/ui/news')&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,8192))}catch{}const admin=users.isAdmin(u);
     if(p==='/ui/news'){try{return send(res,200,{item:await news.addOwn(u,b)})}catch(e){return send(res,e.status||400,{error:e.message})}}
     if(p==='/ui/news/import')return send(res,200,{n:await news.importOwn(u,b.items)});
@@ -2476,13 +2476,13 @@ const server=createServer(async(req,res)=>{
      for(const k of b.del||[])delete cur[k];
      // keep it small: drop the oldest seen-markers first
      const keys=Object.keys(cur);if(JSON.stringify(cur).length>500000)for(const k of keys.filter(k=>/^(cronFail:|chAlert:|draft:)/.test(k)).slice(0,Math.ceil(keys.length/4)))delete cur[k];
-     await mkdir(path.dirname(f),{recursive:true});const t=f+'.'+process.pid+'.'+Math.random().toString(36).slice(2)+'.tmp';await writeFile(t,JSON.stringify(cur));await rename(t,f);return send(res,200,{ok:true})}}
+     await atomicWrite(f,JSON.stringify(cur));return send(res,200,{ok:true})}}
    if(await abilitiesRoutes(req,res,p,url,u))return;
    if(await connectedRoutes(req,res,p,url,u))return;
    // company-wide defaults (the currency for people who never picked one): everyone reads them, admins set them
    if(p==='/ui/defaults'){const F=path.join(DATA,'defaults.json');let d={};try{d=JSON.parse(await readFile(F,'utf8'))}catch{}
     if(req.method==='GET')return send(res,200,d);if(!users.isAdmin(u))return send(res,403,{error:'Only admins.'});let b={};try{b=JSON.parse(await readBody(req,2048))}catch{}
-    if(b.currency!==undefined){if(!/^[A-Z]{3}$/.test(String(b.currency)))return send(res,400,{error:'Pick a currency code like USD or EUR.'});d.currency=b.currency}await writeFile(F,JSON.stringify(d,null,1));return send(res,200,d)}
+    if(b.currency!==undefined){if(!/^[A-Z]{3}$/.test(String(b.currency)))return send(res,400,{error:'Pick a currency code like USD or EUR.'});d.currency=b.currency}await atomicWrite(F,JSON.stringify(d,null,1));return send(res,200,d)}
    if(p==='/ui/apps'&&req.method==='GET')return send(res,200,{...await live.list(u,users.isAdmin(u)),admin:users.isAdmin(u)});
    if(p.startsWith('/ui/apps/')&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,8192))}catch{}
     try{if(p==='/ui/apps/check'){if(!users.isAdmin(u)&&!(await live.list(u,false)).apps.some(x=>x.owner===u.id&&x.id===String(b.id||'')))return send(res,403,{error:'That app is not yours.'});const a=await live.check(String(b.id||''));return send(res,200,{status:a.status,error:a.error||''})}
@@ -2500,7 +2500,7 @@ const server=createServer(async(req,res)=>{
    // reconnect ONE channel: a second agent's channel is switched off and on by itself (no engine restart);
    // the main agent's channels live in the engine itself, so for those the proper restart is the only way
    // a short note on a channel (what it is for), shown on its row
-   if(p==='/ui/channels/note'&&req.method==='PUT'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins can change channels.'});let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const k=String(b.agent||'')+'|'+String(b.platform||'');const f=path.join(DATA,'channel-notes.json');const all=await readFile(f,'utf8').then(JSON.parse).catch(()=>({}));const v=String(b.note||'').trim().slice(0,120);if(v)all[k]=v;else delete all[k];await writeFile(f,JSON.stringify(all,null,1));platCache.clear();return send(res,200,{ok:true})}
+   if(p==='/ui/channels/note'&&req.method==='PUT'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins can change channels.'});let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const k=String(b.agent||'')+'|'+String(b.platform||'');const f=path.join(DATA,'channel-notes.json');const all=await readStore(f);const v=String(b.note||'').trim().slice(0,120);if(v)all[k]=v;else delete all[k];await writeStore(f,JSON.stringify(all,null,1));platCache.clear();return send(res,200,{ok:true})}
    if(await identitiesRoutes(req,res,p,url,u))return;
   }
   if(p.startsWith('/hapi/')||p.startsWith('/gapi/')){

@@ -1,7 +1,7 @@
 // People in aqeelOS: the owner (super admin, signs in with the original UI password), admins, and members
 // invited by link. Members only reach the agents shared with them, their own chats and their own folder.
 // Hermes itself is single-user, so every rule here is enforced in front of it, on this server.
-import {readStore,writeStore,storeBad} from './store.mjs';
+import {readStore,writeStore,storeBad,atomicWrite} from './store.mjs';
 import {readFile,writeFile,mkdir,rename,unlink,copyFile,chmod} from 'node:fs/promises';
 import {scrypt as scryptCb,randomBytes,timingSafeEqual,randomInt,createHash} from 'node:crypto';
 import {homedir} from 'node:os';
@@ -70,7 +70,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
    const x=w==='owner'||w===norm(db.ownerName)||w===norm(db.ownerUsername)?owner():db.users.find(y=>norm(y.username)===w||norm(y.name)===w);
    if(!x||!EMAIL.test(em)||[owner(),...db.users].some(y=>y.id!==x.id&&norm(y.email)===em)){console.warn('login email not set for',who,!x?'(no such person)':'(bad or taken email)');left[who]=raw;continue}
    if(norm(x.email)!==em){setF(x,'email',em);setF(x,'emailVerified',true)}console.log('sign-in email for',x.id,'is',em);done++}
-  await save();await rename(F,path.join(DATA,'login-emails.done.json'));if(Object.keys(left).length)await writeFile(path.join(DATA,'login-emails.left.json'),JSON.stringify(left,null,1));return done}
+  await save();await rename(F,path.join(DATA,'login-emails.done.json'));if(Object.keys(left).length)await atomicWrite(path.join(DATA,'login-emails.left.json'),JSON.stringify(left,null,1));return done}
  // saves run one after another so two never share the .tmp file; a failed one still lets the next run
  let saving=Promise.resolve();
  const save=()=>{const p=saving.then(async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(db,null,1),{mode:0o600})});saving=p.catch(()=>{});return p};   // password hashes: the box user only (audit triage, 5 Dec 2026)

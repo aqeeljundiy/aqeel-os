@@ -9,6 +9,7 @@
 //    "xendit": {"duration": 86400}, "tz": {"offset": 7, "label": "WIB"}}
 // Tripay: POST /transaction/create, signed with HMAC-SHA256(private key, merchant code + our ref + amount); a QRIS answers qr_url, a
 // virtual account pay_code. Xendit: POST /v2/invoices, card only. Same calls and texts as the scripts they replace.
+import {atomicWrite} from './store.mjs';
 import {readFile,writeFile,rename,mkdir} from 'node:fs/promises';
 import {createHmac} from 'node:crypto';
 import path from 'node:path';
@@ -19,7 +20,7 @@ const BANKS={BCA:'BCAVA',BNI:'BNIVA',BRI:'BRIVA',MANDIRI:'MANDIRIVA'};
 export function createPaymentProviders({DATA,keyOf,fetchFn=(...a)=>fetch(...a),now=()=>Date.now(),log=m=>console.log(m),base=TRIPAY,xendit=XENDIT}){
  const MEDIA=path.join(DATA,'payment-media.json');let media=null,seq=0;
  const loadMedia=async()=>media||=await readFile(MEDIA,'utf8').then(t=>JSON.parse(t),()=>({}));
- const saveMedia=async()=>{const t=now();for(const [k,v] of Object.entries(media))if(t-v.at>48*3600e3)delete media[k];await mkdir(DATA,{recursive:true});const f=MEDIA+'.'+process.pid+'.tmp';await writeFile(f,JSON.stringify(media),{mode:0o600});await rename(f,MEDIA)};
+ const saveMedia=async()=>{const t=now();for(const [k,v] of Object.entries(media))if(t-v.at>48*3600e3)delete media[k];await atomicWrite(MEDIA,JSON.stringify(media),{mode:0o600})};
  // the QR pictures made here, by the name the reply's [FOTO: name] carries (kirimdev.mjs prepare asks this before the agent's own urls.txt)
  async function mediaLink(agent,name){const m=(await loadMedia())[String(agent)+'|'+String(name)];return m&&now()-m.at<48*3600e3?m.url:null}
  const tzOf=pr=>({offset:Number(pr?.provider?.tz?.offset??7),label:String(pr?.provider?.tz?.label??'WIB')});

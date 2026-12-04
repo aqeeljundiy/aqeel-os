@@ -7,7 +7,7 @@
 //    from the AI box's compose in Dokploy) makes those users for the names aqeelOS lists.
 // The owner's own accounts (Slack, Notion, Google and so on) are never handed out by these defaults; each agent can
 // connect apps with its own sign-in. Applied at every start (an engine update can reset settings) and to new agents.
-import {writeStore} from './store.mjs';
+import {readStore,writeStore} from './store.mjs';
 import {readFile,writeFile,mkdir,stat,lstat,rename,readdir} from 'node:fs/promises';
 import {writeNoFollow} from './safe-write.mjs';
 import path from 'node:path';
@@ -39,8 +39,8 @@ export function createAgentDefaults({DATA,giveSkills,trimSkills=async()=>0,locke
  const REQ=path.join(homedir(),'.aqeelos-agent-users'),KEY=path.join(HERMES_HOME,'agent-ssh','id_ed25519');
  const userOf=a=>('ag-'+a).slice(0,32);
  // only the main agent keeps the box's main user; agent-trust.json may name others, but by default it names none
- async function trusted(){try{return new Set(['default',...(JSON.parse(await readFile(TRUST,'utf8')).trusted||[])])}catch{
-  await writeFile(TRUST,JSON.stringify({trusted:[]},null,1)).catch(()=>{});return new Set(['default'])}}
+ async function trusted(){const j=await readStore(TRUST,null);if(j)return new Set(['default',...(j.trusted||[])]);
+  await writeStore(TRUST,JSON.stringify({trusted:[]},null,1)).catch(()=>{});return new Set(['default'])}   // an unreadable file is left as it is (store.mjs), never written over with an empty list
  // Agents › Edit agent › Trusted (admins, agents of admins only): written here, then the agent's defaults run again so it
  // moves to the main user (or back to its own) at once
  async function setTrusted(a,on){if(a==='default')return;const t=await trusted();t.delete('default');if(on)t.add(a);else t.delete(a);
@@ -86,19 +86,19 @@ export function createAgentDefaults({DATA,giveSkills,trimSkills=async()=>0,locke
   // ("cane", "거듭", 6 Nov 2026). Set once per agent; turning them back on for an agent later stays on.
   // the once-marker lives in aqeelOS's data: the engine drops keys it does not know (7 Nov 2026: an aqeelos.* marker in
   // config.yaml was never saved, so this re-applied and restarted the agents every few minutes)
-  const onceF=path.join(DATA,'agent-defaults-once.json');const once=JSON.parse(await readFile(onceF,'utf8').catch(()=>'{}')||'{}');
+  const onceF=path.join(DATA,'agent-defaults-once.json');const once=await readStore(onceF,{});
   if(!once[a]?.interim){if(pick(c,'display.interim_assistant_messages')!==false&&String(pick(c,'display.interim_assistant_messages'))!=='false')changes.push(['display.interim_assistant_messages','false']);
-   once[a]={...(once[a]||{}),interim:Date.now()};await writeFile(onceF,JSON.stringify(once))}
+   once[a]={...(once[a]||{}),interim:Date.now()};await writeStore(onceF,JSON.stringify(once))}
   // a second message while the agent is answering waits its turn instead of interrupting the first (owner, 19 Nov 2026, EN-13:
   // the interrupted turn ended with "Your request was not processed"). Set once per agent, like the line above.
   if(!once[a]?.queue){if(String(pick(c,'display.busy_input_mode')??'')!=='queue')changes.push(['display.busy_input_mode','queue']);
-   once[a]={...(once[a]||{}),queue:Date.now()};await writeFile(onceF,JSON.stringify(once))}
+   once[a]={...(once[a]||{}),queue:Date.now()};await writeStore(onceF,JSON.stringify(once))}
   // 1 Dec 2026: agent.max_turns=500 and delegation.max_iterations=250 let a looping model burn hundreds of API calls in one turn.
   // Lower excessive caps once per agent (chat turns also have a 40-call cap in the engine, aqeelos:chat-turn-cap); a value raised later stays.
   if(!once[a]?.turnCap){const mt=Number(pick(c,'agent.max_turns')),di=Number(pick(c,'delegation.max_iterations'));
    if(!Number.isFinite(mt)||mt<=0||mt>80)changes.push(['agent.max_turns','80']);
    if(!Number.isFinite(di)||di<=0||di>80)changes.push(['delegation.max_iterations','80']);
-   once[a]={...(once[a]||{}),turnCap:Date.now()};await writeFile(onceF,JSON.stringify(once))}
+   once[a]={...(once[a]||{}),turnCap:Date.now()};await writeStore(onceF,JSON.stringify(once))}
   if(!own||isolated)for(const p of PLATFORMS){const cur=[].concat(pts[p]||[]),add=[bundle(p),...(p==='api_server'?API_EXTRA:[])].filter(x=>!cur.includes(x));if(add.length)changes.push(['platform_toolsets.'+p,cur.includes(bundle(p))?[...cur,...add]:[...add,...cur]])}
   if(!isolated&&pick(c,'bot_desktop.auto_start')!==true)changes.push(['bot_desktop.auto_start','true']);
   if(isolated){const want={'terminal.backend':'ssh','terminal.ssh_host':'127.0.0.1','terminal.ssh_user':userOf(a),'terminal.ssh_port':'22','terminal.ssh_key':KEY,'terminal.cwd':ws};
@@ -150,8 +150,8 @@ export function createAgentDefaults({DATA,giveSkills,trimSkills=async()=>0,locke
  // an agent first seen less than 5 minutes ago is still being set up by whoever made it (this aqeelOS, or the test copy
  // that shares the engine): settings and plugins written at the same moment collide (AdmissionRefused), so it waits
  const FIRST=path.join(DATA,'agents-first-seen.json');let first=null;
- async function settled(names){if(!first){try{first=JSON.parse(await readFile(FIRST,'utf8'))}catch{first={};for(const a of names)first[a]=0}}
-  let ch=false;for(const a of names)if(!(a in first)){first[a]=Date.now();ch=true}if(ch)await writeFile(FIRST,JSON.stringify(first)).catch(()=>{});
+ async function settled(names){if(!first){first=await readStore(FIRST,null);if(!first){first={};for(const a of names)first[a]=0}}
+  let ch=false;for(const a of names)if(!(a in first)){first[a]=Date.now();ch=true}if(ch)await writeStore(FIRST,JSON.stringify(first)).catch(()=>{});
   return names.filter(a=>a==='default'||Date.now()-first[a]>=300000)}
  // the skills copy looks at stat times first (main agent's skills, each agent's, the policy file) and walks the folders only when one moved
  // (12 Nov 2026: it walked every skill folder of every agent every minute); the main agent's SKILL.md edited in place counts too (SV-6)
@@ -159,9 +159,9 @@ export function createAgentDefaults({DATA,giveSkills,trimSkills=async()=>0,locke
  let skillsSeen=null;
  async function skillsIfChanged(names,force=false){const t=Date.now(),k=await skillsKey(names);if(!force&&k===skillsSeen){note('skills copy (every minute)',{ran:false});return 0}
   const n=await skills(names);skillsSeen=await skillsKey(names);note('skills copy (every minute)',{ms:Date.now()-t});return n}
- async function tick({force=false}={}){const names=await settled(await agentNames());await skillsIfChanged(names,force);let seen;try{seen=new Set(JSON.parse(await readFile(SEEN,'utf8')))}catch{seen=null}
-  if(!seen){await writeFile(SEEN,JSON.stringify(names));return 0}let n=0;
-  for(const a of names)if(!seen.has(a)){log('new agent '+a+': giving it the defaults');const k=await added(a).catch(e=>{log('agent defaults '+a+': '+e.message);return 0});if(!await isTest(a).catch(()=>false))n+=k;seen.add(a);await writeFile(SEEN,JSON.stringify([...seen]))}
+ async function tick({force=false}={}){const names=await settled(await agentNames());await skillsIfChanged(names,force);const was=await readStore(SEEN,null),seen=Array.isArray(was)?new Set(was):null;
+  if(!seen){await writeStore(SEEN,JSON.stringify(names));return 0}let n=0;
+  for(const a of names)if(!seen.has(a)){log('new agent '+a+': giving it the defaults');const k=await added(a).catch(e=>{log('agent defaults '+a+': '+e.message);return 0});if(!await isTest(a).catch(()=>false))n+=k;seen.add(a);await writeStore(SEEN,JSON.stringify([...seen]))}
   return n}
  async function all({gate=null}={}){await ensureKey().catch(e=>log('agent key: '+e.message));await knownHost().catch(()=>{});const names=await agentNames(),tr=await trusted();
   await requestUsers(names.filter(a=>!tr.has(a)));await skills(names);skillsSeen=await skillsKey(names);
