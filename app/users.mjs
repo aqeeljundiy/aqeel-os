@@ -2,7 +2,7 @@
 // invited by link. Members only reach the agents shared with them, their own chats and their own folder.
 // Hermes itself is single-user, so every rule here is enforced in front of it, on this server.
 import {readStore,writeStore,storeBad} from './store.mjs';
-import {readFile,writeFile,mkdir,rename,unlink,copyFile} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,rename,unlink,copyFile,chmod} from 'node:fs/promises';
 import {scrypt as scryptCb,randomBytes,timingSafeEqual,randomInt,createHash} from 'node:crypto';
 import {homedir} from 'node:os';
 import path from 'node:path';
@@ -53,7 +53,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  let db=null;
  // A damaged people file is left as it is and never saved over (store.mjs). With no good copy to fall back on it must not look like a
  // new install that whoever opens it first may claim (audit A4): the app says so instead.
- const load=async()=>{if(db)return db;db=await readStore(FILE);if(storeBad(FILE)&&!db?.ownerPw&&!(db?.users||[]).length){db=null;throw Error('The people file '+FILE+' is damaged and there is no good copy of it. Put back a backup before using aqeelOS.')}
+ const load=async()=>{if(db)return db;db=await readStore(FILE);for(const f of [FILE,FILE+'.last-good'])chmod(f,0o600).catch(()=>{});/* saved 0644 before 5 Dec 2026 */if(storeBad(FILE)&&!db?.ownerPw&&!(db?.users||[]).length){db=null;throw Error('The people file '+FILE+' is damaged and there is no good copy of it. Put back a backup before using aqeelOS.')}
   db.users||=[];db.invites||=[];db.shares||={};db.owners||={};db.agentOwners||={};db.privateAgents||={};db.roles||=JSON.parse(JSON.stringify(DEFAULT_ROLES));if(db.roles.creator?.name==='Creator')db.roles.creator.name='Builder';db.leads||={};db.resets||=[];
   // the owner's name and username: chosen at first run (OWNER_NAME / OWNER_USERNAME, else neutral), then kept in users.json.
   // Older data had only a name; its username was the name in lower case, so sign-in keeps working
@@ -73,7 +73,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
   await save();await rename(F,path.join(DATA,'login-emails.done.json'));if(Object.keys(left).length)await writeFile(path.join(DATA,'login-emails.left.json'),JSON.stringify(left,null,1));return done}
  // saves run one after another so two never share the .tmp file; a failed one still lets the next run
  let saving=Promise.resolve();
- const save=()=>{const p=saving.then(async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(db,null,1))});saving=p.catch(()=>{});return p};
+ const save=()=>{const p=saving.then(async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(db,null,1),{mode:0o600})});saving=p.catch(()=>{});return p};   // password hashes: the box user only (audit triage, 5 Dec 2026)
  // `scrypt` is injectable so a test counts the hash work behind each sign-in answer instead of timing it
  const hash=async pw=>{const salt=randomBytes(16);return 'scrypt:'+salt.toString('hex')+':'+(await scrypt(String(pw),salt,64)).toString('hex')};
  // an unknown name and an account without a usable hash cost one scrypt, like a wrong password (the old lazy dummy hash cost two the first time)
