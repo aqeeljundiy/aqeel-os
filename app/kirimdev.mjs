@@ -802,6 +802,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  async function protocolTurn(agent,line,num,by){const kn=st.known[agent+'|'+num]||{},h=st.holds[agent+'|'+num],conv=kn.conv||h?.conversationId||'';
   if(!line.protocolPdf)return 'this line has no protocol PDF';
   if(modeOf(line)==='draft')return 'this line is in Draft, so the team sends the protocol itself';
+  if(pausedUntil(agent,conv,num)>now())return 'a person wrote to this customer a few minutes ago, so the team is handling it (no PDF is sent again)';
   if(modeOf(line)==='test'&&!testerNow(agent,line,num,conv))return 'this line is in Test, so it only answers its testers';
   if(!within24h(agent,num))return 'the customer last wrote more than 24 hours ago, so WhatsApp allows no message';
   const key=agent+'|'+line.phoneNumberId+'|'+(conv||num),p=st.pending[key];
@@ -946,9 +947,12 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  function cancelOutbound(agent,to){for(const o of Object.values(st.outbox))if(o.agent===agent&&o.to===to&&!o.receipt)o.status='cancelled'}
  const delivering=new Map();
  async function deliver(id){if(!id)return null;if(delivering.has(id))return delivering.get(id);
-  const task=(async()=>{const o=st.outbox[id];if(!o)throw Error('Missing outbound operation');if(o.receipt?.id)return o.receipt;if(o.status==='cancelled'||o.status==='held')throw Error('Outbound '+o.status);
+  const task=(async()=>{const o=st.outbox[id];if(!o)throw Error('Missing outbound operation');if(o.receipt?.id)return o.receipt;if(o.status==='held'&&o.policyHeld)throw Error('Outbound held by current line policy');if(o.status==='cancelled'||o.status==='held')throw Error('Outbound '+o.status);
    const line=await lineOf(o.agent);
-   if(!line||String(line.phoneNumberId)!==o.pid||!within24h(o.agent,o.to)||pausedUntil(o.agent,'',o.to)>now()||modeOf(line)==='draft'&&!o.approved||modeOf(line)==='test'&&!testerNow(o.agent,line,o.to))throw Error('Outbound held by current line policy');
+   if(!line||String(line.phoneNumberId)!==o.pid||!within24h(o.agent,o.to)||pausedUntil(o.agent,'',o.to)>now()||modeOf(line)==='draft'&&!o.approved||modeOf(line)==='test'&&!testerNow(o.agent,line,o.to)){
+    // a send the line held is dropped, never left queued: it must not go out later when the pause ends (4 Dec 2026, issue iaae8faa1)
+    if(!o.receipt?.id){o.status='held';o.policyHeld=true;o.error='held by current line policy';await saveState()}
+    throw Error('Outbound held by current line policy')}
    if(o.firstAttempt&&now()-o.firstAttempt>=23*3600e3){o.status='held';await saveState();await tell('Kirimdev line: a send needs checking by hand',o.agent+': ambiguous send older than safe replay window; not resent').catch(()=>{});throw Error('Outbound ambiguous beyond safe idempotency window; reconcile manually')}
    // the single place a customer's message leaves: whatever path made it (a reply, whatsapp_reply, a handoff or wait text, a document
    // caption), kirim-guard.mjs leaks() checks it here. What a person on the team wrote or approved (o.human) is checked for keys only.
