@@ -86,7 +86,7 @@ Root shells left by closed Dokploy terminals (root `bash` started by docker exec
 read nor written for 6 hours, `AQ_SHELL_IDLE`) are ended by the same watcher every 5 minutes (`shell_sweep`; 408 of them on
 2 Dec 2026). Tested in `scripts/ops-idle-shells.test.mjs`. Backups with no
 Google account stay on the box (`~/aqeelos-local-backups`, newest 3, 14 days, 60 GB); Health shows one item when the newest good
-backup is over 48 hours old. Files in `~/uploads` are made readable for the agents as they appear (`app/box-ops.mjs`, `uploads_fix`).
+backup is over 48 hours old. Files in `~/uploads` are made readable for the agents as they appear (`app/box-ops.mjs`, `uploads_fix`); the folder itself is pass-through only for them (since 4 Dec 2026): an agent opens the file whose path it was given and cannot list the others' (`uploads_acl`).
 Tested in `scripts/box-ops.test.mjs`, `scripts/ops-orphans.test.mjs`, `scripts/backup-local.test.mjs`.
 
 *Incident, 11 Nov 2026:* seven backups cut off by deploys each left a 26 GB file in /tmp; Elkiya's disk reached 99% (5.7 GB free). Removed with the owner's yes; the backup now removes them on start.
