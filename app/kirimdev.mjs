@@ -338,6 +338,8 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    // (scripts/kirimdev-test-message.mjs, ids "wamid.aqtest-…"): 41 sends were refused as outside the window after such events (audit M8)
    if(!/^wamid\.aqtest-/.test(String(m.id||''))){const at=Math.min(now(),m.ts?m.ts*1000:now());if(at>(st.recent[rk]||0))st.recent[rk]=at}
    st.known[rk]={name:String(m.name||'').slice(0,80),conv:m.conversationId||st.known[rk]?.conv||'',at:now()};
+   // a message without a conversation id belongs to the chat this number already has, not to a second one keyed by the number (4 Dec 2026: two sessions answered one tester)
+   if(!m.conversationId&&st.known[rk].conv)m.conversationId=st.known[rk].conv;
    // a delivery check's own message (it only opens WhatsApp's 24-hour window): never answered
    if(PROBE.test(String(m.text||''))){log('kirimdev '+agent+': delivery check message from '+tail(m.from)+' (not answered)');
     // arrived after the check gave up waiting (AU-37, 20 Nov 2026: 2.5 min late, and the stored result kept saying "never received"): the
