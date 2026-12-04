@@ -14,12 +14,14 @@ const segs=rel=>{const s=String(rel||'');if(!s||s.includes('\0')||path.isAbsolut
  const parts=s.split(/[\\/]+/).filter(Boolean);if(parts.some(p=>p==='.'||p==='..'))throw new Error('invalid relative path');return parts};
 const plain=e=>e.code==='ELOOP'?new Error('symlink not allowed'):e.code==='ENOTDIR'?new Error('not a directory'):e.code==='EISDIR'?new Error('is a directory'):e;
 const inDir=(fh,name)=>'/proc/self/fd/'+fh.fd+'/'+name;
+// a folder opened with O_DIRECTORY|O_NOFOLLOW that is a link fails as ENOTDIR on Linux (not ELOOP): say which it was
+const dirErr=async(p,e)=>{if(e.code==='ENOTDIR'&&(await lstat(p).catch(()=>null))?.isSymbolicLink())return new Error('symlink not allowed');return plain(e)};
 
 // the open handle of root/relDir (Linux), every step inside the folder opened before it
 async function openDirs(root,parts,mode){let fh;
- try{fh=await open(root,DIRF)}catch(e){if(e.code!=='ENOENT')throw plain(e);await mkdir(root,{recursive:true});fh=await open(root,DIRF).catch(e=>{throw plain(e)})}
+ try{fh=await open(root,DIRF)}catch(e){if(e.code!=='ENOENT')throw await dirErr(root,e);await mkdir(root,{recursive:true});fh=await open(root,DIRF).catch(async e=>{throw await dirErr(root,e)})}
  try{for(const seg of parts){const p=inDir(fh,seg);let nx;
-   try{nx=await open(p,DIRF)}catch(e){if(e.code!=='ENOENT')throw plain(e);try{await mkdir(p,mode!=null?{mode}:undefined)}catch(e2){if(e2.code!=='EEXIST')throw e2}nx=await open(p,DIRF).catch(e=>{throw plain(e)})}
+   try{nx=await open(p,DIRF)}catch(e){if(e.code!=='ENOENT')throw await dirErr(p,e);try{await mkdir(p,mode!=null?{mode}:undefined)}catch(e2){if(e2.code!=='EEXIST')throw e2}nx=await open(p,DIRF).catch(async e=>{throw await dirErr(p,e)})}
    await fh.close();fh=nx}
   return fh}catch(e){await fh.close().catch(()=>{});throw e}}
 
