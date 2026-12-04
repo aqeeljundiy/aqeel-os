@@ -78,6 +78,8 @@
   "POST /backlog/board.js": { "cells": "DAADDDD", "src": "server.mjs:2534" },
   "GET /backlog/zz-probe": { "cells": "NNNDDDD", "src": "server.mjs:2530" },
   "POST /backlog/zz-probe": { "cells": "NNNDDDD", "src": "server.mjs:2530" },
+  "GET /code-gate/status": { "cells": "NNNNNNN", "src": "server.mjs:2385" },
+  "POST /code-gate/status": { "cells": "NNNNNNN", "src": "server.mjs:%d" },
   "GET /data/development.json": { "cells": "DNNDDDD", "src": "server.mjs:2530" },
   "POST /data/development.json": { "cells": "DNNDDDD", "src": "server.mjs:2530" },
   "GET /doc/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/a": { "cells": "AAAAAAA", "src": "server.mjs:2427" },

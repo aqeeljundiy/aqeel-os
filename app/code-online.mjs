@@ -56,4 +56,12 @@ export function createCodeOnline({SECRET,SECURE,users,revokedAt=()=>0,HOST='code
  const GATE=process.env.CODE_GATE_SECRET||'';
  const gateTicket=(uid,role)=>{const exp=Date.now()+120000;return [uid,role,exp,createHmac('sha256',GATE).update('code-ticket:'+uid+'.'+role+'.'+exp).digest('base64url').slice(0,32)].join('.')};
  const urlFor=(uid,to)=>{const u=users().byId(uid);const t=GATE?gateTicket(uid,u?roleOf(u):'member'):ticket(uid);return scheme+HOST+'/aqeelos-login?t='+encodeURIComponent(t)+(to?'&to='+encodeURIComponent(to):'')};
- return {handle:(req,res)=>GATE&&enabled()?false:handle(req,res),enabled,ticket,url:urlFor,remote:()=>Boolean(GATE)}}
+ // the gate asks here, once a minute per person, whether a cookie it issued still counts (audit triage row 6, 4 Dec 2026: its
+ // cookie lasted 7 days whatever happened in aqeelOS, so a suspended person or one signed out everywhere kept Code online).
+ // GET /code-gate/status?uid&t&s, s = HMAC(CODE_GATE_SECRET, 'code-gate-status:'+uid+'.'+t), t within a minute: whether the
+ // person may still use it, their role now, and when their sessions were last cut. A 404 without the secret, 403 unsigned.
+ function gateStatus(req,res,url){const out=(c,b)=>{res.writeHead(c,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(b));return true};
+  if(!GATE)return out(404,{error:'Not found'});const q=url.searchParams,uid=String(q.get('uid')||''),t=Number(q.get('t'));
+  if(req.method!=='GET'||!uid||!Number.isFinite(t)||Math.abs(Date.now()-t)>60000||!same(q.get('s')||'',createHmac('sha256',GATE).update('code-gate-status:'+uid+'.'+t).digest('base64url')))return out(403,{error:'Not signed'});
+  const u=allowed(uid);return out(200,{active:!!u,role:u?roleOf(u):null,revokedAt:Number(revokedAt(uid))||0})}
+ return {handle:(req,res)=>GATE&&enabled()?false:handle(req,res),enabled,ticket,url:urlFor,remote:()=>Boolean(GATE),gateStatus}}
