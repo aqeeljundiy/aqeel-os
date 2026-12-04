@@ -904,3 +904,9 @@ test('"tes lunas" from a tester in Test mode marks the payment paid and is never
  const stranger=await make({kd:{simulatePaid:sim}});await stranger.post(meta('628999','tes lunas','id-x','cnv_X'));await stranger.settle();
  assert.equal(calls.length,2,'not a tester: not simulated');assert.equal(stranger.sent.length,0);
 });
+// 4 Dec 2026 (Randy, tester …0433): one customer's messages came with and without a conversation id, sat under two keys, and
+// two engine sessions answered the same chat (a stale greeting and the real answer, both sent)
+test('a message without a conversation id joins the chat its number already has: one answer, one session',async()=>{const t=await make({mode:'live'});
+ await t.post(meta('628123','halo'));await t.settle();
+ await t.post(meta('628123','mau tanya'));await t.post(meta('628123','bisa QRIS?',undefined,''));await t.settle();
+ assert.equal(t.asked.length,2);assert.equal(t.asked[1][2].session,t.asked[0][2].session);assert.match(t.asked[1][1],/bisa QRIS\?/);assert.match(t.asked[1][1],/mau tanya/)});
