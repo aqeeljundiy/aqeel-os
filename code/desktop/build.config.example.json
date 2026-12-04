@@ -1,6 +1,7 @@
 {
  "appId": "org.example.aqeelos",
  "address": "",
+ "releases": "https://github.com/example/aqeel-os/releases/download",
  "publisherName": "Example Ltd",
  "copyright": "Copyright 2026 Example Ltd",
  "macIdentity": ""

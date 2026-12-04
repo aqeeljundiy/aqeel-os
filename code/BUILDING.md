@@ -24,6 +24,7 @@ cp desktop/build.config.example.json desktop/build.config.json
 |---|---|
 | `appId` | Your own reverse-domain id, like `org.example.aqeelos`. Keep it the same for every release: the Mac and Windows use it to update the installed app in place. |
 | `address` | Optional. Your aqeelOS address, like `https://ai.example.com`. When set, the first launch opens it straight away. Leave it empty to ask. |
+| `releases` | Where your releases are published, like `https://github.com/<owner>/<repo>/releases/download` (the environment variable `AQ_RELEASES` wins; the GitHub workflow sets it). The app installs an update only when it matches that release's `SHA256SUMS`. Empty: the app never installs an update by itself. |
 | `publisherName` | Windows only. The name on your signing certificate. |
 | `copyright` | Optional. Shown in the app's About box. |
 | `macIdentity` | Optional. The Mac signing identity to use. Empty: your Developer ID when there is one, otherwise ad-hoc (`-`). |

@@ -46,6 +46,8 @@ jobs:
         working-directory: code/desktop
         env:
           ARCH: ${{ matrix.target == 'mac' && 'universal' || '' }}
+          # where the app checks an update's SHA256SUMS (code/desktop/update-check.cjs); stamped in by build.mjs
+          AQ_RELEASES: ${{ github.server_url }}/${{ github.repository }}/releases/download
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npm run dist:${{ matrix.target }}
       - name: Name the installer

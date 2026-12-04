@@ -10,9 +10,11 @@ const os=process.argv[2]==='mac'?'mac':'win',here=import.meta.dirname,root=path.
 const cfgFile=path.join(here,'build.config.json');const cfg=existsSync(cfgFile)?JSON.parse(readFileSync(cfgFile,'utf8')):{};
 const clean=u=>{try{return u?new URL(u).origin:''}catch{throw Error('build.config.json: address must look like https://ai.example.com')}};
 const base=clean(process.env.AQEELOS_URL||cfg.address||'');
+// where this app's releases and their SHA256SUMS live: an update is installed only when it matches them (update-check.cjs)
+const releases=String(process.env.AQ_RELEASES||cfg.releases||'').replace(/\/+$/,'');if(releases&&!/^https:\/\/[^\s?#]+$/.test(releases))throw Error('build.config.json: releases must look like https://github.com/<owner>/<repo>/releases/download');
 if(cfg.appId&&!/^[a-z0-9-]+(\.[a-z0-9-]+){2,}$/i.test(cfg.appId))throw Error('build.config.json: appId looks like org.example.aqeelos');
 const version=execFileSync('git',['log','-1','--format=%H','--','.'],{cwd:root,encoding:'utf8'}).trim().slice(0,12);
-const stamp=path.join(root,'aqeelos.json');writeFileSync(stamp,JSON.stringify({aqeelos:{...(base?{base,origins:[base]}:{}),version,brand:'aqeelOS'}},null,1));
+const stamp=path.join(root,'aqeelos.json');writeFileSync(stamp,JSON.stringify({aqeelos:{...(base?{base,origins:[base]}:{}),...(releases?{releases}:{}),version,brand:'aqeelOS'}},null,1));
 // Mac: with no Developer ID (none in the keychain, no CSC_LINK) electron-builder leaves the app unsigned, and an
 // unsigned app does not open on Apple Silicon at all; it is signed ad-hoc then (macOS asks once, in Privacy & Security)
 const hasDevId=()=>{try{return /Developer ID Application/.test(execFileSync('security',['find-identity','-v','-p','codesigning'],{encoding:'utf8'}))}catch{return false}};
