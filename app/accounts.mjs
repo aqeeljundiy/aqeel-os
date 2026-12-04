@@ -3,6 +3,7 @@
 // Each account is its own Claude Code config folder (CLAUDE_CONFIG_DIR); the main one is ~/.claude.
 // Hermes' Claude plugin is pointed at an account per agent with its `claude_config_dir` setting.
 import {readStore,writeStore} from './store.mjs';
+import {singleFlight as oneAtATime} from './loop-guard.mjs';
 import {spawn,execFile} from 'node:child_process';
 import {readFile,writeFile,mkdir,rename,rm,readdir,cp,access,stat,copyFile,appendFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
@@ -222,7 +223,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
   for(const f of ['agent.log','errors.log'])for(const l of (await tailOf(path.join(dir,'logs',f))).split('\n')){const t=logT(l);if(!t)continue;
    if(/Codex images API returned HTTP 429/.test(l))hit=Math.max(hit,t);else if(/tool image_generate completed/.test(l))ok=Math.max(ok,t)}
   if(hit>ok&&Date.now()<hit+5*3600e3)picsHit.set(a,{at:hit,agent:a});else picsHit.delete(a)}}
- if(LIVE_APP){setInterval(()=>picsWatch().catch(()=>{}),3*60000).unref();setTimeout(()=>picsWatch().catch(()=>{}),15000).unref()}
+ if(LIVE_APP){const pics=oneAtATime(picsWatch);setInterval(pics,3*60000).unref();setTimeout(pics,15000).unref()}
 
  /* ---------- priority: the order accounts are used in, across providers ----------
     Entries: {key:'claude:<account id>'|'p:<provider slug>', model}. An agent moves down the list
@@ -354,7 +355,8 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
    const worst=claudeUsed(v.usage,(await agentRoute(profile)).model);if(worst<th)continue;
    const best=accts.filter(a=>a.id!==cur&&det[a.id]?.signedIn&&det[a.id]?.usage).sort((x,y)=>headroom(det[y.id])-headroom(det[x.id]))[0];
    if(best&&headroom(det[best.id])>100-th)await assign(d,profile,best.id,`${v.label||cur} reached ${worst}%`).catch(e=>console.warn('auto-switch',e.message))}}
- if(LIVE_APP)setInterval(()=>{autoTick().catch(()=>{});trialTick().catch(e=>console.warn('model trial',e.message))},5*60000).unref();
+ // each round one at a time (audit triage row 12): autoTick has its own guard, the trial check and the sign-in check get oneAtATime
+ if(LIVE_APP){const trials=oneAtATime(trialTick,e=>console.warn('model trial',e.message));setInterval(()=>{autoTick().catch(()=>{});trials()},5*60000).unref()}
  // Model trials (owner, 21 Nov 2026: "whenever we cross LLMs, the function of the agent doesn't break"): for two hours after an
  // agent's model or provider changed, its calls are read from the usage ledger. 3 failed calls or more, at least as many as
  // the ones that worked, moves it to the next entry in its order (at most 3 times a day); after two quiet hours the trial ends.
@@ -395,7 +397,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
  async function forget(key,keepSeen){await update(x=>{if(x.signedOut)delete x.signedOut[key];if(!keepSeen&&x.seen)delete x.seen[key]})}
  // the saved API keys are tested again in the same 5-minute round (connect.mjs: Key rejected, Out of credit)
  async function signinTick(){const d=await load();const det=Object.fromEntries(await Promise.all(all(d).map(async a=>[a.id,await details(a)])));await note(det,await providers(false,'default'));await accountHooks.keyCheck?.()}
- if(LIVE_APP){setInterval(()=>signinTick().catch(()=>{}),5*60000).unref();setTimeout(()=>signinTick().catch(()=>{}),20000).unref()}
+ if(LIVE_APP){const signins=oneAtATime(signinTick);setInterval(signins,5*60000).unref();setTimeout(signins,20000).unref()}
  // and a key the provider refuses or that has no credit left: the same list, with its state (Bottlenecks, the banner)
  const signedOut=async()=>{const x=await load(),ks=accountHooks.keyStatus?.()||{};
   return [...(x.exhausted?[{key:'exhausted',name:'Every AI account',since:x.exhausted.since,state:'exhausted',until:x.exhausted.until}]:[]),...Object.values(x.signedOut||{}),...Object.entries(ks).filter(([k,c])=>c.since&&!x.signedOut?.[k]).map(([k,c])=>({key:k,name:x.labels?.[k]||x.seen?.[k]?.name||k.slice(2),since:c.since,state:c.state}))]};
