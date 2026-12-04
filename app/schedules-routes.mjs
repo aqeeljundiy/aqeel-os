@@ -3,7 +3,7 @@
 // /ui/channels/job-relays). They used to sit in server.mjs inside the signed-in /ui/ gate. Same checks in the same order; server.mjs calls this
 // where the block was (the person `u` is already signed in and the x-hui header already checked) and it answers true when it handled the request.
 import {isAgent} from './agentops.mjs';
-export function createSchedulesRoutes({designGuard,postingLimits,readBody,relay,schedules,send,users}){
+export function createSchedulesRoutes({designGuard,postingLimits,readBody,relay,schedules,send,users,review=null}){
  return async function handle(req,res,p,url,u){
    // Schedules: folders, plain descriptions, recipients by name and what each run cost
    // only the schedules this person may see in the list (the same rule as the cron list: users.schedOk), admins included
@@ -25,5 +25,8 @@ export function createSchedulesRoutes({designGuard,postingLimits,readBody,relay,
     if(!await isAgent(a))return send(res,404,{error:'No such agent'}),true;try{const v=await postingLimits.set(a,{serial:b.serial,rules:b.rules});console.log('run rules: '+a+(b.serial!==undefined?' one at a time '+(b.serial?'on':'off'):'')+(b.rules?' limits '+(v.rules.on?'on':'off'):''));return send(res,200,v),true}catch(e){return send(res,400,{error:e.message}),true}}
    if(p==='/ui/schedules/folder'&&req.method==='POST'&&!users.isAdmin(u))return send(res,403,{error:'Only admins can rename folders.'}),true;
    if(p==='/ui/schedules/folder'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,65536))}catch{}try{return send(res,200,await schedules.folderOp(b)),true}catch(e){return send(res,400,{error:e.message}),true}}
+   // the schedule review's buttons (schedule-review.mjs): pause, run now or keep; admins only, like the other Needs you schedule buttons
+   if(p==='/ui/schedules/review'&&req.method==='POST'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins answer the schedule review.'}),true;let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}
+    if(!review)return send(res,404,{error:'Not found'}),true;try{return send(res,200,await review.decide(String(b.agent||''),String(b.id||''),String(b.choice||''),u.name||u.email||'an admin')),true}catch(e){return send(res,409,{error:e.message}),true}}
    if(p==='/ui/channels/job-relays'&&req.method==='GET'){const all=await relay.jobRelays();if(users.isAdmin(u))return send(res,200,all),true;const out={};for(const [k,v] of Object.entries(all||{})){const a=k.split('|')[0];if(!users.gate(u,'/ui/screens/'+a,'GET',new URLSearchParams(),a))out[k]=v}return send(res,200,out),true}
   return false}}

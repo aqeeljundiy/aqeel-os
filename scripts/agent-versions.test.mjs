@@ -56,7 +56,9 @@ async function make(o={}){const root=await mkdtemp(path.join(tmpdir(),'av-'));co
 test('schedules: create, edit, pause and remove are versions; undo brings back exactly what was there',async()=>{const {v,d}=await make();
  try{const c=await v.mySchedules('bot',{action:'create',name:'Daily',schedule:'0 9 * * *',prompt:'do it'},{by:'Bot'});assert.match(c.text,/Created j1/);
   await v.mySchedules('bot',{action:'edit',id:'j1',schedule:'0 10 * * *',why:'later'},{by:'Bot'});assert.equal(d.jobs.bot[0].schedule_display,'0 10 * * *');
-  await v.mySchedules('bot',{action:'pause',id:'j1'},{by:'Bot'});assert.equal(d.jobs.bot[0].state,'paused');
+  // a pause says why (5 Dec 2026, schedule-review.mjs): without one nothing is paused
+  assert.match((await v.mySchedules('bot',{action:'pause',id:'j1'},{by:'Bot'})).text,/Not paused: say in why/);assert.notEqual(d.jobs.bot[0].state,'paused');
+  await v.mySchedules('bot',{action:'pause',id:'j1',why:'the owner stopped this client'},{by:'Bot'});assert.equal(d.jobs.bot[0].state,'paused');
   await v.mySchedules('bot',{action:'remove',id:'j1'},{by:'Bot'});assert.equal(d.jobs.bot.length,0);
   const ch=(await v.changes('bot')).items;assert.equal(ch.length,4);
   await v.undo('bot',ch[0].id);assert.equal(d.jobs.bot.length,1);assert.equal(d.jobs.bot[0].state,'paused');assert.equal(d.jobs.bot[0].schedule_display,'0 10 * * *');

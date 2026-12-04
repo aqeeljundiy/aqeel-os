@@ -1005,6 +1005,8 @@
   "GET /ui/schedules/meta": { "cells": "DNNDDDD", "src": "schedules-routes.mjs:19" },
   "POST /ui/schedules/meta": { "cells": "DNNDDDD", "src": "schedules-routes.mjs:19" },
   "PUT /ui/schedules/meta": { "cells": "DAADDDD", "src": "schedules-routes.mjs:19" },
+  "GET /ui/schedules/review": { "cells": "DNNDDDD", "src": "schedules-routes.mjs:29" },
+  "POST /ui/schedules/review": { "cells": "DAADDDD", "src": "schedules-routes.mjs:29" },
   "GET /ui/screen/browser": { "cells": "DAADADD", "src": "server.mjs:2437" },
   "POST /ui/screen/browser": { "cells": "DAADADD", "src": "server.mjs:2437" },
   "GET /ui/screens": { "cells": "DAAAAAA", "src": "screens.mjs:170" },
