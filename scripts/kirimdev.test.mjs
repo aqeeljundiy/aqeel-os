@@ -910,3 +910,10 @@ test('a message without a conversation id joins the chat its number already has:
  await t.post(meta('628123','halo'));await t.settle();
  await t.post(meta('628123','mau tanya'));await t.post(meta('628123','bisa QRIS?',undefined,''));await t.settle();
  assert.equal(t.asked.length,2);assert.equal(t.asked[1][2].session,t.asked[0][2].session);assert.match(t.asked[1][1],/bisa QRIS\?/);assert.match(t.asked[1][1],/mau tanya/)});
+// 4 Dec 2026 (Randy, tester …0433): the customer wrote 2 minutes after the handoff and got the wait text, then the 5-minute wait sent it again
+test('a wait text sent for a message during the hold is not sent again when the handoff wait comes due',async()=>{
+ const t=await make({mode:'live',agentSays:'HANDOFF: x',extra:{humanWaitMin:5,humanWaitText:'W'}});
+ await t.post(meta('628999','vialnya retak','r1','cnv_Z'));await t.settle();const n=t.sent.length;
+ t.later(2*60e3);await t.post(meta('628999','gimana kak?','r2','cnv_Z'));await t.settle();
+ t.later(4*60e3);await t.k._tick();await t.settle();
+ assert.deepEqual(t.sent.slice(n).map(b=>b.text.body),['W'],'the wait text once')});
