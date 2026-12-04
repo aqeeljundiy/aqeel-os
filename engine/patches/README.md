@@ -303,3 +303,15 @@ with unchanged text became a new turn. The patch adds `TelegramAdapter._telegram
 a bounded in-memory map of (chat id, message id) to a hash of the text; `_handle_text_message` and `_handle_media_message` drop a
 message whose entry matches. An edit that changes the text still passes. A restart forgets the map. Test:
 `tests/gateway/test_telegram_dedup.py` (in the patch). Not copied to `v0.23.3/` (not checked against that engine).
+
+## 2026-12-05-inbound-no-pickle.patch (audit 5 Dec 2026, applied by step 17b, layered on 2026-11-29-inflight-inbound.patch)
+
+The in-flight journal's reader (`_aq_inflight_recover`) and the held-message replay (`_aq_replay_held`, engine fix 10 in
+`scripts/engine-fixes-patch.mjs`) read kept messages back with a bare `pickle.loads`, so a doctored file in
+`<engine root>/aqeelos-held-inbound/` would run whatever it named. Both now call `_aq_event_loads` (defined by engine fix 10, next
+to `_aq_replay_held`): it rebuilds only the gateway's own dataclasses and enums (MessageEvent, SessionSource, MessageType, Platform)
+and datetime values. Anything else in the file becomes an inert placeholder, and a platform library's raw message is dropped, as the
+journal's own fallback already did. Files written before the change still load. Engines that have fix 10 already get the loader
+through two `UPGRADES` entries; this patch only changes the reader's two lines inside the 11-29 patch's own code, so the same file
+fits v0.23.3 (no copy needed). Checked against the live engine's `gateway/platforms/base.py` (read-only, 5 Dec): the upgrade's text
+is there once. Test: `scripts/kept-messages-no-pickle.test.mjs` (the Python part needs python3; CI runs it).
