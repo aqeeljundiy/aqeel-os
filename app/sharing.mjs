@@ -18,7 +18,9 @@ export const LEVELS=['none','viewer','editor','manager','owner'];
 export const rank=l=>Math.max(0,LEVELS.indexOf(String(l||'none').toLowerCase()));
 export const TYPES=['account','secret','mcp','integration','skill','schedule','bot','agent'];   // agent: one agent looking after another (agent-access.mjs)
 // the least level each action needs
-export const NEEDS={read:'viewer',use:'viewer',write:'editor',send:'editor',create:'editor',settings:'manager',share:'manager',revoke:'manager',transfer:'owner',delete:'owner'};
+export const NEEDS={read:'viewer',use:'viewer',write:'editor',send:'editor',create:'editor',settings:'manager',attach:'manager',share:'manager',revoke:'manager',transfer:'owner',delete:'owner'};
+// attach: a secret sent along as a tool's key to an address the agent names (connect_mcp_tool key_name). Use without seeing it is a
+// viewer's; sending it to a new address hands it out, so only its owner or a manager may (audit triage row 5, 4 Dec 2026).
 export const AGENT=/^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const base=a=>String(a||'').split('--')[0];   // an agent's extra copies (name--2) count as the agent
 export const key=(type,id)=>type+':'+id;

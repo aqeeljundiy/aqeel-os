@@ -1191,7 +1191,7 @@ async function addMcpByUrl(ag,A){const url=String(A.url||'').trim();let u;try{u=
  const cfg=await readConfig(ag).catch(()=>null)||{};const have=cfg.mcp_servers||{};
  if(have[name]&&String(have[name].url||'')!==url){let n=2;while(have[name+'-'+n])n++;name=name+'-'+n}
  const body={name,url};let key=null;
- if(A.key_name){const kn=String(A.key_name).trim().toUpperCase();const sa=await secretAccess.resolve(ag,kn,'use');if(!sa.ok)return {error:sa.why+' Ask the person for the key with ask_secret (mode save) or request_secret_link first.'};
+ if(A.key_name){const kn=String(A.key_name).trim().toUpperCase();const sa=await secretAccess.resolve(ag,kn,'attach');if(!sa.ok)return {error:sa.why+' Ask the person for the key with ask_secret (mode save) or request_secret_link first.'};
   key=(await readFile(sa.file,'utf8').catch(()=>'')).trim();if(!key)return {error:'The saved key '+kn+' is empty. Ask the person for it again.'};body.auth='header';body.bearer_token=key}
  else if(pr.auth==='oauth')body.auth='oauth';
  const h={'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'},q='?profile='+encodeURIComponent(ag);
