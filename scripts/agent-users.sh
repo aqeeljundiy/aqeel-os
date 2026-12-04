@@ -1439,6 +1439,30 @@ orphan_stop(){
   fi
   kill -"$sig" "$pid" 2>/dev/null
 }
+# Audit triage row 1 (4 Dec 2026): a terminal opened through Dokploy (docker exec) whose page or websocket closes leaves its
+# root bash behind: 408 on 2 Dec, 135 in a 28-hour-old container on 4 Dec, each with no child, its terminal untouched since
+# it opened. Ended here: root bash started by docker exec (parent 0 in the box), on a pts, running nothing, its terminal
+# neither read nor written for AQ_SHELL_IDLE seconds (6 h). HUP is what the closed terminal should have sent; one still there
+# at the next pass gets KILL. A terminal someone types in or that prints anything is never touched.
+# stdin: "pid ppid user tty age comm children idle" per process; prints the pids to end
+idle_shells(){ awk -v lim="${1:-21600}" '$3=="root" && $6=="bash" && $2=="0" && $4 ~ /^pts\// && $7=="0" && $5+0>=lim && $8+0>=lim {print $1}'; }
+shell_sweep(){
+  local now lim=${AQ_SHELL_IDLE:-21600} p pp u t e c a m kids n=0 f="$ORPH/shells.hup" pids
+  now=$(date +%s); mkdir -p "$ORPH"
+  pids=$(ps -eo pid=,ppid=,user:32=,tty=,etimes=,comm= 2>/dev/null | while read -r p pp u t e c; do
+      [ "$u" = root ] && [ "$c" = bash ] && [ "$pp" = 0 ] || continue
+      case "$t" in pts/*) ;; *) continue ;; esac
+      kids=$(ps --ppid "$p" -o pid= 2>/dev/null | wc -l); a=$(stat -c %X "/dev/$t" 2>/dev/null || echo "$now"); m=$(stat -c %Y "/dev/$t" 2>/dev/null || echo "$now")
+      [ "$m" -gt "$a" ] && a=$m
+      echo "$p $pp $u $t $e $c $kids $((now-a))"
+    done | idle_shells "$lim")
+  for p in $pids; do
+    if grep -qx "$p" "$f" 2>/dev/null; then kill -KILL "$p" 2>/dev/null; else kill -HUP "$p" 2>/dev/null; fi; n=$((n+1))
+  done
+  printf '%s\n' $pids > "$f"
+  [ "$n" -gt 0 ] && echo "janitor: ended $n idle root shell(s) left by closed terminals (idle over $((lim/3600)) h)"
+  return 0
+}
 orphan_sweep(){
   local now ps listen estab lines pid ppid user age kind cwd gone ports clients first last start st d f agent act stopped=0 checking=0 what
   now=$(date +%s); ps=$(ps -eo pid=,ppid=,user:32=,etimes=,args= 2>/dev/null)
@@ -1520,5 +1544,5 @@ case "${1:-watch}" in
   reset) ok_name "${2:-}" && echo "$2" | own_add "$RESET" && take_resets ;;
   janitor) janitor ;;
   stop) ok_name "${2:-}" && echo "$2" | own_add "$REQ.stop" && take_stops ;;
-  watch) last=""; n=0; while true; do take_resets; take_stops; take_mem; take_wakes; proxy_up; if [ $((n % 12)) -eq 0 ]; then devtools_fw full; else devtools_fw; fi; [ $((n % 12)) -eq 0 ] && [ -f "$REQ" ] && { janitor; sleep_idle; setup_wake; local_fw; fixer_step; }; [ $((n % 720)) -eq 0 ] && [ -f "$REQ" ] && trim_logs; [ $((n % 60)) -eq 0 ] && [ -f "$REQ" ] && { uploads_fix; orphan_sweep; }; [ $((n % 6)) -eq 0 ] && { date +%s | own_put "$ALIVE"; }; self_update && exec "$0" watch; s=$(stat -c %Y "$REQ" 2>/dev/null || echo none); if [ "$s" != "$last" ]; then once; last=$s; fi; n=$((n+1)); [ $((n % 6)) -eq 0 ] && [ -f "$REQ" ] && screens; sleep 5; done ;;
+  watch) last=""; n=0; while true; do take_resets; take_stops; take_mem; take_wakes; proxy_up; if [ $((n % 12)) -eq 0 ]; then devtools_fw full; else devtools_fw; fi; [ $((n % 12)) -eq 0 ] && [ -f "$REQ" ] && { janitor; sleep_idle; setup_wake; local_fw; fixer_step; }; [ $((n % 720)) -eq 0 ] && [ -f "$REQ" ] && trim_logs; [ $((n % 60)) -eq 0 ] && [ -f "$REQ" ] && { uploads_fix; orphan_sweep; }; [ $((n % 60)) -eq 0 ] && shell_sweep; [ $((n % 6)) -eq 0 ] && { date +%s | own_put "$ALIVE"; }; self_update && exec "$0" watch; s=$(stat -c %Y "$REQ" 2>/dev/null || echo none); if [ "$s" != "$last" ]; then once; last=$s; fi; n=$((n+1)); [ $((n % 6)) -eq 0 ] && [ -f "$REQ" ] && screens; sleep 5; done ;;
 esac

@@ -81,7 +81,10 @@ goes after 3 days, checked every 6 hours (`tmpExpired` in `app/box-ops.mjs`; nam
 Scratch Postgres servers (an agent's test database under `cache/scratch`), Next.js servers and staging copies of aqeelOS that
 nothing owns are stopped by the root script's sweep (`orphan_sweep` in `scripts/agent-users.sh`, every 5 minutes) when their
 folder is gone or they have had no client for their limit (Postgres 2 h, apps 24 h, the deploy check's test copy 3 h), and
-reported, not stopped, when they are over 7 days old and still in use; never while their agent is mid-reply. Backups with no
+reported, not stopped, when they are over 7 days old and still in use; never while their agent is mid-reply.
+Root shells left by closed Dokploy terminals (root `bash` started by docker exec, on a pts, running nothing, its terminal neither
+read nor written for 6 hours, `AQ_SHELL_IDLE`) are ended by the same watcher every 5 minutes (`shell_sweep`; 408 of them on
+2 Dec 2026). Tested in `scripts/ops-idle-shells.test.mjs`. Backups with no
 Google account stay on the box (`~/aqeelos-local-backups`, newest 3, 14 days, 60 GB); Health shows one item when the newest good
 backup is over 48 hours old. Files in `~/uploads` are made readable for the agents as they appear (`app/box-ops.mjs`, `uploads_fix`).
 Tested in `scripts/box-ops.test.mjs`, `scripts/ops-orphans.test.mjs`, `scripts/backup-local.test.mjs`.
