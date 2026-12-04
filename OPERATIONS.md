@@ -83,7 +83,7 @@ nothing owns are stopped by the root script's sweep (`orphan_sweep` in `scripts/
 folder is gone or they have had no client for their limit (Postgres 2 h, apps 24 h, the deploy check's test copy 3 h), and
 reported, not stopped, when they are over 7 days old and still in use; never while their agent is mid-reply. Backups with no
 Google account stay on the box (`~/aqeelos-local-backups`, newest 3, 14 days, 60 GB); Health shows one item when the newest good
-backup is over 48 hours old. Files in `~/uploads` are made readable for the agents as they appear (`app/box-ops.mjs`, `uploads_fix`).
+backup is over 48 hours old. Files in `~/uploads` are made readable for the agents as they appear (`app/box-ops.mjs`, `uploads_fix`); the folder itself is pass-through only for them (since 4 Dec 2026): an agent opens the file whose path it was given and cannot list the others' (`uploads_acl`).
 Tested in `scripts/box-ops.test.mjs`, `scripts/ops-orphans.test.mjs`, `scripts/backup-local.test.mjs`.
 
 *Incident, 11 Nov 2026:* seven backups cut off by deploys each left a 26 GB file in /tmp; Elkiya's disk reached 99% (5.7 GB free). Removed with the owner's yes; the backup now removes them on start.

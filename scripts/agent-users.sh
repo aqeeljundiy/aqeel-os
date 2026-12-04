@@ -1356,6 +1356,10 @@ trim_logs(){
 # user, which reaches the folder only through its access list, so every agent's user is named on it (and on files made later:
 # default entries), and a file written private (mode 600: mkstemp) has an empty list mask that hid it from the agent (P&P,
 # 10 Nov: two issues) and is made readable. The folder itself stays closed to every other user.
+# Audit triage row 7 (4 Dec 2026): every agent's user could LIST ~/uploads and so read what was handed to any other agent.
+# The folder is now pass-through only for them (x): an agent opens the file whose path it was given, and cannot see the others.
+# Files made later stay readable (default entry rX); a folder made later inside can be listed by name only once its name is known.
+uploads_acl(){ printf 'u:%s:x,d:u:%s:rX' "$1" "$1"; }
 uploads_fix(){
   local d="$HOMEC/uploads" n u
   [ -d "$d" ] || return 0
@@ -1365,7 +1369,7 @@ uploads_fix(){
   while read -r n; do
     [[ "$n" =~ ^[a-z0-9][a-z0-9_-]{0,28}$ ]] || continue
     u="ag-$n"; u=${u:0:32}; id "$u" >/dev/null 2>&1 || continue
-    as_user "$OWNER" setfacl -m "u:$u:rX,d:u:$u:rX" "$d" 2>/dev/null </dev/null
+    as_user "$OWNER" setfacl -m "$(uploads_acl "$u")" "$d" 2>/dev/null </dev/null
   done < "$REQ"
   return 0
 }
