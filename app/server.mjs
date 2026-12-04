@@ -1541,7 +1541,7 @@ const kirimdev=createKirimdev({onEvent:(a,ev)=>emitEvent(a,ev),DATA,docLinks,pro
   console.log('kirimdev: a new API key was saved (ending '+key.slice(-4)+')')},
  apiKey:async()=>{if(!LIVE_APP)return null;const t=await readFile(path.join(HERMES_HOME,'secrets','kirimdev.env'),'utf8').catch(()=>'');return (/^KIRIMDEV_API_KEY=["']?([^"'\s]+)/m.exec(t)||[])[1]||null},
  runAgent:createKirimdevAgent({DATA,home:homedir(),live:LIVE_APP,customer:()=>customerTools}),describeImage:createImageReader({home:homedir(),live:LIVE_APP}),reviewReply:createReviewer({home:homedir(),live:LIVE_APP}),
- googleFiles,paidSince:(a,ph,t)=>customerTools.paidSince(a,ph,t),
+ googleFiles,paidSince:(a,ph,t)=>customerTools.paidSince(a,ph,t),simulatePaid:(a,ph)=>paidLabels.simulate(a,ph),
  qrSince:(a,ph,t)=>customerTools.qrSince(a,ph,t),codesSince:(a,ph,t)=>customerTools.codesSince(a,ph,t),
  telegram:(a,c,t,x)=>teamPost.send(a,c,t,x),   // the post's id once Telegram confirmed it; kept in the topic's conversation (team-post.mjs)
  activity:(a,title,text)=>news.add({aud:'admins',icon:'tag',kind:'blue',title,text,go:'/channels/kirimdev',label:'Kirimdev'}),
