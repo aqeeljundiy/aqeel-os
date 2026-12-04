@@ -44,6 +44,7 @@ A janitor compares, every minute, what should run for each agent with what does 
 ## 5. Only git reaches a server
 
 - Code on a server is exactly a commit on GitHub main. Deploys refuse anything else (`scripts/deploy.sh`, since 9 Nov).
+- The root script (`scripts/agent-users.sh`) is the exception to "a deploy ships it": since 4 Dec 2026 (audit triage row 11) `scripts/install.sh` writes root's list `/etc/aqeelos/agent-users.sha256` with the installed copy's sum, and the watcher updates itself only to a listed copy. After a deploy that changes the script, System › Health shows "Root script update refused" with the one command root runs to approve it (read the change first). Boxes installed earlier have no list until `sudo bash scripts/install.sh --agent-users` runs again; deleting the list goes back to updates without root.
 - The fixer never edits live code. It commits its fix and the normal deploy ships it. **(planned, GIT-2)**
 - Engine fixes live in `engine/patches/<date>-<what>.patch`; `scripts/apply-skill-patches.mjs` puts them back after every engine update.
   Patches layer (a later one may change the lines of an earlier one): step 17b decides "already in" for the whole ordered list on a scratch copy of the files they touch, newest first (`scripts/engine-patch-layers.mjs`), so a layered patch is never reported as "does not fit" while it is in place. The engine update check (`engine-sim.sh`) runs that same script, so it agrees. A patch that really does not fit still warns.

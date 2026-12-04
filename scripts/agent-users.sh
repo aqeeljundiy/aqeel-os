@@ -1492,18 +1492,19 @@ orphan_sweep(){
 # (deploys need no root). Agents cannot write there. What is checked here: the copy is taken first into root's own folder
 # and only that copy is looked at and installed; one that does not parse is never installed (L6), and aqeelOS is told once;
 # and when root has made the list $PIN, only a copy whose sha256 is in it is installed (then a deploy that changes this
-# script needs root to add the new sum: `sha256sum scripts/agent-users.sh | cut -d' ' -f1 >> $PIN`).
+# script needs root to add the new sum: `sha256sum scripts/agent-users.sh | cut -d' ' -f1 >> $PIN`). scripts/install.sh makes
+# that list (audit triage row 11, 4 Dec 2026), and the refusal tells the owner the command with the sum.
 self_update(){
   [ -f "$SRC" ] && [ "$0" != "$SRC" ] && ! cmp -s "$SRC" "$0" || return 1
-  local t sum why=""
+  local t sum why="" how=""
   mkdir -p /var/lib/aqeelos && t=$(mktemp /var/lib/aqeelos/agent-users.XXXXXX) || return 1
   cat -- "$SRC" > "$t" 2>/dev/null; sum=$(sha256sum < "$t" | cut -d' ' -f1)
   if cmp -s "$t" "$0"; then rm -f -- "$t"; return 1; fi
   bash -n "$t" 2>/dev/null || why="does not parse (bash -n)"
-  [ -z "$why" ] && [ -f "$PIN" ] && ! grep -qx -- "$sum" "$PIN" && why="is not in root's list $PIN"
+  [ -z "$why" ] && [ -f "$PIN" ] && ! grep -qx -- "$sum" "$PIN" && { why="is not in root's list $PIN"; how=" To let it run, read what changed in scripts/agent-users.sh, then as root: echo $sum >> $PIN"; }
   if [ -n "$why" ]; then
     rm -f -- "$t"; mkdir -p "$RST"
-    [ "$(cat "$RST/.update-refused" 2>/dev/null)" = "$sum" ] || { echo "$sum" > "$RST/.update-refused"; report default "root-script-update" "the new copy of the root script ($SRC) $why, so the one running stays. Nothing else is affected." "Root script update refused"; }
+    [ "$(cat "$RST/.update-refused" 2>/dev/null)" = "$sum" ] || { echo "$sum" > "$RST/.update-refused"; report default "root-script-update" "the new copy of the root script ($SRC) $why, so the one running stays. Nothing else is affected.$how" "Root script update refused"; }
     return 1
   fi
   install -m 755 -o root -g root "$t" "$0"; local rc=$?; rm -f -- "$t" "$RST/.update-refused"; return $rc
