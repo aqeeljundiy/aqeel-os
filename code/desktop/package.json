@@ -25,6 +25,7 @@
       "preload.cjs",
       "package.json",
       "address.cjs",
+      "update-check.cjs",
       "setup.html",
       "setup.js"
     ],
