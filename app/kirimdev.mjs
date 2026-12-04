@@ -759,7 +759,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  // the chat stays with the team. The agent is never asked to answer the handed-off question itself (audit H4: it did, 13 times, among them
  // medical questions at night). Skipped in Draft, during a team member's pause, or when a person wrote there since.
  async function resumeWaits(){for(const [id,w] of Object.entries(st.waits||{})){if(w.due>now())continue;delete st.waits[id];const line=await lineOf(w.agent);if(!line||modeOf(line)==='draft'||!line.humanWaitText)continue;
-   const h=holdOf(w.agent,w.from);if(!h||humanAt(w.agent,w.conversationId,w.from)>(w.at||0)||pausedUntil(w.agent,w.conversationId,w.from)>now()||!within24h(w.agent,w.from))continue;
+   const h=holdOf(w.agent,w.from);if(!h||humanAt(w.agent,w.conversationId,w.from)>(w.at||0)||pausedUntil(w.agent,w.conversationId,w.from)>now()||!within24h(w.agent,w.from)||now()-(h.wait||0)<3600e3)continue;// the customer already got the wait text this hour (sent while held), not twice
    h.wait=now();log('kirimdev '+w.agent+': no team reply to '+tail(w.from)+' after the handoff; the customer gets the wait text, the agent stays silent');
    await send(w.agent,line,w.from,line.humanWaitText).catch(e=>log('kirimdev '+w.agent+': the wait text was not sent: '+e.message));await saveState()}}
  // a handoff the team has not answered after ASK_MIN minutes: the team is told once more in their topic, and Health shows it (kind
