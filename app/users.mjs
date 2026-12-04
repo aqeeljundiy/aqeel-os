@@ -53,7 +53,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  let db=null;
  // A damaged people file is left as it is and never saved over (store.mjs). With no good copy to fall back on it must not look like a
  // new install that whoever opens it first may claim (audit A4): the app says so instead.
- const load=async()=>{if(db)return db;db=await readStore(FILE);for(const f of [FILE,FILE+'.last-good'])chmod(f,0o600).catch(()=>{});   // saved 0644 before 5 Dec 2026if(storeBad(FILE)&&!db?.ownerPw&&!(db?.users||[]).length){db=null;throw Error('The people file '+FILE+' is damaged and there is no good copy of it. Put back a backup before using aqeelOS.')}
+ const load=async()=>{if(db)return db;db=await readStore(FILE);for(const f of [FILE,FILE+'.last-good'])chmod(f,0o600).catch(()=>{});/* saved 0644 before 5 Dec 2026 */if(storeBad(FILE)&&!db?.ownerPw&&!(db?.users||[]).length){db=null;throw Error('The people file '+FILE+' is damaged and there is no good copy of it. Put back a backup before using aqeelOS.')}
   db.users||=[];db.invites||=[];db.shares||={};db.owners||={};db.agentOwners||={};db.privateAgents||={};db.roles||=JSON.parse(JSON.stringify(DEFAULT_ROLES));if(db.roles.creator?.name==='Creator')db.roles.creator.name='Builder';db.leads||={};db.resets||=[];
   // the owner's name and username: chosen at first run (OWNER_NAME / OWNER_USERNAME, else neutral), then kept in users.json.
   // Older data had only a name; its username was the name in lower case, so sign-in keeps working
