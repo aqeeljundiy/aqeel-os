@@ -9,3 +9,9 @@ test('v2.js lets focus into an open stack box escape the kit focus trap',()=>{
 
 test('v2.css keeps a stack box clickable even when a kit menu left body at pointer-events:none',()=>{
  assert.match(read('app/v2.css'),/html\.v2 \.drawer\.stack,html\.v2 \.scrim\.stack\{pointer-events:auto\}/)});
+
+// A dropdown inside a stack box (Kirimdev > Line settings > Outside AI hours) opened behind it: the kit's popup sat at 80, the box at 86 (4 Dec 2026).
+test('v2.css puts the kit menu popup above a stack box',()=>{
+ const css=read('app/v2.css'),z=re=>+(css.match(re)||[])[1];
+ const box=z(/html\.v2 \.drawer\.stack,html\.v2 \.pop\.stack\{z-index:(\d+)\}/),pop=z(/html\.v2 \.ak-pop-positioner\{z-index:(\d+)\}/);
+ assert.ok(box>0&&pop>box,`kit popup ${pop} must be above the stack box ${box}`)});
