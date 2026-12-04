@@ -222,12 +222,6 @@ function limited(ip){const now=Date.now(),a=(attempts.get(ip)||[]).filter(t=>now
 
 /* ---------- helpers ---------- */
 function send(res,status,body,headers={}){const data=typeof body==='string'||Buffer.isBuffer(body)?body:JSON.stringify(body);res.writeHead(status,{'content-type':typeof body==='object'&&!Buffer.isBuffer(body)?'application/json; charset=utf-8':'text/plain; charset=utf-8','cache-control':'no-store',...security,...headers});res.end(data)}
-// every "path" field of a multipart upload, however its Content-Disposition spells it (quoted or not, any case);
-// null when the body cannot be read the strict way, so nothing the engine might read differently gets past
-function formPaths(raw,ct){const bm=/boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(String(ct||''));if(!bm)return null;const t=raw.toString('latin1'),parts=t.split('--'+(bm[1]||bm[2]));if(parts.length<3||!parts.at(-1).startsWith('--'))return null;const out=[];
- for(const pt of parts.slice(1,-1)){const x=pt.replace(/^\r\n/,''),i=x.indexOf('\r\n\r\n');if(i<0)return null;const cds=x.slice(0,i).split('\r\n').filter(l=>/^\s*content-disposition\s*:/i.test(l));if(cds.length!==1||/;\s*name\*/i.test(cds[0]))return null;
-  const nms=[...cds[0].matchAll(/[;:]\s*name\s*=\s*(?:"([^"]*)"|([^;\s]*))/gi)];if(nms.length>1)return null;const nm=nms[0];if(nm&&String(nm[1]??nm[2]).trim().toLowerCase()==='path')out.push(Buffer.from(x.slice(i+4).replace(/\r\n$/,''),'latin1').toString('utf8'))}
- return out}
 async function readRaw(req,limit=1e6){let size=0;const chunks=[];for await(const c of req){size+=c.length;if(size>limit)throw Error('too large');chunks.push(c)}return Buffer.concat(chunks)}
 async function readBody(req,limit=1e6){return (await readRaw(req,limit)).toString('utf8')}
 
@@ -404,6 +398,8 @@ async function displayName(a){const i=String((await readIds())[a]?.name||'').tri
 /* The engine tells models that chats from an app are plain text ("no markdown"), so replies came out as flat
    paragraphs although aqeelOS shows formatting. Each agent gets the engine's own override with the truth. */
 import {CHAT_HINT} from './chat-hint.mjs';
+import {formPaths,uploadBudget} from './multipart.mjs';   // a member's upload is checked on its bytes, all uploads share one budget (audit triage row 4)
+const uploads=uploadBudget();
 async function ensureChatHint(a){const cfgFile=path.join(a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a),'config.yaml');const y=await readFile(cfgFile,'utf8').catch(()=>'');
  // app chats (api_server) and scheduled runs that show their result in the app (delivered "local") read the same way
  if(y.split('shows these as small coloured labels').length>2)return;   // already the current wording, twice
@@ -2122,7 +2118,8 @@ async function hermesCall(req,res,u,url){
  if(!users.isAdmin(u)&&p.startsWith('/hapi/files')){
   // no path would list the engine's own default folder: a member's goes to their home instead
   if(req.method==='GET'){if(!q.get('path')){q.set('path',users.home(u));req.url=p+'?'+q}if(!users.filePathOk(u,q.get('path')))return send(res,403,{error:'That folder is not yours.'})}
-  else{const raw=await readRaw(req,p.endsWith('upload-stream')?200e6:65536);body=raw;
+  else{const up=p.endsWith('upload-stream'),max=up?200e6:65536,want=Math.min(Number(req.headers['content-length'])||max,max);if(up&&Number(req.headers['content-length'])>max)return send(res,413,{error:'That file is over 200 MB.'});if(!uploads.take(want))return send(res,503,{error:'Too many uploads at once. Try again in a minute.'},{'retry-after':'30'});res.once('close',()=>uploads.give(want));
+   let raw;try{raw=await readRaw(req,max)}catch{return send(res,413,{error:up?'That file is over 200 MB.':'Too large.'})}body=raw;
    let fp=null;if(p.endsWith('upload-stream')){const f=formPaths(raw,req.headers['content-type']);if(!f||f.length!==1)return send(res,400,{error:'Upload one file location at a time.'});fp=f[0]}else{try{fp=JSON.parse(raw.toString('utf8')).path}catch{}}
    if(!users.filePathOk(u,fp,true)||q.has('path')&&!users.filePathOk(u,q.get('path'),true))return send(res,403,{error:'That folder is not yours.'})}}
  // a member's message: within their daily limit, and only on models they may use
