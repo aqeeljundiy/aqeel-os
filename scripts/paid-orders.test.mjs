@@ -173,3 +173,20 @@ test('a Test-mode order goes to the Orders topic only, and to a forward target m
  const t=await make({orders:{...MAIN,forward:[...FWD,{chatId:-100555,threadId:9,test:true}]}});await t.pay({mode:'test'});t.state.v='PAID';await t.P.tick();
  assert.deepEqual(where(t),[[-100123,101],[-100555,9]]);
  const l=await make({orders:{...MAIN,forward:[{chatId:-100555,threadId:9,test:true}]}});await l.pay();l.state.v='PAID';await l.P.tick();assert.deepEqual(where(l),[[-100123,101],[-100555,9]],'a test target gets live orders too')});
+
+// "tes lunas" (4 Dec 2026, kirimdev.mjs): a tester's Test-mode payment taken as PAID with no provider call; the same path as a real one, once
+test('simulate: a Test-mode payment goes through the paid path once with no provider call, marked simulated; never a live payment',async()=>{
+ const s=await make({orders:{...MAIN,forward:[{chatId:-100999,threadId:7},{chatId:-100555,threadId:9,test:true}]}});let fetched=0;
+ const evs=[],P=createPaidLabels({DATA:s.D,WORK:s.W,log:()=>{},now:()=>Date.parse('2026-11-08T05:00:00Z'),fetchImpl:async()=>{fetched++;throw Error('no provider in this test')},orders:async()=>({...MAIN,forward:[{chatId:-100999,threadId:7},{chatId:-100555,threadId:9,test:true}]}),
+  post:async(a,o,text)=>{s.posts.push([a,o,text]);return 77},label:async(a,o)=>{s.labels.push([a,o]);return {set:true,changed:['+Customer']}},protocol:async()=>'sent',onEvent:(a,e)=>evs.push(e.type)});
+ assert.deepEqual(await P.simulate(A,PHONE),{found:false},'no payment yet');
+ const l=await make();await l.pay({mode:'live'});assert.deepEqual(await createPaidLabels({DATA:l.D,WORK:l.W,log:()=>{},now:()=>Date.parse('2026-11-08T05:00:00Z'),label:async()=>({})}).simulate(A,PHONE),{found:false},'a live payment is never simulated');
+ await s.pay({mode:'test',at:new Date(Date.parse('2026-11-08T05:00:00Z')-30e3).toISOString()});
+ assert.deepEqual(await P.simulate(A,PHONE),{found:true});await new Promise(r=>setImmediate(r));
+ assert.equal(fetched,0,'the provider is never asked');assert.deepEqual(where(s),[[-100123,101],[-100555,9]],'Orders topic and the test:true forward only');
+ assert.match(s.posts[0][2],/^🧪 TEST SIMULATED, NO MONEY RECEIVED 🧾 PAID ORDER/);assert.equal(s.labels.length,1);assert.deepEqual(s.labels[0][1].add,['Customer','S-MotsC']);
+ const rec=Object.values(JSON.parse(await readFile(path.join(s.D,'paid-labels.json'),'utf8')).done)[0];assert.equal(rec.simulated,true);assert.equal(rec.state,'labelled');assert.equal(rec.protocol.n,0);
+ assert.deepEqual(evs,['payment.paid','order.posted']);
+ assert.deepEqual(await P.simulate(A,PHONE),{found:true,already:true});await P.tick();assert.equal(s.posts.length,2,'a second "tes lunas" or tick posts nothing more');
+ assert.equal((await P.statusFor(A,PHONE))[0].status,'PAID','check_payment answers PAID for it, still with no provider call');assert.equal(fetched,0);
+});

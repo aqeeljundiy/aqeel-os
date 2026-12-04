@@ -890,3 +890,17 @@ test('the sales recap is saved from the line dialog: a link or id and a tab; bot
  await save({sheetId:'https://docs.google.com/spreadsheets/d/'+RECAP.sheetId+'/edit#gid=1',tab:' Continue | Sales Recap '});assert.deepEqual(await line(),RECAP);
  await t.k.saveLine('cove-support',{persona:'Sam'});assert.deepEqual(await line(),RECAP,'a save without it keeps it');
  await save({sheetId:'',tab:''});assert.equal(await line(),null)});
+
+// "tes lunas" (4 Dec 2026): a tester's simulated payment on a Test-mode line, never the agent; anyone else, or a live line, is a normal message
+test('"tes lunas" from a tester in Test mode marks the payment paid and is never asked of the agent; otherwise a normal message',async()=>{
+ const calls=[],sim=async(a,ph)=>{calls.push([a,ph]);return calls.length>1?{found:true,already:true}:{found:true}};
+ const t=await make({kd:{simulatePaid:sim}});
+ await t.post(meta('628123','Tes Lunas'));await t.settle();
+ assert.deepEqual(calls,[['cove-support','628123']]);assert.equal(t.asked.length,0);assert.match(t.sent.at(-1).text.body,/SIMULATED/);
+ await t.post(meta('628123','test paid'));await t.settle();assert.match(t.sent.at(-1).text.body,/already marked paid/);assert.equal(t.asked.length,0);
+ const none=await make({kd:{simulatePaid:async()=>({found:false})}});await none.post(meta('628123','tes lunas'));await none.settle();assert.match(none.sent.at(-1).text.body,/Nothing to mark paid/);
+ const live=await make({mode:'live',kd:{simulatePaid:sim}});await live.post(meta('628123','tes lunas'));await live.settle();
+ assert.equal(calls.length,2,'live line: not simulated');assert.equal(live.asked.length,1,'live line: the agent answers it');
+ const stranger=await make({kd:{simulatePaid:sim}});await stranger.post(meta('628999','tes lunas','id-x','cnv_X'));await stranger.settle();
+ assert.equal(calls.length,2,'not a tester: not simulated');assert.equal(stranger.sent.length,0);
+});
