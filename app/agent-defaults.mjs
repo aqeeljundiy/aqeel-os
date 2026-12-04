@@ -26,6 +26,12 @@ const bundle=p=>p==='api_server'?'hermes-api-server':'hermes-'+p;
 export const LSP_CAPS=[['lsp.idle_timeout','300'],
  ['lsp.servers.typescript',{env:{NODE_OPTIONS:'--max-old-space-size=1536'},initialization_options:{maxTsServerMemory:1536}}],
  ['lsp.servers.pyright',{env:{NODE_OPTIONS:'--max-old-space-size=1024'}}]];
+// several bubbles that finish one thought get one reply, not one each (owner, 4 Dec 2026): the engine's same-sender burst window
+// waits this long after each bubble (at most the cap from the first) before the agent answers. While it is answering, the bubbles
+// become one follow-up (the engine's own busy burst); in an idle chat too with engine/patches/2026-12-04-text-burst.patch (the
+// engine's default, 0.35 s, leaves an idle chat as it was). Commands are never held; /stop, /new and /reset drop held bubbles.
+export const BURST=[['display.busy_text_debounce_seconds','4'],['display.busy_text_hard_cap_seconds','15']];
+export const burstChanges=c=>BURST.filter(([k])=>pick(c,k)===undefined||pick(c,k)===null||pick(c,k)==='');
 const run=(c,a)=>new Promise((res,rej)=>execFile(c,a,{timeout:30000},(e,o,er)=>e?rej(Error(String(er||e.message).trim())):res(String(o))));
 
 // the Chrome on an isolated agent's own screen: scripts/agent-users.sh gives each one port 9600+i (behind the wake proxy,
@@ -93,6 +99,8 @@ export function createAgentDefaults({DATA,giveSkills,trimSkills=async()=>0,locke
   // the interrupted turn ended with "Your request was not processed"). Set once per agent, like the line above.
   if(!once[a]?.queue){if(String(pick(c,'display.busy_input_mode')??'')!=='queue')changes.push(['display.busy_input_mode','queue']);
    once[a]={...(once[a]||{}),queue:Date.now()};await writeFile(onceF,JSON.stringify(once))}
+  // the burst window above, set once per agent; values a person set stay
+  if(!once[a]?.burst){changes.push(...burstChanges(c));once[a]={...(once[a]||{}),burst:Date.now()};await writeFile(onceF,JSON.stringify(once))}
   // 1 Dec 2026: agent.max_turns=500 and delegation.max_iterations=250 let a looping model burn hundreds of API calls in one turn.
   // Lower excessive caps once per agent (chat turns also have a 40-call cap in the engine, aqeelos:chat-turn-cap); a value raised later stays.
   if(!once[a]?.turnCap){const mt=Number(pick(c,'agent.max_turns')),di=Number(pick(c,'delegation.max_iterations'));

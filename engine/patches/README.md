@@ -303,3 +303,46 @@ with unchanged text became a new turn. The patch adds `TelegramAdapter._telegram
 a bounded in-memory map of (chat id, message id) to a hash of the text; `_handle_text_message` and `_handle_media_message` drop a
 message whose entry matches. An edit that changes the text still passes. A restart forgets the map. Test:
 `tests/gateway/test_telegram_dedup.py` (in the patch). Not copied to `v0.23.3/` (not checked against that engine).
+
+## 4 Dec 2026: restart cut-offs, message bursts, a flaky Telegram IP (applied by step 17b)
+
+Found on ai-box (engine bf0203a, v0.22.5). Not copied to `v0.23.3/` (not checked against that engine). All take effect after the
+engine restarts.
+
+- `2026-12-04-restart-continue.patch` (`gateway/session_unattended_unknown.py`, `gateway/session_authority.py`, marked
+  `aqeelos:restart-continue`). A restart, rollback or deploy that cut off a running Telegram/WhatsApp turn left its admission
+  `unknown`; startup recovery answered `unknown_execution` (`recover_native_sessions`) and the drain logged "Session <id> paused:
+  unknown_execution", so nothing the person sent afterwards ran until they typed `/discard`. The engine settled only automation
+  turns this way (`settle_unattended_unknown`), and the boot auto-resume skips every session that holds a canonical admission, so
+  `2026-11-12-channel-resume-continue.patch` never reached these chats. With `agent.gateway_resume_continue` on
+  (`HERMES_RESUME_CONTINUE`, set for every agent by `app/agent-defaults.mjs`), a person's lost Telegram/WhatsApp row is resolved
+  through the owner's `resolve_unknown_as_owner` (the `/discard` path), in startup recovery and in the drain, and the chat's
+  `resume_pending` mark is cleared. Then: when the person's message is younger than `HERMES_AUTO_CONTINUE_FRESHNESS` (the
+  install's `resumeMaxHours`, 2 h by default) and nothing newer is queued behind it, one continuation wake is admitted into the
+  same FIFO (the route's committed envelope, as `admit_route_wake` does) with the note "you were interrupted by a restart; check
+  what already went out before repeating it, never send the same thing twice, continue from where you stopped". A newer queued
+  message simply runs; a stale turn is only resolved. Crash-loop guard: the wake is an automation row, so if a restart cuts it off
+  too it settles as interrupted (GW-10) and is never continued again: at most one automatic continuation per lost turn. Other
+  channels (API, Desktop, Slack...) keep the engine's pause. Tests: `tests/gateway/test_aqeelos_restart_continue.py` (9, in the
+  patch; a real GatewayRunner, authority and drain over SQLite for the wake).
+- `2026-12-04-text-burst.patch` (`gateway/session_ingress_burst.py`, `gateway/platforms/base.py`,
+  `plugins/platforms/telegram/adapter.py`, marked `aqeelos:text-burst`). Four or five bubbles finishing one thought got four or five
+  replies: an idle chat's text batch waits ~0.2-0.3 s (Telegram's adaptive delays, ceiling 2 s). The engine already merges a
+  same-sender burst that arrives while a turn runs (`display.busy_text_debounce_seconds` / `display.busy_text_hard_cap_seconds`,
+  per agent, defaults 0.35 / 1 s). When an agent's window is longer than that default it now also holds an idle chat's bubbles: the
+  quiet period restarts with each bubble and the burst waits at most the hard cap from its first bubble (`idle_burst_delay`).
+  Commands never enter a text batch; `/stop`, `/new` and `/reset` also drop held idle bubbles (`burst_gate`), as they drop a held
+  busy burst. At the engine's defaults nothing changes. aqeelOS sets 4 s / 15 s once per agent (`app/agent-defaults.mjs` `BURST`).
+  Tests: `tests/gateway/test_aqeelos_text_burst.py` (6, in the patch).
+- `2026-12-04-telegram-ip-cooldown.patch` (`plugins/platforms/telegram/telegram_network.py`, marked `aqeelos:telegram-ip-cooldown`).
+  `149.154.166.110` (first of `SEED_FALLBACK_IPS`) failed to connect now and then while `149.154.167.220` answered; each time the
+  sticky path broke the walk started at the first seed again and paid its failed connect first, enough for the polling heartbeat's
+  timeout ("Telegram polling degraded", then replies refused `send_path_degraded`). An IPv4 literal that failed a connect is now
+  tried after the healthy ones (still before the dual-stack hostname) for 5 minutes; a success clears it. Tests:
+  `tests/gateway/test_aqeelos_telegram_ip_cooldown.py` (3, in the patch).
+
+Checked 4 Dec 2026 on a scratch copy of v0.22.5 (bf0203a) with this folder's other patches applied, never the live engine: the 18
+new tests pass and fail without their patch; related engine tests, in four runs: unknown resolution, recovery and drain 112 passed
+(1 skipped); Telegram transport 59; text batching and burst merge 50; commands, stop and held bursts 155. The one failure seen, `test_session_hosted_daemon.py::test_native_room_service_local_member_and_restart`,
+fails the same without these patches (Windows). Run the engine update check (`engine-sim.sh`) on the box before the deploy: it proves
+the three apply on the live files.
