@@ -198,5 +198,14 @@ export function createScreens({keepOn=()=>false,wake=async()=>false,tickets=null
  if(LIVE_APP)run('bash',['-c',"ps -u \"$(id -u)\" -o pid=,args= | awk '/websockify 127[.]0[.]0[.]1:[0-9]+ --unix-target=/ {print $1}' | xargs -r kill"],{},10000).catch(()=>{});
  // turns an engine screen on (an agent's own AdsPower needs it); an own-user agent's screen is kept on by the box itself
  async function start(a){if(await shared(a)||await ownUser(a)||await alive(a))return status(a);const r=await runtime(a,'start()');if(r&&r.running===false)throw new Error(r.blocker||('Missing on the box: '+(r.missing||[]).join(', ')));return status(a)}
- return {handle,upgrade,status,displayEnv,homeOf,valid,shared,ensure,typeInto,start,alive};
+ // "Open a browser" on an agent's screen (server.mjs openBrowser). The app runs as the box owner, so it never starts Chrome on a profile
+ // an agent's user can write (audit triage row 2, 4 Dec 2026: the profile under .screen is the agent's own, and a Chrome run as the
+ // owner on it reads the agent's NativeMessagingHosts, Preferences and extensions). An agent with its own user: wake its screen,
+ // its own Chrome (run as that user, kept open by its watcher) is the browser. Otherwise only a real folder of the owner's own.
+ async function browserPlan(a){if(await ownUser(a))return {wake:true};
+  const e=await displayEnv(a);if(!e.DISPLAY)return {error:"This agent's screen is off. Start it first."};
+  const bd=path.join(homeOf(a),'bot-desktop'),udd=path.join(bd,'browser-profile'),uid=typeof process.getuid==='function'?process.getuid():null;
+  for(const p of [bd,udd]){const st=await lstat(p).catch(()=>null);if(!st)continue;if(st.isSymbolicLink()||!st.isDirectory()||uid!=null&&st.uid!==uid)return {error:"This agent's browser profile is not the app's own, so it is not opened from here. Use the agent's own browser."}}
+  return {env:e,udd}}
+ return {handle,upgrade,status,displayEnv,homeOf,valid,shared,ensure,typeInto,start,alive,browserPlan,woken};
 }

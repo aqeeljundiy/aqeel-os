@@ -2349,7 +2349,9 @@ async function openBrowser(res,agent){
  const bin=dir?path.join(tools,dir,'chrome-linux64','chrome'):'chromium';
  // An agent with its own screen: open the window there, on the same browser profile the agent uses.
  let disp={DISPLAY:env.DISPLAY||':99'},udd=path.join(homedir(),'.config','aqeelos-browser');
- if(agent&&await screens.valid(agent)&&(await screens.status(agent)).kind==='desktop'){const e=await screens.displayEnv(agent);if(!e.DISPLAY)return send(res,409,{error:"This agent's screen is off. Start it first."});disp=e;udd=path.join(screens.homeOf(agent),'bot-desktop','browser-profile')}
+ if(agent&&await screens.valid(agent)&&(await screens.status(agent)).kind==='desktop'){const pl=await screens.browserPlan(agent);   // never the owner's Chrome on an agent's own profile (screens.mjs)
+  if(pl.wake)return await screens.woken(agent).catch(()=>false)?send(res,200,{ok:true}):send(res,409,{error:"This agent's screen did not start. Try again in a minute."});
+  if(pl.error)return send(res,409,{error:pl.error});disp=pl.env;udd=pl.udd}
  // --no-sandbox: Chrome's own sandbox can't start inside this container (Hermes' browser runs the same way);
  // the container plus the network lock are the isolation here.
  const p=spawn(bin,['--no-sandbox','--test-type','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--start-maximized','--user-data-dir='+udd,'about:blank'],{env:{...process.env,...(disp.DISPLAY?{DISPLAY:disp.DISPLAY}:{}),...(disp.XAUTHORITY?{XAUTHORITY:disp.XAUTHORITY}:{})},detached:true,stdio:'ignore'});
