@@ -30,7 +30,7 @@ import {customerHistory} from './customer-history.mjs';
 import {createRepeatLookup} from './repeat-customer.mjs';   // returning customers from the team's sales recap, read with the agent's own Google files lock (google-files.mjs) like read_sheet
 import {orderContextOf} from './paid-labels.mjs';
 import {orderFacts,afterPaidPicks,tidyText,squashText,mediaKey,REPEAT_MIN,templateCover,quizData} from './order-facts.mjs';
-import {readStore,writeStore} from './store.mjs';
+import {readStore,writeStore,updateStore} from './store.mjs';
 import {safeName} from './doc-links.mjs';   // a document's name: ends in .pdf, nothing Windows refuses
 import {readFile,writeFile,rename,mkdir,unlink,stat,appendFile,readdir,realpath} from 'node:fs/promises';
 import {homeOf} from './agentops.mjs';
@@ -209,7 +209,10 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  const ASK_MIN=30;   // minutes a handoff may wait for the team's answer before Health shows it
  const catalog=createCatalog({DATA,log}),CONF=path.join(DATA,'kirimdev.json'),SEC=path.join(DATA,'kirimdev-secrets.json'),ST=path.join(DATA,'kirimdev-state.json');
  const readJson=async(f,d)=>{try{return JSON.parse(await readFile(f,'utf8'))}catch{return d}};
- const put=(f,v,mode=0o600)=>writeStore(f,JSON.stringify(v,null,1),{mode});   // store.mjs: atomic, one at a time per file, refused while the file is unreadable
+ const put=(f,v,mode=0o600)=>writeStore(f,JSON.stringify(v,null,1),{mode});
+ // read, change and write kirimdev.json or the webhook secrets as one step in the file's queue (store.mjs updateStore): two changes
+ // at once (two admins, a mode change while a line is saved) never undo each other (audit triage row 14, 4 Dec 2026)
+ const change=(f,fallback,fn,mode=0o600)=>updateStore(f,fallback,fn,{mode});   // store.mjs: atomic, one at a time per file, refused while the file is unreadable
  let st=null,loading=null,chain=Promise.resolve();const queue=fn=>{const p=chain.then(fn);chain=p.catch(()=>{});return p};
  const state=async()=>st||(loading||=readState());
  const readState=async()=>st=Object.assign({seen:[],cut:{},recent:{},pending:{},turns:{},outbox:{},last:{},testerNums:{},ours:{},paused:{},human:{},proposed:{},drafts:{},handoffs:{},asked:{},images:{},waits:{},known:{},holds:{},alerts:{},modes:{},noreply:{},lastReply:{},seq:0},await readStore(ST,{}));
@@ -1043,14 +1046,14 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
 
  // connect: one Kirimdev webhook for this line (Kirimdev makes the secret and shows it once)
  async function connect(agent){const line=await lineOf(agent);if(!line)throw Error('No line for '+agent+'.');
-  const url=pub()+'/kirimdev/'+agent;const sec=await readStore(SEC,{});
+  const url=pub()+'/kirimdev/'+agent;
   const r=await api('webhook_subscriptions',{url,events:EVENTS,phone_number_ids:[String(line.phoneNumberId)],description:'aqeelOS · '+agent},{idem:'aqeelos-'+agent+'-'+url+'-2'});
   const s=r?.data?.initial_secret;if(!s)throw Error('Kirimdev did not return a webhook secret.');
-  sec[agent]={id:r.data.id,url,secrets:[s],events:EVENTS,at:now()};await put(SEC,sec);return {id:r.data.id,status:r.data.status}}
+  await change(SEC,{},sec=>{sec[agent]={id:r.data.id,url,secrets:[s],events:EVENTS,at:now()}});return {id:r.data.id,status:r.data.status}}
  // a webhook made before message.sent was used gets it added (Kirimdev keeps the same secret)
  async function ensureEvents(agent){const sec=await readStore(SEC,{}),w=sec[agent];if(!w?.id)return null;if(EVENTS.every(e=>(w.events||[]).includes(e)))return w.events;
   const line=await lineOf(agent);const r=await api('webhook_subscriptions/'+w.id,{events:EVENTS,phone_number_ids:[String(line?.phoneNumberId||'')]},{method:'PATCH'});
-  const ev=Array.isArray(r?.data?.events)?r.data.events:EVENTS;const s2=await readStore(SEC,{});s2[agent]={...s2[agent],events:ev};await put(SEC,s2);log('kirimdev '+agent+': webhook now sends '+ev.join(', '));return ev}
+  const ev=Array.isArray(r?.data?.events)?r.data.events:EVENTS;await change(SEC,{},s2=>{s2[agent]={...s2[agent],events:ev}});log('kirimdev '+agent+': webhook now sends '+ev.join(', '));return ev}
  async function webhook(agent){const id=(await readStore(SEC,{}))[agent]?.id;if(!id)return null;try{return (await api('webhook_subscriptions/'+id)).data}catch(e){return {error:e.message}}}
 
  async function status(){const L=await lines(),sec=await readStore(SEC,{});await state();const t=now();
@@ -1066,12 +1069,12 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     settings:{persona:l.persona||'',business:l.business||'',language:l.language||'',pauseMin:Number(l.pauseMin??DEFAULT_PAUSE),review:l.review==='off'?'off':'on',quietSec:secs(l.quietSec,QUIET,600),maxWaitSec:secs(l.maxWaitSec,MAXWAIT,1800),resetWords:l.resetWords||['reset'],resetText:l.resetText||'',
      testers:(l.testers||[]).map(t=>({who:t.who||'',phone:String(t.phone||''),chat:!!t.conversationId})),payment:l.payment||null,orders:l.orders||null,forwardPaidTo:l.forwardPaidTo||[],labels:l.labels?.allowed||[],hours:Array.isArray(l.hours?.ai)&&l.hours.ai.length?l.hours:null,repeatLookup:l.repeatLookup||null,approvers:(l.approvers||[]).map(a=>({who:a.who||'',telegramId:String(a.telegramId||'')}))}}}))}
  // a mode change is always a person's, on the page: written down with who and when, shown in the bell, logged (audit M6)
- async function setMode(agent,mode,by=''){if(!MODES.includes(mode))throw Error('Mode is test, draft or live.');const c=await readStore(CONF,{lines:{}});if(!c.lines?.[agent])throw Error('No line for '+agent+'.');await state();
-  const was=st.modes[agent]?.mode||c.lines[agent].mode||'test';c.lines[agent].mode=mode;await put(CONF,c,0o644);st.modes[agent]={mode,at:now(),by:String(by||'an admin'),was};await saveState();
+ async function setMode(agent,mode,by=''){if(!MODES.includes(mode))throw Error('Mode is test, draft or live.');await state();let was,persona;
+  await change(CONF,{lines:{}},c=>{if(!c.lines?.[agent])throw Error('No line for '+agent+'.');was=st.modes[agent]?.mode||c.lines[agent].mode||'test';c.lines[agent].mode=mode;persona=c.lines[agent].persona},0o644);st.modes[agent]={mode,at:now(),by:String(by||'an admin'),was};await saveState();
   log('kirimdev '+agent+': mode '+was+' → '+mode+' by '+(by||'an admin'));
-  await activity(agent,(c.lines[agent].persona||agent)+'’s Kirimdev line is now '+mode[0].toUpperCase()+mode.slice(1),'Was '+was+'. Changed by '+(by||'an admin')+'. '+(mode==='live'?'It answers every customer by itself.':mode==='draft'?'It writes replies; a person approves each one.':'It answers only its testers.')).catch(()=>{});
+  await activity(agent,(persona||agent)+'’s Kirimdev line is now '+mode[0].toUpperCase()+mode.slice(1),'Was '+was+'. Changed by '+(by||'an admin')+'. '+(mode==='live'?'It answers every customer by itself.':mode==='draft'?'It writes replies; a person approves each one.':'It answers only its testers.')).catch(()=>{});
   await solved?.(agent,'kirimdev|mode').catch(()=>{});return true}
- async function setPause(agent,min){const n=Number(min);if(!Number.isInteger(n)||n<0||n>1440)throw Error('The quiet time is a whole number of minutes, 0 to 1440.');const c=await readStore(CONF,{lines:{}});if(!c.lines?.[agent])throw Error('No line for '+agent+'.');c.lines[agent].pauseMin=n;await put(CONF,c,0o644);return n}
+ async function setPause(agent,min){const n=Number(min);if(!Number.isInteger(n)||n<0||n>1440)throw Error('The quiet time is a whole number of minutes, 0 to 1440.');await change(CONF,{lines:{}},c=>{if(!c.lines?.[agent])throw Error('No line for '+agent+'.');c.lines[agent].pauseMin=n},0o644);return n}
 
  // ---- Plug and play (7 Nov 2026, the owner: "If it's a clean OS, the user inserts the key, then how does the number
  // show up?"). The numbers come from Kirimdev (GET accounts); Connect makes a line from one with a dialog (agent,
@@ -1231,12 +1234,16 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   if(cur&&String(cur.phoneNumberId)!==pid)throw Error((cur.persona||agent)+' already answers another number. Disconnect that one first, or pick another agent.');
   const other=Object.entries(c.lines).find(([a,l])=>a!==agent&&String(l.phoneNumberId)===pid);if(other)throw Error('This number is already answered by '+(other[1].persona||other[0])+'.');
   if(isNew){const n=await numbers({fresh:true});if(!n.ok)throw Error('Could not read the numbers from Kirimdev: '+n.text);if(!n.list.some(x=>x.phoneNumberId===pid&&!x.gone))throw Error('Kirimdev does not have this number.')}
-  const before=c.disconnected?.[agent];const base=cur||(before&&String(before.phoneNumberId)===pid?(({at,...x})=>({...x,mode:'test'}))(before):null);
-  const line=cleanLine(base,b,pid);if(isNew){line.mode='test';delete line.delivery}c.lines[agent]=line;if(c.disconnected)delete c.disconnected[agent];
-  await put(CONF,c,0o644);accCache=null;let delivery=null;
+  // the line is built and written in the file's queue from what is there THEN: a mode, quiet time or delivery changed while
+  // Kirimdev was asked above is kept, not put back
+  await change(CONF,{lines:{}},c=>{c.lines||={};const has=c.lines[agent]||null;
+   if(!!has!==!isNew||has&&String(has.phoneNumberId)!==pid)throw Error('This line was changed meanwhile. Reload the page and try again.');
+   const other=Object.entries(c.lines).find(([a,l])=>a!==agent&&String(l.phoneNumberId)===pid);if(other)throw Error('This number is already answered by '+(other[1].persona||other[0])+'.');
+   const before=c.disconnected?.[agent];const base=has||(before&&String(before.phoneNumberId)===pid?(({at,...x})=>({...x,mode:'test'}))(before):null);
+   const line=cleanLine(base,b,pid);if(isNew){line.mode='test';delete line.delivery}c.lines[agent]=line;if(c.disconnected)delete c.disconnected[agent]},0o644);accCache=null;let delivery=null;
   if(isNew){delivery=await startDelivery(agent);check().catch(e=>log('kirimdev check: '+e.message))}
   return {agent,isNew,delivery}}
- const setDelivery=async(agent,how)=>{const c=await readStore(CONF,{lines:{}});if(!c.lines?.[agent])return;if(how)c.lines[agent].delivery=how;else delete c.lines[agent].delivery;await put(CONF,c,0o644)};
+ const setDelivery=async(agent,how)=>{await change(CONF,{lines:{}},c=>{if(!c.lines?.[agent])return false;if(how)c.lines[agent].delivery=how;else delete c.lines[agent].delivery},0o644)};
  // a webhook when Kirimdev can reach aqeelOS; otherwise polling, said plainly
  async function startDelivery(agent){const pu=publicReach(pub());
   if(!pu.ok){await setDelivery(agent,'poll');return {how:'poll',why:pu.why}}
@@ -1250,16 +1257,16 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   const sec=await readStore(SEC,{}),w=sec[agent];let webhook='none';
   if(w?.id){try{await api('webhook_subscriptions/'+encodeURIComponent(w.id),null,{method:'DELETE'});webhook='deleted'}
    catch(e){if(e.status===404)webhook='gone';else throw Error('Kirimdev did not delete the webhook ('+e.message+'). Nothing changed; try again.')}}
-  delete sec[agent];await put(SEC,sec);c.disconnected={...(c.disconnected||{}),[agent]:{...line,at:now()}};delete c.lines[agent];await put(CONF,c,0o644);accCache=null;
+  await change(SEC,{},x=>{delete x[agent]});await change(CONF,{lines:{}},c=>{const l=c.lines?.[agent];if(!l)return false;c.disconnected={...(c.disconnected||{}),[agent]:{...l,at:now()}};delete c.lines[agent]},0o644);accCache=null;
   await state();if(st.poll)delete st.poll[agent];delete st.modes[agent];const h=st.health?.lines?.[agent];for(const k of Object.keys(h?.told||{}))await solved(agent,k).catch(()=>{});if(st.health?.lines)delete st.health.lines[agent];
   await saveState();log('kirimdev '+agent+': disconnected (webhook '+webhook+'), history kept');return {webhook}}
  // Renew webhook secret: Kirimdev makes a new one, aqeelOS keeps it, then the old ones are revoked in Kirimdev
  async function renewSecret(agent){const w=(await readStore(SEC,{}))[agent];if(!w?.id)throw Error('This line has no webhook, so there is no secret to renew.');
   const r=await api('webhook_subscriptions/'+encodeURIComponent(w.id)+'/secrets',{},{idem:'aqeelos-renew-'+agent+'-'+randomUUID()});const s=r?.data?.secret;if(!s)throw Error('Kirimdev did not return a new secret.');
-  const s1=await readStore(SEC,{});s1[agent]={...s1[agent],secrets:[s,...(s1[agent]?.secrets||[])].slice(0,6),renewedAt:now()};await put(SEC,s1);let revoked=0;
+  await change(SEC,{},s1=>{s1[agent]={...s1[agent],secrets:[s,...(s1[agent]?.secrets||[])].slice(0,6),renewedAt:now()}});let revoked=0;
   try{const sub=(await api('webhook_subscriptions/'+encodeURIComponent(w.id))).data||{};for(const x of sub.secrets||[])if(x.id&&x.id!==r.data.id){await api('webhook_subscriptions/'+encodeURIComponent(w.id)+'/secrets/'+encodeURIComponent(x.id),null,{method:'DELETE'});revoked++}}
   catch(e){log('kirimdev '+agent+': new secret saved, an old one was not revoked: '+e.message);return {renewed:true,revoked,note:'The new secret works. An old one could not be revoked yet ('+e.message+'); both are accepted until then.'}}
-  const s2=await readStore(SEC,{});s2[agent]={...s2[agent],secrets:[s]};await put(SEC,s2);return {renewed:true,revoked}}
+  await change(SEC,{},s2=>{s2[agent]={...s2[agent],secrets:[s]}});return {renewed:true,revoked}}
  // Send test message: one plain text to a tester, straight through Kirimdev (not a customer reply)
  async function testSend(agent,idx){const line=await lineOf(agent);if(!line)throw Error('This agent has no Kirimdev line.');const t=(line.testers||[])[Number(idx)];
   const to=String(t?.phone||'').replace(/\D/g,'');if(!/^\d{6,16}$/.test(to))throw Error('Pick a tester with a phone number.');await state();let r;
@@ -1296,9 +1303,8 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  // after a restart: conversations that were waiting are answered, handoffs are tried again, webhooks hear team replies
  let iv=null,civ=null,piv=null;
  // once: a quiet time of 0 meant the agent kept answering right after a team member (Gino's line until 7 Nov); new lines get 15
- async function fixQuiet(){await state();if(st.fixedQuiet)return;const c=await readStore(CONF,{lines:{}});let n=0;
-  for(const l of Object.values(c.lines||{}))if(Number(l.pauseMin)===0){l.pauseMin=DEFAULT_PAUSE;n++}
-  if(n)await put(CONF,c,0o644);st.fixedQuiet=now();await saveState();if(n)log('kirimdev: quiet time 0 set to '+DEFAULT_PAUSE+' min on '+n+' line(s)')}
+ async function fixQuiet(){await state();if(st.fixedQuiet)return;let n=0;
+  await change(CONF,{lines:{}},c=>{for(const l of Object.values(c.lines||{}))if(Number(l.pauseMin)===0){l.pauseMin=DEFAULT_PAUSE;n++}if(!n)return false},0o644);st.fixedQuiet=now();await saveState();if(n)log('kirimdev: quiet time 0 set to '+DEFAULT_PAUSE+' min on '+n+' line(s)')}
  // a run's query file (the whole prompt: the conversation and the run key) is deleted when the run ends; one left by a killed run is
  // removed here once it is 15 minutes old (audit M3: about 30 were left since 7 Nov)
  async function sweepQueries(){let n=0;for(const f of await readdir(DATA).catch(()=>[])){if(!/^kirimdev-(query|q)-[\w-]+\.txt$/.test(f)&&!/^kirimdev-state\.json\.\d+\.[\w-]+\.tmp$/.test(f))continue;const p=path.join(DATA,f),s=await stat(p).catch(()=>null);if(s&&now()-s.mtimeMs>15*60e3){await unlink(p).catch(()=>{});n++}}
