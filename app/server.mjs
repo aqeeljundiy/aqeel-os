@@ -134,7 +134,7 @@ import {createBackupModels,engineProbe,RULES as BM_RULES} from './backup-models.
 import {isDaytime as dayNow,local as localAt,clock as clockAt} from './engine-update-rules.mjs';
 import {readdir} from 'node:fs/promises';
 import {createReadStream,readFileSync,readdirSync} from 'node:fs';
-import {scryptSync,randomBytes,createHmac,createHash,timingSafeEqual} from 'node:crypto';
+import {scryptSync,scrypt as scryptCb,randomBytes,createHmac,createHash,timingSafeEqual} from 'node:crypto';
 import net from 'node:net';
 // Node gives up on each connection attempt after 250 ms; from the box a connect takes 2-4 s, so calls like Anthropic's usage
 // check failed with ETIMEDOUT while curl worked (found 24 Oct 2026). A longer limit costs nothing when the connect is fast.

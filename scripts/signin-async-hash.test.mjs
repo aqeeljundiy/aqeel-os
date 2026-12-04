@@ -13,7 +13,8 @@ test('the stand-in work for a waiting account does not hold the server',async()=
 
 test('no password or code is hashed on the main thread any more',()=>{
  for(const f of ['users.mjs','signin-guard.mjs'])assert.doesNotMatch(src(f),/scryptSync/,f);
- const s=src('server.mjs'),i=s.indexOf('function checkPassword(');assert.match(s.slice(i-6,i),/async /);assert.doesNotMatch(s.slice(i,s.indexOf('\n',i)),/scryptSync/)});
+ const s=src('server.mjs'),i=s.indexOf('function checkPassword(');assert.match(s.slice(i-6,i),/async /);assert.doesNotMatch(s.slice(i,s.indexOf('\n',i)),/scryptSync/);
+ assert.match(s,/^import \{[^}\n]*\bscrypt as scryptCb\b[^}\n]*\} from 'node:crypto';$/m,'checkPassword has the async scrypt it calls')});
 
 test('oneByOne runs one check after the other, and a failed one does not stop the next',async()=>{
  const seen=[];let n=0;const run=k=>oneByOne(async()=>{n++;assert.equal(n,1,'never two at once');seen.push(k);await sleep(2);n--;if(k===1)throw new Error('x')});
