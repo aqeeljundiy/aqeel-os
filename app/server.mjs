@@ -134,7 +134,7 @@ import {createBackupModels,engineProbe,RULES as BM_RULES} from './backup-models.
 import {isDaytime as dayNow,local as localAt,clock as clockAt} from './engine-update-rules.mjs';
 import {readdir} from 'node:fs/promises';
 import {createReadStream,readFileSync,readdirSync} from 'node:fs';
-import {scryptSync,randomBytes,createHmac,createHash,timingSafeEqual} from 'node:crypto';
+import {scryptSync,scrypt as scryptCb,randomBytes,createHmac,createHash,timingSafeEqual} from 'node:crypto';
 import net from 'node:net';
 // Node gives up on each connection attempt after 250 ms; from the box a connect takes 2-4 s, so calls like Anthropic's usage
 // check failed with ETIMEDOUT while curl worked (found 24 Oct 2026). A longer limit costs nothing when the connect is fast.
@@ -212,7 +212,7 @@ function cookieId(req){const m=/(?:^|;\s*)hui=([^;]+)/.exec(req.headers.cookie||
 async function revokeSessions(uid){revoked[uid]=Date.now();const f=path.join(DATA,'session-revoke.json');await writeStore(f,JSON.stringify(revoked))}
 const validCookie=req=>!!cookieId(req);
 const cookieAttrs=max=>`Path=/; HttpOnly; SameSite=Strict; Max-Age=${max}${SECURE_COOKIE?'; Secure':''}`;
-function checkPassword(pw){const [kind,salt,hash]=PW_HASH.split(':');if(kind!=='scrypt'||!salt||!hash)return false;const got=scryptSync(String(pw),Buffer.from(salt,'hex'),64);const want=Buffer.from(hash,'hex');return got.length===want.length&&timingSafeEqual(got,want)}
+async function checkPassword(pw){const [kind,salt,hash]=PW_HASH.split(':');if(kind!=='scrypt'||!salt||!hash)return false;const got=await new Promise((ok,no)=>scryptCb(String(pw),Buffer.from(salt,'hex'),64,(e,k)=>e?no(e):ok(k)));const want=Buffer.from(hash,'hex');return got.length===want.length&&timingSafeEqual(got,want)}
 
 // 5 wrong passwords per address per 10 minutes, then a cool-down.
 const attempts=new Map();
