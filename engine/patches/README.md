@@ -304,7 +304,7 @@ a bounded in-memory map of (chat id, message id) to a hash of the text; `_handle
 message whose entry matches. An edit that changes the text still passes. A restart forgets the map. Test:
 `tests/gateway/test_telegram_dedup.py` (in the patch). Not copied to `v0.23.3/` (not checked against that engine).
 
-## 4 Dec 2026: restart cut-offs, message bursts, a flaky Telegram IP (applied by step 17b)
+## 4 Dec 2026: restart cut-offs, message bursts, a flaky Telegram IP, cron recovery's secret scope (applied by step 17b)
 
 Found on ai-box (engine bf0203a, v0.22.5). Not copied to `v0.23.3/` (not checked against that engine). All take effect after the
 engine restarts.
@@ -340,9 +340,18 @@ engine restarts.
   timeout ("Telegram polling degraded", then replies refused `send_path_degraded`). An IPv4 literal that failed a connect is now
   tried after the healthy ones (still before the dual-stack hostname) for 5 minutes; a success clears it. Tests:
   `tests/gateway/test_aqeelos_telegram_ip_cooldown.py` (3, in the patch).
+- `2026-12-04-cron-recovery-scope.patch` (`cron/scheduler_authority.py`, marked `aqeelos:cron-recovery-scope`). The
+  `UnscopedSecretError` for `MATRIX_HOME_ROOM` in `errors.log`: no Matrix setting is wrong. A scheduled run whose firer died before
+  its tail (a restart mid-run) leaves a receipt in `cron/admissions/`; the gateway's ticker finishes it (`reconcile_pending`), but
+  called the save-and-deliver tail without the profile secret scope the live fire's tail runs under (`_fire_secret_scope`). On the
+  multiplexing gateway the first secret read, the home-channel fallback of a `deliver: origin` job, failed closed, the receipt was
+  "deferred", and the same receipt failed again every minute (one on ai-box: 165 times on 4 Dec, its answer never delivered). The
+  tail now runs inside `_fire_secret_scope()`. After the restart the stuck run delivers once and its receipt is retired. Test:
+  `tests/cron/test_aqeelos_cron_recovery_scope.py` (1, in the patch).
 
-Checked 4 Dec 2026 on a scratch copy of v0.22.5 (bf0203a) with this folder's other patches applied, never the live engine: the 18
-new tests pass and fail without their patch; related engine tests, in four runs: unknown resolution, recovery and drain 112 passed
-(1 skipped); Telegram transport 59; text batching and burst merge 50; commands, stop and held bursts 155. The one failure seen, `test_session_hosted_daemon.py::test_native_room_service_local_member_and_restart`,
-fails the same without these patches (Windows). Run the engine update check (`engine-sim.sh`) on the box before the deploy: it proves
-the three apply on the live files.
+Checked 4 Dec 2026 on a scratch copy of v0.22.5 (bf0203a) with this folder's other patches applied, never the live engine: the 19
+new tests pass and fail without their patch; related engine tests, in five runs: unknown resolution, recovery and drain 112 passed
+(1 skipped); Telegram transport 59; text batching and burst merge 50; commands, stop and held bursts 155; all of `tests/cron` 1414
+passed with the same 10 failures with and without the cron patch (Windows: interpreters, symlinks, user bus). The one other failure
+seen, `test_session_hosted_daemon.py::test_native_room_service_local_member_and_restart`, fails the same without these patches
+(Windows). Run the engine update check (`engine-sim.sh`) on the box before the deploy: it proves the four apply on the live files.
