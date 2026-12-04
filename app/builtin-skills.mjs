@@ -4,6 +4,7 @@
 // Added on this OS: everything else, made on this install. Editable, deletable, and never in the git repo.
 // The repo's skills are copied into the main agent's skills folder (every agent reads it), only where no skill of that
 // name is there yet, or where the copy is still aqeelOS's own (a marker file with the version it came from).
+import {atomicWrite} from './store.mjs';
 import {readdir,readFile,writeFile,mkdir,cp,rm,stat} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
@@ -33,7 +34,7 @@ export function createBuiltinSkills({root,HERMES_HOME,DATA}){
   cache={skills:[...new Set([...repo,...eng])].sort(),repoSkills:repo.sort(),plugins:[...plug].sort()};at=Date.now();return cache}
  // whether aqeelOS puts its own skills in: a fresh install does; an existing one only after the owner switched it on
  async function wanted(){try{return JSON.parse(await readFile(path.join(DATA,'builtin-skills.json'),'utf8')).install===true}catch{return !await exists(path.join(DATA,'users.json'))}}
- async function setWanted(on){await mkdir(DATA,{recursive:true});await writeFile(path.join(DATA,'builtin-skills.json'),JSON.stringify({install:!!on,at:new Date().toISOString()}))}
+ async function setWanted(on){await mkdir(DATA,{recursive:true});await atomicWrite(path.join(DATA,'builtin-skills.json'),JSON.stringify({install:!!on,at:new Date().toISOString()}))}
  // copy the repo's skills into the main agent's skills folder; never over a skill someone made or changed there
  async function install({log=()=>{},force=false}={}){if(!force&&!await wanted())return {skipped:'off'};
   const dest=path.join(HERMES_HOME,'skills'),have=await skillDirs(dest),out={added:[],updated:[],kept:[]};
@@ -43,7 +44,7 @@ export function createBuiltinSkills({root,HERMES_HOME,DATA}){
     if(m.hash===want)continue;if(await hashDir(cur.dir)!==m.hash){out.kept.push(s.name);continue}   // changed on this OS: kept
     const local=await readFile(path.join(cur.dir,'references','local.md'),'utf8').catch(()=>null);
     await rm(cur.dir,{recursive:true,force:true});await cp(s.dir,cur.dir,{recursive:true});if(local!=null){await mkdir(path.join(cur.dir,'references'),{recursive:true});await writeFile(path.join(cur.dir,'references','local.md'),local)}
-    await writeFile(path.join(cur.dir,MARK),JSON.stringify({hash:want,at:new Date().toISOString()}));out.updated.push(s.name);continue}
-   const to=path.join(dest,s.rel);await mkdir(path.dirname(to),{recursive:true});await cp(s.dir,to,{recursive:true});await writeFile(path.join(to,MARK),JSON.stringify({hash:want,at:new Date().toISOString()}));out.added.push(s.name)}
+    await atomicWrite(path.join(cur.dir,MARK),JSON.stringify({hash:want,at:new Date().toISOString()}));out.updated.push(s.name);continue}
+   const to=path.join(dest,s.rel);await mkdir(path.dirname(to),{recursive:true});await cp(s.dir,to,{recursive:true});await atomicWrite(path.join(to,MARK),JSON.stringify({hash:want,at:new Date().toISOString()}));out.added.push(s.name)}
   if(out.added.length||out.updated.length)log('built-in skills: added '+(out.added.join(', ')||'none')+'; updated '+(out.updated.join(', ')||'none'));cache=null;return out}
  return {names,install,wanted,setWanted,_hash:hashDir}}

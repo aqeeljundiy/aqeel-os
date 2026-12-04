@@ -42,7 +42,7 @@
 // Rate: a job that sends N messages an hour gains nothing from running more often than once an hour. aqeelOS does not
 // change a schedule silently: it records a proposal (proposals in DATA/run-gates.json, shown by view()). A proposal
 // the owner approved is applied once; a later hand change of that schedule is left alone.
-import {readStore,writeStore} from './store.mjs';
+import {readStore,writeStore,atomicWrite} from './store.mjs';
 import {readFile,writeFile,mkdir,rename,stat,readdir,copyFile,chmod,open} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -241,7 +241,7 @@ export function createRunGates({rq:queue=null,limitsText=null,strict=async()=>({
    if(did){await backup(a,file);await writeJson(file,d);changed.push(a)}})}catch(e){log('run gates: off for '+a+': '+e.message)}}
   if(changed.length)log('run gates: switched off for '+changed.join(', '));return changed}
  async function backup(a,file){const b=file+'.bak-'+dayOf(now())+'-gates';if(!await stat(b).then(()=>true,()=>false))await copyFile(file,b)}
- async function writeJson(file,d){const keep=await stat(file).then(s=>s.mode&0o777,()=>0o600);await writeFile(file+'.tmp',JSON.stringify(d,null,2)+'\n',{mode:keep});await rename(file+'.tmp',file)}
+ async function writeJson(file,d){const keep=await stat(file).then(s=>s.mode&0o777,()=>0o600);await atomicWrite(file,JSON.stringify(d,null,2)+'\n',{mode:keep})}
 
  // every home: a gate for each schedule that starts the AI, proposals for the rate, approved ones applied once.
  // Returns the agents whose jobs.json changed.

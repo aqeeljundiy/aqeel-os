@@ -3,7 +3,7 @@
  "counts": {
   "serverBytes": 371146,
   "serverLines": 2564,
-  "modulesSavingJsonWithoutStore": 17,
+  "modulesSavingJsonWithoutStore": 3,
   "inlineAgentHomePaths": 92,
   "timersTotal": 74,
   "timersInServer": 48,

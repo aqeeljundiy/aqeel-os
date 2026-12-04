@@ -2,7 +2,7 @@
 // which account, and optional automatic switching when an account runs low.
 // Each account is its own Claude Code config folder (CLAUDE_CONFIG_DIR); the main one is ~/.claude.
 // Hermes' Claude plugin is pointed at an account per agent with its `claude_config_dir` setting.
-import {readStore,writeStore} from './store.mjs';
+import {readStore,writeStore,atomicWrite} from './store.mjs';
 import {singleFlight as oneAtATime} from './loop-guard.mjs';
 import {spawn,execFile} from 'node:child_process';
 import {readFile,writeFile,mkdir,rename,rm,readdir,cp,access,stat,copyFile,appendFile} from 'node:fs/promises';
@@ -118,7 +118,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
  }
  // an agent's answer said its Claude account hit a limit: kept with the reset time, for the Usage page and the cloud fixer
  async function noteLimit(profile,text){const i=providerUnavailable(text,{strict:true});if(!i||i.kind!=='limit'||!i.resetAt)return null;const e=await entryOf(await load(),profile).catch(()=>'');if(!e.startsWith(PLUGIN_KEY))return null;
-  const id=e.slice(PLUGIN_KEY.length);(await limits())[id]={until:i.resetAt,at:Date.now(),why:i.why.slice(0,120)};await writeFile(LIM_FILE+'.tmp',JSON.stringify(lims),{mode:0o600}).then(()=>rename(LIM_FILE+'.tmp',LIM_FILE)).catch(()=>{});cache.drop?.(id);return {id,until:i.resetAt}}
+  const id=e.slice(PLUGIN_KEY.length);(await limits())[id]={until:i.resetAt,at:Date.now(),why:i.why.slice(0,120)};await atomicWrite(LIM_FILE,JSON.stringify(lims),{mode:0o600}).catch(()=>{});cache.drop?.(id);return {id,until:i.resetAt}}
  const headroom=v=>v?.usage?100-Math.max(v.usage.session?.used||0,v.usage.week?.used||0,v.usage.opus?.used||0,v.usage.sonnet?.used||0):-1;
 
  /* ---------- which agent uses which account ---------- */
@@ -561,7 +561,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
  const oldFile=k=>path.join(CODE_DATA,OLD[k],'profiles.json');
  const readOld=async k=>{try{return JSON.parse(await readFile(oldFile(k),'utf8'))}catch{return null}};
  // Code reads this file again before each change of its own, so a profile taken out here stays out
- async function dropOld(k,id){const s=await readOld(k);if(!s)return;s.profiles=(s.profiles||[]).filter(p=>p.id!==id);if(s.active===id)s.active='desktop';const t=oldFile(k)+'.'+process.pid+'.tmp';await writeFile(t,JSON.stringify(s,null,2));await rename(t,oldFile(k))}
+ async function dropOld(k,id){const s=await readOld(k);if(!s)return;s.profiles=(s.profiles||[]).filter(p=>p.id!==id);if(s.active===id)s.active='desktop';await atomicWrite(oldFile(k),JSON.stringify(s,null,2))}
  async function oldCode(){const out=[];for(const k of Object.keys(OLD)){const s=await readOld(k);for(const p of s?.profiles||[]){if(p.id==='desktop'||!OLD_ID.test(p.id))continue;const dir=path.join(CODE_DATA,OLD[k],p.id);if(!await access(dir).then(()=>1,()=>0))continue;
    const v={provider:k,id:p.id,label:String(p.label||'Code account').slice(0,60),active:s.active===p.id,signedIn:false,email:''};
    if(k==='claude'){const st=await run(CLAUDE,['auth','status'],{CLAUDE_CONFIG_DIR:dir},20000);try{const j=JSON.parse(st.out);v.signedIn=!!j.loggedIn;v.email=j.email||''}catch{}}

@@ -18,6 +18,7 @@
 // time (and after every engine update) a canary run asks the confined engine for `id -un`: only an answer of aq-fixer counts. The
 // launch variant that passed is kept; if none passes, fixes wait and Health says so. Nothing runs confined on a guess.
 // Where the user cannot be made, fixes and proofs wait and Health says so; the fixer is never run as the owner's user instead.
+import {atomicWrite} from './store.mjs';
 import {execFile} from 'node:child_process';
 import {readFile,writeFile,stat,mkdir,rename} from 'node:fs/promises';
 import {createHmac,timingSafeEqual} from 'node:crypto';
@@ -41,7 +42,7 @@ export function createFixerSandbox({DATA,home,sign,redactText=t=>String(t),keyFi
  fetchFn=(...a)=>fetch(...a),isActive=async()=>false,issueText=async()=>'',logs=async()=>'',diffOf=async()=>'',log=()=>{},now=()=>Date.now(),bin=path.join(home,'.local','bin','aqeelos'),testPort=4402,owner=path.basename(home),actionsRun}){
  const REQ=path.join(home,'.aqeelos-fixer-user'),STATE=path.join(DATA,'fixer-sandbox.json'),FIX=path.join(home,'apps','aqeel-os-fixer');
  const load=async()=>JSON.parse(await readFile(STATE,'utf8').catch(()=>'{}')||'{}');
- const save=async s=>{await mkdir(DATA,{recursive:true});await writeFile(STATE+'.tmp',JSON.stringify(s,null,1),{mode:0o600});await rename(STATE+'.tmp',STATE)};
+ const save=s=>atomicWrite(STATE,JSON.stringify(s,null,1),{mode:0o600});
  // ask the root script for the user (once; it answers in <file>.done)
  async function request(on){const want=on?'on\n':'off\n';if((await readFile(REQ,'utf8').catch(()=>''))!==want)await writeFile(REQ,want)}
  const userReady=async()=>(await readFile(REQ+'.done','utf8').catch(()=>'')).split('\n').includes(FIXER_USER);
