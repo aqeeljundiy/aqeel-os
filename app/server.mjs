@@ -212,7 +212,7 @@ function cookieId(req){const m=/(?:^|;\s*)hui=([^;]+)/.exec(req.headers.cookie||
 async function revokeSessions(uid){revoked[uid]=Date.now();const f=path.join(DATA,'session-revoke.json');await writeStore(f,JSON.stringify(revoked))}
 const validCookie=req=>!!cookieId(req);
 const cookieAttrs=max=>`Path=/; HttpOnly; SameSite=Strict; Max-Age=${max}${SECURE_COOKIE?'; Secure':''}`;
-function checkPassword(pw){const [kind,salt,hash]=PW_HASH.split(':');if(kind!=='scrypt'||!salt||!hash)return false;const got=scryptSync(String(pw),Buffer.from(salt,'hex'),64);const want=Buffer.from(hash,'hex');return got.length===want.length&&timingSafeEqual(got,want)}
+async function checkPassword(pw){const [kind,salt,hash]=PW_HASH.split(':');if(kind!=='scrypt'||!salt||!hash)return false;const got=await new Promise((ok,no)=>scryptCb(String(pw),Buffer.from(salt,'hex'),64,(e,k)=>e?no(e):ok(k)));const want=Buffer.from(hash,'hex');return got.length===want.length&&timingSafeEqual(got,want)}
 
 // 5 wrong passwords per address per 10 minutes, then a cool-down.
 const attempts=new Map();

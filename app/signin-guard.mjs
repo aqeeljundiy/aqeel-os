@@ -22,14 +22,19 @@
 // disappears once its tries are older than the window and its wait is over. Addresses are kept only as salted hashes, passwords never.
 // The owner is told once per account on Health (onLock) with the count and the number of addresses; the callback gets no password and no address.
 import {AsyncLocalStorage} from 'node:async_hooks';
-import {createHash,createHmac,randomBytes,scryptSync} from 'node:crypto';
+import {createHash,createHmac,randomBytes,scrypt} from 'node:crypto';
 import {readStoreSync,saveStore} from './store.mjs';
 
 export const WINDOW_MS=15*60e3,MAX_DELAY_MS=15*60e3,STEP_MS=30e3,MAX_ENTRIES=2000,MAX_FAILS=40,MAX_ADDRS=25;
 export const hashName=n=>createHash('sha256').update(String(n||'').trim().toLowerCase().slice(0,200)).digest('hex').slice(0,24);
 // the work of one wrong password, spent when nothing was really checked (a locked or unknown account), so the answer takes as long as a wrong one
 let burnSalt=null;
-export function burn(){burnSalt||=randomBytes(16);scryptSync('burn',burnSalt,64)}
+// off the main thread like the real check (audit triage row 13); await it, so the answer still waits for the work
+export function burn(){burnSalt||=randomBytes(16);return new Promise(ok=>scrypt('burn',burnSalt,64,()=>ok()))}
+// one guarded check at a time (audit triage row 13): the hashing no longer blocks the server, so without this many tries sent at
+// once would all pass wait() before the first fail() was counted. A check from wait() to fail()/ok() runs inside oneByOne, never nested.
+let lane=Promise.resolve();
+export function oneByOne(fn){const p=lane.then(fn);lane=p.catch(()=>{});return p}
 // the request being served (set once per request by server.mjs), so the places that count a try do not each need the address and cookie handed down
 const als=new AsyncLocalStorage();
 export const withRequest=(req,fn)=>als.run(req,fn);
