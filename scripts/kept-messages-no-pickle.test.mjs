@@ -43,6 +43,8 @@ test('the loader rebuilds a kept message, and runs nothing a doctored file names
 MARK = ${JSON.stringify(mark)}
 gw = types.ModuleType("gateway.platforms.base"); sys.modules["gateway.platforms.base"] = gw
 tg = types.ModuleType("telegram._message"); sys.modules["telegram._message"] = tg
+for parent in ("gateway", "gateway.platforms", "telegram"):  # pickle imports the module by name to find the class
+    sys.modules[parent] = types.ModuleType(parent)
 class MessageType(enum.Enum):
     TEXT = "text"
 @dataclasses.dataclass
