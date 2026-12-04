@@ -2381,6 +2381,7 @@ const server=createServer(async(req,res)=>{
   if((req.method==='GET'||req.method==='HEAD')&&pwa.isPwaPath(p)){if(await pwa.serve(req,res,p,{head:req.method==='HEAD',code:String(req.headers['x-forwarded-host']||req.headers.host||'').split(',')[0].trim().split(':')[0].toLowerCase()===CODE_HOST}))return}   // icons, manifest and the service worker are public (a manifest is fetched without cookies)
   if(codeOnline.handle(req,res))return;   // code.elmora.example and code-preview.elmora.example: Code online, behind sign-in
   if(p==='/install-ping')return install.ping(req,res);
+  if(p==='/code-gate/status')return codeOnline.gateStatus(req,res,url);   // online Code's own gate asks whether its cookie still counts (signed)
   // local owner channel (local-owner.mjs): terminal / coding assistant on the box answers Needs-you items; anything else is a plain 404
   if(p.startsWith('/local/')){if(!localAllowed({remote:req.socket.remoteAddress,headers:req.headers,key:LOCAL_KEY}))return send(res,404,'Not found');
    const owner={id:'owner',role:'owner'};
