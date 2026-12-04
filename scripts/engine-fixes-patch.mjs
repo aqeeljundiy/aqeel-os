@@ -54,6 +54,8 @@
 //    message: no gateway message handler": the owner's message to cove-threads at 06:12:49 UTC). Telegram counts it
 //    as delivered, so it never came back. Now such a message is saved in ~/.hermes/aqeelos-held-inbound/ and handled
 //    by the next engine (on its first message, or 45 s after its handler is set).
+//    5 Dec 2026 (audit): kept messages are read back with _aq_event_loads, which rebuilds only the gateway's own
+//    dataclasses and enums, never with a bare pickle.loads (see engine/patches/README.md, 2026-12-05-inbound-no-pickle).
 // 11) aqeelos:telegram-media-retry (7 Nov 2026). Voice notes and photos often failed to download ("Failed to cache
 //    voice: Timed out", httpx ReadTimeout at the 20 s default, over the box's VPN), and the agent got "could not be
 //    downloaded". Every Telegram file lookup and download now waits 60 s or more (by file size) and tries 3 times.
@@ -297,6 +299,42 @@ def _aq_replay_soon(adapter):
         pass
 
 
+def _aq_event_loads(data):
+    """An inbound message kept on disk (held during a restart, or in flight when an engine stopped) back from its pickle,
+    without running anything the file names (audit 5 Dec 2026). Only the gateway's own dataclasses and enums
+    (MessageEvent, SessionSource, MessageType, Platform) and datetime values are rebuilt; anything else (a platform
+    library's raw message, or os.system in a doctored file) becomes an inert placeholder, and the raw message is dropped,
+    as the in-flight journal's own fallback does."""
+    import dataclasses, datetime, enum, io, pickle, sys
+
+    class _Gone:
+        def __new__(cls, *a, **k):
+            return object.__new__(cls)
+
+        def __init__(self, *a, **k):
+            pass
+
+        def __setstate__(self, state):
+            pass
+
+    class _Only(pickle.Unpickler):
+        def find_class(self, module, name):
+            if "." not in name and module.split(".", 1)[0] in ("gateway", "plugins"):
+                obj = getattr(sys.modules.get(module), name, None)
+                if isinstance(obj, type) and (dataclasses.is_dataclass(obj) or issubclass(obj, enum.Enum)):
+                    return obj
+            if module == "datetime" and name in ("datetime", "date", "time", "timedelta", "timezone"):
+                return getattr(datetime, name)
+            return _Gone
+
+    event = _Only(io.BytesIO(data)).load()
+    if not dataclasses.is_dataclass(event) or isinstance(event, type):
+        raise pickle.UnpicklingError("not a kept message")
+    if isinstance(getattr(event, "raw_message", None), _Gone):
+        event.raw_message = None
+    return event
+
+
 async def _aq_replay_held(adapter, f):
     adapter._aq_replaying = True
     try:
@@ -305,7 +343,7 @@ async def _aq_replay_held(adapter, f):
             os.rename(f, work)
         except OSError:
             return
-        import base64, pickle
+        import base64
         n = 0
         with open(work, encoding="ascii") as fh:
             lines = fh.read().splitlines()
@@ -314,7 +352,7 @@ async def _aq_replay_held(adapter, f):
                 ts, blob = line.split(" ", 1)
                 if time.time() - int(ts) > _AQ_HELD_MAX_AGE:
                     continue
-                event = pickle.loads(base64.b64decode(blob))
+                event = _aq_event_loads(base64.b64decode(blob))
                 await adapter.handle_message(event)
                 n += 1
             except Exception:
@@ -927,7 +965,11 @@ export const UPGRADES=[
  {file:'gateway/platforms/base.py',name:'held messages under the engine\'s root',from:'_AQ_HELD_DIR = os.path.join(os.path.expanduser("~"), ".hermes", "aqeelos-held-inbound")\n',
   to:'def _aq_held_dir():\n    # the engine\'s own root (~/.hermes on the servers, the same folder as before; the isolated home under the engine\'s tests)\n    try:\n        from agent.file_safety import _hermes_root_path\n        return str(_hermes_root_path() / "aqeelos-held-inbound")\n    except Exception:\n        return os.path.join(os.path.expanduser("~"), ".hermes", "aqeelos-held-inbound")\n\n\n'},
  {file:'gateway/platforms/base.py',name:'held messages under the engine\'s root',from:'    return os.path.join(_AQ_HELD_DIR, "%s-%s.pickle-lines" % (plat, key))',to:'    return os.path.join(_aq_held_dir(), "%s-%s.pickle-lines" % (plat, key))'},
- {file:'gateway/platforms/base.py',name:'held messages under the engine\'s root',from:'        os.makedirs(_AQ_HELD_DIR, mode=0o700, exist_ok=True)',to:'        os.makedirs(os.path.dirname(f), mode=0o700, exist_ok=True)'}];
+ {file:'gateway/platforms/base.py',name:'held messages under the engine\'s root',from:'        os.makedirs(_AQ_HELD_DIR, mode=0o700, exist_ok=True)',to:'        os.makedirs(os.path.dirname(f), mode=0o700, exist_ok=True)'},
+ // 5 Dec 2026 audit: kept messages are read back with _aq_event_loads, never a bare pickle.loads (the in-flight journal's
+ // reader changes in engine/patches/2026-12-05-inbound-no-pickle.patch)
+ {file:'gateway/platforms/base.py',name:'kept messages load without running code',from:'\n\nasync def _aq_replay_held(adapter, f):\n    adapter._aq_replaying = True\n    try:\n        work = f + ".replaying-%d" % os.getpid()\n        try:\n            os.rename(f, work)\n        except OSError:\n            return\n        import base64, pickle\n',to:'\n\ndef _aq_event_loads(data):\n    """An inbound message kept on disk (held during a restart, or in flight when an engine stopped) back from its pickle,\n    without running anything the file names (audit 5 Dec 2026). Only the gateway\'s own dataclasses and enums\n    (MessageEvent, SessionSource, MessageType, Platform) and datetime values are rebuilt; anything else (a platform\n    library\'s raw message, or os.system in a doctored file) becomes an inert placeholder, and the raw message is dropped,\n    as the in-flight journal\'s own fallback does."""\n    import dataclasses, datetime, enum, io, pickle, sys\n\n    class _Gone:\n        def __new__(cls, *a, **k):\n            return object.__new__(cls)\n\n        def __init__(self, *a, **k):\n            pass\n\n        def __setstate__(self, state):\n            pass\n\n    class _Only(pickle.Unpickler):\n        def find_class(self, module, name):\n            if "." not in name and module.split(".", 1)[0] in ("gateway", "plugins"):\n                obj = getattr(sys.modules.get(module), name, None)\n                if isinstance(obj, type) and (dataclasses.is_dataclass(obj) or issubclass(obj, enum.Enum)):\n                    return obj\n            if module == "datetime" and name in ("datetime", "date", "time", "timedelta", "timezone"):\n                return getattr(datetime, name)\n            return _Gone\n\n    event = _Only(io.BytesIO(data)).load()\n    if not dataclasses.is_dataclass(event) or isinstance(event, type):\n        raise pickle.UnpicklingError("not a kept message")\n    if isinstance(getattr(event, "raw_message", None), _Gone):\n        event.raw_message = None\n    return event\n\n\nasync def _aq_replay_held(adapter, f):\n    adapter._aq_replaying = True\n    try:\n        work = f + ".replaying-%d" % os.getpid()\n        try:\n            os.rename(f, work)\n        except OSError:\n            return\n        import base64\n'},
+ {file:'gateway/platforms/base.py',name:'kept messages load without running code',from:'                event = pickle.loads(base64.b64decode(blob))\n                await adapter.handle_message(event)\n',to:'                event = _aq_event_loads(base64.b64decode(blob))\n                await adapter.handle_message(event)\n'}];
 
 // one engine file's text → {out (null when nothing changed), applied:[names], errors:[text]}
 export function fixFile(file,src){let out=src;const applied=[],errors=[];

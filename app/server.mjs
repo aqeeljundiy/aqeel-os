@@ -2427,7 +2427,8 @@ const server=createServer(async(req,res)=>{
   if(p==='/ui/adspower'){const u=await me(req);if(!u)return send(res,401,{error:'Sign in first.'});return agentAds.handle(req,res,p,send,{admin:users.isAdmin(u)})}
   if(p.startsWith('/auth/')&&await accountAuth(req,res,p,url))return;
   if(p.startsWith('/auth/')&&await signInRoutes(req,res,p,url))return;
-  if(p==='/auth/logout'&&req.method==='POST')return send(res,200,{ok:true},{'set-cookie':'hui=; '+cookieAttrs(0)});
+  // the page's own header, which a form or link on another site cannot send: no site can sign a person out (audit triage, 5 Dec 2026)
+  if(p==='/auth/logout'&&req.method==='POST')return req.headers['x-hui']!=='1'?send(res,403,{error:'Missing request header.'}):send(res,200,{ok:true},{'set-cookie':'hui=; '+cookieAttrs(0)});
   if(p==='/auth/logout-all'&&req.method==='POST'){const id=cookieId(req);if(!id)return send(res,401,{error:'Sign in first.'});await revokeSessions(id);console.log('signed out everywhere:',id);return send(res,200,{ok:true},{'set-cookie':'hui=; '+cookieAttrs(0)})}
   if(p==='/auth/me'){const u=await me(req);return send(res,u?200:401,{signedIn:!!u,name:u?.name,role:u?.role})}
   if(p.startsWith('/ui/')){
