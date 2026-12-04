@@ -4,7 +4,7 @@
 // channels, automations) and to fetch updates. Downloads are built here from the app's source on the box
 // (~/apps/aqeel-code, filled from this repo's code/ folder by scripts/deploy.sh), with this install's address inside, plus a small installer for Windows and for Mac.
 import {readStore,writeStore} from './store.mjs';
-import {readFile,writeFile,mkdir,readdir,stat,rename} from 'node:fs/promises';
+import {readFile,writeFile,appendFile,mkdir,readdir,stat,rename} from 'node:fs/promises';
 import {repoSlug,DEFAULT_REPO} from './fixer-git.mjs';
 import {randomBytes,createHash} from 'node:crypto';
 import path from 'node:path';
@@ -82,7 +82,7 @@ export function createCode({DATA,SRC,PUBLIC_URL,ROOT}){
  const UFILE=path.join(DATA,'code-usage.json');let ub=null;const day=()=>new Date().toISOString().slice(0,10);
  const uload=async()=>{if(!ub){ub=await readStore(UFILE)}if(ub.day!==day())ub={day:day(),u:{}};return ub};
  async function usedToday(uid){await uload();return ub.u[uid]||0}
- async function addUsage(uid,tokens){await uload();ub.u[uid]=(ub.u[uid]||0)+Math.max(0,Number(tokens)||0);await writeFile(UFILE,JSON.stringify(ub)).catch(()=>{})}
+ async function addUsage(uid,tokens){await uload();ub.u[uid]=(ub.u[uid]||0)+Math.max(0,Number(tokens)||0);await writeStore(UFILE,JSON.stringify(ub)).catch(()=>{})}
  // the guarded browser on a person's own computer: the most recently connected computer of these people (never the AI box's copy)
  function computerOf(uids){let best=null;for(const [k,e] of live)if(uids.includes(e.user)&&Date.now()-e.seen<120000&&!e.box&&!/AI box/.test(e.name||'')&&(!best||e.seen>best[1].seen))best=[k,e];return best?{key:best[0],name:best[1].name}:null}
  function browse(uids,payload,ms=150000){const c=computerOf(uids);if(!c)return Promise.reject(Error('No computer of yours has aqeelOS Code running right now.'));const e=live.get(c.key);
@@ -91,7 +91,7 @@ export function createCode({DATA,SRC,PUBLIC_URL,ROOT}){
  // every Code run, reported by the app after it finishes: who started it, for which agent, in which project, and its tokens
  const RUNS=path.join(DATA,'code-runs.jsonl');
  async function addRun(dev,r){const line={time:Date.now(),user:dev.user,device:dev.name,agent:/^[a-z0-9][a-z0-9_-]{0,63}(--[a-z0-9_-]{1,64})?$/.test(String(r.agent||''))?String(r.agent):'',project:String(r.projectName||r.projectId||'').slice(0,80),provider:String(r.provider||'').slice(0,80),model:String(r.model||'').slice(0,120),input:Math.max(0,+r.input||0),output:Math.max(0,+r.output||0),cache:Math.max(0,+r.cachedInput||0),state:String(r.state||'').slice(0,40)};
-  await mkdir(DATA,{recursive:true});await writeFile(RUNS,JSON.stringify(line)+'\n',{flag:'a'});await addUsage(dev.user,line.input+line.output)}
+  await mkdir(DATA,{recursive:true});await appendFile(RUNS,JSON.stringify(line)+'\n');await addUsage(dev.user,line.input+line.output)}
  async function runs(days,uid){const since=Date.now()-days*86400e3;const out={byPerson:Object.create(null),byAgent:Object.create(null),byProject:Object.create(null)};let text='';   // keys come from what a computer reported
   try{text=await readFile(RUNS,'utf8')}catch{}
   for(const l of text.split('\n')){if(!l)continue;let r;try{r=JSON.parse(l)}catch{continue}if(r.time<since||(uid&&r.user!==uid))continue;

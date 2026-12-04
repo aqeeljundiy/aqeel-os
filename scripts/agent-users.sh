@@ -1356,6 +1356,10 @@ trim_logs(){
 # user, which reaches the folder only through its access list, so every agent's user is named on it (and on files made later:
 # default entries), and a file written private (mode 600: mkstemp) has an empty list mask that hid it from the agent (P&P,
 # 10 Nov: two issues) and is made readable. The folder itself stays closed to every other user.
+# Audit triage row 7 (4 Dec 2026): every agent's user could LIST ~/uploads and so read what was handed to any other agent.
+# The folder is now pass-through only for them (x): an agent opens the file whose path it was given, and cannot see the others.
+# Files made later stay readable (default entry rX); a folder made later inside can be listed by name only once its name is known.
+uploads_acl(){ printf 'u:%s:x,d:u:%s:rX' "$1" "$1"; }
 uploads_fix(){
   local d="$HOMEC/uploads" n u
   [ -d "$d" ] || return 0
@@ -1365,7 +1369,7 @@ uploads_fix(){
   while read -r n; do
     [[ "$n" =~ ^[a-z0-9][a-z0-9_-]{0,28}$ ]] || continue
     u="ag-$n"; u=${u:0:32}; id "$u" >/dev/null 2>&1 || continue
-    as_user "$OWNER" setfacl -m "u:$u:rX,d:u:$u:rX" "$d" 2>/dev/null </dev/null
+    as_user "$OWNER" setfacl -m "$(uploads_acl "$u")" "$d" 2>/dev/null </dev/null
   done < "$REQ"
   return 0
 }
@@ -1439,6 +1443,30 @@ orphan_stop(){
   fi
   kill -"$sig" "$pid" 2>/dev/null
 }
+# Audit triage row 1 (4 Dec 2026): a terminal opened through Dokploy (docker exec) whose page or websocket closes leaves its
+# root bash behind: 408 on 2 Dec, 135 in a 28-hour-old container on 4 Dec, each with no child, its terminal untouched since
+# it opened. Ended here: root bash started by docker exec (parent 0 in the box), on a pts, running nothing, its terminal
+# neither read nor written for AQ_SHELL_IDLE seconds (6 h). HUP is what the closed terminal should have sent; one still there
+# at the next pass gets KILL. A terminal someone types in or that prints anything is never touched.
+# stdin: "pid ppid user tty age comm children idle" per process; prints the pids to end
+idle_shells(){ awk -v lim="${1:-21600}" '$3=="root" && $6=="bash" && $2=="0" && $4 ~ /^pts\// && $7=="0" && $5+0>=lim && $8+0>=lim {print $1}'; }
+shell_sweep(){
+  local now lim=${AQ_SHELL_IDLE:-21600} p pp u t e c a m kids n=0 f="$ORPH/shells.hup" pids
+  now=$(date +%s); mkdir -p "$ORPH"
+  pids=$(ps -eo pid=,ppid=,user:32=,tty=,etimes=,comm= 2>/dev/null | while read -r p pp u t e c; do
+      [ "$u" = root ] && [ "$c" = bash ] && [ "$pp" = 0 ] || continue
+      case "$t" in pts/*) ;; *) continue ;; esac
+      kids=$(ps --ppid "$p" -o pid= 2>/dev/null | wc -l); a=$(stat -c %X "/dev/$t" 2>/dev/null || echo "$now"); m=$(stat -c %Y "/dev/$t" 2>/dev/null || echo "$now")
+      [ "$m" -gt "$a" ] && a=$m
+      echo "$p $pp $u $t $e $c $kids $((now-a))"
+    done | idle_shells "$lim")
+  for p in $pids; do
+    if grep -qx "$p" "$f" 2>/dev/null; then kill -KILL "$p" 2>/dev/null; else kill -HUP "$p" 2>/dev/null; fi; n=$((n+1))
+  done
+  printf '%s\n' $pids > "$f"
+  [ "$n" -gt 0 ] && echo "janitor: ended $n idle root shell(s) left by closed terminals (idle over $((lim/3600)) h)"
+  return 0
+}
 orphan_sweep(){
   local now ps listen estab lines pid ppid user age kind cwd gone ports clients first last start st d f agent act stopped=0 checking=0 what
   now=$(date +%s); ps=$(ps -eo pid=,ppid=,user:32=,etimes=,args= 2>/dev/null)
@@ -1492,18 +1520,19 @@ orphan_sweep(){
 # (deploys need no root). Agents cannot write there. What is checked here: the copy is taken first into root's own folder
 # and only that copy is looked at and installed; one that does not parse is never installed (L6), and aqeelOS is told once;
 # and when root has made the list $PIN, only a copy whose sha256 is in it is installed (then a deploy that changes this
-# script needs root to add the new sum: `sha256sum scripts/agent-users.sh | cut -d' ' -f1 >> $PIN`).
+# script needs root to add the new sum: `sha256sum scripts/agent-users.sh | cut -d' ' -f1 >> $PIN`). scripts/install.sh makes
+# that list (audit triage row 11, 4 Dec 2026), and the refusal tells the owner the command with the sum.
 self_update(){
   [ -f "$SRC" ] && [ "$0" != "$SRC" ] && ! cmp -s "$SRC" "$0" || return 1
-  local t sum why=""
+  local t sum why="" how=""
   mkdir -p /var/lib/aqeelos && t=$(mktemp /var/lib/aqeelos/agent-users.XXXXXX) || return 1
   cat -- "$SRC" > "$t" 2>/dev/null; sum=$(sha256sum < "$t" | cut -d' ' -f1)
   if cmp -s "$t" "$0"; then rm -f -- "$t"; return 1; fi
   bash -n "$t" 2>/dev/null || why="does not parse (bash -n)"
-  [ -z "$why" ] && [ -f "$PIN" ] && ! grep -qx -- "$sum" "$PIN" && why="is not in root's list $PIN"
+  [ -z "$why" ] && [ -f "$PIN" ] && ! grep -qx -- "$sum" "$PIN" && { why="is not in root's list $PIN"; how=" To let it run, read what changed in scripts/agent-users.sh, then as root: echo $sum >> $PIN"; }
   if [ -n "$why" ]; then
     rm -f -- "$t"; mkdir -p "$RST"
-    [ "$(cat "$RST/.update-refused" 2>/dev/null)" = "$sum" ] || { echo "$sum" > "$RST/.update-refused"; report default "root-script-update" "the new copy of the root script ($SRC) $why, so the one running stays. Nothing else is affected." "Root script update refused"; }
+    [ "$(cat "$RST/.update-refused" 2>/dev/null)" = "$sum" ] || { echo "$sum" > "$RST/.update-refused"; report default "root-script-update" "the new copy of the root script ($SRC) $why, so the one running stays. Nothing else is affected.$how" "Root script update refused"; }
     return 1
   fi
   install -m 755 -o root -g root "$t" "$0"; local rc=$?; rm -f -- "$t" "$RST/.update-refused"; return $rc
@@ -1520,5 +1549,5 @@ case "${1:-watch}" in
   reset) ok_name "${2:-}" && echo "$2" | own_add "$RESET" && take_resets ;;
   janitor) janitor ;;
   stop) ok_name "${2:-}" && echo "$2" | own_add "$REQ.stop" && take_stops ;;
-  watch) last=""; n=0; while true; do take_resets; take_stops; take_mem; take_wakes; proxy_up; if [ $((n % 12)) -eq 0 ]; then devtools_fw full; else devtools_fw; fi; [ $((n % 12)) -eq 0 ] && [ -f "$REQ" ] && { janitor; sleep_idle; setup_wake; local_fw; fixer_step; }; [ $((n % 720)) -eq 0 ] && [ -f "$REQ" ] && trim_logs; [ $((n % 60)) -eq 0 ] && [ -f "$REQ" ] && { uploads_fix; orphan_sweep; }; [ $((n % 6)) -eq 0 ] && { date +%s | own_put "$ALIVE"; }; self_update && exec "$0" watch; s=$(stat -c %Y "$REQ" 2>/dev/null || echo none); if [ "$s" != "$last" ]; then once; last=$s; fi; n=$((n+1)); [ $((n % 6)) -eq 0 ] && [ -f "$REQ" ] && screens; sleep 5; done ;;
+  watch) last=""; n=0; while true; do take_resets; take_stops; take_mem; take_wakes; proxy_up; if [ $((n % 12)) -eq 0 ]; then devtools_fw full; else devtools_fw; fi; [ $((n % 12)) -eq 0 ] && [ -f "$REQ" ] && { janitor; sleep_idle; setup_wake; local_fw; fixer_step; }; [ $((n % 720)) -eq 0 ] && [ -f "$REQ" ] && trim_logs; [ $((n % 60)) -eq 0 ] && [ -f "$REQ" ] && { uploads_fix; orphan_sweep; }; [ $((n % 60)) -eq 0 ] && shell_sweep; [ $((n % 6)) -eq 0 ] && { date +%s | own_put "$ALIVE"; }; self_update && exec "$0" watch; s=$(stat -c %Y "$REQ" 2>/dev/null || echo none); if [ "$s" != "$last" ]; then once; last=$s; fi; n=$((n+1)); [ $((n % 6)) -eq 0 ] && [ -f "$REQ" ] && screens; sleep 5; done ;;
 esac

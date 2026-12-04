@@ -24,6 +24,7 @@
 //    folder and stops leftover scratch servers.
 // The parts that only decide are exported and tested in scripts/box-ops.test.mjs.
 import {writeStore,readStore} from './store.mjs';
+import {singleFlight} from './loop-guard.mjs';
 import {readFile,writeFile,readdir,stat,lstat,rm,open,rename,chmod,mkdir} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import path from 'node:path';
@@ -178,5 +179,6 @@ export function createBoxOps({HOME,DATA,HERMES_HOME,fileIssue=null,TMP='/tmp',ke
  async function tick(){await uploadsReadable().catch(e=>console.warn('box: uploads',e.message));await writeBusy().catch(e=>console.warn('box: busy',e.message));await writeLimits().catch(e=>console.warn('box: limits',e.message));await intake().catch(e=>console.warn('box: issues',e.message));await load();
   if(!st.expiredAt||Date.now()-st.expiredAt>864e5)await expire().catch(e=>console.warn('box: expire',e.message));
   if(!st.tmpAt||Date.now()-st.tmpAt>6*36e5)await pruneTmp().catch(e=>console.warn('box: tmp',e.message))}
- function start(){uploadsReadable().catch(()=>{});setTimeout(()=>writeLimits().catch(()=>{}),10000).unref?.();setTimeout(()=>tick().catch(()=>{}),30000).unref?.();setInterval(()=>tick().catch(()=>{}),60000).unref?.()}
+ // one tick at a time (audit triage row 12): a tick slower than a minute is skipped over, not started again on top of itself
+ function start(){const once=singleFlight(tick);uploadsReadable().catch(()=>{});setTimeout(()=>writeLimits().catch(()=>{}),10000).unref?.();setTimeout(once,30000).unref?.();setInterval(once,60000).unref?.()}
  return {intake,janitor,screens,agentMemory,expire,pruneTmp,uploadsReadable,tick,start,writeLimits,awake,writeBusy,wake,stopAll}}

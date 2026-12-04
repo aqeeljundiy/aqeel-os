@@ -44,7 +44,9 @@ class GeminiSubscriptionProfile(ProviderProfile):
 
 profile = GeminiSubscriptionProfile(
     name="gemini-subscription",
-    aliases=("gemini-cli", "google-ai-pro"),
+    # not "google-ai-pro": that name is the Antigravity provider's (audit triage row 15, 4 Dec 2026); two plugins claiming it
+    # meant whichever registered last won
+    aliases=("gemini-cli",),
     display_name="Gemini (Google AI subscription)",
     description="Gemini through your Google AI Pro or Ultra plan, via the official Gemini CLI",
     signup_url="https://one.google.com/about/ai-premium",

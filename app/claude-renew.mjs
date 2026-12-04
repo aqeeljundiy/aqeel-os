@@ -27,6 +27,7 @@
 // working earlier, kept in memory only, and the account's own .credentials.json.bak-* files); a copy whose refresh
 // token still works, or whose access token still answers, is put back. Otherwise the account shows Needs sign-in
 // with Reconnect. Tokens are never logged.
+import {atomicWrite} from './store.mjs';
 import {spawn} from 'node:child_process';
 import {readFile,writeFile,rename,mkdir,rmdir,stat,utimes,realpath,readdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
@@ -55,7 +56,7 @@ export function createClaudeRenew({accounts,busy=()=>false,live=false}){
   const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error('Anthropic answered '+r.status+(j.error?' '+j.error:''));e.dead=r.status===400||r.status===401;throw e}if(!j.access_token)throw new Error('Anthropic sent no token');return j}
  const refresh=c=>post({grant_type:'refresh_token',refresh_token:c.refreshToken,client_id:CLIENT_ID,...(Array.isArray(c.scopes)&&c.scopes.length?{scope:c.scopes.join(' ')}:{})});
  const works=async c=>{try{const r=await fetch('https://api.anthropic.com/api/oauth/usage',{headers:{authorization:'Bearer '+c.accessToken,'anthropic-beta':'oauth-2025-04-20','user-agent':'claude-code/2.1.0'},signal:AbortSignal.timeout(15000)});return r.ok||r.status===429}catch{return false}};   // 429: Anthropic only limits its usage call (seen 5 Nov 2026), the token itself is fine; the caller only asks about tokens that have not run out
- async function write(f,j){const t=f+'.'+process.pid+'.'+Date.now()+'.tmp';await writeFile(t,JSON.stringify(j),{mode:0o600});await rename(t,f)}
+ async function write(f,j){await atomicWrite(f,JSON.stringify(j),{mode:0o600})}
  const merged=(j,c,r)=>({...j,claudeAiOauth:{...c,accessToken:r.access_token,refreshToken:r.refresh_token||c.refreshToken,expiresAt:Date.now()+(Number(r.expires_in)||3600)*1000,...(r.scope?{scopes:String(r.scope).split(' ').filter(Boolean)}:{})}});
  // all three locks, then fn(); null when one is busy (the next minute tries again)
  async function locked(dir,fn){if(noFlock)return null;let relE;

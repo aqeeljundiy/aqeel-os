@@ -196,6 +196,8 @@ app.whenReady().then(()=>{
 // ---------- the app updates itself: aqeelOS says which version is current; the installer comes with your sign-in ----------
 const newer=(a,b)=>{const x=String(a).split('.').map(Number),y=String(b).split('.').map(Number);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)>(y[i]||0)}return false};
 let offered='';
+// what build.mjs stamped into the app (aqeelos.json next to the bundled Code): where its releases live
+const stamped=()=>{try{return JSON.parse(fs.readFileSync(path.join(BUNDLED,'aqeelos.json'),'utf8')).aqeelos||{}}catch{return {}}};
 async function checkAppUpdate(){if(DEV||!win||!HOME_URL||!win.webContents.getURL().startsWith(HOME_URL))return;try{
  const v=await win.webContents.executeJavaScript("fetch('/ui/code/app-version',{headers:{'x-hui':'1'},credentials:'same-origin'}).then(r=>r.ok?r.json():{}).catch(()=>({}))");
  const want=v?.[process.platform==='darwin'?'mac':'windows'];if(!want||!newer(want,app.getVersion())||offered===want)return;offered=want;
@@ -203,6 +205,9 @@ async function checkAppUpdate(){if(DEV||!win||!HOME_URL||!win.webContents.getURL
  if(r.response!==0)return;
  const to=path.join(app.getPath('temp'),process.platform==='darwin'?'aqeelOS.dmg':'aqeelOS-Setup.exe');
  win.webContents.session.once('will-download',(e,item)=>{item.setSavePath(to);item.once('done',(ev,state)=>{if(state!=='completed'){dialog.showErrorBox(appName(),'The update did not download. Try again later.');offered='';return}
-  if(process.platform==='win32'){spawn(to,['/S','--force-run'],{detached:true,stdio:'ignore'}).unref();app.isQuitting=true;app.quit()}else shell.openPath(to)})});
+  // run only what matches the release's own checksum, read from GitHub, not from the server (update-check.cjs)
+  require('./update-check.cjs').verifyUpdate({file:to,name:path.basename(to),version:want,releases:stamped().releases,get:async u=>{const r=await fetch(u,{signal:AbortSignal.timeout(20000)});if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}}).then(chk=>{
+   if(!chk.ok){fs.rm(to,{force:true},()=>{});dialog.showErrorBox(appName(),'The update was not installed: '+chk.why+'. Try again later.');return}
+   if(process.platform==='win32'){spawn(to,['/S','--force-run'],{detached:true,stdio:'ignore'}).unref();app.isQuitting=true;app.quit()}else shell.openPath(to)},e=>{fs.rm(to,{force:true},()=>{});dialog.showErrorBox(appName(),'The update was not installed: '+e.message)})})});
  win.webContents.downloadURL(HOME_URL+'/ui/code/download/'+(process.platform==='darwin'?'mac':'windows'))}catch(e){console.warn('app update:',e.message)}}
 app.whenReady().then(()=>{setTimeout(checkAppUpdate,90000);setInterval(checkAppUpdate,6*3600e3)});

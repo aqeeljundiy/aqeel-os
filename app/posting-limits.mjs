@@ -19,7 +19,7 @@
 //  - POST /posting-cancel {ticket}: nothing was posted (only before sending).
 // Limits per kind: rules.subjects = {comment:{perDay,perHour,gapMin,...},dm:{...},thread:{...},reply:{...}}; each inherits the agent's rule for
 // what it does not set. With no subjects the one rule governs every kind, as before. A kind without a rule may not post.
-import {readStore,writeStore} from './store.mjs';
+import {readStore,writeStore,atomicWrite} from './store.mjs';
 import {readFile,writeFile,mkdir,rename,stat,mkdtemp,rm,chmod} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
@@ -149,7 +149,7 @@ export function createPostingLimits({DATA,WORK,HERMES_HOME,PORT,live=true,reconn
  const posts=new Map();
  const logFile=a=>path.join(LOGS,a+'.json');
  async function entries(a){if(!posts.has(a)){let l=[];try{l=JSON.parse(await readFile(logFile(a),'utf8'))}catch{}posts.set(a,l)}return posts.get(a)}
- async function keep(a){const l=(await entries(a)).filter(e=>now()-e.at<14*864e5);posts.set(a,l);await mkdir(LOGS,{recursive:true});await writeFile(logFile(a)+'.tmp',JSON.stringify(l));await rename(logFile(a)+'.tmp',logFile(a))}
+ async function keep(a){const l=(await entries(a)).filter(e=>now()-e.at<14*864e5);posts.set(a,l);await atomicWrite(logFile(a),JSON.stringify(l))}
  const rulesOf=async a=>{await load();return db.agents[a]?clean(db.agents[a]):null};
  const stopped=async(a,r)=>!!(r.stopFile&&await stat(path.join(WORK,a,r.stopFile)).catch(()=>null));
  const gateName='aqeelos-posting-gate.sh',gatePath=a=>path.join(a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a),'scripts',gateName);

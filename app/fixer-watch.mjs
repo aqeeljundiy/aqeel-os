@@ -6,6 +6,7 @@
 // file the run changed, added or removed is put back at once unless the run was allowed to (issues.mjs decides: it
 // listed the file AND the issue was typed by an admin or approved by the owner). The fixer's version is kept in the
 // run folder so a person can look at what it wanted.
+import {atomicWrite} from './store.mjs';
 import {readFile,writeFile,mkdir,readdir,copyFile,lstat,rm,chmod} from 'node:fs/promises';
 import path from 'node:path';import {createHash} from 'node:crypto';
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -33,7 +34,7 @@ export function createFixerWatch({list=async()=>[],log=()=>{}}={}){
  // before the run: a copy of every protected file in <dir>/watch (mode 700/600)
  async function snapshot(dir){const w=path.join(dir,'watch');await mkdir(w,{recursive:true,mode:0o700});const idx=[];let k=0;
   for(const {file:f,shared} of await list()){const s=await state(f);const e={file:f,shared:!!shared,gone:!!s.gone,hash:s.hash||null,mode:s.mode||null};if(s.b){e.copy='f'+(k++);await writeFile(path.join(w,e.copy),s.b,{mode:0o600})}idx.push(e)}
-  await writeFile(path.join(w,'index.json'),JSON.stringify(idx),{mode:0o600});return idx.length}
+  await atomicWrite(path.join(w,'index.json'),JSON.stringify(idx),{mode:0o600});return idx.length}
  // after the run: [{file, how:'changed'|'removed'|'added', shared}] for what differs (new files in the protected folders included)
  async function changed(dir){const w=path.join(dir,'watch');let idx;try{idx=JSON.parse(await readFile(path.join(w,'index.json'),'utf8'))}catch{return []}
   const out=[],known=new Set(idx.map(e=>e.file));
