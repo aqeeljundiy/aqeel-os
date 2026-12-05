@@ -121,7 +121,7 @@ export function createBackupModels({DATA,HERMES_HOME,live=false,agents,acc,readC
  const load=async()=>{if(!db){db=await readStore(FILE);for(const k of ['offsets','p','wrote','lists','told'])db[k]||={};db.history||=[]}return db};
  let saving=Promise.resolve();const save=()=>saving=saving.then(async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(db,null,1))}).catch(e=>console.warn('backup models: saving',e.message));
  // a provider in an outage: its priority entries are no one's backup and no one's way back up (auto-switch)
- const providerOf=k=>k.startsWith('claude:')?PLUGIN:k.slice(2);
+ const providerOf=k=>k.startsWith('claude:')?PLUGIN:k.slice(2).split('#')[0];
  const held=k=>!!db?.p?.[providerOf(k)]?.on;
  const byHand=(d,profile,after=0)=>{const e=(d.events||[]).find(x=>x.profile===profile);return e?.why==='Chosen by hand'&&e.t>=after};
 
@@ -138,7 +138,7 @@ export function createBackupModels({DATA,HERMES_HOME,live=false,agents,acc,readC
   // a Claude entry can only be this agent's own Claude account (the engine's Claude sign-in is one per agent)
   const usable=e=>{if(so[e.key]||/^(rejected|credit)$/.test(ks[e.key]?.state||''))return null;
    if(e.key.startsWith('claude:')){if(e.key.slice(7)!==assigned||!det[assigned]?.signedIn)return null;const p=provs.find(x=>x.slug===PLUGIN);return p?{provider:PLUGIN,models:p.models||[]}:null}
-   const p=provs.find(x=>x.slug===e.key.slice(2));return p&&(p.models||[]).length?{provider:p.slug,models:p.models}:null};
+   const p=provs.find(x=>x.slug===e.key.slice(2).split('#')[0]);return p&&(p.models||[]).length?{provider:p.slug,models:p.models}:null};
   return {cur,route:r,list:backupList({priority:acc.orderOf?acc.orderOf(d,profile):d.priority||[],cur,curProvider:r.provider,usable,modelOk:(p,m)=>modelOk(profile,p,m),held})}}
  // what the engine needs to keep an agent on its model (route-order.mjs); it ignores a file older than 15 minutes, and a test copy writes none
  async function writePolicy(profile,d,det){if(!live)return;
@@ -220,7 +220,7 @@ export function createBackupModels({DATA,HERMES_HOME,live=false,agents,acc,readC
   p.model||=p.lastModel||'';p.brand=brand||brandOf(slug,p.model);p.pinned=pinned;await save();const moved=Object.keys(p.moved);
   console.log('backup models:',p.brand,'outage ('+p.why+'); moved',moved.join(', ')||'nobody',Object.keys(p.jobs).length?'and '+Object.keys(p.jobs).length+' pinned schedule(s)':'');sync('outage').catch(()=>{});
   if(moved.length&&!db.told[slug+':'+now+':start']){db.told[slug+':'+now+':start']=Date.now();await save();
-   await tell(p.brand+' kept dropping; agents moved to '+names(to.length?to:['their fallback'])+' at '+clock(now),{topic:'outage|'+p.provider,info:to.length>0,detail:p.why[0].toUpperCase()+p.why.slice(1)+'. Moved: '+moved.map(nameOf).join(', ')+(pinned.length?'. Left where they were put by hand: '+pinned.map(nameOf).join(', '):'')+'. aqeelOS tries '+p.brand+' every 5 minutes and moves them back once it works again.',whatsapp:!to.length}).catch(e=>console.warn('backup models: telling the owner',e.message))}}
+   await tell(p.brand+' kept dropping; agents moved to '+names(to.length?to:['their fallback'])+' at '+clock(now),{topic:'outage|'+slug,info:to.length>0,detail:p.why[0].toUpperCase()+p.why.slice(1)+'. Moved: '+moved.map(nameOf).join(', ')+(pinned.length?'. Left where they were put by hand: '+pinned.map(nameOf).join(', '):'')+'. aqeelOS tries '+p.brand+' every 5 minutes and moves them back once it works again.',whatsapp:!to.length}).catch(e=>console.warn('backup models: telling the owner',e.message))}}
  async function end(slug,now){const d=await acc.load(),p=rec(slug),back=[],stay=[];
   for(const [profile,m] of Object.entries(p.moved||{})){if(m.would)continue;const cur=await acc.entryOf(d,profile).catch(()=>null);
    // someone moved it since (by hand, or the usage switch): it stays where it is now
@@ -235,7 +235,7 @@ export function createBackupModels({DATA,HERMES_HOME,live=false,agents,acc,readC
   const since=p.since;p.on=false;p.ends=[...(p.ends||[]),now].slice(-10);db.history=[{provider:slug,brand:p.brand,since,until:now,moved:Object.keys(p.moved||{}),why:p.why},...db.history].slice(0,20);p.moved={};p.model='';p.home='';await save();
   console.log('backup models:',p.brand,'works again; moved back',back.join(', ')||'nobody',jobsBack?'and '+jobsBack+' pinned schedule(s)':'');sync('outage over').catch(()=>{});
   if((back.length||stay.length)&&!db.told[slug+':'+since+':end']){db.told[slug+':'+since+':end']=Date.now();await save();
-   await tell(p.brand+' works again; agents are back on '+p.brand+' at '+clock(now),{info:true,resolve:'outage|'+p.provider,detail:'It was dropping from '+clock(since)+' to '+clock(now)+'.'+(back.length?' Moved back: '+back.map(nameOf).join(', ')+'.':'')+(stay.length?' Left where they are now (moved since): '+stay.map(nameOf).join(', ')+'.':''),whatsapp:true}).catch(e=>console.warn('backup models: telling the owner',e.message))}}
+   await tell(p.brand+' works again; agents are back on '+p.brand+' at '+clock(now),{info:true,resolve:'outage|'+slug,detail:'It was dropping from '+clock(since)+' to '+clock(now)+'.'+(back.length?' Moved back: '+back.map(nameOf).join(', ')+'.':'')+(stay.length?' Left where they are now (moved since): '+stay.map(nameOf).join(', ')+'.':''),whatsapp:true}).catch(e=>console.warn('backup models: telling the owner',e.message))}}
  // a one-word question to the provider through the engine; a good answer counts as a call that worked, none as a failed reply
  async function tryIt(slug,now){const p=rec(slug);p.lastProbe=now;const ok=await probe({provider:slug,model:p.model||'',home:homeOf(p.home||'default')}).catch(()=>false);
   note(p,{t:Date.now(),kind:ok?'ok':'fail',sid:'probe-'+now});p.probes=[{t:now,ok},...(p.probes||[])].slice(0,12);console.log('backup models: tried',p.brand||slug,ok?'(it answered)':'(no answer)')}

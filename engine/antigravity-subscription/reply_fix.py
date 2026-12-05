@@ -202,3 +202,29 @@ def loop_safe(create):
             return create(*args, **kwargs)
         return asyncio.to_thread(create, *args, **kwargs)
     return wrapped
+
+
+# 1 Dec 2026: Gemini neon looped for over an hour ignoring [aqeelOS turn stop], and sometimes returns empty replies across
+# every Google account. Step down once to a calmer Gemini model on the same Google plan (same family, no extra account needed).
+NEON_FALLBACK_MODEL = "gemini-3.8-flash-high"
+LOOP_FALLBACK_STOPS = 2
+
+
+def turn_stop_count(messages) -> int:
+    """Count [aqeelOS turn stop] tool results in the current turn (after the last user message)."""
+    msgs = list(messages or [])
+    last_user = max((i for i, m in enumerate(msgs) if isinstance(m, dict) and m.get("role") == "user"), default=-1)
+    return sum(
+        1 for m in msgs[last_user + 1:]
+        if isinstance(m, dict) and m.get("role") == "tool" and "[aqeelOS turn stop]" in str(m.get("content") or "")
+    )
+
+
+def fallback_model_for(model, *, turn_stops: int = 0, empty: bool = False):
+    """A calmer Gemini model on the same Google plan when Gemini neon loops past turn_stop or returns empty; else None."""
+    m = str(model or "").strip().lower()
+    if not m or m == NEON_FALLBACK_MODEL or "neon" not in m:
+        return None
+    if empty or turn_stops >= LOOP_FALLBACK_STOPS:
+        return NEON_FALLBACK_MODEL
+    return None

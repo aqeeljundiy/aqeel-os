@@ -27,9 +27,9 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from .reply_fix import clean as _clean, whole as _whole, retry_note as _retry_note, with_retries as _with_retries, engine_call, with_calls as _with_calls, own_turn as _own_turn, loop_safe as _loop_safe
+    from .reply_fix import clean as _clean, whole as _whole, retry_note as _retry_note, with_retries as _with_retries, engine_call, with_calls as _with_calls, own_turn as _own_turn, loop_safe as _loop_safe, turn_stop_count as _turn_stop_count, fallback_model_for as _fallback_model
 except ImportError:  # loaded as a plain module (the engine's plugin loader or a test)
-    from reply_fix import clean as _clean, whole as _whole, retry_note as _retry_note, with_retries as _with_retries, engine_call, with_calls as _with_calls, own_turn as _own_turn, loop_safe as _loop_safe
+    from reply_fix import clean as _clean, whole as _whole, retry_note as _retry_note, with_retries as _with_retries, engine_call, with_calls as _with_calls, own_turn as _own_turn, loop_safe as _loop_safe, turn_stop_count as _turn_stop_count, fallback_model_for as _fallback_model
 from providers import register_provider
 from providers.base import ProviderProfile
 
@@ -139,7 +139,9 @@ def _write_state(change) -> None:
         st = _read_state()
         change(st)
         with contextlib.suppress(Exception):
-            _STATE.write_text(json.dumps(st))
+            tmp = _STATE.with_name(f"{_STATE.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps(st), encoding="utf-8")
+            os.replace(tmp, _STATE)
 
 
 def order_accounts(accounts: list[dict], state: dict, now: float) -> list[dict]:
@@ -183,9 +185,15 @@ def _make_client_class():
             # awaitable for the engine's async callers (the image tool), unchanged for everyone else; reply_fix.loop_safe
             self.chat.completions.create = _loop_safe(self._create_chat_completion)
 
-        def _create_chat_completion(self, *, messages=None, **kw):
+        def _create_chat_completion(self, *, messages=None, model=None, **kw):
+            # 1 Dec 2026: if Gemini neon keeps calling tools after [aqeelOS turn stop] fired in this turn, step down
+            # to a calmer Gemini model on the same plan so it reads the stop and answers instead of looping
+            fb = _fallback_model(model, turn_stops=_turn_stop_count(messages))
+            if fb:
+                logging.getLogger("aqeelos.antigravity").warning("aqeelos-agy-loop-fallback from=%s to=%s", model, fb)
+                model = fb
             # Gemini sees its own earlier tool calls with their arguments (reply_fix.with_calls, 21 Nov 2026)
-            return super()._create_chat_completion(messages=_with_calls(messages or []), **kw)
+            return super()._create_chat_completion(messages=_with_calls(messages or []), model=model, **kw)
 
         def _run_prompt(self, prompt_text: str, *, timeout_seconds: float, model: str | None = None) -> tuple[str, str]:
             # a stop because Gemini reached for an agy tool of its own is tried once more, told to write the call as text
@@ -202,8 +210,24 @@ def _make_client_class():
                     logging.getLogger("aqeelos.antigravity").warning("aqeelos-agy-account-failed account=%s model=%s error=%s", acct["id"], model, str(e)[:300])
                     # out of quota: rests an hour; an extra account whose sign-in stopped working: rests 6 hours (Models › Accounts says so)
                     # a model this account's plan does not offer: rests 6 hours and the request goes on to the next account
-                    if str(e) == "Antigravity: empty answer" and n + 1 < len(accts):
-                        continue
+                    if str(e) == "Antigravity: empty answer":
+                        if n + 1 < len(accts):
+                            continue
+                        fb = _fallback_model(model, empty=True)
+                        if fb:
+                            logging.getLogger("aqeelos.antigravity").warning("aqeelos-agy-empty-fallback from=%s to=%s account=%s", model, fb, accts[0]["id"])
+                            try:
+                                out = _with_retries(lambda t: self._run_once(t, timeout_seconds=timeout_seconds, model=fb, home=accts[0]["home"]), prompt_text)
+                                acct = accts[0]
+                            except RuntimeError:
+                                raise e
+                            else:
+                                day = time.strftime("%Y-%m-%d", time.gmtime())
+                                _write_state(lambda st: st.__setitem__("used", {day: {**((st.get("used") or {}).get(day) or {}), acct["id"]: int(((st.get("used") or {}).get(day) or {}).get(acct["id"], 0)) + 1}}))
+                                AQEELOS_LAST_ACCOUNT[threading.get_ident()] = acct["id"]
+                                if len(AQEELOS_LAST_ACCOUNT) > 256:
+                                    AQEELOS_LAST_ACCOUNT.clear()
+                                return out
                     missing = bool(_MODEL_MISSING.search(str(e)))
                     if missing and offers(acct["home"], _split_model(model)[0]) is not False:
                         # 22 Nov 2026: agy said "not recognized" for a model its own list shows (its list failed to load on a busy
@@ -212,9 +236,10 @@ def _make_client_class():
                         if n + 1 < len(accts):
                             continue
                     rest = quota_rest(str(e)) if _QUOTA.search(str(e)) else 6 * 3600 if missing or acct["id"] != "main" and re.search(r"auth|sign.?in|unauthori[sz]ed|\b401\b", str(e), re.I) else 0
-                    if n + 1 < len(accts) and rest:
+                    if rest:
                         _write_state(lambda st: st.setdefault("cool", {}).__setitem__(acct["id"], time.time() + rest))
-                        continue
+                        if n + 1 < len(accts):
+                            continue
                     raise
                 day = time.strftime("%Y-%m-%d", time.gmtime())
                 _write_state(lambda st: st.__setitem__("used", {day: {**((st.get("used") or {}).get(day) or {}), acct["id"]: int(((st.get("used") or {}).get(day) or {}).get(acct["id"], 0)) + 1}}))
@@ -242,6 +267,21 @@ def _make_client_class():
                 args += ["--effort", effort]
             proc = subprocess.Popen(args, cwd=str(work), env=_env(home), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, text=True, encoding="utf-8")
+            stderr_chunks = []
+            def _drain_stderr():
+                try:
+                    if proc.stderr:
+                        while True:
+                            chunk = proc.stderr.read(4096)
+                            if not chunk:
+                                break
+                            stderr_chunks.append(chunk)
+                            if sum(len(x) for x in stderr_chunks) > 32768:
+                                stderr_chunks[:] = ["".join(stderr_chunks)[-8192:]]
+                except Exception:
+                    pass
+            stderr_thread = threading.Thread(target=_drain_stderr, daemon=True)
+            stderr_thread.start()
             with self._active_process_lock:
                 self._active_processes.add(proc)
             conv_id, steps, final, error, tool_seen = "", {}, None, "", ""
@@ -305,8 +345,9 @@ def _make_client_class():
                 timer.cancel()
                 with self._active_process_lock:
                     self._active_processes.discard(proc)
+                stderr_thread.join(timeout=2)
                 fell_back = log.exists() and bool(_FALLBACK_MARK.search(log.read_text(encoding="utf-8", errors="replace")))
-                stderr = (proc.stderr.read() if proc.stderr else "")[-600:]
+                stderr = "".join(stderr_chunks)[-600:]
                 shutil.rmtree(work, ignore_errors=True)
                 if conv_id:   # agy's own copy of the conversation: aqeelOS keeps the chat, agy keeps nothing
                     agy_home = _agy_dir(home)

@@ -6,19 +6,26 @@
 # everything is the owner's ...
 *                               @aqeeljundiy
 
-# ... except what a fixer may change by itself: the app, tests, engine patches
+# ... except what a fixer may change by itself: the app and new tests
 /app/
 /scripts/*.test.mjs
-/engine/patches/
 
-# ... and back under the owner inside the app: the fixers, sign-in, sessions, rights, updates, keys
+# ... and back under the owner inside the app: router, fixers, sign-in, sessions, rights, payments, updates, keys
+/app/server.mjs                 @aqeeljundiy
 /app/cloud-fixer.mjs            @aqeeljundiy
 /app/issues.mjs                 @aqeeljundiy
 /app/fixer-git.mjs              @aqeeljundiy
 /app/fixer-watch.mjs            @aqeeljundiy
+/app/fixer-actions.mjs          @aqeeljundiy
+/app/fixer-sandbox.mjs          @aqeeljundiy
 /app/untrusted.mjs              @aqeeljundiy
 /app/users.mjs                  @aqeeljundiy
+/app/role-scope.mjs             @aqeeljundiy
 /app/account-auth.mjs           @aqeeljundiy
+/app/signin-guard.mjs           @aqeeljundiy
+/app/signin-routes.mjs          @aqeeljundiy
+/app/access.mjs                 @aqeeljundiy
+/app/access-routes.mjs          @aqeeljundiy
 /app/proxy-agent.mjs            @aqeeljundiy
 /app/agent-settings.mjs         @aqeeljundiy
 /app/agent-access.mjs           @aqeeljundiy
@@ -28,6 +35,35 @@
 /app/local-owner.mjs            @aqeeljundiy
 /app/secret-links.mjs           @aqeeljundiy
 /app/code.mjs                   @aqeeljundiy
+/app/code-device-routes.mjs     @aqeeljundiy
+/app/code-online.mjs            @aqeeljundiy
 /app/backup.mjs                 @aqeeljundiy
 /app/live.mjs                   @aqeeljundiy
 /app/apply-on-start.mjs         @aqeeljundiy
+/app/kirim-guard.mjs            @aqeeljundiy
+/app/payment-callbacks.mjs      @aqeeljundiy
+/app/payment-providers.mjs      @aqeeljundiy
+/app/customer-tools.mjs         @aqeeljundiy
+/app/screens.mjs                @aqeeljundiy
+/app/share.mjs                  @aqeeljundiy
+/app/safe-write.mjs             @aqeeljundiy
+# + 4 Dec 2026 (audit triage row 3): signatures, state, root-script requests, plugin code, route modules
+/app/relay.mjs                  @aqeeljundiy
+/app/relay-keys.mjs             @aqeeljundiy
+/app/relay-heal.mjs             @aqeeljundiy
+/app/box-ops.mjs                @aqeeljundiy
+/app/memwatch.mjs               @aqeeljundiy
+/app/agent-defaults.mjs         @aqeeljundiy
+/app/plugin-sync.mjs            @aqeeljundiy
+/app/plugin-host.mjs            @aqeeljundiy
+/app/plugin-host.js             @aqeeljundiy
+/app/store.mjs                  @aqeeljundiy
+/app/shutdown.mjs               @aqeeljundiy
+/app/sharing.mjs                @aqeeljundiy
+/app/static-serve.mjs           @aqeeljundiy
+/app/system-routes.mjs          @aqeeljundiy
+/app/abilities-routes.mjs       @aqeeljundiy
+/app/oauth-callback-routes.mjs  @aqeeljundiy
+/app/channels-routes.mjs        @aqeeljundiy
+/app/mcp-secrets-routes.mjs     @aqeeljundiy
+/app/hooks-routes.mjs           @aqeeljundiy

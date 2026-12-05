@@ -25,7 +25,7 @@ const FV={view:store.get('filesView','grid'),sort:store.get('filesSort','name'),
 PAGES.files=async(p,el)=>{const stale=pageTok(el);
  if(S._fileAgent!==fAgent()){const first=S._fileAgent===undefined;S._fileAgent=fAgent();if(first||S.me?.admin!==false||!S.filePath)S.filePath=fWork();S._placesOk=null}   // a member's folder is theirs, not the agent's: picking another agent keeps them where they are
  // quick places that exist (Workspace and Home always); checked once per agent
- if(!S._placesOk){const all=placesFor();S._placesOk=new Set([fWork(),FILE_HOME]);UI('/ui/files/exist',{method:'POST',body:{paths:all.map(x=>x[1])}}).then(r=>{for(const x of r.exist||[])S._placesOk.add(x);paintPlaces()}).catch(()=>{S._placesOk=new Set(all.map(x=>x[1]));paintPlaces()})}
+ if(!S._placesOk){const all=placesFor();S._placesOk=new Set([fWork(),FILE_HOME]);UI('/ui/files/exist',{method:'POST',body:{paths:all.map(x=>x[1])},noBust:true}).then(r=>{for(const x of r.exist||[])S._placesOk.add(x);paintPlaces()}).catch(()=>{S._placesOk=new Set(all.map(x=>x[1]));paintPlaces()})}
  const path=S.filePath||fWork();let d;
  // the engine can lock Files to one folder (a hosted box): then it opens there and offers nothing above it
  try{d=await H('/files'+qp({path}))}catch(e){if(e.stale)throw e;if(stale())return;if(path!==FILE_HOME){S.filePath=FILE_HOME;toast(S._fileJump?'Couldn’t open '+path+'. It may not exist, or it is not yours.':'That folder doesn’t exist yet','err');S._fileJump=false;return PAGES.files(p,el)}try{d=await H('/files')}catch{throw e}}

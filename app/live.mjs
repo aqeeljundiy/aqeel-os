@@ -75,18 +75,18 @@ export function createLive({DATA,DOMAIN='app.localhost',SECRET,PUBLIC_URL,AUTH_U
   if(typeof cur!=='string'||!cur.includes('routers:'))return;const next=withPrivate(cur,a.visibility==='private');if(next!==cur)await dk('application.updateTraefikConfig',{applicationId:a.appId,traefikConfig:next})}
  // signed passes: a short one in the address (from aqeelOS to the app), a longer one as the app's own cookie
  const sign=s=>createHmac('sha256',SECRET).update('live|'+s).digest('base64url');
- const pass=(host,uid,ms)=>{const v=host+'|'+uid+'|'+(Date.now()+ms);return Buffer.from(v).toString('base64url')+'.'+sign(v)};
- const readPass=(t,host)=>{const [b,s]=String(t||'').split('.');if(!b||!s)return null;const v=Buffer.from(b,'base64url').toString();const want=sign(v);
-  if(want.length!==s.length||!timingSafeEqual(Buffer.from(want),Buffer.from(s)))return null;const [h,uid,exp]=v.split('|');return h===host&&+exp>Date.now()?uid:null};
+ const pass=(host,uid,ms)=>{const now=Date.now(),v=host+'|'+uid+'|'+(now+ms)+'|'+now;return Buffer.from(v).toString('base64url')+'.'+sign(v)};
+ const readPass=(t,host,revokedAt)=>{const [b,s]=String(t||'').split('.');if(!b||!s)return null;const v=Buffer.from(b,'base64url').toString();const want=sign(v);
+  if(want.length!==s.length||!timingSafeEqual(Buffer.from(want),Buffer.from(s)))return null;const [h,uid,exp,iat]=v.split('|');if(h!==host||!(+exp>Date.now()))return null;const cut=revokedAt?revokedAt(uid):0;if(cut&&(+iat||+exp-7*DAY)<cut)return null;return uid};
  const appByHost=host=>{const m=new RegExp('^([a-z0-9-]+)\\.'+DOMAIN.replace(/\./g,'\\.')+'$').exec(String(host||'').toLowerCase().split(':')[0]);return m&&db?.apps.find(a=>a.slug===m[1])};
  // GET /live-auth from Traefik: 200 lets the request through; anything else goes back to the visitor as is
- async function auth(req,res,userById){await load();const h=req.headers,host=String(h['x-forwarded-host']||'').split(',')[0].trim(),uri=String(h['x-forwarded-uri']||'/');
+ async function auth(req,res,userById,revokedAt){await load();const h=req.headers,host=String(h['x-forwarded-host']||'').split(',')[0].trim(),uri=String(h['x-forwarded-uri']||'/');
   const a=appByHost(host);if(!a||a.visibility!=='private'){res.writeHead(200);return res.end()}
   const back='https://'+host+uri;const ok=async uid=>{const u=uid&&await userById(uid);return u&&!u.disabled?u:null};
   // arriving from aqeelOS with a pass in the address: keep it as this app's cookie and drop it from the address
   const q=new URL(uri,'https://x');const tk=q.searchParams.get('aq_live');
-  if(tk){const u=await ok(readPass(tk,host));if(u){q.searchParams.delete('aq_live');res.writeHead(302,{location:'https://'+host+q.pathname+(q.search||''),'set-cookie':'aq_live='+pass(host,u.id,7*DAY)+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+7*86400,'cache-control':'no-store'});return res.end()}}
-  const ck=/(?:^|;\s*)aq_live=([^;]+)/.exec(String(h.cookie||''))?.[1];const u=await ok(readPass(ck,host));
+  if(tk){const u=await ok(readPass(tk,host,revokedAt));if(u){q.searchParams.delete('aq_live');res.writeHead(302,{location:'https://'+host+q.pathname+(q.search||''),'set-cookie':'aq_live='+pass(host,u.id,7*DAY)+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+7*86400,'cache-control':'no-store'});return res.end()}}
+  const ck=/(?:^|;\s*)aq_live=([^;]+)/.exec(String(h.cookie||''))?.[1];const u=await ok(readPass(ck,host,revokedAt));
   if(u){res.writeHead(200,{'x-aq-user':String(u.name||u.username||u.id).replace(/[^\w .@-]/g,'')});return res.end()}
   res.writeHead(302,{location:PUBLIC_URL+'/live-login?to='+encodeURIComponent(back),'cache-control':'no-store'});res.end()}
  // GET /live-login?to=<app address> on aqeelOS: signed in → back to the app with a one-minute pass; else sign in first

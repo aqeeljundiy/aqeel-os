@@ -66,7 +66,7 @@ export function createN8n({BASE='http://localhost:5678',EMAIL_DOMAIN=process.env
 <style>body{margin:0;height:100vh;display:grid;place-items:center;font:15px 'Plus Jakarta Sans',system-ui,sans-serif;color:#555;background:#f6f6f8}p{animation:f 1.2s ease-in-out infinite}@keyframes f{50%{opacity:.4}}</style><p id="m">Opening n8n…</p>
 <script>(async()=>{const K='n8n-browserId';let b=localStorage.getItem(K);if(!b){b=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());localStorage.setItem(K,b)}
 const t=new URLSearchParams(location.search).get('t')||'';const go=new URLSearchParams(location.search).get('to')||'/home/workflows';
-try{const r=await fetch('/aqeelos-login/go',{method:'POST',headers:{'content-type':'application/json'},credentials:'include',body:JSON.stringify({t,b})});const j=await r.json();if(!r.ok)throw new Error(j.error||'n8n could not open');location.replace(go.startsWith('/')?go:'/home/workflows')}
+try{const r=await fetch('/aqeelos-login/go',{method:'POST',headers:{'content-type':'application/json'},credentials:'include',body:JSON.stringify({t,b})});const j=await r.json();if(!r.ok)throw new Error(j.error||'n8n could not open');location.replace(/^\/(?!\/|\\)/.test(go)?go:'/home/workflows')}
 catch(e){document.getElementById('m').textContent=e.message+'. Close this and open n8n again from aqeelOS.'}})()</script>`;
  async function go(t,bid){const k=tickets.get(String(t||''));if(!k||Date.now()-k.at>60000)throw new Error('This link has expired');tickets.delete(t);
   // an admin opening n8n as its owner (to see every agent's workflows), or an agent's own n8n

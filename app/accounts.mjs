@@ -2,7 +2,8 @@
 // which account, and optional automatic switching when an account runs low.
 // Each account is its own Claude Code config folder (CLAUDE_CONFIG_DIR); the main one is ~/.claude.
 // Hermes' Claude plugin is pointed at an account per agent with its `claude_config_dir` setting.
-import {readStore,writeStore} from './store.mjs';
+import {readStore,writeStore,atomicWrite} from './store.mjs';
+import {singleFlight as oneAtATime} from './loop-guard.mjs';
 import {spawn,execFile} from 'node:child_process';
 import {readFile,writeFile,mkdir,rename,rm,readdir,cp,access,stat,copyFile,appendFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
@@ -117,7 +118,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
  }
  // an agent's answer said its Claude account hit a limit: kept with the reset time, for the Usage page and the cloud fixer
  async function noteLimit(profile,text){const i=providerUnavailable(text,{strict:true});if(!i||i.kind!=='limit'||!i.resetAt)return null;const e=await entryOf(await load(),profile).catch(()=>'');if(!e.startsWith(PLUGIN_KEY))return null;
-  const id=e.slice(PLUGIN_KEY.length);(await limits())[id]={until:i.resetAt,at:Date.now(),why:i.why.slice(0,120)};await writeFile(LIM_FILE+'.tmp',JSON.stringify(lims),{mode:0o600}).then(()=>rename(LIM_FILE+'.tmp',LIM_FILE)).catch(()=>{});cache.drop?.(id);return {id,until:i.resetAt}}
+  const id=e.slice(PLUGIN_KEY.length);(await limits())[id]={until:i.resetAt,at:Date.now(),why:i.why.slice(0,120)};await atomicWrite(LIM_FILE,JSON.stringify(lims),{mode:0o600}).catch(()=>{});cache.drop?.(id);return {id,until:i.resetAt}}
  const headroom=v=>v?.usage?100-Math.max(v.usage.session?.used||0,v.usage.week?.used||0,v.usage.opus?.used||0,v.usage.sonnet?.used||0):-1;
 
  /* ---------- which agent uses which account ---------- */
@@ -222,7 +223,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
   for(const f of ['agent.log','errors.log'])for(const l of (await tailOf(path.join(dir,'logs',f))).split('\n')){const t=logT(l);if(!t)continue;
    if(/Codex images API returned HTTP 429/.test(l))hit=Math.max(hit,t);else if(/tool image_generate completed/.test(l))ok=Math.max(ok,t)}
   if(hit>ok&&Date.now()<hit+5*3600e3)picsHit.set(a,{at:hit,agent:a});else picsHit.delete(a)}}
- if(LIVE_APP){setInterval(()=>picsWatch().catch(()=>{}),3*60000).unref();setTimeout(()=>picsWatch().catch(()=>{}),15000).unref()}
+ if(LIVE_APP){const pics=oneAtATime(picsWatch);setInterval(pics,3*60000).unref();setTimeout(pics,15000).unref()}
 
  /* ---------- priority: the order accounts are used in, across providers ----------
     Entries: {key:'claude:<account id>'|'p:<provider slug>', model}. An agent moves down the list
@@ -354,7 +355,8 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
    const worst=claudeUsed(v.usage,(await agentRoute(profile)).model);if(worst<th)continue;
    const best=accts.filter(a=>a.id!==cur&&det[a.id]?.signedIn&&det[a.id]?.usage).sort((x,y)=>headroom(det[y.id])-headroom(det[x.id]))[0];
    if(best&&headroom(det[best.id])>100-th)await assign(d,profile,best.id,`${v.label||cur} reached ${worst}%`).catch(e=>console.warn('auto-switch',e.message))}}
- if(LIVE_APP)setInterval(()=>{autoTick().catch(()=>{});trialTick().catch(e=>console.warn('model trial',e.message))},5*60000).unref();
+ // each round one at a time (audit triage row 12): autoTick has its own guard, the trial check and the sign-in check get oneAtATime
+ if(LIVE_APP){const trials=oneAtATime(trialTick,e=>console.warn('model trial',e.message));setInterval(()=>{autoTick().catch(()=>{});trials()},5*60000).unref()}
  // Model trials (owner, 21 Nov 2026: "whenever we cross LLMs, the function of the agent doesn't break"): for two hours after an
  // agent's model or provider changed, its calls are read from the usage ledger. 3 failed calls or more, at least as many as
  // the ones that worked, moves it to the next entry in its order (at most 3 times a day); after two quiet hours the trial ends.
@@ -395,7 +397,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
  async function forget(key,keepSeen){await update(x=>{if(x.signedOut)delete x.signedOut[key];if(!keepSeen&&x.seen)delete x.seen[key]})}
  // the saved API keys are tested again in the same 5-minute round (connect.mjs: Key rejected, Out of credit)
  async function signinTick(){const d=await load();const det=Object.fromEntries(await Promise.all(all(d).map(async a=>[a.id,await details(a)])));await note(det,await providers(false,'default'));await accountHooks.keyCheck?.()}
- if(LIVE_APP){setInterval(()=>signinTick().catch(()=>{}),5*60000).unref();setTimeout(()=>signinTick().catch(()=>{}),20000).unref()}
+ if(LIVE_APP){const signins=oneAtATime(signinTick);setInterval(signins,5*60000).unref();setTimeout(signins,20000).unref()}
  // and a key the provider refuses or that has no credit left: the same list, with its state (Bottlenecks, the banner)
  const signedOut=async()=>{const x=await load(),ks=accountHooks.keyStatus?.()||{};
   return [...(x.exhausted?[{key:'exhausted',name:'Every AI account',since:x.exhausted.since,state:'exhausted',until:x.exhausted.until}]:[]),...Object.values(x.signedOut||{}),...Object.entries(ks).filter(([k,c])=>c.since&&!x.signedOut?.[k]).map(([k,c])=>({key:k,name:x.labels?.[k]||x.seen?.[k]?.name||k.slice(2),since:c.since,state:c.state}))]};
@@ -559,7 +561,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
  const oldFile=k=>path.join(CODE_DATA,OLD[k],'profiles.json');
  const readOld=async k=>{try{return JSON.parse(await readFile(oldFile(k),'utf8'))}catch{return null}};
  // Code reads this file again before each change of its own, so a profile taken out here stays out
- async function dropOld(k,id){const s=await readOld(k);if(!s)return;s.profiles=(s.profiles||[]).filter(p=>p.id!==id);if(s.active===id)s.active='desktop';const t=oldFile(k)+'.'+process.pid+'.tmp';await writeFile(t,JSON.stringify(s,null,2));await rename(t,oldFile(k))}
+ async function dropOld(k,id){const s=await readOld(k);if(!s)return;s.profiles=(s.profiles||[]).filter(p=>p.id!==id);if(s.active===id)s.active='desktop';await atomicWrite(oldFile(k),JSON.stringify(s,null,2))}
  async function oldCode(){const out=[];for(const k of Object.keys(OLD)){const s=await readOld(k);for(const p of s?.profiles||[]){if(p.id==='desktop'||!OLD_ID.test(p.id))continue;const dir=path.join(CODE_DATA,OLD[k],p.id);if(!await access(dir).then(()=>1,()=>0))continue;
    const v={provider:k,id:p.id,label:String(p.label||'Code account').slice(0,60),active:s.active===p.id,signedIn:false,email:''};
    if(k==='claude'){const st=await run(CLAUDE,['auth','status'],{CLAUDE_CONFIG_DIR:dir},20000);try{const j=JSON.parse(st.out);v.signedIn=!!j.loggedIn;v.email=j.email||''}catch{}}
@@ -609,7 +611,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
   if(p==='/ui/accounts/unlist'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const k=String(b.key||'');if(!(d.priority||[]).some(e=>e.key===k))return send(res,400,{error:'That account is not in the priority list.'});return send(res,200,await unlist(k))}
   if(p==='/ui/accounts/priority'&&req.method==='PUT'){let b={};try{b=JSON.parse(await readBody(req,16384))}catch{}
    // an account may be in the list more than once, with another model each time (more than 4 entries, 6 Nov 2026)
-   const seenE=new Set();const pr=(Array.isArray(b.priority)?b.priority:[]).filter(e=>e&&typeof e.key==='string'&&/^(claude:[a-z0-9-]+|p:[a-z0-9_.-]+)$/.test(e.key)).map(e=>({key:e.key,model:String(e.model||'').slice(0,120)}))
+   const seenE=new Set();const pr=(Array.isArray(b.priority)?b.priority:[]).filter(e=>e&&typeof e.key==='string'&&/^(claude:[a-z0-9-]+|p:[a-z0-9_.-]+(?:#[a-z0-9_-]+)?)$/.test(e.key)).map(e=>({key:e.key,model:String(e.model||'').slice(0,120)}))
     .filter(e=>{const k=e.key+'|'+e.model;if(seenE.has(k))return false;seenE.add(k);return true}).slice(0,20);
    // pool members are kept next to each other; solo: the entries taken out of their pool ("key|model"), kept as they are when not sent
    const nz=normalise(pr,Array.isArray(b.solo)?b.solo.filter(x=>typeof x==='string'&&x.length<=200).slice(0,40):d.solo||[]);
@@ -639,7 +641,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
   if(p==='/ui/accounts/label'&&req.method==='PUT'){let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const k=String(b.key||''),l=String(b.label||'').trim().slice(0,60);
    const cm=/^claude:([a-z0-9-]+)$/.exec(k);if(cm){const id=cm[1];if(!all(d).some(a=>a.id===id))return send(res,404,{error:'Unknown account'});if(!l&&id!=='main')return send(res,400,{error:'Type a name.'});
     await update(x=>{const a=x.accounts.find(y=>y.id===id);if(id==='main')x.mainLabel=l;else if(a)a.label=l});cache.drop(id);return send(res,200,{ok:true})}
-   if(!/^p:[a-z0-9_.-]+$/.test(k))return send(res,400,{error:'Unknown account'});
+   if(!/^p:[a-z0-9_.-]+(?:#[a-z0-9_-]+)?$/.test(k))return send(res,400,{error:'Unknown account'});
    await update(x=>{x.labels||={};if(l)x.labels[k]=l;else delete x.labels[k]});return send(res,200,{ok:true})}
   // connected on purpose through the Connect dialog: Nous and Anthropic show as accounts from then on (see SKIP)
   if(p==='/ui/accounts/allow'&&req.method==='GET')return send(res,200,{allow:d.allow||[]});

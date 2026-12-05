@@ -73,6 +73,14 @@ ${code}`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
  assert.deepEqual(py('print(json.dumps([m.should_roll("dm","telegram",7,200000,1),m.should_roll("dm","telegram",7,1000,4),m.should_roll("dm","telegram",2,900000,9),m.should_roll("group","telegram",9,900000,9),m.should_roll("dm","webhook",9,900000,9),m.should_roll("dm","telegram",7,1000,1)]))'),[true,true,false,false,false,false]);
  assert.deepEqual(py('c={};print(json.dumps([bool(m.repeat_block(c,"t:{}")) for _ in range(5)]+[bool(m.repeat_block(c,"t:{\\"x\\":1}"))]))'),[false,false,false,true,true,false])});
 
+// 2 Dec 2026 (Elkiya): the owner's Finances topic ran as one chat for a month; a group he lists starts fresh like a direct chat, others never do
+test('a listed group starts fresh after a quiet gap like a direct chat; an unlisted group and a customer line never do',()=>{
+ const py=code=>JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,importlib.util as u
+s=u.spec_from_file_location("g",sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)
+${code}`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
+ assert.deepEqual(py('print(json.dumps([m.should_roll("group","telegram",7,200000,1,True),m.should_roll("group","telegram",7,1000,4,True),m.should_roll("group","telegram",2,900000,9,True),m.should_roll("group","telegram",9,900000,9,False),m.should_roll("group","webhook",9,900000,9,True)]))'),[true,true,false,false,false]);
+ assert.deepEqual(py('print(json.dumps([sorted(m.roll_groups({"groups":["-1001",-1002," ",""]})),sorted(m.roll_groups({})),sorted(m.roll_groups({"groups":"-1001"})),sorted(m.roll_groups(None))]))'),[['-1001','-1002'],[],[],[]])});
+
 test('a group chat is named as it is now, with its topic role; a group the bot left is said so',async()=>{const {L}=await make();
  const c=await L.context('cove-support',{platform:'telegram',sender:'1000000001',chat:{chat_id:'-1001',thread_id:'89',chat_type:'group',chat_name:'Longevity - Support Agents / topic 89'}});
  assert.match(c.text,/This chat now: "Continue - Support Agent", topic Questions \(topic 89\) \(earlier messages may call it "Longevity - Support Agents": that is its old name\)/);
@@ -115,6 +123,16 @@ print(json.dumps([an,real,est]))`);
  assert.deepEqual([real.in,real.cr,real.out,real.est,real.ms],[100,900,50,false,1500]);assert.ok(Math.abs(Object.values(real.an).reduce((a,b)=>a+b,0)-1000)<=5,'the parts add up to what was read');
  assert.deepEqual([est.in,est.out,est.est,est.acct],[700,140,true,'g000001'])});
 
+// usage audit 3 Dec 2026: a fully cached call (input_tokens 0) took prompt_tokens, which already holds the cache, so the cache counted twice
+test('usage ledger: input is the uncached part only, also on a fully cached call',()=>{
+ const r=JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,importlib.util as u
+s=u.spec_from_file_location("g",sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)
+L=lambda us:m.ledger_line(agent="a",session_id="s",platform="cron",task_id="t",model="claude-opus-5-5",provider="p",usage=us,assistant_chars=0,tool_calls=0,duration=1,pre=None,acct="")
+a=L({"input_tokens":0,"prompt_tokens":5100,"cache_read_tokens":5000,"cache_write_tokens":100,"output_tokens":20})
+b=L({"prompt_tokens":5300,"cache_read_tokens":5000,"cache_write_tokens":100,"output_tokens":20})
+print(json.dumps([[a["in"],a["cr"],a["cw"],a["out"],a["est"]],[b["in"],b["cr"],b["cw"]]]))`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
+ assert.deepEqual(r,[[0,5000,100,20,false],[200,5000,100]])});
+
 test('a turn with too many refused calls stops using tools and answers (21 Nov 2026, Threads looped 75 min)',()=>{
  const py=code=>JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,importlib.util as u
 s=u.spec_from_file_location("g",sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)
@@ -126,3 +144,79 @@ b=m._pre_tool(tool_name="terminal",args={"command":"ls"},session_id="s",turn_id=
 o=m._pre_tool(tool_name="terminal",args={"command":"ls"},session_id="s",turn_id="t2")
 print(json.dumps(out+[bool(b and "turn stop" in b["message"]),o is None,m.turn_stop(5) is None]))`);
  assert.deepEqual(r,[true,false,true,true,true,true])});
+test('gateway loop watch: waiting threads are skipped, busy stacks counted, and the 5-minute line says how late the loop answered (2 Dec 2026, Kirimdev "Gateway did not answer")',()=>{
+ const py=code=>JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,importlib.util as u,types
+s=u.spec_from_file_location("g",sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)
+F=lambda f,n,l,b=None: types.SimpleNamespace(f_code=types.SimpleNamespace(co_filename="/x/"+f,co_name=n),f_lineno=l,f_back=b)
+${code}`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
+ const r=py(`busy=F("json/encoder.py","iterencode",200,F("gateway/run.py","_send_status",88))
+idle=F("selectors.py","select",468,F("asyncio/base_events.py","_run_once",1900))
+counts={}
+n=[m.loop_sample({1:busy,2:idle},{1:"MainThread",2:"Thread-12"},counts) for _ in range(3)]
+s=m.loop_summary([0.001]*18+[2.5,3.0],counts,3,sum(n),1000.0,waiting=4.0)
+print(json.dumps([n,list(counts.items()),s["heartbeat"],s["busyThreadsAvg"],s["top"][0][1]]))`);
+ assert.deepEqual(r[0],[1,1,1]);
+ assert.deepEqual(r[1],[['MainThread | encoder.py:iterencode:200 < run.py:_send_status',3]]);
+ assert.deepEqual(r[2],{n:20,p50Ms:1,p95Ms:3000,maxMs:4000,stalls:3});
+ assert.equal(r[3],1);assert.equal(r[4],3)});
+
+// 1 Dec 2026: refusing alone did not end the turn when Gemini kept calling tools for over an hour (277+ API calls).
+// After ABORT_AFTER (10) more refused calls past REFUSE_MAX (6), the plugin aborts the turn with a short plain message.
+test('a turn that keeps calling tools past turn_stop aborts itself, interrupts on unpatched engines, and tells the person to ask again',()=>{
+ const py=code=>JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,types,importlib.util as u
+s=u.spec_from_file_location("g",sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)
+${code}`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
+ const r=py(`m._report=lambda *a,**k:None
+ref='{"error": "[aqeelOS turn stop] refused"}'
+before=m.turn_abort(m.ABORT_MAX-1)
+at=m.turn_abort(m.ABORT_MAX)
+for i in range(m.ABORT_MAX-1): m._post_tool(tool_name="terminal",result=ref,session_id="s1",turn_id="t1")
+still_stop=m._pre_tool(tool_name="terminal",args={"command":"ls"},session_id="s1",turn_id="t1")
+# unpatched engine fallback: _dispatch captured gateway._running_agents, so crossing ABORT_MAX interrupts the agent once
+stopped=[]
+class FakeAgent:
+    session_id="s1"
+    def hard_interrupt(self,msg): stopped.append(msg)
+class FakeGW:
+    _running_agents={"agent:main:telegram:group:-1001234567890:1": FakeAgent()}
+    def _session_key_for_source(self,src): return "agent:main:telegram:group:-1001234567890:1"
+m._dispatch(event=types.SimpleNamespace(source=types.SimpleNamespace(platform=types.SimpleNamespace(value="telegram"),chat_id="-1001234567890",chat_type="group")),gateway=FakeGW())
+m._post_tool(tool_name="terminal",result=ref,session_id="s1",turn_id="t1")
+popped1=m.pop_turn_abort("s1","t1")
+popped2=m.pop_turn_abort("s1","t1")
+b=m._pre_tool(tool_name="terminal",args={"command":"ls"},session_id="s1",turn_id="t1")
+other=m._pre_tool(tool_name="terminal",args={"command":"ls"},session_id="s1",turn_id="t2")
+# when the engine patch is active (_AQ_PLUGIN_TURN_HALT=True), the plugin does not double-interrupt via gateway
+stopped2=[]
+class FakeAgent2:
+    session_id="s2"
+    def hard_interrupt(self,msg): stopped2.append(msg)
+FakeGW._running_agents["agent:main:telegram:dm:1000000001"]=FakeAgent2()
+sys.modules["agent.tool_executor"]=types.SimpleNamespace(_AQ_PLUGIN_TURN_HALT=True)
+for i in range(m.ABORT_MAX): m._post_tool(tool_name="terminal",result=ref,session_id="s2",turn_id="t9")
+print(json.dumps([
+    before is None,
+    bool(at and "ask me again" in at.lower()),
+    bool(still_stop and still_stop["message"].startswith("[aqeelOS turn stop]")),
+    stopped==["Stop requested"],
+    bool(popped1 and "ask me again" in popped1.lower()),
+    popped2 is None,
+    bool(b and b["message"].startswith(m.ABORT_PREFIX) and "ask me again" in b["message"].lower()),
+    other is None,
+    stopped2==[],
+    bool(m.pop_turn_abort("s2","t9")),
+]))`);
+ assert.deepEqual(r,[true,true,true,true,true,true,true,true,true,true])});
+test('gateway loop watch: a thread blocked in a C call (its Python caller innermost) counts only when it used CPU; the line says which threads used it (3 Dec 2026)',()=>{
+ const py=code=>JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,importlib.util as u,types
+s=u.spec_from_file_location("g",sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)
+F=lambda f,n,l,b=None: types.SimpleNamespace(f_code=types.SimpleNamespace(co_filename="/x/"+f,co_name=n),f_lineno=l,f_back=b)
+${code}`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
+ const r=py(`pump=F("mcp_tool_config.py","_pump",84)
+work=F("json/encoder.py","iterencode",200)
+c1,c2={},{}
+a=m.loop_sample({1:pump,2:work},{1:"mcp-stderr",2:"MainThread"},c1,active={2})
+b=m.loop_sample({1:pump,2:work},{1:"mcp-stderr",2:"MainThread"},c2)
+s=m.loop_summary([0.001],c1,1,a,1000.0,cpu={"MainThread":250,"mcp-stderr":0})
+print(json.dumps([a,list(c1),b,s["cpuSec"][0],"cpuSec" in m.loop_summary([],{},0,0,1.0)]))`);
+ assert.deepEqual(r,[1,['MainThread | encoder.py:iterencode:200'],2,['MainThread',2.5],false])});

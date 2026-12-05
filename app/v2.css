@@ -167,6 +167,8 @@ html.v2 .ak-modal:has(.drawer.km-dlg){width:min(600px,calc(100vw - 24px))}
 html.v2 .ak-sheet[data-vaul-drawer-direction="right"]:has(.drawer){width:min(460px,100vw)}
 html.v2 .ak-sheet[data-vaul-drawer-direction="bottom"]:has(.drawer){max-height:92dvh}
 html.v2 .scrim.stack{z-index:85}html.v2 .drawer.stack,html.v2 .pop.stack{z-index:86}html.v2 .menu{z-index:87}
+/* the kit's menus (every app menu and brand dropdown in v2) open above a stacked pop-up too: at its own 80 the Outside AI hours list in Line settings opened behind it */
+html.v2 .ak-pop-positioner{z-index:87}
 html.v2 .scrim:not(.stack){z-index:69}
 
 /* ---------- Schedules (Automations; owner, 14 Nov 2026: "Yes, Schedules next") ----------

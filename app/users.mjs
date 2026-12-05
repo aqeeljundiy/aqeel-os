@@ -1,9 +1,9 @@
 // People in aqeelOS: the owner (super admin, signs in with the original UI password), admins, and members
 // invited by link. Members only reach the agents shared with them, their own chats and their own folder.
 // Hermes itself is single-user, so every rule here is enforced in front of it, on this server.
-import {readStore,writeStore,storeBad} from './store.mjs';
-import {readFile,writeFile,mkdir,rename,unlink,copyFile} from 'node:fs/promises';
-import {scryptSync,randomBytes,timingSafeEqual,randomInt,createHash} from 'node:crypto';
+import {readStore,writeStore,storeBad,atomicWrite} from './store.mjs';
+import {readFile,writeFile,mkdir,rename,unlink,copyFile,chmod} from 'node:fs/promises';
+import {scrypt as scryptCb,randomBytes,timingSafeEqual,randomInt,createHash} from 'node:crypto';
 import {homedir} from 'node:os';
 import path from 'node:path';
 import {readPicture,emojiSlugs,AVATAR_TYPES} from './avatar-file.mjs';
@@ -12,7 +12,10 @@ import {addonDecision} from './addons.mjs';
 import {AGENT_CHANNEL_ROUTE,channelRouteOk,workspaceAgent} from './role-scope.mjs';
 import {realpathSync} from 'node:fs';
 import {safeEq} from './account-limit.mjs';
-import {createSignInGuard,burn,hashName} from './signin-guard.mjs';
+import {createSignInGuard,burn,hashName,oneByOne} from './signin-guard.mjs';
+// audit triage row 13 (4 Dec 2026): password and code hashing off the main thread (the sync scrypt held every other request
+// for the length of a hash, on each try)
+const scryptAsync=(pw,salt,n)=>new Promise((ok,no)=>scryptCb(pw,salt,n,(e,k)=>e?no(e):ok(k)));
 
 export const LEVELS=['chat','edit','owner'];           // per-agent share levels, weakest first
 // What a member may do beyond chatting. Admins can do everything. Each one only ever applies to agents
@@ -44,13 +47,13 @@ function realish(p){let cur=path.resolve(String(p||'')),rest=[];for(;;){try{retu
 // next time; an account with no email keeps signing in by username until it adds one (the app asks at sign-in), so nobody
 // is locked out. relaxed: a test copy (deploy checks), where the owner may still sign in with the password alone.
 const AGENT_ID={test:a=>/^[a-z0-9][a-z0-9_-]{0,63}$/.test(String(a))&&!(String(a) in Object.prototype)};   // an agent's id in an address or a body: never a name every object has (constructor, __proto__)
-export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=async()=>'aqeelOS',relaxed=true,ownerSeesAll=()=>false,limiter=createSignInGuard(),scrypt=scryptSync}={}){
+export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=async()=>'aqeelOS',relaxed=true,ownerSeesAll=()=>false,limiter=createSignInGuard(),scrypt=scryptAsync}={}){
  const hooks={};   // onJoin(person): the server makes their lead agent
  const FILE=path.join(DATA,'users.json');
  let db=null;
  // A damaged people file is left as it is and never saved over (store.mjs). With no good copy to fall back on it must not look like a
  // new install that whoever opens it first may claim (audit A4): the app says so instead.
- const load=async()=>{if(db)return db;db=await readStore(FILE);if(storeBad(FILE)&&!db?.ownerPw&&!(db?.users||[]).length){db=null;throw Error('The people file '+FILE+' is damaged and there is no good copy of it. Put back a backup before using aqeelOS.')}
+ const load=async()=>{if(db)return db;db=await readStore(FILE);for(const f of [FILE,FILE+'.last-good'])chmod(f,0o600).catch(()=>{});/* saved 0644 before 5 Dec 2026 */if(storeBad(FILE)&&!db?.ownerPw&&!(db?.users||[]).length){db=null;throw Error('The people file '+FILE+' is damaged and there is no good copy of it. Put back a backup before using aqeelOS.')}
   db.users||=[];db.invites||=[];db.shares||={};db.owners||={};db.agentOwners||={};db.privateAgents||={};db.roles||=JSON.parse(JSON.stringify(DEFAULT_ROLES));if(db.roles.creator?.name==='Creator')db.roles.creator.name='Builder';db.leads||={};db.resets||=[];
   // the owner's name and username: chosen at first run (OWNER_NAME / OWNER_USERNAME, else neutral), then kept in users.json.
   // Older data had only a name; its username was the name in lower case, so sign-in keeps working
@@ -67,15 +70,15 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
    const x=w==='owner'||w===norm(db.ownerName)||w===norm(db.ownerUsername)?owner():db.users.find(y=>norm(y.username)===w||norm(y.name)===w);
    if(!x||!EMAIL.test(em)||[owner(),...db.users].some(y=>y.id!==x.id&&norm(y.email)===em)){console.warn('login email not set for',who,!x?'(no such person)':'(bad or taken email)');left[who]=raw;continue}
    if(norm(x.email)!==em){setF(x,'email',em);setF(x,'emailVerified',true)}console.log('sign-in email for',x.id,'is',em);done++}
-  await save();await rename(F,path.join(DATA,'login-emails.done.json'));if(Object.keys(left).length)await writeFile(path.join(DATA,'login-emails.left.json'),JSON.stringify(left,null,1));return done}
+  await save();await rename(F,path.join(DATA,'login-emails.done.json'));if(Object.keys(left).length)await atomicWrite(path.join(DATA,'login-emails.left.json'),JSON.stringify(left,null,1));return done}
  // saves run one after another so two never share the .tmp file; a failed one still lets the next run
  let saving=Promise.resolve();
- const save=()=>{const p=saving.then(async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(db,null,1))});saving=p.catch(()=>{});return p};
+ const save=()=>{const p=saving.then(async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(db,null,1),{mode:0o600})});saving=p.catch(()=>{});return p};   // password hashes: the box user only (audit triage, 5 Dec 2026)
  // `scrypt` is injectable so a test counts the hash work behind each sign-in answer instead of timing it
- const hash=pw=>{const salt=randomBytes(16);return 'scrypt:'+salt.toString('hex')+':'+scrypt(String(pw),salt,64).toString('hex')};
+ const hash=async pw=>{const salt=randomBytes(16);return 'scrypt:'+salt.toString('hex')+':'+(await scrypt(String(pw),salt,64)).toString('hex')};
  // an unknown name and an account without a usable hash cost one scrypt, like a wrong password (the old lazy dummy hash cost two the first time)
- const DUMMY='scrypt:'+'00'.repeat(16)+':'+'00'.repeat(64);const dummyCheck=pw=>{check(pw,DUMMY)};
- const check=(pw,h)=>{let [k,s,x]=String(h||'').split(':');const bad=k!=='scrypt'||!s||!x;if(bad)[,s,x]=DUMMY.split(':');const a=scrypt(String(pw),Buffer.from(s,'hex'),64),b=Buffer.from(x,'hex');return !bad&&a.length===b.length&&timingSafeEqual(a,b)};
+ const DUMMY='scrypt:'+'00'.repeat(16)+':'+'00'.repeat(64);const dummyCheck=pw=>check(pw,DUMMY);
+ const check=async(pw,h)=>{let [k,s,x]=String(h||'').split(':');const bad=k!=='scrypt'||!s||!x;if(bad)[,s,x]=DUMMY.split(':');const a=await scrypt(String(pw),Buffer.from(s,'hex'),64),b=Buffer.from(x,'hex');return !bad&&a.length===b.length&&timingSafeEqual(a,b)};
  const norm=s=>String(s||'').trim().toLowerCase();
  const owner=()=>({id:'owner',name:db.ownerName,username:db.ownerUsername||'owner',role:'owner',avatar:db.ownerAvatar||null,avatarV:db.ownerAvatarV||null,emoji:db.ownerEmoji||null,email:db.ownerEmail||'',emailVerified:!!db.ownerEmailVerified,twoStep:!!db.ownerTwoStep});
  // write one field on a person (the owner's live at the top level of users.json)
@@ -156,17 +159,17 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  const codes=new Map();   // key → {hash, exp, tries, uid, purpose, email}
  const EMAIL=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
  async function sendCode(u,purpose,email){const code=String(randomInt(100000,1000000));const key=randomBytes(16).toString('hex');
-  codes.set(key,{hash:hash(code),exp:Date.now()+10*60e3,tries:0,uid:u.id,purpose,email});for(const [k,v] of codes)if(v.exp<Date.now())codes.delete(k);
+  codes.set(key,{hash:await hash(code),exp:Date.now()+10*60e3,tries:0,uid:u.id,purpose,email});for(const [k,v] of codes)if(v.exp<Date.now())codes.delete(k);
   const what=purpose==='login'?'sign in to aqeelOS':'confirm this email for aqeelOS';
   await mail.deliver(email,code+' is your aqeelOS code',`Hi ${u.name},\n\nYour code to ${what} is:\n\n    ${code}\n\nIt works for 10 minutes. If you didn't ask for it, you can ignore this email.\n\naqeelOS`);
   return key}
  // per account too (not only per code: a new code is one password away): wrong codes for one account make it wait longer each time
- function checkCode(key,code,purpose){const v=codes.get(key);if(!v||v.purpose!==purpose||v.exp<Date.now()){codes.delete(key);return {error:'That code expired. Ask for a new one.'}}
+ async function checkCode(key,code,purpose){return oneByOne(async()=>{const v=codes.get(key);if(!v||v.purpose!==purpose||v.exp<Date.now()){codes.delete(key);return {error:'That code expired. Ask for a new one.'}}
   const lk=purpose+':'+v.uid,so={signIn:purpose==='login'};
   // a waiting account answers exactly as a wrong code does (same words, same work), so nothing tells the two apart (signin-guard.mjs)
-  if(limiter.wait(lk,so)){burn();return {error:'That code is not right.'}}
+  if(limiter.wait(lk,so)){await burn();return {error:'That code is not right.'}}
   if(++v.tries>5){codes.delete(key);limiter.fail(lk,so);return {error:'Too many tries. Ask for a new code.'}}
-  if(!check(String(code||'').trim(),v.hash)){limiter.fail(lk,so);return {error:'That code is not right.'}}codes.delete(key);limiter.ok(lk);return {ok:true,uid:v.uid,email:v.email}}
+  if(!await check(String(code||'').trim(),v.hash)){limiter.fail(lk,so);return {error:'That code is not right.'}}codes.delete(key);limiter.ok(lk);return {ok:true,uid:v.uid,email:v.email}})}
  /* ---------- signing in ---------- */
  const GRACE=14*864e5;
  const graceOn=()=>Date.now()<(db.emailLoginSince||0)+GRACE;
@@ -180,9 +183,9 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  // is limited like a real one and nothing tells them apart)
  async function loginKey(name){await load();const n=norm(name),x=findLogin(n);return 'pw:'+(x?x.id:'name:'+hashName(n))}
  async function login(name,pw,ownerCheck){await load();if(ownerCheck)envOwnerCheck=ownerCheck;const n=norm(name);const x=findLogin(n);
-  if(!x){dummyCheck(pw);return null}if(x.id==='owner')return ownerPwOk(pw)?owner():null;
+  if(!x){await dummyCheck(pw);return null}if(x.id==='owner')return (await ownerPwOk(pw))?owner():null;
   // the hash work comes first: a suspended account answering before it was faster than a wrong password, so it showed the account exists (review, 12 Nov 2026)
-  const ok=check(pw,x.pw);if(x.disabled||!ok)return null;x.last=Date.now();await save();return x}
+  const ok=await check(pw,x.pw);if(x.disabled||!ok)return null;x.last=Date.now();await save();return x}
  // after a sign-in: the quiet note when they used the old username
  const loginNote=(u,name)=>u?.email&&!norm(name).includes('@')?'Use your email next time: '+u.email:null;
  const emailOnly=()=>!graceOn();
@@ -279,7 +282,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
    return no()}
   return no()}
  // A member's file calls must stay inside ~/people/<id>. A change (delete, rename, write) is for what is in it, never the folder itself.
- function filePathOk(u,fp,change){if(isAdmin(u))return true;const base=home(u);const r=path.resolve(String(fp||''));if(!change&&r===base||r.startsWith(base+path.sep))return true;
+ function filePathOk(u,fp,change){if(isAdmin(u))return true;const base=realish(home(u));const r=realish(fp);if(!change&&r===base||r.startsWith(base+path.sep))return true;
   // the workspace of an agent they own or edit (roles design, 19 Nov 2026), by its real location (an agent's link out of it never counts); never the main agent's
   const a=workspaceAgent(fp,{root:WORKSPACES,real:realish});return !!a&&a!=='default'&&channelRouteOk({admin:false,level:level(u,a),agent:a})&&(!change||realish(fp)!==realish(path.join(WORKSPACES,a)))}
 
@@ -323,22 +326,22 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
   // "your current password" is a password guess too: same per-account count as signing in (a stolen session must not be able to try without end)
   const pwKey='pw:'+u.id,pwOkCounted=(good,tried=true)=>{if(good)limiter.ok(pwKey);else if(tried)limiter.fail(pwKey);return good};   // an empty field is not a guess
   if(p==='/ui/me/password'&&req.method==='PUT'){const b=await body();const x=u.role==='owner'?null:db.users.find(y=>y.id===u.id);
-   if(limiter.wait(pwKey)){burn();return send(res,400,{error:'Your current password is not right.'})}
-   if(!pwOkCounted(u.role==='owner'?ownerPwOk(b.current):!!x&&check(b.current,x.pw),!!String(b.current||'')))return send(res,400,{error:'Your current password is not right.'});if(String(b.next||'').length<8)return send(res,400,{error:'Use at least 8 characters.'});
-   if(x)x.pw=hash(b.next);else db.ownerPw=hash(b.next);await save();return send(res,200,{ok:true})}
+   const right=await oneByOne(async()=>{if(limiter.wait(pwKey)){await burn();return false}return pwOkCounted(await (u.role==='owner'?ownerPwOk(b.current):!!x&&check(b.current,x.pw)),!!String(b.current||''))});
+   if(!right)return send(res,400,{error:'Your current password is not right.'});if(String(b.next||'').length<8)return send(res,400,{error:'Use at least 8 characters.'});
+   if(x)x.pw=await hash(b.next);else db.ownerPw=await hash(b.next);await save();return send(res,200,{ok:true})}
   // turning two-step off and changing or clearing a set email (which turns it off) take the current password, like a new password does
-  const pwOk=pw=>!(limiter.wait(pwKey)&&(burn(),1))&&pwOkCounted(u.role==='owner'?ownerPwOk(pw):check(pw,db.users.find(y=>y.id===u.id)?.pw),!!String(pw||''));const PW_BAD={error:'Your current password is not right.'};
-  if(p==='/ui/me/email'&&req.method==='PUT'){const b=await body();const email=String(b.email||'').trim().toLowerCase();if(byId(u.id)?.email&&!pwOk(b.current))return send(res,400,PW_BAD);
+  const pwOk=pw=>oneByOne(async()=>{if(limiter.wait(pwKey)){await burn();return false}return pwOkCounted(await (u.role==='owner'?ownerPwOk(pw):check(pw,db.users.find(y=>y.id===u.id)?.pw)),!!String(pw||''))});const PW_BAD={error:'Your current password is not right.'};
+  if(p==='/ui/me/email'&&req.method==='PUT'){const b=await body();const email=String(b.email||'').trim().toLowerCase();if(byId(u.id)?.email&&!await pwOk(b.current))return send(res,400,PW_BAD);
    if(!email)return send(res,400,{error:'You sign in with your email, so it can be changed but not removed.'});
    if(!EMAIL.test(email))return send(res,400,{error:'That email address does not look right.'});if([owner(),...db.users].some(x=>x.id!==u.id&&norm(x.email)===email))return send(res,400,{error:'Someone already uses that email.'});
    setF(u,'email',email);setF(u,'emailVerified',false);setF(u,'twoStep',false);await save();
    try{const key=await sendCode(u,'verify',email);return send(res,200,{ok:true,key})}catch(e){return send(res,502,{error:'Saved, but the code could not be sent: '+e.message})}}
   if(p==='/ui/me/email/resend'&&req.method==='POST'){const me=byId(u.id);if(!me.email)return send(res,400,{error:'Add an email first.'});try{return send(res,200,{ok:true,key:await sendCode(me,'verify',me.email)})}catch(e){return send(res,502,{error:'The code could not be sent: '+e.message})}}
-  if(p==='/ui/me/email/verify'&&req.method==='POST'){const b=await body();const v=checkCode(String(b.key||''),b.code,'verify');if(v.error)return send(res,400,{error:v.error});
+  if(p==='/ui/me/email/verify'&&req.method==='POST'){const b=await body();const v=await checkCode(String(b.key||''),b.code,'verify');if(v.error)return send(res,400,{error:v.error});
    if(v.uid!==u.id||norm(byId(u.id).email)!==v.email)return send(res,400,{error:'That code was for another address.'});setF(u,'emailVerified',true);await save();return send(res,200,{ok:true})}
-  if(p==='/ui/me/two-step'&&req.method==='PUT'){const b=await body();const me=byId(u.id);if(b.on&&!me.emailVerified)return send(res,400,{error:'Confirm your email first.'});if(!b.on&&me.twoStep&&!pwOk(b.current))return send(res,400,PW_BAD);setF(u,'twoStep',!!b.on);await save();return send(res,200,{ok:true})}
+  if(p==='/ui/me/two-step'&&req.method==='PUT'){const b=await body();const me=byId(u.id);if(b.on&&!me.emailVerified)return send(res,400,{error:'Confirm your email first.'});if(!b.on&&me.twoStep&&!await pwOk(b.current))return send(res,400,PW_BAD);setF(u,'twoStep',!!b.on);await save();return send(res,200,{ok:true})}
   // the owner's recovery code: a new one (the old one stops working), shown once; takes the current password
-  if(p==='/ui/me/recovery'&&req.method==='POST'){if(u.role!=='owner')return send(res,403,{error:'Only the owner has a recovery code. An admin can set a new password for you.'});const b=await body();if(!pwOk(b.current))return send(res,400,PW_BAD);const c=newRecovery();await save();return send(res,200,{ok:true,code:c})}
+  if(p==='/ui/me/recovery'&&req.method==='POST'){if(u.role!=='owner')return send(res,403,{error:'Only the owner has a recovery code. An admin can set a new password for you.'});const b=await body();if(!await pwOk(b.current))return send(res,400,PW_BAD);const c=await newRecovery();await save();return send(res,200,{ok:true,code:c})}
   if(p==='/ui/me'&&req.method==='PUT'){const b=await body();const name=String(b.name||'').trim().slice(0,60);const un=norm(b.username);if(!name)return send(res,400,{error:'Your name is empty.'});if(nameTaken(name,u.id))return send(res,400,{error:'Someone already uses that name.'});
    if(!USERNAME.test(un))return send(res,400,{error:'Usernames are 3–32 characters: letters, numbers, dots, dashes or underscores.'});if(userTaken(un,u.id))return send(res,400,{error:'That username is taken.'});
    if(u.role==='owner'){db.ownerName=name;db.ownerUsername=un}else{const x=db.users.find(y=>y.id===u.id);x.name=name;x.username=un}await save();return send(res,200,{ok:true,name,username:un})}
@@ -409,7 +412,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
   if(pa&&req.method==='POST'){const x=db.users.find(y=>y.id===pa[1]);if(!x)return send(res,404,{error:'Not found'});
    if(x.id===u.id)return send(res,400,{error:'Use your own profile for that.'});if(isAdmin(x)&&u.role!=='owner')return send(res,403,{error:'Only the owner can change an admin.'});
    const b=await body();
-   if(pa[2]==='password'){const pw=String(b.password||'');if(pw.length<8)return send(res,400,{error:'Use at least 8 characters.'});x.pw=hash(pw);if(b.twoStepOff)x.twoStep=false;await save();await hooks.revoke?.(x.id);console.log('password set for',x.id,'by',u.id);return send(res,200,{ok:true})}
+   if(pa[2]==='password'){const pw=String(b.password||'');if(pw.length<8)return send(res,400,{error:'Use at least 8 characters.'});x.pw=await hash(pw);if(b.twoStepOff)x.twoStep=false;await save();await hooks.revoke?.(x.id);console.log('password set for',x.id,'by',u.id);return send(res,200,{ok:true})}
    if(pa[2]==='two-step-off'){x.twoStep=false;await save();return send(res,200,{ok:true})}
    // their sign-in email, set by an admin (not confirmed until they confirm it; two-step is off until then)
    if(pa[2]==='email'){const em=norm(b.email);if(!EMAIL.test(em))return send(res,400,{error:'That email address does not look right.'});if(!emailFree(em,x.id))return send(res,400,{error:'Someone already uses that email.'});
@@ -432,12 +435,12 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
 
  /* ---------- accepting an invite (no sign-in yet) ---------- */
  async function inviteInfo(code){await load();const i=db.invites.find(x=>safeEq(x.code,code)&&!x.used&&x.expires>Date.now());return i?{name:i.name,role:i.role,username:slugName(i.name),email:i.email||''}:null}
- async function accept(code,name,pw,username,email){await load();const i=db.invites.find(x=>safeEq(x.code,code)&&!x.used&&x.expires>Date.now());if(!i)throw new Error('This invite link has expired or was already used.');
+ async function accept(code,name,pw,username,email){const h=await hash(pw);await load();const i=db.invites.find(x=>safeEq(x.code,code)&&!x.used&&x.expires>Date.now());if(!i)throw new Error('This invite link has expired or was already used.');
   name=String(name||i.name||'').trim().slice(0,60);if(!name)throw new Error('Tell us your name.');if(String(pw||'').length<8)throw new Error('Use a password of at least 8 characters.');
   if(norm(name)===norm(db.ownerName)||db.users.some(u=>norm(u.name)===norm(name)))throw new Error('That name is taken. Try another.');
   const em=norm(email);if(em&&!EMAIL.test(em))throw new Error('That email address does not look right.');if(em&&!emailFree(em,null))throw new Error('Someone already uses that email. Sign in instead.');
   const un=username?norm(username):freeHandle(em||name);if(!USERNAME.test(un))throw new Error('Pick a username of 3–32 characters: letters, numbers, dots, dashes or underscores.');if(userTaken(un,null))throw new Error('That username is taken. Try another.');
-  const u={id:randomBytes(6).toString('hex'),name,username:un,...(em?{email:em,emailVerified:false}:{}),role:i.role,roleId:i.roleId||null,caps:i.caps||[],pw:hash(pw),created:Date.now(),last:Date.now()};db.users.push(u);
+  const u={id:randomBytes(6).toString('hex'),name,username:un,...(em?{email:em,emailVerified:false}:{}),role:i.role,roleId:i.roleId||null,caps:i.caps||[],pw:h,created:Date.now(),last:Date.now()};db.users.push(u);
   for(const [a,l] of Object.entries(i.agents||{}))if(LEVELS.includes(l)){db.shares[a]||={};db.shares[a][u.id]=l}
   if(i.ownAgent&&agentOwner(i.ownAgent)===i.by){db.agentOwners[i.ownAgent]=u.id;delete db.shares[i.ownAgent]?.[u.id];db.leads[u.id]=i.ownAgent}
   i.used=Date.now();await save();await mkdir(home(u),{recursive:true}).catch(()=>{});
@@ -451,26 +454,27 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  const allowedModels=u=>isAdmin(u)?null:eff(u).models;
  const limitOf=u=>isAdmin(u)?null:eff(u).limit;
  async function loginCode(u){const me=byId(u.id);return sendCode(me,'login',me.email)}
- function finishLogin(key,code){const v=checkCode(String(key||''),code,'login');if(v.error)return v;const u=byId(v.uid);return u&&!u.disabled?{ok:true,user:u}:{error:'That person no longer exists.'}}
+ async function finishLogin(key,code){const v=await checkCode(String(key||''),code,'login');if(v.error)return v;const u=byId(v.uid);return u&&!u.disabled?{ok:true,user:u}:{error:'That person no longer exists.'}}
  const expiredInvites=()=>(db?.invites||[]).filter(i=>!i.used&&i.expires<Date.now()&&i.expires>Date.now()-30*86400e3).map(i=>({code:i.code,name:i.name,role:i.role,roleId:i.roleId||null,caps:i.caps||[],agents:i.agents||{},ownAgent:i.ownAgent||null,expired:i.expires}));
  /* ---------- first run: no owner password anywhere yet (no UI_PASSWORD_HASH, none saved here) ---------- */
  const needsOwner=async()=>{await load();return !db.ownerPw&&!envOwner()};
  // the first person to open a new install makes the owner account; it signs them in and gives them a recovery code
- async function createOwner(name,email,pw){await load();if(db.ownerPw||envOwner())throw Object.assign(new Error('This install already has an owner. Sign in instead.'),{status:409});
+ async function createOwner(name,email,pw){const h=await hash(pw);await load();if(db.ownerPw||envOwner())throw Object.assign(new Error('This install already has an owner. Sign in instead.'),{status:409});
   name=String(name||'').trim().slice(0,60);const em=norm(email);
   if(!name)throw new Error('Tell us your name.');if(!EMAIL.test(em))throw new Error('Enter your email address. You sign in with it.');
   if(!emailFree(em,'owner'))throw new Error('Someone already uses that email.');if(String(pw||'').length<8)throw new Error('Use a password of at least 8 characters.');
-  db.ownerName=name;db.ownerUsername=freeHandle(em,'owner');db.ownerEmail=em;db.ownerEmailVerified=false;db.ownerPw=hash(pw);const code=newRecovery();await save();return {user:owner(),recovery:code}}
+  db.ownerName=name;db.ownerUsername=freeHandle(em,'owner');db.ownerEmail=em;db.ownerEmailVerified=false;db.ownerPw=h;const code=await newRecovery();await save();return {user:owner(),recovery:code}}
  /* ---------- the owner's recovery code: signs in once without the password or two-step, then a new one is made ---------- */
  const RC='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
- function newRecovery(){let c='';for(let i=0;i<20;i++)c+=RC[randomInt(RC.length)];c=c.match(/.{5}/g).join('-');db.ownerRecovery=hash(c);return c}
+ async function newRecovery(){let c='';for(let i=0;i<20;i++)c+=RC[randomInt(RC.length)];c=c.match(/.{5}/g).join('-');db.ownerRecovery=await hash(c);return c}
  const rcNorm=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/(.{5})(?=.)/g,'$1-');
- async function makeRecovery(){await load();const c=newRecovery();await save();return c}
+ async function makeRecovery(){await load();const c=await newRecovery();await save();return c}
  // a right code sets the new password, turns two-step off (the email may be what is lost) and is used up
- async function recoverOwner(code,pw){await load();if(limiter.wait('recover:owner')){burn();return {error:'That recovery code is not right.'}}
-  if(!db.ownerRecovery||!check(rcNorm(code),db.ownerRecovery)){limiter.fail('recover:owner');return {error:'That recovery code is not right.'}}limiter.ok('recover:owner');
+ async function recoverOwner(code,pw){return oneByOne(()=>recoverOnce(code,pw))}
+ async function recoverOnce(code,pw){await load();if(limiter.wait('recover:owner')){await burn();return {error:'That recovery code is not right.'}}
+  if(!db.ownerRecovery||!await check(rcNorm(code),db.ownerRecovery)){limiter.fail('recover:owner');return {error:'That recovery code is not right.'}}limiter.ok('recover:owner');
   if(String(pw||'').length<8)return {error:'Use a password of at least 8 characters.',keep:true};
-  db.ownerPw=hash(pw);db.ownerTwoStep=false;const next=newRecovery();await save();return {ok:true,user:owner(),recovery:next}}
+  db.ownerPw=await hash(pw);db.ownerTwoStep=false;const next=await newRecovery();await save();return {ok:true,user:owner(),recovery:next}}
  /* ---------- "Forgot password": a one-hour link to a confirmed email ---------- */
  const tokHash=t=>createHash('sha256').update(String(t)).digest('hex');
  const sweep=()=>{db.resets=db.resets.filter(r=>r.exp>Date.now())};
@@ -487,8 +491,8 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  // a link that matches nothing counts per address (nobody's account yet); while that address waits, even a right link answers "expired"
  const badLink=()=>{limiter.fail('resettok:any');return null};
  async function resetInfo(tok){await load();sweep();if(limiter.wait('resettok:any'))return null;const r=db.resets.find(y=>safeEq(y.h,tokHash(tok)));const x=r&&byId(r.uid);return x&&!x.disabled?{name:x.name,username:x.username||''}:badLink()}
- async function finishReset(tok,pw){await load();sweep();const GONE={error:'This reset link has expired or was already used. Ask for a new one.'};if(limiter.wait('resettok:any'))return GONE;const r=db.resets.find(y=>safeEq(y.h,tokHash(tok)));const x=r&&byId(r.uid);if(!x||x.disabled){badLink();return GONE}
+ async function finishReset(tok,pw){const h=await hash(pw);await load();sweep();const GONE={error:'This reset link has expired or was already used. Ask for a new one.'};if(limiter.wait('resettok:any'))return GONE;const r=db.resets.find(y=>safeEq(y.h,tokHash(tok)));const x=r&&byId(r.uid);if(!x||x.disabled){badLink();return GONE}
   if(String(pw||'').length<8)return {error:'Use a password of at least 8 characters.'};
-  if(x.id==='owner')db.ownerPw=hash(pw);else db.users.find(y=>y.id===x.id).pw=hash(pw);db.resets=db.resets.filter(y=>y.uid!==x.id);await save();return {ok:true,user:byId(x.id)}}
+  if(x.id==='owner')db.ownerPw=h;else db.users.find(y=>y.id===x.id).pw=h;db.resets=db.resets.filter(y=>y.uid!==x.id);await save();return {ok:true,user:byId(x.id)}}
  return {statusFor,limits:limiter,loginKey,needsOwner,createOwner,makeRecovery,recoverOwner,forgot,resetInfo,finishReset,hooks,leadOf,leadPerson,setLead,agentPerson,tierOf,agentMayManage,powerOf,needLead,face,expiredInvites,agentOwner,byId,ownerOf,sessionOwner,memberChat,lockedByOwner,modelOk,allowedModels,limitOf,people:()=>[owner(),...db.users],loginNote,emailOnly,applyEmailMoves,loginCode,finishLogin,created,reserve,can,canOn,load,login,user,own,gate,filter,filePathOk,api,inviteInfo,accept,isAdmin,home,level,atLeast,schedOk,dropAgent,restoreAgent,addonCheck};
 }

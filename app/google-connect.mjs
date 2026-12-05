@@ -7,6 +7,7 @@
 //   pastes that page's address into the dialog, which finishes the same way.
 // Reconnect signs the same account in again into the same file; Remove deletes the file (Google is not told, so other
 // agents that use the same Google account keep working).
+import {atomicWrite} from './store.mjs';
 import {readFile,writeFile,mkdir,rename,unlink,readdir,chmod} from 'node:fs/promises';
 import {createHash,randomBytes} from 'node:crypto';
 import path from 'node:path';
@@ -79,7 +80,7 @@ export function createGoogleConnect({HERMES_HOME,DATA,PUBLIC_URL,homeOf=a=>a==='
  // the address is read each time (it can be an app setting, or an object that reads as the current address)
  const redirectUri=()=>String(typeof PUBLIC_URL==='function'?PUBLIC_URL():PUBLIC_URL).replace(/\/$/,'')+'/google-oauth/callback';
  const readJson=async f=>{try{return JSON.parse(await readFile(f,'utf8'))}catch{return null}};
- const put=async(f,v)=>{await mkdir(path.dirname(f),{recursive:true});const t=f+'.'+process.pid+'.tmp';await writeFile(t,JSON.stringify(v,null,2),{mode:0o600});await chmod(t,0o600).catch(()=>{});await rename(t,f)};
+ const put=async(f,v)=>atomicWrite(f,JSON.stringify(v,null,2),{mode:0o600});   // 0600 whatever the umask: it only takes bits away
  let pend=null;const load=async()=>{pend??=(await readJson(PEND))||{};const t=now();for(const [k,v] of Object.entries(pend))if(t-(v.at||0)>TTL)delete pend[k];return pend};
  const saveP=()=>put(PEND,pend);
  async function client(){const j=await readJson(CLIENT);if(!j)return null;try{return parseClient(j)}catch{return null}}

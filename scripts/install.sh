@@ -24,6 +24,13 @@ agent_users(){
   step "Per-agent Linux users"
   command -v sshd >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server >/dev/null && ok "installed the SSH server"; } || warn "could not install openssh-server"
   install -m 755 -o root -g root "$APP/scripts/agent-users.sh" /usr/local/sbin/aqeelos-agent-users
+  # audit triage row 11 (4 Dec 2026): root's list of the copies the watcher may update itself to (self_update). Without it the
+  # owner's user, who deploys, decided what root runs; now a deploy that changes this script waits until root adds its sum
+  # (System › Health shows "Root script update refused" with the command). Remove the file to go back to updates without root.
+  local pin=/etc/aqeelos/agent-users.sha256 sum
+  install -d -m 755 -o root -g root /etc/aqeelos; touch "$pin"; chown root:root "$pin"; chmod 644 "$pin"
+  sum=$(sha256sum < /usr/local/sbin/aqeelos-agent-users | cut -d' ' -f1); grep -qx -- "$sum" "$pin" || echo "$sum" >> "$pin"
+  ok "root script pinned: a deploy that changes it needs root to approve ($pin)"
   if has_systemd; then
     cat > /etc/systemd/system/aqeelos-agent-users.service <<EOF
 [Unit]

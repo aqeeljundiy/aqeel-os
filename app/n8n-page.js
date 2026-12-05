@@ -52,7 +52,7 @@ const N8N={d:null,dr:null,at:null,changed:false,
  async share(btn,g,on){const x=this.space(this.at);if(!x)return;const was=btn?.innerHTML;if(btn){btn.disabled=true;btn.innerHTML='<span class="spinner tiny"></span>'}
   try{await post(UI,'/ui/n8n/share',{space:x.agent,agent:g,on});this.changed=true;x.shared=on?[...new Set([...x.shared,g])]:x.shared.filter(y=>y!==g);toast(x.name+'’s n8n '+(on?'on for ':'taken from ')+ident(g).name+' · ready in about a minute');this.paint()}
   catch(e){if(btn?.isConnected){btn.disabled=false;btn.innerHTML=was}fail(e)}}};
-ACT['n8n-open']=async a=>{const w=window.open('about:blank','_blank');try{const r=await post(UI,'/ui/n8n/open',a.dataset.owner?{owner:true}:{agent:a.dataset.space});if(w)w.location=r.url;else window.open(r.url,'_blank')}catch(e){w?.close();fail(e)}};
+ACT['n8n-open']=async a=>{const w=window.open('about:blank','_blank');if(w)w.opener=null;try{const r=await post(UI,'/ui/n8n/open',a.dataset.owner?{owner:true}:{agent:a.dataset.space});const u=String(r.url||'').trim();if(!/^https?:\/\//i.test(u))throw new Error('Invalid n8n address.');if(w)w.location=u;else window.open(u,'_blank','noopener,noreferrer')}catch(e){w?.close();fail(e)}};
 ACT['n8n-panel']=a=>N8N.open(a.dataset.space);
 ACT['n8n-who']=ACT['n8n-panel'];
 // every agent in one searchable list: picking one gives it the space, or takes it away (asked first)

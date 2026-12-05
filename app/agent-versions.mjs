@@ -23,6 +23,8 @@ import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import path from 'node:path';
 import {TOOL_HELP,TOOL_PROPS} from './design-guard.mjs';
 import {providerUnavailable,retryAt} from './provider-limits.mjs';
+import {readStore,writeStore,updateStore} from './store.mjs';
+import {tailSync} from './shutdown.mjs';
 
 const run=(c,a,{cwd,timeout=60000,env}={})=>new Promise(res=>execFile(c,a,{cwd,timeout,env:env||process.env,maxBuffer:16e6},(e,o,er)=>res({ok:!e,code:e?.code??0,out:String(o||''),err:String(er||e?.message||'')})));
 const clip=(s,n)=>{s=String(s??'');return s.length>n?s.slice(0,n)+'…':s};
@@ -80,18 +82,18 @@ export async function recordAgentChange(e={}){if(!current||!e.agent)return null;
  return current(e.agent,{kind,target,what,why:e.why||'',by,before:setting?{value:e.before??null}:e.before,after:setting?{value:e.after??null}:e.after,undoable:setting||kind==='webhook'})}
 export function createAgentVersions({guard=()=>null,DATA,HERMES_HOME,DASH,DASH_TOKEN,PUBLIC_URL='',listAgents,nameOf=a=>a,readConfig,setKey,pick,
  instructions=null,kirimdev=null,issues=null,health=null,teamGroups=null,selfRuns=null,bin,python=async()=>null,
- ping=null,tellOwner=async()=>{},quiet=()=>null,log=m=>console.log(m),now=()=>Date.now(),live=false,extraHealth=async()=>[],limits=null,outageAt=null,restartLog=path.join(process.env.HOME||'',  'logs','aqeelos','ui.log')}){
+ ping=null,rq=null,tellOwner=async()=>{},quiet=()=>null,log=m=>console.log(m),now=()=>Date.now(),live=false,extraHealth=async()=>[],limits=null,outageAt=null,restartLog=path.join(process.env.HOME||'',  'logs','aqeelos','ui.log')}){
  // did the engine restart in the RESTART_WINDOW before t (or just after)? ui.log has a "gateway restart:" line for each (UTC times).
  // A "gateway did not answer" right after one is the restart; without one it may be the change itself (review 21 Nov 2026)
- const restartNear=t=>{try{return readFileSync(restartLog,'utf8').slice(-2e6).split('\n').some(l=>{if(!/gateway restart/.test(l))return false;
+ const restartNear=t=>{try{return tailSync(restartLog,2e6).split('\n').some(l=>{if(!/gateway restart/.test(l))return false;
   const x=Date.parse(l.slice(0,19).replace(' ','T')+'Z');return x>=t-RESTART_WINDOW&&x<=t+2*60e3})}catch{return false}};
  const home=a=>a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);
  const dir=a=>path.join(DATA,'agent-versions',a);
  const api=(p,o={})=>fetch(DASH+'/api'+p,{signal:AbortSignal.timeout(o.timeout||60000),...o,headers:{'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'}}).then(async r=>{const j=await r.json().catch(()=>null);if(!r.ok)throw Error(j?.detail||'HTTP '+r.status);return j});
  const dbs=new Map(),chains=new Map();
- const lock=(a,fn)=>{const p=(chains.get(a)||Promise.resolve()).then(fn);chains.set(a,p.catch(()=>{}));return p};
- async function load(a){if(dbs.has(a))return dbs.get(a);let d;try{d=JSON.parse(await readFile(path.join(dir(a),'index.json'),'utf8'))}catch{d={}}d.items||=[];d.seq||=0;d.watch||=null;d.events||=[];dbs.set(a,d);return d}
- async function save(a){const d=dbs.get(a);await mkdir(dir(a),{recursive:true});const f=path.join(dir(a),'index.json'),t=f+'.'+randomBytes(3).toString('hex')+'.tmp';await writeFile(t,JSON.stringify(d,null,1));await rename(t,f)}
+ const lock=(a,fn)=>{const p=(chains.get(a)||Promise.resolve()).then(fn);const t=p.catch(()=>{});chains.set(a,t);t.finally(()=>{if(chains.get(a)===t)chains.delete(a)});return p};
+ async function load(a){if(dbs.has(a))return dbs.get(a);const d=await readStore(path.join(dir(a),'index.json'),{});d.items||=[];d.seq||=0;d.watch||=null;d.events||=[];dbs.set(a,d);return d}
+ async function save(a){const d=dbs.get(a);await mkdir(dir(a),{recursive:true});await writeStore(path.join(dir(a),'index.json'),JSON.stringify(d,null,1))}
  const view=x=>({id:x.id,kind:x.kind,target:x.target,what:x.what,why:x.why,by:x.by,at:x.at,state:x.state,undoneAt:x.undoneAt||null,undoneBy:x.undoneBy||null,undoable:x.undoable!==false});
 
  // ---- recording ----
@@ -225,13 +227,13 @@ export function createAgentVersions({guard=()=>null,DATA,HERMES_HOME,DASH,DASH_T
   // the provider's own signature (it cannot sign the way the engine checks): checked here with a key the agent saved
   let verify=null;if(args.verify_header){const scheme=['hmac-sha256-hex','hmac-sha512-hex','token'].includes(args.verify_scheme)?args.verify_scheme:'hmac-sha256-hex';const key=String(args.verify_key_name||'').trim().toUpperCase();
    if(!/^[A-Z][A-Z0-9_]{2,60}$/.test(key))return {isError:true,text:'verify_key_name is the name of the key you saved (ask_secret save or request_secret_link), for example TRIPAY_PRIVATE_KEY.'};
-   verify={header:String(args.verify_header).toLowerCase(),scheme,key};const v=await readJson(verFile,{});v[full]={agent:a,secret,verify};await writeFile(verFile,JSON.stringify(v,null,1),{mode:0o600})}
-  else{const v=await readJson(verFile,{});v[full]={agent:a,secret,verify:null};await writeFile(verFile,JSON.stringify(v,null,1),{mode:0o600})}
+   verify={header:String(args.verify_header).toLowerCase(),scheme,key};await updateStore(verFile,{},v=>{v[full]={agent:a,secret,verify}},{mode:0o600})}
+  else{await updateStore(verFile,{},v=>{v[full]={agent:a,secret,verify:null}},{mode:0o600})}
   await record(a,{kind:'webhook',target:full,what:'made webhook '+full+(verify?' (checks '+verify.header+' with '+verify.key+')':''),why:args.why,by,before:null,after:{name:full}});
   const url=(PUBLIC_URL||'')+'/webhooks/'+a+'/'+full;
   return {text:'Webhook ready: '+url+'\n'+(verify?'Give the provider this address. aqeelOS checks its '+verify.header+' signature with your key '+verify.key+' (save it with ask_secret or request_secret_link if you have not), then runs your prompt. A call without a valid signature is refused.':'Callers must sign each call: header X-Webhook-Timestamp (unix seconds) and X-Webhook-Signature-V2 = hex HMAC-SHA256 of "<timestamp>.<body>" with the secret aqeelOS keeps for it; for a provider that signs its own way, make it again with verify_header, verify_scheme and verify_key_name.')+'\nIt takes calls at once (no restart). Undo with undo_my_change.'}}
  async function webhookRemove(a,full){const s=await readJson(subsFile,{});if(s[full]&&s[full].profile!==a)throw Error('Not your webhook.');if(s[full]){const r=await run(bin,['-p','default','webhook','remove',full],{timeout:60000,env:{...process.env,HOME:path.dirname(HERMES_HOME)}});if(!r.ok)throw Error('Could not remove it: '+clip(r.out+r.err,200))}
-  const v=await readJson(verFile,{});delete v[full];await writeFile(verFile,JSON.stringify(v,null,1),{mode:0o600})}
+  await updateStore(verFile,{},v=>{delete v[full]},{mode:0o600})}
  // the public /webhooks/<agent>/<name> address: a provider signature is checked and signed again for the engine
  async function hookGate(agent,name,headers,raw){const v=(await readJson(verFile,{}))[name];if(!v||v.agent!==agent||!v.verify)return {pass:true};
   const env=await readFile(path.join(home(agent),'.env'),'utf8').catch(()=>'');const key=(new RegExp('^'+v.verify.key+'=["\']?([^"\'\\n]+)','m').exec(env)||[])[1];
@@ -257,13 +259,15 @@ export function createAgentVersions({guard=()=>null,DATA,HERMES_HOME,DASH,DASH_T
   // a deleted agent (tombstone in profiles/.deleted, its dir may linger) is gone on purpose, not broken: disarm, never roll back
   if(await stat(path.join(HERMES_HOME,'profiles','.deleted',a)).catch(()=>null)){await lock(a,async()=>{const d1=await load(a);if(d1.watch){d1.watch=null;d1.events.push({kind:'ok',at:now(),text:'agent deleted; watch stopped'});await save(a)}});continue}
   // its own chats running right now count as answering; otherwise a short ping run of its own
+  // the engine carries too many runs (run-queue.mjs): a ping would add to it and could only time out; asked again later, no miss
+  if(rq&&!rq.room('check')){await lock(a,async()=>{const d1=await load(a);if(d1.watch){d1.watch.due=now()+4*60e3;await save(a)}});continue}
   let ok=false,why='',unsure=false;try{const r=await ping(a);ok=r.ok===true;unsure=!!r.unsure;why=r.why||''}catch(e){why=e.message}
   // a ping that could not tell (the engine was restarting) is not a "did not answer": try again later, no fail counted
   // the same when the AI provider could not answer (rate limit, account used up, no model reachable): that says nothing about
   // the change, so nothing is undone and no issue is filed; it is asked again after the account's reset time, if known
   const lim=ok?null:providerUnavailable(why,{now:now(),strict:true});   // strict: an answer that only talks about a 429 or a limit is not one (audit M3)
   if(lim){limits?.note(why,{now:now()});unsure=true}
-  if(!ok&&!lim&&ENGINE_NOT_READY.test(why)&&restartNear(now()))unsure=true
+  if(!ok&&!lim&&(ENGINE_NOT_READY.test(why)&&restartNear(now())||ENGINE_UNREACHABLE.test(why)))unsure=true
   if(unsure){await lock(a,async()=>{const d1=await load(a);if(d1.watch){d1.watch.due=lim?retryAt(lim,{now:now(),fallback:10*60e3}):now()+4*60e3;
    if(lim&&!d1.events.slice(-1).some(e=>e.kind==='unavailable'&&now()-e.at<HOUR))d1.events.push({kind:'unavailable',at:now(),text:'the AI provider is not available ('+lim.kind+'), so nothing was checked: '+clip(lim.why,160)});await save(a)}});continue}
   await lock(a,async()=>{const d2=await load(a);if(!d2.watch)return;
@@ -287,9 +291,12 @@ export function createAgentVersions({guard=()=>null,DATA,HERMES_HOME,DASH,DASH_T
  // fresh skill updates were undone as if they had broken them)
  const RESTART_WINDOW=20*60e3;
  const ENGINE_NOT_READY=/couldn'?t start the model connection|gateway (?:is )?draining|Gateway did not answer|engine (?:is )?(?:re)?starting/i;
+ // aqeelOS could not even reach the engine (3 Dec 2026: during a deploy's live test the busy engine timed out the connection and Continue
+ // Support's new instructions were undone). An agent's own change cannot cause that, restart or not: never a miss.
+ const ENGINE_UNREACHABLE=/Gateway connection failed/i;
  const AUTO='aqeelOS (automatic rollback)',redoable=x=>x.undoable!==false&&(x.kind==='setting'||x.kind==='skill');
  const reasonOf=e=>e.why||/Last reason: (.*)$/.exec(String(e.text||''))?.[1]||'';
- function falseRollbacksOf(d,{since=48*HOUR}={}){return d.events.filter(e=>e.kind==='rollback'&&e.at>=now()-since&&(providerUnavailable(reasonOf(e))||ENGINE_NOT_READY.test(reasonOf(e))&&restartNear(e.at)||/^it did not answer \(\d+\):?$/.test(reasonOf(e).trim())&&outageAt?.(e.at))).map(e=>{
+ function falseRollbacksOf(d,{since=48*HOUR}={}){return d.events.filter(e=>e.kind==='rollback'&&e.at>=now()-since&&(providerUnavailable(reasonOf(e))||ENGINE_NOT_READY.test(reasonOf(e))&&restartNear(e.at)||ENGINE_UNREACHABLE.test(reasonOf(e))||/^it did not answer \(\d+\):?$/.test(reasonOf(e).trim())&&outageAt?.(e.at))).map(e=>{
    const items=d.items.filter(x=>x.state==='undone'&&x.undoneBy===AUTO&&(e.ids?e.ids.includes(x.id):x.undoneAt>=e.at-300e3&&x.undoneAt<=e.at+1000));
    return {at:e.at,reason:clip(reasonOf(e),200),restoredAt:e.restored||null,instructions:e.instr||null,changes:items.map(x=>({id:x.id,kind:x.kind,target:x.target,what:x.what,redoable:redoable(x)}))}})}
  async function falseRollbacks(a,o){return falseRollbacksOf(await load(a),o)}

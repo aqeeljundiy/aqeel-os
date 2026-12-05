@@ -44,6 +44,7 @@ A janitor compares, every minute, what should run for each agent with what does 
 ## 5. Only git reaches a server
 
 - Code on a server is exactly a commit on GitHub main. Deploys refuse anything else (`scripts/deploy.sh`, since 9 Nov).
+- The root script (`scripts/agent-users.sh`) is the exception to "a deploy ships it": since 4 Dec 2026 (audit triage row 11) `scripts/install.sh` writes root's list `/etc/aqeelos/agent-users.sha256` with the installed copy's sum, and the watcher updates itself only to a listed copy. After a deploy that changes the script, System › Health shows "Root script update refused" with the one command root runs to approve it (read the change first). Boxes installed earlier have no list until `sudo bash scripts/install.sh --agent-users` runs again; deleting the list goes back to updates without root.
 - The fixer never edits live code. It commits its fix and the normal deploy ships it. **(planned, GIT-2)**
 - Engine fixes live in `engine/patches/<date>-<what>.patch`; `scripts/apply-skill-patches.mjs` puts them back after every engine update.
   Patches layer (a later one may change the lines of an earlier one): step 17b decides "already in" for the whole ordered list on a scratch copy of the files they touch, newest first (`scripts/engine-patch-layers.mjs`), so a layered patch is never reported as "does not fit" while it is in place. The engine update check (`engine-sim.sh`) runs that same script, so it agrees. A patch that really does not fit still warns.
@@ -81,9 +82,12 @@ goes after 3 days, checked every 6 hours (`tmpExpired` in `app/box-ops.mjs`; nam
 Scratch Postgres servers (an agent's test database under `cache/scratch`), Next.js servers and staging copies of aqeelOS that
 nothing owns are stopped by the root script's sweep (`orphan_sweep` in `scripts/agent-users.sh`, every 5 minutes) when their
 folder is gone or they have had no client for their limit (Postgres 2 h, apps 24 h, the deploy check's test copy 3 h), and
-reported, not stopped, when they are over 7 days old and still in use; never while their agent is mid-reply. Backups with no
+reported, not stopped, when they are over 7 days old and still in use; never while their agent is mid-reply.
+Root shells left by closed Dokploy terminals (root `bash` started by docker exec, on a pts, running nothing, its terminal neither
+read nor written for 6 hours, `AQ_SHELL_IDLE`) are ended by the same watcher every 5 minutes (`shell_sweep`; 408 of them on
+2 Dec 2026). Tested in `scripts/ops-idle-shells.test.mjs`. Backups with no
 Google account stay on the box (`~/aqeelos-local-backups`, newest 3, 14 days, 60 GB); Health shows one item when the newest good
-backup is over 48 hours old. Files in `~/uploads` are made readable for the agents as they appear (`app/box-ops.mjs`, `uploads_fix`).
+backup is over 48 hours old. Files in `~/uploads` are made readable for the agents as they appear (`app/box-ops.mjs`, `uploads_fix`); the folder itself is pass-through only for them (since 4 Dec 2026): an agent opens the file whose path it was given and cannot list the others' (`uploads_acl`).
 Tested in `scripts/box-ops.test.mjs`, `scripts/ops-orphans.test.mjs`, `scripts/backup-local.test.mjs`.
 
 *Incident, 11 Nov 2026:* seven backups cut off by deploys each left a 26 GB file in /tmp; Elkiya's disk reached 99% (5.7 GB free). Removed with the owner's yes; the backup now removes them on start.

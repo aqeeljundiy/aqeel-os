@@ -11,6 +11,7 @@
 //      [SILENT]" ran a full model turn every few minutes for nothing. It becomes a script-only schedule (no model, no
 //      tokens). The engine runs schedule scripts as the box's own user, so the script aqeelOS writes runs the agent's
 //      command as the agent's own user (ssh to 127.0.0.1 with aqeelOS's agent key), never with more rights than before.
+import {atomicWrite} from './store.mjs';
 import {readFile,writeFile,readdir,stat,mkdir,chmod,lstat,open,realpath} from 'node:fs/promises';import {constants as FS} from 'node:fs';
 import {execFile} from 'node:child_process';
 import {createHash,createHmac} from 'node:crypto';
@@ -118,7 +119,7 @@ export function createAgentCare({HERMES_HOME,WORK,DATA=null,fpKey=async()=>'',te
    const teams=new Set();for(const a of agents)teams.add(await teamOf(a).catch(()=>null)||'-'+a);if(teams.size===1&&![...teams][0].startsWith('-'))continue;dup.push([...set].sort())}
   for(const [a,notes] of Object.entries(per))await notices.setNotices(base(a),'keys'+(a===base(a)?'':':'+a),notes);
   await notices.setNotices('default','keys-shared',dup.slice(0,20).map(l=>({key:'dup|'+l.join(','),text:'one key value is copied into several agents: '+l.join(', ')+'. Each agent should have its own key (a bot token belongs to one agent); remove the copies that should not have it.'})));
-  await mkdir(path.dirname(regFile),{recursive:true});await writeFile(regFile+'.tmp',JSON.stringify(reg),{mode:0o600});await (await import('node:fs/promises')).rename(regFile+'.tmp',regFile);
+  await atomicWrite(regFile,JSON.stringify(reg),{mode:0o600});
   return {shared:dup.length}}
  // ---- the tick: every 30 minutes, and at once when an agent's keys, settings or the engine changed ----
  const marks=new Map();

@@ -132,7 +132,7 @@ const ctl=http.createServer(async(req,res)=>{const send=(c,o)=>{res.writeHead(c,
 const BACKGROUND=process.argv.includes('--background');
 async function open(){win=new BrowserWindow({width:1440,height:920,show:!BACKGROUND&&!!HOME_URL,minWidth:900,minHeight:600,title:appName(),backgroundColor:!HOME_URL&&nativeTheme.shouldUseDarkColors?'#0e1015':'#ffffff',autoHideMenuBar:true,
   icon:path.join(BUNDLED,'assets',process.platform==='win32'?'icon.ico':'icon-512.png'),
-  webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegrationInSubFrames:true,sandbox:false,additionalArguments:['--cba-port='+CODE_PORT]}});
+  webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegrationInSubFrames:false,sandbox:true,additionalArguments:['--cba-port='+CODE_PORT]}});
  win.webContents.setWindowOpenHandler(({url})=>{if(/^https?:/.test(url))shell.openExternal(url);return {action:'deny'}});
  win.on('resize',place);
  // closing the window keeps aqeelOS running in the background (Code keeps working for agents and other browsers); Quit is in the tray
@@ -185,7 +185,7 @@ app.whenReady().then(()=>{
   {label:'View',submenu:[{role:'reload'},{role:'forceReload'},{type:'separator'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'},{role:'toggleDevTools'}]},
   {role:'windowMenu'}]));
  const menuFor=(wc,p,inTab)=>{const items=[];
-  if(p.linkURL){items.push({label:'Open link in your browser',click:()=>shell.openExternal(p.linkURL)},{label:'Copy link',click:()=>require('electron').clipboard.writeText(p.linkURL)},{type:'separator'})}
+  if(p.linkURL&&/^https?:\/\//i.test(p.linkURL)){items.push({label:'Open link in your browser',click:()=>shell.openExternal(p.linkURL)},{label:'Copy link',click:()=>require('electron').clipboard.writeText(p.linkURL)},{type:'separator'})}
   if(p.isEditable)items.push({role:'undo',enabled:p.editFlags.canUndo},{role:'redo',enabled:p.editFlags.canRedo},{type:'separator'},{role:'cut',enabled:p.editFlags.canCut},{role:'copy',enabled:p.editFlags.canCopy},{role:'paste',enabled:p.editFlags.canPaste},{role:'selectAll'});
   else if(p.selectionText)items.push({role:'copy'},{role:'selectAll'});
   if(inTab){if(items.length)items.push({type:'separator'});items.push({label:'Back',enabled:wc.navigationHistory.canGoBack(),click:()=>wc.navigationHistory.goBack()},{label:'Forward',enabled:wc.navigationHistory.canGoForward(),click:()=>wc.navigationHistory.goForward()},{label:'Reload',click:()=>wc.reload()})}
@@ -196,6 +196,8 @@ app.whenReady().then(()=>{
 // ---------- the app updates itself: aqeelOS says which version is current; the installer comes with your sign-in ----------
 const newer=(a,b)=>{const x=String(a).split('.').map(Number),y=String(b).split('.').map(Number);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)>(y[i]||0)}return false};
 let offered='';
+// what build.mjs stamped into the app (aqeelos.json next to the bundled Code): where its releases live
+const stamped=()=>{try{return JSON.parse(fs.readFileSync(path.join(BUNDLED,'aqeelos.json'),'utf8')).aqeelos||{}}catch{return {}}};
 async function checkAppUpdate(){if(DEV||!win||!HOME_URL||!win.webContents.getURL().startsWith(HOME_URL))return;try{
  const v=await win.webContents.executeJavaScript("fetch('/ui/code/app-version',{headers:{'x-hui':'1'},credentials:'same-origin'}).then(r=>r.ok?r.json():{}).catch(()=>({}))");
  const want=v?.[process.platform==='darwin'?'mac':'windows'];if(!want||!newer(want,app.getVersion())||offered===want)return;offered=want;
@@ -203,6 +205,9 @@ async function checkAppUpdate(){if(DEV||!win||!HOME_URL||!win.webContents.getURL
  if(r.response!==0)return;
  const to=path.join(app.getPath('temp'),process.platform==='darwin'?'aqeelOS.dmg':'aqeelOS-Setup.exe');
  win.webContents.session.once('will-download',(e,item)=>{item.setSavePath(to);item.once('done',(ev,state)=>{if(state!=='completed'){dialog.showErrorBox(appName(),'The update did not download. Try again later.');offered='';return}
-  if(process.platform==='win32'){spawn(to,['/S','--force-run'],{detached:true,stdio:'ignore'}).unref();app.isQuitting=true;app.quit()}else shell.openPath(to)})});
+  // run only what matches the release's own checksum, read from GitHub, not from the server (update-check.cjs)
+  require('./update-check.cjs').verifyUpdate({file:to,name:path.basename(to),version:want,releases:stamped().releases,get:async u=>{const r=await fetch(u,{signal:AbortSignal.timeout(20000)});if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}}).then(chk=>{
+   if(!chk.ok){fs.rm(to,{force:true},()=>{});dialog.showErrorBox(appName(),'The update was not installed: '+chk.why+'. Try again later.');return}
+   if(process.platform==='win32'){spawn(to,['/S','--force-run'],{detached:true,stdio:'ignore'}).unref();app.isQuitting=true;app.quit()}else shell.openPath(to)},e=>{fs.rm(to,{force:true},()=>{});dialog.showErrorBox(appName(),'The update was not installed: '+e.message)})})});
  win.webContents.downloadURL(HOME_URL+'/ui/code/download/'+(process.platform==='darwin'?'mac':'windows'))}catch(e){console.warn('app update:',e.message)}}
 app.whenReady().then(()=>{setTimeout(checkAppUpdate,90000);setInterval(checkAppUpdate,6*3600e3)});

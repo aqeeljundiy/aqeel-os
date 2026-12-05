@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHmac} from 'node:crypto';
 import {createDocLinks} from '../app/doc-links.mjs';
+import {createRepeatLookup} from '../app/repeat-customer.mjs';
 import {createKirimdev,verifySignature,parseInbound,parseSent,splitReply,withCaptions,parseApproval,parseRelease,chunkText} from '../app/kirimdev.mjs';
 
 test('configured protocol tools are explained without treating an old payment as protocol evidence',async()=>{
@@ -450,8 +451,24 @@ test('the wait is for the model that failed: an agent moved to another model sin
  route='claude-subscription-directsdk-experimental/claude-sonnet-5-5[1m]';await t.post(meta('628777','halo lagi','m3','cnv_X'));await t.settle();
  assert.ok(runs>=2,'moved to Claude: run at once, no 30-minute wait');assert.ok(t.sent.some(b=>/Halo kak/.test(b.text?.body||'')),'answered');assert.deepEqual(t.oks.map(x=>x[1]),['kirimdev|provider'],'the Health item clears')});
 test('a stop that is not the provider keeps the breaker, and its reason reaches the Health problem (12 Nov 2026)',async()=>{
- let runs=0;const t=await make({health:true,agentSays:async()=>{runs++;throw Error('the agent stopped (1): Gateway did not answer session.create')}});
- await t.post(meta('628123','tolong','m1'));await t.settle();assert.equal(runs,3);assert.ok(t.probs.some(x=>x[1].startsWith('stopped|')&&/Gateway did not answer session.create/.test(x[3])),'the reason is in the problem');assert.ok(!t.probs.some(x=>x[1]==='kirimdev|provider'))});
+ let runs=0;const t=await make({health:true,agentSays:async()=>{runs++;throw Error('the agent stopped (1): Traceback: KeyError tools')}});
+ await t.post(meta('628123','tolong','m1'));await t.settle();assert.equal(runs,3);assert.ok(t.probs.some(x=>x[1].startsWith('stopped|')&&/KeyError tools/.test(x[3])),'the reason is in the problem');assert.ok(!t.probs.some(x=>x[1]==='kirimdev|provider'))});
+// 2 Dec 2026, Elkiya 18:20-20:00 WIB: the engine's gateway was too busy to answer session.create / session.resume (no restart), every
+// line counted it as "the agent stopped", and two customers went to the team as "the agent stopped 3 times in a row" after 9 minutes.
+test('a busy engine (no restart) is a wait, not the agent stopping: one Health problem per line, cleared by the first good answer',async()=>{
+ let runs=0,down=true;const t=await make({health:true,agentSays:async()=>{runs++;if(down)throw Error("the agent stopped (1): aqeelOS couldn't start the model connection: Gateway did not answer session.resume. Your message was not sent.");return 'Halo kak'}});
+ await t.post(meta('628123','tolong','m1'));await t.post(meta('628777','halo','m2','cnv_X'));
+ for(let i=0;i<5&&runs<8;i++){const fns=[...t.due.values()];t.due.clear();await Promise.all(fns.map(f=>f()))}
+ assert.ok(runs>=4,'kept trying: '+runs);assert.equal(t.posts.length,0,'nobody handed to the team');assert.ok(!t.probs.some(x=>x[1].startsWith('stopped|')),'not "keeps stopping"');
+ assert.deepEqual(t.probs.map(x=>x[1]),['kirimdev|engine'],'one problem for the line, not one per chat');assert.match(t.probs[0][3],/Gateway did not answer session.resume/);
+ assert.ok(t.delays.includes(30000),'waits 30 s');
+ down=false;await t.settle();assert.ok(t.sent.some(b=>/Halo kak/.test(b.text?.body||'')),'answered once it answers');assert.deepEqual(t.oks.map(x=>x[1]),['kirimdev|engine'])});
+test('an engine that does not answer for 10 minutes hands the chat to the team saying so, once, without the "agent stopped" loop',async()=>{
+ let runs=0;const t=await make({health:true,agentSays:async()=>{runs++;throw Error('Gateway connection failed (TimeoutError)')}});
+ await t.post(meta('628123','tolong','m1'));for(let i=0;i<5;i++)await t.settle();
+ assert.equal(runs,21,'the first try and 20 more, 30 s apart');assert.equal(t.posts.length,1,'handed to the team once');
+ assert.match(String(t.posts[0][3]),/engine was too busy or down/);assert.doesNotMatch(String(t.posts[0][3]),/stopped 3 times/);
+ assert.ok(!t.probs.some(x=>x[1].startsWith('stopped|')));assert.equal(t.due.size,0,'nothing left retrying')});
 
 // i46c89d69: a send the line itself held ("Outbound held by current line policy": a person's pause, the 24 hours, Test or Draft) is the
 // policy working, not the agent stopping: it is never retried 3 times, never handed off as 'keeps stopping' and leaves no Health problem
@@ -727,6 +744,12 @@ test('the wait settings are checked when saved, and kept',async()=>{const t=awai
  assert.equal(c.lines['cove-support'].quietSec,45);assert.equal(c.lines['cove-support'].maxWaitSec,120)});
 
 // the check before sending (kirim-review.mjs, 14 Nov 2026): a draft that misreads or misses a question is written again, then a person gets it
+test('the check before sending is told the promo codes quote_order settled, and a sync or failing lookup never stops the reply (3 Dec 2026)',async()=>{
+ for(const codesSince of [()=>[{code:'ASAL123',ok:false,why:'not on the list'}],async()=>[{code:'ASAL123',ok:false,why:'not on the list'}],()=>{throw Error('x')},async()=>{throw Error('x')}]){const seen=[];
+  const t=await make({mode:'live',kd:{codesSince},agentSays:'Kode ASAL123 belum aktif ya kak',reviewReply:async(a,prompt)=>{seen.push(prompt);return '{"ok":true}'}});
+  await t.post(meta('628123','kode ASAL123 bisa?'));await t.settle();
+  assert.deepEqual(t.sent.map(b=>b.text?.body),['Kode ASAL123 belum aktif ya kak']);
+  if(codesSince.toString().includes('ASAL123'))assert.match(seen[0],/checked the promo code ASAL123 with quote_order[\s\S]*NOT accepted/)}});
 test('the check before sending holds a draft that misses the question; the agent rewrites it with the reasons',async()=>{const seen=[];let n=0;
  const t=await make({mode:'live',agentSays:q=>/check before sending found problems/.test(q)?'Dosis 1.5 mg itu serum saja kak, belum termasuk water.':'Halo kak',
   reviewReply:async(a,prompt)=>{seen.push(prompt);return ++n===1?'{"ok":false,"problems":["it does not answer whether 1.5 mg includes the water"]}':'{"ok":true}'}});
@@ -761,6 +784,17 @@ test('a QRIS made in an earlier reply counts: "the QRIS above" is sent with that
  await t.post(meta('628123','qrisnya mana kak'));await t.settle();
  assert.ok(t.sent.length>=1,'sent, not handed off');assert.ok(!t.posts.some(x=>/HANDOFF/.test(String(x[3]))));
  assert.ok(asked.every(s=>s<Date.now()-50*60e3),'looked back over the payment window, not only this run')});
+
+// 2 Dec 2026: "a customer photo could not be read: Gateway did not answer" and the reply went out from "[image]"
+test('a photo the busy engine could not read makes the turn wait, and it is read on the next try',async()=>{
+ const photo=[{id:'imgA',direction:'inbound',type:'image',media_url:'https://media.test/a.jpg',content:'',created_at:'2026-11-05T10:00:00.000Z'}];
+ let read=0;const t=await make({chat:photo,describeImage:async()=>{if(++read===1)throw Error('the agent stopped (1): Gateway did not answer session.create');return 'Text: receipt Rp 150.000'}});
+ await t.post(meta('628123','sudah transfer'));await t.settle();
+ assert.equal(read,2,'read again');assert.equal(t.asked.length,1,'the agent ran once, after the photo was read');assert.match(t.asked[0][1],/customer photo: Text: receipt Rp 150\.000/);assert.equal(t.posts.length,0)});
+test('a photo that cannot be opened at all still stays "[image]" and the reply goes on',async()=>{
+ const photo=[{id:'imgB',direction:'inbound',type:'image',media_url:'https://media.test/b.jpg',content:'',created_at:'2026-11-05T10:00:00.000Z'}];
+ let read=0;const t=await make({chat:photo,describeImage:async()=>{read++;throw Error('too large')}});
+ await t.post(meta('628123','ini'));await t.settle();assert.equal(read,1);assert.equal(t.asked.length,1);assert.match(t.asked[0][1],/\[image\]/)});
 
 // customer photos (14 Nov 2026, owner: "questions with an attached photo must be read word by word"): every word reaches the agent
 test('a customer photo: its words are asked for exactly, kept whole, and up to five new photos are read per reply',async()=>{
@@ -803,6 +837,14 @@ test('AI hours on a line: outside them a Live line drafts for a person, inside i
  await t.post(meta('628502','halo',undefined,'cnv_H2'));await t.settle();assert.deepEqual(t.sent.map(b=>b.to),['628502']);
  cross=true;await t.post(meta('628503','halo',undefined,'cnv_H3'));await t.settle();
  assert.deepEqual(t.sent.map(b=>b.to),['628502'],'written in AI hours, finished after them: not sent');assert.ok(t.posts.some(x=>/^📝 DRAFT #2/.test(x[3])),'a person approves it')});
+test('AI hours, silent outside: no reply and no draft outside them, answers inside; a run that ends after them sends nothing',async()=>{
+ const h=3600e3,n=Date.now(),at=ms=>{const d=new Date(ms+7*h);return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')};let cross=false,t;
+ t=await make({mode:'live',extra:{hours:{ai:[{days:ALL,from:at(n+3*h),to:at(n+5*h)}],outside:'silent'}},agentSays:async()=>{if(cross)t.later(2*h);return 'Halo kak'}});
+ await t.post(meta('628511','halo',undefined,'cnv_S1'));await t.settle();
+ assert.equal(t.sent.length,0,'outside: nothing sent');assert.ok(!t.posts.some(x=>/DRAFT/.test(x[3])),'outside: no draft for a person');
+ t.later(4*h);await t.post(meta('628512','halo',undefined,'cnv_S2'));await t.settle();assert.deepEqual(t.sent.map(b=>b.to),['628512'],'inside: answered');
+ cross=true;await t.post(meta('628513','halo',undefined,'cnv_S3'));await t.settle();
+ assert.deepEqual(t.sent.map(b=>b.to),['628512'],'finished after them: not sent');assert.ok(!t.posts.some(x=>/DRAFT/.test(x[3])),'and no draft')});
 test('AI hours are saved from the line dialog: days 0 to 6, times like 22:00, start and end apart; none = no schedule',async()=>{const t=await make({mode:'live',extra:{phoneNumberId:'111111'}});
  const save=hours=>t.k.saveLine('cove-support',{hours}),line=async()=>(await t.k.status()).find(l=>l.agent==='cove-support');
  for(const [w,re] of [[{days:ALL,from:'24:00',to:'07:00'},/times like 22:00/],[{days:ALL,from:'7:00',to:'09:00'},/times like 22:00/],[{days:ALL,from:'22:00'},/times like 22:00/],[{days:[],from:'22:00',to:'07:00'},/Pick the days/],[{days:[7],from:'22:00',to:'07:00'},/Pick the days/],[{days:['1'],from:'22:00',to:'07:00'},/Pick the days/],[{days:ALL,from:'08:00',to:'08:00'},/different times/]])
@@ -810,4 +852,68 @@ test('AI hours are saved from the line dialog: days 0 to 6, times like 22:00, st
  await save({ai:[{days:[6,0,1,2,3,4,5,5],from:'22:00',to:'07:00'},{days:[1],from:'09:00',to:'12:00'}]});
  assert.deepEqual((await line()).settings.hours,{ai:[{days:ALL,from:'22:00',to:'07:00'},{days:[1],from:'09:00',to:'12:00'}]});
  await t.k.saveLine('cove-support',{persona:'Sam'});assert.equal((await line()).settings.hours.ai.length,2,'a save without hours keeps them');
+ await save({ai:[{days:ALL,from:'22:00',to:'07:00'}],outside:'silent'});assert.equal((await line()).settings.hours.outside,'silent');
+ await save({ai:[{days:ALL,from:'22:00',to:'07:00'}],outside:'draft'});assert.equal((await line()).settings.hours.outside,undefined,'drafts is the default, not stored');
+ await assert.rejects(save({ai:[{days:ALL,from:'22:00',to:'07:00'}],outside:'mute'}),/drafts or stays silent/);
  await save({ai:[]});assert.equal((await line()).settings.hours,null);assert.equal((await line()).modeNow,'live','no hours: Live all day')});
+
+// 2 Dec 2026, Dillah on biomarkers-support: the team had closed the chat, she reacted 🙏, and the agent answered about an old photo
+test('a reaction never starts a reply, but a real message after it is answered',async()=>{
+ const t=await make({mode:'live'});
+ const react=JSON.parse(meta('628123','x','wamid.r1'));const m=react.entry[0].changes[0].value.messages[0];delete m.text;m.type='reaction';m.reaction={message_id:'wamid.old',emoji:'🙏'};
+ await t.post(JSON.stringify(react));await t.settle();
+ assert.equal(t.asked.length,0,'the agent did not run');assert.equal(t.sent.length,0,'nothing sent');assert.equal(t.due.size,0,'nothing waiting');
+ await t.post(meta('628123','kak paketnya kapan sampai?','wamid.m2'));await t.settle();assert.equal(t.asked.length,1,'a real message is answered');
+ assert.doesNotMatch(t.asked[0][1],/\[reaction\]/)});
+
+// 3 Dec 2026, the team: Randy told customers who had bought before (through the team or the website) that he had no history of them
+const RECAP={sheetId:'test-sales-recap-sheet-id',tab:'Continue | Sales Recap'};
+const recapRows=[['No','Date','','','Phone','','Product'],[1,46000,'','','081234567890','','Reta 10mg'],[2,46300,'','','','','NAD+ 500mg',...Array(9).fill(''),'6281234567890'],[3,46100,'','','0899999999','','Tirz 5mg']];
+test('a customer in the team\'s sales recap is named returning in the turn, with no name; slow or failing reads never hold the reply',async()=>{
+ const reads=[];const call=async(a,req)=>{reads.push([a,req]);return {status:200,json:{values:recapRows}}};
+ let t=await make({kd:{repeatCustomer:createRepeatLookup({call})},extra:{repeatLookup:RECAP}});
+ await t.post(meta('6281234567890','halo kak'));await t.settle();
+ assert.match(t.asked[0][1],/Returning customer \(the team's sales recap, every channel\): 2 earlier orders, last NAD\+ 500mg on 2026-10-05\. Follow your rules for repeat customers/);
+ assert.doesNotMatch(t.asked[0][1],/Rania|Tirz/,'no name, no other customer');
+ assert.deepEqual(reads[0],['cove-support',{service:'sheets',version:'v4',method:'spreadsheets.values.get',params:{spreadsheetId:RECAP.sheetId,range:"'Continue | Sales Recap'!A:Q",valueRenderOption:'UNFORMATTED_VALUE'}}]);
+ await t.post(meta('6281234567890','lagi')); await t.settle();assert.equal(reads.length,1,'cached: one read for both turns');
+ // not set on the line: no read at all
+ const none=[];t=await make({kd:{repeatCustomer:createRepeatLookup({call:async()=>{none.push(1);return {status:200,json:{values:recapRows}}}})}});
+ await t.post(meta('6281234567890','halo'));await t.settle();assert.equal(none.length,0);assert.doesNotMatch(t.asked[0][1],/Returning customer/);
+ // a read that hangs or fails: the reply goes out without the fact
+ for(const call of [()=>new Promise(()=>{}),async()=>{throw Error('boom')},async()=>({status:403,json:{error:'not your file'}})]){
+  t=await make({kd:{repeatCustomer:createRepeatLookup({call,waitMs:20})},extra:{repeatLookup:RECAP}});
+  await t.post(meta('6281234567890','halo'));await t.settle();assert.doesNotMatch(t.asked[0][1],/Returning customer/);assert.equal(t.sent[0].text.body,'Halo kak 😊')}});
+test('the sales recap is saved from the line dialog: a link or id and a tab; both empty = none',async()=>{const t=await make({extra:{phoneNumberId:'111111'}});
+ const save=repeatLookup=>t.k.saveLine('cove-support',{repeatLookup}),line=async()=>(await t.k.status()).find(l=>l.agent==='cove-support').settings.repeatLookup;
+ await assert.rejects(save({sheetId:'nope',tab:'X'}),/Google Sheets link or its id/);await assert.rejects(save({sheetId:RECAP.sheetId,tab:''}),/name the tab/);
+ await save({sheetId:'https://docs.google.com/spreadsheets/d/'+RECAP.sheetId+'/edit#gid=1',tab:' Continue | Sales Recap '});assert.deepEqual(await line(),RECAP);
+ await t.k.saveLine('cove-support',{persona:'Sam'});assert.deepEqual(await line(),RECAP,'a save without it keeps it');
+ await save({sheetId:'',tab:''});assert.equal(await line(),null)});
+
+// "tes lunas" (4 Dec 2026): a tester's simulated payment on a Test-mode line, never the agent; anyone else, or a live line, is a normal message
+test('"tes lunas" from a tester in Test mode marks the payment paid and is never asked of the agent; otherwise a normal message',async()=>{
+ const calls=[],sim=async(a,ph)=>{calls.push([a,ph]);return calls.length>1?{found:true,already:true}:{found:true}};
+ const t=await make({kd:{simulatePaid:sim}});
+ await t.post(meta('628123','Tes Lunas'));await t.settle();
+ assert.deepEqual(calls,[['cove-support','628123']]);assert.equal(t.asked.length,0);assert.match(t.sent.at(-1).text.body,/SIMULATED/);
+ await t.post(meta('628123','test paid'));await t.settle();assert.match(t.sent.at(-1).text.body,/already marked paid/);assert.equal(t.asked.length,0);
+ const none=await make({kd:{simulatePaid:async()=>({found:false})}});await none.post(meta('628123','tes lunas'));await none.settle();assert.match(none.sent.at(-1).text.body,/Nothing to mark paid/);
+ const live=await make({mode:'live',kd:{simulatePaid:sim}});await live.post(meta('628123','tes lunas'));await live.settle();
+ assert.equal(calls.length,2,'live line: not simulated');assert.equal(live.asked.length,1,'live line: the agent answers it');
+ const stranger=await make({kd:{simulatePaid:sim}});await stranger.post(meta('628999','tes lunas','id-x','cnv_X'));await stranger.settle();
+ assert.equal(calls.length,2,'not a tester: not simulated');assert.equal(stranger.sent.length,0);
+});
+// 4 Dec 2026 (Randy, tester …0433): one customer's messages came with and without a conversation id, sat under two keys, and
+// two engine sessions answered the same chat (a stale greeting and the real answer, both sent)
+test('a message without a conversation id joins the chat its number already has: one answer, one session',async()=>{const t=await make({mode:'live'});
+ await t.post(meta('628123','halo'));await t.settle();
+ await t.post(meta('628123','mau tanya'));await t.post(meta('628123','bisa QRIS?',undefined,''));await t.settle();
+ assert.equal(t.asked.length,2);assert.equal(t.asked[1][2].session,t.asked[0][2].session);assert.match(t.asked[1][1],/bisa QRIS\?/);assert.match(t.asked[1][1],/mau tanya/)});
+// 4 Dec 2026 (Randy, tester …0433): the customer wrote 2 minutes after the handoff and got the wait text, then the 5-minute wait sent it again
+test('a wait text sent for a message during the hold is not sent again when the handoff wait comes due',async()=>{
+ const t=await make({mode:'live',agentSays:'HANDOFF: x',extra:{humanWaitMin:5,humanWaitText:'W'}});
+ await t.post(meta('628999','vialnya retak','r1','cnv_Z'));await t.settle();const n=t.sent.length;
+ t.later(2*60e3);await t.post(meta('628999','gimana kak?','r2','cnv_Z'));await t.settle();
+ t.later(4*60e3);await t.k._tick();await t.settle();
+ assert.deepEqual(t.sent.slice(n).map(b=>b.text.body),['W'],'the wait text once')});

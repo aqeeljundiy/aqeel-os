@@ -6,15 +6,18 @@
 import {readFile,readdir} from 'node:fs/promises';
 import path from 'node:path';
 import {homeOf} from './agentops.mjs';
+import {costOf} from './prices.mjs';
 
 const PROVIDER_NAME={'claude-subscription-directsdk-experimental':'Claude plan',anthropic:'Anthropic API','openai-codex':'ChatGPT plan','openai-api':'OpenAI API',
  'antigravity-subscription':'Google AI plan',gemini:'Gemini API',openrouter:'OpenRouter',xai:'xAI (Grok)',deepseek:'DeepSeek',nous:'Nous Portal'};
 export const providerName=p=>PROVIDER_NAME[p]||(p?String(p).replace(/^custom:/,'').replace(/-/g,' '):'Unknown');
 export const PARTS=['sys','tools','hist','toolres','last'];
 
-const blank=()=>({calls:0,errors:0,read:0,cached:0,written:0,est:0,an:{sys:0,tools:0,hist:0,toolres:0,last:0}});
+// usd: list-price cost (prices.mjs); cw: the cache writes inside read, priced apart; unpriced: calls on a model with no list price
+const blank=()=>({calls:0,errors:0,read:0,cached:0,written:0,cw:0,usd:0,unpriced:0,est:0,an:{sys:0,tools:0,hist:0,toolres:0,last:0}});
 function add(t,l){if(l.err){t.errors=(t.errors||0)+1;return}   // a failed call (engine api_request_error): counted, no tokens
- t.calls++;t.read+=(l.in||0)+(l.cw||0);t.cached+=l.cr||0;t.written+=l.out||0;if(l.est)t.est++;for(const k of PARTS)t.an[k]+=l.an?.[k]||0}
+ t.calls++;t.read+=(l.in||0)+(l.cw||0);t.cw+=l.cw||0;t.cached+=l.cr||0;t.written+=l.out||0;if(l.est)t.est++;for(const k of PARTS)t.an[k]+=l.an?.[k]||0
+ const c=costOf(l);if(c==null)t.unpriced++;else t.usd+=c}
 const tokensOf=t=>t.read+t.cached+t.written;
 
 // one call's schedule: a scheduled run's name (its session title), a chat, or background work (titles, compression)

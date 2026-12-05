@@ -55,8 +55,9 @@ async function knownApps(a){const own=appNames(await readConfig(a).catch(()=>nul
      if(req.method==='PUT'){const l=(await links.list()).find(x=>x.name===b.name&&x.agent===ag);if(!l)throw new Error('Unknown connection.');return send(res,200,await links.rename(l.name,b.label)),true}}
     catch(e){return send(res,400,{error:e.message}),true}}
    // pictures agents make (MEDIA:/…/cache/generated/…): served to signed-in people, nothing outside those folders
-   if(p==='/ui/media'&&req.method==='GET'){const want=String(url.searchParams.get('path')||'');const ext=(/\.(png|jpe?g|gif|webp|bmp)$/i.exec(want)||[])[1];
+   if(p==='/ui/media'&&req.method==='GET'){const want=String(url.searchParams.get('path')||'');
     let real='';try{real=await realpath(want)}catch{}
+    const ext=(/\.(png|jpe?g|gif|webp|bmp)$/i.exec(real)||[])[1];
     const okDir=real&&(real.startsWith(HERMES_HOME+'/')||real.startsWith(path.join(homedir(),'workspaces')+'/'))&&/\/cache\/generated\/|\/workspaces\//.test(real);
     if(!ext||!okDir)return send(res,404,{error:'Not found'}),true;
     if(!users.isAdmin(u)){const m=/\/workspaces\/([^/]+)\/|\/profiles\/([^/]+)\//.exec(real);const ag=(m&&(m[1]||m[2])||'default').split('--')[0];if(users.gate(u,'/ui/screens/'+ag,'GET',new URLSearchParams(),ag))return send(res,404,{error:'Not found'}),true}
@@ -146,7 +147,7 @@ async function knownApps(a){const own=appNames(await readConfig(a).catch(()=>nul
      const r=await read();return send(res,200,{ok:true,on,callback,verify_token:r.v('WHATSAPP_CLOUD_VERIFY_TOKEN')}),true}}
    // Who can reach the AI box over SSH: one public key per device or AI tool, added and removed here (admins only).
    // Only public keys are ever handled; the key aqeelOS's own builder uses cannot be removed from here.
-   if(p==='/ui/ssh-keys'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins can manage access to the AI box.'}),true;
+   if(p==='/ui/ssh-keys'){if(u.role!=='owner')return send(res,403,{error:'Only the owner can manage SSH access to the AI box.'}),true;
     // every other line (comments, blank lines, ones not understood) is kept as it is; key lines may start with options
     // (from="…",command="…"); the builder's key is known by its fingerprint, recorded the first time (DATA/ssh-protected.json)
     const f=path.join(homedir(),'.ssh','authorized_keys'),pf=path.join(DATA,'ssh-protected.json');const {createHash}=await import('node:crypto');

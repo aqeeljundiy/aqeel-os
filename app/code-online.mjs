@@ -11,9 +11,9 @@ export function createCodeOnline({SECRET,SECURE,users,revokedAt=()=>0,HOST='code
  const same=(a,b)=>{a=Buffer.from(String(a));b=Buffer.from(String(b));return a.length===b.length&&timingSafeEqual(a,b)};
  // a ticket (two minutes, one person) and the cookie it becomes (seven days)
  const ticket=uid=>{const exp=Date.now()+120000;return uid+'.'+exp+'.'+sig('code-ticket:'+uid+'.'+exp)};
- const readTicket=t=>{const [uid,exp,s]=String(t||'').split('.');if(!uid||!exp||Number(exp)<Date.now()||!same(s,sig('code-ticket:'+uid+'.'+exp)))return null;return uid};
+ const readTicket=t=>{const [uid,exp,s]=String(t||'').split('.');if(!uid||!exp||Number(exp)<Date.now()||!same(s,sig('code-ticket:'+uid+'.'+exp)))return null;const cut=revokedAt(uid);if(cut&&Number(exp)-120000<cut)return null;return uid};
  const cookie=uid=>{const exp=Date.now()+7*86400e3;return uid+'.'+exp+'.'+sig('code-cookie:'+uid+'.'+exp)};
- const readCookie=req=>{const m=/(?:^|;\s*)aqc=([^;]+)/.exec(req.headers.cookie||'');if(!m)return null;const [uid,exp,s]=decodeURIComponent(m[1]).split('.');if(!uid||Number(exp)<Date.now()||!same(s,sig('code-cookie:'+uid+'.'+exp)))return null;
+ const readCookie=req=>{const m=/(?:^|;\s*)aqc=([^;]+)/.exec(req.headers.cookie||'');if(!m)return null;let raw='';try{raw=decodeURIComponent(m[1])}catch{return null}const [uid,exp,s]=raw.split('.');if(!uid||Number(exp)<Date.now()||!same(s,sig('code-cookie:'+uid+'.'+exp)))return null;
   // Sign out everywhere (or a new password) ends Code sessions too
   const cut=revokedAt(uid);if(cut&&Number(exp)-7*86400e3<cut)return null;return uid};
  const attrs='; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800'+(SECURE?'; Secure':'');
@@ -22,7 +22,7 @@ export function createCodeOnline({SECRET,SECURE,users,revokedAt=()=>0,HOST='code
  const which=req=>{const h=hostOf(req);return h===HOST?'app':h===PREVIEW_HOST?'preview':null};
  // who may open it: everyone signed in to aqeelOS; Code itself shows each person only their own projects and the ones
  // shared with them
- const allowed=uid=>{const U=users();return (uid&&U.byId(uid))||null};
+ const allowed=uid=>{const U=users();const u=uid&&U.byId(uid);return u&&!u.disabled?u:null};
  const roleOf=u=>users().isAdmin(u)?'admin':'member';
  const page=(res,code,title,text)=>{res.writeHead(code,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'});res.end(`<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>${title}</title><body style="font-family:'Plus Jakarta Sans',system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;color:#0b0c10"><div style="max-width:420px;text-align:center"><h1 style="font-size:20px">${title}</h1><p style="color:#646875">${text}</p><p><a href="${HOME}/#/code/code" target="_top" style="color:#0158cb">Open Code in aqeelOS</a></p></div>`)};
  // every request also carries a short signed note of who sent it (x-aq-act, nine minutes): with it the box's Code may
@@ -56,4 +56,12 @@ export function createCodeOnline({SECRET,SECURE,users,revokedAt=()=>0,HOST='code
  const GATE=process.env.CODE_GATE_SECRET||'';
  const gateTicket=(uid,role)=>{const exp=Date.now()+120000;return [uid,role,exp,createHmac('sha256',GATE).update('code-ticket:'+uid+'.'+role+'.'+exp).digest('base64url').slice(0,32)].join('.')};
  const urlFor=(uid,to)=>{const u=users().byId(uid);const t=GATE?gateTicket(uid,u?roleOf(u):'member'):ticket(uid);return scheme+HOST+'/aqeelos-login?t='+encodeURIComponent(t)+(to?'&to='+encodeURIComponent(to):'')};
- return {handle:(req,res)=>GATE&&enabled()?false:handle(req,res),enabled,ticket,url:urlFor,remote:()=>Boolean(GATE)}}
+ // the gate asks here, once a minute per person, whether a cookie it issued still counts (audit triage row 6, 4 Dec 2026: its
+ // cookie lasted 7 days whatever happened in aqeelOS, so a suspended person or one signed out everywhere kept Code online).
+ // GET /code-gate/status?uid&t&s, s = HMAC(CODE_GATE_SECRET, 'code-gate-status:'+uid+'.'+t), t within a minute: whether the
+ // person may still use it, their role now, and when their sessions were last cut. A 404 without the secret, 403 unsigned.
+ function gateStatus(req,res,url){const out=(c,b)=>{res.writeHead(c,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(b));return true};
+  if(!GATE)return out(404,{error:'Not found'});const q=url.searchParams,uid=String(q.get('uid')||''),t=Number(q.get('t'));
+  if(req.method!=='GET'||!uid||!Number.isFinite(t)||Math.abs(Date.now()-t)>60000||!same(q.get('s')||'',createHmac('sha256',GATE).update('code-gate-status:'+uid+'.'+t).digest('base64url')))return out(403,{error:'Not signed'});
+  const u=allowed(uid);return out(200,{active:!!u,role:u?roleOf(u):null,revokedAt:Number(revokedAt(uid))||0})}
+ return {handle:(req,res)=>GATE&&enabled()?false:handle(req,res),enabled,ticket,url:urlFor,remote:()=>Boolean(GATE),gateStatus}}

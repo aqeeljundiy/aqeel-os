@@ -8,6 +8,7 @@
 //   agent: microsoft_token[_<name>].json in the agent's engine home, with what it may use (Mail, Calendar, Files).
 // - Check renews the sign-in once (Microsoft hands a new refresh token each time, which is saved); Remove deletes the file.
 // The agents' Outlook, Calendar and OneDrive tools that read these files are a follow-up (docs/microsoft-setup.md).
+import {atomicWrite} from './store.mjs';
 import {readFile,writeFile,mkdir,rename,unlink,readdir,chmod} from 'node:fs/promises';
 import {createHash,randomBytes} from 'node:crypto';
 import path from 'node:path';
@@ -61,7 +62,7 @@ export function createMicrosoftConnect({HERMES_HOME,DATA,PUBLIC_URL,homeOf=a=>a=
  const CLIENT=path.join(HERMES_HOME,'microsoft_client.json'),PEND=path.join(DATA,'microsoft-connect.json');
  const redirectUri=()=>String(typeof PUBLIC_URL==='function'?PUBLIC_URL():PUBLIC_URL).replace(/\/$/,'')+'/microsoft-oauth/callback';
  const readJson=async f=>{try{return JSON.parse(await readFile(f,'utf8'))}catch{return null}};
- const put=async(f,v)=>{await mkdir(path.dirname(f),{recursive:true});const t=f+'.'+process.pid+'.tmp';await writeFile(t,JSON.stringify(v,null,2),{mode:0o600});await chmod(t,0o600).catch(()=>{});await rename(t,f)};
+ const put=async(f,v)=>atomicWrite(f,JSON.stringify(v,null,2),{mode:0o600});   // 0600 whatever the umask: it only takes bits away
  let pend=null;const load=async()=>{pend??=(await readJson(PEND))||{};const t=now();for(const [k,v] of Object.entries(pend))if(t-(v.at||0)>TTL)delete pend[k];return pend};
  const saveP=()=>put(PEND,pend);
  async function client(){const j=await readJson(CLIENT);if(!j)return null;try{return parseClient(j)}catch{return null}}

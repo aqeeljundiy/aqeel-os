@@ -50,7 +50,7 @@ async function make(o={}){const root=await mkdtemp(path.join(tmpdir(),'av-'));co
  await writeFile(path.join(H,'profiles','bot','skills','cat','one','SKILL.md'),'v1\n');const d=await fakeDash();let t=Date.UTC(2026,10,6,8,0);const told=[],filed=[],cfg={stt:{language:'id'}};
  const v=createAgentVersions({DATA,HERMES_HOME:H,DASH:d.url,DASH_TOKEN:'x',listAgents:async()=>['default','bot'],nameOf:a=>a==='bot'?'Bot':a,readConfig:async()=>cfg,
   setKey:async(a,k,val)=>{const p=k.split('.');let x=cfg;while(p.length>1)x=x[p.shift()]||={};x[p[0]]=val;return {ok:true}},pick:(o,k)=>k.split('.').reduce((x,y)=>x&&typeof x==='object'?x[y]:undefined,o),
-  issues:{file:async x=>{filed.push(x);return {issue:{id:'i1'}}},forAgent:async()=>[]},ping:o.ping||(async()=>({ok:true})),tellOwner:async x=>{told.push(x)},quiet:o.quiet,now:()=>t,live:true,log:()=>{}});
+  issues:{file:async x=>{filed.push(x);return {issue:{id:'i1'}}},forAgent:async()=>[]},ping:o.ping||(async()=>({ok:true})),rq:o.rq||null,tellOwner:async x=>{told.push(x)},quiet:o.quiet,now:()=>t,live:true,log:()=>{}});
  return {v,d,H,DATA,cfg,told,filed,tick:ms=>{t+=ms}}}
 
 test('schedules: create, edit, pause and remove are versions; undo brings back exactly what was there',async()=>{const {v,d}=await make();
@@ -125,6 +125,20 @@ test('watch: overlapping ticks run one pass; the agent is rolled back once',asyn
  const {v,d,cfg,tick}=await make({ping:async()=>{pings++;await gate;return {ok:false,why:'exit 1'}}});
  try{await v.mySetting('bot','stt.language','xx',{by:'Bot'});tick(4*60e3);
   const a=v.watchTick(),b=await v.watchTick();assert.deepEqual(b,{skipped:true});release();await a;assert.equal(pings,1)}finally{d.srv.close()}});
+
+test('watch: the engine could not even be reached (busy, no restart) is not a miss; such a rollback is listed as false (3 Dec 2026)',async()=>{
+ const why="it did not answer (1): aqeelOS couldn't start the model connection: Gateway connection failed; no local fallback (TimeoutError)";
+ const {v,d,cfg,tick,told}=await make({ping:async()=>({ok:false,why})});
+ try{await v.mySetting('bot','stt.language','xx',{by:'Bot'});for(let i=0;i<4;i++){tick(5*60e3);await v.watchTick()}
+  assert.equal(cfg.stt.language,'xx');assert.equal((await v.load('bot')).watch.fails,0);assert.equal(told.length,0);
+  const dd=await v.load('bot');dd.events.push({kind:'rollback',at:Date.UTC(2026,10,6,8,30),text:'x',why});
+  assert.equal((await v.falseRollbacks('bot')).length,1)}finally{d.srv.close()}});
+
+test('watch: a full engine (run queue) is not pinged at all: no miss, asked again later (3 Dec 2026)',async()=>{
+ let pings=0,full=true;const {v,d,cfg,tick}=await make({ping:async()=>{pings++;return {ok:false,why:'exit 1'}},rq:{room:()=>!full}});
+ try{await v.mySetting('bot','stt.language','xx',{by:'Bot'});for(let i=0;i<4;i++){tick(5*60e3);await v.watchTick()}
+  assert.equal(pings,0);assert.equal(cfg.stt.language,'xx');assert.equal((await v.load('bot')).watch.fails,0);
+  full=false;tick(5*60e3);await v.watchTick();assert.equal(pings,1,'pinged once there is room')}finally{d.srv.close()}});
 
 test('watch: a ping that could not tell (engine restarting) counts no miss and never rolls back',async()=>{
  const {v,d,cfg,tick}=await make({ping:async()=>({ok:false,unsure:true,why:'restarting'})});

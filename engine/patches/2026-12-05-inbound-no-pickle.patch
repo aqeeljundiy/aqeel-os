@@ -1,0 +1,21 @@
+diff --git a/gateway/platforms/base.py b/gateway/platforms/base.py
+--- a/gateway/platforms/base.py
++++ b/gateway/platforms/base.py
+@@ -306,7 +306,7 @@ def _aq_inflight_recover_soon(adapter):
+ 
+ 
+ async def _aq_inflight_recover(adapter, key):
+-    import base64, glob, pickle
++    import base64, glob
+     for f in sorted(glob.glob(os.path.join(_aq_held_dir(), "%s.inflight-*.lines" % glob.escape(key)))):
+         try:
+             pid = int(f.rsplit(".inflight-", 1)[1].split(".", 1)[0])
+@@ -336,7 +336,7 @@ async def _aq_inflight_recover(adapter, key):
+             if jid in done:
+                 continue
+             try:
+-                event = pickle.loads(base64.b64decode(blob))
++                event = _aq_event_loads(base64.b64decode(blob))
+                 mid = getattr(event, "message_id", None)
+                 if time.time() - ts > _AQ_INFLIGHT_MAX_AGE:
+                     logger.warning("[%s] Not replaying inbound message %s held by stopped engine %d: older than "
