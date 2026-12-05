@@ -34,6 +34,7 @@ Cost: P = starts a process, F = reads files of every agent, N = network call.
 | plugin sync | none before 12 Nov (copies were made once) | F (hashes the shipped plugin files of every home) | Every copy of a plugin shipped in `engine/` must be the shipped version, or a plugin fix reaches no agent | Task `plugin sync`, reads plugins; sweep 4 h; no timer of its own (`app/plugin-sync.mjs`) |
 | Efficient defaults | 10 min | F | Chat shortening and cache settings must stay on | Task, reads settings |
 | Run gates | 10 min | F | Every schedule that starts the AI needs its gate script | Task, reads schedules + settings + the off marker; sweep 1 h |
+| Schedule review | none before 5 Dec 2026 | F, P (an early check, at most once a day) | Schedules that no longer make sense are asked about (`app/schedule-review.mjs`) | Task `schedule review`, reads schedules; sweep 1 h; the full review and the owner message once a local day per agent |
 | Rule conflicts | 10 min | F | Schedules that disagree are raised | Task, reads schedules + `posting-limits.json` |
 | Graphify | 10 min | F, P (`pip`) | Shared Python package and the skill in every agent | Task, reads skills + settings; sweep 1 h |
 | n8n users | 10 min | N, F | Each agent gets an n8n user once n8n is connected | Task, reads settings + `n8n.json`; sweep 1 h |
