@@ -275,6 +275,9 @@ function proxy(req,res,target,prefix,authHeaders,{transform,body,live}={}){
  });
  up.on('error',e=>{if(live?.jid&&!live.started)resume.end(live.jid);if(!res.headersSent)send(res,502,{error:'The aqeelOS engine is not reachable',detail:e.code||e.message});else res.end()});
  req.on('aborted',()=>{if(!live?.started)up.destroy()});res.on('close',()=>{if(!res.writableEnded&&!live?.started)up.destroy()});
+ // a plain read the engine never starts to answer (a stuck credential pool read, a lock) would hold the page and a browser
+ // connection for ever: after 30 s without a reply head, answer 504 so the page shows an error instead of waiting
+ if(req.method==='GET'&&!live){const wait=setTimeout(()=>{if(!res.headersSent)send(res,504,{error:'The aqeelOS engine did not answer in time',detail:'timeout'});up.destroy()},30000);wait.unref?.();up.on('response',()=>clearTimeout(wait));up.on('close',()=>clearTimeout(wait));up.on('error',()=>clearTimeout(wait))}
  if(body!==undefined)up.end(body);else req.pipe(up);
 }
 
