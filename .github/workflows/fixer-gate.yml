@@ -6,6 +6,9 @@
 #   tests-from-main   the pull request's tree with main's test runner, main's pre-merge check (scripts/premerge-check.mjs) and main's
 #                     version of every existing test put over it, run with no token and no secret; the same 2-minute test timeout
 #                     as tests.yml, so a pull request cannot hold the job open with a test that never ends
+# A draft is skipped (5 Dec 2026): a draft cannot merge, and judging every push to one only mailed the owner "Run failed"
+# while it waited. Ready for review runs both jobs again on the same commit, and until they pass the merge stays blocked;
+# CODEOWNERS (GitHub's own rule, not a check) still holds every path outside the allow-list meanwhile.
 name: fixer-gate
 on:
   pull_request_target:
@@ -18,6 +21,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   fixer-gate:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -42,6 +46,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/pr-gate.mjs
   tests-from-main:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
