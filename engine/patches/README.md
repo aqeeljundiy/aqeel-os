@@ -315,3 +315,18 @@ journal's own fallback already did. Files written before the change still load. 
 through two `UPGRADES` entries; this patch only changes the reader's two lines inside the 11-29 patch's own code, so the same file
 fits v0.23.3 (no copy needed). Checked against the live engine's `gateway/platforms/base.py` (read-only, 5 Dec): the upgrade's text
 is there once. Test: `scripts/kept-messages-no-pickle.test.mjs` (the Python part needs python3; CI runs it).
+
+## 2026-12-05-telegram-held-inbound-journal.patch (Elkiya outage 5 Dec 2026, applied by step 17b, layered on 2026-11-29-inflight-inbound.patch)
+
+During the 5 Dec outage the owner wrote in the Finances topic at 08:23 and 09:08 UTC. Both were logged "Holding inbound
+(text-enqueue ...) - will redispatch on reconnect": the Telegram adapter's held-inbound queue (`telegram_held_inbound.py`) keeps
+them in memory only, Telegram had already been told they were received (`_accept_update`, the update offset moved on), and the
+11:27 restart dropped them; `aqeelos-held-inbound/` was empty. A held message now goes into the in-flight journal of
+`2026-11-29-inflight-inbound.patch` the moment it is held (`_aq_hold_note`), and stays open until `handle_message` has journaled
+it itself: `_aq_inflight_note` settles the held entry right after writing its own (`event._aq_hold_jid`), so there is no moment
+with neither and no second replay of one message. A message dropped from a full queue or discarded under a permanent fatal is
+settled (not replayed later either). A rebuilt adapter that adopts or is forwarded the queue takes the entries over (same bot,
+same journal file). The next engine replays what this one stopped holding through `_aq_inflight_recover`, as for the 28 Nov
+WhatsApp messages (only unadmitted messages, at most once, under 6 h old). An engine without the journal helpers is left as it
+was. Base: v0.22.5 (bf0203a) with steps 14-17b; not copied to `v0.23.3/` (not checked against that engine). Test (in the patch):
+`tests/gateway/test_aqeelos_held_inbound_journal.py`.
