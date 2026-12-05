@@ -27,9 +27,10 @@
 import {reviewPrompt,parseReview} from './kirim-review.mjs';
 import {createCatalog,money} from './price-catalog.mjs';
 import {customerHistory} from './customer-history.mjs';
+import {createRepeatLookup} from './repeat-customer.mjs';   // returning customers from the team's sales recap, read with the agent's own Google files lock (google-files.mjs) like read_sheet
 import {orderContextOf} from './paid-labels.mjs';
 import {orderFacts,afterPaidPicks,tidyText,squashText,mediaKey,REPEAT_MIN,templateCover,quizData} from './order-facts.mjs';
-import {readStore,writeStore} from './store.mjs';
+import {readStore,writeStore,updateStore} from './store.mjs';
 import {safeName} from './doc-links.mjs';   // a document's name: ends in .pdf, nothing Windows refuses
 import {readFile,writeFile,rename,mkdir,unlink,stat,appendFile,readdir,realpath} from 'node:fs/promises';
 import {homeOf} from './agentops.mjs';
@@ -52,6 +53,9 @@ function aiHoursNow(ai,ms){const d=new Date(ms+7*3600e3),day=d.getUTCDay(),m=d.g
  return ai.some(w=>{const D=Array.isArray(w?.days)?w.days:[],f=hm(w?.from),t=hm(w?.to);return D.includes(day)&&m>=f&&(f>t||m<t)||f>t&&D.includes((day+6)%7)&&m<t})}
 const modeSet=line=>MODES.includes(line?.mode)?line.mode:'test';
 export const modeAt=(line,ms)=>{const m=modeSet(line),ai=line?.hours?.ai;return m==='live'&&Array.isArray(ai)&&ai.length&&!aiHoursNow(ai,ms)?'draft':m};
+// outside AI hours (2 Dec 2026, the team: "no drafts while people do CS"): hours.outside 'silent' = a Live line says nothing then and
+// writes no drafts; people answer in Kirimdev. Default (no outside) = drafts, as before. Everything a Draft line holds back stays held.
+export const silentAt=(line,ms)=>line?.hours?.outside==='silent'&&modeSet(line)==='live'&&modeAt(line,ms)==='draft';
 // Kirimdev contact labels (8 Nov 2026, LABEL_SOP.md): the agent may set only the line's allowed labels (lines.<agent>.labels.allowed);
 // these never: who someone is (Internal, Boss, Influencer) and what they paid for (Customer, S-…), which only a confirmed
 // payment sets (paid-labels.mjs). At most LABEL_MAX changes in one call or one run.
@@ -196,17 +200,19 @@ export const BRIDGE={url:process.env.WHATSAPP_BRIDGE_URL||'http://127.0.0.1:3000
  async result(id){try{return JSON.parse(await readFile(path.join(HH(),'platforms','whatsapp','probes',id+'.json'),'utf8'))}catch{return null}}};
 // The engine was down or restarting, not the reply or the customer: a run stopped by a signal, a gateway that does not answer yet, a session
 // it lost, or the engine's own error text in place of a reply ("No reply: ... didn't produce a reply", "Send continue") (17 Nov 2026,
-// i0003b8dc, ic88fca57). The engine's own words never go to a customer. While a restart is actually under way (engineRestarting: the app
-// started or aqeelOS restarted the engine in the last 10 minutes), such a turn waits and is answered again;
-// otherwise it is an ordinary stop (the breaker below).
-const ENGINE_DOWN=/the agent stopped \((SIGINT|SIGTERM|SIGKILL)\)|Gateway did not answer|No session found matching|couldn't start the model connection|didn't produce a reply|Send `?continue`? to|Your message was not sent|ECONNREFUSED 127\.0\.0\.1|socket hang up/i;
+// i0003b8dc, ic88fca57). The engine's own words never go to a customer. Such a turn waits and is answered again (the run below), whether
+// the engine is restarting or only too busy to answer (2 Dec 2026: "Gateway connection failed (TimeoutError)" too).
+const ENGINE_DOWN=/the agent stopped \((SIGINT|SIGTERM|SIGKILL)\)|Gateway did not answer|Gateway connection failed|No session found matching|couldn't start the model connection|didn't produce a reply|Send `?continue`? to|Your message was not sent|ECONNREFUSED 127\.0\.0\.1|socket hang up/i;
 const engineDown=t=>ENGINE_DOWN.test(String(t||''));
-export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,qrSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,protocolMake=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,teamPerson=async()=>null,docCache=a=>path.join(homeOf(a),'cache','documents')}){
+export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,simulatePaid=null,qrSince=null,codesSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,protocolMake=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,teamPerson=async()=>null,googleFiles=null,repeatCustomer=googleFiles&&createRepeatLookup({call:(a,req)=>googleFiles.call(a,req),log}),docCache=a=>path.join(homeOf(a),'cache','documents')}){
  const pub=()=>String(PUBLIC_URL??publicUrl()).replace(/\/+$/,'');   // the address given (tests) or the install's current one
  const ASK_MIN=30;   // minutes a handoff may wait for the team's answer before Health shows it
  const catalog=createCatalog({DATA,log}),CONF=path.join(DATA,'kirimdev.json'),SEC=path.join(DATA,'kirimdev-secrets.json'),ST=path.join(DATA,'kirimdev-state.json');
  const readJson=async(f,d)=>{try{return JSON.parse(await readFile(f,'utf8'))}catch{return d}};
- const put=(f,v,mode=0o600)=>writeStore(f,JSON.stringify(v,null,1),{mode});   // store.mjs: atomic, one at a time per file, refused while the file is unreadable
+ const put=(f,v,mode=0o600)=>writeStore(f,JSON.stringify(v,null,1),{mode});
+ // read, change and write kirimdev.json or the webhook secrets as one step in the file's queue (store.mjs updateStore): two changes
+ // at once (two admins, a mode change while a line is saved) never undo each other (audit triage row 14, 4 Dec 2026)
+ const change=(f,fallback,fn,mode=0o600)=>updateStore(f,fallback,fn,{mode});   // store.mjs: atomic, one at a time per file, refused while the file is unreadable
  let st=null,loading=null,chain=Promise.resolve();const queue=fn=>{const p=chain.then(fn);chain=p.catch(()=>{});return p};
  const state=async()=>st||(loading||=readState());
  const readState=async()=>st=Object.assign({seen:[],cut:{},recent:{},pending:{},turns:{},outbox:{},last:{},testerNums:{},ours:{},paused:{},human:{},proposed:{},drafts:{},handoffs:{},asked:{},images:{},waits:{},known:{},holds:{},alerts:{},modes:{},noreply:{},lastReply:{},seq:0},await readStore(ST,{}));
@@ -335,15 +341,22 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    // (scripts/kirimdev-test-message.mjs, ids "wamid.aqtest-…"): 41 sends were refused as outside the window after such events (audit M8)
    if(!/^wamid\.aqtest-/.test(String(m.id||''))){const at=Math.min(now(),m.ts?m.ts*1000:now());if(at>(st.recent[rk]||0))st.recent[rk]=at}
    st.known[rk]={name:String(m.name||'').slice(0,80),conv:m.conversationId||st.known[rk]?.conv||'',at:now()};
+   // a message without a conversation id belongs to the chat this number already has, not to a second one keyed by the number (4 Dec 2026: two sessions answered one tester)
+   if(!m.conversationId&&st.known[rk].conv)m.conversationId=st.known[rk].conv;
    // a delivery check's own message (it only opens WhatsApp's 24-hour window): never answered
    if(PROBE.test(String(m.text||''))){log('kirimdev '+agent+': delivery check message from '+tail(m.from)+' (not answered)');
     // arrived after the check gave up waiting (AU-37, 20 Nov 2026: 2.5 min late, and the stored result kept saying "never received"): the
     // result now says the line does receive, slowly
     {const late=lateProbe(st.probes?.[agent],String(m.text||''),now());if(late){st.probes[agent]=late;log('kirimdev '+agent+': delivery check: '+late.why)}}
     continue}
+   // a reaction (🙏 👍 ❤️ on a message) is the customer acknowledging, not asking: it never starts a reply (2 Dec 2026, Dillah on
+   // biomarkers-support: the team closed the chat with "sehat selalu kaa", she reacted 🙏 two hours later, and the agent answered
+   // "fotonya sudah kami terima" about a payment photo from the day before). It still opens WhatsApp's 24 hours (above). Polling skips them too.
+   if(m.type==='reaction'){log('kirimdev '+agent+': '+tail(m.from)+' reacted to a message; not answered');continue}
    const tester=isTester(line,m);
    if(tester&&m.conversationId&&(line.testers||[]).some(t=>t.conversationId===m.conversationId))st.testerNums[rk]=m.conversationId;else if(!tester)delete st.testerNums[rk];
    if(mode==='test'&&!tester){log('kirimdev '+agent+': a message from a number that is not a tester (Test mode), not answered');continue}
+   if(silentAt(line,now())){log('kirimdev '+agent+': '+tail(m.from)+' wrote outside AI hours; the line is silent then, people answer');continue}
    if(!told){told=true;emit(agent,'whatsapp.received')}
    const key=agent+'|'+line.phoneNumberId+'|'+(m.conversationId||m.from);
    const mid=m.id&&'message|'+agent+'|'+line.phoneNumberId+'|'+m.id;
@@ -355,6 +368,10 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     // a reset starts the test over: no pause or handoff left from earlier test traffic may hold the confirmation or the next question (7 Nov 2026)
     delete st.paused[agent+'|'+m.from];if(m.conversationId)delete st.paused[agent+'|'+m.conversationId];if(st.kitPhotos)delete st.kitPhotos[agent+'|'+m.from];if(st.sent)delete st.sent[agent+'|'+m.from];release(agent,m.from,'reset');
     await send(agent,line,m.from,line.resetText||'✅ Test reset. Start again as a new customer.').catch(e=>log('kirimdev reset reply: '+e.message));continue}
+   // "tes lunas" (4 Dec 2026): a tester's newest Test-mode payment taken as paid with no money (paid-labels.mjs simulate), to try what follows a
+   // payment on the live line. Test mode and testers only, never the agent; real customers are still confirmed only by asking the provider.
+   if(tester&&mode==='test'&&simulatePaid&&/^(tes lunas|test paid)$/i.test(String(m.text||'').trim())){const r=await simulatePaid(agent,m.from).catch(e=>({error:e.message}));
+    await send(agent,line,m.from,r.error?'🧪 Could not mark the test payment paid: '+r.error:!r.found?'🧪 Nothing to mark paid: make a test payment first (the last 3 hours count).':r.held?'🧪 The paid record cannot be read right now; nothing was marked.':r.already?'🧪 That test payment is already marked paid.':'🧪 SIMULATED: your last test payment is marked PAID (no money). The order post, labels and protocol follow as for a real payment.').catch(e=>log('kirimdev tes lunas reply: '+e.message));continue}
    const until=pausedUntil(agent,m.conversationId,m.from),hold=holdOf(agent,m.from);
    // a message during a team member's pause is kept, not dropped (audit 6 Nov: "mau pakai CC" was never answered): it waits
    // for the pause to end, and is answered then unless the team answered it meanwhile
@@ -456,9 +473,22 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     // the engine was restarting (a deploy, a restart of the agents): the run, its check before sending or its second try was cut, or
     // the engine did not answer yet. That says nothing about the reply or the customer (17 Nov 2026: Gilang's reply was written, its
     // check was stopped by a deploy's restart, the second try met "Gateway did not answer session.resume", and the tester's chat went
-    // to the team). The message stays and is answered again every 30 s while the engine comes back (10 minutes at most, then as below).
-    if(engineDown(e.message)&&(p.engineTries||0)<ENGINE_TRIES&&await engineRestarting().catch(()=>false)){p.engineTries=(p.engineTries||0)+1;later=true;await saveState();
-     log('kirimdev '+p.agent+': the engine was not answering ('+String(e.message).slice(0,100)+'); '+tail(p.from)+' is answered again in '+ENGINE_WAIT+' s ('+p.engineTries+'/'+ENGINE_TRIES+')');schedule(key,{debounceSec:ENGINE_WAIT});return}
+    // to the team). The message stays and is answered again every 30 s while the engine comes back (10 minutes at most).
+    // Not only during a restart (2 Dec 2026, Elkiya 18:20-20:00 WIB): the engine's gateway was too busy to answer session.create /
+    // session.resume for minutes at a time, every chat of every line counted it as "the agent stopped", and after 3 tries in 9 minutes
+    // two customers went to the team as "the agent stopped 3 times in a row", with the engine's error text as the reason. A busy engine is
+    // no more the chat's fault than a restart: the chat waits the same 10 minutes, ONE Health problem per line says the engine is not
+    // answering (not during a restart, which is expected), the first good answer clears it, and a chat that still could not run after
+    // 10 minutes goes to the team saying so, in words a person can act on.
+    if(engineDown(e.message)){const n=(p.engineTries||0)+1,restart=await engineRestarting().catch(()=>false);
+     if(n<=ENGINE_TRIES){p.engineTries=n;later=true;await saveState();
+      log('kirimdev '+p.agent+': the engine was not answering'+(restart?' (restarting)':'')+' ('+String(e.message).slice(0,100)+'); '+tail(p.from)+' is answered again in '+ENGINE_WAIT+' s ('+n+'/'+ENGINE_TRIES+')');schedule(key,{debounceSec:ENGINE_WAIT});
+      if(!restart&&!st.engine?.[p.agent]){(st.engine||={})[p.agent]=now();await saveState();await problem?.(p.agent,'kirimdev|engine','Kirimdev line ('+line.persona+'): the engine is not answering','The engine did not start the agent run ('+String(e.message).slice(0,200)+'). Customers are not answered meanwhile; their messages wait and are answered by themselves when it answers again (a chat that waits more than 10 minutes goes to the Questions topic). This clears itself with the first good answer. If it keeps coming back, the engine is overloaded: its loop is measured in ~/.hermes/logs/gateway-loop.jsonl.').catch(()=>{})}
+      return}
+     delete st.fails?.[key];if(st.pending[key]?.token===p.token)delete st.pending[key];delete st.turns[key];
+     const lastQ=(p.messages||[]).slice(-1)[0]||'-';log('kirimdev '+p.agent+': the engine did not answer for '+ENGINE_TRIES*ENGINE_WAIT/60+' min on '+tail(p.from)+'; the chat was handed to the team');
+     await postHandoff({id:'h'+(++st.seq),agent:p.agent,from:p.from,conversationId:p.conversationId,name:p.name,lastQ,why:'The engine was too busy or down and did not start the agent for '+ENGINE_TRIES*ENGINE_WAIT/60+' minutes, so this customer was not answered. Nothing was sent to the customer, so a person needs to answer. (Engine said: '+String(e.message).slice(0,160)+')',notify:false,kind:'engine',hold:false,tries:0,at:now()},line);
+     await saveState();return}
     const lim=providerUnavailable(e.message,{now:now()});
     // ROOT CAUSE of the 'agent stopped' loops (12 Nov 2026): the engine run exits 1 because the Claude/GPT account is used up or throttled (HTTP 429 'session limit'), for every chat of the line at once; the two
     // always-active tester chats showed it. That is not the chat's fault: it waits for the reset time (30 min at most, else 2/5/10/15 min), the customer's message stays, ONE Health problem names the reason, and the first good answer clears it
@@ -473,11 +503,12 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     await postHandoff({id:'h'+(++st.seq),agent:p.agent,from:p.from,conversationId:p.conversationId,name:p.name,lastQ,why:'The agent stopped '+n+' times in a row on this chat ('+e.message+'). Nothing was sent to the customer, so a person needs to answer.',notify:false,kind:'stopped',hold:false,tries:0,at:now()},line);
     await problem?.(p.agent,'stopped|'+key,'Kirimdev line ('+line.persona+'): the agent keeps stopping on one chat','The agent stopped '+n+' times in a row on the chat with …'+String(p.from).slice(-4)+' ('+e.message+'). It is not tried again by itself; the chat is in the Questions topic. Its next message from the customer starts a fresh try.').catch(()=>{});await saveState();return}
    if(st.provider?.[p.agent]){delete st.provider[p.agent];await solved?.(p.agent,'kirimdev|provider').catch(()=>{})}
+   if(st.engine?.[p.agent]){delete st.engine[p.agent];await solved?.(p.agent,'kirimdev|engine').catch(()=>{})}
    if(st.stopped?.[key]){delete st.stopped[key];await solved?.(p.agent,'stopped|'+key).catch(()=>{})}
    delete st.fails?.[key];
    // Only consume the snapshot we answered, never a newer arrival.
    if(st.pending[key]?.token===p.token)delete st.pending[key];
-   else if(st.pending[key]&&(st.cut[key]||'')===epoch){st.pending[key].messages=st.pending[key].messages.slice((p.messages||[]).length);if(p.protocol)delete st.pending[key].protocol}   // the protocol was checked in this turn
+   else if(st.pending[key]&&(st.cut[key]||'')===epoch){const cur=st.pending[key].messages||[],ans=p.messages||[];if(ans.length&&cur.length>=ans.length&&ans.every((m,i)=>cur[i]===m))st.pending[key].messages=cur.slice(ans.length);if(p.protocol)delete st.pending[key].protocol}   // the protocol was checked in this turn
    delete st.turns[key];await saveState();
   }finally{running.delete(key);if(acquired)active--;
    if(st?.pending[key]&&!later)schedule(key,{debounceSec:5})}}
@@ -485,22 +516,27 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  // a customer's photo: read once by the agent's own model (no tools, kirimdev-agent.mjs createImageReader), and the short description
  // kept, so the run knows a receipt or product photo arrived (8 Nov 2026: it only saw "[image]" and asked for the receipt twice). At most
  // three new photos per reply; a photo that cannot be opened stays "[image]". A photo never confirms a payment: check_payment does.
+// A photo the engine could not read because it was busy or down is not given up (2 Dec 2026: "a customer photo could not be read:
+// Gateway did not answer", and the reply went out from "[image]"): the turn waits for the engine like any engine stop (run above),
+// and the photo is read on the next try.
  const msgText=m=>{const t=String(m.content||'').replace(FOOTER,'').trim(),d=m.type==='image'&&m.direction==='inbound'&&st?.images?.[m.id]?.d;return d?'[customer photo: '+d+']'+(t?' '+t:''):(t||'['+m.type+']')};
  // the words in a photo are kept whole (up to 1200 characters, was 400) and up to five new photos are read per reply (was three)
  const IMAGE_TEXT=1200,IMAGE_PER_RUN=5;
  async function noteImages(agent,l){if(!describeImage)return;
   const todo=l.filter(m=>m.type==='image'&&m.direction==='inbound'&&m.id&&/^https:\/\//.test(m.media_url||'')&&!st.images[m.id]).slice(-IMAGE_PER_RUN);
+  let down=null;
   for(const m of todo){let f=null;try{const r=await fetchImpl(m.media_url,{signal:AbortSignal.timeout(30000)});const type=String(r.headers?.get?.('content-type')||''),ext=(/image\/(jpeg|png|webp)/.exec(type)||[])[1];
     if(!r.ok||!ext)throw Error('answered '+r.status+' '+type.slice(0,30));const b=Buffer.from(await r.arrayBuffer());if(b.length>IMAGE_MAX)throw Error('too large');
     await mkdir(DATA,{recursive:true});f=path.join(DATA,'kirimdev-image-'+randomUUID()+'.'+ext);await writeFile(f,b,{mode:0o600});
     const d=String(await describeImage(agent,f)||'').replace(/[\[\]]/g,'').replace(/\s+/g,' ').trim().slice(0,IMAGE_TEXT);if(d)st.images[m.id]={d,at:now()}}
-   catch(e){log('kirimdev '+agent+': a customer photo could not be read: '+e.message)}
+   catch(e){log('kirimdev '+agent+': a customer photo could not be read: '+e.message);if(engineDown(e.message))down=e}
    finally{if(f)await unlink(f).catch(()=>{})}}
+  if(down)throw Error('a customer photo could not be read: '+down.message)
   const old=Object.entries(st.images).sort((a,b)=>a[1].at-b[1].at).slice(0,-300);for(const [k] of old)delete st.images[k]}
  // the second look before sending (kirim-review.mjs): on unless the line says review 'off'. The guard's result passes through unless the
  // reviewer holds it; a reviewer that fails holds it too (fail closed), except when the AI provider itself is down (the run waits for it)
  const reviewOn=line=>String(line?.review??'on')!=='off';
- async function review(agent,line,g,{newMessages=[],history='',protocol=false}={}){if(!reviewReply||!reviewOn(line))return g;
+ async function review(agent,line,g,{newMessages=[],history='',protocol=false,from='',since=0}={}){if(!reviewReply||!reviewOn(line))return g;
   // in Test every payment is the small test amount on purpose (customer-tools.mjs); the check held those as wrong amounts and two holds handed the chat to the team (19 Nov 2026)
   const ta=Number(line.payment?.testAmount)>0?Number(line.payment.testAmount):10000,facts=modeOf(line)==='test'?['This line is in TEST mode: every QRIS, VA or card payment is made for the test amount of '+(line.payment?.currency||'Rp')+ta.toLocaleString('id-ID')+' on purpose, instead of the order total. A payment, QR or receipt of that amount is correct and is never a reason to hold.']:[];
   // the line's own fixed facts for the check (kirimdev.json lines.<agent>.reviewFacts), e.g. a strike-through price set by the team that
@@ -510,6 +546,8 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   facts.push('A QRIS has a top amount, so a bigger total is split into several QRs; several QRs adding up to the order total are correct.');
   for(const f of Array.isArray(line.reviewFacts)?line.reviewFacts.slice(0,20):[])if(String(f).trim())facts.push(String(f).trim().slice(0,400));
   if(protocol)facts.push(PROTOCOL_FACT);
+  // promo codes quote_order checked for this customer during this answer (customer-tools.mjs noteCode): the check sees only the chat
+  for(const c of codesSince&&from?await Promise.resolve().then(()=>codesSince(agent,from,since)).catch(()=>[])||[]:[])facts.push('aqeelOS checked the promo code '+c.code+' with quote_order while writing this reply (price list, then the store where the line has one): '+(c.ok?'it is valid.':'it was NOT accepted'+(c.why?' ('+c.why+')':'')+'. Telling the customer it was checked and is not valid or not active is backed by this.'));
   // the line's price list held by aqeelOS (price-catalog.mjs, what quote_order and create_payment charge): the check never saw it and held
   // right prices as "not backed by any source" (Gilang's Tirzepatide 10mg Rp3.600.000, 17 Nov 2026)
   const cat=await catalog.of(agent).catch(()=>null),pl=Object.values(cat?.products||{}).slice(0,80);
@@ -549,8 +587,10 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   const mine=String(line.persona||'AGENT').toUpperCase()+': ',first=!!p.conversationId&&!!hist.trim()&&!hist.split('\n').some(l=>l.startsWith(mine));
   const greet=first&&langOf((p.messages||[]).join('\n'))!=='en'?await greetingOf(agent,line).catch(()=>({text:''})):{text:''};
   const hadMedia=Object.keys(st.sent?.[agent+'|'+p.from]?.m||{}).map(x=>x.slice(x.indexOf(':')+1));
+  // bought before outside this line (repeat-customer.mjs, 3 Dec 2026): one fact from the team's sales recap; '' when unknown, slow or failing
+  const back=line.repeatLookup&&repeatCustomer?await repeatCustomer(agent,line.repeatLookup,p.from).catch(()=>''):'';
   const pre=(greet.text?'\n\nThis is the FIRST reply in this chat (a new lead, or a chat started again). The team\'s greeting template for a new lead ('+greet.from+') is below. Use it as your rules say (if they asked something, answer it first, then the template, in ONE message); never replace it with a greeting of your own.\n<<<\n'+greet.text+'\n>>>':'')
-   +(hadMedia.length?'\n\nAlready sent to this customer, never send again (if they ask, say it is above in the chat): '+hadMedia.join(', ')+'.':'');
+   +(back?'\n\n'+back:'')+(hadMedia.length?'\n\nAlready sent to this customer, never send again (if they ask, say it is above in the chat): '+hadMedia.join(', ')+'.':'');
   const ask=async note=>{const t=String(await runAgent(agent,q+pre+(note||''),ctxRun)||'').replace(FOOTER,'').trim();if(engineDown(t))throw Error('the engine answered with its own error instead of a reply: '+t.slice(0,160));return t};
   // the log is readable on the box: the chat is named by its last four digits, never by the customer's name (audit M2)
   log('kirimdev '+agent+': answering '+tail(p.from));const runAt=now();let out=await ask('');
@@ -589,7 +629,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    // the first reply without the team's greeting template (TS-7)
    if(greet.text&&!quizData((p.messages||[]).join('\n'))){const c=templateCover(g.parts.filter(x=>!TAGGED.test(x)).join('\n'),greet.text);
     if(c!==null&&c<0.4)return {...g,kinds:['greeting'],hold:'This is the first reply to a new lead and it leaves out the team\'s greeting template ('+greet.from+'). Write it again with the template, as your rules say: answer their question first if they asked one, then the template, in one message.'}}
-   return await review(agent,line,g,{newMessages:(p.messages||[]).map(m=>m||'(a photo or file)'),history:hist,protocol:!!(p.protocol&&line.protocolPdf)})};
+   return await review(agent,line,g,{newMessages:(p.messages||[]).map(m=>m||'(a photo or file)'),history:hist,protocol:!!(p.protocol&&line.protocolPdf),from:p.from,since:runAt})};
   let g=await check(out);
   // held by the exit guard (audit H6): the customer gets nothing wrong. The reply is written once more with the reason; if that is
   // held too (or is nothing), a person gets the chat with the held text, which only the team sees.
@@ -606,6 +646,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   if(await superseded(agent,line,p,key))return;
   if(g.attached?.length)log('kirimdev '+agent+': the reply promised the QRIS without its picture; attached '+g.attached.join(' '));
   if(g.dropped?.length)log('kirimdev '+agent+': dropped '+g.dropped.length+' note(s) from the reply');
+  if(mode!=='draft'&&silentAt(line,now())){log('kirimdev '+agent+': AI hours ended while the reply to '+tail(p.from)+' was written; the line is silent then, not sent');return}
   if(mode==='draft'||modeOf(line)==='draft')return makeDraft(agent,line,p,g.parts);   // AI hours ended while it wrote: a person approves it
   p.outbound=[];for(const part of withCaptions(g.parts)){const id=await prepare(agent,line,p.from,part);if(id)p.outbound.push(id)}await saveState();
   // every part was a picture tag aqeelOS has no picture for: nothing to send, and the customer must not be left with silence (audit H7)
@@ -721,7 +762,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  // the chat stays with the team. The agent is never asked to answer the handed-off question itself (audit H4: it did, 13 times, among them
  // medical questions at night). Skipped in Draft, during a team member's pause, or when a person wrote there since.
  async function resumeWaits(){for(const [id,w] of Object.entries(st.waits||{})){if(w.due>now())continue;delete st.waits[id];const line=await lineOf(w.agent);if(!line||modeOf(line)==='draft'||!line.humanWaitText)continue;
-   const h=holdOf(w.agent,w.from);if(!h||humanAt(w.agent,w.conversationId,w.from)>(w.at||0)||pausedUntil(w.agent,w.conversationId,w.from)>now()||!within24h(w.agent,w.from))continue;
+   const h=holdOf(w.agent,w.from);if(!h||humanAt(w.agent,w.conversationId,w.from)>(w.at||0)||pausedUntil(w.agent,w.conversationId,w.from)>now()||!within24h(w.agent,w.from)||now()-(h.wait||0)<3600e3)continue;// the customer already got the wait text this hour (sent while held), not twice
    h.wait=now();log('kirimdev '+w.agent+': no team reply to '+tail(w.from)+' after the handoff; the customer gets the wait text, the agent stays silent');
    await send(w.agent,line,w.from,line.humanWaitText).catch(e=>log('kirimdev '+w.agent+': the wait text was not sent: '+e.message));await saveState()}}
  // a handoff the team has not answered after ASK_MIN minutes: the team is told once more in their topic, and Health shows it (kind
@@ -770,6 +811,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  async function protocolTurn(agent,line,num,by){const kn=st.known[agent+'|'+num]||{},h=st.holds[agent+'|'+num],conv=kn.conv||h?.conversationId||'';
   if(!line.protocolPdf)return 'this line has no protocol PDF';
   if(modeOf(line)==='draft')return 'this line is in Draft, so the team sends the protocol itself';
+  if(pausedUntil(agent,conv,num)>now())return 'a person wrote to this customer a few minutes ago, so the team is handling it (no PDF is sent again)';
   if(modeOf(line)==='test'&&!testerNow(agent,line,num,conv))return 'this line is in Test, so it only answers its testers';
   if(!within24h(agent,num))return 'the customer last wrote more than 24 hours ago, so WhatsApp allows no message';
   const key=agent+'|'+line.phoneNumberId+'|'+(conv||num),p=st.pending[key];
@@ -914,9 +956,12 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  function cancelOutbound(agent,to){for(const o of Object.values(st.outbox))if(o.agent===agent&&o.to===to&&!o.receipt)o.status='cancelled'}
  const delivering=new Map();
  async function deliver(id){if(!id)return null;if(delivering.has(id))return delivering.get(id);
-  const task=(async()=>{const o=st.outbox[id];if(!o)throw Error('Missing outbound operation');if(o.receipt?.id)return o.receipt;if(o.status==='cancelled'||o.status==='held')throw Error('Outbound '+o.status);
+  const task=(async()=>{const o=st.outbox[id];if(!o)throw Error('Missing outbound operation');if(o.receipt?.id)return o.receipt;if(o.status==='held'&&o.policyHeld)throw Error('Outbound held by current line policy');if(o.status==='cancelled'||o.status==='held')throw Error('Outbound '+o.status);
    const line=await lineOf(o.agent);
-   if(!line||String(line.phoneNumberId)!==o.pid||!within24h(o.agent,o.to)||pausedUntil(o.agent,'',o.to)>now()||modeOf(line)==='draft'&&!o.approved||modeOf(line)==='test'&&!testerNow(o.agent,line,o.to))throw Error('Outbound held by current line policy');
+   if(!line||String(line.phoneNumberId)!==o.pid||!within24h(o.agent,o.to)||pausedUntil(o.agent,'',o.to)>now()||modeOf(line)==='draft'&&!o.approved||modeOf(line)==='test'&&!testerNow(o.agent,line,o.to)){
+    // a send the line held is dropped, never left queued: it must not go out later when the pause ends (4 Dec 2026, issue iaae8faa1)
+    if(!o.receipt?.id){o.status='held';o.policyHeld=true;o.error='held by current line policy';await saveState()}
+    throw Error('Outbound held by current line policy')}
    if(o.firstAttempt&&now()-o.firstAttempt>=23*3600e3){o.status='held';await saveState();await tell('Kirimdev line: a send needs checking by hand',o.agent+': ambiguous send older than safe replay window; not resent').catch(()=>{});throw Error('Outbound ambiguous beyond safe idempotency window; reconcile manually')}
    // the single place a customer's message leaves: whatever path made it (a reply, whatsapp_reply, a handoff or wait text, a document
    // caption), kirim-guard.mjs leaks() checks it here. What a person on the team wrote or approved (o.human) is checked for keys only.
@@ -1001,14 +1046,14 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
 
  // connect: one Kirimdev webhook for this line (Kirimdev makes the secret and shows it once)
  async function connect(agent){const line=await lineOf(agent);if(!line)throw Error('No line for '+agent+'.');
-  const url=pub()+'/kirimdev/'+agent;const sec=await readStore(SEC,{});
+  const url=pub()+'/kirimdev/'+agent;
   const r=await api('webhook_subscriptions',{url,events:EVENTS,phone_number_ids:[String(line.phoneNumberId)],description:'aqeelOS · '+agent},{idem:'aqeelos-'+agent+'-'+url+'-2'});
   const s=r?.data?.initial_secret;if(!s)throw Error('Kirimdev did not return a webhook secret.');
-  sec[agent]={id:r.data.id,url,secrets:[s],events:EVENTS,at:now()};await put(SEC,sec);return {id:r.data.id,status:r.data.status}}
+  await change(SEC,{},sec=>{sec[agent]={id:r.data.id,url,secrets:[s],events:EVENTS,at:now()}});return {id:r.data.id,status:r.data.status}}
  // a webhook made before message.sent was used gets it added (Kirimdev keeps the same secret)
  async function ensureEvents(agent){const sec=await readStore(SEC,{}),w=sec[agent];if(!w?.id)return null;if(EVENTS.every(e=>(w.events||[]).includes(e)))return w.events;
   const line=await lineOf(agent);const r=await api('webhook_subscriptions/'+w.id,{events:EVENTS,phone_number_ids:[String(line?.phoneNumberId||'')]},{method:'PATCH'});
-  const ev=Array.isArray(r?.data?.events)?r.data.events:EVENTS;const s2=await readStore(SEC,{});s2[agent]={...s2[agent],events:ev};await put(SEC,s2);log('kirimdev '+agent+': webhook now sends '+ev.join(', '));return ev}
+  const ev=Array.isArray(r?.data?.events)?r.data.events:EVENTS;await change(SEC,{},s2=>{s2[agent]={...s2[agent],events:ev}});log('kirimdev '+agent+': webhook now sends '+ev.join(', '));return ev}
  async function webhook(agent){const id=(await readStore(SEC,{}))[agent]?.id;if(!id)return null;try{return (await api('webhook_subscriptions/'+id)).data}catch(e){return {error:e.message}}}
 
  async function status(){const L=await lines(),sec=await readStore(SEC,{});await state();const t=now();
@@ -1022,14 +1067,14 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     holds:Object.values(st.holds).filter(h=>h.agent===agent&&h.until>t).map(h=>({ref:holdRef(h.from),who:tail(h.from),since:h.at,until:h.until,wrote:h.n||0})),noReply:{today:st.noreply?.[agent]?.day===new Date(t).toISOString().slice(0,10)?st.noreply[agent].n:0,last:st.noreply?.[agent]?.last||null},modeSet:st.modes[agent]||null,
     delivery:pollsNow(agent,l,sec)?'poll':'webhook',polledAt:st.poll?.[agent]?.at||null,pollError:st.poll?.[agent]?.error||null,
     settings:{persona:l.persona||'',business:l.business||'',language:l.language||'',pauseMin:Number(l.pauseMin??DEFAULT_PAUSE),review:l.review==='off'?'off':'on',quietSec:secs(l.quietSec,QUIET,600),maxWaitSec:secs(l.maxWaitSec,MAXWAIT,1800),resetWords:l.resetWords||['reset'],resetText:l.resetText||'',
-     testers:(l.testers||[]).map(t=>({who:t.who||'',phone:String(t.phone||''),chat:!!t.conversationId})),payment:l.payment||null,orders:l.orders||null,forwardPaidTo:l.forwardPaidTo||[],labels:l.labels?.allowed||[],hours:Array.isArray(l.hours?.ai)&&l.hours.ai.length?l.hours:null,approvers:(l.approvers||[]).map(a=>({who:a.who||'',telegramId:String(a.telegramId||'')}))}}}))}
+     testers:(l.testers||[]).map(t=>({who:t.who||'',phone:String(t.phone||''),chat:!!t.conversationId})),payment:l.payment||null,orders:l.orders||null,forwardPaidTo:l.forwardPaidTo||[],labels:l.labels?.allowed||[],hours:Array.isArray(l.hours?.ai)&&l.hours.ai.length?l.hours:null,repeatLookup:l.repeatLookup||null,approvers:(l.approvers||[]).map(a=>({who:a.who||'',telegramId:String(a.telegramId||'')}))}}}))}
  // a mode change is always a person's, on the page: written down with who and when, shown in the bell, logged (audit M6)
- async function setMode(agent,mode,by=''){if(!MODES.includes(mode))throw Error('Mode is test, draft or live.');const c=await readStore(CONF,{lines:{}});if(!c.lines?.[agent])throw Error('No line for '+agent+'.');await state();
-  const was=st.modes[agent]?.mode||c.lines[agent].mode||'test';c.lines[agent].mode=mode;await put(CONF,c,0o644);st.modes[agent]={mode,at:now(),by:String(by||'an admin'),was};await saveState();
+ async function setMode(agent,mode,by=''){if(!MODES.includes(mode))throw Error('Mode is test, draft or live.');await state();let was,persona;
+  await change(CONF,{lines:{}},c=>{if(!c.lines?.[agent])throw Error('No line for '+agent+'.');was=st.modes[agent]?.mode||c.lines[agent].mode||'test';c.lines[agent].mode=mode;persona=c.lines[agent].persona},0o644);st.modes[agent]={mode,at:now(),by:String(by||'an admin'),was};await saveState();
   log('kirimdev '+agent+': mode '+was+' → '+mode+' by '+(by||'an admin'));
-  await activity(agent,(c.lines[agent].persona||agent)+'’s Kirimdev line is now '+mode[0].toUpperCase()+mode.slice(1),'Was '+was+'. Changed by '+(by||'an admin')+'. '+(mode==='live'?'It answers every customer by itself.':mode==='draft'?'It writes replies; a person approves each one.':'It answers only its testers.')).catch(()=>{});
+  await activity(agent,(persona||agent)+'’s Kirimdev line is now '+mode[0].toUpperCase()+mode.slice(1),'Was '+was+'. Changed by '+(by||'an admin')+'. '+(mode==='live'?'It answers every customer by itself.':mode==='draft'?'It writes replies; a person approves each one.':'It answers only its testers.')).catch(()=>{});
   await solved?.(agent,'kirimdev|mode').catch(()=>{});return true}
- async function setPause(agent,min){const n=Number(min);if(!Number.isInteger(n)||n<0||n>1440)throw Error('The quiet time is a whole number of minutes, 0 to 1440.');const c=await readStore(CONF,{lines:{}});if(!c.lines?.[agent])throw Error('No line for '+agent+'.');c.lines[agent].pauseMin=n;await put(CONF,c,0o644);return n}
+ async function setPause(agent,min){const n=Number(min);if(!Number.isInteger(n)||n<0||n>1440)throw Error('The quiet time is a whole number of minutes, 0 to 1440.');await change(CONF,{lines:{}},c=>{if(!c.lines?.[agent])throw Error('No line for '+agent+'.');c.lines[agent].pauseMin=n},0o644);return n}
 
  // ---- Plug and play (7 Nov 2026, the owner: "If it's a clean OS, the user inserts the key, then how does the number
  // show up?"). The numbers come from Kirimdev (GET accounts); Connect makes a line from one with a dialog (agent,
@@ -1075,7 +1120,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     const card='card' in p?str(p.card,120):str(cur?.payment?.card,120);if(card){if(!/^[\w.\/-]+$/.test(card)||card.split('/').includes('..')||card.startsWith('/'))throw Error('The card helper is a file in the agent’s folder, like .tools/card.');o.card=card}
     if(p.currency)o.currency=str(p.currency,6);for(const k of ['min','max'])if(p[k]!==''&&p[k]!=null){const n=Number(p[k]);if(!Number.isInteger(n)||n<0)throw Error('Payment amounts are whole numbers.');o[k]=n}
     if(o.min!=null&&o.max!=null&&o.min>o.max)throw Error('The lowest payment is above the highest.');
-    for(const k of ['testAmount','orderContext'])if(cur?.payment?.[k]!=null)o[k]=cur.payment[k];   // set in kirimdev.json; the page's save keeps them
+    for(const k of ['testAmount','orderContext','provider','prices','protocol'])if(cur?.payment?.[k]!=null)o[k]=cur.payment[k];   // set in kirimdev.json; the page's save keeps them
     // the highest card link: empty = the default (customer-tools.mjs); a save that does not mention it keeps it
     const cm='cardMax' in p?p.cardMax:cur?.payment?.cardMax;if(cm!==''&&cm!=null){const n=Number(cm);if(!Number.isInteger(n)||n<=0)throw Error('The highest card amount is a whole number.');if(o.min!=null&&n<o.min)throw Error('The highest card amount is below the lowest payment.');o.cardMax=n}
     // the highest virtual account, one VA for the whole total: same rules
@@ -1092,13 +1137,17 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     return {chatId:Number(f.c),...(f.t?{threadId:Number(f.t)}:{}),...(f.test?{test:true}:{})}});if(!l.forwardPaidTo.length)delete l.forwardPaidTo}
   if('labels' in b){const A=[...new Set((Array.isArray(b.labels)?b.labels:[]).map(x=>str(x,50)).filter(Boolean))];if(A.length>120)throw Error('120 labels at most.');
    const bad=A.filter(x=>LABEL_NEVER.test(x));if(bad.length)throw Error(bad.join(', ')+': only a person or a confirmed payment sets '+(bad.length>1?'these':'this')+', never the agent.');
-   if(A.length)l.labels={...(l.labels||{}),allowed:A};else delete l.labels}
+   if(A.length)l.labels={...(l.labels||{}),allowed:A};else if(l.labels){const next={...l.labels};delete next.allowed;if(Object.keys(next).length)l.labels=next;else delete l.labels}}
   // AI hours (see aiHoursNow): none left = no schedule
   if('hours' in b){const A=Array.isArray(b.hours?.ai)?b.hours.ai:[];if(A.length>14)throw Error('Fourteen AI hours windows at most.');
    const ai=A.map(w=>{const days=[...new Set(Array.isArray(w?.days)?w.days:[])].sort(),from=str(w?.from,5),to=str(w?.to,5);
     if(!days.length||days.some(d=>!Number.isInteger(d)||d<0||d>6))throw Error('Pick the days of each AI hours window.');
     if(!HM.test(from)||!HM.test(to))throw Error('AI hours are times like 22:00 or 07:00.');if(from===to)throw Error('AI hours start and end at different times.');return {days,from,to}});
-   if(ai.length)l.hours={ai};else delete l.hours}
+   if(b.hours?.outside!=null&&!['draft','silent'].includes(b.hours.outside))throw Error('Outside AI hours the agent writes drafts or stays silent.');
+   if(ai.length)l.hours={ai,...(b.hours?.outside==='silent'?{outside:'silent'}:{})};else delete l.hours}
+  // the team's sales recap tab for returning customers (repeat-customer.mjs): a spreadsheet id or link and the tab; both empty = none
+  if('repeatLookup' in b){const r=b.repeatLookup||{},v=str(r.sheetId??r.sheet,300),tab=str(r.tab,100),id=(/\/d\/([\w-]{20,})/.exec(v)||[])[1]||v;
+   if(!id&&!tab)delete l.repeatLookup;else{if(!/^[\w-]{20,100}$/.test(id))throw Error('Returning customers: the sales recap is a Google Sheets link or its id.');if(!tab)throw Error('Returning customers: name the tab, like Continue | Sales Recap.');l.repeatLookup={sheetId:id,tab}}}
   return l}
  // ---- contact labels (8 Nov 2026). Kirimdev's labels are the account's (GET labels, cached 10 minutes); a contact's are
  // read before each change, so adding one it has or removing one it lacks does nothing (safe to repeat).
@@ -1185,12 +1234,16 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   if(cur&&String(cur.phoneNumberId)!==pid)throw Error((cur.persona||agent)+' already answers another number. Disconnect that one first, or pick another agent.');
   const other=Object.entries(c.lines).find(([a,l])=>a!==agent&&String(l.phoneNumberId)===pid);if(other)throw Error('This number is already answered by '+(other[1].persona||other[0])+'.');
   if(isNew){const n=await numbers({fresh:true});if(!n.ok)throw Error('Could not read the numbers from Kirimdev: '+n.text);if(!n.list.some(x=>x.phoneNumberId===pid&&!x.gone))throw Error('Kirimdev does not have this number.')}
-  const before=c.disconnected?.[agent];const base=cur||(before&&String(before.phoneNumberId)===pid?(({at,...x})=>({...x,mode:'test'}))(before):null);
-  const line=cleanLine(base,b,pid);if(isNew){line.mode='test';delete line.delivery}c.lines[agent]=line;if(c.disconnected)delete c.disconnected[agent];
-  await put(CONF,c,0o644);accCache=null;let delivery=null;
+  // the line is built and written in the file's queue from what is there THEN: a mode, quiet time or delivery changed while
+  // Kirimdev was asked above is kept, not put back
+  await change(CONF,{lines:{}},c=>{c.lines||={};const has=c.lines[agent]||null;
+   if(!!has!==!isNew||has&&String(has.phoneNumberId)!==pid)throw Error('This line was changed meanwhile. Reload the page and try again.');
+   const other=Object.entries(c.lines).find(([a,l])=>a!==agent&&String(l.phoneNumberId)===pid);if(other)throw Error('This number is already answered by '+(other[1].persona||other[0])+'.');
+   const before=c.disconnected?.[agent];const base=has||(before&&String(before.phoneNumberId)===pid?(({at,...x})=>({...x,mode:'test'}))(before):null);
+   const line=cleanLine(base,b,pid);if(isNew){line.mode='test';delete line.delivery}c.lines[agent]=line;if(c.disconnected)delete c.disconnected[agent]},0o644);accCache=null;let delivery=null;
   if(isNew){delivery=await startDelivery(agent);check().catch(e=>log('kirimdev check: '+e.message))}
   return {agent,isNew,delivery}}
- const setDelivery=async(agent,how)=>{const c=await readStore(CONF,{lines:{}});if(!c.lines?.[agent])return;if(how)c.lines[agent].delivery=how;else delete c.lines[agent].delivery;await put(CONF,c,0o644)};
+ const setDelivery=async(agent,how)=>{await change(CONF,{lines:{}},c=>{if(!c.lines?.[agent])return false;if(how)c.lines[agent].delivery=how;else delete c.lines[agent].delivery},0o644)};
  // a webhook when Kirimdev can reach aqeelOS; otherwise polling, said plainly
  async function startDelivery(agent){const pu=publicReach(pub());
   if(!pu.ok){await setDelivery(agent,'poll');return {how:'poll',why:pu.why}}
@@ -1204,16 +1257,16 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   const sec=await readStore(SEC,{}),w=sec[agent];let webhook='none';
   if(w?.id){try{await api('webhook_subscriptions/'+encodeURIComponent(w.id),null,{method:'DELETE'});webhook='deleted'}
    catch(e){if(e.status===404)webhook='gone';else throw Error('Kirimdev did not delete the webhook ('+e.message+'). Nothing changed; try again.')}}
-  delete sec[agent];await put(SEC,sec);c.disconnected={...(c.disconnected||{}),[agent]:{...line,at:now()}};delete c.lines[agent];await put(CONF,c,0o644);accCache=null;
+  await change(SEC,{},x=>{delete x[agent]});await change(CONF,{lines:{}},c=>{const l=c.lines?.[agent];if(!l)return false;c.disconnected={...(c.disconnected||{}),[agent]:{...l,at:now()}};delete c.lines[agent]},0o644);accCache=null;
   await state();if(st.poll)delete st.poll[agent];delete st.modes[agent];const h=st.health?.lines?.[agent];for(const k of Object.keys(h?.told||{}))await solved(agent,k).catch(()=>{});if(st.health?.lines)delete st.health.lines[agent];
   await saveState();log('kirimdev '+agent+': disconnected (webhook '+webhook+'), history kept');return {webhook}}
  // Renew webhook secret: Kirimdev makes a new one, aqeelOS keeps it, then the old ones are revoked in Kirimdev
  async function renewSecret(agent){const w=(await readStore(SEC,{}))[agent];if(!w?.id)throw Error('This line has no webhook, so there is no secret to renew.');
   const r=await api('webhook_subscriptions/'+encodeURIComponent(w.id)+'/secrets',{},{idem:'aqeelos-renew-'+agent+'-'+randomUUID()});const s=r?.data?.secret;if(!s)throw Error('Kirimdev did not return a new secret.');
-  const s1=await readStore(SEC,{});s1[agent]={...s1[agent],secrets:[s,...(s1[agent]?.secrets||[])].slice(0,6),renewedAt:now()};await put(SEC,s1);let revoked=0;
+  await change(SEC,{},s1=>{s1[agent]={...s1[agent],secrets:[s,...(s1[agent]?.secrets||[])].slice(0,6),renewedAt:now()}});let revoked=0;
   try{const sub=(await api('webhook_subscriptions/'+encodeURIComponent(w.id))).data||{};for(const x of sub.secrets||[])if(x.id&&x.id!==r.data.id){await api('webhook_subscriptions/'+encodeURIComponent(w.id)+'/secrets/'+encodeURIComponent(x.id),null,{method:'DELETE'});revoked++}}
   catch(e){log('kirimdev '+agent+': new secret saved, an old one was not revoked: '+e.message);return {renewed:true,revoked,note:'The new secret works. An old one could not be revoked yet ('+e.message+'); both are accepted until then.'}}
-  const s2=await readStore(SEC,{});s2[agent]={...s2[agent],secrets:[s]};await put(SEC,s2);return {renewed:true,revoked}}
+  await change(SEC,{},s2=>{s2[agent]={...s2[agent],secrets:[s]}});return {renewed:true,revoked}}
  // Send test message: one plain text to a tester, straight through Kirimdev (not a customer reply)
  async function testSend(agent,idx){const line=await lineOf(agent);if(!line)throw Error('This agent has no Kirimdev line.');const t=(line.testers||[])[Number(idx)];
   const to=String(t?.phone||'').replace(/\D/g,'');if(!/^\d{6,16}$/.test(to))throw Error('Pick a tester with a phone number.');await state();let r;
@@ -1250,9 +1303,8 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  // after a restart: conversations that were waiting are answered, handoffs are tried again, webhooks hear team replies
  let iv=null,civ=null,piv=null;
  // once: a quiet time of 0 meant the agent kept answering right after a team member (Gino's line until 7 Nov); new lines get 15
- async function fixQuiet(){await state();if(st.fixedQuiet)return;const c=await readStore(CONF,{lines:{}});let n=0;
-  for(const l of Object.values(c.lines||{}))if(Number(l.pauseMin)===0){l.pauseMin=DEFAULT_PAUSE;n++}
-  if(n)await put(CONF,c,0o644);st.fixedQuiet=now();await saveState();if(n)log('kirimdev: quiet time 0 set to '+DEFAULT_PAUSE+' min on '+n+' line(s)')}
+ async function fixQuiet(){await state();if(st.fixedQuiet)return;let n=0;
+  await change(CONF,{lines:{}},c=>{for(const l of Object.values(c.lines||{}))if(Number(l.pauseMin)===0){l.pauseMin=DEFAULT_PAUSE;n++}if(!n)return false},0o644);st.fixedQuiet=now();await saveState();if(n)log('kirimdev: quiet time 0 set to '+DEFAULT_PAUSE+' min on '+n+' line(s)')}
  // a run's query file (the whole prompt: the conversation and the run key) is deleted when the run ends; one left by a killed run is
  // removed here once it is 15 minutes old (audit M3: about 30 were left since 7 Nov)
  async function sweepQueries(){let n=0;for(const f of await readdir(DATA).catch(()=>[])){if(!/^kirimdev-(query|q)-[\w-]+\.txt$/.test(f)&&!/^kirimdev-state\.json\.\d+\.[\w-]+\.tmp$/.test(f))continue;const p=path.join(DATA,f),s=await stat(p).catch(()=>null);if(s&&now()-s.mtimeMs>15*60e3){await unlink(p).catch(()=>{});n++}}

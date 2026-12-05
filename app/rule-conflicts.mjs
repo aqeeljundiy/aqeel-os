@@ -9,7 +9,7 @@
 // recorded in one place and every losing version is removed: Run rules (posting-limits) and the schedule prompts for
 // timing and limits, the agent's decisions file for the rest (the agent is told once and removes the losers).
 // This file imports nothing from the app, so it can be copied to a server and run read-only: node rule-conflicts.mjs
-import {readStore,writeStore} from './store.mjs';
+import {readStore,writeStore,atomicWrite} from './store.mjs';
 import {readFile,writeFile,mkdir,rename,readdir,stat,copyFile} from 'node:fs/promises';
 import {createHash,randomBytes} from 'node:crypto';
 import path from 'node:path';
@@ -157,7 +157,7 @@ export function createConflicts({DATA,HERMES_HOME,names=a=>a,lock=async(f,fn)=>f
     if(typeof j.prompt==='string'){const p=rewritePrompt(j.prompt,r.topic,value,r.subject);if(p!==j.prompt){j.prompt=p;did=true;res.prompts.push(j.name||j.id)}}
     if(r.topic==='gap'){const c=slowerCron(j.schedule,value);if(c){j.schedule={...j.schedule,expr:c,display:c};j.schedule_display=c;did=true;res.schedule=(j.name||j.id)+' now '+c}}}
    if(did){const b=file+'.bak-'+dayOf(now())+'-conflict';if(!await stat(b).then(()=>true,()=>false))await copyFile(file,b);res.backup.push(b);
-    const keep=await stat(file).then(s=>s.mode&0o777,()=>0o600);await writeFile(file+'.tmp',JSON.stringify(d,null,2)+'\n',{mode:keep});await rename(file+'.tmp',file)}});
+    const keep=await stat(file).then(s=>s.mode&0o777,()=>0o600);await atomicWrite(file,JSON.stringify(d,null,2)+'\n',{mode:keep})}});
   return res}
 
  // strictest values from the open scan conflicts of an agent that are about what its Run rules govern (never a threads number for comments), for the run gate: {gapMin, perDay, perHour}

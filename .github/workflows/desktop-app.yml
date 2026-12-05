@@ -46,6 +46,8 @@ jobs:
         working-directory: code/desktop
         env:
           ARCH: ${{ matrix.target == 'mac' && 'universal' || '' }}
+          # where the app checks an update's SHA256SUMS (code/desktop/update-check.cjs); stamped in by build.mjs
+          AQ_RELEASES: ${{ github.server_url }}/${{ github.repository }}/releases/download
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npm run dist:${{ matrix.target }}
       - name: Name the installer
@@ -76,6 +78,8 @@ jobs:
         run: |
           v=$(node -p "require('./code/desktop/package.json').version")
           printf '{"mac":"%s","windows":"%s"}\n' "$v" "$v" > out/version.json
+          # the app checks a downloaded update against this list, read from GitHub (code/desktop/update-check.cjs)
+          (cd out && sha256sum aqeelOS.dmg aqeelOS-Setup.exe > SHA256SUMS)
           t="desktop-v$v"
           if gh release view "$t" >/dev/null 2>&1; then gh release upload "$t" out/* --clobber
           else gh release create "$t" out/* --title "aqeelOS app $v" --notes "Install on a Mac: https://github.com/${{ github.repository }}/blob/main/docs/install-mac.md" --latest; fi

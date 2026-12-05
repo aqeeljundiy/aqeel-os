@@ -145,9 +145,27 @@ QUIET_H, BIG_TOKENS, OLD_DAYS = 6, 150_000, 3
 _rolled = set()  # session keys started fresh here: their first turn is told where the earlier chat is
 
 
-def should_roll(chat_type, platform, idle_h, tokens, age_d):
-    """Pure rule (tested): start a direct team chat fresh after a quiet gap when it is long or old."""
-    if str(chat_type or "").lower() not in ("dm", "private", "direct"):
+# 2 Dec 2026 (Elkiya, the owner: "how do we make sure it doesn't get heavy"): the owner's own group topics never started fresh, so his
+# Finances topic ran from 2 Nov as one chat; it was compacted mid-turn and one answer took 35 minutes. A group listed in
+# <root>/aqeelos-rollover.json {"groups": ["<chat id>", ...]} follows the same rule as a direct chat. Groups not listed (customers,
+# outside teams) are left alone as before.
+def roll_groups(conf):
+    """Pure rule (tested): the chat ids listed for a fresh start, as strings."""
+    g = conf.get("groups") if isinstance(conf, dict) else None
+    return {str(x).strip() for x in g if str(x).strip()} if isinstance(g, list) else set()
+
+
+def _roll_conf():
+    try:
+        _, root = _agent_and_root()
+        return json.loads((root / "aqeelos-rollover.json").read_text())
+    except Exception:
+        return {}
+
+
+def should_roll(chat_type, platform, idle_h, tokens, age_d, listed=False):
+    """Pure rule (tested): start a direct team chat, or a listed group, fresh after a quiet gap when it is long or old."""
+    if str(chat_type or "").lower() not in ("dm", "private", "direct") and not listed:
         return False
     if str(platform or "").lower() in CUSTOMER_PLATFORMS - {"whatsapp"} or str(platform or "").lower() in ("cron", "api_server", "cli", "local"):
         return False
@@ -219,7 +237,36 @@ def _note_tag(event, gateway):
     _tags[key] = (tag, bool(getattr(getattr(msg, "from_user", None), "is_bot", False)))
 
 
+def _note_gateway(event, gateway):
+    """Remember the gateway runner, event loop and chat source for this session key so a runaway turn can still be
+    interrupted and answered cleanly even on an engine without the aqeelos:plugin-turn-halt patch."""
+    if gateway is None:
+        return
+    try:
+        import asyncio
+        loop = asyncio.get_running_loop()
+    except Exception:
+        loop = None
+    _last_gateway[0], _last_gateway[1] = gateway, loop
+    src = getattr(event, "source", None)
+    if src is None:
+        return
+    try:
+        key = gateway._session_key_for_source(src)
+    except Exception:
+        key = ""
+    if key:
+        if len(_gateways) > 2000:
+            _gateways.clear()
+        _gateways[key] = (gateway, src, event, loop)
+
+
 def _dispatch(event=None, gateway=None, session_store=None, **_):
+    watch_start()  # only the gateway dispatches messages, so only the gateway watches its loop
+    try:
+        _note_gateway(event, gateway)
+    except Exception as e:
+        logger.debug("aqeelos-live gateway note: %s", e)
     try:
         _note_tag(event, gateway)
     except Exception as e:
@@ -244,7 +291,8 @@ def _dispatch(event=None, gateway=None, session_store=None, **_):
         age_d = (now - _t(getattr(entry, "created_at", None))).total_seconds() / 86400
         tokens = int(getattr(entry, "last_prompt_tokens", 0) or 0)
         platform = getattr(getattr(src, "platform", None), "value", "") or ""
-        if should_roll(getattr(src, "chat_type", ""), platform, idle_h, tokens, age_d):
+        listed = str(getattr(src, "chat_id", "") or "") in roll_groups(_roll_conf())
+        if should_roll(getattr(src, "chat_type", ""), platform, idle_h, tokens, age_d, listed):
             if session_store.suspend_session(key):
                 _rolled.add(key)
                 logger.info("aqeelos-live: %s chat %s starts fresh (quiet %.1f h, %d tokens, %.1f days old)", platform, key, idle_h, tokens, age_d)
@@ -273,9 +321,19 @@ def repeat_block(counts, fp):
 # 21 Nov 2026 (Elkiya, Threads): Gemini sent tool_call with empty arguments 25 times in 75 minutes and never answered the owner.
 # The engine refused each one before pre_tool_call ran, so the repeat count above never saw them. Refusals are counted from
 # post_tool_call too; after REFUSE_MAX in one turn every further tool call is refused and the agent is told to answer now.
+# 1 Dec 2026: refusing alone did not end the turn when Gemini kept calling tools for over an hour (277+ API calls, 312 refusals).
+# After ABORT_AFTER more refused calls past REFUSE_MAX (ABORT_MAX in all), end the turn cleanly and tell the person to ask again.
 REFUSE_MAX = 6
+ABORT_AFTER = 10
+ABORT_MAX = REFUSE_MAX + ABORT_AFTER
+ABORT_PREFIX = "[aqeelOS turn abort] "
+ABORT_REPLY = "I got stuck repeating steps that could not run, so I stopped this turn. Please ask me again."
 _refused = {}  # (session, turn) -> refusals so far
-_REFUSAL = re.compile(r"The tool was NOT invoked|\[aqeelOS loop guard\]|\[aqeelOS turn stop\]")
+_abort_pending = {}  # (session, turn) -> plain reply for the engine's aqeelos:plugin-turn-halt
+_aborted = set()  # (session, turn) already logged, reported and interrupted
+_gateways = {}  # session key -> (gateway, source, event, loop), recorded in _dispatch()
+_last_gateway = [None, None]  # [gateway, loop] fallback when session key lookup misses
+_REFUSAL = re.compile(r"The tool was NOT invoked|\[aqeelOS loop guard\]|\[aqeelOS turn stop\]|\[aqeelOS turn abort\]")
 
 
 def is_refusal(result):
@@ -292,6 +350,98 @@ def turn_stop(refused):
     return None
 
 
+def turn_abort(refused):
+    """Pure rule (tested): the short plain reply once a turn keeps calling tools past turn_stop, else None."""
+    if refused >= ABORT_MAX:
+        return ABORT_REPLY
+    return None
+
+
+def pop_turn_abort(session_id="", turn_id=""):
+    """Consume the pending abort reply for this turn (read by the engine's aqeelos:plugin-turn-halt patch)."""
+    return _abort_pending.pop((session_id or "", turn_id or ""), None)
+
+
+def _find_running_agent(gateway, session_key="", session_id=""):
+    """Find the live AIAgent for this session on the gateway runner (pure over duck-typed gateway; tested)."""
+    if gateway is None:
+        return None
+    snap = getattr(gateway, "_snapshot_running_agents", None)
+    running = snap() if callable(snap) else (getattr(gateway, "_running_agents", None) or {})
+    if not isinstance(running, dict):
+        return None
+    has_stop = lambda a: a is not None and (callable(getattr(a, "hard_interrupt", None)) or callable(getattr(a, "interrupt", None)))
+    if session_key and has_stop(running.get(session_key)):
+        return running[session_key]
+    if session_id:
+        for agent in running.values():
+            if has_stop(agent) and str(getattr(agent, "session_id", "") or "") == str(session_id):
+                return agent
+    return None
+
+
+def _interrupt_agent(agent, reason="Stop requested", tool_reason="aqeelos turn abort"):
+    """Hard-interrupt a live agent the same way /stop does (tested)."""
+    if agent is None:
+        return False
+    try:
+        from agent.interrupt_compat import request_hard_interrupt
+        return bool(request_hard_interrupt(agent, reason, tool_reason=tool_reason))
+    except Exception:
+        pass
+    for name in ("hard_interrupt", "interrupt"):
+        fn = getattr(agent, name, None)
+        if callable(fn):
+            try:
+                fn(reason)
+                return True
+            except Exception:
+                return False
+    return False
+
+
+def _fallback_interrupt_and_notify(session_id, msg):
+    """Fallback when the engine does not carry aqeelos:plugin-turn-halt: interrupt via gateway._running_agents and send msg."""
+    skey = ""
+    try:
+        from gateway.session_context import get_session_env
+        skey = str(get_session_env("HERMES_SESSION_KEY") or "")
+    except Exception:
+        pass
+    gw, src, ev, loop = _gateways.get(skey) or (_last_gateway[0], None, None, _last_gateway[1])
+    agent = _find_running_agent(gw, skey, session_id)
+    if not _interrupt_agent(agent):
+        return False
+    if gw is not None and src is not None and loop is not None and not loop.is_closed():
+        try:
+            import asyncio
+            adapter = gw._delivery_adapter_for(src) if hasattr(gw, "_delivery_adapter_for") else None
+            if adapter is not None and hasattr(adapter, "send"):
+                meta = gw._event_thread_metadata(ev, src) if ev is not None and hasattr(gw, "_event_thread_metadata") else (
+                    {"thread_id": src.thread_id} if getattr(src, "thread_id", None) else None)
+                asyncio.run_coroutine_threadsafe(adapter.send(src.chat_id, msg, metadata=meta), loop)
+        except Exception as e:
+            logger.debug("aqeelos-live turn abort notify: %s", e)
+    return True
+
+
+def _record_abort(session_id, turn_id, tool_name, msg):
+    key = (session_id or "", turn_id or "")
+    if len(_abort_pending) > 2000:
+        _abort_pending.clear()
+    _abort_pending[key] = msg
+    if key in _aborted:
+        return
+    if len(_aborted) > 2000:
+        _aborted.clear()
+    _aborted.add(key)
+    n = _refused.get(key, ABORT_MAX)
+    logger.warning("aqeelos-live: turn abort after %d refused calls in session %s (last %s)", n, session_id, tool_name)
+    threading.Thread(target=_report, args=("Turn abort: " + str(n) + " refused tool calls in one turn (last: " + str(tool_name) + ")", "loop", session_id), daemon=True).start()
+    if not getattr(sys.modules.get("agent.tool_executor"), "_AQ_PLUGIN_TURN_HALT", False):
+        _fallback_interrupt_and_notify(session_id, msg)
+
+
 def _post_tool(tool_name="", result=None, session_id="", turn_id="", **_):
     try:
         if is_refusal(result):
@@ -302,6 +452,9 @@ def _post_tool(tool_name="", result=None, session_id="", turn_id="", **_):
             if _refused[key] == REFUSE_MAX:
                 logger.warning("aqeelos-live: turn stop after %d refused calls in session %s (last %s)", REFUSE_MAX, session_id, tool_name)
                 threading.Thread(target=_report, args=("Turn stop: " + str(REFUSE_MAX) + " refused tool calls in one turn (last: " + str(tool_name) + ")", "loop", session_id), daemon=True).start()
+            abort_msg = turn_abort(_refused[key])
+            if abort_msg:
+                _record_abort(session_id, turn_id, tool_name, abort_msg)
     except Exception as e:
         logger.debug("aqeelos-live turn stop: %s", e)
 
@@ -369,7 +522,12 @@ def design_block(tool_name, args, post=None):
 
 def _pre_tool(tool_name="", args=None, session_id="", turn_id="", **_):
     try:
-        stop = turn_stop(_refused.get((session_id or "", turn_id or ""), 0))
+        refused = _refused.get((session_id or "", turn_id or ""), 0)
+        abort_msg = turn_abort(refused)
+        if abort_msg:
+            _record_abort(session_id, turn_id, tool_name, abort_msg)
+            return {"action": "block", "message": ABORT_PREFIX + abort_msg}
+        stop = turn_stop(refused)
         if stop:
             return {"action": "block", "message": stop}
     except Exception as e:
@@ -505,6 +663,8 @@ def anatomy(system_prompt, request_messages, request) -> dict:
 
 def _acct_of(provider: str) -> str:
     """the account the provider plugin says it used for this thread's last call (antigravity-subscription keeps one)"""
+    if provider and provider != "antigravity-subscription":
+        return ""
     try:
         for mod in list(sys.modules.values()):
             f = getattr(mod, "AQEELOS_LAST_ACCOUNT", None)
@@ -517,17 +677,20 @@ def _acct_of(provider: str) -> str:
 
 def _pre_api(api_request_id="", system_prompt=None, request_messages=None, request=None, approx_input_tokens=0, tool_count=0, **_):
     try:
-        if len(_pending) > 500:
-            _pending.clear()
-        _pending[str(api_request_id)] = {"an": anatomy(system_prompt, request_messages, request), "approx": int(approx_input_tokens or 0), "n": int(tool_count or 0)}
+        with _lock:
+            while len(_pending) >= 500:
+                _pending.pop(next(iter(_pending)), None)
+            _pending[str(api_request_id)] = {"an": anatomy(system_prompt, request_messages, request), "approx": int(approx_input_tokens or 0), "n": int(tool_count or 0)}
     except Exception as e:
         logger.debug("aqeelos-live ledger pre: %s", e)
 
 
 def ledger_line(*, agent, session_id, platform, task_id, model, provider, usage, assistant_chars, tool_calls, duration, pre, acct, aux="") -> dict:
     u = usage or {}
-    inp = int(u.get("input_tokens") or u.get("prompt_tokens") or 0)
     cr, cw = int(u.get("cache_read_tokens") or 0), int(u.get("cache_write_tokens") or 0)
+    # input_tokens is the new (uncached) part; prompt_tokens includes the cache. A fully cached call has input_tokens 0, and
+    # falling back to prompt_tokens counted its cache twice (usage audit, 3 Dec 2026).
+    inp = int(u["input_tokens"] or 0) if "input_tokens" in u else max(0, int(u.get("prompt_tokens") or 0) - cr - cw)
     out = int(u.get("output_tokens") or u.get("completion_tokens") or 0)
     an = (pre or {}).get("an") or {}
     est = not (inp or cr or cw or out)
@@ -607,15 +770,15 @@ def _context(session_id="", platform="", sender_id="", is_first_turn=False, **_)
             pass
         if session_id and sender_id:
             with _lock:
-                if len(_senders) > 5000:
-                    _senders.clear()
+                while len(_senders) >= 5000:
+                    _senders.pop(next(iter(_senders)), None)
                 _senders[session_id] = {"sender": str(sender_id), "tagged": tag[0], "bot": tag[1]}
         r = _post("/context", {"platform": platform or "", "sender": sender_id or "", "session": session_id or "",
                                "first": bool(is_first_turn), "seen": last, "chat": chat}, 3)
         if r.get("hash"):
             with _lock:
-                if len(_seen) > 5000:
-                    _seen.clear()
+                while len(_seen) >= 5000:
+                    _seen.pop(next(iter(_seen)), None)
                 _seen[session_id or ""] = r["hash"]
         text = str(r.get("text") or "").strip()
         if is_first_turn and _rolled:
@@ -624,8 +787,8 @@ def _context(session_id="", platform="", sender_id="", is_first_turn=False, **_)
                 k = get_session_env("HERMES_SESSION_KEY") or ""
             except Exception:
                 k = ""
-            if k in _rolled or (not k and len(_rolled) == 1):
-                _rolled.discard(k) if k else _rolled.clear()
+            if k and k in _rolled:
+                _rolled.discard(k)
                 text = ("[aqeelOS] This chat started fresh after a quiet gap, so it stays fast. What was said before is in your "
                         "past sessions (session_search) and your memory; look there when the person refers to it.\n\n" + text).strip()
         return {"context": text} if text else None
@@ -683,6 +846,150 @@ def _group_replies(args=None, session_id="", **_):
                                                    "bot": bool(turn.get("bot")), "args": args or {}}, 60))
     except Exception as e:
         return json.dumps({"error": "aqeelOS did not answer, so nothing changed: " + str(e)[:160]})
+
+
+# ---- 4) gateway loop watch ----
+# Elkiya, 2 Dec 2026, 18:20-20:00 WIB: every Kirimdev line got "Gateway did not answer session.create / session.resume" and
+# "Gateway connection failed (TimeoutError)", customer photos could not be read, and two customers were handed to the team as
+# "the agent stopped 3 times". One thread of the engine's gateway sat at 100% of a core while the box used about half of its 12,
+# so a bigger box would not have helped; and the container cannot be profiled from outside (no ptrace). So the gateway watches
+# itself: a daemon thread looks 5 times a second at what every busy Python thread is running, and once a second at how late the
+# gateway's event loop answers a heartbeat. Every 5 minutes it writes one line to <home>/logs/gateway-loop.jsonl: the heartbeat
+# delay (p50 / p95 / max, and how many waited over 2 s) and the stacks that took the time, busiest first. That says what to
+# fix, and it stays on as the warning before customers feel it. Read only and fail open; AQEELOS_LOOP_WATCH=0 turns it off.
+LOOP_FILE = "gateway-loop.jsonl"
+LOOP_EVERY, LOOP_SAMPLE, LOOP_STALL, LOOP_KEYS, LOOP_MAX_BYTES = 300.0, 0.2, 2.0, 4000, 5 * 1024 * 1024
+# the innermost call of a thread that is waiting, not working (a selector, a lock, a queue, a socket, a sleep)
+_IDLE = re.compile(r"^(select|poll|epoll|_poll|wait|_wait_for_tstate_lock|acquire|sleep|recv|recv_into|_recv|accept|readline|"
+                   r"readinto|read|get|_get|_worker|run_forever|_run_once|serve_forever|join|handle_request|_handle_request_noblock)$")
+_TICKS = (os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100) or 100
+_loops = {}  # id(loop) -> loop: the event loops the gateway's hooks ran on
+_watch = {"pid": 0}
+
+
+def _stack_of(frame, depth=8):
+    """Innermost first: 'file.py:function:line' for the innermost frame, 'file.py:function' for the callers."""
+    out = []
+    while frame is not None and len(out) < depth:
+        c = frame.f_code
+        out.append(Path(c.co_filename).name + ":" + c.co_name + (":" + str(frame.f_lineno) if not out else ""))
+        frame = frame.f_back
+    return out
+
+
+def _thread_cpu(threads):
+    """CPU clock ticks each Python thread has used ({ident: ticks}), from /proc/self/task; None where there is no /proc."""
+    out = {}
+    for t in threads:
+        try:
+            with open("/proc/self/task/%d/stat" % t.native_id, "rb") as f:
+                f = f.read().rsplit(b")", 1)[1].split()
+            out[t.ident] = int(f[11]) + int(f[12])  # utime + stime
+        except (OSError, TypeError, ValueError, IndexError):
+            if not out and not os.path.isdir("/proc/self/task"):
+                return None
+    return out
+
+
+def loop_sample(frames, names, counts, keys=LOOP_KEYS, active=None):
+    """One look: every thread whose innermost frame is working (not waiting) counts its stack under its name. -> how many were busy.
+    active: the threads that used CPU since the last second's look. A thread blocked in a C call (a pipe read, a lock) shows
+    its Python caller as innermost frame, so its name cannot say it waits (3 Dec 2026: mcp-stderr _pump topped the list idle)."""
+    busy = 0
+    for ident, frame in frames.items():
+        st = _stack_of(frame)
+        if not st or _IDLE.match(st[0].split(":")[1]) or (active is not None and ident not in active):
+            continue
+        busy += 1
+        key = re.sub(r"[-_]?\d+$", "", str(names.get(ident) or "thread")) + " | " + " < ".join(st)
+        if key in counts or len(counts) < keys:
+            counts[key] = counts.get(key, 0) + 1
+    return busy
+
+
+def loop_summary(delays, counts, samples, busy, now, waiting=0.0, top=12, cpu=None):
+    """The 5-minute line: heartbeat delays (seconds) as p50 / p95 / max in ms, the stalls, and the busiest stacks."""
+    d = sorted(delays)
+    q = (lambda f: round(d[min(len(d) - 1, int(f * len(d)))] * 1000)) if d else (lambda f: None)
+    return {"at": int(now * 1000), "pid": os.getpid(), "samples": samples, "busyThreadsAvg": round(busy / samples, 1) if samples else 0,
+            "heartbeat": {"n": len(d), "p50Ms": q(0.5), "p95Ms": q(0.95), "maxMs": round(max(d[-1] if d else 0, waiting) * 1000),
+                          "stalls": sum(1 for x in d if x >= LOOP_STALL) + (1 if waiting >= LOOP_STALL else 0)},
+            "top": sorted(counts.items(), key=lambda kv: -kv[1])[:top],
+            **({"cpuSec": [[k, round(v / _TICKS, 1)] for k, v in sorted(cpu.items(), key=lambda kv: -kv[1])[:top]]} if cpu else {})}
+
+
+def _note_loop():
+    try:
+        import asyncio
+        loop = asyncio.get_running_loop()
+    except Exception:
+        return
+    if id(loop) not in _loops and len(_loops) < 8:
+        _loops[id(loop)] = loop
+
+
+def _beat(lid, t0, delays, pending):
+    delays.append(time.time() - t0)
+    pending.pop(lid, None)
+
+
+def _write_loop(line):
+    p = _home() / "logs" / LOOP_FILE
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if p.exists() and p.stat().st_size > LOOP_MAX_BYTES:
+        os.replace(p, p.with_name(LOOP_FILE + ".1"))
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(json.dumps(line, ensure_ascii=False) + "\n")
+
+
+def _watch_run():
+    counts, delays, pending, samples, busy, cpu = {}, [], {}, 0, 0, {}
+    start = last_beat = time.time()
+    me = threading.get_ident()
+    prev, active = {}, None
+    while True:
+        time.sleep(LOOP_SAMPLE)
+        try:
+            now = time.time()
+            threads = threading.enumerate()
+            names = {t.ident: t.name for t in threads}
+            if now - last_beat >= 1.0:  # once a second: which threads used CPU, and how much each kind of thread used
+                cur = _thread_cpu(threads)
+                if cur is not None:
+                    active = {i for i, v in cur.items() if v > prev.get(i, v)}
+                    for i in active:
+                        k = re.sub(r"[-_]?\d+$", "", re.sub(r" \(.*\)$", "", str(names.get(i) or "thread")))
+                        cpu[k] = cpu.get(k, 0) + cur[i] - prev[i]
+                    prev = cur
+            busy += loop_sample({k: v for k, v in sys._current_frames().items() if k != me}, names, counts, active=active)
+            samples += 1
+            if now - last_beat >= 1.0:
+                last_beat = now
+                for lid, loop in list(_loops.items()):
+                    if loop.is_closed():
+                        _loops.pop(lid, None)
+                    elif lid not in pending:  # one still unanswered keeps its start, so its delay keeps growing
+                        pending[lid] = now
+                        loop.call_soon_threadsafe(_beat, lid, now, delays, pending)
+            if now - start >= LOOP_EVERY:
+                waiting = max((now - t for t in list(pending.values())), default=0.0)
+                _write_loop(loop_summary(list(delays), counts, samples, busy, now, waiting, cpu=cpu))
+                counts, samples, busy, start, cpu = {}, 0, 0, now, {}
+                del delays[:]
+        except Exception as e:  # never stop watching for one bad look
+            logger.debug("aqeelos-live loop watch: %s", e)
+
+
+def watch_start():
+    """Start the watch once per process (the plugin is registered once per agent), and note the loop this hook runs on."""
+    try:
+        _note_loop()
+        if _watch["pid"] == os.getpid() or os.environ.get("AQEELOS_LOOP_WATCH", "1") == "0":
+            return
+        _watch["pid"] = os.getpid()
+        threading.Thread(target=_watch_run, name="aqeelos-loop-watch", daemon=True).start()
+    except Exception as e:
+        logger.debug("aqeelos-live loop watch start: %s", e)
 
 
 def register(ctx) -> None:

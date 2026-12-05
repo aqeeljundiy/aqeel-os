@@ -49,7 +49,7 @@ const Screen={
     while this view is open and the page is visible. Take over brings that tab to the front. */
  // a Chrome that is linked but asleep (lid closed, Chrome in the background) answers nothing: after a few silent
  // tries it says so plainly instead of spinning on a broken picture
- mirror(){clearInterval(this._m);if(!this.open||this.src_!=='mine')return;let quiet=0,shown=false;const tick=async()=>{if(document.hidden||!$('#lbNote'))return;let f={};try{f=await call('','/ui/local-browser/frame?session='+encodeURIComponent(Chat.id||'')+'&title='+encodeURIComponent(chatTitle(Chat.id)))}catch{f={error:true}}
+ mirror(){clearInterval(this._m);if(!this.open||this.src_!=='mine')return;let quiet=0,shown=false,busy=false;const tick=async()=>{if(busy||document.hidden||!$('#lbNote'))return;busy=true;try{let f={};try{f=await call('','/ui/local-browser/frame?session='+encodeURIComponent(Chat.id||'')+'&title='+encodeURIComponent(chatTitle(Chat.id)))}catch{f={error:true}}
    const img=$('#lbImg'),note=$('#lbNote'),bar=$('#lbBar');if(!note)return;
    if(!img.onerror)img.onerror=()=>{img.hidden=true;note.hidden=false;shown=false};
    const say=(html,btn)=>{img.hidden=true;note.hidden=false;shown=false;const h=html+(btn||'');if(note.dataset.h!==h){note.dataset.h=h;note.innerHTML=h}};
@@ -62,7 +62,7 @@ const Screen={
    if(f.none)return say('<b>No agent is using your browser yet</b><span>When an agent asks where to browse, pick “My browser”. Its tab shows up here.</span>');
    bar.innerHTML=esc(f.title||'')+(f.url?' · <span class="lb-url">'+esc(f.url)+'</span>':'');
    if(f.inactive)return say('<b>The agent’s tab is in the background</b><span>Another tab is in front in that Chrome window.</span>','<button data-act="lb-focus">'+icon('mouse',15)+'Show it</button>');
-   if(f.data){img.src=f.data;img.hidden=false;note.hidden=true;note.dataset.h='';shown=true}};tick();this._m=setInterval(tick,1500);this._mt=tick},
+   if(f.data){img.src=f.data;img.hidden=false;note.hidden=true;note.dataset.h='';shown=true}}finally{busy=false}};tick();this._m=setInterval(tick,1500);this._mt=tick},
  setMode(m){this.mode=m;store.set('screenMode',m);this.paint(true)},
  setControl(on){this.control=on;this.paint(true);if(on)setTimeout(()=>$('#scrFrame')?.focus(),400)},
  seg(){return `<span class="scr-seg" role="group" aria-label="Which screen"><button class="${this.src_==='box'?'on':''}" aria-pressed="${this.src_==='box'}" data-act="scr-src" data-v="box" title="The agent's screen on the AI box">AI box</button><button class="${this.src_==='mine'?'on':''}" aria-pressed="${this.src_==='mine'}" data-act="scr-src" data-v="mine" title="The agent's tab in your own Chrome">My browser</button></span>`},

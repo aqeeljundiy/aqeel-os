@@ -3,6 +3,7 @@
 // aqeelOS's own folder on the server; its engine plugin (hermes-plugin/) is copied into each home's plugins folder with
 // the bili.json the plugin reads, and switched on once. A plugin switched off on the Plugins page stays off.
 // The proxy's own self-update and advisory force-installs are turned off: the pin below is the only version that runs.
+import {atomicWrite} from './store.mjs';
 import {readFile,writeFile,mkdir,readdir,stat} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import {existsSync} from 'node:fs';
@@ -51,7 +52,7 @@ export function createBillionContext({HERMES_HOME,readConfig,setKey,pick,home0=h
  async function config(){let c={};try{c=JSON.parse(await readFile(confFile,'utf8'))}catch{}
   const fold=c.compress?.maxContextLimit===undefined;
   if(c.autoUpdate===false&&c.advisoryCheck===false&&!fold)return false;
-  c.autoUpdate=false;c.advisoryCheck=false;if(fold)c.compress={...(c.compress||{}),maxContextLimit:FOLD_AT};await mkdir(path.dirname(confFile),{recursive:true});await writeFile(confFile,JSON.stringify(c,null,2)+'\n');return true}
+  c.autoUpdate=false;c.advisoryCheck=false;if(fold)c.compress={...(c.compress||{}),maxContextLimit:FOLD_AT};await mkdir(path.dirname(confFile),{recursive:true});await atomicWrite(confFile,JSON.stringify(c,null,2)+'\n');return true}
  // copy the plugin into every home and switch it on once; returns the homes that changed (the engine reloads for them)
  // emergency off for this install: the file HERMES_HOME/.aqeelos-billion-context-off takes it out of every agent
  async function install(){if(await stat(path.join(HERMES_HOME,'.aqeelos-billion-context-off')).then(()=>true,()=>false))return offAll();

@@ -54,13 +54,13 @@ export function plan(input,st={},now=Date.now()){st={...st};const free=Number(in
  if(!Number.isFinite(free))return out([]);
  if(free>=OK){st.spell=null;return out([])}
  if(free>=LOW)return out([]);
- const sp=st.spell=st.spell?{...st.spell,done:[...st.spell.done]}:{since:now,step:0,last:0,done:[],told:false};
+ const sp=st.spell=st.spell?{...st.spell,done:[...st.spell.done],tabbed:[...(st.spell.tabbed||[])]}:{since:now,step:0,last:0,done:[],told:false,tabbed:[]};
  if(now-sp.last<PASS_GAP)return out([]);
  const idle=(input.agents||[]).filter(a=>!a.busy&&a.idleMin>=IDLE_MIN);let actions=[];
  for(let tries=0;tries<3&&!actions.length;tries++){
-  if(sp.step===0){sp.step=1;
+  if(sp.step===0){sp.step=1;const tabbed=new Set(sp.tabbed);
    actions=[...idle.filter(a=>a.canSleep&&!a.asleep).map(a=>({kind:'sleep',agent:a.name,bytes:(a.chrome||0)})),
-    ...idle.filter(a=>!a.canSleep&&!a.asleep).map(a=>({kind:'tabs',agent:a.name}))]}
+    ...idle.filter(a=>!a.canSleep&&!a.asleep&&!tabbed.has(a.name)).map(a=>{sp.tabbed.push(a.name);return {kind:'tabs',agent:a.name}})]}
   else if(sp.step===1){sp.step=2;
    // one started again in the last hour is not again (if it grew back that fast, a restart is not the answer)
    const recent=Object.fromEntries(Object.entries(st.recycled||{}).filter(([,t])=>now-t<3600e3));
@@ -68,12 +68,12 @@ export function plan(input,st={},now=Date.now()){st={...st};const free=Number(in
      .filter(x=>x.bytes>=RECYCLE_MIN).sort((x,y)=>y.bytes-x.bytes)[0];
     if(c){actions=[{kind:'recycle',...c}];st.lastRecycle=now;recent[c.agent]=now}}
    st.recycled=recent}
-  else{sp.step=1;
+  else{sp.step=0;
    const e=input.engine||{};if(e.bytes>=ENGINE_BIG&&!e.restarting&&now-(st.lastEngine||0)>=ENGINE_GAP){actions=[{kind:'engine',bytes:e.bytes}];st.lastEngine=now}
    break}}
  sp.last=now;sp.done.push(...actions.map(say));
  let alert=null;
- if(!sp.told&&(actions.length||sp.step===1)){sp.told=true;
+ if(!sp.told&&(actions.length||sp.step===0)){sp.told=true;
   const top=(input.apps||[]).slice().sort((a,b)=>b[1]-a[1]).slice(0,4).map(([n,b])=>n+' '+gb(b)).join(', ');
   alert='Memory on the AI box is low: '+Math.round((1-free)*100)+'% of its '+gb(input.limit)+' limit in use ('+gb(Math.max(0,input.limit-input.used))+' free, no swap).\n'+
    (sp.done.length?'What I did: '+sp.done.join('; ')+'.':'Nothing was idle, so nothing was stopped; agents at work are never touched.')+(top?'\nBiggest now: '+top+'.':'')}

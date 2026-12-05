@@ -4,11 +4,12 @@
 // opens or goes to a new address, brings that tab to the front. Only top-level navigations count, never a page updating
 // itself in the same place, and a tab is not pulled forward more than once a second.
 import {execFile} from 'node:child_process';
+import {singleFlight} from './loop-guard.mjs';
 
 const run=(c,a)=>new Promise(res=>execFile(c,a,{timeout:10000},(e,o)=>res(String(o||''))));
 const blank=u=>!u||/^(about:blank|chrome:|chrome-untrusted:|devtools:)/.test(u);
 
-export function startScreenFollow({log=m=>console.log(m),every=5000}={}){
+export function startScreenFollow({log=m=>console.log(m),every=15000}={}){
  const conns=new Map();   // port → {ws, urls: Map(targetId → url), front, at}
  async function ports(){const out=await run('ps',['-eo','args=']);const set=new Set();
   for(const l of out.split('\n')){if(!/chrom/i.test(l)||/--type=|--headless/.test(l))continue;const m=/--remote-debugging-port=(\d+)/.exec(l);if(m&&+m[1]>0)set.add(+m[1])}
@@ -32,6 +33,7 @@ export function startScreenFollow({log=m=>console.log(m),every=5000}={}){
   c.ws.onclose=c.ws.onerror=()=>{if(conns.get(port)===c)conns.delete(port)}}
  async function pass(){const now=await ports();for(const p of now)if(!conns.has(p))await attach(p).catch(()=>{});
   for(const [p,c] of conns)if(!now.has(p)){try{c.ws.close()}catch{}conns.delete(p)}}
- pass().catch(()=>{});const t=setInterval(()=>pass().catch(()=>{}),every);t.unref?.();
+ const runPass=singleFlight(pass);
+ runPass();const t=setInterval(runPass,every);t.unref?.();
  log('screen follow: the tab an agent works in comes to the front of its screen');
  return {stop(){clearInterval(t);for(const c of conns.values())try{c.ws.close()}catch{}conns.clear()},ports:()=>[...conns.keys()]}}

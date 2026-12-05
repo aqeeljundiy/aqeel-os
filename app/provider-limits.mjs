@@ -12,6 +12,7 @@
 //   "HTTP 429: Incomplete upstream response (... upstream rate-limited 1 consecutive request(s) ...)"
 //   "credential pool: marking device_code DEAD (status=401, reason=token_revoked)", "credential pool is exhausted",
 //   "every entry in cooldown", "auth error on auto and all fallbacks exhausted", "refused for billing/credits"
+import {atomicWrite} from './store.mjs';
 import {readFileSync} from 'node:fs';
 import {writeFile,mkdir,rename} from 'node:fs/promises';
 import path from 'node:path';
@@ -62,7 +63,7 @@ export function readHold(DATA,now=Date.now()){try{const h=JSON.parse(readFileSyn
 export function createLimitState({DATA=null,now=()=>Date.now(),log=()=>{}}={}){
  const FILE=DATA?path.join(DATA,'provider-hold.json'):null;let h=null;
  if(FILE)try{h=JSON.parse(readFileSync(FILE,'utf8'))}catch{}
- const save=()=>{if(!FILE)return;const t=FILE+'.'+process.pid+'.tmp';mkdir(DATA,{recursive:true}).then(()=>writeFile(t,JSON.stringify(h||{})).then(()=>rename(t,FILE))).catch(()=>{})};
+ const save=()=>{if(!FILE)return;atomicWrite(FILE,JSON.stringify(h||{})).catch(()=>{})};
  const hold=()=>h&&h.until>now()?h:null;
  const api={hold,until:()=>hold()?.until||0,
   set(until,why='',kind='limit'){if(!(until>now()))return null;if(hold()&&hold().until>=until)return hold();const was=!!hold();h={until,why:String(why).slice(0,200),kind,since:was?h.since:now()};save();if(!was)log('provider: unavailable until '+new Date(until).toISOString()+' ('+h.why+')');return h},

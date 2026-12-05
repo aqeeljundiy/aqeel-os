@@ -3,6 +3,7 @@
 // to another agent (no new sign-in), taking it away removes it there. The owner itself can't be taken away:
 // move ownership first. Changes to apps, plugins and keys apply when the agents restart (once nobody is mid-reply).
 import {readFile,writeFile,readdir,stat,mkdir,copyFile,unlink,cp} from 'node:fs/promises';
+import {atomicWrite} from './store.mjs';
 import {mcpCanSignIn} from './need-action.mjs';   // one test for "a sign-in page can start" (12 Nov 2026)
 import {createHash} from 'node:crypto';
 import {constants as fsc} from 'node:fs';
@@ -35,7 +36,7 @@ export function createAccess({HERMES_HOME,DATA,listAgents,readConfig,setKey,herm
   try{const t=await fetch(j.token_uri||'https://oauth2.googleapis.com/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},
     body:new URLSearchParams({client_id:j.client_id,client_secret:j.client_secret,refresh_token:j.refresh_token,grant_type:'refresh_token'}),signal:AbortSignal.timeout(15000)}).then(r=>r.json());
    if(t.access_token){const u=await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',{headers:{authorization:'Bearer '+t.access_token},signal:AbortSignal.timeout(15000)}).then(r=>r.json());email=u.user?.emailAddress||''}
-   if(email){const cur=await readJson(f);if(cur&&!cur.account){cur.account=email;await writeFile(f,JSON.stringify(cur),{mode:0o600})}}}catch{}
+   if(email){const cur=await readJson(f);if(cur&&!cur.account){cur.account=email;await atomicWrite(f,JSON.stringify(cur),{mode:0o600})}}}catch{}
   emails.set(k,email);return email}
  // what one agent has, per kind: id → {label, detail, signed (for sign-in apps), fp (same sign-in or value)}
  async function holdings(a){const out={mcp:{},google:{},plugin:{},key:{}};const c=await readConfig(a).catch(()=>null)||{};

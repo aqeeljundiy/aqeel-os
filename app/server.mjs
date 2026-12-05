@@ -1,5 +1,8 @@
+import {writeNoFollow} from './safe-write.mjs';
 import {channelsPause,payHook,beforeEngineStop,issueReply} from './route-handlers.mjs';
-import {setStoreHooks,sweepTmp,writeStore} from './store.mjs';
+import {setStoreHooks,sweepTmp,readStore,writeStore,atomicWrite,flushStores} from './store.mjs';
+import {installShutdown,tailSync} from './shutdown.mjs';
+import {singleFlight} from './loop-guard.mjs';
 import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {setDefaultResultOrder} from 'node:dns';
@@ -16,7 +19,7 @@ import {allowed as skillAllowed,setRule as setSkillRule,rules as skillRules} fro
 import {createAgentDefaults} from './agent-defaults.mjs';
 import {createWhy} from './why.mjs';
 import {createChatHistory} from './chat-history.mjs';
-import {createIssues,engineSortRun,personOf} from './issues.mjs';import {createFixerRunUsage} from './fixer-usage.mjs';import {createLabResults} from './lab-results.mjs';import {createDashWatch} from './dash-watch.mjs';
+import {createIssues,engineSortRun,personOf,signinWorks} from './issues.mjs';import {RQ} from './run-queue.mjs';import {keepSignin,restoreSignin} from './signin-backup.mjs';import {createFixerRunUsage} from './fixer-usage.mjs';import {createLabResults} from './lab-results.mjs';import {createDashWatch} from './dash-watch.mjs';
 import {createLimitState} from './provider-limits.mjs';
 import {createAgentMemory} from './agent-memory.mjs';
 import {createTeamSettings} from './team-settings.mjs';
@@ -123,7 +126,7 @@ import {createKirimdevAgent,createImageReader,createReviewer} from './kirimdev-a
 import {createPostingLimits} from './posting-limits.mjs';
 import {engineToolList} from './silent-ok.mjs';
 import {open as openFile} from 'node:fs/promises';
-import {createTeamGroups,contextLines as teamContext,ROLES as TEAM_ROLES} from './team-group.mjs';
+import {createTeamGroups,contextLines as teamContext,ROLES as TEAM_ROLES,teamTags} from './team-group.mjs';
 import {execFile} from 'node:child_process';
 import {createSelfRuns,judge as srJudge,safeLock,fp as srFp,AGENT as SR_AGENT,MAX_MIN as SR_MAX,DEFAULT_MIN as SR_DEF,PRETTY as SR_PRETTY} from './self-runs.mjs';
 import {createSelfRunsBox,placement as srPlacement} from './self-runs-box.mjs';
@@ -131,7 +134,7 @@ import {createBackupModels,engineProbe,RULES as BM_RULES} from './backup-models.
 import {isDaytime as dayNow,local as localAt,clock as clockAt} from './engine-update-rules.mjs';
 import {readdir} from 'node:fs/promises';
 import {createReadStream,readFileSync,readdirSync} from 'node:fs';
-import {scryptSync,randomBytes,createHmac,createHash,timingSafeEqual} from 'node:crypto';
+import {scryptSync,scrypt as scryptCb,randomBytes,createHmac,createHash,timingSafeEqual} from 'node:crypto';
 import net from 'node:net';
 // Node gives up on each connection attempt after 250 ms; from the box a connect takes 2-4 s, so calls like Anthropic's usage
 // check failed with ETIMEDOUT while curl worked (found 24 Oct 2026). A longer limit costs nothing when the connect is fast.
@@ -159,7 +162,8 @@ import {createCustomerTools,DEFAULT_CARD_MAX} from './customer-tools.mjs';   // 
 import {readPicture,emojiSlugs,emojiAuto,AVATAR_TYPES} from './avatar-file.mjs';
 import {parseEnv,setEnvLine,channelWho,globalWho,removePerson,engineChange,approvedWithout,samePerson as allowSame} from './allowlist.mjs';
 import {createNotifyToolsRoutes,appSettings} from './notify-tools-routes.mjs';import {createCodeDeviceRoutes} from './code-device-routes.mjs';import {createChannelsRoutes} from './channels-routes.mjs';import {createHealthRoutes} from './health-routes.mjs';import {createConnectedRoutes} from './connected-routes.mjs';import {createSystemRoutes} from './system-routes.mjs';import {createAbilitiesRoutes} from './abilities-routes.mjs';import {createInstructionsRoutes} from './instructions-routes.mjs';import {createAccessRoutes} from './access-routes.mjs';import {createMcpSecretsRoutes} from './mcp-secrets-routes.mjs';import {createSchedulesRoutes} from './schedules-routes.mjs';import {createIdentitiesRoutes} from './identities-routes.mjs';import {createHooksRoutes} from './hooks-routes.mjs';import {createOAuthCallbackRoutes} from './oauth-callback-routes.mjs';import {createBoxRoutes} from './box-routes.mjs';   // the routes that used to sit in this file (one module each)
-import {createScreenLink,createScreenTickets} from './screen-link.mjs';import {appPage} from './v2-page.mjs';import {createTeamPost} from './team-post.mjs';   // the screen viewer's own connection, ticket per connection (AUD-15)
+import {createScreenLink,createScreenTickets} from './screen-link.mjs';import {appPage} from './v2-page.mjs';
+import {computeBuildHash,createStaticServe} from './static-serve.mjs';import {createTeamPost} from './team-post.mjs';   // the screen viewer's own connection, ticket per connection (AUD-15)
 import {createAgentReload} from './agent-reload.mjs';
 import {createRestartRoutes} from './restart-routes.mjs';
 
@@ -208,7 +212,7 @@ function cookieId(req){const m=/(?:^|;\s*)hui=([^;]+)/.exec(req.headers.cookie||
 async function revokeSessions(uid){revoked[uid]=Date.now();const f=path.join(DATA,'session-revoke.json');await writeStore(f,JSON.stringify(revoked))}
 const validCookie=req=>!!cookieId(req);
 const cookieAttrs=max=>`Path=/; HttpOnly; SameSite=Strict; Max-Age=${max}${SECURE_COOKIE?'; Secure':''}`;
-function checkPassword(pw){const [kind,salt,hash]=PW_HASH.split(':');if(kind!=='scrypt'||!salt||!hash)return false;const got=scryptSync(String(pw),Buffer.from(salt,'hex'),64);const want=Buffer.from(hash,'hex');return got.length===want.length&&timingSafeEqual(got,want)}
+async function checkPassword(pw){const [kind,salt,hash]=PW_HASH.split(':');if(kind!=='scrypt'||!salt||!hash)return false;const got=await new Promise((ok,no)=>scryptCb(String(pw),Buffer.from(salt,'hex'),64,(e,k)=>e?no(e):ok(k)));const want=Buffer.from(hash,'hex');return got.length===want.length&&timingSafeEqual(got,want)}
 
 // 5 wrong passwords per address per 10 minutes, then a cool-down.
 const attempts=new Map();
@@ -218,12 +222,6 @@ function limited(ip){const now=Date.now(),a=(attempts.get(ip)||[]).filter(t=>now
 
 /* ---------- helpers ---------- */
 function send(res,status,body,headers={}){const data=typeof body==='string'||Buffer.isBuffer(body)?body:JSON.stringify(body);res.writeHead(status,{'content-type':typeof body==='object'&&!Buffer.isBuffer(body)?'application/json; charset=utf-8':'text/plain; charset=utf-8','cache-control':'no-store',...security,...headers});res.end(data)}
-// every "path" field of a multipart upload, however its Content-Disposition spells it (quoted or not, any case);
-// null when the body cannot be read the strict way, so nothing the engine might read differently gets past
-function formPaths(raw,ct){const bm=/boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(String(ct||''));if(!bm)return null;const t=raw.toString('latin1'),parts=t.split('--'+(bm[1]||bm[2]));if(parts.length<3||!parts.at(-1).startsWith('--'))return null;const out=[];
- for(const pt of parts.slice(1,-1)){const x=pt.replace(/^\r\n/,''),i=x.indexOf('\r\n\r\n');if(i<0)return null;const cds=x.slice(0,i).split('\r\n').filter(l=>/^\s*content-disposition\s*:/i.test(l));if(cds.length!==1||/;\s*name\*/i.test(cds[0]))return null;
-  const nms=[...cds[0].matchAll(/[;:]\s*name\s*=\s*(?:"([^"]*)"|([^;\s]*))/gi)];if(nms.length>1)return null;const nm=nms[0];if(nm&&String(nm[1]??nm[2]).trim().toLowerCase()==='path')out.push(Buffer.from(x.slice(i+4).replace(/\r\n$/,''),'latin1').toString('utf8'))}
- return out}
 async function readRaw(req,limit=1e6){let size=0;const chunks=[];for await(const c of req){size+=c.length;if(size>limit)throw Error('too large');chunks.push(c)}return Buffer.concat(chunks)}
 async function readBody(req,limit=1e6){return (await readRaw(req,limit)).toString('utf8')}
 
@@ -241,7 +239,7 @@ let longOne=null;const longFetch=()=>{if(!longOne){const d=globalThis[Symbol.for
 // a provider's name as the chat's model menu shows it (core.js provLabel)
 const codeProvName=p=>{const s=String(p?.slug||''),n=String(p?.name||s);if(s==='moa')return 'Team of models';if(/claude-subscription|^claude-code/.test(s))return 'Claude';if(/codex/.test(s))return 'ChatGPT';if(s==='openrouter')return 'OpenRouter';if(/gemini/.test(s))return 'Gemini';return n.replace(/\s*\((experimental|beta)\)$/i,'')};
 function liveStart(key,user){const rec={user,chunks:[],size:0,subs:new Set(),done:false,t:Date.now(),last:Date.now(),gw:gwPidNow};LIVE.set(key,rec);return rec}
-setInterval(()=>{for(const [k,r] of LIVE)if(!r.done&&!r.asking&&Date.now()-r.last>20*60e3){console.warn('live stream idle for 20 min, ending it:',k);liveEnd(k,r)}},60000).unref();
+setInterval(()=>{for(const [k,r] of LIVE)if(!r.done&&Date.now()-r.last>(r.asking?4*3600e3:20*60e3)){console.warn('live stream idle, ending it:',k);liveEnd(k,r)}},60000).unref();
 function liveEnd(key,rec){if(rec.done)return;rec.done=true;resumeLiveEnd(rec);saveThinking(key,rec);for(const r of rec.subs)r.end();rec.subs.clear();setTimeout(()=>{if(LIVE.get(key)===rec)LIVE.delete(key)},120000)}
 // A file from the engine's file routes (an agent may have written it) is shown inline only when it is a picture, sound, video or
 // PDF; everything else (html, svg, js, xml...) is a download of plain bytes, sandboxed (audit B-M3, 12 Nov 2026).
@@ -259,16 +257,15 @@ function proxy(req,res,target,prefix,authHeaders,{transform,body,live}={}){
  Object.assign(headers,authHeaders,{host:target.host});
  if(body!==undefined){delete headers['transfer-encoding'];headers['content-length']=String(body.length)}
  if(transform)delete headers['accept-encoding'];
- const up=httpRequest({hostname:target.hostname,port:target.port,path:upstreamPath,method:req.method,headers},r=>{
-  // a reply the engine refused never started: its journal entry (resume.mjs) ends here
+ const up=httpRequest({hostname:target.hostname,port:target.port,path:upstreamPath,method:req.method,headers,...(live?{}:{timeout:120000})},r=>{
   if(live?.jid&&!((r.statusCode||500)<300&&String(r.headers['content-type']||'').includes('text/event-stream')))resume.end(live.jid);
   const out={...r.headers};delete out['set-cookie'];delete out['content-security-policy'];
   if(String(r.headers['content-type']||'').includes('text/event-stream')){out['cache-control']='no-cache';out['x-accel-buffering']='no';res.socket?.setNoDelay(true)}
-  if(transform&&String(r.headers['content-type']||'').includes('json')){const chunks=[];r.on('data',c=>chunks.push(c));r.on('end',async()=>{let txt=Buffer.concat(chunks).toString('utf8');
+  if(transform&&String(r.headers['content-type']||'').includes('json')){const chunks=[];let sz=0;r.on('data',c=>{sz+=c.length;if(sz>32e6)r.destroy();else chunks.push(c)});r.on('error',()=>{if(!res.headersSent)send(res,502,{error:'Upstream interrupted'})});r.on('end',async()=>{let txt=Buffer.concat(chunks).toString('utf8');
     if((r.statusCode||500)<300){try{txt=JSON.stringify(await transform(JSON.parse(txt)))}catch{res.writeHead(502,{'content-type':'application/json',...security});return res.end('{"error":"Could not check what you may see. Try again."}')}}delete out['content-length'];delete out['content-encoding'];res.writeHead(r.statusCode||502,{...out,...security});res.end(txt)});return}
   if(live&&(r.statusCode||500)<300&&String(r.headers['content-type']||'').includes('text/event-stream')){
    const rec=liveStart(live.key,live.user);rec.jid=live.jid||'';res.writeHead(r.statusCode,{...out,...security});
-   r.on('data',c=>{rec.last=Date.now();rec.size+=c.length;rec.chunks.push(c);if(rec.size>8e6){const head=rec.chunks.slice(0,40);let tail=[],sz=0;for(let i=rec.chunks.length-1;i>=40&&sz<4e6;i--){tail.unshift(rec.chunks[i]);sz+=rec.chunks[i].length}rec.chunks=[...head,...tail];rec.size=rec.chunks.reduce((a,b)=>a+b.length,0)}{const t=c.toString('utf8');if(!rec.runId){const m=/"run_id"\s*:\s*"([^"]+)"/.exec(t);if(m){rec.runId=m[1];runOwner.set(m[1],{user:rec.user,t:Date.now()});if(runOwner.size>2000)for(const k of [...runOwner.keys()].slice(0,500))runOwner.delete(k)}}if(/approval\.request/.test(t))rec.asking=true;if(/approval\.responded/.test(t))rec.asking=false;{const mt=/(?:"type"\s*:\s*"|^event: *|\nevent: *)run\.(completed|failed|cancelled|interrupted)\b/.exec(t);if(mt)rec.term=mt[1]}}if(!res.writableEnded&&!res.destroyed)res.write(c);for(const sub of rec.subs)sub.write(c)});
+   r.on('data',c=>{rec.last=Date.now();rec.size+=c.length;rec.chunks.push(c);if(rec.size>8e6){const head=rec.chunks.slice(0,40);let tail=[],sz=0;for(let i=rec.chunks.length-1;i>=40&&sz<4e6;i--){tail.unshift(rec.chunks[i]);sz+=rec.chunks[i].length}rec.chunks=[...head,...tail];rec.size=rec.chunks.reduce((a,b)=>a+b.length,0)}{const t=c.toString('utf8');if(!rec.runId){const m=/"run_id"\s*:\s*"([^"]+)"/.exec(t);if(m){rec.runId=m[1];runOwner.set(m[1],{user:rec.user,t:Date.now()});if(runOwner.size>2000)for(const k of [...runOwner.keys()].slice(0,500))runOwner.delete(k)}}if(/approval\.request/.test(t))rec.asking=true;if(/approval\.responded/.test(t))rec.asking=false;{const mt=/(?:"type"\s*:\s*"|^event: *|\nevent: *)run\.(completed|failed|cancelled|interrupted)\b/.exec(t);if(mt)rec.term=mt[1]}}if(!res.writableEnded&&!res.destroyed)res.write(c);for(const sub of rec.subs)if(!sub.writableEnded&&!sub.destroyed&&sub.writableLength<2e6)sub.write(c)});
    r.on('end',()=>{liveEnd(live.key,rec);if(!res.writableEnded)res.end()});r.on('error',()=>{liveEnd(live.key,rec);res.end()});live.started=true;return}
   // a file uploaded through the engine (chat attachments, /hapi/files): readable by the agents once it is written (OPS-18; the engine's own
   // writer has the same fix, this covers an engine without it)
@@ -284,14 +281,7 @@ function proxy(req,res,target,prefix,authHeaders,{transform,body,live}={}){
  if(body!==undefined)up.end(body);else req.pipe(up);
 }
 
-async function serveFile(res,rel){
- const file=path.resolve(root,rel);
- if(!file.startsWith(root+path.sep)||/\.(mjs|env|md)$|[\\/]\./i.test(rel)||/\.(mjs|env|md)$|[\\/]\./i.test(path.relative(root,file))||!Object.hasOwn(types,path.extname(file).toLowerCase()))return send(res,404,'Not found');
- try{const st=await stat(file);if(!st.isFile())throw 0;let body=await readFile(file);const ext=path.extname(file);if(ext==='.html'&&rel.startsWith('assets/'))body=Buffer.from(legalFill(body.toString('utf8').replaceAll('{{OWNER_CONTACT}}',(globalThis.AQ_CONTACT||OWNER_CONTACT).replace(/[<>&"]/g,c=>'&#'+c.charCodeAt(0)+';'))));
-  const etag=ext==='.html'?'"h'+Date.now().toString(36)+'"':'"'+st.size.toString(36)+'-'+Math.round(st.mtimeMs).toString(36)+'"';if(ext!=='.html'&&res.req?.headers?.['if-none-match']===etag){res.writeHead(304,{etag,'cache-control':'no-cache'});return res.end()}
-  res.writeHead(200,{'content-type':types[ext]||'application/octet-stream','cache-control':ext==='.png'&&rel.startsWith('assets/emoji/')?'public, max-age=604800':ext==='.woff2'||ext==='.svg'||ext==='.png'?'public, max-age=86400':'no-cache',etag,...security});res.end(body)}
- catch{send(res,404,'Not found')}
-}
+const serveFile=createStaticServe({root,types,security,legalFill:t=>legalFill(t),ownerContact:()=>globalThis.AQ_CONTACT||OWNER_CONTACT,send});
 
 /* ---------- agent identities (name, title, picture) ----------
    Hermes has no avatars and its default profile can't be renamed, so the UI keeps identities itself,
@@ -370,7 +360,7 @@ const NAMES={};   // agents' display names (refreshed with the agent context), f
 const agentName=agentNameFrom(NAMES);   // agent-name.mjs: display names everywhere, never a profile id
 // names and notes people give their Google accounts, "<agent>|<account name>" → {label, note}
 let GLABELS=null;const googleLabels=async()=>GLABELS??=await readFile(path.join(DATA,'google-accounts.json'),'utf8').then(JSON.parse).catch(()=>({}));
-async function writeJsonAtomic(f,v){await mkdir(path.dirname(f),{recursive:true});const t=f+'.'+process.pid+'.'+Math.random().toString(36).slice(2)+'.tmp';await writeFile(t,JSON.stringify(v,null,1));await rename(t,f)}
+async function writeJsonAtomic(f,v){await atomicWrite(f,JSON.stringify(v,null,1))}
 // the Google accounts an agent has, with what the person called them, for its working notes
 async function googleContext(a){const home=a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);const L=await googleLabels();const out=[];
  for(const f of (await readdir(home).catch(()=>[])).sort()){const m=/^google_token(?:_([\w.-]+))?\.json$/.exec(f);if(!m)continue;let email='';try{email=JSON.parse(await readFile(path.join(home,f),'utf8')).account||''}catch{}
@@ -411,6 +401,8 @@ async function displayName(a){const i=String((await readIds())[a]?.name||'').tri
 /* The engine tells models that chats from an app are plain text ("no markdown"), so replies came out as flat
    paragraphs although aqeelOS shows formatting. Each agent gets the engine's own override with the truth. */
 import {CHAT_HINT} from './chat-hint.mjs';
+import {formPaths,uploadBudget} from './multipart.mjs';   // a member's upload is checked on its bytes, all uploads share one budget (audit triage row 4)
+const uploads=uploadBudget();
 async function ensureChatHint(a){const cfgFile=path.join(a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a),'config.yaml');const y=await readFile(cfgFile,'utf8').catch(()=>'');
  // app chats (api_server) and scheduled runs that show their result in the app (delivered "local") read the same way
  if(y.split('shows these as small coloured labels').length>2)return;   // already the current wording, twice
@@ -553,7 +545,7 @@ if(LIVE_APP)rec.add('n8n users',{run:()=>n8nForAll(),reads:['cfg'],files:[path.j
 async function useOwnerSigninsOnce(){const flag=path.join(DATA,'once-owner-signins.json');if(await stat(flag).catch(()=>null))return;const l=await access.list('mcp').catch(()=>null);if(!l)return;const done=[];
  for(const x of [...signinsDue.values()]){if(x.why!=='not signed in')continue;const it=l.items.find(y=>y.id===x.name);const own=it&&it.owner!==x.agent&&(it.users||[]).find(u2=>u2.id===it.owner&&u2.signed);if(!own)continue;
   try{await access.grant('mcp',x.name,x.agent);done.push(x.name+' for '+(NAMES[x.agent]||x.agent))}catch(e){console.warn('owner sign-in',x.name,x.agent+':',e.message)}}
- await writeFile(flag,JSON.stringify({at:Date.now(),done},null,1));await freshSignins();console.log('used owners’ sign-ins:',done.join(', ')||'none')}
+ await atomicWrite(flag,JSON.stringify({at:Date.now(),done},null,1));await freshSignins();console.log('used owners’ sign-ins:',done.join(', ')||'none')}
 if(LIVE_APP){setTimeout(()=>checkSignins().then(()=>useOwnerSigninsOnce()).catch(()=>{}),120000);setInterval(()=>checkSignins().catch(()=>{}),3*3600e3).unref()}
 if(LIVE_APP){setTimeout(()=>writeAgentContext().catch(()=>{}),25000);setInterval(loops.track('agent context (10 min)',()=>writeAgentContext().catch(()=>{}),{every:600e3,why:'reads many live sources, writes only on change: not moved'}),600000).unref()}
 /* Slack: every agent with its own Slack bot answers in any channel it is invited to (private ones too) when a team
@@ -673,7 +665,7 @@ async function saveThinking(key,rec){try{const sid=key.split('|').slice(1).join(
   if(ty==='run.started'){const c=e.user_message?.content;user=typeof c==='string'?c:Array.isArray(c)?c.map(x=>x.text||'').join(''):''}
   if(ty==='reasoning.delta'||ty==='assistant.reasoning'||(ty==='tool.progress'&&e.tool_name==='_thinking')){const d=e.delta||e.text||'';if(d)think+=d}}
  if(!think.trim()||!user)return;const f=path.join(DATA,'thinking',sid+'.json');const l=await readFile(f,'utf8').then(JSON.parse).catch(()=>[]);
- l.push({u:user.slice(0,300),think:think.slice(0,20000),by:rec.user,t:Date.now()});await mkdir(path.dirname(f),{recursive:true});await writeFile(f,JSON.stringify(l.slice(-200)))}catch(e){console.warn('save thinking',e.message)}}
+ l.push({u:user.slice(0,300),think:think.slice(0,20000),by:rec.user,t:Date.now()});await mkdir(path.dirname(f),{recursive:true});await atomicWrite(f,JSON.stringify(l.slice(-200)))}catch(e){console.warn('save thinking',e.message)}}
 const liveCount=()=>[...LIVE.values()].filter(r=>!r.done).length;
 /* Agents the engine itself has mid-turn (a long task, a job from WhatsApp or a schedule, not only replies aqeelOS proxies).
    Read from the same /api/status the watchdog uses; kept 4 s so loops don't hammer it; 0 when the engine does not answer,
@@ -711,7 +703,7 @@ function restartGateway(why,{wait=true,waitMax=360,auto=false,bridges=false,rest
   gwAgain={why:gwAgain?.why||why,bridges:!!(gwAgain?.bridges||bridges)};return gwRestarting.then(()=>{if(!gwAgain)return gwRestarting||undefined;const a=gwAgain;gwAgain=null;return restartGateway(a.why,{bridges:a.bridges})})}if(auto){autoRestarts=autoRestarts.filter(t=>Date.now()-t<30*60e3);if(autoRestarts.length>=3){if(Date.now()-(globalThis.__rf||0)>30*60e3){globalThis.__rf=Date.now();noteSys('restart-failed','The engine kept stopping, so it was left off. Open System › Host and press Start.')}return Promise.resolve()}autoRestarts.push(Date.now())}if(!LIVE_APP){console.log('gateway restart skipped (test copy):',why);return Promise.resolve()}
  const run=gwRun={bridges,stopping:false};gwRestarting=(async()=>{if(wait){let said=false;for(let i=0;i<waitMax&&(liveCount()>0||await engineAgents()>0||resume.openOf('deleg')>0);i++){if(!said&&i===12){said=true;console.log('gateway restart: still waiting for',Math.max(liveCount(),engAgents.n),'agent(s) and',resume.openOf('deleg'),'background task(s) at work:',why);
    // no new scheduled runs meanwhile (engine fix aqeelos:hold-cron-for-restart), so agents at work finish and none start: the quiet moment comes
-   await writeFile(path.join(HERMES_HOME,'aqeelos-hold-cron'),JSON.stringify({why,at:Date.now()})).catch(()=>{})}await new Promise(r=>setTimeout(r,5000))}
+   await atomicWrite(path.join(HERMES_HOME,'aqeelos-hold-cron'),JSON.stringify({why,at:Date.now()})).catch(()=>{})}await new Promise(r=>setTimeout(r,5000))}
    await unlink(path.join(HERMES_HOME,'aqeelos-hold-cron')).catch(()=>{})}
   console.log('gateway restart:',why);gwStopped=false;lastOwnRestart=Date.now();noteSys('restart',why);run.stopping=true;
   // --yes: the engine refuses to stop while chats are live, and then nothing restarted at all (5 Nov 2026: a gateway the
@@ -875,10 +867,10 @@ async function codeAsk(who,a,task,{project='',plan=false}={}){const pre=a!=='def
 // the box's own Code copy (online projects) is paired with this aqeelOS by itself, and again if its key is lost
 if(LIVE_APP)syncOnlineCodeMarker();   // the box's start script reads it: no marker, no Code workspace process
 if(LIVE_APP&&onlineCodeOn())setTimeout(async()=>{try{const f=path.join(homedir(),'apps','aqeel-code','data','aqeelos.json');let l={};try{l=JSON.parse(await readFile(f,'utf8'))}catch{}if(l.token&&await code.who(l.token)){await code.markBox(l.token);return}
- const token=await code.pair('owner','AI box · online',{box:true});await mkdir(path.dirname(f),{recursive:true});await writeFile(f,JSON.stringify({base:'http://127.0.0.1:'+PORT,token,user:users.people?.()?.[0]?.name||'Owner',pairedAt:Date.now()},null,1),{mode:0o600});console.log('code: paired the online copy')}catch(e){console.warn('code: online pairing',e.message)}},8000).unref();
+ const token=await code.pair('owner','AI box · online',{box:true});await mkdir(path.dirname(f),{recursive:true});await atomicWrite(f,JSON.stringify({base:'http://127.0.0.1:'+PORT,token,user:users.people?.()?.[0]?.name||'Owner',pairedAt:Date.now()},null,1),{mode:0o600});console.log('code: paired the online copy')}catch(e){console.warn('code: online pairing',e.message)}},8000).unref();
 // After the server was off: tell the owner on the main agent's channel how long (it cannot report while it is off;
 // a check from outside, .github/workflows/uptime.yml, emails while it is down). A heartbeat every minute marks it alive.
-if(LIVE_APP){const HB=path.join(DATA,'heartbeat.json');readFile(HB,'utf8').then(t=>JSON.parse(t).t||0).catch(()=>0).then(last=>{const beat=()=>writeFile(HB,JSON.stringify({t:Date.now()})).catch(()=>{});beat();setInterval(beat,60000).unref();
+if(LIVE_APP){const HB=path.join(DATA,'heartbeat.json');readFile(HB,'utf8').then(t=>JSON.parse(t).t||0).catch(()=>0).then(last=>{const beat=()=>atomicWrite(HB,JSON.stringify({t:Date.now()})).catch(()=>{});beat();setInterval(beat,60000).unref();
  const gap=Date.now()-last;if(!last||gap<5*60e3)return;setTimeout(async()=>{try{const ch=await relay.channelsFor('default');const c=ch.find(x=>x.platform==='whatsapp')||ch[0];if(!c)return;
   const at=t=>new Date(t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:tzNow}),mins=Math.round(gap/60000);
   // it started again by itself, so a short break is not something to act on (31 Oct 2026); an hour or more is shown
@@ -978,7 +970,7 @@ if(LIVE_APP)setInterval(()=>browserChecks.tick().catch(e=>console.warn('browser 
 if(relayKeys.old&&LIVE_APP)setTimeout(async()=>{try{const names=new Set(['default',...await listAgents().catch(()=>[])]);for(const p of await readdir(path.join(HERMES_HOME,'profiles')).catch(()=>[]))names.add(p);
   const ch=await reissueSigned({HERMES_HOME,agents:[...names],cur:relayKeys.cur,old:relayKeys.old,log:m=>console.warn(m)});relayKeys.done();console.log('relay keys: re-issued the agents\' signed addresses after a rotation ('+ch.length+' files). Reload the agents once nothing is running.');
   if(ch.length)restartLater('tool addresses of the agents were re-issued')}catch(e){console.warn('relay keys: re-issue failed: '+e.message)}},3000);
-if(LIVE_APP)setInterval(async()=>{const f=path.join(DATA,'auto-update.json');let a;try{a=JSON.parse(await readFile(f,'utf8'))}catch{return}const l=a.last;if(!l||!/failed|refused/.test(l.result)||a.told===l.at)return;a.told=l.at;await writeFile(f,JSON.stringify(a,null,1)).catch(()=>{});await bottlenecks.event('update',l.result==='refused'?'An automatic update was skipped':'An automatic update failed',l.why).catch(()=>{})},5*60000).unref();
+if(LIVE_APP)setInterval(singleFlight(async()=>{const f=path.join(DATA,'auto-update.json');let a;try{a=JSON.parse(await readFile(f,'utf8'))}catch{return}const l=a.last;if(!l||!/failed|refused/.test(l.result)||a.told===l.at)return;a.told=l.at;await atomicWrite(f,JSON.stringify(a,null,1)).catch(()=>{});await bottlenecks.event('update',l.result==='refused'?'An automatic update was skipped':'An automatic update failed',l.why).catch(()=>{})}),5*60000).unref();
 // The desktop app for everyone: the public GitHub release (.github/workflows/desktop-app.yml). DESKTOP_RELEASES points elsewhere for a
 // private build; files in DATA/desktop are used when they are newer, or when no release can be reached.
 const DESKTOP_RELEASES=(env.DESKTOP_RELEASES||'https://github.com/aqeeljundiy/aqeel-os/releases/latest/download').replace(/\/$/,'');
@@ -1136,9 +1128,6 @@ const addons=createAddons({DATA});
 // who an add-on was added by, for the admins' list: the person, or the person an agent acts for
 const addonBy=u=>({id:u?.id||null,name:u?.name||(u?.role==='owner'?'Owner':null)});
 const addonByAgent=a=>{const o=users.agentPerson(a);return {id:o?.id||null,name:(o?.name||'Owner')+' (via '+(NAMES[a]||a)+')'}};
-// an action about ONE agent's own connections (its apps and keys, its channels, its Google accounts): an admin, or that
-// agent's owner (11 Nov 2026: an employee could not fix, reconnect or remove anything on his own agent). Install-wide
-// things (branding, plugins, sharing between agents, every agent's list) stay admin-only.
 const ownsAgent=(u,a)=>!!u&&(users.isAdmin(u)||users.level(u,String(a||'default'))==='owner');
 users.hooks.revoke=id=>revokeSessions(id);
 const accountAuth=createAccountAuth({users,send,readBody,publicUrl:()=>String(PUBLIC_URL),revoke:id=>revokeSessions(id),signIn:id=>({'set-cookie':'hui='+makeCookie(id)+'; '+cookieAttrs(SESSION_DAYS*86400)}),
@@ -1187,7 +1176,7 @@ const MCP_OAUTH_BASE=urlRef('/mcp-oauth');   // follows Your address
 // agent|tool → open sign-in flow id, kept across restarts (the engine keeps the flow open meanwhile)
 const FLOWS_FILE=path.join(DATA,'signin-flows.json');let signinFlows=new Map();
 readFile(FLOWS_FILE,'utf8').then(t=>{signinFlows=new Map(Object.entries(JSON.parse(t)))}).catch(()=>{});
-const saveFlows=()=>writeFile(FLOWS_FILE,JSON.stringify(Object.fromEntries(signinFlows))).catch(()=>{});
+const saveFlows=()=>atomicWrite(FLOWS_FILE,JSON.stringify(Object.fromEntries(signinFlows))).catch(()=>{});
 const linkSeen=new Map();   // flow|link → when that link was first handed out
 /* connect_mcp_tool with a url (11 Nov 2026): an agent adds an MCP address the person gave it to itself, with no terminal.
    The same checks as Connections › Add › An app by its address (mcpAddProblem, the admins' block list, a public address,
@@ -1205,7 +1194,7 @@ async function addMcpByUrl(ag,A){const url=String(A.url||'').trim();let u;try{u=
  const cfg=await readConfig(ag).catch(()=>null)||{};const have=cfg.mcp_servers||{};
  if(have[name]&&String(have[name].url||'')!==url){let n=2;while(have[name+'-'+n])n++;name=name+'-'+n}
  const body={name,url};let key=null;
- if(A.key_name){const kn=String(A.key_name).trim().toUpperCase();const sa=await secretAccess.resolve(ag,kn,'use');if(!sa.ok)return {error:sa.why+' Ask the person for the key with ask_secret (mode save) or request_secret_link first.'};
+ if(A.key_name){const kn=String(A.key_name).trim().toUpperCase();const sa=await secretAccess.resolve(ag,kn,'attach');if(!sa.ok)return {error:sa.why+' Ask the person for the key with ask_secret (mode save) or request_secret_link first.'};
   key=(await readFile(sa.file,'utf8').catch(()=>'')).trim();if(!key)return {error:'The saved key '+kn+' is empty. Ask the person for it again.'};body.auth='header';body.bearer_token=key}
  else if(pr.auth==='oauth')body.auth='oauth';
  const h={'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'},q='?profile='+encodeURIComponent(ag);
@@ -1227,9 +1216,8 @@ async function startSignin(agent,tool){const k=agent+'|'+tool,prev=signinFlows.g
   if(f&&f.authorization_url&&/authorization_required|pending/.test(f.status||'')&&seen&&Date.now()-seen<240e3)return f;
   if(f&&/authorization_required|pending/.test(f.status||''))await fetch(DASH.origin+'/api/mcp/oauth/flows/'+encodeURIComponent(prev),{method:'DELETE',headers:h}).catch(()=>{})}
  // a sign-in starts by deleting the saved tokens; keep a copy and put it back if this one doesn't finish
- const home=agent==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',agent),tok=path.join(home,'mcp-tokens',tool+'.json'),bak=tok+'.aqbak';
- await readFile(tok).then(b=>writeFile(bak,b,{mode:0o600})).catch(()=>{});
- setTimeout(async()=>{const has=await stat(tok).then(()=>true,()=>false);if(!has&&await stat(bak).then(()=>true,()=>false)){await rename(bak,tok).catch(()=>{});console.log('sign-in',agent,tool,'did not finish; put the earlier tokens back')}},6.5*60e3).unref?.();
+ const home=agent==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',agent),tok=path.join(home,'mcp-tokens',tool+'.json');
+ await keepSignin(tok);setTimeout(()=>restoreSignin(tok).then(r=>r&&console.log('sign-in',agent,tool,'did not finish; put the earlier sign-in back')),6.5*60e3).unref?.();
  // the engine frees a cancelled sign-in a moment later, so retry briefly while it says "already in progress"
  let r,j;for(let i=0;i<8;i++){r=await fetch(DASH.origin+'/api/mcp/servers/'+encodeURIComponent(tool)+'/auth?profile='+encodeURIComponent(agent),{method:'POST',headers:h,body:'{}'});j=await r.json().catch(()=>({}));
   if(!/already in progress/i.test(j.detail||j.error||''))break;await new Promise(res=>setTimeout(res,1500))}
@@ -1454,7 +1442,7 @@ async function approvePerson(agent,pf,id,name){const home=agent==='default'?HERM
   const f=path.join(home,'platforms','pairing',pf+'-approved.json');await mkdir(path.dirname(f),{recursive:true});
   const cur=await readFile(f,'utf8').then(JSON.parse,e=>{if(e.code==='ENOENT')return {};throw new Error('The approved list for '+pf+' could not be read, so nothing was changed.')});
   if(!cur||typeof cur!=='object'||Array.isArray(cur))throw new Error('The approved list for '+pf+' is not in the shape expected, so nothing was changed.');
-  cur[id]={user_name:name,approved_at:Date.now()/1000};const t=f+'.'+process.pid+'.'+Date.now().toString(36)+'.tmp';await writeFile(t,JSON.stringify(cur,null,2),{mode:0o600});await rename(t,f);return 'file'});
+  cur[id]={user_name:name,approved_at:Date.now()/1000};await atomicWrite(f,JSON.stringify(cur,null,2),{mode:0o600});return 'file'});
  approveChain=run.catch(()=>{});return run}
 let attention={t:0,list:[]};
 async function channelAttention(fresh){if(!fresh&&Date.now()-attention.t<10*60e3)return attention.list;const list=[];
@@ -1463,7 +1451,7 @@ async function channelAttention(fresh){if(!fresh&&Date.now()-attention.t<10*60e3
    if(!c.paused&&(c.needs_link||(c.enabled&&/fatal|error|failed/.test(c.state||''))))list.push({agent:a,base:a.split('--')[0],id:c.id,name:c.name,account:c.account||null,needs_link:!!c.needs_link,state:c.state})}}
  // since: when it first went wrong (Bottlenecks keys on it), kept on disk so a restart of aqeelOS does not bring Cleared items back
  const SF=path.join(DATA,'channel-since.json'),was=await readFile(SF,'utf8').then(JSON.parse).catch(()=>({})),now={};for(const x of list){const k=x.agent+'|'+x.id;x.since=was[k]||Date.now();now[k]=x.since}
- if(JSON.stringify(now)!==JSON.stringify(was))await writeFile(SF,JSON.stringify(now)).catch(()=>{});
+ if(JSON.stringify(now)!==JSON.stringify(was))await atomicWrite(SF,JSON.stringify(now)).catch(()=>{});
  const before=new Map(attention.list.map(x=>[x.agent+'|'+x.id,x]));
  for(const x of list)if(!before.has(x.agent+'|'+x.id))console.warn('channel check:',x.name,'on',x.agent,x.needs_link?'is logged out':'is '+x.state);
  attention={t:Date.now(),list};return list}
@@ -1521,7 +1509,7 @@ const plainSecretName=n=>/^SECRET_[A-Z0-9_]{1,54}$/.test(n)||SECRETISH.test(n)&&
 async function saveSecret(base,name,value,{admin=false}={}){if(!admin&&RESERVED_KEY.test(name))throw new Error(name+' is part of how aqeelOS itself is wired; pick another name for this secret.');
  if(!admin&&!plainSecretName(name))throw new Error(name+' is not a name for a secret. Use a name that ends in _KEY, _TOKEN, _SECRET or _PASSWORD, or starts with SECRET_.');const home=base==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',base);
  await editEnv(path.join(home,'.env'),cur=>{const lines=cur.split('\n').filter(l=>!l.startsWith(name+'='));while(lines.length&&lines[lines.length-1]==='')lines.pop();return [...lines,name+'='+value.replace(/[\r\n]/g,''),''].join('\n')});
- const dir=secretDir(base);await mkdir(dir,{recursive:true,mode:0o770});await writeFile(path.join(dir,name),value,{mode:0o660});await secretAccess.saved(base,name)?.catch(()=>{})}   // group-shared: an agent with its own user reads its own lock box; still closed to other agents
+ await writeNoFollow(path.join(homedir(),'workspaces',base),'.secrets/'+name,value,{dirMode:0o770,mode:0o660});await secretAccess.saved(base,name)?.catch(()=>{})}
 const secretHow=(base,name)=>'To enter it on your screen, click the field and call type_secret with name '+name+'. In a command use "$(cat ~/workspaces/'+base+'/.secrets/'+name+')". Never print, echo or show the value.';
 /* One-time secret links (secret-links.mjs, 4 Nov 2026): request_secret_link gives the agent a link to send on Telegram or
    WhatsApp; the person opens it on their phone, outside aqeelOS, and the value is saved like ask_secret's "save" (never as
@@ -1552,8 +1540,8 @@ const kirimdev=createKirimdev({onEvent:(a,ev)=>emitEvent(a,ev),DATA,docLinks,pro
   console.log('kirimdev: a new API key was saved (ending '+key.slice(-4)+')')},
  apiKey:async()=>{if(!LIVE_APP)return null;const t=await readFile(path.join(HERMES_HOME,'secrets','kirimdev.env'),'utf8').catch(()=>'');return (/^KIRIMDEV_API_KEY=["']?([^"'\s]+)/m.exec(t)||[])[1]||null},
  runAgent:createKirimdevAgent({DATA,home:homedir(),live:LIVE_APP,customer:()=>customerTools}),describeImage:createImageReader({home:homedir(),live:LIVE_APP}),reviewReply:createReviewer({home:homedir(),live:LIVE_APP}),
- paidSince:(a,ph,t)=>customerTools.paidSince(a,ph,t),
- qrSince:(a,ph,t)=>customerTools.qrSince(a,ph,t),
+ googleFiles,paidSince:(a,ph,t)=>customerTools.paidSince(a,ph,t),simulatePaid:(a,ph)=>paidLabels.simulate(a,ph),
+ qrSince:(a,ph,t)=>customerTools.qrSince(a,ph,t),codesSince:(a,ph,t)=>customerTools.codesSince(a,ph,t),
  telegram:(a,c,t,x)=>teamPost.send(a,c,t,x),   // the post's id once Telegram confirmed it; kept in the topic's conversation (team-post.mjs)
  activity:(a,title,text)=>news.add({aud:'admins',icon:'tag',kind:'blue',title,text,go:'/channels/kirimdev',label:'Kirimdev'}),
  tell:(text,detail)=>bottlenecks.event('kirimdev',text,detail,{info:true})});
@@ -1683,7 +1671,7 @@ async function namesTick(){if(!LIVE_APP)return;const F=path.join(DATA,'names-hea
   if(!await srEligible(a).catch(()=>false)){try{await issues.file({agent:a,what:'Things with no plain name or description',missing:items.slice(0,15).map(x=>x.what).join('; '),evidence:namesPrompt(items),proposed_fix:'Call name_thing (aqeelos-notify) for each one with a plain name and one line on what it is for.',origin:{}});st.asked[a]=Date.now();started++}catch(e){console.warn('names check',a,e.message)}continue}
   try{await selfRuns.start({agent:a,args:{prompt:namesPrompt(items),reason:'aqeelOS: name and describe '+items.length+' of your things',timeout_minutes:15},origin:{ok:true,by:{kind:'aqeelos',name:'aqeelOS names check'}},ws:path.join(homedir(),'workspaces',a)});
    st.asked[a]=Date.now();started++;console.log('names: asked',a,'to describe',items.length)}catch(e){console.warn('names check',a,e.message)}}
- await writeFile(F,JSON.stringify(st,null,1)).catch(()=>{})}
+ await atomicWrite(F,JSON.stringify(st,null,1)).catch(()=>{})}
 if(LIVE_APP){setTimeout(()=>namesTick().catch(e=>console.warn('names check',e.message)),15*60000).unref();setInterval(()=>namesTick().catch(()=>{}),6*3600e3).unref()}
 // name_thing: an agent names and describes one of its own things (a skill it has, a key in its .env, an app in its setup)
 async function nameThing(base,A){const kind=String(A.kind||''),id=String(A.id||'').trim();
@@ -1750,7 +1738,7 @@ if(LIVE_APP)pressKey().catch(e=>console.warn('issue buttons: key',e.message));
 const busyNow=()=>busyTotal(   // the same sum as /healthz
  {live:liveCount(),setups:export_setups.running(),ops:opsBusy(),relay:relay.sending(),gwRestarting:!!gwRestarting,engineUpdate:engineUpd.busy(),restore:backups.busy()});
 async function issueToTeam(agent,member,text){const g=await teamGroups.get(agent).catch(()=>null);if(!g?.chatId)return false;const topic=g.topics?.questions??g.topics?.own??null;
- const tag=[].concat(member?.telegram_names||[])[0];await relay.send({owner:agent,platform:'telegram',chat:String(g.chatId)+(topic?':'+topic:''),text:(tag?'@'+tag+' ':member?.name?member.name+': ':'')+text});return true}
+ const tag=teamTags(g,member);await relay.send({owner:agent,platform:'telegram',chat:String(g.chatId)+(topic?':'+topic:''),text:(tag?tag+' ':member?.name?member.name+': ':'')+text});return true}
 // aqeelOS's own safe reload paths: the engine through restartGateway (it waits for agents at work, honours a restart hold
 // and a restore), the web app through a clean exit (its keeper starts it again); never a raw "gateway restart" or kill
 const underKeeper=()=>{if(process.env.AQ_KEEPER==='1'||process.pid===1)return true;try{return /while true/.test(readFileSync('/proc/'+process.ppid+'/cmdline','utf8'))}catch{return false}};
@@ -1775,7 +1763,7 @@ accountHooks.exhausted=until=>{if(until)providerLimits.set(until,'every AI accou
 const questions=createQuestions({DATA,names:a=>agentName(a),onAnswer:async q=>{if(q.kind==='fixer'&&q.issue)await issues.answered(q.issue,q);if(q.kind==='app'&&q.issue==='brand-logo'&&q.answered?.choice==='b'){await brand.setMono(true);await pwa.current()}if(q.kind==='app'&&String(q.issue).startsWith('live-logo-')&&q.answered?.choice==='b')await live.useLetter(String(q.issue).slice(10))}});
 // the cloud fixer (cloud-fixer.mjs, 12 Nov 2026): code fixes written in the cloud by the account with the most room
 const cloudFixer=createCloudFixer({DATA,accounts:async()=>{const b=accountsApi.backup,d=await b.load();return Promise.all(b.all(d).map(a=>b.details(a)))},github:id=>fixerGit.mergedPr(id)});
-const issues=createIssues({DATA,watch:createFixerWatch({list:()=>protectedFiles({HOME:homedir(),HERMES_HOME,DATA}),log:m=>console.warn(m)}),onOver:n=>n?bottlenecks.event('issues',n+' open issues: more than the list is meant to hold','None is dropped. Close or decline the ones that no longer matter under System › Health, so new ones stay easy to find.',{topic:'issues-over'}):bottlenecks.resolve('issues-over'),retireQ:o=>questions.retire(o),ask:o=>questions.file({kind:o.kind,agent:o.agent,issue:o.issue},o),limits:providerLimits,git:fixerGit,sandbox:fixerSandbox,fixerAgent:createFixerAgent({DASH:DASH.origin,DASH_TOKEN,live:LIVE_APP}),needFull:why=>bottlenecks.event('fixer_full_rights','The fixer waits for its own user',String(why||'')+' Fixes and proofs never run as the box user, so they wait until the fixer\'s own user works (the root script makes it; Health shows when it is ready).',{topic:'fixer_full_rights'}),fullOk:()=>bottlenecks.resolve('fixer_full_rights'),cloud:cloudFixer,window:()=>windowOf(installSettings()),onLimit:(a,t)=>accountsApi.noteLimit(a,t),
+const issues=createIssues({rq:RQ,DATA,watch:createFixerWatch({list:()=>protectedFiles({HOME:homedir(),HERMES_HOME,DATA}),log:m=>console.warn(m)}),onOver:n=>n?bottlenecks.event('issues',n+' open issues: more than the list is meant to hold','None is dropped. Close or decline the ones that no longer matter under System › Health, so new ones stay easy to find.',{topic:'issues-over'}):bottlenecks.resolve('issues-over'),retireQ:o=>questions.retire(o),ask:o=>questions.file({kind:o.kind,agent:o.agent,issue:o.issue},o),limits:providerLimits,git:fixerGit,sandbox:fixerSandbox,fixerAgent:createFixerAgent({DASH:DASH.origin,DASH_TOKEN,live:LIVE_APP}),needFull:why=>bottlenecks.event('fixer_full_rights','The fixer waits for its own user',String(why||'')+' Fixes and proofs never run as the box user, so they wait until the fixer\'s own user works (the root script makes it; Health shows when it is ready).',{topic:'fixer_full_rights'}),fullOk:()=>bottlenecks.resolve('fixer_full_rights'),cloud:cloudFixer,window:()=>windowOf(installSettings()),onLimit:(a,t)=>accountsApi.noteLimit(a,t),
  needCloud:()=>bottlenecks.event('cloud_fixer','Set up the cloud fixer','A bug in aqeelOS\'s own code is fixed in the cloud. Add a routine on System › Settings › Cloud fixer; until then the older way runs.',{topic:'cloud_fixer'}),cloudOk:()=>bottlenecks.resolve('cloud_fixer'),needToken:()=>bottlenecks.event('github_token','The fixer needs a GitHub token','Fixes wait for review as branches on the box. Add the token and their pull requests open by themselves.',{topic:'github_token'}),tokenOk:()=>bottlenecks.resolve('github_token'),usageOf:fixerRunUsage,home:homedir(),bin:path.join(homedir(),'.local','bin','aqeelos'),fixerHome:homedir(),nameOf:a=>agentName(a),
  tz:()=>installTz()||process.env.TZ||'',sortRun:engineSortRun({bin:path.join(homedir(),'.local','bin','aqeelos'),home:homedir(),dir:path.join(DATA,'issues','sort')}),
  reply:replyInTopic,tellOwner:srToOwner,toTeam:issueToTeam,quiet:alertQuiet,busy:async()=>busyNow(),ready:async()=>!gwStopped&&!gwRestarting&&!!await gatewayPid(),apply:issueApply,engineOk:()=>inQuiet(new Date(),installTz()||process.env.TZ||''),envFiles:issueEnvFiles,
@@ -1783,7 +1771,7 @@ const issues=createIssues({DATA,watch:createFixerWatch({list:()=>protectedFiles(
  onFixed:async i=>{const k=String(i.healthKey||'');if(k.startsWith('report|'))await bottlenecks.done(k);else if(i.report)await bottlenecks.done('report|'+i.report)},
  // the sweep's checks (issues.mjs whyGone): is the problem an item is about gone by itself?
  checks:{apps:async a=>Object.keys((await readConfig(a).catch(()=>null)||{}).mcp_servers||{}),
-  appSignedIn:async(a,n)=>!!await stat(path.join(a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a),'mcp-tokens',n+'.json')).catch(()=>null),
+  appSignedIn:async(a,n)=>signinWorks(await stat(path.join(a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a),'mcp-tokens',n+'.json')).catch(()=>null),signinsDue.get(a+'|'+n),signinsAt),
   exists:async p=>!!await stat(String(p).replace(/^~(?=\/)/,homedir())).catch(()=>null),
   // the commits the box runs: each deploy writes their history next to the app (.deployed-commits)
   commitLive:async c=>(await readFile(path.join(root,'.deployed-commits'),'utf8').catch(()=>'')).split('\n').some(l=>l&&l.startsWith(c.toLowerCase())),
@@ -1798,7 +1786,7 @@ const issues=createIssues({DATA,watch:createFixerWatch({list:()=>protectedFiles(
 const smokeWatch=new Map();
 async function customerSmoke(){if(!LIVE_APP)return;const F=path.join(DATA,'customer-smoke.json');
  const mark=String(Math.round((await stat(fileURLToPath(import.meta.url))).mtimeMs));const prev=JSON.parse(await readFile(F,'utf8').catch(()=>'{}')||'{}');if(prev.mark===mark)return;
- const L=await kirimdev.lines().catch(()=>({}));const a=Object.keys(L).find(k=>L[k]?.mode==='test');const done=async x=>{await writeFile(F,JSON.stringify({mark,at:Date.now(),agent:a||null,...x},null,1));console.log('customer smoke test:',a||'-',x.ok?'ok':'FAILED',x.detail||'')};
+ const L=await kirimdev.lines().catch(()=>({}));const a=Object.keys(L).find(k=>L[k]?.mode==='test');const done=async x=>{await atomicWrite(F,JSON.stringify({mark,at:Date.now(),agent:a||null,...x},null,1));console.log('customer smoke test:',a||'-',x.ok?'ok':'FAILED',x.detail||'')};
  if(!a)return done({ok:true,detail:'no Kirimdev line in Test, skipped'});
  const calls=[];const wrap={begin:o=>{const t=customerTools.begin(o);smokeWatch.set(t,calls);return t},end:t=>{smokeWatch.delete(t);customerTools.end(t)}};
  const run=createKirimdevAgent({DATA,home:homedir(),live:true,customer:()=>wrap});
@@ -1914,10 +1902,7 @@ async function resumeTickOnce(){resume.beat();
  if(look){rtLedger=led;rtGw=gw;rtFull=Date.now();loops.note('resume check (30 s)',{ms:0})}else loops.note('resume check (30 s)',{ran:false});   // two Python starts, or none
  if(resume.pending())await resume.run()}
 if(LIVE_APP){setTimeout(()=>resumeTick().catch(e=>console.warn('resume',e.message)),20e3).unref();setInterval(()=>resumeTick().catch(e=>console.warn('resume',e.message)),30e3).unref();Object.assign(loops.row('resume check (30 s)'),{every:30e3,why:'was two Python starts every 30 s'})}
-// a signal means the app is being replaced (a deploy, an update, a restart by hand): the moment is noted so what was in
-// progress is continued by the next start. A crash leaves no note; the journal itself covers it.
-for(const sig of ['SIGTERM','SIGHUP','SIGINT'])process.on(sig,()=>{try{resume.planned('restart')}catch{}process.exit(0)});
-if(LIVE_APP){setTimeout(()=>health.tick().catch(e=>console.warn('health',e.message)),3*60e3).unref();setInterval(()=>{health.tick().catch(e=>console.warn('health',e.message));chatReview.tick().catch(()=>{});termCheck.tick().catch(()=>{})},5*60e3).unref()}
+if(LIVE_APP){setTimeout(()=>health.tick().catch(e=>console.warn('health',e.message)),3*60e3).unref();setInterval(singleFlight(async()=>{await health.tick().catch(e=>console.warn('health',e.message));await chatReview.tick().catch(()=>{});await termCheck.tick().catch(()=>{})}),5*60e3).unref()}
 /* Self-repair kit (agent-versions.mjs, workstream E, 6 Nov 2026): each agent's own changes are versions with undo
    (Edit agent › Changes and undo_my_change), a ping run checks it still answers after a self-change and undoes the
    changes by itself when it does not; own-scope tools (my_logs, my_runs, my_health, my_deliveries, my_schedules,
@@ -1926,20 +1911,16 @@ if(LIVE_APP){setTimeout(()=>health.tick().catch(e=>console.warn('health',e.messa
 // so every ping "did not answer" and healthy agents were rolled back
 const avPing=a=>new Promise(res=>{const f=path.join(DATA,'agent-versions-ping-'+a+'.txt');writeFile(f,'aqeelOS health check after a change you made to yourself. Reply with exactly: OK').then(()=>
  execFile(path.join(homedir(),'.local','bin','aqeelos'),['-p',a,'chat','--oneshot','-Q','--source','tool','--query-file',f],{cwd:path.join(homedir(),'workspaces',a),timeout:240e3,maxBuffer:4e6},(e,o,er)=>res(e?{ok:false,unsure:!!gwRestarting||Date.now()-lastOwnRestart<5*60e3,why:'it did not answer ('+(e.code??e.signal)+'): '+(String(er||'').trim().split('\n').pop()||String(o||'').trim().slice(-300))}:/\bOK\b/i.test(String(o))?{ok:true}:{ok:false,why:'answered without OK: '+String(o).slice(0,200)}))).catch(e=>res({ok:false,why:e.message}))});
-const versions=createAgentVersions({guard:()=>designGuard,DATA,HERMES_HOME,DASH:DASH.origin,DASH_TOKEN,PUBLIC_URL,listAgents:()=>listAgents(),nameOf:a=>NAMES[a]||a,readConfig,setKey,pick,
+const versions=createAgentVersions({rq:RQ,guard:()=>designGuard,DATA,HERMES_HOME,DASH:DASH.origin,DASH_TOKEN,PUBLIC_URL,listAgents:()=>listAgents(),nameOf:a=>NAMES[a]||a,readConfig,setKey,pick,
  instructions,kirimdev,issues,health,teamGroups,selfRuns,bin:path.join(homedir(),'.local','bin','aqeelos'),ping:avPing,tellOwner:srToOwner,quiet:alertQuiet,live:LIVE_APP,extraHealth:a=>agentLive.healthLines(a),limits:providerLimits,
- // an older rollback whose reason did not say why ("it did not answer (1)"): a limit in the engine's error log within 15 minutes of it
- outageAt:t=>{try{const f=path.join(HERMES_HOME,'logs','errors.log'),n=readFileSync(f,'utf8').slice(-3e6);return n.split('\n').some(l=>/hit your session limit|HTTP 429|credential pool is exhausted/.test(l)&&Math.abs(Date.parse(l.slice(0,19).replace(' ','T')+'Z')-t)<15*60e3)}catch{return false}}});
-// every agent's home gets the engine plugin aqeelos-live (live context each message, tracebacks held back): installed at
-// start and every 10 minutes (new agents too); when it was new or changed, the engine reloads once no reply runs
-// a Telegram group's current name and the bot's place in it, asked of Telegram with the agent's own bot (10-minute cache)
+ outageAt:t=>{try{const n=tailSync(path.join(HERMES_HOME,'logs','errors.log'),3e6);return n.split('\n').some(l=>/hit your session limit|HTTP 429|credential pool is exhausted/.test(l)&&Math.abs(Date.parse(l.slice(0,19).replace(' ','T')+'Z')-t)<15*60e3)}catch{return false}}});
 const chatSeen=new Map();
 async function telegramChat(agent,chatId){const k=agent+'|'+chatId,c=chatSeen.get(k);if(c&&Date.now()-c.at<600e3)return c.v;
  const tok=(/^TELEGRAM_BOT_TOKEN=["']?([^"'\s]+)/m.exec(await readFile(path.join(agent==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',agent),'.env'),'utf8').catch(()=>''))||[])[1];if(!tok)return null;
  const api=(m,b)=>fetch('https://api.telegram.org/bot'+tok+'/'+m,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(8000)}).then(r=>r.json()).catch(()=>null);
  const g=await api('getChat',{chat_id:chatId});let v=null;if(g?.ok)v={title:g.result.title||''};else if(/kicked|not a member|chat not found/i.test(g?.description||''))v={title:'',gone:true};
  if(v&&!v.gone){const me=tok.split(':')[0];const m=await api('getChatMember',{chat_id:chatId,user_id:Number(me)});if(m?.ok&&/left|kicked/.test(m.result?.status||''))v.gone=true}
- chatSeen.set(k,{at:Date.now(),v});return v}
+ if(chatSeen.size>1000)chatSeen.delete(chatSeen.keys().next().value);chatSeen.set(k,{at:Date.now(),v});return v}
 const agentLive=createAgentLive({HERMES_HOME,DATA,chatInfo:(a,pf,id)=>pf==='telegram'?telegramChat(a,id):null,
  topicName:async(a,chatId,thread)=>{const g=await teamGroups.get(a).catch(()=>null);if(!g||String(g.chatId)!==String(chatId))return null;const r=Object.entries(g.topics||{}).find(([,v])=>String(v)===String(thread));return r?pretty0(r[0])+' (topic '+thread+')':null},listAgents:()=>listAgents(),readConfig,setKey,pick,capabilities:a=>versions.capabilities(a),policy:()=>issues.policy(),nameOf:a=>NAMES[a]||a,engineDir:path.join(here,'..','engine','aqeelos-live'),teamEmpty:pf=>bottlenecks.event('channel','Nobody is on the team list','Messages come in on '+pf+' but System › Teams names no owner or member, so agents treat every sender as unverified. Add the people with their '+pf+' accounts.',{topic:'team-empty'})});
 // shipped engine plugins stay current in every home; the engine reloads after an update (plugin-sync.mjs)
@@ -1959,7 +1940,7 @@ if(LIVE_APP){const effApply=()=>efficiency.apply().then(async c0=>{const c=[];fo
  rec.add('efficient defaults',{run:effApply,reads:['cfg'],why:'was every 10 min'})}
 // Run gates (run-gates.mjs, 11 Nov 2026): every schedule that starts the AI first asks this app whether the run can do
 // anything (the AI service asked for a pause, posting limits, a check of the job's own); if not, no run starts. Same rhythm.
-const runGates=createRunGates({limitsText:(a,kinds)=>postingLimits.gate(a,{kinds}),strict:a=>conflicts.strict(a),HERMES_HOME,DATA,WORK:path.join(homedir(),'workspaces'),PORT,sig:a=>relay.sig(a),live:LIVE_APP,lock:withFlock,skipAgent:a=>isTestAgent(a),names:a=>agentName(a),rule:()=>installSettings().cadenceRule!==false});
+const runGates=createRunGates({rq:RQ,limitsText:(a,kinds)=>postingLimits.gate(a,{kinds}),strict:a=>conflicts.strict(a),HERMES_HOME,DATA,WORK:path.join(homedir(),'workspaces'),PORT,sig:a=>relay.sig(a),live:LIVE_APP,lock:withFlock,skipAgent:a=>isTestAgent(a),names:a=>agentName(a),rule:()=>installSettings().cadenceRule!==false});
 if(LIVE_APP)rec.add('rule conflicts',{run:()=>conflicts.sync(),reads:['jobs'],files:[path.join(DATA,'posting-limits.json')],why:'was every 10 min'});
 if(LIVE_APP){rec.add('run gates',{run:()=>runGates.install(),reads:['jobs','cfg'],files:[path.join(HERMES_HOME,'.aqeelos-run-gates-off')],every:3600e3,why:'was every 10 min'})}
 // graphify (code and document maps) in the agents' shared Python, its skill copied to every agent; same rhythm
@@ -1983,7 +1964,7 @@ async function toolSigs(){const out={};for(const a of await agentLive.homes()){i
   const cust=pick(c||{},'mcp_servers.aqeelos-customer')?((await customerTools.mcp(a,undefined,{jsonrpc:'2.0',id:1,method:'tools/list'})).body?.result?.tools||[]).map(t=>t.name+(t.name==='create_payment'?':'+t.inputSchema?.properties?.kind?.enum+t.description:'')).sort().join(','):'';
   out[a]=createHash('sha1').update((j.result?.tools||[]).map(t=>t.name+':'+createHash('sha1').update(JSON.stringify(t.inputSchema||{})+(t.description||'')).digest('hex').slice(0,8)).sort().join(',')+(cust?'|'+cust:'')).digest('hex').slice(0,12)}catch{}}return out}
 if(LIVE_APP){const sigFile=path.join(DATA,'agent-live','tool-sigs.json');const toolTick=async()=>{const now=await toolSigs();if(!Object.keys(now).length)return;const old=JSON.parse(await readFile(sigFile,'utf8').catch(()=>'{}')||'{}');
-  const changed=Object.keys(now).filter(a=>old[a]!==now[a]);await mkdir(path.dirname(sigFile),{recursive:true});await writeFile(sigFile,JSON.stringify(now));
+  const changed=Object.keys(now).filter(a=>old[a]!==now[a]);await mkdir(path.dirname(sigFile),{recursive:true});await atomicWrite(sigFile,JSON.stringify(now));
   if(changed.length&&Object.keys(old).length){console.log('agent tools changed for',changed.join(', '));restartLater('new or changed aqeelOS tools for '+changed.length+' agent(s)')}};
  rec.add('tool lists',{run:toolTick,reads:['cfg'],every:3600e3,why:'was every 10 min: one HTTP call per agent'})}
 // Better design by default (design-guard.mjs; no timer: read when Health opens, POST /ui/design-guard/review)
@@ -1991,6 +1972,7 @@ const designGuard=createDesignGuard({HERMES_HOME,DATA,WORK:path.join(homedir(),'
  ownOf:async a=>{const c=await readConfig(a).catch(()=>null)||{};return {user:pick(c,'terminal.backend')==='ssh'?String(pick(c,'terminal.ssh_user')||''):'',cwd:String(pick(c,'terminal.cwd')||path.join(homedir(),'workspaces',String(a).split('--')[0]))}},
  jobs:a=>versions.myJobs(a),updateJob:(a,id,up)=>versions.updateJob(a,id,up),record:(a,e)=>versions.noteSelfChange(String(a).split('--')[0],{...e,by:'aqeelOS',undoable:false}),
  eventRules:{get:async a=>(await eventRuns.view()).rules[a]||[],set:(a,l)=>eventRuns.setRules(a,l)}});
+if(LIVE_APP)setTimeout(()=>designGuard.upgradeScripts().catch(e=>console.log('design guard upgrade: '+e.message)),60000).unref?.();
 const agentCare=createAgentCare({HERMES_HOME,DATA,fpKey:()=>agentLive.key(),teamOf:async a=>((await issues.policy())?.teams||[]).find(t=>(t.agents||[]).includes(a))?.name||null,WORK:path.join(homedir(),'workspaces'),homes:()=>agentLive.homes(),readConfig,pick,jobs:a=>versions.myJobs(a),updateJob:(a,id,up)=>versions.updateJob(a,id,up),
  record:(a,e)=>versions.noteSelfChange(a,{...e,by:'aqeelOS',undoable:false}),notices:agentLive,extraRetired:async()=>JSON.parse(await readFile(path.join(DATA,'retired-setup.json'),'utf8').catch(()=>'[]'))});
 if(LIVE_APP){const careTick=()=>agentCare.tick().then(r=>{if(Object.keys(r).length)console.log('agent-care: '+JSON.stringify(r))}).catch(e=>{console.warn('agent-care',e.message);throw e});
@@ -2020,7 +2002,7 @@ async function srPlace(a){const c=await readConfig(a).catch(()=>null);if(!c)retu
   if(r.managed)m[a+'|'+pf]=true;else delete m[a+'|'+pf]}
  // no restart of its own (each one is a gap where agents drop, 5 Nov 2026): the lists take effect at the engine's next
  // restart, and until then run_self is refused on those channels anyway (judge in self-runs.mjs)
- if(JSON.stringify(m)!==before)await writeFile(SR_PLACED,JSON.stringify(m));if(changed)console.log('self-run tool lists updated for',a,'(in effect from the next engine restart)')}
+ if(JSON.stringify(m)!==before)await atomicWrite(SR_PLACED,JSON.stringify(m));if(changed)console.log('self-run tool lists updated for',a,'(in effect from the next engine restart)')}
 // every 5 seconds: runs that started or ended, trusted-person codes that arrived, and (live) the 08:00 summary
 let srTicking=false;setInterval(()=>{if(srTicking)return;srTicking=true;(async()=>{await selfRuns.check();
   const codes=await selfRuns.pendingCodes();if(codes.length){const hits=await srBox.findCodes(await listAllProfiles(),Math.min(...codes.map(c=>c.at))-60e3);
@@ -2139,7 +2121,8 @@ async function hermesCall(req,res,u,url){
  if(!users.isAdmin(u)&&p.startsWith('/hapi/files')){
   // no path would list the engine's own default folder: a member's goes to their home instead
   if(req.method==='GET'){if(!q.get('path')){q.set('path',users.home(u));req.url=p+'?'+q}if(!users.filePathOk(u,q.get('path')))return send(res,403,{error:'That folder is not yours.'})}
-  else{const raw=await readRaw(req,p.endsWith('upload-stream')?200e6:65536);body=raw;
+  else{const up=p.endsWith('upload-stream'),max=up?200e6:65536,want=Math.min(Number(req.headers['content-length'])||max,max);if(up&&Number(req.headers['content-length'])>max)return send(res,413,{error:'That file is over 200 MB.'});if(!uploads.take(want))return send(res,503,{error:'Too many uploads at once. Try again in a minute.'},{'retry-after':'30'});res.once('close',()=>uploads.give(want));
+   let raw;try{raw=await readRaw(req,max)}catch{return send(res,413,{error:up?'That file is over 200 MB.':'Too large.'})}body=raw;
    let fp=null;if(p.endsWith('upload-stream')){const f=formPaths(raw,req.headers['content-type']);if(!f||f.length!==1)return send(res,400,{error:'Upload one file location at a time.'});fp=f[0]}else{try{fp=JSON.parse(raw.toString('utf8')).path}catch{}}
    if(!users.filePathOk(u,fp,true)||q.has('path')&&!users.filePathOk(u,q.get('path'),true))return send(res,403,{error:'That folder is not yours.'})}}
  // a member's message: within their daily limit, and only on models they may use
@@ -2179,7 +2162,7 @@ async function hermesCall(req,res,u,url){
    // its extra numbers (copies, with their WhatsApp sessions) go in the same backup, each as <copy>/ plus a list
    // of them (.aqeel-copies.json), so Restore brings them back too
    const copies=[];for(const l of await links.list(name).catch(()=>[]))if(await stat(path.join(HERMES_HOME,'profiles',l.name)).catch(()=>null))copies.push(l);
-   const meta=path.join(trash,'.copies-'+process.pid+'-'+Date.now());await mkdir(meta,{recursive:true});await writeFile(path.join(meta,'.aqeel-copies.json'),JSON.stringify(copies));
+   const meta=path.join(trash,'.copies-'+process.pid+'-'+Date.now());await mkdir(meta,{recursive:true});await atomicWrite(path.join(meta,'.aqeel-copies.json'),JSON.stringify(copies));
    const extra=copies.flatMap(l=>['--exclude='+l.name+'/cache','--exclude='+l.name+'/sandboxes','-C',path.join(HERMES_HOME,'profiles'),l.name]);
    // tar exits 1 when a file changed while it was read (a busy agent); the backup is still good if it was written
    const ok=await new Promise(r=>execFile('tar',['-czf',file,'--warning=no-file-changed','--ignore-failed-read','--exclude=./cache','--exclude=./sandboxes','-C',dir,'.',...extra,'-C',meta,'.aqeel-copies.json'],{timeout:180000,maxBuffer:1e6},e=>r(!e||e.code===1)))&&(await stat(file).then(x=>x.size>0,()=>false));
@@ -2208,7 +2191,7 @@ async function hermesCall(req,res,u,url){
    let store={};try{store=JSON.parse(await readFile(path.join(HERMES_HOME,'webhook_subscriptions.json'),'utf8'))}catch{}
    const subs=(d.subscriptions||[]).map(x=>{const ag=(store[x.name]?.profile)||'default';return {...x,agent:ag,url_path:ag==='default'?'/webhooks/'+x.name:'/webhooks/'+ag+'/'+x.name}}).filter(x=>x.agent===wa);
    return send(res,200,{...d,subscriptions:subs})}
-  // turning webhooks on is for the one shared listener (the main agent's)
+  if(whM&&whM[1]==='enable'&&req.method==='POST'&&!users.isAdmin(u))return send(res,403,{error:'Admins only.'});
   if(whM&&whM[1]==='enable'&&req.method==='POST'&&wa!=='default'){req.url=req.url.replace(/([?&]profile=)[^&]*/,'$1default');let b={};try{b=JSON.parse((body||Buffer.from('{}')).toString('utf8')||'{}')}catch{}b.profile='default';body=Buffer.from(JSON.stringify(b))}
   // the public address takes names of up to 64 characters, so longer ones are refused when made (the main agent's too)
   if(whM&&!whM[1]&&req.method==='POST'&&wa==='default'){body=body||await readRaw(req,65536);let b={};try{b=JSON.parse(body.toString('utf8'))}catch{}if(String(b.name||'').trim().length>64)return send(res,400,{error:'Keep the name to 64 characters or fewer.'})}
@@ -2221,7 +2204,7 @@ async function hermesCall(req,res,u,url){
     const secret=b.secret||randomBytes(24).toString('hex');const args=['-p','default','webhook','subscribe',name,'--route-profile',wa,'--secret',secret];
     if(b.prompt)args.push('--prompt',String(b.prompt));if(b.description)args.push('--description',String(b.description));if(b.events?.length)args.push('--events',b.events.join(','));
     if(b.skills?.length)args.push('--skills',b.skills.join(','));if(b.deliver)args.push('--deliver',String(b.deliver));if(b.deliver_chat_id)args.push('--deliver-chat-id',String(b.deliver_chat_id));
-    if(b.deliver_only)args.push('--deliver-only');if(b.script)args.push('--script',String(b.script));
+    if(b.deliver_only)args.push('--deliver-only');if(b.script){if(!users.isAdmin(u)&&!users.can(u,'unsafe'))return send(res,403,{error:'Script webhooks require unsafe tool access.'});args.push('--script',String(b.script))}
     const {execFile}=await import('node:child_process');const r=await new Promise(d=>execFile(path.join(homedir(),'.local','bin','hermes'),args,{timeout:90000},(e,o,er)=>d({ok:!e,out:String(o||'')+String(er||'')})));
     const er=/^Error:\s*(.+)$/m.exec(r.out)||(/not enabled|webhook channel/i.test(r.out)&&['','Turn on webhooks first.']);
     if(!r.ok||er)return send(res,400,{error:((er&&er[1])||r.out.trim().split('\n').pop()||'Could not create the webhook').slice(0,300)});
@@ -2315,17 +2298,13 @@ async function hermesCall(req,res,u,url){
    for(const x of users.filter(u,p,{sessions:page},agent).sessions){if(seen>=skip&&out.length<lim)out.push(x);seen++}
    if(page.length<100){end=true;break}if(out.length>=lim||Date.now()-t0>8000)break}
   return send(res,200,{...raw,sessions:out,total:seen,...(end?{}:{more:true})})}
- // the engine's status takes ~2 s and every page draw asks for it: the last answer (5 s) at once, read again behind the
- // scenes; a poll waiting for a restart sends x-fresh. Not read yet or the engine failed: the plain pass-through below
- if(p==='/hapi/status'&&req.method==='GET'){const k=q.toString(),hit=hapiStatus.peek(k);
+ if(p==='/hapi/status'&&req.method==='GET'){const pr=q.get('profile')||'',k=pr?'profile='+encodeURIComponent(pr):'',hit=hapiStatus.peek(k);
   const read=()=>fetch(DASH.origin+'/api/status'+(k?'?'+k:''),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()});
   if(hit&&'v' in hit&&!req.headers['x-fresh'])return send(res,200,transform(await hapiStatus.get(k,read)));
   try{return send(res,200,transform(await hapiStatus.get(k,read,{force:true})))}catch{}}
- // the agent list and the active agent too (11 Nov 2026): the page draws nothing until both answer, and P&P's dashboard took
- // 0.5 to 18 s under load, so the page stayed blank. Each person's own filter (transform) still runs on every answer.
- if((p==='/hapi/tools/toolsets'||p==='/hapi/skills'||p==='/hapi/profiles'||p==='/hapi/profiles/active')&&req.method==='GET'&&!req.headers['x-fresh']){const k=p+'?'+q.toString();
-  const read=()=>fetch(DASH.origin+'/api'+p.slice(5)+'?'+q.toString(),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()});
-  try{return send(res,200,transform(await hapiLists.get(k,read)))}catch{}}   // the engine failed: the plain pass-through below says why
+ if((p==='/hapi/tools/toolsets'||p==='/hapi/skills'||p==='/hapi/profiles'||p==='/hapi/profiles/active')&&req.method==='GET'&&!req.headers['x-fresh']){const pr=q.get('profile')||'',qs=pr?'profile='+encodeURIComponent(pr):'',k=p+'?'+qs;
+  const read=()=>fetch(DASH.origin+'/api'+p.slice(5)+(qs?'?'+qs:''),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()});
+  try{return send(res,200,transform(await hapiLists.get(k,read)))}catch{}}
  if(p.startsWith('/hapi/'))return proxy(req,res,DASH,'/hapi',{'x-hermes-session-token':DASH_TOKEN},{transform,body});
  const live=chatM&&req.method==='POST'?{key:agent+'|'+decodeURIComponent(chatM[1]),user:u.id}:undefined;
  // a new message starts a new turn: the person's browser lifts a Stop they pressed in this chat
@@ -2333,7 +2312,7 @@ async function hermesCall(req,res,u,url){
  // a steer: sent to the engine, then added to the live reply so other tabs on the same chat show it too
  {const sm=/^\/gapi(\/p\/[^/]+)?\/v1\/runs\/([^/]+)\/steer$/.exec(p);
   if(sm&&req.method==='POST'){const raw=body||await readRaw(req,65536);
-   const r=await fetch(GATE.origin+(sm[1]||'')+'/v1/runs/'+sm[2]+'/steer',{method:'POST',headers:{authorization:'Bearer '+API_KEY,'content-type':'application/json'},body:raw}).catch(e=>({ok:false,status:502,text:async()=>JSON.stringify({error:e.message})}));const t=await r.text();
+   const r=await fetch(GATE.origin+(sm[1]||'')+'/v1/runs/'+sm[2]+'/steer',{method:'POST',headers:{authorization:'Bearer '+API_KEY,'content-type':'application/json'},body:raw,signal:AbortSignal.timeout(30000)}).catch(e=>({ok:false,status:502,text:async()=>JSON.stringify({error:e.message})}));const t=await r.text();
    if(r.ok){let text='';try{text=String(JSON.parse(raw.toString('utf8')).text||'')}catch{}
     for(const rec of LIVE.values())if(rec.runId===sm[2]&&!rec.done){const c=Buffer.from('event: aqeelos.steer\ndata: '+JSON.stringify({type:'aqeelos.steer',text,run_id:sm[2],from:u.id})+'\n\n');rec.chunks.push(c);for(const sub of rec.subs)sub.write(c)}}
    res.writeHead(r.status,{'content-type':'application/json',...security});return res.end(t)}}
@@ -2352,7 +2331,7 @@ const screenTickets=createScreenTickets({sign}),screens=createScreens({keepOn:a=
 // every agent's own AdsPower on its own screen, as its own user, with its own port and sign-in (app/agent-adspower.mjs, 1 Nov 2026)
 const agentAds=createAgentAdspower({DATA,HERMES_HOME,screens,wanted:a=>optins.on('adspower',a),help:a=>a===HELP_AGENT,codeUser:a=>agentDefaults.codeUser(a),agentNames,readConfig,pick,withAgent,live:LIVE_APP,nameOf:a=>agentName(a),skip:async a=>a===HELP_AGENT||await isTestAgent(a),
  mcp:(a,m,p,b)=>fetch(`${DASH.origin}/api/mcp/servers${p}?profile=${encodeURIComponent(a)}`,{method:m,headers:{'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'},body:b?JSON.stringify(b):undefined,signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok&&r.status!==404)throw new Error('MCP '+m+' '+r.status+' '+(await r.text().catch(()=>'')).slice(0,120))})});
-const BUILD=String(Date.now());
+const BUILD=computeBuildHash(root);
 // home-screen app (pwa.mjs): icons from the brand's real mark, manifest, service worker
 const brandNeeds=async(set,s)=>{try{const ask={kind:'app',issue:'brand-logo'};if(set.needsLogo)await questions.file(ask,{question:'No logo found for '+s.name+': upload its mark',options:[{label:'Upload the mark',effect:'Opens Branding, where you choose its SVG or PNG file.',recommended:true,go:'/system/branding'},{label:'Use its first letter',effect:'The first letter on the colour tile instead. You can still upload the mark later.'}],allowOther:false});else await questions.retire(ask)}catch(e){console.warn('brand icon question:',e.message)}};
 // Icons are drawn off the main thread with a time limit, never holding up the start (audit C2: a bad logo hung every start). A logo that
@@ -2370,10 +2349,12 @@ async function openBrowser(res,agent){
  const bin=dir?path.join(tools,dir,'chrome-linux64','chrome'):'chromium';
  // An agent with its own screen: open the window there, on the same browser profile the agent uses.
  let disp={DISPLAY:env.DISPLAY||':99'},udd=path.join(homedir(),'.config','aqeelos-browser');
- if(agent&&await screens.valid(agent)&&(await screens.status(agent)).kind==='desktop'){const e=await screens.displayEnv(agent);if(!e.DISPLAY)return send(res,409,{error:"This agent's screen is off. Start it first."});disp=e;udd=path.join(screens.homeOf(agent),'bot-desktop','browser-profile')}
+ if(agent&&await screens.valid(agent)&&(await screens.status(agent)).kind==='desktop'){const pl=await screens.browserPlan(agent);   // never the owner's Chrome on an agent's own profile (screens.mjs)
+  if(pl.wake)return await screens.woken(agent).catch(()=>false)?send(res,200,{ok:true}):send(res,409,{error:"This agent's screen did not start. Try again in a minute."});
+  if(pl.error)return send(res,409,{error:pl.error});disp=pl.env;udd=pl.udd}
  // --no-sandbox: Chrome's own sandbox can't start inside this container (Hermes' browser runs the same way);
  // the container plus the network lock are the isolation here.
- const p=spawn(bin,['--no-sandbox','--test-type','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--start-maximized','--user-data-dir='+udd,'about:blank'],{env:{...process.env,...disp},detached:true,stdio:'ignore'});
+ const p=spawn(bin,['--no-sandbox','--test-type','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--start-maximized','--user-data-dir='+udd,'about:blank'],{env:{...process.env,...(disp.DISPLAY?{DISPLAY:disp.DISPLAY}:{}),...(disp.XAUTHORITY?{XAUTHORITY:disp.XAUTHORITY}:{})},detached:true,stdio:'ignore'});
  p.on('error',()=>{});p.unref();send(res,200,{ok:true});
 }
 
@@ -2403,6 +2384,7 @@ const server=createServer(async(req,res)=>{
   if((req.method==='GET'||req.method==='HEAD')&&pwa.isPwaPath(p)){if(await pwa.serve(req,res,p,{head:req.method==='HEAD',code:String(req.headers['x-forwarded-host']||req.headers.host||'').split(',')[0].trim().split(':')[0].toLowerCase()===CODE_HOST}))return}   // icons, manifest and the service worker are public (a manifest is fetched without cookies)
   if(codeOnline.handle(req,res))return;   // code.elmora.example and code-preview.elmora.example: Code online, behind sign-in
   if(p==='/install-ping')return install.ping(req,res);
+  if(p==='/code-gate/status')return codeOnline.gateStatus(req,res,url);   // online Code's own gate asks whether its cookie still counts (signed)
   // local owner channel (local-owner.mjs): terminal / coding assistant on the box answers Needs-you items; anything else is a plain 404
   if(p.startsWith('/local/')){if(!localAllowed({remote:req.socket.remoteAddress,headers:req.headers,key:LOCAL_KEY}))return send(res,404,'Not found');
    const owner={id:'owner',role:'owner'};
@@ -2423,7 +2405,7 @@ const server=createServer(async(req,res)=>{
   if(await boxRoutes(req,res,p,url))return;
   if(await notifyToolsRoutes(req,res,p))return;
   // private Live apps: Traefik asks here before each request (forwardAuth); /live-login sends a signed-in person back with a pass
-  if(p==='/live-auth')return live.auth(req,res,id=>users.user(id)).catch(()=>{if(!res.headersSent){res.writeHead(503);res.end()}});
+  if(p==='/live-auth')return live.auth(req,res,id=>users.user(id),id=>revoked[id]||0).catch(()=>{if(!res.headersSent){res.writeHead(503);res.end()}});
   if(p==='/live-login'&&req.method==='GET')return live.login(req,res,await me(req)).catch(()=>{if(!res.headersSent)send(res,500,'Try again.')});
   if(await hooksRoutes(req,res,p,url))return;
   // an old Approve / Decline link (issues.mjs before 7 Nov 2026): it only shows where the issue is now
@@ -2435,7 +2417,7 @@ const server=createServer(async(req,res)=>{
   if(await codeDeviceRoutes(req,res,p,url))return;
   if(p==='/ui/brand'&&req.method==='GET')return send(res,200,{...await brand.get(),aq:/aqeelos-mark/.test(env.BRAND_LOGO_FALLBACK||'aqeelos-mark'),owner:legalOwner(),pwa:await pwa.info().catch(()=>null)});
   if(p==='/ui/brand/logo'&&req.method==='GET'){const l=await brand.logo();if(!l){res.writeHead(302,{location:env.BRAND_LOGO_FALLBACK||'/assets/aqeelos-mark.svg'});return res.end()}res.writeHead(200,{'content-type':l.type,'cache-control':'public, max-age=86400','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'",'x-content-type-options':'nosniff'});return res.end(l.data)}
-  if(p==='/aqeelos-login'&&req.method==='GET'){res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer'});return res.end(n8n.page())}
+  if(p==='/aqeelos-login'&&req.method==='GET'){res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-frame-options':'DENY','x-content-type-options':'nosniff'});return res.end(n8n.page())}
   if(p==='/aqeelos-login/go'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}
    try{const set=await n8n.go(b.t,b.b);res.writeHead(200,{'content-type':'application/json','cache-control':'no-store','set-cookie':set});return res.end('{"ok":true}')}catch(e){return send(res,400,{error:e.message})}}
   if(p.startsWith('/screen/')){if(!validCookie(req))return send(res,401,'Sign in first.');return screenLink.page(req,res)}
@@ -2448,7 +2430,8 @@ const server=createServer(async(req,res)=>{
   if(p==='/ui/adspower'){const u=await me(req);if(!u)return send(res,401,{error:'Sign in first.'});return agentAds.handle(req,res,p,send,{admin:users.isAdmin(u)})}
   if(p.startsWith('/auth/')&&await accountAuth(req,res,p,url))return;
   if(p.startsWith('/auth/')&&await signInRoutes(req,res,p,url))return;
-  if(p==='/auth/logout'&&req.method==='POST')return send(res,200,{ok:true},{'set-cookie':'hui=; '+cookieAttrs(0)});
+  // the page's own header, which a form or link on another site cannot send: no site can sign a person out (audit triage, 5 Dec 2026)
+  if(p==='/auth/logout'&&req.method==='POST')return req.headers['x-hui']!=='1'?send(res,403,{error:'Missing request header.'}):send(res,200,{ok:true},{'set-cookie':'hui=; '+cookieAttrs(0)});
   if(p==='/auth/logout-all'&&req.method==='POST'){const id=cookieId(req);if(!id)return send(res,401,{error:'Sign in first.'});await revokeSessions(id);console.log('signed out everywhere:',id);return send(res,200,{ok:true},{'set-cookie':'hui=; '+cookieAttrs(0)})}
   if(p==='/auth/me'){const u=await me(req);return send(res,u?200:401,{signedIn:!!u,name:u?.name,role:u?.role})}
   if(p.startsWith('/ui/')){
@@ -2468,7 +2451,7 @@ const server=createServer(async(req,res)=>{
    if(p==='/ui/activity'&&req.method==='GET')return send(res,200,{items:await news.activity(u,users.isAdmin(u))});
    if(p==='/ui/notify-settings'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins.'});
     if(req.method==='GET')return send(res,200,await notifySettings());
-    if(req.method==='PUT'){let b={};try{b=JSON.parse(await readBody(req,2048))}catch{}const v={...await notifySettings(),daily:!!b.daily};await writeFile(path.join(DATA,'notify.json'),JSON.stringify(v));return send(res,200,v)}}
+    if(req.method==='PUT'){let b={};try{b=JSON.parse(await readBody(req,2048))}catch{}const v={...await notifySettings(),daily:!!b.daily};await atomicWrite(path.join(DATA,'notify.json'),JSON.stringify(v));return send(res,200,v)}}
    if(p.startsWith('/ui/news')&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,8192))}catch{}const admin=users.isAdmin(u);
     if(p==='/ui/news'){try{return send(res,200,{item:await news.addOwn(u,b)})}catch(e){return send(res,e.status||400,{error:e.message})}}
     if(p==='/ui/news/import')return send(res,200,{n:await news.importOwn(u,b.items)});
@@ -2496,13 +2479,13 @@ const server=createServer(async(req,res)=>{
      for(const k of b.del||[])delete cur[k];
      // keep it small: drop the oldest seen-markers first
      const keys=Object.keys(cur);if(JSON.stringify(cur).length>500000)for(const k of keys.filter(k=>/^(cronFail:|chAlert:|draft:)/.test(k)).slice(0,Math.ceil(keys.length/4)))delete cur[k];
-     await mkdir(path.dirname(f),{recursive:true});const t=f+'.'+process.pid+'.'+Math.random().toString(36).slice(2)+'.tmp';await writeFile(t,JSON.stringify(cur));await rename(t,f);return send(res,200,{ok:true})}}
+     await atomicWrite(f,JSON.stringify(cur));return send(res,200,{ok:true})}}
    if(await abilitiesRoutes(req,res,p,url,u))return;
    if(await connectedRoutes(req,res,p,url,u))return;
    // company-wide defaults (the currency for people who never picked one): everyone reads them, admins set them
    if(p==='/ui/defaults'){const F=path.join(DATA,'defaults.json');let d={};try{d=JSON.parse(await readFile(F,'utf8'))}catch{}
     if(req.method==='GET')return send(res,200,d);if(!users.isAdmin(u))return send(res,403,{error:'Only admins.'});let b={};try{b=JSON.parse(await readBody(req,2048))}catch{}
-    if(b.currency!==undefined){if(!/^[A-Z]{3}$/.test(String(b.currency)))return send(res,400,{error:'Pick a currency code like USD or EUR.'});d.currency=b.currency}await writeFile(F,JSON.stringify(d,null,1));return send(res,200,d)}
+    if(b.currency!==undefined){if(!/^[A-Z]{3}$/.test(String(b.currency)))return send(res,400,{error:'Pick a currency code like USD or EUR.'});d.currency=b.currency}await atomicWrite(F,JSON.stringify(d,null,1));return send(res,200,d)}
    if(p==='/ui/apps'&&req.method==='GET')return send(res,200,{...await live.list(u,users.isAdmin(u)),admin:users.isAdmin(u)});
    if(p.startsWith('/ui/apps/')&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,8192))}catch{}
     try{if(p==='/ui/apps/check'){if(!users.isAdmin(u)&&!(await live.list(u,false)).apps.some(x=>x.owner===u.id&&x.id===String(b.id||'')))return send(res,403,{error:'That app is not yours.'});const a=await live.check(String(b.id||''));return send(res,200,{status:a.status,error:a.error||''})}
@@ -2520,7 +2503,7 @@ const server=createServer(async(req,res)=>{
    // reconnect ONE channel: a second agent's channel is switched off and on by itself (no engine restart);
    // the main agent's channels live in the engine itself, so for those the proper restart is the only way
    // a short note on a channel (what it is for), shown on its row
-   if(p==='/ui/channels/note'&&req.method==='PUT'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins can change channels.'});let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const k=String(b.agent||'')+'|'+String(b.platform||'');const f=path.join(DATA,'channel-notes.json');const all=await readFile(f,'utf8').then(JSON.parse).catch(()=>({}));const v=String(b.note||'').trim().slice(0,120);if(v)all[k]=v;else delete all[k];await writeFile(f,JSON.stringify(all,null,1));platCache.clear();return send(res,200,{ok:true})}
+   if(p==='/ui/channels/note'&&req.method==='PUT'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins can change channels.'});let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const k=String(b.agent||'')+'|'+String(b.platform||'');const f=path.join(DATA,'channel-notes.json');const all=await readStore(f);const v=String(b.note||'').trim().slice(0,120);if(v)all[k]=v;else delete all[k];await writeStore(f,JSON.stringify(all,null,1));platCache.clear();return send(res,200,{ok:true})}
    if(await identitiesRoutes(req,res,p,url,u))return;
   }
   if(p.startsWith('/hapi/')||p.startsWith('/gapi/')){
@@ -2562,4 +2545,4 @@ server.listen(PORT,HOST,()=>console.log(`aqeelOS on http://${HOST}:${PORT} → d
 // Skills and Schedules show at once from the first visit: their slow engine answers are asked for once, one agent at a time
 setTimeout(async()=>{schedules.info().catch(()=>{});try{for(const a of await listAgents())await skillsCached(a).catch(()=>{})}catch{}},3000).unref();
 
-process.on('unhandledRejection',e=>console.error('unhandled:',e?.stack||e));process.on('uncaughtException',e=>console.error('uncaught:',e?.stack||e));
+installShutdown({server,resume,flushStores});

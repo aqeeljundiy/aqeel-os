@@ -4,7 +4,18 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {createKirimdevAgent,conversationSession,stoppedWhy} from '../app/kirimdev-agent.mjs';
+import {createKirimdevAgent,conversationSession,stoppedWhy,dropEngineNotes,createImageReader,createReviewer} from '../app/kirimdev-agent.mjs';
+test('"Gateway connection failed (TimeoutError)" is tried again for customer runs, photos and the review (i2de4c80d)',async()=>{
+ const FAIL="aqeelOS couldn't start the model connection: Gateway connection failed; no local fallback (TimeoutError)";
+ const DATA=await mkdtemp(path.join(tmpdir(),'kd-conn-'));let n=0;
+ const flaky=ok=>(bin,args,opts,cb)=>{if(++n<3)cb({code:1},'',FAIL);else cb(null,ok)};
+ const run=createKirimdevAgent({DATA,home:DATA,live:true,retryMs:1,execute:flaky('Halo')});
+ assert.equal(await run('agent','q',{session:conversationSession('agent','line','c')}),'Halo');assert.equal(n,3);
+ n=0;assert.equal(await createImageReader({home:DATA,live:true,retryMs:1,execute:flaky('Text: none')})('agent','/x.jpg'),'Text: none');assert.equal(n,3);
+ n=0;assert.equal(await createReviewer({home:DATA,live:true,retryMs:1,execute:flaky('{"ok":true}')})('agent','p'),'{"ok":true}');assert.equal(n,3);
+ n=-9;await assert.rejects(createImageReader({home:DATA,live:true,retryMs:1,execute:flaky('x')})('agent','/x.jpg'),/Gateway connection failed/);assert.equal(n,-6,'three tries, then it fails for the caller to wait');
+ n=0;await assert.rejects(createImageReader({home:DATA,live:true,retryMs:1,execute:(b,a,o,cb)=>{n++;cb({code:1},'','HTTP 400 bad image')}})('agent','/x.jpg'));assert.equal(n,1,'other errors are not retried');
+});
 test('runner uses supported named continue, unique private files, cleanup on success and error',async()=>{
  const DATA=await mkdtemp(path.join(tmpdir(),'kd-runner-'));const pending=[];
  const run=createKirimdevAgent({DATA,home:DATA,live:true,execute:(bin,args,opts,cb)=>{pending.push({args,cb})}});
@@ -60,3 +71,14 @@ test('a lost thread ("No session found matching") is tried once more on a fresh 
  assert.equal(seen.length,2);assert.equal(seen[0],s);assert.notEqual(seen[1],s);assert.match(seen[1],/^kirimdev-[a-f0-9]{64}$/);
  const other=createKirimdevAgent({DATA,home:DATA,live:true,execute:(b,args,o,cb)=>cb(Object.assign(Error('exit 1'),{code:1}),'','model busy')});
  await assert.rejects(other('a','q',{session:s}))});
+test('a gateway too busy for session.resume is tried again on the same thread before the run fails (i2d4739af)',async()=>{
+ const DATA=await mkdtemp(path.join(tmpdir(),'kd-busy-'));const threads=[];let n=0;
+ const run=createKirimdevAgent({DATA,home:DATA,live:true,retryMs:1,execute:(bin,args,opts,cb)=>{threads.push(args[args.indexOf('--continue')+1]);
+  if(++n<3)cb({code:1},'',"aqeelOS couldn't start the model connection: Gateway did not answer session.resume. Your message was not sent.");else cb(null,'Halo')}});
+ const session=conversationSession('agent','line','customer');
+ assert.equal(await run('agent','q',{session}),'Halo');assert.equal(n,3);assert.deepEqual([...new Set(threads)],[session]);
+ n=-9;await assert.rejects(run('agent','q',{session}),/Gateway did not answer session.resume/);assert.equal(n,-6,'three tries, then it fails for the caller to wait');
+});
+test('the engine\'s toolset notice never reaches the reply (3 Dec 2026)',()=>{
+ assert.equal(dropEngineNotes('Warning: Unknown toolsets: billion-context\nHalo Kak\n---\nWarning: keep this'),'Halo Kak\n---\nWarning: keep this');
+ assert.equal(dropEngineNotes(undefined),'')});

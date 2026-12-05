@@ -11,8 +11,9 @@ const RunStatus={
  nice(s){const x=String(s).replace(/[_-]+/g,' ').trim();return x?x[0].toUpperCase()+x.slice(1):''},
  dur(ms){const s=Math.max(0,Math.round(ms/1000));if(s<60)return s+'s';const m=Math.floor(s/60);if(m<60)return m+'m '+String(s%60).padStart(2,'0')+'s';return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m'},
  // the agent's checklist: from a tool's arguments, or from the full list its result returns
+ todoStatus(v){return ['pending','in_progress','completed','cancelled'].includes(v)?v:'pending'},
  readTodos(ai,{args,result}={}){let l=null;try{const r=typeof result==='string'?JSON.parse(result):result;if(Array.isArray(r?.todos))l=r.todos}catch{}
-  if(!l&&Array.isArray(args?.todos)&&!args.merge)l=args.todos;if(l)ai.todos=l.map(x=>({id:x.id,text:String(x.content||x.text||''),status:x.status||'pending'}))},
+  if(!l&&Array.isArray(args?.todos)&&!args.merge)l=args.todos;if(l)ai.todos=l.map(x=>({id:x.id,text:String(x.content||x.text||''),status:this.todoStatus(x.status)}))},
  progress(ai){const l=(ai?.todos||[]).filter(x=>x.status!=='cancelled');if(!l.length)return null;const done=l.filter(x=>x.status==='completed').length;return {done,total:l.length,now:l.find(x=>x.status==='in_progress')?.text||'',items:l}},
  // where this reply stands: {state,label,detail,elapsed,canStop}, or null when there is nothing to show
  state(s,{asking=false,now=Date.now()}={}){if(!s)return null;
@@ -42,7 +43,7 @@ const RunStatus={
   let b=slot.querySelector('.run-bar');if(!b){slot.innerHTML='<div class="run-clip"><div class="run-bar"><i class="rb-dot"></i><b class="rb-l"></b><span class="rb-d"></span><span class="rb-p"></span><span class="rb-t" aria-hidden="true"></span><button type="button" class="rb-stop" hidden>Stop</button></div><details class="rb-list" hidden><summary>Checklist</summary><ul></ul></details></div>';b=slot.querySelector('.run-bar');slot.querySelector('.rb-stop').onclick=()=>Chat.stop()}
   b.dataset.state=st.state;const set=(c,v)=>{const e=b.querySelector(c);if(e.textContent!==v)e.textContent=v};set('.rb-l',st.label);set('.rb-d',st.detail||'');set('.rb-t',st.elapsed!=null?this.dur(st.elapsed):'');
   set('.rb-p',[st.progress?st.progress.done+' of '+st.progress.total+' done':'',st.waiting?st.waiting+' waiting':''].filter(Boolean).join(' · '));b.querySelector('.rb-stop').hidden=!st.canStop;
-  const list=slot.querySelector('.rb-list'),p=st.progress,key=p?JSON.stringify(p.items.map(x=>[x.text,x.status])):'';list.hidden=!p;if(p&&list.dataset.k!==key){list.dataset.k=key;list.querySelector('ul').innerHTML=p.items.map(x=>`<li class="${x.status}">${esc(x.text)}</li>`).join('')}},
- tick(){const id=Chat.id,s=Chat.live[id];this.paint(document.getElementById('runBar'),s,{asking:!!document.querySelector('.composer-wrap ~ * .secret-card, #secretSlot .secret-card, .secret-card')})},
+  const list=slot.querySelector('.rb-list'),p=st.progress,key=p?JSON.stringify(p.items.map(x=>[x.text,x.status])):'';list.hidden=!p;if(p&&list.dataset.k!==key){list.dataset.k=key;list.querySelector('ul').innerHTML=p.items.map(x=>`<li class="${this.todoStatus(x.status)}">${esc(x.text)}</li>`).join('')}},
+ tick(){if(typeof document!=='undefined'&&document.hidden)return;const id=Chat.id,s=Chat.live[id];if(!s?.running&&!s?.conn&&!(s?.queue||[]).length){const b=document.getElementById('runBar');if(b)b.classList.remove('on');return}this.paint(document.getElementById('runBar'),s,{asking:!!document.querySelector('.composer-wrap ~ * .secret-card, #secretSlot .secret-card, .secret-card')})},
  start(){clearInterval(this._t);this._t=setInterval(()=>this.tick(),1000)}
 };

@@ -9,7 +9,7 @@
 //   - test agents (HERMES_HOME/.aqeelos-test-agents): their problems still show on Health, nobody is alerted.
 // Every write keeps the file before it as <file>.prev, so one step back is always there.
 import {readFile,writeFile,mkdir,rename,copyFile} from 'node:fs/promises';
-import {readStore,saveStore,storeBad} from './store.mjs';
+import {readStore,saveStore,storeBad,atomicWrite} from './store.mjs';
 import path from 'node:path';
 import {holdUntil} from './alert-quiet.mjs';
 
@@ -56,8 +56,8 @@ export function createTeamSettings({DATA,HERMES_HOME,listAgents=async()=>[],now=
  // JSON through app/store.mjs: a file that cannot be read is not an empty one, and while it cannot be read nothing is saved over it (nor over its .prev)
  const readJson=(f,d)=>readStore(f,d);
  const write=async(f,v)=>{if(typeof v!=='string'){await readStore(f,null);if(!storeBad(f)){await mkdir(path.dirname(f),{recursive:true});await copyFile(f,f+'.prev').catch(()=>{})}return saveStore(f,v)}
-  await mkdir(path.dirname(f),{recursive:true});await copyFile(f,f+'.prev').catch(()=>{});const t=f+'.'+process.pid+'.tmp';
-  await writeFile(t,typeof v==='string'?v:JSON.stringify(v,null,1)+'\n');await rename(t,f)};
+  await mkdir(path.dirname(f),{recursive:true});await copyFile(f,f+'.prev').catch(()=>{});
+  await atomicWrite(f,v)};
  const policy=()=>readJson(POL,{teams:[]});
 
  async function view(){const p=await policy(),agents=await listAgents().catch(()=>[]),tests=await testAgents();

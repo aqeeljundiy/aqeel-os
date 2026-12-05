@@ -19,6 +19,7 @@
 // "Slack · Pine & Co"), never what an agent called it (register_account's label is kept as a note), and what
 // it may do is per agent: canBy[agent] (Read, Read & draft, Full) over the login's own can.
 import {writeStore} from './store.mjs';
+import {singleFlight} from './loop-guard.mjs';
 import {canOfLevel} from './sharing.mjs';
 import {readFile,writeFile,mkdir,rename,readdir,stat,lstat,realpath,unlink} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
@@ -656,7 +657,7 @@ export function createConnectedAccounts({DATA,HERMES_HOME,WORK=path.join(homedir
    if(x.provider==='slack'&&tok?.access_token){try{const r=await fetch(API.slack+'/auth.revoke',{method:'POST',headers:{authorization:'Bearer '+tok.access_token},signal:AbortSignal.timeout(15000)}).then(r=>r.json());revoked=!!r.ok||r.error==='invalid_auth'||r.error==='token_revoked'}catch{revoked=false}}
    for(const a of await listAgents())if((await servers(a))[x.mcp]&&(x.agents||[]).includes(a)){const r=await withAgent(a,()=>dash('DELETE','/api/mcp/servers/'+encodeURIComponent(x.mcp)+q(a)));if(r.ok||r.status===404)done.push(nameOf(a))}
    const dirs=new Set();for(const y of x.tokens||[])dirs.add(path.dirname(y.rp));
-   for(const d of dirs)for(const f of await readdir(d).catch(()=>[]))if(f.startsWith(x.mcp+'.')&&/^\.(json|meta\.json|client\.json|json\.aqbak|json\.refresh\.lock)$/.test(f.slice(x.mcp.length)))await rmF(path.join(d,f));
+   for(const d of dirs)for(const f of await readdir(d).catch(()=>[]))if(f.startsWith(x.mcp+'.')&&/^\.(json|meta\.json|client\.json|json\.aqbak|meta\.json\.aqbak|client\.json\.aqbak|json\.refresh\.lock)$/.test(f.slice(x.mcp.length)))await rmF(path.join(d,f));
    await access?.forget?.('mcp',x.mcp).catch(()=>{})}
   else if(x.kind==='telegram-user'){for(const f of x.files){await rmF(f.path);await rmF(f.path.replace(/\.paused$/,'')+'-journal')}}
   else if(x.manual&&x.where){await rmF(tilde(x.where))}
@@ -705,7 +706,8 @@ export function createConnectedAccounts({DATA,HERMES_HOME,WORK=path.join(homedir
  async function patchGapi(){const f=path.join(HERMES_HOME,'scripts','gapi.py');const s=await readFile(f,'utf8').catch(()=>null);if(s==null)return {changed:false,why:'no gapi.py'};const n=patchGapiText(s);
   if(n===null){if(!db?.toldGapi){await load();db.toldGapi=true;await save();console.warn('accounts: gapi.py changed; its pause and allowed-actions guard is not in place')}return {changed:false,why:'changed upstream'}}
   if(n===s)return {changed:false};const st=await stat(f);await writeFile(f+'.aq.tmp',n,{mode:st.mode});await rename(f+'.aq.tmp',f);console.log('accounts: gapi.py now honours Pause and allowed actions');return {changed:true}}
- if(active){const tick=()=>(async()=>{await patchGapi().catch(e=>console.warn('accounts: gapi.py',e.message));await scan();await claimAll();await readActions();await checkAll()})().catch(e=>console.warn('accounts',e.message));
+ // one round at a time: a slow round (many logins, a slow disk) is skipped over, not run twice at once (audit triage row 12)
+ if(active){const tick=singleFlight(async()=>{await patchGapi().catch(e=>console.warn('accounts: gapi.py',e.message));await scan();await claimAll();await readActions();await checkAll()},e=>console.warn('accounts',e.message));
   setTimeout(tick,8000).unref?.();setInterval(tick,2*60e3).unref?.()}
  // a share, a revoke or a transfer on an account: write its allowed actions again right away
  async function levelsChanged(id){await load();const x=db.accounts[id];if(x)await applyCan(x)}

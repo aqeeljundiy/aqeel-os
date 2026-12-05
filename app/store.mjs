@@ -26,16 +26,17 @@ const heal=(file,r)=>{if(!r.bad)return;r.bad=null;r.told=false;console.log('stor
 /* readStore(file, fallback) → the parsed file; fallback (a value, or a function that makes one) when the file does not exist.
    A file that exists but cannot be read or parsed: the last good copy when there is one, else the fallback, and the file is BAD (see above).
    {replace:true} is for state that can be rebuilt: see below. */
-export function readStore(file,fallback={},{replace=false}={}){const r=rec(file);
- return r.reading||=(async()=>{try{
+export function readStore(file,fallback={},{replace=false,freshRead=false}={}){const r=rec(file);
+ const run=async()=>{try{
    let t;try{t=await readFile(file,'utf8')}catch(e){if(e.code==='ENOENT'){heal(file,r);return fresh(fallback)}throw e}
    const v=parse(t);heal(file,r);return v}
   catch(e){
    // replace: state that can be rebuilt (a cache, a tick's bookkeeping). The unreadable file is put aside as <file>.corrupt-<time> and the
    // module goes on from the last good copy or the default, saving as usual; said in the log, not on Health.
    if(replace){const keep=file+'.corrupt-'+Date.now();await rename(file,keep).catch(()=>{});console.warn('store: '+file+' could not be read ('+String(e.message).slice(0,120)+'); kept as '+path.basename(keep)+', starting again');try{return parse(await readFile(file+LAST,'utf8'))}catch{return fresh(fallback)}}
-   mark(file,r,e);try{return parse(await readFile(file+LAST,'utf8'))}catch{return fresh(fallback)}}
-  finally{r.reading=null}})()}
+   mark(file,r,e);try{return parse(await readFile(file+LAST,'utf8'))}catch{return fresh(fallback)}}};
+ if(freshRead)return run();
+ return r.reading||=run().finally(()=>{r.reading=null})}
 export const storeBad=file=>rec(file).bad;
 export class StoreRefused extends Error{constructor(file,why){super(path.basename(String(file))+' could not be read ('+why+'), so nothing is saved over it. Repair the file or put back '+path.basename(String(file))+LAST+', then try again.');this.code='STORE_BAD';this.file=file}}
 
@@ -57,8 +58,9 @@ export async function atomicWrite(file,data,{mode,keepLast=false}={}){await mkdi
 export const saveStore=(file,value,{pretty=1,mode}={})=>writeStore(file,JSON.stringify(value,null,pretty),{mode});
 // read, change, write as one step in the file's queue: fn(data) may return false to save nothing
 export function updateStore(file,fallback,fn,o){const r=rec(file);let out;
- const p=r.queue.then(async()=>{const d=await readStore(file,fallback);if(r.bad)throw new StoreRefused(file,r.bad);out=await fn(d);if(out===false)return;await atomicWrite(file,JSON.stringify(d,null,o?.pretty??1),{mode:o?.mode,keepLast:true})}).then(()=>out);
+ const p=r.queue.then(async()=>{const d=await readStore(file,fallback,{freshRead:true});if(r.bad)throw new StoreRefused(file,r.bad);out=await fn(d);if(out===false)return;await atomicWrite(file,JSON.stringify(d,null,o?.pretty??1),{mode:o?.mode,keepLast:true})}).then(()=>out);
  r.queue=p.catch(()=>{});return p}
+export function flushStores(){return Promise.allSettled([...files.values()].map(r=>r.queue))}
 /* The same rules for the few modules that must stay synchronous (install.mjs: the address and time zone are asked for in the middle of other code).
    readStoreSync(file, fallback): the file; fallback when it does not exist; when it exists but cannot be read the last good copy (else the fallback) and the
    file is BAD (shared with the async functions above: one Health item, saves refused). It reads again on every call, so a repaired file is picked up.

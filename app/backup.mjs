@@ -12,7 +12,7 @@ import {readFile,writeFile,mkdir,rm,stat,lstat,readdir,chmod,rename,copyFile,sym
 import {createReadStream,createWriteStream,openSync,writeSync,closeSync,existsSync} from 'node:fs';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {localParts} from './tz.mjs';
@@ -103,6 +103,17 @@ export async function commit({dest,journal}){for(const s of await steps(journal)
 // a bash command in cwd; rejects with its last error line and exit code
 export const shell=(cmd,{cwd,env}={})=>new Promise((res,rej)=>{const p=spawn('bash',['-c',cmd],{cwd,env:{...process.env,...env},stdio:['ignore','pipe','pipe']});let o='',e='';p.stdout.on('data',d=>o+=d);p.stderr.on('data',d=>e+=d);p.on('close',c=>c===0?res(o):rej(Object.assign(Error(e.trim().split('\n').pop()||'exit '+c),{code:c})))});
 const sq=s=>"'"+String(s).replace(/'/g,"'\\''")+"'";
+/* openssl enc (AES-256-CBC) has no integrity check: a backup changed in Google Drive still decrypted, and tar unpacked what came out
+   (audit 5 Dec 2026). Each backup uploaded now carries an HMAC-SHA256 of its encrypted bytes, keyed from the backup key
+   (appProperties.mac), and a restore or restore test checks it before openssl sees the file. Its media packs are covered by the hashes
+   in its manifest. A backup without a mac is older than this: it still opens, unless its name is from after this aqeelOS's first
+   backup with one (since, state.macSince), so taking the mac off a new one does not get around the check. */
+const MISMATCH='This backup in Google Drive does not match its check code: it was changed after aqeelOS made it, or it was made with another backup key (Backup key). It was not opened. Nothing on the box was changed.';
+export async function macFile(file,key){const h=createHmac('sha256',createHash('sha256').update('aqeelos backup mac v1\0'+key).digest());for await(const c of createReadStream(file))h.update(c);return h.digest('hex')}
+export const nameAt=n=>{const m=/^aqeelos-(\d{4})-(\d\d)-(\d\d)-(\d\d)-(\d\d)/.exec(n||'');return m?Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5])-7*3600e3:null};   // nameOf's minute (WIB)
+export async function macCheck({file,key,mac,name,since}){
+ if(!mac){const t=nameAt(name);if(since&&(t==null||t>=Math.floor(since/60e3)*60e3))throw Error(MISMATCH.replace('does not match its check code','has no check code, though every backup since '+new Date(since).toISOString().slice(0,10)+' has one'));return false}
+ if(!/^[0-9a-f]{64}$/.test(mac)||!timingSafeEqual(Buffer.from(await macFile(file,key),'hex'),Buffer.from(mac,'hex')))throw Error(MISMATCH);return true}
 // the first bytes of an encrypted backup open with this key (a gzip header comes out): checks a typed key without a download
 export function headOpens(buf,key){return new Promise(res=>{const p=spawn('openssl',['enc','-d','-aes-256-cbc','-pbkdf2','-iter','200000','-pass','env:AQ_BK'],{env:{...process.env,AQ_BK:key},stdio:['pipe','pipe','ignore']});const out=[];
  p.stdout.on('data',d=>out.push(d));p.on('error',()=>res(false));p.on('close',()=>{const o=Buffer.concat(out);res(o.length>=2&&o[0]===0x1f&&o[1]===0x8b)});p.stdin.on('error',()=>{});p.stdin.end(buf)})}
@@ -321,9 +332,9 @@ export function createBackups({DATA,HOME,HERMES_HOME,tz=()=>'',ENV_ACCOUNT=proce
    if(local){await rename(work,dest);const pruned=await pruneLocalDir();
     return {last:{...base,local:true,...(gwhy?{googleWhy:gwhy}:{})},
      note:name+' ('+Math.round(size/1e6)+' MB) kept on this box in '+LOCALDIR+' (no Google account)'+(pruned?', '+pruned+' older one(s) removed':'')+snote}}
-   onPhase('uploading',{done:0,total:size});t=Date.now();
+   onPhase('uploading',{done:0,total:size});t=Date.now();const mac=await macFile(tmp,await key());
    const g=await google().catch(()=>g0),fid=await folder(g);
-   const file=await upload(g,fid,name,tmp,size,{media:'1'},(done,total,bps)=>onPhase('uploading',{done,total,bps}));parts.upload=Math.round((Date.now()-t)/1000);
+   const file=await upload(g,fid,name,tmp,size,{media:'1',mac},(done,total,bps)=>onPhase('uploading',{done,total,bps}));parts.upload=Math.round((Date.now()-t)/1000);
    // the upload can take over an hour: a token from before it may have run out, so prune with a fresh one
    const gp=await google().catch(()=>g);
    // keep the newest N (older ones go to the Drive bin, where Google keeps them 30 more days)
@@ -334,10 +345,10 @@ export function createBackups({DATA,HOME,HERMES_HOME,tz=()=>'',ENV_ACCOUNT=proce
     ix.nights[name]=manifestPacks(manifest);dropNights(ix,kept.map(k=>k.name));const bin=prunable(ix,kept,Date.now())||[];
     for(const n of bin){await drive(gp,'drive/v3/files/'+ix.packs[n].id,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({trashed:true})}).then(()=>{delete ix.packs[n]}).catch(()=>{})}
     for(const [rel,e] of Object.entries(ix.files))if(!ix.packs[e.pack])delete ix.files[rel];await saveIndex(IX,ix)}
-   await pruneLocalDir().catch(()=>{});return {last:{...base,id:file.id,account:g.account},note:name+' ('+Math.round(size/1e6)+' MB) uploaded to Google Drive'+mnote+snote}}
+   await pruneLocalDir().catch(()=>{});return {last:{...base,id:file.id,account:g.account,mac:true},note:name+' ('+Math.round(size/1e6)+' MB) uploaded to Google Drive'+mnote+snote}}
   finally{await rm(work,{force:true}).catch(()=>{});for(const x of ['.skipped','.err','.oerr','.tcode','.excl'])await rm(work+x,{force:true}).catch(()=>{});await rm(tmp,{force:true}).catch(()=>{})}}
  const nameOf=at=>'aqeelos-'+new Date(at+7*3600e3).toISOString().slice(0,16).replace(/[:T]/g,'-')+'.tar.gz.enc';
- const good=async r=>{state.last=r.last;state.lastOkAt=r.last.at;state.lastSize=r.last.size;state.made=true;delete state.staleTold;await save();console.log('backup: '+r.note);solved();
+ const good=async r=>{state.last=r.last;state.lastOkAt=r.last.at;if(r.last.mac&&!state.macSince)state.macSince=r.last.at;state.lastSize=r.last.size;state.made=true;delete state.staleTold;await save();console.log('backup: '+r.note);solved();
   // a pack an earlier night needs was gone or damaged in Drive: tonight is whole (its files were packed again), the earlier nights are not, so a person is told
   if(r.last.media?.lostPacks)notify('Media packs of earlier backups were missing or damaged in Google Drive',r.last.media.lostPacks+' media pack(s) that earlier nights name were not in the Drive folder "'+settings().folder+' media" as they were uploaded. Their files were packed again, so the newest backup is complete; an earlier night restores without the big files that were in them. Nobody should delete files in that folder by hand.');
   return state.last};
@@ -370,7 +381,7 @@ export function createBackups({DATA,HOME,HERMES_HOME,tz=()=>'',ENV_ACCOUNT=proce
   const child=spawn(cmd,args,{detached:true,stdio:'ignore',cwd:HOME,env:{...process.env,AQ_BACKUP_JOB:JSON.stringify({DATA,HOME,HERMES_HOME,TMP,LOCALDIR,MIN,tz:tz(),ENV_ACCOUNT,why,at,name})}});
   child.on('error',e=>{ctl.error=e.message});child.unref();return follow(at,ctl)}
  // what the job process runs (backup-job.mjs): the same pack(), its progress and result in the job file, never backups.json
- async function job2({why,at,name}){let phase='packing',detail=null,end=null;const w=async()=>{const t=JOB+'.'+process.pid+'.tmp';await mkdir(DATA,{recursive:true});await writeFile(t,JSON.stringify({pid:process.pid,at,name,why,phase,detail,beat:Date.now(),...(end||{})}),{mode:0o600});await rename(t,JOB)};
+ async function job2({why,at,name}){let phase='packing',detail=null,end=null;const w=async()=>{await atomicWrite(JOB,JSON.stringify({pid:process.pid,at,name,why,phase,detail,beat:Date.now(),...(end||{})}),{mode:0o600})};
   await w();const hb=setInterval(()=>{if(!end)w().catch(()=>{})},Math.min(30e3,Math.max(50,jobQuiet/6)));
   try{await load();const r=await pack(why,at,name,(p,d)=>{phase=p;detail=d||null});end={done:true,last:r.last,note:r.note}}catch(e){end={done:true,error:String(e?.message||e),code:e?.code||''}}
   clearInterval(hb);await w();return end}
@@ -416,7 +427,7 @@ export function createBackups({DATA,HOME,HERMES_HOME,tz=()=>'',ENV_ACCOUNT=proce
  // a restore test: the newest backup from Drive, decrypted and unpacked into a scratch folder, with the must-have files checked
  async function test(){if(copying||preparing)throw Error('A restore is running. Test after it finishes.');if(testing)return testing;testing=(async()=>{await load();const at=Date.now();const dir=path.join(TMP,'aqeelos-restore-test-'+at),enc=dir+'.enc';
   try{await memOk();const g=await google(),fid=await folder(g);const l=await drive(g,'drive/v3/files?q='+encodeURIComponent("'"+fid+"' in parents and trashed=false")+'&orderBy=createdTime desc&fields=files(id,name,size,appProperties)&pageSize=1');const f=l.files?.[0];if(!f)throw Error('There is no backup in Google Drive yet.');
-   await download(g,f.id,enc,Number(f.size)||0);
+   await download(g,f.id,enc,Number(f.size)||0);await macCheck({file:enc,key:await key(),mac:f.appProperties?.mac,name:f.name,since:state.macSince});
    await mkdir(dir,{recursive:true});await sh('set -o pipefail; openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:AQ_BK -in '+q(enc)+' | tar -xzf - -C '+q(dir),{AQ_BK:await key()});
    const missing=[];for(const m of MUST){const s=await stat(path.join(dir,m)).catch(()=>null);if(!s||!s.size)missing.push(m)}
    let agents=0;try{agents=(await readdir(path.join(dir,'.hermes','profiles'))).length+1}catch{}
@@ -460,7 +471,8 @@ export function createBackups({DATA,HOME,HERMES_HOME,tz=()=>'',ENV_ACCOUNT=proce
   catch(e){preparing=null;prep=null;go();throw e}
   job=(async()=>{try{await mkdir(dir,{recursive:true});
     if(f.local)await sh('tar -xzf '+q(path.join(HOME,f.name))+' -C '+q(dir),{},ctl);   // one folder inside: the engine folder, whatever it was called
-    else{await download(await google(),f.id,enc,f.size,{...ctl,get stop(){return ctl.stop},onPiece:n=>{if(state.restore?.at===at)state.restore.got=n}});if(ctl.stop)throw Error(STOPPED);state.restore.step='unpacking';
+    else{await download(await google(),f.id,enc,f.size,{...ctl,get stop(){return ctl.stop},onPiece:n=>{if(state.restore?.at===at)state.restore.got=n}});if(ctl.stop)throw Error(STOPPED);
+     await macCheck({file:enc,key:await key(),mac:f.appProperties?.mac,name:f.name,since:state.macSince});state.restore.step='unpacking';
      await sh('set -o pipefail; openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:AQ_BK -in '+q(enc)+' | tar -xzf - -C '+q(dir)+' .hermes'+(f.appProperties?.media==='1'?' '+MANIFEST:''),{AQ_BK:await key()},ctl).catch(e=>{if(ctl.stop)throw Error(STOPPED);throw Error(/bad decrypt|digital envelope/i.test(e.message)?'The backup key does not open this backup. Enter the key it was made with under Backup key.':e.message)});await rm(enc,{force:true});
      // the agents' big files that are in media packs: only the packs that hold some, each downloaded when needed and removed after
      if(f.appProperties?.media==='1'){state.restore.step='media';await save().catch(()=>{});const r=await restorePacks({g:await google(),manifest:JSON.parse(await readFile(path.join(dir,MANIFEST),'utf8')),dir,only:rel=>rel.startsWith('.hermes/'),ctl:{...ctl,get stop(){return ctl.stop}},onProgress:(got,tot)=>{if(state.restore?.at===at){state.restore.mediaGot=got;state.restore.mediaSize=tot}}});

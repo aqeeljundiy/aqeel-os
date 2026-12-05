@@ -6,6 +6,7 @@
 // the agent gets the Slack MCP with this app's client, and the engine's sign-in (the same one connect_mcp_tool uses)
 // opens Slack's Allow page. The secret is kept in HERMES_HOME/slack_client.json (0600) and never logged or sent back.
 // An agent whose Slack already has a client of its own (an older own app) is left as it is.
+import {atomicWrite} from './store.mjs';
 import {readFile,writeFile,mkdir,rename,unlink,chmod,stat} from 'node:fs/promises';
 import path from 'node:path';
 
@@ -37,7 +38,7 @@ export const manifestUrl=m=>NEW_APP+encodeURIComponent(JSON.stringify(m));
 export function createSlackConnect({HERMES_HOME,redirectFor,readConfig,setKey,prepareSignin,startSignin,homeOf=a=>a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a),appName=()=>'aqeelOS',fetchImpl=fetch,now=()=>Date.now(),log=()=>{}}){
  const CLIENT=path.join(HERMES_HOME,'slack_client.json');
  const readJson=async f=>{try{return JSON.parse(await readFile(f,'utf8'))}catch{return null}};
- const put=async(f,v)=>{await mkdir(path.dirname(f),{recursive:true});const t=f+'.'+process.pid+'.tmp';await writeFile(t,JSON.stringify(v,null,2),{mode:0o600});await chmod(t,0o600).catch(()=>{});await rename(t,f)};
+ const put=async(f,v)=>atomicWrite(f,JSON.stringify(v,null,2),{mode:0o600});   // 0600 whatever the umask: it only takes bits away
  async function client(){const j=await readJson(CLIENT);if(!j)return null;try{return parseClient(j)}catch{return null}}
  // this install's app now and the ones it replaced: an agent with one of these is "ours", never "its own app"
  async function ourIds(){const j=await readJson(CLIENT)||{};return new Set([j.client_id,...(j.previous||[])].filter(Boolean))}
