@@ -1,0 +1,226 @@
+diff --git a/gateway/platforms/base.py b/gateway/platforms/base.py
+index 5a49eb05a9..5ea4909748 100644
+--- a/gateway/platforms/base.py
++++ b/gateway/platforms/base.py
+@@ -495,6 +495,51 @@ def _thread_metadata_for_source(source, reply_to_message_id: str | None = None)
+     return metadata
+ 
+ 
++# aqeelos:reply-standalone-fallback (Elkiya, 5 Dec 2026): with Telegram's live adapter stuck "connected but not yet confirmed",
++# a finished reply was refused three times with send_path_degraded and abandoned (06:45 UTC, Finances topic), and another was
++# lost when the adapter was swapped while the reply was on its way (07:02). Schedules already fall back to the platform's
++# standalone sender (the REST path, "falling back to standalone"); a person's reply now does the same. Only refusals that
++# happen before anything is sent qualify, so nothing can arrive twice; only with the adapter's own bot token, so a reply
++# never leaves through another bot.
++_AQ_STANDALONE_ERRORS = frozenset({"send_path_degraded", "not connected"})
++_AQ_FINAL_SENDS: set = set()  # finals still on their way after their turn task was cancelled (kept from garbage collection)
++
++
++def _aq_final_done(task):
++    _AQ_FINAL_SENDS.discard(task)
++    if not task.cancelled() and task.exception() is not None:
++        logger.error("final reply send failed after its turn ended", exc_info=task.exception())
++
++
++async def _aq_standalone_fallback(adapter, event, text, result):
++    """*result* of the live send, or the standalone sender's result when the live adapter refused before sending."""
++    try:
++        if getattr(result, "success", False) or str(getattr(result, "error", "") or "").strip().lower() not in _AQ_STANDALONE_ERRORS:
++            return result
++        if not str(text or "").strip():
++            return result
++        pconfig = getattr(adapter, "config", None)
++        if not getattr(pconfig, "token", None):
++            return result
++        from gateway.platform_registry import platform_registry
++        platform = getattr(getattr(adapter, "platform", None), "value", None) or str(getattr(adapter, "platform", ""))
++        entry = platform_registry.get(platform)
++        sender = getattr(entry, "standalone_sender_fn", None) if entry is not None else None
++        if sender is None:
++            return result
++        source = event.source
++        sent = await sender(pconfig, source.chat_id, text, thread_id=getattr(source, "thread_id", None))
++        if isinstance(sent, dict) and sent.get("success"):
++            logger.warning("[%s] live adapter delivery failed: %s; the reply was sent through the standalone path instead",
++                           adapter.name, result.error)
++            return SendResult(success=True, message_id=str(sent.get("message_id") or "") or None)
++        logger.error("[%s] live adapter delivery failed: %s; the standalone path failed too: %s", adapter.name,
++                     result.error, (sent or {}).get("error") if isinstance(sent, dict) else sent)
++    except Exception:
++        logger.warning("[%s] standalone fallback for a final reply failed", getattr(adapter, "name", "?"), exc_info=True)
++    return result
++
++
+ def _thread_metadata_for_event(event) -> dict | None:
+     """``_thread_metadata_for_source`` for an event, anchored on its reply id."""
+     return _thread_metadata_for_source(event.source, _reply_anchor_for_event(event))
+@@ -4735,6 +4780,7 @@ class BasePlatformAdapter(ABC):
+             await self._release_turn_marker(event)  # the ledger now owns the crash recovery
+         result = await delivery_adapter._send_with_retry(
+             chat_id=event.source.chat_id, content=text_content, reply_to=reply_to, metadata=metadata)
++        result = await _aq_standalone_fallback(delivery_adapter, event, text_content, result)  # aqeelos:reply-standalone-fallback
+         stop_reply_clock(delivery_adapter, event.source.chat_id, result)
+         if obligation_id is not None:
+             await self._finalize_delivery_obligation(obligation_id, result, event, delivery_adapter)
+@@ -4752,9 +4798,14 @@ class BasePlatformAdapter(ABC):
+         self, event: MessageEvent, session_key: str, text_content: str, metadata: dict[str, Any],
+         is_ephemeral_response: bool, ephemeral_ttl: int, record_delivery: Callable) -> None:
+         """Normal-lane final: the ledger bracket plus the message-id owner's ephemeral delete."""
+-        result, delivery_adapter = await self.send_final_ledgered(
++        # aqeelos:reply-standalone-fallback: an adapter swap cancels this turn task (cancel_background_tasks); the finished reply
++        # still goes out (to the replacement adapter, or the standalone path) instead of being lost with the task
++        final = asyncio.ensure_future(self.send_final_ledgered(
+             event, session_key, text_content, metadata,
+-            reply_to=_reply_anchor_for_event(event), is_ephemeral_response=is_ephemeral_response)
++            reply_to=_reply_anchor_for_event(event), is_ephemeral_response=is_ephemeral_response))
++        _AQ_FINAL_SENDS.add(final)
++        final.add_done_callback(_aq_final_done)
++        result, delivery_adapter = await asyncio.shield(final)
+         record_delivery(result)
+         if ephemeral_ttl and ephemeral_ttl > 0 and result.success and result.message_id:
+             delivery_adapter._schedule_ephemeral_delete(event.source.chat_id, result.message_id, ephemeral_ttl)
+diff --git a/tests/gateway/test_aqeelos_reply_standalone_fallback.py b/tests/gateway/test_aqeelos_reply_standalone_fallback.py
+new file mode 100644
+index 0000000000..32a2c77880
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_reply_standalone_fallback.py
+@@ -0,0 +1,139 @@
++"""aqeelos:reply-standalone-fallback: a finished reply the live adapter refuses before sending goes out through the
++platform's standalone sender, and an adapter swap does not cancel a reply on its way.
++
++Elkiya, 5 Dec 2026: Telegram's live adapter stayed "connected but not yet confirmed" for hours. A reply in the Finances
++topic was refused three times with send_path_degraded and abandoned (06:45 UTC); another was lost when the adapter was
++replaced while it was being sent (07:02). The schedules' standalone REST path worked all along."""
++import asyncio
++import os
++from unittest.mock import AsyncMock, MagicMock
++
++import pytest
++
++from gateway import delivery_ledger as dl
++from gateway.config import Platform, PlatformConfig
++from gateway.platforms.base import SendResult
++from gateway.platforms.event import MessageEvent
++from gateway.session import SessionSource
++
++SESSION_KEY = "agent:main:telegram:group:-100777:topic:171"
++TEXT = "The invoice total is 4 200 SEK."
++
++
++@pytest.fixture(autouse=True)
++def _ledger(tmp_path, monkeypatch):
++    home = tmp_path / ".hermes"
++    home.mkdir()
++    monkeypatch.setattr(dl, "_db_path", lambda: home / "state.db")
++    monkeypatch.setattr(dl, "_owner_stamp", lambda: (os.getpid(), 202))
++    monkeypatch.setattr(dl, "ledger_enabled", lambda config=None: True)
++
++
++@pytest.fixture
++def standalone(monkeypatch):
++    """The Telegram entry's standalone sender, recorded; ``answer`` is what it returns."""
++    import gateway.platform_registry as reg
++    import hermes_cli.plugins as hp
++
++    entry = reg.platform_registry.get("telegram")
++    if entry is None:
++        hp.discover_plugins()
++        entry = reg.platform_registry.get("telegram")
++    assert entry is not None
++    calls = []
++    state = {"answer": {"success": True, "message_id": "991"}}
++
++    async def fake_sender(pconfig, chat_id, message, *, thread_id=None, media_files=None, force_document=False):
++        calls.append({"token": pconfig.token, "chat_id": chat_id, "message": message, "thread_id": thread_id})
++        return state["answer"]
++
++    monkeypatch.setattr(entry, "standalone_sender_fn", fake_sender)
++    state["calls"] = calls
++    return state
++
++
++def _adapter(live_result, token="adapter-own-token"):
++    from plugins.platforms.telegram.adapter import TelegramAdapter
++
++    adapter = TelegramAdapter(PlatformConfig(enabled=True, token=token, extra={}))
++    runner = MagicMock()
++    runner._delivery_adapter_for = MagicMock(return_value=adapter)
++    runner._schedule_flood_redelivery = MagicMock(return_value=187.0)
++    adapter.gateway_runner = runner
++    adapter._send_with_retry = AsyncMock(return_value=live_result)
++    return adapter
++
++
++def _event():
++    return MessageEvent(text="what is the invoice total?", message_id="5301",
++                        source=SessionSource(platform=Platform.TELEGRAM, chat_id="-100777", chat_type="group",
++                                             user_id="42", thread_id="171"))
++
++
++def _states():
++    with dl._connect() as conn:
++        return [r[0] for r in conn.execute("SELECT state FROM delivery_obligations").fetchall()]
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("refusal", ["send_path_degraded", "Not connected"])
++async def test_a_refused_reply_goes_out_through_the_standalone_sender_with_the_adapters_own_bot(standalone, refusal):
++    adapter = _adapter(SendResult(success=False, error=refusal, retryable=True))
++
++    result, _ = await adapter.send_final_ledgered(_event(), SESSION_KEY, TEXT, {}, reply_to=None)
++
++    assert result.success and result.message_id == "991"
++    assert standalone["calls"] == [{"token": "adapter-own-token", "chat_id": "-100777", "message": TEXT,
++                                    "thread_id": "171"}]
++    assert _states() == ["delivered"]
++
++
++@pytest.mark.asyncio
++async def test_other_failures_and_a_failing_standalone_path_keep_the_live_result(standalone):
++    flood = SendResult(success=False, error="flood_control:185.0", retry_after=185.0)
++    result, _ = await _adapter(flood).send_final_ledgered(_event(), SESSION_KEY, TEXT, {}, reply_to=None)
++    assert result is flood and standalone["calls"] == []  # may have been seen by Telegram: never sent twice
++
++    standalone["answer"] = {"error": "Telegram send failed: timed out"}
++    degraded = SendResult(success=False, error="send_path_degraded", retryable=True)
++    result, _ = await _adapter(degraded).send_final_ledgered(_event(), SESSION_KEY, TEXT + " ", {}, reply_to=None)
++    assert result is degraded and len(standalone["calls"]) == 1
++    assert sorted(_states()) == ["failed", "failed"]  # the ledger still owns both for redelivery
++
++
++@pytest.mark.asyncio
++async def test_no_bot_token_no_fallback(standalone):
++    adapter = _adapter(SendResult(success=False, error="send_path_degraded", retryable=True))
++    adapter.config.token = ""
++    result, _ = await adapter.send_final_ledgered(_event(), SESSION_KEY, TEXT, {}, reply_to=None)
++    assert not result.success and standalone["calls"] == []
++
++
++@pytest.mark.asyncio
++async def test_a_finished_reply_survives_the_cancellation_of_its_turn_task(standalone):
++    """cancel_background_tasks on an adapter swap cancels the turn task while the final is being sent."""
++    adapter = _adapter(SendResult(success=True, message_id="900"))
++    sending, release = asyncio.Event(), asyncio.Event()
++    real_send = adapter._send_with_retry
++
++    async def slow_send(**kw):
++        sending.set()
++        await release.wait()
++        return await real_send(**kw)
++
++    adapter._send_with_retry = slow_send
++    delivered = []
++    turn = asyncio.ensure_future(adapter._send_final_text(
++        _event(), SESSION_KEY, TEXT, {}, is_ephemeral_response=False, ephemeral_ttl=0,
++        record_delivery=delivered.append))
++    await asyncio.wait_for(sending.wait(), 5)
++    turn.cancel()
++    with pytest.raises(asyncio.CancelledError):
++        await turn
++    release.set()
++    for _ in range(100):
++        if _states() == ["delivered"]:
++            break
++        await asyncio.sleep(0.01)
++    assert _states() == ["delivered"]
++    real_send.assert_awaited_once()

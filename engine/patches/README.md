@@ -315,3 +315,18 @@ journal's own fallback already did. Files written before the change still load. 
 through two `UPGRADES` entries; this patch only changes the reader's two lines inside the 11-29 patch's own code, so the same file
 fits v0.23.3 (no copy needed). Checked against the live engine's `gateway/platforms/base.py` (read-only, 5 Dec): the upgrade's text
 is there once. Test: `scripts/kept-messages-no-pickle.test.mjs` (the Python part needs python3; CI runs it).
+
+## 2026-12-05-reply-standalone-fallback.patch (Elkiya outage 5 Dec 2026, applied by step 17b)
+
+During the 5 Dec outage Telegram's live adapter stayed "connected but not yet confirmed active" for hours. A finished reply in the
+Finances topic was refused three times with `send_path_degraded` and abandoned by the delivery ledger (06:45 UTC; that error is
+retried only on a reconnect, which never came), and a reply logged "response ready" at 07:02 was lost without a ledger row: the
+adapter was swapped at 07:02:13 and `cancel_background_tasks` cancelled the turn task mid-send. The schedules' standalone REST
+sender worked all along. Now (`gateway/platforms/base.py`, `aqeelos:reply-standalone-fallback`): when the live adapter refuses a
+final reply before anything is sent (`send_path_degraded` or "Not connected"), `send_final_ledgered` sends it through the
+platform's `standalone_sender_fn` with that adapter's own config (its own bot token, the event's chat and topic), logs "the reply
+was sent through the standalone path instead", and the ledger row is delivered. Any other failure (flood control, a timeout that
+may have reached Telegram) keeps the live result, so nothing arrives twice. `_send_final_text` runs the final send as its own
+task and shields it, so cancelling the turn no longer cancels a reply on its way (the old adapter then refuses and the
+fallback sends it). Base: v0.22.5 (bf0203a) with steps 14-17b; not copied to `v0.23.3/` (not checked against that engine). Test
+(in the patch): `tests/gateway/test_aqeelos_reply_standalone_fallback.py`.
