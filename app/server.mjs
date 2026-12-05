@@ -126,7 +126,7 @@ import {createKirimdevAgent,createImageReader,createReviewer} from './kirimdev-a
 import {createPostingLimits} from './posting-limits.mjs';
 import {engineToolList} from './silent-ok.mjs';
 import {open as openFile} from 'node:fs/promises';
-import {createTeamGroups,contextLines as teamContext,ROLES as TEAM_ROLES} from './team-group.mjs';
+import {createTeamGroups,contextLines as teamContext,ROLES as TEAM_ROLES,teamTags} from './team-group.mjs';
 import {execFile} from 'node:child_process';
 import {createSelfRuns,judge as srJudge,safeLock,fp as srFp,AGENT as SR_AGENT,MAX_MIN as SR_MAX,DEFAULT_MIN as SR_DEF,PRETTY as SR_PRETTY} from './self-runs.mjs';
 import {createSelfRunsBox,placement as srPlacement} from './self-runs-box.mjs';
@@ -1736,7 +1736,7 @@ if(LIVE_APP)pressKey().catch(e=>console.warn('issue buttons: key',e.message));
 const busyNow=()=>busyTotal(   // the same sum as /healthz
  {live:liveCount(),setups:export_setups.running(),ops:opsBusy(),relay:relay.sending(),gwRestarting:!!gwRestarting,engineUpdate:engineUpd.busy(),restore:backups.busy()});
 async function issueToTeam(agent,member,text){const g=await teamGroups.get(agent).catch(()=>null);if(!g?.chatId)return false;const topic=g.topics?.questions??g.topics?.own??null;
- const tag=[].concat(member?.telegram_names||[])[0];await relay.send({owner:agent,platform:'telegram',chat:String(g.chatId)+(topic?':'+topic:''),text:(tag?'@'+tag+' ':member?.name?member.name+': ':'')+text});return true}
+ const tag=teamTags(g,member);await relay.send({owner:agent,platform:'telegram',chat:String(g.chatId)+(topic?':'+topic:''),text:(tag?tag+' ':member?.name?member.name+': ':'')+text});return true}
 // aqeelOS's own safe reload paths: the engine through restartGateway (it waits for agents at work, honours a restart hold
 // and a restore), the web app through a clean exit (its keeper starts it again); never a raw "gateway restart" or kill
 const underKeeper=()=>{if(process.env.AQ_KEEPER==='1'||process.pid===1)return true;try{return /while true/.test(readFileSync('/proc/'+process.ppid+'/cmdline','utf8'))}catch{return false}};
