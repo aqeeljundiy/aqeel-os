@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {createTeamGroups,cleanGroup,contextLines} from '../app/team-group.mjs';
+import {createTeamGroups,cleanGroup,contextLines,teamTags} from '../app/team-group.mjs';
 
 test('set keeps what was not sent, checks ids and topics, and tells the owner who changed what',async()=>{const told=[];
  const g=createTeamGroups({DATA:await mkdtemp(path.join(tmpdir(),'tg-')),tell:async(a,b,n)=>{told.push([a,b,n])}});
@@ -24,3 +24,11 @@ test('the context agents read names the group and every topic, and says it beats
  const t=contextLines({name:'Baylabs - Support Agent',chatId:-1001000000002,topics:{questions:89,orders:7,log:6},mention:'@diabloxd1337'}).join('\n');
  for(const x of ['-1001000000002','Questions: topic 89','Orders: topic 7','Log: topic 6','Own topic: not set','@diabloxd1337','team_group'])assert.ok(t.includes(x),x);
  assert.match(contextLines(null).join(' '),/No team group/)});
+
+test('a "needs a person" post tags the team contact and everyone in the group\'s mention, each once (ifda1790f)',()=>{
+ assert.equal(teamTags({mention:'@diabloxd1337 @devza11'},{name:'Xvr',telegram_names:['diabloxd1337']}),'@diabloxd1337 @devza11');
+ assert.equal(teamTags({mention:'@devza11, @Diabloxd1337'},{telegram_names:['@diabloxd1337']}),'@diabloxd1337 @devza11');
+ assert.equal(teamTags({mention:''},{telegram_names:['xvr']}),'@xvr');
+ assert.equal(teamTags({mention:'@devza11'},{name:'No handle'}),'@devza11');
+ assert.equal(teamTags(null,null),'');
+ assert.equal(teamTags({mention:'@a; <b> @ok_name'},null),'@ok_name')});
