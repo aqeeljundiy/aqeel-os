@@ -26,6 +26,13 @@ export function contextLines(g){if(!g?.chatId)return ['No team group is set for 
   ...(g.mention?['- When you need a person there, mention '+g.mention+'.']:[]),
   'This comes from aqeelOS (Channels page, Team group), not from your prompt: when an older note, memory or decision names another group or topic, this one wins. When the owner tells you in chat to use another group or topic, change it with the team_group tool, then use the new one.']}
 
+// who a "needs a person" post in the team group tags (5 Dec 2026, ifda1790f: Biomarkers posts tagged only the team contact,
+// @xvr, though the team asked for @devza11 too): the contact's handle plus everyone in the group's "mention" setting, each once
+export function teamTags(g,member){const seen=new Set(),out=[];
+ const add=h=>{h=String(h||'').trim().replace(/^@+/,'');if(!/^[A-Za-z0-9_]{3,32}$/.test(h))return;const k=h.toLowerCase();if(!seen.has(k)){seen.add(k);out.push('@'+h)}};
+ add([].concat(member?.telegram_names||[])[0]);for(const h of String(g?.mention||'').split(/[\s,]+/))add(h);
+ return out.join(' ')}
+
 export function createTeamGroups({DATA,tell=async()=>{}}){const F=path.join(DATA,'team-groups.json');
  // through app/store.mjs: a team-groups.json that cannot be read is not an empty one (the next save would drop every agent's group)
  const all=()=>readStore(F,{});
