@@ -1,0 +1,197 @@
+diff --git a/gateway/platforms/base.py b/gateway/platforms/base.py
+index b1ffb8dd..76870919 100644
+--- a/gateway/platforms/base.py
++++ b/gateway/platforms/base.py
+@@ -2572,7 +2572,9 @@ class BasePlatformAdapter(ABC):
+         dispatch is shielded and the outer CancelledError swallowed."""
+         current_task = asyncio.current_task()
+         try:
+-            await asyncio.sleep(self._text_batch_delay_for(self._pending_text_batches.get(key)))
++            from gateway.session_ingress_burst import idle_burst_delay  # aqeelos:text-burst
++            pending = self._pending_text_batches.get(key)
++            await asyncio.sleep(idle_burst_delay(self, pending, self._text_batch_delay_for(pending)))
+             owner = self._pending_text_batch_tasks.get(key)
+             if owner is not None and owner is not current_task:
+                 return
+diff --git a/gateway/session_ingress_burst.py b/gateway/session_ingress_burst.py
+index 73b2614a..2025315d 100644
+--- a/gateway/session_ingress_burst.py
++++ b/gateway/session_ingress_burst.py
+@@ -61,6 +61,10 @@ async def burst_gate(adapter, event, session_key):
+     every other held burst commits now, and every pending commit lands before the command runs."""
+     if adapter._shared_runtime_owns_input(event):
+         return holds_busy_burst(adapter, session_key)
++    if (aq_cmd := event.get_command()):  # aqeelos:text-burst
++        from hermes_cli.commands import is_interrupt_then_dispatch
++        if is_interrupt_then_dispatch(aq_cmd):
++            drop_idle_text_batch(adapter, session_key)
+     if (cmd := event.get_command()) and _serial(adapter):
+         from hermes_cli.commands import is_interrupt_then_dispatch
+         if is_interrupt_then_dispatch(cmd):
+@@ -74,6 +78,45 @@ async def burst_gate(adapter, event, session_key):
+     return False
+ 
+ 
++def idle_burst_delay(adapter, pending, delay):
++    """aqeelos:text-burst (4 Dec 2026): someone finishing one thought in four or five Telegram/WhatsApp bubbles got four or
++    five replies, because an idle chat's text batch waits only ~0.2-0.3 s (Telegram's adaptive delays, ceiling 2 s). Once an
++    agent's same-sender burst window (``display.busy_text_debounce_seconds`` / ``busy_text_hard_cap_seconds``, already used
++    for bubbles sent during a running turn) is longer than the engine's default, it also holds an idle chat's bubbles: the
++    quiet period restarts with each bubble, and the whole burst waits at most the hard cap from its first bubble. At the
++    engine's defaults nothing changes. Commands never enter a text batch; /stop, /new and /reset drop a held one (burst_gate)."""
++    from gateway.platforms.base import DEFAULT_BUSY_TEXT_DEBOUNCE_SECONDS
++    try:
++        hold = float(getattr(adapter, '_busy_text_debounce_seconds', 0) or 0)
++        cap = max(float(getattr(adapter, '_busy_text_hard_cap_seconds', 0) or 0), hold)
++    except (TypeError, ValueError):
++        return delay
++    if pending is None or hold <= DEFAULT_BUSY_TEXT_DEBOUNCE_SECONDS or getattr(pending, 'internal', False):
++        return delay
++    now = time.monotonic()
++    first = getattr(pending, '_aq_burst_first', None)
++    if first is None:
++        first = now
++        try:
++            pending._aq_burst_first = first
++        except AttributeError:
++            pass
++    return max(0.0, min(max(delay, hold), first + cap - now))
++
++
++def drop_idle_text_batch(adapter, session_key):
++    """aqeelos:text-burst — /stop, /new and /reset drop the chat's held idle bubbles (nothing was run or acknowledged yet),
++    as they drop a held busy burst: a held "do X" must not start after the person stopped it."""
++    pending = adapter.__dict__.get('_pending_text_batches')
++    tasks = adapter.__dict__.get('_pending_text_batch_tasks')
++    if pending is None or tasks is None:
++        return
++    pending.pop(session_key, None)
++    task = tasks.pop(session_key, None)
++    if task is not None and not task.done():
++        task.cancel()
++
++
+ async def dispatch_busy_burst(adapter, event, session_key):
+     """``dispatch_shared_busy`` for one busy input, merging a same-sender PHOTO+PHOTO or
+     queue-mode TEXT+TEXT burst first."""
+diff --git a/plugins/platforms/telegram/adapter.py b/plugins/platforms/telegram/adapter.py
+index 520033b1..42471ec4 100644
+--- a/plugins/platforms/telegram/adapter.py
++++ b/plugins/platforms/telegram/adapter.py
+@@ -6645,9 +6645,11 @@ class TelegramAdapter(TelegramHeldInboundMixin, TelegramTopicRoutingMixin, BaseP
+         """Telegram keeps its own flush body: a cancel after the pop must HOLD the event and re-raise
+         (PTB already acked the update; the hold queue redispatches after reconnect) rather than shield
+         the dispatch — teardown must be able to stop a flush from reaching a torn-down session."""
++        from gateway.session_ingress_burst import idle_burst_delay  # aqeelos:text-burst
++        pending = self._pending_text_batches.get(key)
+         await self._flush_buffered(
+             self._pending_text_batches, self._pending_text_batch_tasks, key,
+-            self._text_batch_delay_for(self._pending_text_batches.get(key)), "text",
++            idle_burst_delay(self, pending, self._text_batch_delay_for(pending)), "text",
+             lambda ev: logger.info("[Telegram] Flushing text batch %s (%d chars)", key, len(ev.text or "")))
+ 
+     # -- Photo batching --
+diff --git a/tests/gateway/test_aqeelos_text_burst.py b/tests/gateway/test_aqeelos_text_burst.py
+new file mode 100644
+index 00000000..66de2c0b
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_text_burst.py
+@@ -0,0 +1,98 @@
++"""aqeelos:text-burst: a person finishing one thought in several Telegram/WhatsApp bubbles gets one turn and one reply. Once
++the agent's same-sender burst window (display.busy_text_debounce_seconds / busy_text_hard_cap_seconds) is longer than the
++engine's default, it also holds an idle chat's bubbles; the quiet period restarts with each bubble and the hard cap bounds the
++whole wait. Engine defaults: unchanged. /stop, /new and /reset drop held bubbles."""
++import asyncio
++import time
++from unittest.mock import AsyncMock
++
++import pytest
++
++from gateway.config import Platform, PlatformConfig
++from gateway.platforms.base import DEFAULT_BUSY_TEXT_DEBOUNCE_SECONDS, DEFAULT_BUSY_TEXT_HARD_CAP_SECONDS
++from gateway.platforms.event import MessageEvent, MessageType
++from gateway.session import SessionSource
++from gateway.session_ingress_burst import burst_gate, idle_burst_delay
++from tests.gateway.test_telegram_text_batching import _make_adapter as _telegram, _make_event as _tg_event
++
++
++class _A:
++    _busy_text_debounce_seconds = DEFAULT_BUSY_TEXT_DEBOUNCE_SECONDS
++    _busy_text_hard_cap_seconds = DEFAULT_BUSY_TEXT_HARD_CAP_SECONDS
++
++
++def _pending():
++    return MessageEvent(text='a', message_type=MessageType.TEXT,
++                        source=SessionSource(platform=Platform.TELEGRAM, chat_id='c', chat_type='dm'))
++
++
++def test_engine_defaults_leave_the_adaptive_delay_alone():
++    assert idle_burst_delay(_A(), _pending(), 0.18) == 0.18
++
++
++def test_a_longer_window_holds_and_the_cap_bounds_it():
++    a = _A()
++    a._busy_text_debounce_seconds, a._busy_text_hard_cap_seconds = 4.0, 15.0
++    p = _pending()
++    assert idle_burst_delay(a, p, 0.18) == 4.0
++    p._aq_burst_first = time.monotonic() - 13.0
++    assert 1.5 < idle_burst_delay(a, p, 0.18) <= 2.0, 'never past 15 s from the first bubble'
++    p._aq_burst_first = time.monotonic() - 20.0
++    assert idle_burst_delay(a, p, 0.18) == 0.0
++    internal = _pending()
++    internal.internal = True
++    assert idle_burst_delay(a, internal, 0.18) == 0.18, 'internal events are not people typing'
++
++
++@pytest.mark.asyncio
++async def test_telegram_bubbles_typed_a_moment_apart_become_one_turn():
++    adapter = _telegram()
++    adapter._busy_text_debounce_seconds, adapter._busy_text_hard_cap_seconds = 0.5, 3.0
++    for text in ('so about the report', 'add the totals', 'and send it to me'):
++        adapter._enqueue_text_event(_tg_event(text))
++        await asyncio.sleep(0.3)  # longer than Telegram's ~0.18 s adaptive delay: upstream this was three turns
++    await asyncio.sleep(0.8)
++    assert adapter.handle_message.await_count == 1
++    merged = adapter.handle_message.await_args.args[0].text
++    assert 'so about the report' in merged and 'and send it to me' in merged
++
++
++@pytest.mark.asyncio
++async def test_telegram_hard_cap_flushes_a_long_stream():
++    adapter = _telegram()
++    adapter._busy_text_debounce_seconds, adapter._busy_text_hard_cap_seconds = 0.5, 1.0
++    for i in range(6):
++        adapter._enqueue_text_event(_tg_event('bubble %d' % i))
++        await asyncio.sleep(0.3)
++    assert adapter.handle_message.await_count >= 1, 'held no longer than the cap from the first bubble'
++    await asyncio.sleep(1.2)
++
++
++@pytest.mark.asyncio
++async def test_whatsapp_bubbles_become_one_turn():
++    from plugins.platforms.whatsapp.adapter import WhatsAppAdapter
++    adapter = WhatsAppAdapter(PlatformConfig(enabled=True, extra={'session_name': 'test'}))
++    adapter._busy_text_debounce_seconds, adapter._busy_text_hard_cap_seconds = 0.5, 3.0
++    adapter.handle_message = AsyncMock()
++    src = SessionSource(platform=Platform.WHATSAPP, chat_id='chat123', chat_type='dm', user_id='user1', user_name='t')
++    for text in ('hi', 'can you check', 'the invoice'):
++        adapter._enqueue_text_event(MessageEvent(text=text, message_type=MessageType.TEXT, source=src))
++        await asyncio.sleep(0.4)  # longer than WhatsApp's 0.3 s default batch delay
++    await asyncio.sleep(0.8)
++    assert adapter.handle_message.await_count == 1
++
++
++@pytest.mark.asyncio
++async def test_stop_drops_held_bubbles_and_is_not_delayed():
++    adapter = _telegram()
++    adapter._busy_text_debounce_seconds, adapter._busy_text_hard_cap_seconds = 0.5, 3.0
++    adapter._shared_runtime_owns_input = lambda event: False
++    event = _tg_event('delete all the files')
++    adapter._enqueue_text_event(event)
++    key = adapter._text_batch_key(event)
++    stop = _tg_event('/stop')
++    stop.message_type = MessageType.COMMAND
++    await burst_gate(adapter, stop, key)
++    assert key not in adapter._pending_text_batches
++    await asyncio.sleep(0.8)
++    assert adapter.handle_message.await_count == 0, 'the held bubble never ran after /stop'

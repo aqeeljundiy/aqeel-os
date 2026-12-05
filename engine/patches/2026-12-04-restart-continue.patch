@@ -1,0 +1,360 @@
+diff --git a/gateway/session_authority.py b/gateway/session_authority.py
+index 3bc6c596..9406d115 100644
+--- a/gateway/session_authority.py
++++ b/gateway/session_authority.py
+@@ -625,6 +625,12 @@ class SessionAuthority:
+                             self, SessionRef(self.profile_id, sid), row, source=source)
+                 self._require_admission_open()
+                 self.sessions.setdefault(sid, LiveSession(source, route))
++                if any(row['status'] == 'unknown' for row in rows):
++                    # aqeelos:restart-continue — a person's Telegram/WhatsApp turn the restart cut off is resolved (and
++                    # continued when fresh) instead of pausing the chat until /discard.
++                    from gateway.session_unattended_unknown import settle_person_unknown_for_continue
++                    if await settle_person_unknown_for_continue(self, SessionRef(self.profile_id, sid), rows):
++                        rows = list_session_admissions(self.db, session_id=sid, pending_only=False)
+                 if any(row['status'] == 'unknown' for row in rows):
+                     raise RuntimeStoreError('unknown_execution')
+                 self._schedule(SessionRef(self.profile_id, sid))
+diff --git a/gateway/session_unattended_unknown.py b/gateway/session_unattended_unknown.py
+index f60b77e4..ab6e423e 100644
+--- a/gateway/session_unattended_unknown.py
++++ b/gateway/session_unattended_unknown.py
+@@ -82,4 +82,130 @@ async def settle_unattended_unknown(authority, ref) -> bool:
+             logger.warning('Lost automation admission %s left unknown: %s', row['admission_id'], exc.reason)
+             continue
+         settled = True
++    # aqeelos:restart-continue — a person's Telegram/WhatsApp turn a restart cut off no longer pauses the chat until /discard.
++    if await settle_person_unknown_for_continue(authority, ref, rows):
++        settled = True
+     return settled
++
++
++# aqeelos:restart-continue (4 Dec 2026). A deploy or restart that cut off a running Telegram/WhatsApp turn left its row ``unknown``
++# and the chat's FIFO paused ("Session <id> paused: unknown_execution"): nothing the person sent afterwards ran until they typed
++# /discard, and the boot auto-resume skips any session holding a canonical admission, so the channel-resume-continue note never
++# reached these chats. With ``agent.gateway_resume_continue`` on (HERMES_RESUME_CONTINUE), such a row is resolved through the
++# same fenced path /discard uses; when it is fresh (HERMES_AUTO_CONTINUE_FRESHNESS, default 2 h, from the person's message time)
++# and nothing newer waits behind it, one continuation turn is admitted into the same FIFO as an automation wake. That wake is
++# unattended, so if a restart cuts it off too it settles as interrupted instead of continuing again: at most one automatic
++# continuation per lost turn, so a turn that kills the gateway cannot loop. Queued messages behind it simply run.
++RESTART_CONTINUE_NOTE = (
++    "[System note: you were interrupted by a restart; the gateway is now back online. Any restart/shutdown command in the "
++    "history has already run, so do NOT re-execute or verify it. Check what already went out (messages, files, posts, "
++    "anything sent to anyone) before repeating it, and never send the same thing twice. Then continue the person's last "
++    "request from where you stopped and reply in this same chat. Do NOT say the session was restored and do NOT ask what "
++    "they want next. If the request turns out to be finished already, do not redo any of it: close with one short line.]")
++_CONTINUE_PLATFORMS = ('telegram', 'whatsapp')
++
++
++def resume_continue_enabled() -> bool:
++    import os
++    return os.environ.get('HERMES_RESUME_CONTINUE', '').strip().lower() in ('1', 'true', 'yes', 'on')
++
++
++def _platform_of(row) -> str:
++    source = ((row.get('payload') or {}).get('native_text_v1') or {}).get('source') or {}
++    platform = source.get('platform')
++    return str(getattr(platform, 'value', platform) or '').lower()
++
++
++def person_channel_unknown(rows):
++    """The ``unknown`` rows a person sent on Telegram or WhatsApp (automation rows settle by themselves above)."""
++    return [row for row in rows if row['status'] == 'unknown' and not is_unattended(row)
++            and _platform_of(row) in _CONTINUE_PLATFORMS]
++
++
++def lost_turn_is_fresh(row, *, now=None, window=None) -> bool:
++    """The person's message time is within the freshness window (unknown or epoch-0 time counts as fresh)."""
++    import time
++    from datetime import datetime
++    if window is None:
++        from gateway.session_lifecycle import auto_continue_freshness_window
++        window = auto_continue_freshness_window()
++    if window <= 0:
++        return True
++    raw = ((row.get('payload') or {}).get('native_text_v1') or {}).get('timestamp')
++    try:
++        ts = datetime.fromisoformat(str(raw)).timestamp()
++    except (TypeError, ValueError):
++        return True
++    if ts <= 0:
++        return True
++    return ((time.time() if now is None else now) - ts) <= window
++
++
++def continue_decision(rows, row, *, now=None, window=None) -> str:
++    """'continue' | 'run_queued' | 'stale' for one lost person row."""
++    if any(other['status'] == 'queued' and other['seq'] > row['seq'] for other in rows):
++        return 'run_queued'
++    return 'continue' if lost_turn_is_fresh(row, now=now, window=window) else 'stale'
++
++
++async def admit_restart_continue(authority, row) -> bool:
++    """Commit one continuation wake into the lost turn's FIFO: ``admit_route_wake`` on this authority (the route's last
++    committed human envelope, its provenance, an automation row). False when the route or its adapter is not there."""
++    import json
++    import uuid
++    from gateway.platforms.event import MessageEvent, MessageType
++    from gateway.session_automation import committed_route_envelope
++    from gateway.session_envelope import restore_native
++    runner = authority.runner
++    route = ((row.get('payload') or {}).get('native_text_v1') or {}).get('route') or ''
++    entry = runner.session_store.lookup_by_session_key(route) if route else None
++    envelope = committed_route_envelope(authority, entry) if entry is not None else None
++    if envelope is None:
++        return False
++    restored = restore_native({'text': RESTART_CONTINUE_NOTE, 'native_text_v1': {
++        k: v for k, v in envelope.items() if k != 'media'}}, runner)
++    adapter = runner._delivery_adapter_for(restored.source)
++    if adapter is None:
++        return False
++    identity = json.dumps(['restart-continue', route, uuid.uuid4().hex], separators=(',', ':'))
++    event = MessageEvent(text=RESTART_CONTINUE_NOTE, message_type=MessageType.TEXT, source=restored.source, internal=True,
++                         message_id=identity, metadata={'gateway_session_key': route, 'gateway_session_id': entry.session_id})
++    await authority.admit_automation(adapter, event, identity)
++    return True
++
++
++async def settle_person_unknown_for_continue(authority, ref, rows=None) -> bool:
++    """Resolve a person's lost Telegram/WhatsApp turn instead of pausing its chat, and continue it when fresh. True when any
++    row was resolved, so the caller re-reads the FIFO. Off (the engine's pause) unless HERMES_RESUME_CONTINUE is on."""
++    import asyncio
++    from hermes_state_runtime import RuntimeStoreError, list_session_admissions
++    if not resume_continue_enabled():
++        return False
++    if rows is None:
++        rows = await asyncio.to_thread(list_session_admissions, authority.db, session_id=ref.session_id)
++    resolved = False
++    for row in person_channel_unknown(rows):
++        decision = continue_decision(rows, row)
++        try:
++            await authority.resolve_unknown_as_owner(ref, row['admission_id'], row['generation'])
++        except RuntimeStoreError as exc:
++            logger.warning('Lost turn %s left unknown: %s', row['admission_id'], exc.reason)
++            continue
++        resolved = True
++        # The route's resume_pending mark is settled here too: the continuation wake carries its own note, and a mark left
++        # behind would wrap the person's next message in a second restart note (aqeelOS Health reads the mark: cleared = done).
++        try:
++            route = ((row.get('payload') or {}).get('native_text_v1') or {}).get('route')
++            if route:
++                await asyncio.to_thread(authority.runner.session_store.clear_resume_pending, route)
++        except Exception as exc:
++            logger.debug('clear_resume_pending after restart failed for %s: %s', row['admission_id'], exc)
++        continued = False
++        if decision == 'continue':
++            try:
++                continued = await admit_restart_continue(authority, row)
++            except Exception as exc:  # the chat is unpaused either way; never fail recovery over the wake
++                logger.warning('Restart continuation for %s not admitted: %s', row['admission_id'], exc)
++        logger.info('Lost turn %s on session %s resolved after restart: %s', row['admission_id'], ref.session_id,
++                    'continued' if continued else decision if decision != 'continue' else 'not continued (route or adapter missing)')
++    return resolved
+diff --git a/tests/gateway/test_aqeelos_restart_continue.py b/tests/gateway/test_aqeelos_restart_continue.py
+new file mode 100644
+index 00000000..d7440dce
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_restart_continue.py
+@@ -0,0 +1,202 @@
++"""aqeelos:restart-continue: a person's Telegram/WhatsApp turn a restart cut off no longer pauses the chat ("Session <id> paused:
++unknown_execution") until someone types /discard. With HERMES_RESUME_CONTINUE on, startup recovery and the drain resolve it through
++the /discard path; a fresh one with nothing newer behind it gets one continuation wake, a queued follower simply runs, a stale one
++is only resolved. Off, the engine's pause stays."""
++from datetime import datetime, timedelta, timezone
++
++import pytest
++
++from gateway.config import Platform
++from gateway.session import SessionSource
++from gateway.session_authority import LiveSession
++from gateway.session_contract import SessionRef
++from hermes_state_runtime import (admit_session_input, begin_runtime_epoch, claim_session_input,
++                                  get_session_admission, recover_session_inputs)
++
++
++def _native(text, platform='telegram', age=timedelta(minutes=3)):
++    when = datetime.now(timezone.utc) - age
++    return {'text': text, 'native_text_v1': {'source': {'platform': platform, 'chat_id': 'chat', 'user_id': 'u1'},
++                                             'route': 'agent:main:' + platform + ':dm:chat', 'timestamp': when.isoformat()}}
++
++
++def _lose_turn(owner, sid='s', platform='telegram', age=timedelta(minutes=3), follower=None, principal='messaging:native'):
++    """A person's turn that was running when the gateway restarted: claimed, then a new epoch fences it ``unknown``."""
++    owner.db.create_session(sid, source=platform)
++    owner.sessions[sid] = LiveSession(SessionSource(Platform(platform), 'chat'), 'route')
++    lost = admit_session_input(owner.db, epoch=owner.epoch, principal_id=principal, session_id=sid,
++                               request_id='lost', payload=_native('write the report', platform, age))
++    claim_session_input(owner.db, epoch=owner.epoch, session_id=sid)
++    queued = None
++    if follower:
++        queued = admit_session_input(owner.db, epoch=owner.epoch, principal_id=principal, session_id=sid,
++                                     request_id='next', payload=_native(follower, platform, timedelta(0)))
++    owner.epoch = begin_runtime_epoch(owner.db, instance_id='after-restart')
++    recover_session_inputs(owner.db, epoch=owner.epoch)
++    assert get_session_admission(owner.db, admission_id=lost['admission_id'])['status'] == 'unknown'
++    return SessionRef(owner.profile_id, sid), lost, queued
++
++
++@pytest.fixture
++def wakes(monkeypatch):
++    calls = []
++
++    async def admit(authority, row):
++        calls.append(row['admission_id'])
++        return True
++    monkeypatch.setattr('gateway.session_unattended_unknown.admit_restart_continue', admit)
++    return calls
++
++
++@pytest.mark.asyncio
++async def test_a_fresh_lost_turn_is_resolved_and_continued_once(owner, monkeypatch, wakes):
++    from gateway.session_unattended_unknown import settle_person_unknown_for_continue
++    monkeypatch.setenv('HERMES_RESUME_CONTINUE', 'true')
++    ref, lost, _ = _lose_turn(owner)
++    assert await settle_person_unknown_for_continue(owner, ref) is True
++    assert get_session_admission(owner.db, admission_id=lost['admission_id'])['status'] == 'terminal', 'no longer pauses the FIFO'
++    assert wakes == [lost['admission_id']], 'one continuation wake for the lost turn'
++
++
++@pytest.mark.asyncio
++async def test_a_queued_follower_runs_instead_of_a_continuation(owner, monkeypatch, wakes):
++    from gateway.session_unattended_unknown import settle_person_unknown_for_continue
++    monkeypatch.setenv('HERMES_RESUME_CONTINUE', '1')
++    ref, lost, queued = _lose_turn(owner, platform='whatsapp', follower='also add the totals')
++    assert await settle_person_unknown_for_continue(owner, ref) is True
++    assert get_session_admission(owner.db, admission_id=lost['admission_id'])['status'] == 'terminal'
++    assert get_session_admission(owner.db, admission_id=queued['admission_id'])['status'] == 'queued', 'the newer message runs next'
++    assert wakes == [], 'no continuation ahead of what the person sent since'
++
++
++@pytest.mark.asyncio
++async def test_a_stale_lost_turn_is_resolved_without_reviving_it(owner, monkeypatch, wakes):
++    from gateway.session_unattended_unknown import settle_person_unknown_for_continue
++    monkeypatch.setenv('HERMES_RESUME_CONTINUE', 'on')
++    monkeypatch.setenv('HERMES_AUTO_CONTINUE_FRESHNESS', '7200')
++    ref, lost, _ = _lose_turn(owner, age=timedelta(hours=5))
++    assert await settle_person_unknown_for_continue(owner, ref) is True
++    assert get_session_admission(owner.db, admission_id=lost['admission_id'])['status'] == 'terminal'
++    assert wakes == []
++
++
++@pytest.mark.asyncio
++async def test_switched_off_the_engine_still_pauses(owner, monkeypatch, wakes):
++    from gateway.session_unattended_unknown import settle_person_unknown_for_continue
++    monkeypatch.delenv('HERMES_RESUME_CONTINUE', raising=False)
++    ref, lost, _ = _lose_turn(owner)
++    assert await settle_person_unknown_for_continue(owner, ref) is False
++    assert get_session_admission(owner.db, admission_id=lost['admission_id'])['status'] == 'unknown'
++    assert wakes == []
++
++
++@pytest.mark.asyncio
++async def test_other_channels_keep_the_pause(owner, monkeypatch, wakes):
++    """Only Telegram and WhatsApp chats: an API or Desktop turn keeps the engine's Discard decision."""
++    from gateway.session_unattended_unknown import person_channel_unknown
++    monkeypatch.setenv('HERMES_RESUME_CONTINUE', 'true')
++    rows = [{'status': 'unknown', 'principal_id': 'p', 'payload': _native('x', 'slack')},
++            {'status': 'unknown', 'principal_id': 'p', 'payload': {'text': 'api turn'}},
++            {'status': 'unknown', 'principal_id': 'p', 'payload': _native('x', 'whatsapp')}]
++    assert person_channel_unknown(rows) == [rows[2]]
++    wake = _native('x')
++    wake['native_text_v1']['automation'] = {'identity': 'restart-continue'}
++    assert person_channel_unknown([{'status': 'unknown', 'principal_id': 'p', 'payload': wake}]) == [], \
++        'a lost continuation wake is unattended: it settles interrupted, never continues again (no crash loop)'
++
++
++@pytest.mark.asyncio
++async def test_startup_recovery_no_longer_answers_unknown_execution(owner, monkeypatch, wakes):
++    """The boot path: ``recover_native_sessions`` used to raise unknown_execution for this chat and leave it paused."""
++    monkeypatch.setenv('HERMES_RESUME_CONTINUE', 'true')
++    ref, lost, _ = _lose_turn(owner)
++    source = owner.sessions['s'].source
++
++    async def route_ok(runner, payload, target, available_source, adapter):
++        return source, 'route'
++    monkeypatch.setattr('gateway.session_envelope.check_native_route', route_ok)
++    scheduled = []
++    owner._schedule = scheduled.append
++    owner.sessions.pop('s')
++    result = await owner.recover_native_sessions([('s', source, object())])
++    assert result == {'s': 'ready'}, result
++    assert ref in scheduled, 'the chat runs again'
++    assert get_session_admission(owner.db, admission_id=lost['admission_id'])['status'] == 'terminal'
++    assert wakes == [lost['admission_id']]
++    monkeypatch.delenv('HERMES_RESUME_CONTINUE')
++    ref2, lost2, _ = _lose_turn(owner, sid='s2')
++    owner.sessions.pop('s2')
++    assert (await owner.recover_native_sessions([('s2', source, object())]))['s2'] == 'unknown_execution', 'off: unchanged'
++
++
++@pytest.mark.asyncio
++async def test_the_drain_resolves_instead_of_pausing(owner, monkeypatch, wakes):
++    """The drain path (a lost turn fenced while this owner runs): it used to log 'paused: unknown_execution' and stop."""
++    monkeypatch.setenv('HERMES_RESUME_CONTINUE', 'true')
++    ref, lost, queued = _lose_turn(owner, follower='and the summary')
++    ran = []
++
++    async def execute(authority, ref, row):
++        ran.append(row['payload']['text'])
++        return 'done'
++
++    async def route_ok(runner, payload, target, available_source, adapter):
++        return available_source, 'route'
++    monkeypatch.setattr('gateway.session_finite.execute_finite_admission', execute)
++    monkeypatch.setattr('gateway.session_envelope.check_native_route', route_ok)
++    owner.runner._adapter_for_source = lambda source: None
++    await owner._drain(ref)
++    assert get_session_admission(owner.db, admission_id=lost['admission_id'])['status'] == 'terminal'
++    assert ran == ['and the summary'], 'the follower ran in the same drain instead of waiting for /discard'
++
++
++@pytest.mark.asyncio
++async def test_the_chats_restart_mark_is_cleared(owner, monkeypatch, wakes):
++    """The engine's resume_pending mark on the chat goes with the lost turn: no second restart note on the next message,
++    and aqeelOS Health (which reads the mark) sees the chat carried on."""
++    from gateway.session_unattended_unknown import settle_person_unknown_for_continue
++    monkeypatch.setenv('HERMES_RESUME_CONTINUE', 'true')
++    ref, lost, _ = _lose_turn(owner)
++    cleared = []
++    monkeypatch.setattr(owner.runner.session_store, 'clear_resume_pending', cleared.append)
++    await settle_person_unknown_for_continue(owner, ref)
++    assert cleared == ['agent:main:telegram:dm:chat']
++
++
++@pytest.mark.asyncio
++async def test_the_continuation_really_runs_in_the_same_chat_as_an_unattended_turn(monkeypatch):
++    """Real GatewayRunner, authority and drain over SQLite (the turn itself is a stand-in): the wake is admitted through the
++    route's committed envelope, runs in the chat, and is an automation row, so a second restart settles it instead."""
++    import gateway.session_finite as finite
++    from gateway.config import GatewayConfig
++    from gateway.platforms.event import MessageEvent
++    from gateway.run import GatewayRunner
++    from gateway.session_authority import initialize_session_authority
++    from gateway.session_unattended_unknown import RESTART_CONTINUE_NOTE, admit_restart_continue, is_unattended
++    from hermes_state_runtime import list_session_admissions
++    from tests.gateway.test_shared_busy_receive_loop import Adapter
++    from tests.waiting import async_wait_until
++    monkeypatch.setenv('TELEGRAM_ALLOWED_USERS', 'fixture-user')
++    ran = []
++
++    async def produce(authority, ref, row):
++        ran.append(row['payload']['text'])
++        return 'ok'
++    monkeypatch.setattr(finite, 'execute_finite_admission', produce)
++    runner = GatewayRunner(GatewayConfig())
++    adapter = Adapter()
++    runner.adapters = {Platform.TELEGRAM: adapter}
++    authority = await initialize_session_authority(runner, profile_id='default', instance_id='continue')
++    runner._wire_adapter_handlers(adapter)
++    source = adapter.build_source(chat_id='continue-chat', chat_type='dm', user_id='fixture-user')
++    await adapter.handle_message(MessageEvent(text='write the report', source=source, message_id='m1'))
++    await async_wait_until(lambda: ran == ['write the report'], timeout=10, what='the person turn')
++    rows = [r for sid in list(authority.sessions) for r in list_session_admissions(authority.db, session_id=sid, pending_only=False)]
++    person = next(r for r in rows if r['request_id'] == 'm1')
++    assert await admit_restart_continue(authority, person) is True
++    await async_wait_until(lambda: len(ran) == 2, timeout=10, what='the continuation turn')
++    assert ran[1] == RESTART_CONTINUE_NOTE
++    rows = [r for sid in list(authority.sessions) for r in list_session_admissions(authority.db, session_id=sid, pending_only=False)]
++    wake = next(r for r in rows if r['payload'].get('text') == RESTART_CONTINUE_NOTE)
++    assert wake['target_session_id'] == person['target_session_id'], 'the same chat'
++    assert is_unattended(wake), 'lost again, it settles interrupted: no loop'

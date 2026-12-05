@@ -19,7 +19,10 @@
 //    what next?" into "continue; check what already went out"). aqeelOS only watches: it journals every channel chat the
 //    engine has marked (kind 'channel', syncChannels), counts it on Health when the engine has carried on (the mark is
 //    gone), and lists it when the engine did not (older than the limit, or the provider never answered). It sends nothing
-//    there: a second message from here would be a second reply to a person or customer.
+//    there: a second message from here would be a second reply to a person or customer. A chat whose turn the engine's
+//    canonical queue held when it stopped (most Telegram/WhatsApp chats since v0.22) is continued by the engine's startup
+//    recovery instead (engine/patches/2026-12-04-restart-continue.patch: resolved like /discard, one continuation when fresh
+//    and nothing newer waits); that path clears the same mark, so Health counts it here the same way.
 // Rules: an entry is continued once (claimed on disk before the call; what happened is read from the engine before any
 // second try), nothing older than the limit (2 h unless the install says otherwise), three interruptions of the same
 // thing and it stops, a provider that does not answer is tried again later instead of dropped.
