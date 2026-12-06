@@ -415,3 +415,9 @@ tests and the 39 of `test_aqeelos_inflight_inbound`, `test_aqeelos_watchdog_loop
 the three changes 5 of the new tests fail (the other 3 check that a connected client still gets every pass). aqeelOS test:
 `scripts/engine-loop-freeze-patches.test.mjs` (runs the patches' own code; the Python parts need python3). Not checked against
 v0.23.3.
+- `2026-12-06-text-burst-stop-settles.patch` (`gateway/session_ingress_burst.py`, marked `aqeelos:text-burst-stop-settles`,
+  layered on `2026-12-04-text-burst.patch` and `2026-12-06-inflight-batch.patch`): the two together hold an idle chat's bubbles
+  for up to 15 s and journal each one. `/stop`, `/new` and `/reset` drop held bubbles; they now also settle their journal entries,
+  so a restart does not answer bubbles the person stopped. Tests: `tests/gateway/test_aqeelos_text_burst_stop_settles.py` (2; the
+  stop test fails without the change). With every patch of 4 and 6 Dec applied to a clean v0.22.5, all 51 `test_aqeelos_*` engine
+  tests pass on the box.

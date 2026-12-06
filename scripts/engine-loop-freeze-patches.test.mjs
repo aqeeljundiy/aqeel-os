@@ -13,7 +13,7 @@ const between=(s,a,b)=>{const i=s.indexOf(a);assert.ok(i>=0,a);const j=s.indexOf
 const PY=process.env.PYTHON||'python3',python=(()=>{try{execFileSync(PY,['--version'],{stdio:'pipe'});return true}catch{return false}})();
 const run=py=>execFileSync(PY,['-c',py],{encoding:'utf8'});
 
-const owner=read('2026-12-06-watchdog-lock-owner.patch'),idle=read('2026-12-06-change-watcher-idle.patch'),batch=read('2026-12-06-inflight-batch.patch');
+const owner=read('2026-12-06-watchdog-lock-owner.patch'),idle=read('2026-12-06-change-watcher-idle.patch'),batch=read('2026-12-06-inflight-batch.patch'),stopSettles=read('2026-12-06-text-burst-stop-settles.patch');
 
 test('the liveness dump lists held locks after the event loop thread',()=>{
  assert.match(added(owner,'gateway/shutdown_watchdog.py'),/^        lines\.extend\(_aq_lock_owners\(names\) or \["  \(none\)"\]\)$/m)});
@@ -79,3 +79,6 @@ _aq_batch_settle(None, pending)
 _aq_batch_settle(None, pending)
 print(done, hasattr(second, "_aq_batch_jids"))`);
  assert.equal(out.trim(),"['j1', 'j2'] False")});
+
+test('a /stop that drops held bubbles settles their journal entries',()=>{
+ assert.match(stopSettles,/^-    pending\.pop\(session_key, None\)\n\+    dropped = pending\.pop\(session_key, None\)\n\+    if dropped is not None:.*\n\+        from gateway\.platforms\.base import _aq_batch_settle\n\+        _aq_batch_settle\(adapter, dropped\)$/m)});
