@@ -421,3 +421,12 @@ v0.23.3.
   so a restart does not answer bubbles the person stopped. Tests: `tests/gateway/test_aqeelos_text_burst_stop_settles.py` (2; the
   stop test fails without the change). With every patch of 4 and 6 Dec applied to a clean v0.22.5, all 51 `test_aqeelos_*` engine
   tests pass on the box.
+- `2026-12-06-send-path-recovered-redeliver.patch` (`gateway/platforms/base.py`, `gateway/run_startup.py`,
+  `plugins/platforms/telegram/adapter.py`, marked `aqeelos:send-path-recovered-redeliver`, layered on
+  `2026-12-06-inflight-batch.patch`): a DM reply written at 16:15 WIB was never sent. Telegram refused it with
+  `send_path_degraded` while polling reconnected, and the delivery ledger replays such a reply only when a new adapter replaces
+  the old one. Telegram recovers in place, so the reply waited for the next restart. Replies that were replayed went out right
+  after a degraded-mode reconnect, failed again and used up their 3 attempts: 5 replies were abandoned on 6 Dec, 13 since 4 Dec.
+  Now the adapter replays its failed replies the moment getUpdates proves the path healthy again; a reply refused just before
+  that moment is replayed when its failure is recorded; and no replay runs while the adapter is still degraded. Tests:
+  `tests/gateway/test_aqeelos_send_path_recovered_redeliver.py` (4; all fail without the change).

@@ -1,0 +1,150 @@
+diff --git a/gateway/platforms/base.py b/gateway/platforms/base.py
+index e45de7c1..f5eadcc9 100644
+--- a/gateway/platforms/base.py
++++ b/gateway/platforms/base.py
+@@ -245,6 +245,25 @@ def _aq_inflight_done(adapter, jid):
+         logger.debug("[%s] inflight journal: could not settle %s", getattr(adapter, "name", "?"), jid, exc_info=True)
+ 
+ 
++_AQ_REDELIVER_TASKS: set = set()
++
++
++def _aq_redeliver_after_recovery(adapter) -> None:
++    """aqeelos:send-path-recovered-redeliver: a reply refused with ``send_path_degraded`` was only retried when a NEW adapter
++    replaced this one, so a Telegram adapter that recovered in place left it failed until the next
++    restart (a DM reply lost on 6 Dec 2026). Replay this identity's failed rows now."""
++    redeliver = getattr(getattr(adapter, "gateway_runner", None), "_redeliver_failed_obligations_for_platform", None)
++    if not callable(redeliver):
++        return
++    try:
++        task = asyncio.get_running_loop().create_task(
++            redeliver(adapter.platform, profile=getattr(adapter, "_owner_profile", None)))
++    except RuntimeError:
++        return
++    _AQ_REDELIVER_TASKS.add(task)
++    task.add_done_callback(_AQ_REDELIVER_TASKS.discard)
++
++
+ # aqeelos:inflight-batch: a text chunk is journaled the moment it enters the batch window, not when the batch is
+ # flushed. Telegram has already acked it by then, so an engine that froze inside the window lost it for good
+ # (Elkiya, 6 Dec 2026: a DM at 13:33 sat in the window when the event loop froze at 13:33:40). The batch's entries
+@@ -4655,7 +4674,7 @@ class BasePlatformAdapter(ABC):
+                 redeliver = getattr(
+                     self.gateway_runner, "_redeliver_failed_obligations_for_platform", None)
+                 live = self._final_delivery_adapter(event.source)
+-                if live is not delivery_adapter and callable(redeliver):
++                if (live is not delivery_adapter or live.send_path_degraded is not True) and callable(redeliver):  # aqeelos:send-path-recovered-redeliver
+                     await redeliver(event.source.platform,
+                                     profile=getattr(delivery_adapter, "_owner_profile", None))
+             elif classify_dead_error(error) is None:  # a dead chat is never retried: no timer to wake
+diff --git a/gateway/run_startup.py b/gateway/run_startup.py
+index 29b2c475..65c2286b 100644
+--- a/gateway/run_startup.py
++++ b/gateway/run_startup.py
+@@ -530,6 +530,9 @@ class GatewayStartupMixin:
+         """Replay one adapter identity's transient failures after reconnect: the startup sweep cannot
+         claim live-owner rows, so ``send_path_degraded`` responses would otherwise stay failed until
+         the next restart. Best-effort; reuses the startup redelivery contract."""
++        live = (getattr(self, "_profile_adapters", {}).get(profile, {}) if profile else getattr(self, "adapters", {})).get(platform)
++        if getattr(live, "send_path_degraded", False) is True:  # aqeelos:send-path-recovered-redeliver: the recovery replays them
++            return 0
+         try:
+             from gateway.delivery_ledger import ledger_enabled, sweep_failed_for_runtime
+             if not await asyncio.to_thread(ledger_enabled):
+diff --git a/plugins/platforms/telegram/adapter.py b/plugins/platforms/telegram/adapter.py
+index 95c4bb9e..2a8fc47c 100644
+--- a/plugins/platforms/telegram/adapter.py
++++ b/plugins/platforms/telegram/adapter.py
+@@ -1759,6 +1759,9 @@ class TelegramAdapter(TelegramHeldInboundMixin, TelegramTopicRoutingMixin, BaseP
+             self._write_runtime_status_safe(
+                 "connected", platform_state="connected", error_code=None, error_message=None,
+             )
++        if self._send_path_degraded:  # aqeelos:send-path-recovered-redeliver: replies refused while degraded go out now
++            from gateway.platforms.base import _aq_redeliver_after_recovery
++            _aq_redeliver_after_recovery(self)
+         self._send_path_degraded = False
+         return True
+ 
+diff --git a/tests/gateway/test_aqeelos_send_path_recovered_redeliver.py b/tests/gateway/test_aqeelos_send_path_recovered_redeliver.py
+new file mode 100644
+index 00000000..1871a071
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_send_path_recovered_redeliver.py
+@@ -0,0 +1,77 @@
++"""aqeelos:send-path-recovered-redeliver: a reply Telegram refused while its path was degraded goes out once the path recovers.
++
++Elkiya, 6 Dec 2026: a DM reply written at 16:15 WIB failed with send_path_degraded while polling reconnected. The ledger only
++replayed such a row when a NEW adapter replaced the old one, and Telegram recovered in place, so the reply sat unsent. Rows that
++were replayed went out right after a degraded-mode reconnect, failed again and spent their 3 attempts: five replies were
++abandoned that day."""
++import asyncio
++from types import SimpleNamespace
++from unittest.mock import AsyncMock
++
++from gateway import delivery_ledger
++from gateway.config import Platform
++from gateway.platforms import base
++from gateway.platforms.base import BasePlatformAdapter, SendResult
++from gateway.run_startup import GatewayStartupMixin
++from plugins.platforms.telegram.adapter import TelegramAdapter
++
++
++def _polling(degraded, calls):
++    """A bare Telegram adapter whose getUpdates just made its first round-trip of generation 1."""
++    return SimpleNamespace(
++        _teardown_started=False, _polling_progress_accepting=True, _polling_generation=1,
++        _polling_progress_event=asyncio.Event(), name="Telegram", _polling_network_error_count=1,
++        _polling_last_progress_monotonic=0.0, _polling_conflict_recovery_generation=None, _polling_conflict_count=0,
++        _send_path_degraded=degraded, _running=True, has_fatal_error=False,
++        _write_runtime_status_safe=lambda *a, **k: calls.append("status"))
++
++
++def test_a_recovered_path_replays_the_replies_it_refused(monkeypatch):
++    calls = []
++    monkeypatch.setattr(base, "_aq_redeliver_after_recovery", lambda adapter: calls.append("redeliver"))
++    adapter = _polling(True, calls)
++    assert TelegramAdapter._record_polling_progress(adapter, 1)
++    assert calls == ["status", "redeliver"] and adapter._send_path_degraded is False
++    calls.clear()
++    assert TelegramAdapter._record_polling_progress(adapter, 1)
++    assert calls == [], "a healthy path does not sweep on every getUpdates"
++
++
++def test_the_replay_runs_for_this_bot_identity():
++    async def run():
++        redeliver = AsyncMock(return_value=1)
++        adapter = SimpleNamespace(platform=Platform.TELEGRAM, _owner_profile="ops",
++                                  gateway_runner=SimpleNamespace(_redeliver_failed_obligations_for_platform=redeliver))
++        base._aq_redeliver_after_recovery(adapter)
++        await asyncio.sleep(0)
++        redeliver.assert_awaited_once_with(Platform.TELEGRAM, profile="ops")
++        base._aq_redeliver_after_recovery(SimpleNamespace(platform=Platform.TELEGRAM, gateway_runner=None))  # no runner: no-op
++    asyncio.run(run())
++
++
++def test_no_replay_while_the_adapter_is_still_degraded(monkeypatch):
++    swept = []
++    monkeypatch.setattr(delivery_ledger, "ledger_enabled", lambda: True)
++    monkeypatch.setattr(delivery_ledger, "sweep_failed_for_runtime", lambda platform, profile=None: swept.append(platform) or [])
++    runner = SimpleNamespace(adapters={Platform.TELEGRAM: SimpleNamespace(send_path_degraded=True)}, _profile_adapters={})
++    assert asyncio.run(GatewayStartupMixin._redeliver_failed_obligations_for_platform(runner, Platform.TELEGRAM)) == 0
++    assert swept == [], "a send now would fail too and spend one of the row's attempts"
++    runner.adapters[Platform.TELEGRAM].send_path_degraded = False
++    asyncio.run(GatewayStartupMixin._redeliver_failed_obligations_for_platform(runner, Platform.TELEGRAM))
++    assert swept == ["telegram"]
++
++
++def test_a_reply_refused_just_before_the_path_recovered_is_replayed(monkeypatch):
++    monkeypatch.setattr(delivery_ledger, "mark_failed", lambda oid, error: None)
++    redeliver = AsyncMock(return_value=1)
++    adapter = SimpleNamespace(send_path_degraded=False, _owner_profile=None,
++                              gateway_runner=SimpleNamespace(_redeliver_failed_obligations_for_platform=redeliver))
++    adapter._final_delivery_adapter = lambda source: adapter
++    event = SimpleNamespace(source=SimpleNamespace(platform=Platform.TELEGRAM))
++    refused = SendResult(success=False, error="send_path_degraded", retryable=True)
++    asyncio.run(BasePlatformAdapter._finalize_delivery_obligation(adapter, "o1", refused, event, adapter))
++    redeliver.assert_awaited_once_with(Platform.TELEGRAM, profile=None)
++    redeliver.reset_mock()
++    adapter.send_path_degraded = True  # still degraded: the recovery replays it
++    asyncio.run(BasePlatformAdapter._finalize_delivery_obligation(adapter, "o1", refused, event, adapter))
++    redeliver.assert_not_awaited()

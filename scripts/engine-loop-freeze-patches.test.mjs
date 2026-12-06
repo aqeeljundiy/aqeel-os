@@ -13,7 +13,7 @@ const between=(s,a,b)=>{const i=s.indexOf(a);assert.ok(i>=0,a);const j=s.indexOf
 const PY=process.env.PYTHON||'python3',python=(()=>{try{execFileSync(PY,['--version'],{stdio:'pipe'});return true}catch{return false}})();
 const run=py=>execFileSync(PY,['-c',py],{encoding:'utf8'});
 
-const owner=read('2026-12-06-watchdog-lock-owner.patch'),idle=read('2026-12-06-change-watcher-idle.patch'),batch=read('2026-12-06-inflight-batch.patch'),stopSettles=read('2026-12-06-text-burst-stop-settles.patch');
+const owner=read('2026-12-06-watchdog-lock-owner.patch'),idle=read('2026-12-06-change-watcher-idle.patch'),batch=read('2026-12-06-inflight-batch.patch'),stopSettles=read('2026-12-06-text-burst-stop-settles.patch'),redeliver=read('2026-12-06-send-path-recovered-redeliver.patch');
 
 test('the liveness dump lists held locks after the event loop thread',()=>{
  assert.match(added(owner,'gateway/shutdown_watchdog.py'),/^        lines\.extend\(_aq_lock_owners\(names\) or \["  \(none\)"\]\)$/m)});
@@ -82,3 +82,8 @@ print(done, hasattr(second, "_aq_batch_jids"))`);
 
 test('a /stop that drops held bubbles settles their journal entries',()=>{
  assert.match(stopSettles,/^-    pending\.pop\(session_key, None\)\n\+    dropped = pending\.pop\(session_key, None\)\n\+    if dropped is not None:.*\n\+        from gateway\.platforms\.base import _aq_batch_settle\n\+        _aq_batch_settle\(adapter, dropped\)$/m)});
+
+test('a reply Telegram refused while degraded is replayed once the path recovers, never while it is still degraded',()=>{
+ assert.match(added(redeliver,'plugins/platforms/telegram/adapter.py'),/^        if self\._send_path_degraded:.*\n            from gateway\.platforms\.base import _aq_redeliver_after_recovery\n            _aq_redeliver_after_recovery\(self\)$/m);
+ assert.match(added(redeliver,'gateway/run_startup.py'),/^        if getattr\(live, "send_path_degraded", False\) is True:.*\n            return 0$/m);
+ assert.match(redeliver,/^-                if live is not delivery_adapter and callable\(redeliver\):\n\+                if \(live is not delivery_adapter or live\.send_path_degraded is not True\) and callable\(redeliver\):/m)});
