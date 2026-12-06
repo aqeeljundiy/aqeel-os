@@ -30,3 +30,12 @@ assert.ok(src.includes("if(!once[a]?.queue){if(String(pick(c,'display.busy_input
 // 1 Dec 2026: lower excessive max_turns / delegation.max_iterations caps once per agent; values raised later stay
 assert.ok(src.includes("if(!once[a]?.turnCap){")&&src.includes("changes.push(['agent.max_turns','80'])")&&src.includes("changes.push(['delegation.max_iterations','80'])"),'excessive max_turns caps lowered once per agent');
 console.log('agent-defaults-idempotent ok');
+// 4 Dec 2026: several bubbles that finish one thought get one reply: the burst window (4 s after each bubble, at most 15 s) is
+// set once per agent, and a value a person set stays
+{const {BURST,burstChanges}=await import('../app/agent-defaults.mjs');
+ assert.deepEqual(burstChanges({}),BURST,'a new agent gets the burst window');
+ assert.deepEqual(BURST,[['display.busy_text_debounce_seconds','4'],['display.busy_text_hard_cap_seconds','15']]);
+ assert.ok(Number(BURST[0][1])>0.35,'longer than the engine default, which is what switches the idle-chat hold on (text-burst patch)');
+ assert.deepEqual(burstChanges({display:{busy_text_debounce_seconds:2,busy_text_hard_cap_seconds:8}}),[],'a person\'s values stay');
+ assert.ok(src.includes("if(!once[a]?.burst){changes.push(...burstChanges(c));"),'set once per agent');
+ console.log('agent-defaults burst ok')}
