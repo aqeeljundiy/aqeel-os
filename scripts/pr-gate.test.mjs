@@ -43,6 +43,8 @@ test('the workflow runs from main and never gives the pull request\'s code a tok
  assert.match(y,/pull_request_target:/);assert.match(y,/^permissions: \{\}$/m);assert.doesNotMatch(y,/secrets\./);assert.doesNotMatch(y,/(contents|pull-requests|actions|checks|statuses): write/);
  const gate=y.slice(y.indexOf('  fixer-gate:'),y.indexOf('  tests-from-main:')),tests=y.slice(y.indexOf('  tests-from-main:'));
  assert.doesNotMatch(gate,/head\.sha|head\.ref/,'the judging job never checks out the pull request');assert.doesNotMatch(tests,/GITHUB_TOKEN|github\.token/);assert.equal((y.match(/persist-credentials: false/g)||[]).length,3);
+ // a draft is skipped, and marking it ready judges it again: both jobs, and ready_for_review stays a trigger
+ assert.match(y,/types: \[[^\]]*ready_for_review/);for(const j of [gate,tests])assert.match(j,/^    if: \$\{\{ !github\.event\.pull_request\.draft \}\}$/m);assert.equal((y.match(/^    if: /gm)||[]).length,2,'no other condition skips a job');
  for(const u of y.match(/uses: \S+/g))assert.match(u,/@[0-9a-f]{40}$/,u+' is pinned by commit');
  const co=await readFile(new URL('../.github/CODEOWNERS',import.meta.url),'utf8'),cfg=JSON.parse(await readFile(new URL('../.github/fixer-gate.json',import.meta.url),'utf8'));
  assert.match(co,/^\*\s+@\w+/m);for(const n of DEFAULTS.never)assert.match(co,new RegExp('^/'+n.replace(/[.]/g,'\\.')+'\\s+@','m'),n+' has an owner');
