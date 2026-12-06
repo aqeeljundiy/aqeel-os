@@ -110,3 +110,19 @@ test('a left-behind file that later layers also changed gets every layer back',(
   const r=applyLayers(E,[p1,p2]);assert.deepEqual(r.applied,['2026-11-11-a.patch','2026-11-12-b.patch'],JSON.stringify(r));
   assert.equal(readFileSync(path.join(E,'w.js'),'utf8'),fin);assert.match(readFileSync(path.join(E,'f.py'),'utf8'),/TWO/);
  }finally{rmSync(T,{recursive:true,force:true})}});
+
+// 6 Dec 2026 (v0.23.6): a version copy that layers on another one (route-person-waiting on route-order) was checked on the bare
+// engine, where the lines it edits are not there yet, so a clean update to that version always called it a misfit
+test('layered version copies: the later copy is checked on top of the earlier one, and both are in place the second time',()=>{const s=setup();
+ writeFileSync(path.join(s.E,'f.py'),BASE.replace('three','tres'));s.git('commit','-qam','new engine');
+ const V=path.join(s.P,'v9.9.9');mkdirSync(V);const vp=n=>path.join(V,path.basename(n));
+ writeFileSync(path.join(s.E,'f.py'),BASE.replace('three','TRES').replace('seven','seven\nextra'));writeFileSync(vp(s.p1),s.git('diff'));s.git('commit','-qam','v1');
+ writeFileSync(path.join(s.E,'f.py'),BASE.replace('three','3').replace('seven','seven\nextra'));writeFileSync(vp(s.p2),s.git('diff'));s.git('reset','-q','--hard','HEAD~1');
+ const r=applyWithVariants(s.E,[s.p1,s.p2],f=>[vp(f)]);
+ assert.deepEqual([r.applied,r.misfit],[[path.basename(s.p1),path.basename(s.p2)],[]],JSON.stringify(r));assert.deepEqual(r.variant,{[path.basename(s.p1)]:'v9.9.9',[path.basename(s.p2)]:'v9.9.9'});
+ assert.equal(s.f(),LAYERED);
+ const again=applyWithVariants(s.E,[s.p1,s.p2],f=>[vp(f)]);assert.deepEqual([again.applied,again.misfit,again.inPlace.length],[[],[],2],JSON.stringify(again));
+ // only the older copy in: the newer one goes on top
+ s.git('checkout','-q','f.py');execFileSync('git',['-C',s.E,'-c','core.autocrlf=false','apply',vp(s.p1)]);
+ const half=applyWithVariants(s.E,[s.p1,s.p2],f=>[vp(f)]);assert.deepEqual([half.inPlace,half.applied,half.misfit],[[path.basename(s.p1)],[path.basename(s.p2)],[]]);assert.equal(s.f(),LAYERED);
+ s.done()});
