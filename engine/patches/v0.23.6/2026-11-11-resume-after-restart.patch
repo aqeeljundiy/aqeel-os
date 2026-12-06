@@ -1,0 +1,17 @@
+diff --git a/agent/completion_notices/rendering.py b/agent/completion_notices/rendering.py
+index 774d56c..eaf40c7 100644
+--- a/agent/completion_notices/rendering.py
++++ b/agent/completion_notices/rendering.py
+@@ -274,7 +274,11 @@ def _recovery_lines(evt: dict) -> list[str]:
+     if not evt.get("last_known_status"):
+         return []
+     lines = [f"Last persisted unit status: {evt['last_known_status']} (before owner exit; not current liveness). "
+-             "Unrecorded outcomes remain unknown; inspect evidence before retrying side effects."]
++             "Unrecorded outcomes remain unknown; inspect evidence before retrying side effects.",
++             "This work was cut off by a restart and nobody else will pick it up. Act on it NOW in this turn: "
++             "check the transcripts and working tree below, resume each unfinished task where it stopped "
++             "(re-dispatch it; do not redo work that is already committed, merged or pushed), and tell the "
++             "person in this chat what was cut off and what you resumed - or why you did not."]
+     tails = evt.get("transcript_tails") or {}
+     for index, path in (evt.get("task_transcripts") or {}).items():
+         lines.append(f"Task index {index} transcript (may be incomplete): {path}")

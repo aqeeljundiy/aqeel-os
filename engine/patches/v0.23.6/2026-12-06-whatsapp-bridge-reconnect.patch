@@ -1,0 +1,156 @@
+diff --git a/plugins/platforms/whatsapp/adapter.py b/plugins/platforms/whatsapp/adapter.py
+index fbdc953..0aaca91 100644
+--- a/plugins/platforms/whatsapp/adapter.py
++++ b/plugins/platforms/whatsapp/adapter.py
+@@ -9,6 +9,7 @@ import platform
+ import re
+ import signal
+ import subprocess
++import time
+ from contextlib import contextmanager, suppress
+ from functools import wraps
+ from pathlib import Path
+@@ -1326,8 +1327,40 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
+                 logger.debug("Could not get WhatsApp chat info for %s: %s", chat_id, e)
+         return {"name": chat_id, "type": "dm"}
+ 
++    # aqeelOS, 6 Dec 2026: a bridge that stays "disconnected" (or gives no /health answer) is as broken as one that exited.
++    # On 5 Dec WhatsApp refused the bridge's reconnects for two hours while this adapter, which had adopted the bridge,
++    # still reported connected: nothing reconnected it and no alert saw it. The same retryable fatal error as an exit
++    # sends it to the reconnect watcher, whose connect() restarts a bridge that is not connected.
++    _BRIDGE_STUCK_S = 300
++    _BRIDGE_HEALTH_EVERY_S = 60
++
++    async def _check_bridge_stuck(self) -> Optional[str]:
++        now = time.monotonic()
++        if now - (getattr(self, "_bridge_health_at", None) or -1e9) < self._BRIDGE_HEALTH_EVERY_S:
++            return None
++        self._bridge_health_at = now
++        try:
++            ok, data = await self._probe_bridge_health()
++            status = (data or {}).get("status", "unknown") if ok else "HTTP error"
++        except Exception as exc:
++            status = f"no answer ({type(exc).__name__})"
++        if status == "connected":
++            self._bridge_down_since = None
++            return None
++        since = getattr(self, "_bridge_down_since", None)
++        if since is None:
++            self._bridge_down_since = now
++            return None
++        if now - since < self._BRIDGE_STUCK_S or self.has_fatal_error:
++            return None
++        message = f"WhatsApp bridge not connected for {int(now - since)} s (status: {status}); reconnecting it."
++        logger.error("[%s] %s", self.name, message)
++        self._set_fatal_error("whatsapp_bridge_disconnected", message, retryable=True)
++        await self._notify_fatal_error()
++        return message
++
+     async def _report_bridge_exit(self) -> bool:
+-        bridge_exit = await self._check_managed_bridge_exit()
++        bridge_exit = await self._check_managed_bridge_exit() or await self._check_bridge_stuck()
+         if bridge_exit:
+             print(f"[{self.name}] {bridge_exit}")
+         return bool(bridge_exit)
+diff --git a/tests/gateway/test_aqeelos_whatsapp_bridge_stuck.py b/tests/gateway/test_aqeelos_whatsapp_bridge_stuck.py
+new file mode 100644
+index 0000000..050b058
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_whatsapp_bridge_stuck.py
+@@ -0,0 +1,96 @@
++"""aqeelOS, 6 Dec 2026: a WhatsApp bridge that stays disconnected is reconnected like one that exited.
++
++On 5 Dec WhatsApp refused the bridge's reconnects (405) for two hours. The adapter had adopted the running bridge, so
++it never saw a process exit, kept reporting connected, and nothing reconnected it. Now a bridge whose /health is not
++"connected" (or gives no answer) for _BRIDGE_STUCK_S gets the same retryable fatal error as an exited bridge.
++"""
++from unittest.mock import AsyncMock
++
++import pytest
++
++from tests.gateway.test_whatsapp_connect import _make_adapter
++
++
++class Clock:
++    def __init__(self):
++        self.t = 1000.0
++
++    def __call__(self):
++        return self.t
++
++
++def _stuck_adapter(monkeypatch, answers):
++    from plugins.platforms.whatsapp import adapter as wa
++    clock = Clock()
++    monkeypatch.setattr(wa.time, "monotonic", clock)
++    adapter = _make_adapter()
++    adapter._running = True
++    handler = AsyncMock()
++    adapter.set_fatal_error_handler(handler)
++    it = iter(answers)
++
++    async def probe():
++        a = next(it)
++        if isinstance(a, Exception):
++            raise a
++        return a
++    adapter._probe_bridge_health = probe
++    return adapter, clock, handler
++
++
++@pytest.mark.asyncio
++async def test_disconnected_for_five_minutes_is_a_retryable_fatal_error(monkeypatch):
++    down = (True, {"status": "disconnected"})
++    adapter, clock, handler = _stuck_adapter(monkeypatch, [down] * 7)
++    assert await adapter._report_bridge_exit() is False          # first sight: the clock starts
++    for _ in range(4):
++        clock.t += 60
++        assert await adapter._report_bridge_exit() is False      # 1-4 min: a reconnect blip, left alone
++    clock.t += 60
++    assert await adapter._report_bridge_exit() is True           # 5 min
++    assert adapter.fatal_error_code == "whatsapp_bridge_disconnected"
++    assert adapter.fatal_error_retryable is True
++    handler.assert_awaited_once()
++
++
++@pytest.mark.asyncio
++async def test_a_bridge_that_does_not_answer_counts_as_down(monkeypatch):
++    adapter, clock, handler = _stuck_adapter(monkeypatch, [TimeoutError()] * 7)
++    for _ in range(6):
++        await adapter._report_bridge_exit()
++        clock.t += 60
++    assert adapter.fatal_error_code == "whatsapp_bridge_disconnected"
++    handler.assert_awaited_once()
++
++
++@pytest.mark.asyncio
++async def test_connected_again_resets_the_clock_and_health_is_asked_once_a_minute(monkeypatch):
++    down, up = (True, {"status": "disconnected"}), (True, {"status": "connected"})
++    asked = []
++    adapter, clock, handler = _stuck_adapter(monkeypatch, [down, down, down, up, down, down, down, down])
++    real = adapter._probe_bridge_health
++
++    async def counting():
++        asked.append(clock.t)
++        return await real()
++    adapter._probe_bridge_health = counting
++    for _ in range(3):
++        await adapter._report_bridge_exit()
++        await adapter._report_bridge_exit()                      # same minute: not asked again
++        clock.t += 120
++    assert len(asked) == 3
++    await adapter._report_bridge_exit()                          # connected: reset
++    for _ in range(4):
++        clock.t += 60
++        assert await adapter._report_bridge_exit() is False      # the clock started over at the last "disconnected"
++    assert adapter.fatal_error_code is None
++    handler.assert_not_awaited()
++
++
++@pytest.mark.asyncio
++async def test_the_poll_loop_stops_on_it(monkeypatch):
++    adapter, clock, handler = _stuck_adapter(monkeypatch, [])
++    adapter._http_session = object()
++    adapter._check_bridge_stuck = AsyncMock(return_value="WhatsApp bridge not connected for 300 s")
++    await adapter._poll_messages()                                # returns instead of polling a dead bridge forever
++    adapter._check_bridge_stuck.assert_awaited()

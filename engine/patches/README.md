@@ -430,3 +430,72 @@ v0.23.3.
   Now the adapter replays its failed replies the moment getUpdates proves the path healthy again; a reply refused just before
   that moment is replayed when its failure is recorded; and no replay runs while the adapter is still degraded. Tests:
   `tests/gateway/test_aqeelos_send_path_recovered_redeliver.py` (4; all fail without the change).
+
+## v0.23.6: every patch for the next engine (6 Dec 2026)
+
+The engine check for v0.23.6 (a6d60eda) reported 24 aqeelOS changes that did not fit (19 patches, 5 text-edit fixes). v0.23.6
+moved many modules into packages and left shims at the old paths (`scripts/move/generate_shims.py`): `tools/mcp_*` →
+`tools/mcp/`, `tools/environments/*` → `terminal_backends/`, `tools/browser_session_lifecycle.py` → `browser/session_lifecycle.py`,
+`tools/process_registry_notifications.py` → `agent/completion_notices/rendering.py`, the toolset resolver → `tools/toolsets.py`,
+and a persistence layer (`authority_persistence(...).admissions`, `persistence.runtime`) replaced `hermes_state_runtime`.
+`v0.23.6/` holds each fix written for that code, under the same name. Nothing here touches the live engine (v0.22.5): the
+originals and the `v0.23.3/` copies are unchanged, and a copy is only used on an engine at least that version.
+
+Ported (same behaviour, new places):
+- engine-hand-edits: from the v0.23.3 copy; the credential-file, file-sync and SSH hunks and their test moved to
+  `terminal_backends/`; the skills cache key and the bridge's IPv4-first lines found their new anchors.
+- harness-idle-stop: the idle stop moved to `browser/session_lifecycle.py` (`stop_idle_harness_daemons`, run by the janitor).
+- resume-after-restart: `agent/completion_notices/rendering.py`.
+- mcp-oauth-no-retry: `tools/mcp/discovery.py`; upstream still raises `OAuthNonInteractiveError` on every discovery pass.
+- route-order: the v0.23.3 copy plus the settle call's new indentation in `turn_api_error.py`.
+- route-person-waiting: the new `try_activate_fallback(..., message=, final=)` signature and its settle path.
+- telegram-dedup: upstream now dedupes an exact redelivery (the message id is the admission request id), but an unchanged edit
+  still gets its own `edit_revision` id, so the patch stays.
+- cron-recovery-scope: one import more; upstream's recovery still runs the tail without the secret scope.
+- restart-continue: the same rules on the persistence layer (`authority_persistence`, `admission_row`, `AuthorityRefusal`); its
+  test is rewritten for upstream's `owner` fixture. Upstream still pauses a person's turn left `unknown`.
+- telegram-ip-cooldown, text-burst, change-watcher-idle, inflight-batch: the same code at the new anchors.
+- watchdog-lock-owner: upstream writes the dump in `_write_watchdog_dump` (the loop section, then faulthandler, then the stderr
+  copy); the held-lock section is added to the loop section, so both copies carry it. The test reads both copies.
+
+Partly upstream (the copy keeps only what upstream lacks):
+- channel-resume-continue: upstream's `build_resume_recovery_note` now continues the interrupted task instead of asking what to
+  do next, so the wording part is gone; the `gateway_resume_continue` switch stays (restart-continue reads it).
+- send-path-recovered-redeliver: upstream replays the finals refused while degraded on the degraded → healthy edge, and re-arms
+  that sweep for a failure recorded after it (`plugins/platforms/telegram/telegram_send_path_recovery.py`). It still replays
+  after a reconnect that came back degraded (`run_adapters.py`), which used up the rows' attempts on 6 Dec, so the copy keeps
+  only that guard in `_redeliver_failed_obligations_for_platform`. Tests: 2.
+- whatsapp-bridge-reconnect: upstream asks WhatsApp Web and the Baileys list at once, ignores an `isLatest: false` answer and
+  keeps the last good version (`createVersionSelector`), so the bridge part is gone. The adapter still trusts an adopted bridge
+  that stays disconnected, so `_check_bridge_stuck` and its 4 tests stay.
+
+- admission-conflict-bound: the engine code applies as it is, but its test imported `tools.async_delegation` and
+  `tools.process_registry`, which v0.23.6's test run refuses as moved (`agent.subagents.background`,
+  `terminal_backends.process_registry`): the copy changes only those two imports.
+
+Applied as they are (no copy needed): delivery-probe(-document, -caption), telegram-cross-topic-digest, whatsapp-join-invite (it
+only failed behind the misfits before it), inbound-no-pickle, text-burst-stop-settles. From their
+v0.23.3 copies: uploads-readable, whatsapp-observe-group, inflight-inbound. Still upstream (the v0.23.3 empty copies, checked
+on v0.23.6): mcp-sse-event-cap (`tools/mcp/transport.py`), drain-counts-delegations, shared-route-automation (wakes route by
+session key), telegram-reply-expected (`group_reply_expected`), watchdog-loop-stack (`loop_thread_id`).
+
+The text-edit fixes (step 15, `scripts/engine-fixes-patch.mjs`):
+- oauth-keep-tokens-same-client and platform-toolset-excludes: an entry for the moved file (`tools/mcp/oauth.py`,
+  `tools/toolsets.py`), the old one only where its text still is (`ifHas`).
+- turn-retry-once: the context-overflow helper is imported from `gateway/run_turn_context_overflow.py`.
+- pause-confirm: `/pause` is `agent.estop.pause_command` now; the same rule (a plain /pause only explains, `/pause all` pauses).
+- cron-owner-store-same-path: retired where upstream compares stores with `persistence.serves_same_store` (v0.23.3 on): a new
+  `unless` field skips a fix where upstream's own fix is. platform-toolset-excludes and oauth-keep-tokens-same-client are gated
+  on their function being defined in the old file, not on the edit's place, so a changed place on an older engine still reports.
+- `scripts/engine-fixes.test.py`: the moved modules are loaded from their new files; `cron/__init__` now imports the scheduler,
+  which imports names back from `scheduler_script`, so the script test imports the package first.
+- Three fixes whose file is gone in v0.23.6 were skipped without a word (a missing file is not a misfit): mcp-auth-park-fast
+  (`tools/mcp/errors.py`), quiet-usage-sync (`terminal_backends/file_sync.py`) and mcp-no-loopback-proxy
+  (`tools/mcp/transport.py`) now have entries for their new files. `scripts/engine-fixes.test.py` finds the moved modules.
+
+A fix to the patch step too: a version copy that edits lines an earlier patch adds (route-person-waiting on route-order) was
+checked on the bare engine, so it could never fit. `applyWithVariants` now picks each patch's candidate in order on scratch
+copies of the files they touch, each on top of the ones before it. And a copy made for the engine's version (or an older version
+folder it is at least) is tried before the original, which can still apply there and be wrong (admission-conflict-bound above);
+on v0.22.5 no copy is that old, so nothing changes there. The engine's version comes from its git tags; `engine-sim.sh`'s copy
+has none, so the sim names it (`AQ_ENGINE_SIM_VERSION`) (`scripts/engine-patch-layers.test.mjs`).
