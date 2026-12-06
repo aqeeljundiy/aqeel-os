@@ -315,3 +315,23 @@ journal's own fallback already did. Files written before the change still load. 
 through two `UPGRADES` entries; this patch only changes the reader's two lines inside the 11-29 patch's own code, so the same file
 fits v0.23.3 (no copy needed). Checked against the live engine's `gateway/platforms/base.py` (read-only, 5 Dec): the upgrade's text
 is there once. Test: `scripts/kept-messages-no-pickle.test.mjs` (the Python part needs python3; CI runs it).
+
+## 2026-12-06-whatsapp-bridge-reconnect.patch (6 Dec 2026, applied by step 17b, layered on the earlier WhatsApp patches)
+
+Donna's WhatsApp was down from 22:33 UTC on 5 Dec to 00:20 UTC on 6 Dec (the owner's "show my scheds" and the 7:00 morning
+brief got nothing). WhatsApp closed the connection (500), then refused every reconnect with 405: the bridge announced the
+WhatsApp Web version from Baileys' published list, which now answers 404 (resolving with `error` set, not throwing), so the
+library's months-old default `2.3000.1035194821` went out while WhatsApp Web was at `2.3000.1057574009`. The engine had adopted
+the running bridge at its start, so it saw no process exit, kept reporting WhatsApp connected, and nothing reconnected it.
+- `scripts/whatsapp-bridge/bridge_helpers.js` `currentWAVersion`, used by `bridge.js`: WhatsApp Web's own current version first
+  (`fetchLatestWaWebVersion`), the Baileys list only when it is current; a 404 default is a failure, so the resolver keeps the last
+  good version.
+- `plugins/platforms/whatsapp/adapter.py` `_check_bridge_stuck`, on every pass of the poll loop: the bridge's `/health` is asked
+  once a minute; not `connected` (or no answer) for 5 minutes gives the same retryable fatal error as an exited bridge
+  (`whatsapp_bridge_disconnected`), so the reconnect watcher connects again and `connect()` restarts a bridge that is not connected.
+  A reconnect blip under 5 minutes is left alone.
+Made against the live engine's files (all earlier patches applied) and applied there on 6 Dec (backups `*.bak-20261206-*`); the
+new code runs from the next engine restart. Engine tests in the patch: `scripts/whatsapp-bridge/bridge_helpers.version.test.mjs`
+(5) and `tests/gateway/test_aqeelos_whatsapp_bridge_stuck.py` (4); the engine's other WhatsApp tests fail the same 31 ways on a
+Windows copy with and without it. aqeelOS test: `scripts/whatsapp-bridge-reconnect-patch.test.mjs` (runs the patch's own code;
+the Python part needs python3). Not checked against v0.23.3.
