@@ -164,7 +164,7 @@ export function createRunGates({rq:queue=null,limitsText=null,strict=async()=>({
  const key=(a,id)=>a+'/'+id;
  const tail=async f=>{try{const h=await open(f,'r');try{const {size}=await h.stat();const n=Math.min(size,LOG_TAIL),b=Buffer.alloc(n);await h.read(b,0,n,size-n);return b.toString('utf8')}finally{await h.close()}}catch{return ''}};
  const jobRow=(a,j)=>(db.jobs[key(a,j.id)]||={name:'',runs:0,skips:0,by:{},since:now()});
- const reasonShort={backoff:'the AI service asked for a pause',limits:'posting limits',nothing:'nothing to do',cadence:'nothing-to-do skip (no check)'};
+ const reasonShort={backoff:'the AI service asked for a pause',limits:'posting limits',nothing:'nothing to do',cadence:'nothing-to-do skip (no check)',early:'run early by the owner'};
 
  // the 30-minute rule: the schedule's cadence when it applies to this job (starts the AI more often than every 30 minutes, has no
  // check script, no event rule, was not kept by the person, the rule is on), else null
@@ -192,7 +192,12 @@ export function createRunGates({rq:queue=null,limitsText=null,strict=async()=>({
    if(why==='cadence'){const h=Math.floor(t/HOUR),b=row.hours||={};b[h]=(b[h]||0)+1;for(const k of Object.keys(b))if(h-k>KEEP_HOURS)delete b[k]}await save().catch(()=>{});
    return text+'\n{"wakeAgent": false}'};
   let limits='';try{
-   if(nothing)return await skip('nothing','aqeelOS run check: this schedule\'s own check found nothing to do, so no run started.');
+   // the quiet streak (schedule-review.mjs "gone quiet"): when the check started finding nothing, and how often since; a real run ends it
+   if(nothing){row.quietSince??=t;row.quietN=(row.quietN||0)+1;return await skip('nothing','aqeelOS run check: this schedule\'s own check found nothing to do, so no run started.')}
+   manualAsked=takeManual(a,jobId);
+   // the owner ran it early from the schedule review ("Run it now"): the clock run it replaced (within 2 h of its time) is skipped once
+   const early=db.rules[key(a,jobId)]?.early;if(early&&!manualAsked){if(t>early.due+2*HOUR)delete db.rules[key(a,jobId)].early;
+    else if(t>=early.due-2*HOUR){delete db.rules[key(a,jobId)].early;return await skip('early','aqeelOS run check: no run started. It ran early on '+new Date(early.at).toISOString().slice(0,10)+' (the owner said Run it now in the schedule review), and that run took this one\'s place.')}}
    const hold=job?backoffUntil({job,logText:await tail(path.join(home(a),'logs','agent.log')),now:t}):null;
    if(hold){const mins=Math.max(1,Math.ceil((hold.t-t)/60e3));
     return await skip('backoff','aqeelOS run check: no run started, '+hold.src+'. It is over in about '+mins+' min; the schedule tries again at its next time.')}
@@ -203,12 +208,12 @@ export function createRunGates({rq:queue=null,limitsText=null,strict=async()=>({
     if(pd&&!pd.allow)return await skip('limits','aqeelOS run check: no run started, the posting limits do not allow a post now. '+pd.reason);
     if(pd&&limitsText)limits=await limitsText(a,pk).catch(()=>'')}
    // the 30-minute rule: no check of its own and no event rule, so at most one start per 30 minutes
-   const asked=manualAsked=takeManual(a,jobId),cad=asked?null:await unchecked(a,job);
+   const asked=manualAsked,cad=asked?null:await unchecked(a,job);
    if(cad!=null&&row.lastRunAt&&t-row.lastRunAt<SLOT_MS)return await skip('cadence','aqeelOS run check: no run started. This schedule starts every '+cad+' min and has no check that says whether there is anything to do, so it starts at most once every '+MIN_CADENCE+' minutes ('+Math.round((t-row.lastRunAt)/60e3)+' min since the last start).')
   }catch(e){log('run gate '+a+'/'+jobId+': '+e.message)}
   // the engine's room (run-queue.mjs): a schedule waits while the engine carries too many runs; Run now does not wait
   let waitNote='';if(queue&&!manualAsked){try{const w=await queue.slot('schedule',{label:a+' "'+(row.name||jobId)+'"'});if(w.waitedMs>=60e3)waitNote='aqeelOS run check: waited '+Math.round(w.waitedMs/60e3)+' min for the engine to have room'+(w.forced?' (started anyway)':'')+'.\n'}catch{}}
-  row.runs++;row.lastRunAt=now();await save().catch(()=>{});
+  row.runs++;row.lastRunAt=now();delete row.quietSince;delete row.quietN;await save().catch(()=>{});
   return waitNote+(limits?limits.replace(/\n?\{"wakeAgent": (?:true|false)\}\s*$/,'')+'\n':'aqeelOS run check: clear to run.\n')+'{"wakeAgent": true}'}
 
  // the kinds a schedule posts: [] = the agent's one rule (a schedule marked as posting, or run through the posting gate), null = it does not post.
@@ -301,4 +306,6 @@ export function createRunGates({rq:queue=null,limitsText=null,strict=async()=>({
   if(!/^[\w-]{1,64}$/.test(jobId)||!/^[a-z0-9][a-z0-9_-]{0,80}$/.test(a))throw Error('Unknown schedule');
   const f=path.join(home(a),'scripts',CHECK_PREFIX+jobId+'.sh');await mkdir(path.dirname(f),{recursive:true});await writeFile(f,checkBody({runCheck,agent:a,home:home(a),data:DATA,job:jobId,checks:s.checks+(/--dms/.test(s.checks)?' --max-idle 60':'')}),{mode:0o700});await chmod(f,0o700);
   r.check={at:now(),checks:s.checks};await save();return {ok:true,checks:s.checks,what:s.what}}
- return {check,install,view,offAll,needs,pending,decide,noteManual,gateName:id=>GATE_PREFIX+id+'.sh'}}
+ // the schedule review's "Run it now" (schedule-review.mjs): the clock run due at `due` is skipped once, since the early run took its place
+ async function ranEarly(a,id,due){await load();if(!Number.isFinite(due))return;(db.rules[key(a,id)]||={}).early={due,at:now()};await save()}
+ return {check,install,view,offAll,needs,pending,decide,noteManual,ranEarly,gateName:id=>GATE_PREFIX+id+'.sh'}}

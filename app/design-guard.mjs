@@ -46,6 +46,9 @@ export const eventHelp=()=>EVENTS.map(e=>e.id+' ('+e.what+')').join('; ');
 // the rule, in every agent's context (server.mjs writeAgentContext): short, every word is paid on every turn
 export const RULE_LINES=['','## Automations: choose the trigger first','',
  'Before you build anything that runs by itself, say what starts the work and take the first that fits: 1) an event aqeelOS already sees, such as a payment paid or a message or comment arriving (my_schedules on_event); 2) a script on a timer with no AI, when the job is to run a command and pass on what it prints (my_schedules script); 3) a no-AI check in front of the AI, when there is only sometimes something to do (my_schedules checks or check_script); 4) the AI on a timer, only when every run needs judgement. Tell the person in one sentence which you chose and why. Never write a schedule whose job is "run this and repeat the output".'];
+// 5 Dec 2026 (schedule-review.mjs): Threads was switched off only in an agent's own pace.json, so its schedules and their watchdog ran on for days.
+// Its own lines (RULE_LINES has a word budget); server.mjs writeAgentContext puts them right after RULE_LINES
+export const PAUSE_RULE_LINES=['','To turn work off (a channel, a client, a topic), pause its schedules with my_schedules pause and say why: a flag file of your own is not enough, aqeelOS and the owner only see what is paused. A schedule that watches or reports on other schedules names them in watches.'];
 // what the two schedule tools add to their descriptions and schemas
 export const TOOL_HELP=' Choose the trigger first: on_event starts it when something happens, script runs a command with no AI, checks or check_script decide without AI whether the AI starts; a plain prompt on a timer is for work that needs judgement every run. Say which you chose in why. Events: '+eventHelp()+'.';
 export const TOOL_PROPS={
@@ -56,7 +59,9 @@ export const TOOL_PROPS={
  checks:{type:'string',description:'a standard no-AI check before each start; the AI starts only when there is something: --dms (unread DMs), --comments (unanswered Tebar comments), --posting (posting limits allow a post), --new-since file:<path in your folder> (the file changed), --max-idle <minutes> (a safety run)'},
  check_script:{type:'string',description:'your own no-AI check: a command inside your own folder; the AI starts only when it prints something, and gets what it printed'},
  on_event:{type:'array',items:{type:'string',enum:EVENT_IDS},description:'start when one of these happens instead of on the clock. With script: the script runs at once (no AI; schedule is then optional and only a slow safety run). With prompt: the schedule starts at once; its clock is the slow safety run (hourly or slower)'},
- accept_cost:{type:'boolean',description:'only when the person, told that it starts the AI every few minutes with nothing to check, still wants it'}};
+ accept_cost:{type:'boolean',description:'only when the person, told that it starts the AI every few minutes with nothing to check, still wants it'},
+ watches:{type:'array',items:{type:'string'},description:'for a watchdog, health check or report about other schedules: the ids (or exact names) of the schedules it watches. When they are all paused, aqeelOS asks the owner whether to pause this one too'},
+ early:{type:'boolean',description:'with checks or check_script, for a daily, weekly or monthly schedule: true when its check only reads, so aqeelOS may run the check before the due time and ask the owner to run it now when the work is already ready'}};
 
 const clip=(s,n)=>{s=String(s??'');return s.length>n?s.slice(0,n-1)+'…':s};
 const sha=s=>createHash('sha1').update(String(s)).digest('hex');
@@ -206,7 +211,7 @@ export function createDesignGuard({HERMES_HOME,DATA,WORK,PORT=4400,sig=()=>'',ow
  const home=a=>a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);
  const key=(a,id)=>a+'/'+id;
  let db=null,cache=null;
- const load=async()=>{if(!db){db=await readStore(FILE);db.triggers||={};db.kept||={}}return db};
+ const load=async()=>{if(!db){db=await readStore(FILE);db.triggers||={};db.kept||={};db.watches||={};db.early||={};db.paused||={}}return db};
  const save=async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(db,null,1))};
  const exists=f=>stat(f).then(()=>true,()=>false);
  const put=async(a,name,body)=>{const f=path.join(home(a),'scripts',name);await mkdir(path.dirname(f),{recursive:true});await writeFile(f,body,{mode:0o700});await chmod(f,0o700).catch(()=>{});return name};
@@ -239,7 +244,20 @@ export function createDesignGuard({HERMES_HOME,DATA,WORK,PORT=4400,sig=()=>'',ow
  // schedule, deliver, script, keep, drop, prefix, checks, check_script, on_event, accept_cost, why); cur: the job as it is (edit).
  // Answers {refuse} (nothing was made; the text says what to call instead), {done} (made here, no schedule needed) or
  // {body, after}: body = fields to add to the engine call, after(job) = what is written once the job exists; it returns the lines for the agent.
- async function before(a,args={},cur=null,{tool='my_schedules',by=''}={}){await load();
+ // what the schedule review reads (schedule-review.mjs): what each schedule watches, whose check may run early, and why each was paused
+ // (my_schedules pause: a pause with a reason is intended, never a problem). Kept apart from triggers, which a later change replaces.
+ async function marks(){await load();return {watches:{...db.watches},early:{...db.early},paused:{...db.paused}}}
+ async function mark(a,id,args={}){await load();const k=key(a,id),out=[];
+  if(args.watches!=null){const l=[...new Set([].concat(args.watches).flatMap(x=>String(x).split(',')).map(s=>s.trim().slice(0,80)).filter(Boolean))].slice(0,30);
+   if(l.length){db.watches[k]=l;out.push('It watches '+l.join(', ')+': when they are all paused, aqeelOS asks the owner whether to pause this one too.')}else delete db.watches[k]}
+  if(args.early!=null){if(args.early===true||String(args.early)==='true'){if(await hasCheck(a,id)){db.early[k]={at:now()};out.push('Its check may run before its time: when the work is ready early, aqeelOS asks the owner whether to run it now.')}else out.push('early needs a check (checks or check_script): not set.')}else delete db.early[k]}
+  await save();return out}
+ async function notePause(a,id,why,by){await load();db.paused[key(a,id)]={why:clip(why,300),by:clip(by,80),at:now()};await save()}
+ async function noteResume(a,id){await load();if(db.paused[key(a,id)]){delete db.paused[key(a,id)];await save()}}
+ // watches and early are written once the schedule exists, whatever the rest of the review decided
+ async function before(a,args={},cur=null,opt={}){const r=await before0(a,args,cur,opt);if(!r?.after||(args.watches==null&&args.early==null))return r;
+  const af=r.after;return {...r,after:async j=>{const l=await af(j);if(j?.id)l.push(...await mark(a,j.id,args));return l}}}
+ async function before0(a,args={},cur=null,{tool='my_schedules',by=''}={}){await load();
   const act=args.action==='create'?'create':'edit',has=k=>args[k]!=null&&String(args[k]).trim()!=='',o=await own(a),dir=path.join(WORK,base(a));
   const why=String(args.why||'').replace(/\s+/g,' ').trim(),fields={action:act,...(cur?{id:cur.id}:{}),...Object.fromEntries(['name','schedule','deliver'].filter(has).map(k=>[k,String(args[k])]))};
   try{
@@ -422,5 +440,5 @@ export function createDesignGuard({HERMES_HOME,DATA,WORK,PORT=4400,sig=()=>'',ow
   for(const f of await readdir(d).catch(()=>[])){if(!/^aq-(script|job)-[\w-]+\.sh$/.test(f))continue;const p=path.join(d,f);
    const t=withRepeatGuard(await readFile(p,'utf8').catch(()=>''));if(t){await writeFile(p,t,{mode:0o700}).catch(()=>{});n++}}}
   if(n)log('design guard: '+n+' script-only schedule(s) now send the same text at most once in 20 hours');return n}
- return {before,engineCall,upgradeScripts,classifyJob:async(a,j)=>classify({prompt:j.prompt,schedule:j.schedule,no_agent:!!j.no_agent,hasCheck:await hasCheck(a,j.id)||!!(await ownScript(a,j.script)),hasEvent:(await eventsOf(a,j.id)).length>0}),
+ return {before,marks,mark,notePause,noteResume,engineCall,upgradeScripts,classifyJob:async(a,j)=>classify({prompt:j.prompt,schedule:j.schedule,no_agent:!!j.no_agent,hasCheck:await hasCheck(a,j.id)||!!(await ownScript(a,j.script)),hasEvent:(await eventsOf(a,j.id)).length>0}),
   ownScript,adviceFor,convert,review,needs,decide,triggers,hooksOf,removeHook,listLines,setTrigger}}

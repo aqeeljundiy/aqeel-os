@@ -54,6 +54,8 @@ export function personNeed(x){const k=x?.kind,t=[x?.title,x?.missing,x?.text].fi
   case 'cadence':return 'For each schedule: add a check, or keep it as it is.';
   // schedules that mostly woke the AI for nothing in the last 7 days (design-guard.mjs)
   case 'design':return 'For each schedule: apply the better design, or keep it as it is.';
+  // schedules that no longer make sense (schedule-review.mjs): watching paused work, gone quiet, doubled, input paused, ready early
+  case 'review':return 'For each schedule: answer its question. Nothing changes until you do.';
   case 'instructions':return 'Read the new instructions and approve or decline them.';
   // the fixer's fixes wait as branches until it has a GitHub token (issues.mjs, fixer-git.mjs)
   // a Google Cloud project with its APIs off (google-tools.mjs offSeen): only someone who owns that project can switch them on
@@ -139,7 +141,8 @@ export function createBottlenecks({DATA,dash,listAgents,names,onInfo=async()=>{}
  async function failedSchedules(){if(Date.now()-sched.at<120000)return sched.items;const out=[];
   for(const a of await listAgents().catch(()=>[])){let l;try{l=await dash('/cron/jobs?profile='+encodeURIComponent(a))}catch{continue}
    // a run that failed, or one that ran but could not deliver its result in the last day (1 Nov 2026: that one was in no list)
-   for(const j of (Array.isArray(l)?l:l?.jobs||[])){if(j.enabled===false)continue;const bad=j.last_status&&!/^(ok|success|completed?)$/i.test(j.last_status),undel=!bad&&j.last_delivery_error&&j.last_run_at&&Date.now()-new Date(j.last_run_at)<864e5;
+   // a paused schedule is meant to be off (5 Dec 2026, schedule-review.mjs): its last failure is not a problem for anyone now
+   for(const j of (Array.isArray(l)?l:l?.jobs||[])){if(j.enabled===false||j.state==='paused')continue;const bad=j.last_status&&!/^(ok|success|completed?)$/i.test(j.last_status),undel=!bad&&j.last_delivery_error&&j.last_run_at&&Date.now()-new Date(j.last_run_at)<864e5;
     if(bad||undel)out.push({agent:a,id:j.id,name:j.name||j.prompt?.slice(0,60)||'A schedule',status:bad?j.last_status:'not delivered',error:String(bad?j.last_error||'':'It ran, but the result could not be delivered: '+j.last_delivery_error).slice(0,300),at:j.last_run_at})}}
   sched={at:Date.now(),items:out};return out}
  // the list for one person: system items (admins) and reports from the agents they may use

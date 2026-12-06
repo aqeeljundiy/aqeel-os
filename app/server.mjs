@@ -141,7 +141,7 @@ import net from 'node:net';
 net.setDefaultAutoSelectFamilyAttemptTimeout(4000);
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {createDesignGuard,RULE_LINES as DESIGN_RULE_LINES} from './design-guard.mjs';   // better design by default (12 Nov 2026)
+import {createDesignGuard,RULE_LINES as DESIGN_RULE_LINES,PAUSE_RULE_LINES} from './design-guard.mjs';   // better design by default (12 Nov 2026)
 import {createAgentVersions,VERSION_TOOLS} from './agent-versions.mjs';   // self-repair kit (workstream E)
 import {createPluginSync} from './plugin-sync.mjs';import {createAgentLive} from './agent-live.mjs';import {createGroupReplies} from './group-replies.mjs';
 import {createBillionContext} from './billion-context.mjs';
@@ -399,6 +399,7 @@ async function displayName(a){const i=String((await readIds())[a]?.name||'').tri
    paragraphs although aqeelOS shows formatting. Each agent gets the engine's own override with the truth. */
 import {CHAT_HINT} from './chat-hint.mjs';
 import {formPaths,uploadBudget} from './multipart.mjs';   // a member's upload is checked on its bytes, all uploads share one budget (audit triage row 4)
+import {createScheduleReview} from './schedule-review.mjs';   // schedules that no longer make sense, asked once a day (5 Dec 2026)
 const uploads=uploadBudget();
 async function ensureChatHint(a){const cfgFile=path.join(a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a),'config.yaml');const y=await readFile(cfgFile,'utf8').catch(()=>'');
  // app chats (api_server) and scheduled runs that show their result in the app (delivered "local") read the same way
@@ -477,7 +478,7 @@ async function writeAgentContext(){const all=await listAgents();const names={};f
     'The person named these and said what each is for. When they mention one by its name ("from my work account") or the job fits its note, use that account (account in the google_* tools); when it is unclear which one, ask.',...gacc]:[]),
    '','## Your instructions','',
    'Your standing instructions are your SOUL. When the person who owns you gives you a new rule, limit, target or correction, change it with change_instructions (from aqeelos-notify): edit the rule where it is written, so each rule is said once. Never append an "override" section, never edit SOUL.md directly, and never keep rules, caps or limits in memory or in a separate decisions file: aqeelOS keeps the history of your instructions with who decided what and when, and that is the one place for decisions. Run reports and logs go to your log channel, not into your instructions.',
-   ...DESIGN_RULE_LINES,
+   ...DESIGN_RULE_LINES,...PAUSE_RULE_LINES,
    '','## Keep schedules tidy','',
    'Whenever you create or change a schedule, give it a clear title the person understands without opening it (no codes like "x3"), then call organize_schedule (from aqeelos-notify) with its id, the folder it belongs to (the client or project, for example a client name, Personal Finance or a product; reuse an existing folder when one fits) and one plain sentence on what it does and why. When asked to tidy up, move, rename or explain schedules, do the same for each one.',
    '','## Your other chats','',
@@ -928,7 +929,7 @@ const news=createNews({DATA});
 // what this install has, for the one button of a need (need-action.mjs): connected apps, who is signed in, signed-out AI accounts
 // (12 Nov 2026: a button is only offered when it will start: signin = a sign-in page can open for that agent's copy)
 async function needCtx(){const [m,a,ag,g]=await Promise.all([access.list('mcp').catch(()=>({items:[]})),accountsApi.known().catch(()=>[]),listAgents().catch(()=>[]),access.list('google').catch(()=>({items:[]}))]);return {google:(g.items||[]).map(x=>({id:x.id,users:(x.users||[]).map(y=>({id:y.id}))})),agents:ag.map(id=>({id,name:agentName(id)})),mcp:(m.items||[]).map(x=>({id:x.id,label:x.label,detail:x.detail||'',users:(x.users||[]).map(y=>({id:y.id,name:y.name,signed:!!y.signed,signin:!!y.signin}))})),accounts:a}}
-async function needsFor(u){const admin=users.isAdmin(u);if(admin)await freshSignins();const items=await bottlenecks.list({admin,uid:admin?null:u.id,mayUse:a=>!users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),a),signins:admin?[...signinsDue.values()]:[],invites:admin?users.expiredInvites():[],accounts:admin?await accountsApi.signedOut().catch(()=>[]):[],channels:admin?await channelAttention(false).catch(()=>[]):[]});const mayU=a=>!users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),a);items.push(...await accessAsk.open(admin?()=>true:mayU).catch(()=>[]));items.push(...await conflicts.open(mayU,admin).catch(()=>[]));items.push(...await questions.open(mayU,admin).catch(()=>[]));items.push(...await runGates.needs(admin).catch(()=>[]));items.push(...await designGuard.needs(admin).catch(()=>[]));items.push(...await help.items(u).catch(()=>[]));
+async function needsFor(u){const admin=users.isAdmin(u);if(admin)await freshSignins();const items=await bottlenecks.list({admin,uid:admin?null:u.id,mayUse:a=>!users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),a),signins:admin?[...signinsDue.values()]:[],invites:admin?users.expiredInvites():[],accounts:admin?await accountsApi.signedOut().catch(()=>[]):[],channels:admin?await channelAttention(false).catch(()=>[]):[]});const mayU=a=>!users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),a);items.push(...await accessAsk.open(admin?()=>true:mayU).catch(()=>[]));items.push(...await conflicts.open(mayU,admin).catch(()=>[]));items.push(...await questions.open(mayU,admin).catch(()=>[]));items.push(...await runGates.needs(admin).catch(()=>[]));items.push(...await designGuard.needs(admin).catch(()=>[]));items.push(...await scheduleReview.needs(admin).catch(()=>[]));items.push(...await help.items(u).catch(()=>[]));
     for(const {a,p:pr} of await instructions.openProposals(await listAgents()).catch(()=>[]))if(admin||users.agentOwner(a)===u.id)items.push({id:'instr|'+a+'|'+pr.id,kind:'instructions',agent:a,pid:pr.id,title:(NAMES[a]||a)+': new instructions wait for your approval',detail:pr.why,created:pr.at,from:null});
     // member sees only what they can act on
     const issueList=items.some(x=>issueOfAlert(x))?(await issues.list().catch(()=>({items:[]}))).items:[];
@@ -1545,7 +1546,7 @@ const kirimdev=createKirimdev({onEvent:(a,ev)=>emitEvent(a,ev),DATA,docLinks,pro
 /* Tebar webhooks (tebar.mjs, 11 Nov 2026): POST /hooks/tebar/<agent>, signed with the secret the person pasted. Failed posts
    and expired or disconnected accounts are alerts (Health, Bottlenecks, the alert chat); comments, DMs and the other
    events picked are a notice in the bell of the agent's owner (admins for the main agents) */
-const eventRuns=createEventRuns({DATA,trigger:async(a,id)=>{runGates.noteManual(a,id);const r=await fetch(DASH.origin+'/api/cron/jobs/'+encodeURIComponent(id)+'/trigger?profile='+encodeURIComponent(a),{method:'POST',headers:{'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(90000)});if(!r.ok)throw Error('the engine answered '+r.status)}});
+const jobTrigger=async(a,id)=>{runGates.noteManual(a,id);const r=await fetch(DASH.origin+'/api/cron/jobs/'+encodeURIComponent(id)+'/trigger?profile='+encodeURIComponent(a),{method:'POST',headers:{'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(90000)});if(!r.ok)throw Error('the engine answered '+r.status)},eventRuns=createEventRuns({DATA,trigger:jobTrigger});
 const emitEvent=(a,ev)=>Promise.allSettled([eventRuns.fire(a,ev),eventHooks.fire(a,ev)]);   // every event of design-guard.mjs EVENTS passes here: a schedule's run and a script hook can both start from it
 // a finished schedule is an event too (schedule-finish.mjs): rules with "after" chain schedules
 const scheduleFinish=createScheduleFinish({HERMES_HOME,watched:()=>eventRuns.watched(),onEvent:(a,ev)=>emitEvent(a,ev),log:m=>console.log(m)});
@@ -1969,6 +1970,10 @@ const designGuard=createDesignGuard({HERMES_HOME,DATA,WORK:path.join(homedir(),'
  ownOf:async a=>{const c=await readConfig(a).catch(()=>null)||{};return {user:pick(c,'terminal.backend')==='ssh'?String(pick(c,'terminal.ssh_user')||''):'',cwd:String(pick(c,'terminal.cwd')||path.join(homedir(),'workspaces',String(a).split('--')[0]))}},
  jobs:a=>versions.myJobs(a),updateJob:(a,id,up)=>versions.updateJob(a,id,up),record:(a,e)=>versions.noteSelfChange(String(a).split('--')[0],{...e,by:'aqeelOS',undoable:false}),
  eventRules:{get:async a=>(await eventRuns.view()).rules[a]||[],set:(a,l)=>eventRuns.setRules(a,l)}});
+// the schedule review: a yes pauses through my_schedules (a version with undo) or runs it now in place of its next clock run; one message a day to the owner
+const scheduleReview=createScheduleReview({DATA,homes:()=>agentLive.homes(),skipAgent:a=>isTestAgent(a),names:a=>agentName(a),marks:()=>designGuard.marks(),send:t=>ownerSend(t,'telegram'),local:t=>localAt(t,tzNow),
+ pause:async(a,id,why,by)=>{const r=await versions.mySchedules(a,{action:'pause',id,why},{by});if(r?.isError)throw Error(r.text)},runNow:async(a,id,due)=>{await jobTrigger(a,id);await runGates.ranEarly(a,id,due)}});
+if(LIVE_APP)rec.add('schedule review',{run:()=>scheduleReview.tick(),reads:['jobs'],every:3600e3,why:'the full review once a day per agent'});
 if(LIVE_APP)setTimeout(()=>designGuard.upgradeScripts().catch(e=>console.log('design guard upgrade: '+e.message)),60000).unref?.();
 const agentCare=createAgentCare({HERMES_HOME,DATA,fpKey:()=>agentLive.key(),teamOf:async a=>((await issues.policy())?.teams||[]).find(t=>(t.agents||[]).includes(a))?.name||null,WORK:path.join(homedir(),'workspaces'),homes:()=>agentLive.homes(),readConfig,pick,jobs:a=>versions.myJobs(a),updateJob:(a,id,up)=>versions.updateJob(a,id,up),
  record:(a,e)=>versions.noteSelfChange(a,{...e,by:'aqeelOS',undoable:false}),notices:agentLive,extraRetired:async()=>JSON.parse(await readFile(path.join(DATA,'retired-setup.json'),'utf8').catch(()=>'[]'))});
@@ -2367,7 +2372,7 @@ const abilitiesRoutes=createAbilitiesRoutes({agentReload,agentDefaults,channelId
 const instructionsRoutes=createInstructionsRoutes({accountsApi,backupModels,bottlenecks,cfgLimit,channelAttention,code,DATA,DESKTOP_RELEASES,displayName,help,instructions,listAgents,localAppVersions,n8n,NAMES,needsFor,newerApp,readBody,releaseAppVersions,security,send,signinsDue,teamFolders,users,versions});
 const accessRoutes=createAccessRoutes({access,accessAsk,agentAccess,bottlenecks,conflicts,connAccounts,connections,DATA,keysId,labels,listAgents,NAMES,questions,readBody,send,shareLevels,users});
 const mcpSecretsRoutes=createMcpSecretsRoutes({access,browserAsks,browserCardSeen,channelList,displayName,freshSignins,HERMES_HOME,listAgents,localBrowser,MCP_OAUTH_BASE,memberSecretName,NAMES,optins,ownsAgent,readBody,saveSecret,screens,secretAsks,secretDir,secretHow,security,send,sharing,signinsAt:()=>signinsAt,signinsDue,slackClientFor,startSignin,users,whyOf});
-const schedulesRoutes=createSchedulesRoutes({designGuard,postingLimits,readBody,relay,schedules,send,users});
+const schedulesRoutes=createSchedulesRoutes({designGuard,postingLimits,readBody,relay,schedules,send,users,review:scheduleReview});
 const identitiesRoutes=createIdentitiesRoutes({accountsApi,billion,builtins,channels,connect,DASH,DASH_TOKEN,DATA,designGuard,displayName,explain,graphify,HERMES_HOME,keysId,labels,listAgents,listAllProfiles,NAMES,okProfile,ownsAgent,pausedLoad,platCache,readBody,readIds,reconnectOne,restartGateway,runGates,security,send,setChannelOn,setDisplayName,starters,usage,users,waitingNow,withIds,writeIds});
 const hooksRoutes=createHooksRoutes({agentAccess,agentLive,customerTools:()=>customerTools,designGuard,groupReplies:createGroupReplies({readConfig,setKey,versions,restartNow:why=>restartGateway(why,{wait:true}),pid:gatewayPid,python:enginePython,mirror:teamPost.mirror,nameOf:a=>NAMES[a]||a}),HOOKS,issues,kirimdev,paymentCallbacks,pressKey,proxy,readBody,readRaw,send,smokeWatch,teamView,tebar,versions,WA_CLOUD});
 const oauthCallbackRoutes=createOAuthCallbackRoutes({DASH,DASH_TOKEN,esc,gconnect,googleConnected,HERMES_HOME,listAllProfiles,msconnect,NAMES,PUBLIC_URL,security,sharing,signinFlows:()=>signinFlows,writeAgentContext});
