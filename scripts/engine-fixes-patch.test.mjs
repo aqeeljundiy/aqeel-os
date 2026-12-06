@@ -36,7 +36,17 @@ test('the pool fix is made once on the older engine (one entry, not two)',()=>{
 });
 
 test('a place found nowhere is reported, never patched halfway',()=>{
- const r=fixFile('hermes_cli/tools_config.py','def nothing():\n    pass\n');assert.equal(r.out,null);assert.equal(r.errors.length,1);
+ // the file still holds the resolver (v0.22.5, v0.23.3) but not the fix's place
+ const r=fixFile('hermes_cli/tools_config.py','import os\ndef _get_platform_tools(config, platform):\n    pass\n');assert.equal(r.out,null);assert.equal(r.errors.length,1);
+});
+
+test('v0.23.6: a fix whose module moved is made in the new file and skipped quietly in the shim; upstream\'s own fix skips ours',()=>{
+ for(const f of ['tools/mcp/oauth.py','tools/toolsets.py','tools/mcp/errors.py','terminal_backends/file_sync.py','tools/mcp/transport.py'])assert.ok(FILES.includes(f),f);
+ assert.deepEqual(fixFile('hermes_cli/tools_config.py','"""Shim: the resolver moved to tools.toolsets."""\nfrom tools.toolsets import *\n').errors,[]);
+ assert.deepEqual(fixFile('tools/mcp_oauth.py','from tools.mcp.oauth import *\n').errors,[]);
+ const owner=n=>n.startsWith('a schedule run accepts the owner store');
+ assert.ok(!fixFile('cron/scheduler.py','            if not persistence.serves_same_store(db, owner[0].db):\n').errors.some(owner),'upstream compares the store itself');
+ assert.ok(fixFile('cron/scheduler.py','def tick():\n    pass\n').errors.some(owner),'neither the old check nor upstream\'s: still a misfit');
 });
 
 test('the webhook route list fits both engines, and the signature check needs no engine helper',()=>{

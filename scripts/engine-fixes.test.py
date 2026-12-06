@@ -22,13 +22,19 @@ def load(mod, rel):
     return m
 
 
+def moved(old, new):
+    """v0.23.6 moved modules into packages and left shims at the old paths: the fix lives where the code is (6 Dec 2026)."""
+    return new if os.path.exists(os.path.join(FIXED, new)) else old
+
+
 tests = []
 test = tests.append
 
 
 @test
 def webhook_excludes_admin_tools_without_limiting_future_connectors():
-    m = load('hermes_cli.tools_config', 'hermes_cli/tools_config.py')
+    rel = moved('hermes_cli/tools_config.py', 'tools/toolsets.py')
+    m = load(rel[:-3].replace('/', '.'), rel)
     admins = {'aqeelos-notify', 'aqeelos-self', 'aqeelos-code'}
     c = {'mcp_servers': {n: {'url': 'http://localhost:9999/mcp'} for n in admins | {'future-app'}},
          'platform_toolset_excludes': {'webhook': sorted(admins)}}
@@ -273,9 +279,31 @@ def deleted_state_db_is_logged_once_with_its_path():
 
 
 @test
+def a_plain_pause_from_a_chat_only_explains_pause_all_pauses():
+    src = open(os.path.join(FIXED, "gateway/run_busy.py")).read()
+    assert "aqeelos:pause-confirm" in src
+    if "from agent.estop import pause_command" not in src:
+        return  # older engines: the fix sits in the handler itself; its text is checked above
+    import asyncio, agent.estop as estop
+    m = load("gateway.run_busy", "gateway/run_busy.py")
+    calls, state = [], [None]
+    orig = (estop.pause_command, estop.get_state)
+    estop.pause_command, estop.get_state = (lambda a: calls.append(a) or "done"), (lambda: state[0])
+    try:
+        run = lambda args: asyncio.run(m.GatewayBusySessionMixin._handle_pause_command(None, types.SimpleNamespace(get_command_args=lambda: args)))
+        assert "EVERY agent" in run("") and "EVERY agent" in run("lunch") and calls == []
+        assert run("all lunch") == "done" and calls == ["lunch"]
+        assert run("off") == "done" and calls[-1] == "off"
+        state[0] = {"reason": "x"}
+        assert "already paused" in run("")
+    finally:
+        estop.pause_command, estop.get_state = orig
+
+
+@test
 def oauth_tokens_survive_a_resaved_secret_for_the_same_client():
     import json, pathlib
-    m = load("aq_mcp_oauth", "tools/mcp_oauth.py")
+    m = load("aq_mcp_oauth", moved("tools/mcp_oauth.py", "tools/mcp/oauth.py"))
     home = os.path.join(TMP, "oauth-home")
     os.makedirs(os.path.join(home, "mcp-tokens"))
     st = m.HermesTokenStorage("slack-as2", hermes_home=home)
@@ -440,7 +468,7 @@ def telegram_media_downloads_wait_longer_and_retry():
 
 @test
 def a_wrapped_401_at_start_parks_at_once():
-    m = load("aq_mcp_errors", "tools/mcp_tool_errors.py")
+    m = load("aq_mcp_errors", moved("tools/mcp_tool_errors.py", "tools/mcp/errors.py"))
     e = ConnectionError("MCP server 'higgsfield': both Streamable HTTP and SSE transports failed (Streamable HTTP: Server returned an error response (HTTP 401 from POST https://mcp.higgsfield.ai/mcp)")
     assert m._classify_mcp_failure(e) == "permanent"
 
@@ -458,6 +486,7 @@ def a_wrapped_401_at_start_parks_at_once():
 @test
 def script_schedules_do_not_inherit_the_model_proxy():
     # 19 Nov 2026 (i24e19fb5): a daily approval script went through billion-context's proxy and failed when it was down
+    import cron  # v0.23.6 (6 Dec 2026): cron/__init__ imports scheduler, which imports names back from scheduler_script
     m = load('cron.scheduler_script', 'cron/scheduler_script.py')
     bili = types.ModuleType('aq_test_bili')
     bili._ENV_ROUTED_KEYS = ("HTTPS_PROXY",)

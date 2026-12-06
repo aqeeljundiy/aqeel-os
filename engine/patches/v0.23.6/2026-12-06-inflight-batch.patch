@@ -1,0 +1,153 @@
+diff --git a/gateway/platforms/base.py b/gateway/platforms/base.py
+index fad2fbc..aaa84b3 100644
+--- a/gateway/platforms/base.py
++++ b/gateway/platforms/base.py
+@@ -245,6 +245,21 @@ def _aq_inflight_done(adapter, jid):
+         logger.debug("[%s] inflight journal: could not settle %s", getattr(adapter, "name", "?"), jid, exc_info=True)
+ 
+ 
++# aqeelos:inflight-batch: a text chunk is journaled the moment it enters the batch window, not when the batch is
++# flushed. Telegram has already acked it by then, so an engine that froze inside the window lost it for good
++# (Elkiya, 6 Dec 2026: a DM at 13:33 sat in the window when the event loop froze at 13:33:40). The batch's entries
++# are settled in handle_message, right after the merged message is journaled in their place.
++def _aq_batch_note(adapter, pending, event):
++    jid = _aq_inflight_note(adapter, event)
++    if jid:
++        pending.__dict__.setdefault("_aq_batch_jids", []).append(jid)
++
++
++def _aq_batch_settle(adapter, event):
++    for jid in event.__dict__.pop("_aq_batch_jids", None) or ():
++        _aq_inflight_done(adapter, jid)
++
++
+ def _aq_inflight_after(adapter, event, jid):
+     """Settle *jid* when its handling ends: now, or when the session task started for it finishes."""
+     if not jid:
+@@ -2813,6 +2828,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
+                 existing.extend_media(event)
+             existing.absorb_turn_input(event)
+         existing._last_chunk_len = len(event.text or "")  # type: ignore[attr-defined]
++        _aq_batch_note(self, existing, event)
+         prior_task = self._pending_text_batch_tasks.get(key)
+         if prior_task and not prior_task.done():
+             prior_task.cancel()
+@@ -4244,6 +4260,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
+         # aqeelos:inflight-inbound: on disk until handled, so an engine that dies holding it hands it on
+         _aq_inflight_recover_soon(self)
+         _aq_jid = _aq_inflight_note(self, event)
++        _aq_batch_settle(self, event)  # aqeelos:inflight-batch: its chunks' entries, now that the batch has its own
+         try:
+             await self._aq_handle_message_body(event)
+         finally:
+diff --git a/tests/gateway/test_aqeelos_inflight_batch.py b/tests/gateway/test_aqeelos_inflight_batch.py
+new file mode 100644
+index 0000000..c88b6c7
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_inflight_batch.py
+@@ -0,0 +1,105 @@
++"""aqeelos:inflight-batch: a text chunk is on disk from the moment it enters the batch window.
++
++Elkiya, 6 Dec 2026: a Telegram DM arrived seconds before the event loop froze. It was waiting in the text batch
++window, which the inflight journal did not cover; Telegram had already acked it, so the restarted engine never saw it."""
++import asyncio
++import os
++import subprocess
++from types import SimpleNamespace
++
++import pytest
++
++from gateway.platforms import base
++from gateway.platforms.event import MessageEvent
++
++
++def _dead_pid():
++    p = subprocess.Popen(["true"])
++    p.wait()
++    return p.pid
++
++
++def _event(text, mid):
++    from gateway.config import Platform
++    from gateway.session import SessionSource
++    return MessageEvent(text=text, message_id=mid,
++                        source=SessionSource(platform=Platform.DISCORD, chat_id="42", chat_type="dm", user_id="42"))
++
++
++class _Batcher:
++    """The real batch window and handle_message entry on a bare adapter whose flush timer never fires."""
++    _SPLIT_THRESHOLD = 4000
++    _enqueue_text_event = base.BasePlatformAdapter._enqueue_text_event
++    _text_batch_delay_for = base.BasePlatformAdapter._text_batch_delay_for
++    handle_message = base.BasePlatformAdapter.handle_message
++
++    def __init__(self):
++        self.config = SimpleNamespace(token="fixture-token", api_key=None)
++        self.platform = SimpleNamespace(value="discord")
++        self.name = "Discord"
++        self._message_handler = object()
++        self._pending_text_batches, self._pending_text_batch_tasks = {}, {}
++        self._text_batch_delay_seconds = self._text_batch_split_delay_seconds = 3600
++        self.answered = []
++
++    def _drop_unresolved(self, event):
++        return False
++
++    def _text_batch_key(self, event):
++        return "dm:42"
++
++    async def _flush_text_batch(self, key):
++        await asyncio.sleep(3600)  # the window is open when the engine dies
++
++    async def _aq_handle_message_body(self, event):
++        self.answered.append(event.text)
++
++
++@pytest.fixture
++def held(tmp_path, monkeypatch):
++    monkeypatch.setattr(base, "_aq_held_dir", lambda: str(tmp_path))
++    monkeypatch.setattr(base, "_aq_admitted", lambda mid: False)
++    return tmp_path
++
++
++def _open_entries(f):
++    opened, done = [], set()
++    for line in open(f, encoding="ascii"):
++        kind, jid = line.split()[:2]
++        (opened.append(jid) if kind == "J" else done.add(jid))
++    return [j for j in opened if j not in done]
++
++
++async def _enqueue(adapter, *chunks):
++    for i, text in enumerate(chunks):
++        adapter._enqueue_text_event(_event(text, "m%d" % i))
++    for task in list(adapter._pending_text_batch_tasks.values()):
++        task.cancel()
++
++
++@pytest.mark.asyncio
++async def test_chunks_waiting_in_the_batch_window_are_handled_by_the_next_engine(held):
++    dying = _Batcher()
++    await _enqueue(dying, "donna i need some help.", "what is in my backlog?")
++    mine = base._aq_inflight_file(dying)
++    assert len(_open_entries(mine)) == 2
++    os.rename(mine, base._aq_inflight_file(dying, pid=_dead_pid()))
++
++    nxt = _Batcher()
++    nxt._aq_inflight_recovered = True  # this test runs the recovery itself
++    await base._aq_inflight_recover(nxt, base._aq_inflight_key(nxt))
++
++    assert nxt.answered == ["donna i need some help.", "what is in my backlog?"]
++
++
++@pytest.mark.asyncio
++async def test_flushing_the_batch_settles_its_chunks(held):
++    adapter = _Batcher()
++    await _enqueue(adapter, "one", "two")
++    merged = adapter._pending_text_batches.pop("dm:42")
++    assert merged.text.startswith("one") and "two" in merged.text
++
++    await adapter.handle_message(merged)
++
++    assert adapter.answered == [merged.text]
++    assert _open_entries(base._aq_inflight_file(adapter)) == []

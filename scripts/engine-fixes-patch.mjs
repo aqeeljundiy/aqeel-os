@@ -897,6 +897,7 @@ def _pre_tool_block(agent, ref: _ToolCallRef):
 // v0.23.3 (21 Nov 2026, AU-21): the engine P&P moved to on 20 Nov rewrote or moved the places of seven fixes. Each edit may
 // carry alts (the same change where the newer engine has it); a fix whose code moved to another file has ifHas (applies only
 // where that text still is) and a second entry for the new file. The older engine (Elkiya until it moves) is unchanged.
+// unless (6 Dec 2026, v0.23.6): a fix is skipped where that text is, for upstream's own fix of the same thing.
 {const fix=(tag,file)=>FIXES.find(f=>f.tag===tag&&(!file||f.file===file)),edit=(tag,why)=>fix(tag).edits.find(e=>e.why===why);
  const alt=(tag,why,a)=>{const e=edit(tag,why);(e.alts||=[]).push(typeof a==='function'?a(e):a)};
  // v0.23.3 does it itself (a typed reply to a person's voice note stays TEXT with the note as speech input) and uses AUDIO
@@ -959,6 +960,44 @@ def _redact_enabled() -> bool:
    to:'    if "+" in text and not keep_phone_numbers and _aq_phones_masked():  # opt-out: agent.redact_phone_policy; aqeelos:phone-redaction-setting\n'}]})}
 
 
+// v0.23.6 (6 Dec 2026): the engine moved modules into packages (tools/mcp_oauth.py is now a shim for tools/mcp/oauth.py, the
+// platform toolset resolver went to tools/toolsets.py, the context-overflow helper to gateway/run_turn_context_overflow.py, /pause
+// to agent/estop.py's pause_command) and rewrote the cron owner-store check. Same fixes at their new places.
+{const fix=(tag,file)=>FIXES.find(f=>f.tag===tag&&(!file||f.file===file)),edit=(tag,why)=>fix(tag).edits.find(e=>e.why===why);
+ const alt=(tag,why,a)=>{const e=edit(tag,why);(e.alts||=[]).push(typeof a==='function'?a(e):a)};
+ const oa=fix('aqeelos:oauth-keep-tokens-same-client','tools/mcp_oauth.py');oa.ifHas='def _invalidate_tokens_on_client_change(';
+ FIXES.push({...oa,file:'tools/mcp/oauth.py',ifHas:undefined});
+ const tc=fix('aqeelos:platform-toolset-excludes','hermes_cli/tools_config.py');tc.ifHas='\ndef _get_platform_tools(';  // the resolver, not the edit's place: a changed place still reports
+ FIXES.push({...tc,file:'tools/toolsets.py',ifHas:undefined});
+ // the helpers' old neighbour (_is_context_overflow_failure) left run_turn.py: they go in front of its first module function
+ alt('aqeelos:turn-retry-once','the helpers',e=>({from:'def _unexpected_silence_reply() -> str:\n',
+  to:'from gateway.run_turn_context_overflow import is_context_overflow_failure_result  # aqeelos:turn-retry-once'+e.to.slice(e.from.length)+'\n\ndef _unexpected_silence_reply() -> str:\n'}));
+ alt('aqeelos:pause-confirm','a plain /pause explains what it would do; /pause all [reason] does it',{
+  from:'        from agent.estop import pause_command\n        return pause_command(event.get_command_args() or "")\n',
+  to:`        from agent.estop import pause_command
+        # aqeelos:pause-confirm (21 Nov 2026): one tap on /pause in the bot's menu, next to /stop, stopped every agent on the
+        # box for an hour, customer lines included, unnoticed. Only "/pause all [reason]" pauses now; /pause alone explains.
+        args = (event.get_command_args() or "").strip()
+        if args.lower() not in {"off", "resume", "stop", "disengage"}:
+            if not (args.lower() == "all" or args.lower().startswith("all ")):
+                from agent import estop
+                if estop.get_state() is not None:
+                    return "⏸️ Everything is already paused. Send /pause off to resume."
+                return ("⚠️ /pause stops EVERY agent on this server, customer chats included, until someone sends /pause off. "
+                        "To stop only this chat, send /stop. To pause everything anyway, send: /pause all (and a reason if you like)")
+            args = args[3:].strip()
+        return pause_command(args)
+`});
+ // upstream compares the owner's store by its shared holder (persistence serves_same_store: the same file and generation, v0.23.3
+ // on), so a second handle on the owner's own state.db is accepted there: the fix is skipped where that check is (unless)
+ fix('aqeelos:cron-owner-store-same-path','cron/scheduler.py').unless='serves_same_store(';
+ // three files are gone from their old place, not shims, so the old entries found nothing and said nothing: the same edits at
+ // the new paths (the old file is missing on v0.23.6, so only one of each pair ever applies)
+ for(const [tag,from,to] of [['aqeelos:mcp-auth-park-fast','tools/mcp_tool_errors.py','tools/mcp/errors.py'],
+  ['aqeelos:quiet-usage-sync','tools/environments/file_sync.py','terminal_backends/file_sync.py'],
+  ['aqeelos:mcp-no-loopback-proxy','tools/mcp_tool_transport.py','tools/mcp/transport.py']])FIXES.push({...fix(tag,from),file:to});
+}
+
 // an engine that already has an older text of a fix gets the newer one in place (the tag alone would keep the old text, and the
 // engine check would then see the live engine differ from a clean one): {file, name, from, to}
 export const UPGRADES=[
@@ -974,7 +1013,7 @@ export const UPGRADES=[
 // one engine file's text → {out (null when nothing changed), applied:[names], errors:[text]}
 export function fixFile(file,src){let out=src;const applied=[],errors=[];
  for(const u of UPGRADES)if(u.file===file&&out.split(u.from).length===2){out=out.replace(u.from,()=>u.to);if(!applied.includes(u.name))applied.push(u.name)}
- for(const f of FIXES.filter(x=>x.file===file)){if(out.includes(f.tag)||(f.ifHas&&!out.includes(f.ifHas)))continue;let next=out,bad=null;
+ for(const f of FIXES.filter(x=>x.file===file)){if(out.includes(f.tag)||(f.ifHas&&!out.includes(f.ifHas))||(f.unless&&out.includes(f.unless)))continue;let next=out,bad=null;
   for(const e of f.edits){const u=pickEdit(next,e);if(!u){bad=f.name+': the place for '+e.why+' changed upstream';break}next=next.replace(u.from,()=>u.to)}
   if(bad)errors.push(bad);else{out=next;applied.push(f.name)}}
  return {out:applied.length?out:null,applied,errors}}
