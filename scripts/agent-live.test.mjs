@@ -220,3 +220,21 @@ b=m.loop_sample({1:pump,2:work},{1:"mcp-stderr",2:"MainThread"},c2)
 s=m.loop_summary([0.001],c1,1,a,1000.0,cpu={"MainThread":250,"mcp-stderr":0})
 print(json.dumps([a,list(c1),b,s["cpuSec"][0],"cpuSec" in m.loop_summary([],{},0,0,1.0)]))`);
  assert.deepEqual(r,[1,['MainThread | encoder.py:iterencode:200'],2,['MainThread',2.5],false])});
+test('gateway loop watch: an idle thread\'s stack is never walked, and the watch looks once a second, not 5 times (5 Dec 2026, the watch was the gateway\'s biggest Python user at peak)',()=>{
+ const py=code=>JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,importlib.util as u,types
+s=u.spec_from_file_location("g",sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)
+F=lambda f,n,l,b=None: types.SimpleNamespace(f_code=types.SimpleNamespace(co_filename="/x/"+f,co_name=n),f_lineno=l,f_back=b)
+${code}`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
+ const r=py(`walked=[]
+class Idle:
+    @property
+    def f_code(self): walked.append(1); return types.SimpleNamespace(co_filename="/x/run.py",co_name="work")
+    f_lineno=1
+    f_back=None
+work=F("json/encoder.py","iterencode",200)
+c={}
+frames={i:Idle() for i in range(1,151)}
+frames[200]=work
+n=m.loop_sample(frames,{200:"MainThread"},c,active={200})
+print(json.dumps([n,list(c),len(walked),m.LOOP_SAMPLE>=1.0]))`);
+ assert.deepEqual(r,[1,['MainThread | encoder.py:iterencode:200'],0,true])});
