@@ -74,6 +74,24 @@ test('the original wins on the engine it was written for; no copy fits means a m
  const t=setup();writeFileSync(path.join(t.E,'f.py'),'all\nnew\n');t.git('commit','-qam','x');
  const m=applyWithVariants(t.E,[t.p1],()=>[t.p2]);assert.deepEqual(m.misfit,[path.basename(t.p1)]);t.done()});
 
+test('a copy for the engine\'s own version goes before an original that still applies; a copy for a newer one does not',async()=>{
+ // 6 Dec 2026: admission-conflict-bound applied as it was on v0.23.6, but its test imported a module v0.23.6 refuses as moved
+ const {applyWithVariants}=await import('./engine-patch-layers.mjs');
+ for(const [tag,useCopy] of [['v1.2.3',true],['v1.2.2',false]]){const s=setup();s.git('tag',tag);
+  const V=path.join(s.P,'v1.2.3');mkdirSync(V);writeFileSync(path.join(s.E,'f.py'),BASE.replace('three','Three').replace('seven','seven\nextra'));
+  writeFileSync(path.join(V,path.basename(s.p1)),s.git('diff'));s.git('checkout','-q','f.py');
+  const r=applyWithVariants(s.E,[s.p1],f=>[path.join(V,path.basename(f))]);
+  assert.deepEqual([r.applied,r.misfit],[[path.basename(s.p1)],[]],tag);assert.deepEqual(r.variant,useCopy?{[path.basename(s.p1)]:'v1.2.3'}:{},tag);
+  assert.match(s.f(),useCopy?/Three/:/THREE/,tag);
+  const again=applyWithVariants(s.E,[s.p1],f=>[path.join(V,path.basename(f))]);assert.deepEqual([again.applied,again.misfit],[[],[]],tag+': in place the second time');
+  s.done()}
+ // engine-sim.sh's copy has no tags: the version it simulates comes from AQ_ENGINE_SIM_VERSION; with neither, the original goes first
+ for(const [ver,useCopy] of [['v1.2.3',true],['',false]]){const s=setup();const V=path.join(s.P,'v1.2.3');mkdirSync(V);
+  writeFileSync(path.join(s.E,'f.py'),BASE.replace('three','Three'));writeFileSync(path.join(V,path.basename(s.p1)),s.git('diff'));s.git('checkout','-q','f.py');
+  const old=process.env.AQ_ENGINE_SIM_VERSION;process.env.AQ_ENGINE_SIM_VERSION=ver;
+  try{const r=applyWithVariants(s.E,[s.p1],f=>[path.join(V,path.basename(f))]);assert.match(s.f(),useCopy?/Three/:/THREE/,ver||'no version');assert.deepEqual(r.misfit,[])}
+  finally{if(old===undefined)delete process.env.AQ_ENGINE_SIM_VERSION;else process.env.AQ_ENGINE_SIM_VERSION=old;s.done()}}});
+
 test('an empty copy for a version means upstream does it there: in place, nothing applied',async()=>{
  const {applyWithVariants}=await import('./engine-patch-layers.mjs');const s=setup();
  writeFileSync(path.join(s.E,'f.py'),'all\nnew\n');s.git('commit','-qam','x');const V=path.join(s.P,'v9.9.9');mkdirSync(V);writeFileSync(path.join(V,path.basename(s.p1)),'# upstream does this since v9.9.9\n');

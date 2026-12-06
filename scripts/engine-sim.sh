@@ -25,6 +25,9 @@ TARGET=${ENGINE_SIM_TARGET:-}
 if [ -n "$TARGET" ]; then SHA=$(git -C "$LIVE" rev-parse --verify -q "$TARGET^{commit}") || { echo "✗ engine patch check: $TARGET is not in the engine's git copy (fetch its tags first)"; exit 2; }; fi
 mkdir -p "$U" && git -C "$LIVE" archive "$SHA" | tar -x -C "$U" || { echo "✗ engine update check: could not copy the engine's commit"; exit 2; }
 git -C "$U" init -q || exit 2   # the patch steps apply with git, and only where there is a .git
+# 6 Dec 2026: the copy has no tags, so the patch step could not tell which engine version it patches; it picks a version copy
+# made for that version before the original (engine-patch-layers.mjs engineVer), so say it here
+export AQ_ENGINE_SIM_VERSION=$(git -C "$LIVE" describe --tags --abbrev=0 "$SHA" 2>/dev/null)
 if [ -z "$TARGET" ]; then
 # the live engine's own changes, as git sees them (ignored files aside)
 git -C "$LIVE" --no-optional-locks status --porcelain=v1 -z --untracked-files=all --no-renames | tr '\0' '\n' | grep -E '^.. ' > "$S/status"

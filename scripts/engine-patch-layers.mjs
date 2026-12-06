@@ -72,7 +72,8 @@ export function applyLayers(engine,files){
 // ({name: version folder}) for the ones that came from a version folder.
 const semverOf=s=>{const m=/v?(\d+)\.(\d+)\.(\d+)/.exec(String(s||''));return m?[+m[1],+m[2],+m[3]]:null};
 const semverGe=(a,b)=>a[0]!==b[0]?a[0]>b[0]:a[1]!==b[1]?a[1]>b[1]:a[2]>=b[2];
-const engineVer=engine=>{try{return semverOf(execFileSync('git',['-C',engine,'describe','--tags','--abbrev=0'],{stdio:['ignore','pipe','ignore'],encoding:'utf8'}).trim())}catch{return null}};
+// a tagless copy (engine-sim.sh's git archive) takes the version the simulation names (6 Dec 2026)
+const engineVer=engine=>{try{return semverOf(execFileSync('git',['-C',engine,'describe','--tags','--abbrev=0'],{stdio:['ignore','pipe','ignore'],encoding:'utf8'}).trim())}catch{return semverOf(process.env.AQ_ENGINE_SIM_VERSION)}};
 // 6 Dec 2026 (v0.23.6): a version copy that layers on another patch (route-person-waiting on route-order, inflight-batch on
 // inflight-inbound) was checked on the bare engine, where the file or lines it edits are not there yet, so a clean update to a
 // new version always reported it a misfit. The choice is now made on a scratch copy, in the patches' own order: newest first,
@@ -92,8 +93,12 @@ export function applyWithVariants(engine,files,variantsOf=()=>[]){
   for(let i=files.length-1;i>=0;i--)for(const c of cands[i]){if(empty(c))continue;
    if(fits(A,['--reverse','--check'],c)){if(on(A,c)===A)fits(A,['--reverse'],c);chosen[i]=c;break}}
   B=scratch();
+  // 6 Dec 2026: a copy made for this engine's version (or an older one it is at least) goes before the original. An original
+  // can still apply there and be wrong: admission-conflict-bound's test imports tools.async_delegation, which v0.23.6's test
+  // run refuses as moved, so its v0.23.6 copy was never used. The original stays first where no copy is that old.
+  const own=c=>{const vv=semverOf(path.basename(path.dirname(c)));return !!(curVer&&vv&&semverGe(curVer,vv))};
   for(let i=0;i<files.length;i++){if(chosen[i]!==undefined)continue;
-   for(const c of cands[i]){
+   for(const c of [...cands[i].slice(1).filter(own),...cands[i].filter((c,k)=>!k||!own(c))]){
     // a copy with no diff in it says "upstream does this itself on that version": only when engine version >= that version (or unknown)
     if(empty(c)){const vv=semverOf(path.basename(path.dirname(c)));if(curVer&&vv&&!semverGe(curVer,vv))continue;chosen[i]=null;variant[path.basename(files[i])]=path.basename(path.dirname(c))+', upstream';break}
     if(on(B,c)===B?applyFresh(B,c):applyFresh(engine,c,{checkOnly:true})){chosen[i]=c;break}}
