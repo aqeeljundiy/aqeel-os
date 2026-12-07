@@ -20,7 +20,7 @@ const TRACE=/Traceback \(most recent call last\)|^\s*at\s+\S+\s+\(.*:\d+:\d+\)|^
 // a whole line that is only a bracketed note to itself about a picture: dropped and logged, the rest goes out (8 Nov 2026)
 const STAGE=/^\s*\[(?!FOTO:|TEMPLATE:|VIDEO:)(?:\s*(send|kirim(kan)?|attach|lampir(kan)?)\b|[^\]\n]*\b(gambar|image|foto|photo|picture|img)\b)[^\]\n]*\]\s*$/i;
 
-export const TOOL_NAMES=['create_payment','check_payment','quote_order','read_sheet','read_file','list_files','past_chats','post_order','label_contact','website_form','get_protocol','send_protocol_pdf','whatsapp_reply','whatsapp_draft','session_search','report_bottleneck','conversation tool'];
+export const TOOL_NAMES=['create_payment','check_payment','quote_order','read_sheet','read_file','list_files','past_chats','post_order','label_contact','website_form','order_status','get_protocol','send_protocol_pdf','whatsapp_reply','whatsapp_draft','session_search','report_bottleneck','conversation tool'];
 // [kind, pattern, what it is]: the first hit on a line names the leak
 export const RULES=[
  ['note',INTERNAL[0],'a note for the team'],['note',INTERNAL[1],'a note for the team'],['note',INTERNAL[2],'an internal remark'],['note',INTERNAL[3],'a backup-model note'],['note',INTERNAL[4],'a bare file name'],
