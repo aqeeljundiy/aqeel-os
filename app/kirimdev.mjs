@@ -643,7 +643,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    if(/^HANDOFF\b/.test(again))return handoff(again.replace(/^HANDOFF:?\s*/,'').trim()||'(no reason given)');
    const g2=again?await check(again):null;
    if(!g2||g2.hold&&(tries>=2||!fixable(g2))){const held=(g2||g).parts.join('\n---\n'),secret=((g2||g).kinds||[]).includes('secret');log('kirimdev '+agent+': reply for '+tail(p.from)+' held again; handed to the team');
-    return handoff('The exit guard stopped the agent\'s reply '+(tries+1)+' times, so nothing was sent to the customer. '+String((g2||g).hold).split(': ')[0]+'.',{kind:'held',held:secret?'(not shown: it held what looks like a key)':held})}
+    return handoff('The exit guard stopped the agent\'s reply '+(tries+1)+' times, so nothing was sent to the customer. '+(secret?'':String((g2||g).hold).slice(0,400))+(((g2||g).kinds||[]).length?' [check: '+(g2||g).kinds.join(', ')+']':'')+'.',{kind:'held',held:secret?'(not shown: it held what looks like a key)':held})}
    g=g2}
   // the customer kept writing while this reply was written: it answers only part of what they said, so it is not sent; the run
   // starts again with every message once they are quiet (never past maxWaitSec from their first unanswered message)
@@ -954,8 +954,10 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  // settings a line may add (kirimdev.json lines.<agent>.guard): allow [phrases that are fine, e.g. the shop's own address], phones [the team's
  // own numbers customers may be given], names [people customers may be told about], blockedHosts [more internal sites]
  async function guardCtx(agent,line,num,{hist=null}={}){const g=line.guard||{},kn=st.known[agent+'|'+num]||{};
+  // the team's own QUICK_REPLIES.md is vetted text (office address, phone, names): quoting it is the business's own, not another person's (i251ecb54)
+  const qrText=await readFile(path.join(WORK,agent,'QUICK_REPLIES.md'),'utf8').catch(()=>'');
   return {appHost:pub(),blockedHosts:g.blockedHosts||[],allow:g.allow||[],secrets:await secretList(agent),
-   own:{phones:[num,line.phone,...(g.phones||[])].filter(Boolean),names:[kn.name,line.persona,line.business,...(g.names||[])].filter(Boolean),text:(hist||'')+'\n'+await ownText(agent,line,num)+'\n'+(g.allow||[]).join('\n')}}}
+   own:{phones:[num,line.phone,...(g.phones||[])].filter(Boolean),names:[kn.name,line.persona,line.business,...(g.names||[])].filter(Boolean),text:(hist||'')+'\n'+await ownText(agent,line,num)+'\n'+(g.allow||[]).join('\n')+'\n'+qrText}}}
  // Persist intent before I/O; never replay beyond the provider's bounded idempotency cache.
  function cancelOutbound(agent,to){for(const o of Object.values(st.outbox))if(o.agent===agent&&o.to===to&&!o.receipt)o.status='cancelled'}
  const delivering=new Map();
