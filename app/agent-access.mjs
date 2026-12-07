@@ -92,7 +92,7 @@ export function createAgentAccess({guard=()=>null,sharing,HERMES_HOME,listAgents
  async function schedule(t,a,by){if(!cron)return {isError:true,text:'Schedules cannot be reached right now.'};const op=String(a.op||'').trim();const id=String(a.job_id||'').trim();
   const mine=async()=>{const j=(await cron.list(t)).find(x=>x.id===id);if(!j)throw new Error('No schedule '+id+' on '+names(t)+'.');return j};
   // create and update go through the design guard first (design-guard.mjs before), as my_schedules does
-  const G=guard(),design={...Object.fromEntries(['script','keep','drop','prefix','checks','check_script','on_event','accept_cost','why','schedule','prompt','deliver'].filter(k=>a[k]!=null).map(k=>[k,a[k]])),...(a.title!=null?{name:a.title}:{})},none={body:{},after:async()=>[]},tail=n=>n.length?'\n\n'+n.join('\n'):'';
+  const G=guard(),design={...Object.fromEntries(['script','keep','drop','prefix','checks','check_script','on_event','accept_cost','watches','early','why','schedule','prompt','deliver'].filter(k=>a[k]!=null).map(k=>[k,a[k]])),...(a.title!=null?{name:a.title}:{})},none={body:{},after:async()=>[]},tail=n=>n.length?'\n\n'+n.join('\n'):'';
   if(op==='create'){const g=G?await G.before(t,{...design,action:'create'},null,{tool:'manage_agent',by:by.name}):none;if(g.refuse)return {isError:true,text:g.refuse};if(g.done){await record({agent:t,kind:'schedule',id:'hook',by,before:null,after:{on_event:a.on_event,script:a.script},why:a.why});return {text:g.done}}
    if(!a.schedule||!(a.prompt||g.body.prompt))return {isError:true,text:'Give schedule (like "every 2h" or a cron line) and prompt, or script for a schedule with no AI.'};const r=await cron.create(t,{name:String(a.title||'').slice(0,80),schedule:String(a.schedule),prompt:String(a.prompt||''),deliver:a.deliver||'local',...g.body}),j=r?.job||r;
    const notes=await g.after(j).catch(e=>['aqeelOS could not finish setting it up: '+e.message+'.']);
@@ -101,7 +101,7 @@ export function createAgentAccess({guard=()=>null,sharing,HERMES_HOME,listAgents
   let notes=[];
   if(op==='update'){const u={};for(const k of ['name','schedule','prompt','deliver'])if(a[k==='name'?'title':k]!=null)u[k]=String(a[k==='name'?'title':k]);
    const g=G?await G.before(t,{...design,action:'edit'},before,{tool:'manage_agent',by:by.name}):none;if(g.refuse)return {isError:true,text:g.refuse};Object.assign(u,g.body);
-   if(!Object.keys(u).length&&!['script','checks','check_script','on_event'].some(k=>a[k]!=null))return {isError:true,text:'Say what to change: title, schedule, prompt, deliver, script, checks, check_script or on_event.'};
+   if(!Object.keys(u).length&&!['script','checks','check_script','on_event','watches','early'].some(k=>a[k]!=null))return {isError:true,text:'Say what to change: title, schedule, prompt, deliver, script, checks, check_script or on_event.'};
    if(Object.keys(u).length)await cron.update(t,id,u);notes=await g.after({...before,...u}).catch(e=>['aqeelOS could not finish setting it up: '+e.message+'.'])}
   else if(op==='pause'||op==='resume')await cron[op](t,id);else if(op==='delete')await cron.remove(t,id);else return {isError:true,text:'op must be create, update, pause, resume or delete.'};
   await record({agent:t,kind:'schedule',id,by,before,after:op==='delete'?null:{op},why:a.why});return {text:'Schedule '+id+' of '+names(t)+': '+op+' done.'+tail(notes)}}
