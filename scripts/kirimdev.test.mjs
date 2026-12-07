@@ -917,3 +917,13 @@ test('a wait text sent for a message during the hold is not sent again when the 
  t.later(2*60e3);await t.post(meta('628999','gimana kak?','r2','cnv_Z'));await t.settle();
  t.later(4*60e3);await t.k._tick();await t.settle();
  assert.deepEqual(t.sent.slice(n).map(b=>b.text.body),['W'],'the wait text once')});
+
+// i251ecb54 (7 Dec 2026): the check raised a new small point after the first was fixed and the chat went to the team; a reviewer-only
+// hold now gets one more rewrite, and the third hold still goes to the team with nothing sent
+test('a reviewer hold gets one more rewrite when the second look raises a new point; the third hold goes to the team',async()=>{let n=0;
+ const t=await make({mode:'live',agentSays:q=>'Halo kak '+(++n),reviewReply:async(a,prompt)=>/Halo kak 3/.test(prompt)?'{"ok":true}':'{"ok":false,"problems":["point '+n+'"]}'});
+ await t.post(meta('628123','pesan 2 ya'));await t.settle();
+ assert.equal(t.asked.length,3);assert.match(t.asked[2][1],/point 2/);assert.deepEqual(t.sent.map(b=>b.text?.body),['Halo kak 3']);assert.equal(t.posts.length,0);
+ const u=await make({mode:'live',agentSays:'Halo kak',reviewReply:async()=>'{"ok":false,"problems":["misreads the quantity"]}'});
+ await u.post(meta('628124','pesan 2 ya'));await u.settle();
+ assert.equal(u.asked.length,3,'two rewrites, not more');assert.ok(!u.sent.some(b=>b.text?.body==='Halo kak'));assert.ok(u.posts.some(x=>/stopped the agent.s reply 3 times/.test(String(x[3]))))});
