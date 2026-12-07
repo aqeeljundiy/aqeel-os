@@ -25,6 +25,7 @@
 // - brands never mix: a line takes only events for its own phoneNumberId, and whatsapp_reply refuses a number that
 //   wrote to another line and not to this one
 import {reviewPrompt,parseReview} from './kirim-review.mjs';
+import {engineText} from './engine-status.mjs';
 import {createCatalog,money} from './price-catalog.mjs';
 import {customerHistory} from './customer-history.mjs';
 import {createRepeatLookup} from './repeat-customer.mjs';   // returning customers from the team's sales recap, read with the agent's own Google files lock (google-files.mjs) like read_sheet
@@ -202,9 +203,10 @@ export const BRIDGE={url:process.env.WHATSAPP_BRIDGE_URL||'http://127.0.0.1:3000
 // it lost, or the engine's own error text in place of a reply ("No reply: ... didn't produce a reply", "Send continue") (17 Nov 2026,
 // i0003b8dc, ic88fca57). The engine's own words never go to a customer. Such a turn waits and is answered again (the run below), whether
 // the engine is restarting or only too busy to answer (2 Dec 2026: "Gateway connection failed (TimeoutError)" too).
-const ENGINE_DOWN=/the agent stopped \((SIGINT|SIGTERM|SIGKILL)\)|Gateway did not answer|Gateway connection failed|No session found matching|couldn't start the model connection|didn't produce a reply|Send `?continue`? to|Your message was not sent|ECONNREFUSED 127\.0\.0\.1|socket hang up/i;
-const engineDown=t=>ENGINE_DOWN.test(String(t||''));
-export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,simulatePaid=null,qrSince=null,codesSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,protocolMake=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,teamPerson=async()=>null,googleFiles=null,repeatCustomer=googleFiles&&createRepeatLookup({call:(a,req)=>googleFiles.call(a,req,{read:[req?.params?.spreadsheetId]}),log}),docCache=a=>path.join(homeOf(a),'cache','documents')}){
+// The words live in engine-status.mjs (7 Dec 2026), the one list every part reads; a run that failed while the engine's own records
+// show it restarting, frozen or stopping is waited on the same way (engineTrouble), whatever its text said.
+const engineDown=engineText;
+export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,simulatePaid=null,qrSince=null,codesSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,protocolMake=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,engineTrouble=async()=>false,teamPerson=async()=>null,googleFiles=null,repeatCustomer=googleFiles&&createRepeatLookup({call:(a,req)=>googleFiles.call(a,req,{read:[req?.params?.spreadsheetId]}),log}),docCache=a=>path.join(homeOf(a),'cache','documents')}){
  const pub=()=>String(PUBLIC_URL??publicUrl()).replace(/\/+$/,'');   // the address given (tests) or the install's current one
  const ASK_MIN=30;   // minutes a handoff may wait for the team's answer before Health shows it
  const catalog=createCatalog({DATA,log}),CONF=path.join(DATA,'kirimdev.json'),SEC=path.join(DATA,'kirimdev-secrets.json'),ST=path.join(DATA,'kirimdev-state.json');
@@ -480,7 +482,7 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
     // no more the chat's fault than a restart: the chat waits the same 10 minutes, ONE Health problem per line says the engine is not
     // answering (not during a restart, which is expected), the first good answer clears it, and a chat that still could not run after
     // 10 minutes goes to the team saying so, in words a person can act on.
-    if(engineDown(e.message)){const n=(p.engineTries||0)+1,restart=await engineRestarting().catch(()=>false);try{engineBusy?.()}catch{}   // customers first: background work waits (run-queue.mjs)
+    if(engineDown(e.message)||!providerUnavailable(e.message,{now:now()})&&await engineTrouble().catch(()=>false)){const n=(p.engineTries||0)+1,restart=await engineRestarting().catch(()=>false);try{engineBusy?.()}catch{}   // customers first: background work waits (run-queue.mjs)
      if(n<=ENGINE_TRIES){p.engineTries=n;later=true;await saveState();
       log('kirimdev '+p.agent+': the engine was not answering'+(restart?' (restarting)':'')+' ('+String(e.message).slice(0,100)+'); '+tail(p.from)+' is answered again in '+ENGINE_WAIT+' s ('+n+'/'+ENGINE_TRIES+')');schedule(key,{debounceSec:ENGINE_WAIT});
       if(!restart&&!st.engine?.[p.agent]){(st.engine||={})[p.agent]=now();await saveState();await problem?.(p.agent,'kirimdev|engine','Kirimdev line ('+line.persona+'): the engine is not answering','The engine did not start the agent run ('+String(e.message).slice(0,200)+'). Customers are not answered meanwhile; their messages wait and are answered by themselves when it answers again (a chat that waits more than 10 minutes goes to the Questions topic). This clears itself with the first good answer. If it keeps coming back, the engine is overloaded: its loop is measured in ~/.hermes/logs/gateway-loop.jsonl.').catch(()=>{})}
