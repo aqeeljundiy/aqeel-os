@@ -927,3 +927,10 @@ test('a reviewer hold gets one more rewrite when the second look raises a new po
  const u=await make({mode:'live',agentSays:'Halo kak',reviewReply:async()=>'{"ok":false,"problems":["misreads the quantity"]}'});
  await u.post(meta('628124','pesan 2 ya'));await u.settle();
  assert.equal(u.asked.length,3,'two rewrites, not more');assert.ok(!u.sent.some(b=>b.text?.body==='Halo kak'));assert.ok(u.posts.some(x=>/stopped the agent.s reply 3 times/.test(String(x[3]))))});
+
+// B7 (7 Dec 2026): customer tools are called by name, so a shipping question went to the team while order_status sat unused
+test('a line with a store is told to check order_status for a shipping question; a line without one is not',async()=>{
+ const t=await make({extra:{websiteForm:{baseUrl:'https://shop.example.com'}}});await t.post(meta('628123','paket saya udah dikirim belum?'));await t.settle();
+ assert.match(t.asked[0][1],/call order_status first and answer from it/);
+ const u=await make({});await u.post(meta('628123','paket saya udah dikirim belum?'));await u.settle();
+ assert.doesNotMatch(u.asked[0][1],/order_status/)});
