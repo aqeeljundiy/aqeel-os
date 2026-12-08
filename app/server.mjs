@@ -1639,14 +1639,12 @@ const srBox=createSelfRunsBox({HERMES_HOME,DATA,python:enginePython});
 const srSig=a=>relayKeys.sign('self-runs:',a),srUrl=a=>`http://127.0.0.1:${PORT}/mcp/self/${a}/${srSig(a)}`;
 const srDur=s=>s==null?'':s<60?s+' s':Math.round(s/60)+' min';
 const SR_SAY={ok:'finished',failed:'failed',timeout:'ran out of time on',stopped:'stopped',interrupted:'lost (aqeelOS restarted during)'};
-const SR_CHAT=new Set(['telegram','whatsapp','slack','discord','signal','matrix','mattermost']);
 // the owner hears it where alerts go (ownerSend above), Telegram first when nothing is chosen
 async function srToOwner(text){return ownerSend(text,'telegram')}
 const selfRuns=createSelfRuns({DATA,nameOf:srName,day:t=>localAt(t,SR_TZ).date,hour:t=>localAt(t,SR_TZ).h,
  launch:srBox.launch,alive:srBox.alive,kill:srBox.kill,readExit:srBox.readExit,readOut:srBox.readOut,
- // the end of a run: in the chat it was asked from (a person's channel), else in the bell
- notify:async(r,answer)=>{const head=r.agentName+' '+(SR_SAY[r.state]||r.state)+' a run it started itself'+(r.secs!=null?' ('+srDur(r.secs)+')':'')+'. Reason: '+r.reason;const b=r.by||{};
-  if(SR_CHAT.has(b.platform)&&b.chat){try{await relay.send({owner:r.agent,platform:b.platform,chat:String(b.chat)+(b.thread?':'+b.thread:''),text:head+(answer?'\n\n'+answer.slice(-700):'')});return}catch(e){console.warn('self-run notice',r.agent,e.message)}}
+ // the end of a run: in the bell only; its working notes never go into the chat it was asked from (the owner, 8 Dec 2026)
+ notify:async(r,answer)=>{const head=r.agentName+' '+(SR_SAY[r.state]||r.state)+' a run it started itself'+(r.secs!=null?' ('+srDur(r.secs)+')':'')+'. Reason: '+r.reason;
   await bottlenecks.event('selfruns',head,answer||'',{info:true})},
  tellOwner:async(text,{quiet}={})=>{await bottlenecks.event('selfruns',text.split('\n')[0],text,quiet?{info:true}:{topic:'selfruns-'+text.slice(0,40),told:true}).catch(()=>{});await srToOwner(text).catch(e=>console.warn('self-runs: owner not told on a channel:',e.message))},
  bell:(text,detail)=>bottlenecks.event('selfruns',text,detail,{info:true})});
