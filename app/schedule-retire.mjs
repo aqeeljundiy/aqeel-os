@@ -12,6 +12,7 @@
 import {readStore,writeStore} from './store.mjs';
 import {readFile,readdir,open,mkdir} from 'node:fs/promises';
 import path from 'node:path';
+import {homeOf as agentHome} from './agentops.mjs';
 import {runKind} from './run-gates.mjs';
 
 export const QUIET_DAYS=7,QUIET_RUNS=5,FAIL_STREAK=3;
@@ -31,8 +32,8 @@ export function retireWhy(job,r,now){if(!job||job.enabled===false||/^(paused|com
   return {kind:'quiet',text:'its last '+r.quiet+' runs over '+Math.floor((now-Math.max(r.lastWork||0,r.since))/DAY)+' days found nothing to do'};
  return null}
 
-export function createScheduleRetire({DATA,HERMES_HOME,listAgents,pause,engineOk=async()=>true,on=async()=>true,skipAgent=async()=>false,bell=async()=>{},tellOwner=async()=>{},link='',names=a=>a,now=()=>Date.now(),log=m=>console.log(m)}){
- const FILE=path.join(DATA,'schedule-retire.json'),home=a=>a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);
+export function createScheduleRetire({DATA,homeOf=agentHome,listAgents,pause,engineOk=async()=>true,on=async()=>true,skipAgent=async()=>false,bell=async()=>{},tellOwner=async()=>{},link='',names=a=>a,now=()=>Date.now(),log=m=>console.log(m)}){
+ const FILE=path.join(DATA,'schedule-retire.json'),home=homeOf;
  let running=null;
  const tail=async f=>{const h=await open(f,'r').catch(()=>null);if(!h)return '';try{const {size}=await h.stat(),n=Math.min(size,4096),b=Buffer.alloc(n);await h.read(b,0,n,size-n);return b.toString('utf8')}finally{await h.close()}};
  // reads the output files newer than the last scan into the row: quiet = AI runs in a row that found nothing, lastWork = the last that did

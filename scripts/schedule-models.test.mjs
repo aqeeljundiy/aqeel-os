@@ -10,7 +10,7 @@ import {createScheduleModels,routeOf,wantFor,LIGHT} from '../app/schedule-models
 const CL='claude-subscription-directsdk-experimental',cfg=(p,m)=>'model:\n  default: '+m+'\n  provider: '+p+'\nkanban:\n  x: 1\n';
 async function make(jobs,route){const root=await mkdtemp(path.join(tmpdir(),'smod-')),H=path.join(root,'h'),DATA=path.join(root,'d');await mkdir(path.join(H,'cron'),{recursive:true});await mkdir(DATA,{recursive:true});
  const jf=path.join(H,'cron','jobs.json');await writeFile(jf,JSON.stringify({jobs}));await writeFile(path.join(H,'config.yaml'),cfg(...route));
- const calls=[];const M=createScheduleModels({DATA,HERMES_HOME:H,listAgents:async()=>['default'],log:()=>{},
+ const calls=[];const M=createScheduleModels({DATA,homeOf:a=>a==='default'?H:path.join(H,'profiles',a),listAgents:async()=>['default'],log:()=>{},
   update:async(a,id,u)=>{calls.push([id,u.model,u.provider]);const d=JSON.parse(await readFile(jf,'utf8'));for(const j of d.jobs)if(j.id===id){j.model=u.model||null;j.provider=u.provider||null}await writeFile(jf,JSON.stringify(d))}});
  return {M,calls,mark:async m=>writeFile(path.join(DATA,'schedule-models.json'),JSON.stringify({jobs:m})),route:async r=>writeFile(path.join(H,'config.yaml'),cfg(...r))}}
 const job=(id,o={})=>({id,name:id,no_agent:false,model:null,provider:null,...o});

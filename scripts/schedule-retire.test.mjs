@@ -16,7 +16,7 @@ async function make(jobs,outputs){const root=await mkdtemp(path.join(tmpdir(),'r
  await mkdir(path.join(H,'cron'),{recursive:true});await writeFile(path.join(H,'cron','jobs.json'),JSON.stringify({jobs}));
  for(const [id,files] of Object.entries(outputs)){const d=path.join(H,'cron','output',id);await mkdir(d,{recursive:true});for(const [t,body] of files)await writeFile(path.join(d,name(t)),body)}
  const paused=[],bells=[],told=[];let up=true;
- const R=createScheduleRetire({DATA,HERMES_HOME:H,listAgents:async()=>['default'],pause:async(a,id)=>{paused.push(id);const f=path.join(H,'cron','jobs.json'),d=JSON.parse(await readFile(f,'utf8'));for(const j of d.jobs)if(j.id===id){j.enabled=false;j.state='paused'}await writeFile(f,JSON.stringify(d))},
+ const R=createScheduleRetire({DATA,homeOf:a=>a==='default'?H:path.join(H,'profiles',a),listAgents:async()=>['default'],pause:async(a,id)=>{paused.push(id);const f=path.join(H,'cron','jobs.json'),d=JSON.parse(await readFile(f,'utf8'));for(const j of d.jobs)if(j.id===id){j.enabled=false;j.state='paused'}await writeFile(f,JSON.stringify(d))},
   engineOk:async()=>up,bell:async(t,d)=>bells.push(t),tellOwner:async t=>told.push(t),now:()=>NOW,log:()=>{}});
  return {R,H,paused,bells,told,down:()=>{up=false},setJobs:async f=>{const p=path.join(H,'cron','jobs.json'),d=JSON.parse(await readFile(p,'utf8'));f(d.jobs);await writeFile(p,JSON.stringify(d))}}}
 

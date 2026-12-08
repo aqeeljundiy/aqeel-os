@@ -8,6 +8,7 @@
 import {readStore,writeStore} from './store.mjs';
 import {readFile,mkdir} from 'node:fs/promises';
 import path from 'node:path';
+import {homeOf as agentHome} from './agentops.mjs';
 
 export const LIGHT={'claude-subscription-directsdk-experimental':'claude-sonnet-5-5'};
 // the agent's main provider and model from its config.yaml (the same reading as accounts.mjs agentRoute)
@@ -16,8 +17,8 @@ export function routeOf(yaml){const y=String(yaml||''),k=key=>((new RegExp('^mod
 // what a routine schedule's pin should be now: {model,provider}, '' for both = follow the agent
 export function wantFor(route,light=LIGHT){const m=light[route.provider];return m&&m!==route.model?{model:m,provider:route.provider}:{model:'',provider:''}}
 
-export function createScheduleModels({DATA,HERMES_HOME,listAgents,update,log=m=>console.log(m)}){
- const FILE=path.join(DATA,'schedule-models.json'),home=a=>a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);
+export function createScheduleModels({DATA,homeOf=agentHome,listAgents,update,log=m=>console.log(m)}){
+ const FILE=path.join(DATA,'schedule-models.json'),home=homeOf;
  let running=null;
  async function tick(){if(running)return running;running=(async()=>{const db=await readStore(FILE);db.jobs||={};db.set||={};const light={...LIGHT,...(db.light||{})},out=[];
   const marked=Object.entries(db.jobs).filter(([,v])=>v==='routine');if(!marked.length)return out;
