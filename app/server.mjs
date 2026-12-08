@@ -54,7 +54,7 @@ import {holdWrites,withAgent,withFlock,setKey,readConfig,pick,agentNames,isAgent
 import {createSchedules} from './schedules.mjs';
 import {createScreens} from './screens.mjs';
 import {createAgentAdspower} from './agent-adspower.mjs';
-import {createUsers,UNSAFE_TOOLSETS} from './users.mjs';import * as proxyAgent from './proxy-agent.mjs';import {createRelayKeys,reissue as reissueSigned,hideSigned} from './relay-keys.mjs';import {createFixerWatch,protectedFiles} from './fixer-watch.mjs';import {ownSettingProblem,ownSettingOk,ownSettingKey,OWN_SETTINGS_HELP} from './agent-settings.mjs';
+import {createUsers,UNSAFE_TOOLSETS} from './users.mjs';import * as proxyAgent from './proxy-agent.mjs';import {safeFileHeaders,headTimeout} from './proxy-guard.mjs';import {createRelayKeys,reissue as reissueSigned,hideSigned} from './relay-keys.mjs';import {createFixerWatch,protectedFiles} from './fixer-watch.mjs';import {ownSettingProblem,ownSettingOk,ownSettingKey,OWN_SETTINGS_HELP} from './agent-settings.mjs';
 import {createStarters} from './starters.mjs';
 import {createMail} from './mail.mjs';
 import {createUsage} from './usage.mjs';
@@ -244,12 +244,6 @@ const codeProvName=p=>{const s=String(p?.slug||''),n=String(p?.name||s);if(s==='
 function liveStart(key,user){const rec={user,chunks:[],size:0,subs:new Set(),done:false,t:Date.now(),last:Date.now(),gw:gwPidNow};LIVE.set(key,rec);return rec}
 setInterval(()=>{for(const [k,r] of LIVE)if(!r.done&&Date.now()-r.last>(r.asking?4*3600e3:20*60e3)){console.warn('live stream idle, ending it:',k);liveEnd(k,r)}},60000).unref();
 function liveEnd(key,rec){if(rec.done)return;rec.done=true;resumeLiveEnd(rec);saveThinking(key,rec);for(const r of rec.subs)r.end();rec.subs.clear();setTimeout(()=>{if(LIVE.get(key)===rec)LIVE.delete(key)},120000)}
-// A file from the engine's file routes (an agent may have written it) is shown inline only when it is a picture, sound, video or
-// PDF; everything else (html, svg, js, xml...) is a download of plain bytes, sandboxed (audit B-M3, 12 Nov 2026).
-function safeFileHeaders(out){const ct=String(out['content-type']||'').split(';')[0].trim().toLowerCase();
- const inline=/^(image\/(png|jpeg|gif|webp|avif|bmp|x-icon)|audio\/[\w.+-]+|video\/[\w.+-]+|application\/pdf|application\/json)$/.test(ct);
- if(!inline){if(!/^text\/plain$/.test(ct))out['content-type']='application/octet-stream';const cd=String(out['content-disposition']||'');out['content-disposition']=/^attachment/i.test(cd)?cd:'attachment'+(/filename/i.test(cd)?';'+cd.split(';').slice(1).join(';'):'')}
- if(!inline)out['content-security-policy']="sandbox; default-src 'none'";out['x-content-type-options']='nosniff';return out}
 function proxy(req,res,target,prefix,authHeaders,{transform,body,live}={}){
  const url=new URL(req.url,'http://x');
  // /hapi/status → dashboard /api/status · /gapi/api/sessions → gateway /api/sessions
@@ -278,6 +272,7 @@ function proxy(req,res,target,prefix,authHeaders,{transform,body,live}={}){
  });
  up.on('error',e=>{if(live?.jid&&!live.started)resume.end(live.jid);if(!res.headersSent)send(res,502,{error:'The aqeelOS engine is not reachable',detail:e.code||e.message});else res.end()});
  req.on('aborted',()=>{if(!live?.started)up.destroy()});res.on('close',()=>{if(!res.writableEnded&&!live?.started)up.destroy()});
+ if(req.method==='GET'&&!live)headTimeout(res,up,send);   // no reply head in 30 s: 504 (app/proxy-guard.mjs)
  if(body!==undefined)up.end(body);else req.pipe(up);
 }
 
