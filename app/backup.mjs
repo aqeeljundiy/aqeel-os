@@ -320,10 +320,13 @@ export function createBackups({DATA,HOME,HERMES_HOME,tz=()=>'',ENV_ACCOUNT=proce
    const terr=q(work+'.err'),oerr=q(work+'.oerr'),tcode=q(work+'.tcode'),junk=[terr,oerr,tcode].join(' ');
    // tar and openssl each report on their own (PIPESTATUS): when openssl stops first (disk full, file unwritable) tar only gets
    // SIGPIPE, exit 141, and the old one-line check reported that instead of the cause (11 Nov 2026). openssl's own error comes first.
+   // gzip level 1, as the media packs already are (9 Dec 2026: the engine froze while this step ran; in its first hour gzip at tar's default
+   // level 6 used 721 CPU seconds, tar 203, openssl 31). Measured on 64 MB of the engine's state.db: 1.0 instead of 2.8 CPU seconds, 12 %
+   // bigger. A restore is the same: gunzip opens every level. GZIP= is how tar -z takes a level (gzip 1.12 warns about it with exit 0).
    onPhase('packing');t=Date.now();
-   await guarded(path.dirname(work),async ctl=>sh('{ tar -czf - --ignore-failed-read --hard-dereference --no-anchored '+EXCLUDE_ALL.map(e=>'--exclude='+q(e)).join(' ')+' --anchored --exclude-from='+q(excl)+' '+inc.map(q).join(' ')+' -C '+q(DATA)+' '+MANIFEST+' 2>'+terr+'; echo $? >'+tcode+'; } | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:AQ_BK -out '+q(work)+' 2>'+oerr+'; oc=${PIPESTATUS[1]}; tc=$(cat '+tcode+' 2>/dev/null); tc=${tc:-1}; '
+   await guarded(path.dirname(work),async ctl=>sh('{ GZIP=-1 tar -czf - --ignore-failed-read --hard-dereference --no-anchored '+EXCLUDE_ALL.map(e=>'--exclude='+q(e)).join(' ')+' --anchored --exclude-from='+q(excl)+' '+inc.map(q).join(' ')+' -C '+q(DATA)+' '+MANIFEST+' 2>'+terr+'; echo $? >'+tcode+'; } | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:AQ_BK -out '+q(work)+' 2>'+oerr+'; oc=${PIPESTATUS[1]}; tc=$(cat '+tcode+' 2>/dev/null); tc=${tc:-1}; '
     +'[ "$oc" = 0 ] || { echo "encrypting the backup failed (openssl exit $oc): $(tail -c 300 '+oerr+' | tr "\\n" " ")" >&2; rm -f '+junk+'; exit 1; }; '
-    +'[ "$tc" -le 1 ] || { grep -v "socket ignored\\|Cannot open\\|Cannot stat\\|Cannot read" '+terr+' | tail -2 >&2; echo "tar stopped (exit $tc)" >&2; rm -f '+junk+'; exit "$tc"; }; rm -f '+oerr+' '+tcode,{AQ_BK:await key()},ctl));
+    +'[ "$tc" -le 1 ] || { grep -v "socket ignored\\|Cannot open\\|Cannot stat\\|Cannot read\\|GZIP environment" '+terr+' | tail -2 >&2; echo "tar stopped (exit $tc)" >&2; rm -f '+junk+'; exit "$tc"; }; rm -f '+oerr+' '+tcode,{AQ_BK:await key()},ctl));
    parts.archive=Math.round((Date.now()-t)/1000);
    const sk=await recordSkipped(parseSkips((await readFile(work+'.err','utf8').catch(()=>'')).slice(0,5e6)),at).catch(e=>{console.warn('backup: skipped list',e.message);return {count:0,fresh:0}});
    const skipped=sk.count,size=(await stat(work)).size;if(size<MIN)throw Error('The backup came out too small ('+size+' bytes).');
@@ -377,7 +380,11 @@ export function createBackups({DATA,HOME,HERMES_HOME,tz=()=>'',ENV_ACCOUNT=proce
    // no file yet: the job writes it first thing, give it half a minute; then a job that is gone or silent was cut off
    if(j&&j.at===at?!jobAlive(j):Date.now()-t0>30e3)throw Object.assign(Error(CUT),{cutOff:true});
    await new Promise(r=>setTimeout(r,jobPoll))}}
- async function viaJob(why,at,name){await rm(JOB,{force:true}).catch(()=>{});const [cmd,...args]=jobCmd||[process.execPath,JOB_FILE],ctl={};
+ /* The job runs at the lowest CPU priority, every thread and every child (tar, gzip, openssl, the hashing) with it (9 Dec 2026: the backup
+    ran 03:12 past 04:00 next to the engine in the same container, capped at 8 CPUs and throttled in 44 % of its periods since it started;
+    the engine froze and Telegram dropped). Niced, the backup only gets the CPU the agents leave; it takes longer, it never takes their turn. No ionice: the
+    box's disks have no I/O scheduler (none), where ionice does nothing, and under one that has classes a niced process is best-effort 7 anyway. */
+ async function viaJob(why,at,name){await rm(JOB,{force:true}).catch(()=>{});const [cmd,...args]=jobCmd||['nice','-n','19',process.execPath,JOB_FILE],ctl={};
   const child=spawn(cmd,args,{detached:true,stdio:'ignore',cwd:HOME,env:{...process.env,AQ_BACKUP_JOB:JSON.stringify({DATA,HOME,HERMES_HOME,TMP,LOCALDIR,MIN,tz:tz(),ENV_ACCOUNT,why,at,name})}});
   child.on('error',e=>{ctl.error=e.message});child.unref();return follow(at,ctl)}
  // what the job process runs (backup-job.mjs): the same pack(), its progress and result in the job file, never backups.json
