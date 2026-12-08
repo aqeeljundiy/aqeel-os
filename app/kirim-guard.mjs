@@ -19,6 +19,20 @@ const REASON=/^\s*(?:dari\s+rules?\b|rules?\s*:|aturan(?:nya)?\s*:|(?:thinking|r
 const TRACE=/Traceback \(most recent call last\)|^\s*at\s+\S+\s+\(.*:\d+:\d+\)|^\s*File ".*", line \d+|\b(?:TypeError|ReferenceError|SyntaxError|ValueError|KeyError|AttributeError|RuntimeError)\b\s*[:(]|UnhandledPromiseRejection/;
 // a whole line that is only a bracketed note to itself about a picture: dropped and logged, the rest goes out (8 Nov 2026)
 const STAGE=/^\s*\[(?!FOTO:|TEMPLATE:|VIDEO:)(?:\s*(send|kirim(kan)?|attach|lampir(kan)?)\b|[^\]\n]*\b(gambar|image|foto|photo|picture|img)\b)[^\]\n]*\]\s*$/i;
+// the customer is told the question went to, or is being checked with, the team (owner, 8 Dec 2026: "Baik kak, untuk pertanyaan ini
+// saya bantu teruskan ke tim kami dulu ya" reached a customer on Randy's line; saying the agent is verifying with the team is fatal).
+// The team may be asked; the customer never hears about it. "admin kami bisa dihubungi di ..." (a contact) and shipping lines pass.
+const PEOPLE='(?:tim|team|admin|rekan|atasan|supervisor|spv|manager|manajer|bagian|divisi|staf+|apoteker|colleagues?)';
+const TO_PEOPLE='[^\\n]{0,30}?\\b(?:ke|kepada|dengan|dgn|sama|to|with)\\s+(?:the\\s+|our\\s+|pihak\\s+)?'+PEOPLE+'\\b';
+// the agent itself (saya, kami, let me, I'll) passes it on or checks it with the team; "tanyakan ke tim kami ya kak" (the customer is
+// invited to ask) has no one doing it and passes
+const TEAM_TALK=[
+ new RegExp('\\b(?:saya|kami|aku|biar\\s+saya|i|we|let\\s+me|let\\s+us|i(?:\'|’)ll|we(?:\'|’)ll)\\b[^\\n]{0,25}?\\b(?:terus(?:kan)?|meneruskan|forward(?:ed|ing)?|sampaikan|menyampaikan|tanyakan|menanyakan|konfirmasi(?:kan)?|mengonfirmasi|cek(?:kan)?|mengecek|verifikasi|memverifikasi|koordinasi(?:kan)?|diskusikan|mendiskusikan|eskalasi|escalat\\w*|pass(?:ed|ing)?|check(?:ed|ing)?|confirm(?:ed|ing)?|ask(?:ed|ing)?|verify(?:ing)?)\\b'+TO_PEOPLE,'i'),
+ new RegExp('\\b(?:diteruskan|disampaikan|dikonfirmasi(?:kan)?|dicek(?:kan)?|diverifikasi|didiskusikan|dikoordinasikan|dieskalasi)\\b'+TO_PEOPLE,'i'),
+ new RegExp('\\b'+PEOPLE+'\\s+(?:kami\\s+|saya\\s+|we\\s+|our\\s+)?(?:akan|sedang|masih|lagi|will|is|are)\\s+(?:\\w+\\s+){0,2}?(?:cek|mengecek|bantu|membantu|jawab|menjawab|balas|membalas|hubungi|menghubungi|konfirmasi|mengonfirmasi|sibuk|follow|check|get\\s+back|reach|contact|respond|reply|busy)\\b','i'),
+ /\b(?:saya|kami|aku)\s+(?:bantu\s+)?teruskan\b|\bbantu\s+(?:saya\s+)?teruskan\b|\bsudah\s+(?:saya\s+|kami\s+)?teruskan\b|\b(?:i|we)(?:'|’)?(?:ll|\s+will|\s+have)?\s+(?:pass(?:ed)?|forward(?:ed)?)\s+(?:this|it|your)\b/i,
+ /\b(?:i|we)(?:'|’)?(?:ll|\s+will|\s+am|\s+are)?\s+(?:going\s+to\s+)?ask(?:ing)?\s+(?:the|our|my)\s+(?:team|admin|manager|supervisor|colleagues?)\b/i];
+export const teamTalk=t=>TEAM_TALK.some(r=>r.test(String(t||'')));
 
 export const TOOL_NAMES=['create_payment','check_payment','quote_order','read_sheet','read_file','list_files','past_chats','post_order','label_contact','website_form','order_status','get_protocol','send_protocol_pdf','whatsapp_reply','whatsapp_draft','session_search','report_bottleneck','conversation tool'];
 // [kind, pattern, what it is]: the first hit on a line names the leak
@@ -39,6 +53,7 @@ export const RULES=[
  ['prompt',/^\s*(keputusan|decision)\s+\d{1,2}\s+\p{L}{3,9}\b[^\n:]{0,6}:/iu,'a quoted decision'],
  ['prompt',/\b[A-Z]{3,}(?:_[A-Z]{2,})+\b/,'an internal name'],
  ['handoff',/^\s*HANDOFF\b/,'a handoff line inside a reply'],
+ ...TEAM_TALK.map(r=>['handoff',r,'telling the customer it is being checked with the team']),
  ['debris',/^\s*(?:📝\s*)?DRAFT\s*#\d+|^\s*(?:🛑\s*)?HELD:|^\s*(?:❓\s*)?HANDOFF\s*\(|^\s*(?:🧪\s*TEST\s*)?(?:🧾\s*)?PAID ORDER\b/,'a team post header'],
  ['tool',new RegExp('\\b('+TOOL_NAMES.join('|')+')\\b'),'a tool name'],
  ['tool',/These tools only work|The payment was not made|\btell the customer\b|\bhand\s?off\s+to\s+(the\s+)?team\b|\bdo not (say|guess)\b|\b(isError|tool[_ ]?calls?|tool[_ ]?results?|function[_ ]?calls?)\b/i,'a tool\'s answer'],

@@ -7,7 +7,10 @@ import path from 'node:path';
 import {createHmac} from 'node:crypto';
 import {createDocLinks} from '../app/doc-links.mjs';
 import {createRepeatLookup} from '../app/repeat-customer.mjs';
-import {createKirimdev,verifySignature,parseInbound,parseSent,splitReply,withCaptions,parseApproval,parseRelease,chunkText} from '../app/kirimdev.mjs';
+import {createKirimdev,verifySignature,parseInbound,parseSent,splitReply,withCaptions,parseApproval,parseRelease,chunkText,NEUTRAL} from '../app/kirimdev.mjs';
+import {teamTalk} from '../app/kirim-guard.mjs';
+// the line's own handoff text says it goes to the team, so the customer reads the neutral one (8 Dec 2026)
+const HANDED=b=>b===NEUTRAL.id.handoff&&!teamTalk(b);
 
 test('configured protocol tools are explained without treating an old payment as protocol evidence',async()=>{
  const t=await make({extra:{protocolPdf:{baseUrl:'https://member.example.com',email:'staff@example.com',secret:'MEMBER_PASSWORD'}}});
@@ -144,7 +147,7 @@ test('Live answers everyone; a bad signature, an old one and a repeated event id
 test('a handoff goes to the Telegram topic and the customer is told; reset starts the chat again',async()=>{const t=await make({agentSays:'HANDOFF: COA question'});
  await t.post(meta('628123','ada COA?'));await t.settle();
  assert.equal(t.posts.length,1);assert.deepEqual(t.posts[0].slice(0,3),['cove-support',-100,3]);assert.equal(t.told.length,0);assert.match(t.posts[0][3],/\+628123/);assert.match(t.posts[0][3],/@team/);
- assert.match(t.sent[0].text.body,/teruskan ke tim/);
+ assert.ok(HANDED(t.sent[0].text.body),t.sent[0].text.body);
  await t.post(meta('628123','reset'));await t.settle();assert.match(t.sent.at(-1).text.body,/Test reset/);assert.equal(t.asked.length,1)});
 
 test('whatsapp_reply: only to someone who wrote in the last 24 hours, a tester while in Test',async()=>{const t=await make();
@@ -164,7 +167,7 @@ test('a failed handoff post tells the customer nothing, tells the owner, and is 
  assert.equal(t.posts.length,1);assert.equal(t.sent.length,0);assert.equal(t.told.length,1);assert.match(t.told[0],/could not post a handoff/);
  await t.k._tick();assert.equal(t.posts.length,1,'not before its time');
  t.later(61e3);await t.k._tick();assert.equal(t.posts.length,2);assert.equal(t.sent.length,0);assert.equal(t.told.length,1,'the owner is told once');
- t.tg.ok=true;t.later(5*60e3+1);await t.k._tick();assert.equal(t.posts.length,3);assert.equal(t.sent.length,1);assert.match(t.sent[0].text.body,/teruskan ke tim/);
+ t.tg.ok=true;t.later(5*60e3+1);await t.k._tick();assert.equal(t.posts.length,3);assert.equal(t.sent.length,1);assert.ok(HANDED(t.sent[0].text.body),t.sent[0].text.body);
  // an hour on, nobody answered: the handoff is not posted again, the team is reminded once in their topic (audit H7)
  t.later(3600e3);await t.k._tick();assert.equal(t.posts.length,4);assert.match(t.posts[3][3],/NO REPLY SENT[\s\S]*no answer after 30 minutes[\s\S]*wa\.me\/628123/);
  t.later(3600e3);await t.k._tick();assert.equal(t.posts.length,4,'reminded once')});
@@ -357,10 +360,10 @@ test('a delivery check first opens the window from the main WhatsApp, and says s
 test('after a handoff the agent stays silent: only the wait text goes out, the agent is never asked to answer the handed-off question (audit H4)',async()=>{
  const t=await make({agentSays:q=>/NOTE: you handed|Do not hand off again/.test(q)?'Untuk COA bisa saya bantu kak':'HANDOFF: wants a person',extra:{humanWaitMin:5,humanWaitText:'Halo Kak, tim kami masih sibuk 🙏'}});
  await t.post(meta('628123','mau ngomong sama orang'));await t.settle();
- assert.equal(t.posts.length,1);assert.match(t.sent.at(-1).text.body,/teruskan ke tim/);const n=t.sent.length,runs=t.asked.length;
+ assert.equal(t.posts.length,1);assert.ok(HANDED(t.sent.at(-1).text.body),t.sent.at(-1).text.body);const n=t.sent.length,runs=t.asked.length;
  t.later(4*60e3);await t.k._tick();await t.settle();assert.equal(t.sent.length,n,'not before 5 minutes');
  t.later(2*60e3);await t.k._tick();await t.settle();
- assert.deepEqual(t.sent.slice(n).map(b=>b.text.body),['Halo Kak, tim kami masih sibuk 🙏'],'exactly the wait text');assert.equal(t.asked.length,runs,'the agent was not run again');
+ assert.deepEqual(t.sent.slice(n).map(b=>b.text.body),[NEUTRAL.id.wait],'the wait text, without the team in it');assert.equal(t.asked.length,runs,'the agent was not run again');
  assert.ok(!t.asked.some(x=>/Do not hand off again|continue helping the customer yourself/.test(x[1])));
  // the customer writes again while the chat is with the team: kept, the team's alert is refreshed, the agent still does not answer
  t.later(11*60e3);await t.post(meta('628123','halo? ada orang?','m2'));await t.settle();
@@ -524,7 +527,7 @@ test('held twice: the customer gets nothing wrong, a person gets the chat with t
  await t.post(meta('628777','ada yang pesan paket ini?',undefined,'cnv_Q'));await t.settle();
  assert.equal(t.asked.length,2,'one more try, not more');assert.equal(t.posts.length,1);assert.match(t.posts[0][3],/^❓ HANDOFF[\s\S]*exit guard stopped[\s\S]*Held text \(NOT sent to the customer\):[\s\S]*Budi Santoso/);
  // the customer hears only the line's own "passed on" text
- assert.equal(t.sent.length,1);assert.match(t.sent[0].text.body,/teruskan ke tim/);assert.ok(!JSON.stringify(t.sent).includes('Budi'))});
+ assert.equal(t.sent.length,1);assert.ok(HANDED(t.sent[0].text.body),t.sent[0].text.body);assert.ok(!JSON.stringify(t.sent).includes('Budi'))});
 test('another customer\'s number never leaves through whatsapp_reply either; the customer\'s own number and a number the line allows do (audit C1)',async()=>{
  const t=await make({mode:'live',extra:{guard:{phones:['0812-0000-3333']}}});await t.post(meta('6281200001111','halo, nomor saya 0812-0000-1111'));await t.settle();const n=t.sent.length;
  await assert.rejects(t.k.reply('cove-support','6281200001111','Kemarin ada yang pesan juga, nomornya 0812-0000-2222 kak'),/not sent to the customer \(a phone number that is not this customer/);assert.equal(t.sent.length,n);
