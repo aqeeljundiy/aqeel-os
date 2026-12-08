@@ -12,12 +12,12 @@ const cron=expr=>({kind:'cron',expr});
 const job=(id,o={})=>({id,name:'Job '+id,prompt:'x',no_agent:false,enabled:true,state:'scheduled',schedule:cron('*/30 * * * *'),last_status:'ok',failure_streak:0,...o});
 const silent='## Prompt\n\nsay [SILENT]\n\n## Response\n\n[SILENT]\n',work='## Response\n\nDone: 3 rows.\n',gate='Script gate returned `wakeAgent=false` — agent skipped.\n';
 const name=t=>new Date(t).toISOString().slice(0,19).replace('T','_').replace(/:/g,'-')+'.md';
-async function make(jobs,outputs){const root=await mkdtemp(path.join(tmpdir(),'retire-')),H=path.join(root,'h'),DATA=path.join(root,'d');
+async function make(jobs,outputs,hooks={}){const root=await mkdtemp(path.join(tmpdir(),'retire-')),H=path.join(root,'h'),DATA=path.join(root,'d');
  await mkdir(path.join(H,'cron'),{recursive:true});await writeFile(path.join(H,'cron','jobs.json'),JSON.stringify({jobs}));
  for(const [id,files] of Object.entries(outputs)){const d=path.join(H,'cron','output',id);await mkdir(d,{recursive:true});for(const [t,body] of files)await writeFile(path.join(d,name(t)),body)}
  const paused=[],bells=[],told=[];let up=true;
  const R=createScheduleRetire({DATA,homeOf:a=>a==='default'?H:path.join(H,'profiles',a),listAgents:async()=>['default'],pause:async(a,id)=>{paused.push(id);const f=path.join(H,'cron','jobs.json'),d=JSON.parse(await readFile(f,'utf8'));for(const j of d.jobs)if(j.id===id){j.enabled=false;j.state='paused'}await writeFile(f,JSON.stringify(d))},
-  engineOk:async()=>up,bell:async(t,d)=>bells.push(t),tellOwner:async t=>told.push(t),now:()=>NOW,log:()=>{}});
+  engineOk:async()=>up,bell:async(t,d)=>bells.push(t),tellOwner:async t=>told.push(t),now:()=>NOW,log:()=>{},...hooks});
  return {R,H,paused,bells,told,down:()=>{up=false},setJobs:async f=>{const p=path.join(H,'cron','jobs.json'),d=JSON.parse(await readFile(p,'utf8'));f(d.jobs);await writeFile(p,JSON.stringify(d))}}}
 
 test('what counts: daily-or-more schedules, engine failures are not the schedule\'s, file names are times',()=>{
@@ -51,3 +51,11 @@ test('turned back on by a person: kept, never paused by this again',async()=>{
  await R.tick();assert.deepEqual(paused,['b']);
  await setJobs(js=>{js[0].enabled=true;js[0].state='scheduled'});await R.tick();await R.tick();
  assert.deepEqual(paused,['b'],'resumed: kept');assert.equal(told.length,1)});
+
+test('hooks wired as server.mjs wires them (plain functions, not async) still pause, and the switch still turns it off',async()=>{
+ const old=NOW-(QUIET_DAYS+1)*DAY,out={dead:[[old,work],...[6,5,4,3,2,1].map(d=>[NOW-d*DAY,silent])]};
+ const told=[],bells=[];let on=true;
+ const {R,paused}=await make([job('dead')],out,{on:()=>on,engineOk:()=>true,skipAgent:()=>false,names:a=>'Donna',bell:(t)=>{bells.push(t)},tellOwner:t=>{told.push(t)}});
+ on=false;assert.deepEqual(await R.tick(),[],'retireSchedules false: nothing');assert.equal(paused.length,0);
+ on=true;assert.deepEqual((await R.tick()).map(x=>x.id),['dead']);assert.deepEqual(paused,['dead']);
+ assert.equal(bells.length,1);assert.match(told[0],/of Donna/)});

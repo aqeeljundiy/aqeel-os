@@ -33,6 +33,9 @@ export function retireWhy(job,r,now){if(!job||job.enabled===false||/^(paused|com
  return null}
 
 export function createScheduleRetire({DATA,homeOf=agentHome,listAgents,pause,engineOk=async()=>true,on=async()=>true,skipAgent=async()=>false,bell=async()=>{},tellOwner=async()=>{},link='',names=a=>a,now=()=>Date.now(),log=m=>console.log(m)}){
+ // every hook may be plain or async: server.mjs passes on as a plain function, and on().catch threw on every tick, so nothing was
+ // ever paused on Elkiya after the 9 Dec 2026 deploy ("reconcile schedule retire: on(...).catch is not a function")
+ const call=(f,...a)=>Promise.resolve().then(()=>f(...a));
  const FILE=path.join(DATA,'schedule-retire.json'),home=homeOf;
  let running=null;
  const tail=async f=>{const h=await open(f,'r').catch(()=>null);if(!h)return '';try{const {size}=await h.stat(),n=Math.min(size,4096),b=Buffer.alloc(n);await h.read(b,0,n,size-n);return b.toString('utf8')}finally{await h.close()}};
@@ -43,9 +46,9 @@ export function createScheduleRetire({DATA,homeOf=agentHome,listAgents,pause,eng
    if(k==='s')r.quiet=(r.quiet||0)+1;else if(k==='w'){r.quiet=0;r.lastWork=fileTime(f)??now()}}
   if(fs.length)r.scanned=fs.at(-1)}
  async function tick({dry=false}={}){if(running)return running;running=(async()=>{const out=[];
-  if(!dry&&(!await on().catch(()=>true)||!await engineOk().catch(()=>false)))return out;
+  if(!dry&&(!await call(on).catch(()=>true)||!await call(engineOk).catch(()=>false)))return out;
   const db=await readStore(FILE);db.jobs||={};db.retired||={};const seen=new Set();
-  for(const a of await listAgents()){if(await skipAgent(a).catch(()=>false))continue;let jobs=[];
+  for(const a of await listAgents()){if(await call(skipAgent,a).catch(()=>false))continue;let jobs=[];
    try{const d=JSON.parse(await readFile(path.join(home(a),'cron','jobs.json'),'utf8'));jobs=Array.isArray(d)?d:d.jobs||[]}catch{continue}
    for(const j of jobs){if(!j?.id)continue;const k=a+'/'+j.id,r=db.jobs[k]||={};seen.add(k);
     const onNow=j.enabled!==false&&!/^(paused|completed)$/.test(j.state||'');
@@ -56,7 +59,7 @@ export function createScheduleRetire({DATA,homeOf=agentHome,listAgents,pause,eng
     db.retired[k]={at:now(),why:why.kind,name:j.name};log('schedule-retire: paused '+k+' ('+why.kind+')');
     const title=names(a)+': paused "'+(j.name||j.id)+'"',text='aqeelOS paused the schedule "'+(j.name||j.id)+'" of '+names(a)+': '+why.text+'. Nothing was deleted. '+
      'Resume it in Schedules if it is still needed (it is then kept and never paused by this again), or delete it there.'+(link?' '+link:'');
-    await bell(title,text,{topic:'retired|'+k}).catch(()=>{});await tellOwner(text).catch(e=>log('schedule-retire: owner not told: '+e.message))}}
+    await call(bell,title,text,{topic:'retired|'+k}).catch(()=>{});await call(tellOwner,text).catch(e=>log('schedule-retire: owner not told: '+e.message))}}
   if(!dry){for(const k of Object.keys(db.jobs))if(!seen.has(k))delete db.jobs[k];for(const k of Object.keys(db.retired))if(!seen.has(k))delete db.retired[k];
    await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(db,null,1))}
   return out})().finally(()=>{running=null});return running}
