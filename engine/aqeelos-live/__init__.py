@@ -853,10 +853,15 @@ def _group_replies(args=None, session_id="", **_):
 # "Gateway connection failed (TimeoutError)", customer photos could not be read, and two customers were handed to the team as
 # "the agent stopped 3 times". One thread of the engine's gateway sat at 100% of a core while the box used about half of its 12,
 # so a bigger box would not have helped; and the container cannot be profiled from outside (no ptrace). So the gateway watches
-# itself: a daemon thread looks 5 times a second at what every busy Python thread is running, and once a second at how late the
+# itself: a daemon thread looks once a second at what every busy Python thread is running, and at how late the
 # gateway's event loop answers a heartbeat. Every 5 minutes it writes one line to <home>/logs/gateway-loop.jsonl: the heartbeat
 # delay (p50 / p95 / max, and how many waited over 2 s) and the stacks that took the time, busiest first. That says what to
 # fix, and it stays on as the warning before customers feel it. Read only and fail open; AQEELOS_LOOP_WATCH=0 turns it off.
+# 5 Dec 2026: the watch was itself the biggest Python user of the gateway at peak (3 Dec, 17-18 WIB: 55-65% of a core, more than the
+# provider list or the change watcher). Five times a second it walked the stack of each of the ~140-190 threads, and only then
+# skipped the ones that had used no CPU. Under the GIL that time is taken from the event loop that answers session.create /
+# session.resume, so it added to the "couldn't start the model connection" it was there to explain. Now it looks once a second,
+# right after the CPU read, and walks the stacks of only the threads that used CPU since the last look.
 LOOP_FILE = "gateway-loop.jsonl"
 LOOP_EVERY, LOOP_SAMPLE, LOOP_STALL, LOOP_KEYS, LOOP_MAX_BYTES = 300.0, 1.0, 2.0, 4000, 5 * 1024 * 1024
 # the innermost call of a thread that is waiting, not working (a selector, a lock, a queue, a socket, a sleep)
@@ -873,7 +878,7 @@ def _stack_of(frame, depth=8):
     out = []
     while frame is not None and len(out) < depth:
         c = frame.f_code
-        out.append(Path(c.co_filename).name + ":" + c.co_name + (":" + str(frame.f_lineno) if not out else ""))
+        out.append(os.path.basename(c.co_filename) + ":" + c.co_name + (":" + str(frame.f_lineno) if not out else ""))
         frame = frame.f_back
     return out
 
@@ -898,8 +903,10 @@ def loop_sample(frames, names, counts, keys=LOOP_KEYS, active=None):
     its Python caller as innermost frame, so its name cannot say it waits (3 Dec 2026: mcp-stderr _pump topped the list idle)."""
     busy = 0
     for ident, frame in frames.items():
+        if active is not None and ident not in active:  # before the stack walk: most of the ~150 threads are idle (5 Dec 2026)
+            continue
         st = _stack_of(frame)
-        if not st or _IDLE.match(st[0].split(":")[1]) or (active is not None and ident not in active):
+        if not st or _IDLE.match(st[0].split(":")[1]):
             continue
         busy += 1
         key = re.sub(r"[-_]?\d+$", "", str(names.get(ident) or "thread")) + " | " + " < ".join(st)
