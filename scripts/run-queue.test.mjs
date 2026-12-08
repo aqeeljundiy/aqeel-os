@@ -34,6 +34,15 @@ test('a full engine: schedules wait in line, the first in starts first when ther
  n=3;assert.equal(q.take('fixer'),false,'schedules are waiting');
  await a;await b;assert.deepEqual(order,['a','b']);assert.ok((await a).waitedMs>=10e3)});
 
-test('a schedule never waits longer than its limit: it starts anyway and says so',async()=>{
- const c=clock();const logs=[];const q=createRunQueue({count:()=>50,limit:()=>10,log:m=>logs.push(m),...c});
- const r=await q.slot('schedule',{maxWait:60e3,label:'monthly'});assert.equal(r.forced,true);assert.ok(r.waitedMs>=60e3);assert.match(logs.join('\n'),/monthly waited 1 min; starts anyway/)});
+// 8 Dec 2026, 06:26-09:15 WIB: schedules that had waited 20 min started anyway at 10-13 runs and Randy's customer chat never got the gateway
+test('a still-full engine after the longest wait: the schedule does not start, it runs at its next time',async()=>{
+ const c=clock();const logs=[];const q=createRunQueue({count:()=>13,limit:()=>10,log:m=>logs.push(m),...c});
+ const r=await q.slot('schedule',{maxWait:60e3,label:'threads'});assert.equal(r.skipped,true);assert.ok(!r.forced);assert.equal(q.load(),13,'nothing counted as started');
+ assert.match(logs.join('\n'),/threads waited 1 min; not started, the engine is still full \(13 runs\)/)});
+
+test('customers first: while a Kirimdev line waits for the engine no background work starts, even with room; it ends after 10 min or when cleared',async()=>{
+ const c=clock();const logs=[];const q=createRunQueue({count:()=>2,limit:()=>10,log:m=>logs.push(m),...c});
+ q.customersWaiting();assert.equal(q.room('schedule'),false);assert.equal(q.take('fixer'),false);assert.equal(q.status().customers,true);
+ const r=await q.slot('schedule',{maxWait:60e3,label:'sync'});assert.equal(r.skipped,true);assert.match(logs.join('\n'),/sync waited 1 min; not started, customers are waiting/);
+ await c.sleep(RUN_ROOM.customersMs);assert.equal(q.room('schedule'),true,'over after 10 min');
+ q.customersWaiting();assert.equal(q.room('schedule'),false);q.customersWaiting(0);assert.equal(q.room('schedule'),true,'the first good answer ends it')});

@@ -934,3 +934,10 @@ test('a line with a store is told to check order_status for a shipping question;
  assert.match(t.asked[0][1],/call order_status first and answer from it/);
  const u=await make({});await u.post(meta('628123','paket saya udah dikirim belum?'));await u.settle();
  assert.doesNotMatch(u.asked[0][1],/order_status/)});
+
+// 8 Dec 2026: Randy's chat waited on a gateway kept busy by background schedules; a busy engine now tells the run queue customers come first
+test('a busy engine tells the run queue customers are waiting; the first good answer ends it',async()=>{
+ let down=true;const busy=[];const t=await make({health:true,kd:{engineBusy:ms=>busy.push(ms)},agentSays:async()=>{if(down)throw Error('Gateway did not answer session.create');return 'Halo kak'}});
+ await t.post(meta('628123','tolong','m1'));const fns=[...t.due.values()];t.due.clear();await Promise.all(fns.map(f=>f()));
+ assert.ok(busy.length>=1&&busy.every(x=>x===undefined),'held while the engine is busy: '+JSON.stringify(busy));
+ down=false;await t.settle();assert.equal(busy.at(-1),0,'cleared by the good answer')});
