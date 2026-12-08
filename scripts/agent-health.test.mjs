@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {alertKey,alertable,dropStats,dropProblem,scheduleProblems,memberProblem,alertPlan,alertText,overview,createAgentHealth,duplicateProcesses,SELF_PER_HOUR} from '../app/agent-health.mjs';
+import {alertKey,alertable,dropStats,dropProblem,scheduleProblems,memberProblem,alertPlan,alertText,overview,createAgentHealth,duplicateProcesses} from '../app/agent-health.mjs';
 import {createBottlenecks} from '../app/bottlenecks.mjs';
 import {skillRefs,checkSkills} from '../app/skill-check.mjs';
 
@@ -115,7 +115,7 @@ test('end to end: checks become Bottlenecks items, each filed once for the fixer
 });
 
 // 9 Dec 2026 (Elkiya: 124 of 129 self-runs failed in 48 h while the engine kept restarting): while the engine is in trouble the
-// ladder waits, and one agent starts at most SELF_PER_HOUR fixes of its own an hour; the rest go to the fixer's queue.
+// ladder waits, and one agent starts at most 3 fixes (SELF_PER_HOUR) of its own an hour; the rest go to the fixer's queue.
 test('the ladder waits while the engine is in trouble, and an agent starts at most 3 fixes of its own an hour; the rest go to the fixer',async()=>{
  const DATA=await mkdtemp(path.join(tmpdir(),'health-')),HOME=path.join(DATA,'hermes');await mkdir(path.join(HOME,'logs'),{recursive:true});
  const bn=createBottlenecks({DATA,dash:async()=>[],listAgents:async()=>[],names:a=>a});const filed=[],asked=[];let up=false;
@@ -124,8 +124,8 @@ test('the ladder waits while the engine is in trouble, and an agent starts at mo
  const h=mk();for(const i of [1,2,3,4])await h.problem('pixel','handoff','A handoff was not delivered '+i,{topic:'handoff|c'+i});
  await h.tick();const f=path.join(DATA,'agent-health.json'),st=JSON.parse(await readFile(f,'utf8'));for(const k in st.seen)st.seen[k]-=4*60e3;await writeFile(f,JSON.stringify(st));
  await mk().tick();assert.equal(asked.length,0,'engine in trouble: no self-runs');assert.equal(filed.length,0,'and nothing filed');
- up=true;await mk().tick();assert.equal(asked.length,SELF_PER_HOUR,'three fixes of its own');assert.equal(filed.length,1,'the fourth goes to the fixer, no fourth run');
- await mk().tick();assert.equal(asked.length,SELF_PER_HOUR,'still the same hour');assert.equal(filed.length,1);
+ up=true;await mk().tick();assert.equal(asked.length,3,'three fixes of its own');assert.equal(filed.length,1,'the fourth goes to the fixer, no fourth run');
+ await mk().tick();assert.equal(asked.length,3,'still the same hour');assert.equal(filed.length,1);
 });
 
 test('an agent can report a system problem; it shows as one, not as "blocked"',async()=>{

@@ -63,6 +63,8 @@ function fakeDrive(){const files=new Map(),folders=new Map(),up=new Map();let n=
 test('the archive is read once before Drive has it: its check code and checksum are taken while it is written, and are what reading it gives',{skip:!TOOLS&&'needs bash, tar, gzip and openssl'},async()=>{
  const g=fakeDrive(),s=scene({fetchImpl:g.fetchImpl,mem:async()=>20e9});const real=fs.createReadStream;let read=0;
  writeFileSync(s.HOME+'/.hermes/google_token.json',JSON.stringify({account:'a@b.test',refresh_token:'r',client_id:'c',client_secret:'s',scopes:['https://www.googleapis.com/auth/drive']}));
+ // the files every restore must find (MUST in backup.mjs), as on a box, so the restore test at the end can pass
+ mkdirSync(s.HOME+'/apps/hermes-ui-data',{recursive:true});writeFileSync(s.HOME+'/.hermes/.env','K=v\n');writeFileSync(s.HOME+'/apps/hermes-ui.env','A=1\n');writeFileSync(s.HOME+'/apps/hermes-ui-data/users.json','{}');
  // every byte read from the night's archive file (not the media packs, not a download), counted
  fs.createReadStream=function(p,o){const b=path.basename(String(p));if(/^aqeelos-\d{4}-[\d-]+\.tar\.gz\.enc$/.test(b))read+=o?.end!=null?o.end-(o.start||0)+1:fs.statSync(p).size;return real.apply(this,arguments)};syncBuiltinESMExports();
  try{const last=await s.b.run('by hand');assert.equal(last.ok,true);assert.equal(last.local,undefined,'it went to Drive');
