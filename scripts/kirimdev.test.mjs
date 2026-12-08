@@ -426,6 +426,11 @@ test('a check before sending cut by a restart does not count as held',async()=>{
  let n=0;const t=await make({kd:{engineRestarting:async()=>true},agentSays:'Halo kak',reviewReply:async()=>{if(++n===1)throw Error('the agent stopped (SIGINT): {"ok":true}');return '{"ok":true}'}});
  await t.post(meta('628123','tolong','m1'));await t.settle();
  assert.equal(t.posts.length,0,'no "held twice" handoff');assert.ok(t.sent.some(b=>/Halo kak/.test(b.text?.body||'')))});
+test('a run that failed while the engine\'s own records show it restarting or frozen waits like a restart, whatever its text said: not handed to the team as the agent stopping (7 Dec 2026)',async()=>{
+ let runs=0,trouble=true;const t=await make({kd:{engineTrouble:async()=>trouble},agentSays:async()=>{runs++;if(runs<=3)throw Error('the agent stopped (1)');trouble=false;return 'Halo kak'}});
+ await t.post(meta('628123','tolong','m1'));for(let i=0;i<3;i++)await t.settle();
+ assert.equal(runs,4);assert.ok(!t.posts.some(x=>/agent stopped 3 times/.test(String(x[3]))),'not handed to the team');
+ assert.ok(t.sent.some(b=>/Halo kak/.test(b.text?.body||'')),'answered once the engine was back')});
 test('the wait is only while a restart is under way; an engine that stays down for 10 minutes ends as before (the agent stopped), not in an endless wait',async()=>{
  let runs=0;const t=await make({kd:{engineRestarting:async()=>true},agentSays:async()=>{runs++;throw Error('Gateway did not answer session.create')}});
  await t.post(meta('628123','tolong','m1'));for(let i=0;i<5;i++)await t.settle();

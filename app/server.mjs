@@ -87,6 +87,7 @@ import {createBrand} from './brand.mjs';
 import {createPwa} from './pwa.mjs';
 import {createAccountAuth} from './account-auth.mjs';   // first-run owner, forgot password, recovery code (7 Nov 2026)
 import {createBottlenecks,forPopup,memberCan,dropFinishedAlerts,issueOfAlert} from './bottlenecks.mjs';
+import {createEngineStatus} from './engine-status.mjs';
 import {createInstructions} from './instructions.mjs';
 import {createNews,eveningLine} from './news.mjs';
 import {createMorning} from './morning.mjs';
@@ -948,7 +949,9 @@ const morning=createMorning({DATA,tz:()=>tzNow,send:text=>ownerSend(text,'telegr
   return {issues:(await issues._db().catch(()=>({items:[]}))).items,events:await bottlenecks.events().catch(()=>[]),activity:await news.activity({id:'owner'},true,{limit:300}).catch(()=>[]),isTest:a=>tests.has(a),names:a=>NAMES[a]||a}}});
 if(LIVE_APP)setInterval(()=>morning.tick().catch(e=>console.warn('morning line:',e.message)),5*60e3).unref();
 const newsInfo=(kind,text,detail)=>{const ok=/works again|fixed|back on|working again|passed/i.test(text);return news.add({aud:'admins',group:'ev|'+kind+'|'+String(text).replace(/\(.*?\)|[0-9]+/g,'#').replace(/\s+/g,' ').trim().slice(0,100),icon:kind==='down'?'activity':ok?'check':'refresh',kind:ok?'ok':'blue',title:text,text:detail,go:'/system/health',label:'Health'})};
-const bottlenecks=createBottlenecks({DATA,onInfo:newsInfo,listAgents:()=>listAgents(),names:a=>NAMES[a]||a,dash:p=>fetch(DASH.origin+'/api'+p,{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(20000)}).then(r=>r.json())});brand.name().then(n=>{globalThis.AQ_BRAND=n}).catch(()=>{});const estop=createEstopWatch({HERMES_HOME,bottlenecks,send:t=>ownerSend(t,'telegram'),tz:()=>tzNow});
+// one answer to "was the engine fit to work at t" for every part that has to tell an engine problem from its own (engine-status.mjs)
+const engineStatus=createEngineStatus({HERMES_HOME,ttl:30e3,live:async()=>({up:!gwStopped&&!!await gatewayPid(),restarting:!!gwRestarting})});
+const bottlenecks=createBottlenecks({engine:engineStatus,DATA,onInfo:newsInfo,listAgents:()=>listAgents(),names:a=>NAMES[a]||a,dash:p=>fetch(DASH.origin+'/api'+p,{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(20000)}).then(r=>r.json())});brand.name().then(n=>{globalThis.AQ_BRAND=n}).catch(()=>{});const estop=createEstopWatch({HERMES_HOME,bottlenecks,send:t=>ownerSend(t,'telegram'),tz:()=>tzNow});
 // a state file that cannot be read is left as is, nothing saved over it (store.mjs, audit H4): one Health item per file
 setStoreHooks({bad:(file,why)=>bottlenecks.event('store','aqeelOS cannot read '+path.basename(file),'The file is left exactly as it is and nothing is saved over it, so what it holds is not lost; changes to it are refused until it reads again. Repair '+file+' or put back its copy ('+path.basename(file)+'.last-good), then it carries on by itself. ('+why+')',{topic:'store|'+path.basename(file)}).catch(()=>{}),
  good:file=>bottlenecks.resolve('store|'+path.basename(file)).catch(()=>{})});
@@ -1524,7 +1527,7 @@ const teamGroups=createTeamGroups({DATA,tell:async(a,before,g)=>{const t=x=>x?.c
 const docLinks=createDocLinks({DATA,PUBLIC_URL:()=>String(PUBLIC_URL)});
 const protocolMake=createProtocolPdf({WORK:path.join(homedir(),'workspaces'),keyOf:(a,n)=>agentKeys.get(a,n)});
 const teamPost=createTeamPost({HERMES_HOME,live:LIVE_APP,python:enginePython});
-const kirimdev=createKirimdev({onEvent:(a,ev)=>emitEvent(a,ev),engineBusy:ms=>RQ.customersWaiting(ms),DATA,docLinks,protocolMake,engineRestarting:async()=>process.uptime()<600||Date.now()-lastOwnRestart<6e5,teamPerson:async(a,uid)=>{const p=personOf(await issues.policy(),'telegram',uid);return p&&(p.owner||p.team?.agents?.includes(a))?p:null},routeOf:async a=>{const c=await readConfig(a).catch(()=>null);return c?String(pick(c,'model.provider')||'')+'/'+String(pick(c,'model.default')||''):''},WORK:path.join(homedir(),'workspaces'),PUBLIC_URL,log:m=>console.log(m),teamGroup:a=>teamGroups.get(a),
+const kirimdev=createKirimdev({onEvent:(a,ev)=>emitEvent(a,ev),engineBusy:ms=>RQ.customersWaiting(ms),DATA,docLinks,protocolMake,engineRestarting:async()=>process.uptime()<600||Date.now()-lastOwnRestart<6e5||!!engineStatus.trouble(Date.now(),{before:2*60e3,after:0,busy:false}),engineTrouble:async()=>!!gwRestarting||!!engineStatus.trouble(Date.now(),{before:2*60e3,after:0,busy:false}),teamPerson:async(a,uid)=>{const p=personOf(await issues.policy(),'telegram',uid);return p&&(p.owner||p.team?.agents?.includes(a))?p:null},routeOf:async a=>{const c=await readConfig(a).catch(()=>null);return c?String(pick(c,'model.provider')||'')+'/'+String(pick(c,'model.default')||''):''},WORK:path.join(homedir(),'workspaces'),PUBLIC_URL,log:m=>console.log(m),teamGroup:a=>teamGroups.get(a),
  // kind "customer" (a customer left without a reply, an unanswered handoff, a stopped message): shown and counted on Health, for the
  // team; agent-health.mjs never gives it to the agent or the code fixer, neither can answer a customer (audit H7)
  problem:(a,topic,title,detail)=>health.problem(a,String(topic).startsWith('kirimdev|')?'kirimdev':/^(customer|unanswered)\|/.test(String(topic))?'customer':'handoff',title,{topic,fix:detail}),solved:(a,topic)=>health.ok(a,topic),
@@ -1711,7 +1714,7 @@ const health=createAgentHealth({pluginLine:a=>pluginSync.line(a),DATA,HERMES_HOM
  kirimdevAgents:async()=>Object.keys(await kirimdev.lines().catch(()=>({}))),
  customerTools:async a=>{const r=await fetch('http://127.0.0.1:'+PORT+'/mcp/customer/'+encodeURIComponent(a),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'}),signal:AbortSignal.timeout(10000)});const j=await r.json().catch(()=>null);return Array.isArray(j?.result?.tools)?j.result.tools.length:null},python:enginePython,link:PUBLIC_URL+'/#/system/health',
  listAgents:()=>listAgents(),nameOf:a=>agentName(a),
- engineUp:async()=>!gwStopped&&!gwRestarting&&!!await gatewayPid(),
+ engineUp:async()=>!gwStopped&&!gwRestarting&&!!await gatewayPid()&&!engineStatus.trouble(Date.now(),{before:20*60e3,after:0,busy:false}),
  botToken:async a=>(/^TELEGRAM_BOT_TOKEN=["']?([^"'\s]+)/m.exec(await readFile(path.join(a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a),'.env'),'utf8').catch(()=>''))||[])[1]||null,
  items:async()=>bottlenecks.list({admin:true,mayUse:()=>true,signins:[...signinsDue.values()],invites:[],accounts:await accountsApi.signedOut().catch(()=>[]),channels:await channelAttention(false).catch(()=>[])})});
 /* Look it up first + issues and the fixer + escalations (chat-history.mjs, issues.mjs, escalations.mjs, 6 Nov 2026):
@@ -1910,7 +1913,7 @@ const avPing=a=>new Promise(res=>{const f=path.join(DATA,'agent-versions-ping-'+
  execFile(path.join(homedir(),'.local','bin','aqeelos'),['-p',a,'chat','--oneshot','-Q','--source','tool','--query-file',f],{cwd:path.join(homedir(),'workspaces',a),timeout:240e3,maxBuffer:4e6},(e,o,er)=>res(e?{ok:false,unsure:!!gwRestarting||Date.now()-lastOwnRestart<5*60e3,why:'it did not answer ('+(e.code??e.signal)+'): '+(String(er||'').trim().split('\n').pop()||String(o||'').trim().slice(-300))}:/\bOK\b/i.test(String(o))?{ok:true}:{ok:false,why:'answered without OK: '+String(o).slice(0,200)}))).catch(e=>res({ok:false,why:e.message}))});
 const versions=createAgentVersions({rq:RQ,guard:()=>designGuard,DATA,HERMES_HOME,DASH:DASH.origin,DASH_TOKEN,PUBLIC_URL,listAgents:()=>listAgents(),nameOf:a=>NAMES[a]||a,readConfig,setKey,pick,
  instructions,kirimdev,issues,health,teamGroups,selfRuns,bin:path.join(homedir(),'.local','bin','aqeelos'),ping:avPing,tellOwner:srToOwner,quiet:alertQuiet,live:LIVE_APP,extraHealth:a=>agentLive.healthLines(a),limits:providerLimits,
- outageAt:t=>{try{const n=tailSync(path.join(HERMES_HOME,'logs','errors.log'),3e6);return n.split('\n').some(l=>/hit your session limit|HTTP 429|credential pool is exhausted/.test(l)&&Math.abs(Date.parse(l.slice(0,19).replace(' ','T')+'Z')-t)<15*60e3)}catch{return false}}});
+ engine:engineStatus,outageAt:t=>{try{const n=tailSync(path.join(HERMES_HOME,'logs','errors.log'),3e6);return n.split('\n').some(l=>/hit your session limit|HTTP 429|credential pool is exhausted/.test(l)&&Math.abs(Date.parse(l.slice(0,19).replace(' ','T')+'Z')-t)<15*60e3)}catch{return false}}});
 const chatSeen=new Map();
 async function telegramChat(agent,chatId){const k=agent+'|'+chatId,c=chatSeen.get(k);if(c&&Date.now()-c.at<600e3)return c.v;
  const tok=(/^TELEGRAM_BOT_TOKEN=["']?([^"'\s]+)/m.exec(await readFile(path.join(agent==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',agent),'.env'),'utf8').catch(()=>''))||[])[1];if(!tok)return null;

@@ -9,6 +9,14 @@ import {readStore,writeStore} from './store.mjs';
 import {readFile,writeFile,mkdir,rename} from 'node:fs/promises';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
+import {engineText} from './engine-status.mjs';
+// a schedule run the engine cut off, not the schedule's own failure (7 Dec 2026: 35 of the 95 "A schedule failed" issues filed for
+// the fixer were "interrupted", the engine restarting under them). The reason, or '' when it failed by itself: interrupted, the
+// engine's own words, or no error at all while the engine's records show it restarting, frozen or stopping (engine-status.mjs).
+// Such a run stays listed on Health under its own title, but is never sent to the agent or the fixer to "fix".
+export function engineCut({status,error,at},engine=null){const e=String(error||''),t=Date.parse(at)||Date.now();
+ if(/^interrupted$/i.test(String(status||''))||engineText(e))return engine?.blame(e,t,{before:60e3,after:15*60e3,busy:false})||'the engine stopped it mid-run';
+ return !e.trim()&&engine?engine.trouble(t,{before:60e3,after:15*60e3,busy:false})?.why||'':''}
 
 // 7 Nov 2026 (owner: "all the bottlenecks that don't rely on me get auto fixed"): the Bottlenecks popup shows only
 // what truly needs a person: money, a login only they have, adding a bot to a group, a decision only they can make.
@@ -114,7 +122,7 @@ export function stableKey(x){if(!x)return '';
  if(x.kind==='channel')return 'sk:channel|'+(x.channel?.agent||'')+'|'+(x.channel?.id||'');
  if(x.topic)return 'sk:topic|'+x.topic;
  return String(x.id||'')}
-export function createBottlenecks({DATA,dash,listAgents,names,onInfo=async()=>{},now:clock=()=>Date.now()}){
+export function createBottlenecks({DATA,dash,listAgents,names,onInfo=async()=>{},now:clock=()=>Date.now(),engine=null}){
  const FILE=path.join(DATA,'bottlenecks.json');let db=null;
  const load=async()=>{if(!db){db=await readStore(FILE);db.reports||=[];db.snooze||={};db.fixed||={};db.events||=[]}return db};
  const save=async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(db,null,1))};
@@ -140,12 +148,13 @@ export function createBottlenecks({DATA,dash,listAgents,names,onInfo=async()=>{}
   for(const a of await listAgents().catch(()=>[])){let l;try{l=await dash('/cron/jobs?profile='+encodeURIComponent(a))}catch{continue}
    // a run that failed, or one that ran but could not deliver its result in the last day (1 Nov 2026: that one was in no list)
    for(const j of (Array.isArray(l)?l:l?.jobs||[])){if(j.enabled===false)continue;const bad=j.last_status&&!/^(ok|success|completed?)$/i.test(j.last_status),undel=!bad&&j.last_delivery_error&&j.last_run_at&&Date.now()-new Date(j.last_run_at)<864e5;
-    if(bad||undel)out.push({agent:a,id:j.id,name:j.name||j.prompt?.slice(0,60)||'A schedule',status:bad?j.last_status:'not delivered',error:String(bad?j.last_error||'':'It ran, but the result could not be delivered: '+j.last_delivery_error).slice(0,300),at:j.last_run_at})}}
+    if(bad||undel){const x={agent:a,id:j.id,name:j.name||j.prompt?.slice(0,60)||'A schedule',status:bad?j.last_status:'not delivered',error:String(bad?j.last_error||'':'It ran, but the result could not be delivered: '+j.last_delivery_error).slice(0,300),at:j.last_run_at};
+     const cut=bad?engineCut(x,engine):'';out.push(cut?{...x,engine:cut}:x)}}}
   sched={at:Date.now(),items:out};return out}
  // the list for one person: system items (admins) and reports from the agents they may use
  async function list({admin,mayUse,signins,invites,uid,accounts,channels}){await load();const now=Date.now();const hid=k=>(db.snooze[k]||0)>now||uid&&(db.snooze[uid+'#'+k]||0)>now||db.fixed[k];const out=[];
   if(admin){for(const s of signins||[]){const k='signin|'+s.agent+'|'+s.name;if(!hid(k))out.push({id:k,kind:'signin',agent:s.agent,agentName:s.agentName,title:(s.account?.workspace?(s.app||s.label||s.name)+' ('+s.account.workspace+')':(s.label||s.name))+' needs signing in',text:s.agentName+' can’t '+(s.does||'use it')+' until then.',purpose:s.origin?.purpose||'',from:s.origin?.from||null,signin:s})}
-   for(const j of await failedSchedules()){const k='sched|'+j.agent+'|'+j.id+'|'+j.at;if(!hid(k))out.push({id:k,kind:'schedule',agent:j.agent,agentName:names(j.agent),title:'A schedule failed: '+j.name,text:(j.error||j.status).slice(0,200),job:j})}
+   for(const j of await failedSchedules()){const k='sched|'+j.agent+'|'+j.id+'|'+j.at;if(!hid(k))out.push({id:k,kind:'schedule',agent:j.agent,agentName:names(j.agent),title:(j.engine?'The engine cut off a schedule: ':'A schedule failed: ')+j.name,text:j.engine?j.engine+' while it ran. It runs again at its next time (or Run now).':(j.error||j.status).slice(0,200),job:j,...(j.engine?{engine:true}:{})})}
    for(const i of invites||[]){const k='invite|'+i.code;if(!hid(k))out.push({id:k,kind:'invite',title:'The invite for '+(i.name||'someone')+' expired',text:'They can’t join with the old link.',invite:i})}
    // an AI account that signed out (accounts.mjs keeps one per account until it works again; the time keeps a
    // "Not now" to that one time, so a later sign-out shows again)
