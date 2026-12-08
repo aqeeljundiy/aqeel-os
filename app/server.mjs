@@ -31,6 +31,7 @@ import {peopleOf,approverState,buildApprovers,catalogRows,catalogFromRows,leftOu
 import {createCloudFixer} from './cloud-fixer.mjs';
 import {createLiveDrift} from './live-drift.mjs';
 import {withTebar} from './tebar-app.mjs';   // Tebar in the catalog: one click sign-in, or a pasted API key (11 Nov 2026)
+import {createScheduleModels} from './schedule-models.mjs';   // routine schedules on a light model that follows the agent (9 Dec 2026)
 import {createScheduleRetire} from './schedule-retire.mjs';   // pause dead or broken schedules, tell the owner (9 Dec 2026)
 import {createScheduleFinish} from './schedule-finish.mjs';   // a schedule finishing is an event: chained schedules (12 Nov 2026)
 import {createPaymentCallbacks} from './payment-callbacks.mjs';   // Tripay / Xendit "paid" callbacks wake the payment check at once (12 Nov 2026)
@@ -1946,6 +1947,9 @@ if(LIVE_APP)rec.add('rule conflicts',{run:()=>conflicts.sync(),reads:['jobs'],fi
 const scheduleRetire=createScheduleRetire({DATA,HERMES_HOME,listAgents:()=>listAgents(),pause:(a,id)=>cronApi(a,'/'+encodeURIComponent(id)+'/pause',{method:'POST'}),
  engineOk:async()=>!gwStopped&&!gwRestarting&&!!await gatewayPid()&&!engineStatus.trouble(Date.now(),{before:20*60e3,after:0,busy:false}),on:()=>installSettings().retireSchedules!==false,
  skipAgent:a=>isTestAgent(a),names:a=>agentName(a),link:PUBLIC_URL?PUBLIC_URL+'/#/automations/schedules':'',bell:(t,d,o)=>bottlenecks.event('schedules',t,d,{...o,told:true}),tellOwner:t=>srToOwner(t)});
+// routine schedules (DATA/schedule-models.json) run on Sonnet while their agent is on Claude, and follow the agent when it moves (9 Dec 2026)
+const scheduleModels=createScheduleModels({DATA,HERMES_HOME,listAgents:()=>listAgents(),update:(a,id,u)=>cronApi(a,'/'+encodeURIComponent(id),{method:'PUT',body:JSON.stringify({updates:u})})});
+if(LIVE_APP)rec.add('schedule models',{run:()=>scheduleModels.tick(),reads:['jobs','cfg'],files:[path.join(DATA,'schedule-models.json')],every:10*60e3,why:'new 9 Dec 2026'});
 if(LIVE_APP)rec.add('schedule retire',{run:()=>scheduleRetire.tick(),reads:['jobs'],every:3600e3,why:'new 9 Dec 2026'});
 if(LIVE_APP){rec.add('run gates',{run:()=>runGates.install(),reads:['jobs','cfg'],files:[path.join(HERMES_HOME,'.aqeelos-run-gates-off')],every:3600e3,why:'was every 10 min'})}
 // graphify (code and document maps) in the agents' shared Python, its skill copied to every agent; same rhythm
