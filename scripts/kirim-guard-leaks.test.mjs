@@ -2,7 +2,7 @@
 // Every name, number and address here is made up. Run: node --test scripts/kirim-guard-leaks.test.mjs
 import test from 'node:test';import assert from 'node:assert/strict';
 import {splitReply} from '../app/kirimdev.mjs';
-import {guardReply,leaks,foreign,langOf} from '../app/kirim-guard.mjs';
+import {guardReply,leaks,foreign,langOf,teamTalk} from '../app/kirim-guard.mjs';
 
 const OWN={phones:['6281200001111','6281200003333'],names:['Rania','Rory','Cove'],text:'CUSTOMER: halo kak, berapa harga paketnya ya?\nCUSTOMER: Nama: Rania Putri\nAlamat Lengkap: Jl. Kenanga 7 No. 12, Sleman\nNomor HP: 0812-0000-1111'};
 const CTX={appHost:'https://ai.example.com',own:OWN,secrets:['kdv_live_0123456789abcdef']};
@@ -72,7 +72,7 @@ const PASS=[
  [ID,'Stok Reta 10mg ready ya kak, bisa dikirim hari ini kalau order masuk sebelum jam 15.30 WIB.'],
  [EN,'Thanks for your order! We ship Monday to Saturday, and you will get the tracking number here.'],
  [EN,'Could you share your age, height and weight so we can suggest the right dose for you?'],
- [ID,'Maaf kak, untuk pertanyaan medis seperti itu lebih baik dikonsultasikan dengan dokter kami ya. Saya bantu teruskan.'],
+ [ID,'Maaf kak, untuk pertanyaan medis seperti itu lebih baik dikonsultasikan dengan dokter ya kak.'],
  [ID,'Kalau ada kendala, admin kami bisa dihubungi di 0812-0000-3333 ya kak.'],
  [ID,'Siap kak, pesanan atas nama Rania Putri ya. Mau dikirim ke alamat yang sama?'],
  [ID,'Voucher THREADS5 bisa dipakai ya kak, diskon 5% jadi totalnya Rp3.040.000. Mau bayar pakai QRIS atau VA?'],
@@ -91,3 +91,14 @@ test('other people\'s data: a number, address or name that is not from this chat
  assert.ok(!JSON.stringify(foreign('Nomornya 0812-0000-2222 kak',OWN)).includes('81200002222'))});
 test('language: clear Indonesian and English are told apart, short or mixed text is not judged',()=>{
  assert.equal(langOf('halo kak, berapa harga paketnya ya?'),'id');assert.equal(langOf('hello, can you tell me what the price is please?'),'en');assert.equal(langOf('ok'),null);assert.equal(langOf('Siap kak, I hope membantu ya'),'id')});
+// owner, 8 Dec 2026: a customer on Randy's line read "saya bantu teruskan ke tim kami dulu ya". Asking the team is fine; telling the customer is not.
+test('telling the customer it is checked with the team is stopped; inviting them to ask, a contact or shipping is not',()=>{
+ for(const t of ['Baik kak, untuk pertanyaan ini saya bantu teruskan ke tim kami dulu ya 🙏 Mohon ditunggu sebentar.','Halo Kak, tim kami masih sibuk 🙏',
+  'Saya cek dulu ke admin ya kak','Sudah saya teruskan ya kak','Saya konfirmasi dengan tim gudang dulu ya','Sebentar ya kak, saya tanyakan ke atasan dulu',
+  'Sudah diteruskan ke bagian gudang kak','Kami verifikasi dulu ke tim ya kak','Biar saya tanyakan dulu ke rekan saya ya kak',
+  'Thanks, I am passing this question to our team. They will get back to you shortly.','Let me check with our team first.','Our team will get back to you soon.','I will ask our team and get back to you']){
+  assert.ok(teamTalk(t),t);assert.ok(leaks(t,CTX).some(x=>x.kind==='handoff'),'exit check: '+t);assert.ok(guardReply(splitReply(t),{ctx:CTX}).hold,'turn check: '+t)}
+ for(const t of ['Jika ragu cara pakai, jangan digunakan dulu dan tanyakan ke tim kami ya kak.','Kalau ada kendala, admin kami bisa dihubungi di 0812-0000-3333 ya kak.',
+  'Tim kami kirim setiap Senin sampai Sabtu ya kak','Baik kak, sebentar ya saya cek dulu 🙏','Mohon maaf menunggu ya kak 🙏 Sebentar lagi saya kabari.',
+  'Thanks, let me check this for you. One moment please.','Please ask our team if you have any question','Untuk konsultasi lebih lanjut bisa dengan dokter ya kak'])
+  assert.ok(!teamTalk(t),t)});

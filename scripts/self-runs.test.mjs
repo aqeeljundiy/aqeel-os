@@ -143,3 +143,11 @@ test('each run gets its own temp folder, so runs side by side never share (and c
  for(const id of ['runA','runB']){const dir=path.join(DATA,'self-runs',id);await mkdir(dir,{recursive:true});await writeFile(path.join(dir,'prompt.txt'),'x');await box.launch({id,agent:'a',dir,minutes:1});dirs.push(dir)}
  for(const dir of dirs){let e=null;for(let i=0;i<50&&e===null;i++){e=await readFile(path.join(dir,'exit'),'utf8').catch(()=>null);if(e===null)await new Promise(r=>setTimeout(r,100))}
   assert.equal(e,'0');assert.equal((await readFile(path.join(dir,'out.txt'),'utf8')).trim(),'TMP='+path.join(dir,'tmp'))}});
+
+// 8 Dec 2026 (the owner): a run's end and its working notes go to the bell only, on every install, never into the chat it was
+// asked from (P&P had switched the chat post off by hand that morning; this keeps it off in git)
+test('the end of a self-run goes to the bell, never to a chat',async()=>{
+ const src=(await readFile(new URL('../app/server.mjs',import.meta.url),'utf8')).replace(/\r\n/g,'\n');
+ const i=src.indexOf(' notify:async(r,answer)=>{');assert.ok(i>0,'createSelfRuns gets a notify');const body=src.slice(i,src.indexOf('\n tellOwner:',i));
+ assert.match(body,/bottlenecks\.event\('selfruns',head,answer\|\|'',\{info:true\}\)/);
+ assert.doesNotMatch(body,/relay\.send|srToOwner|\.chat\b/,'no chat post')});

@@ -431,6 +431,43 @@ v0.23.3.
   that moment is replayed when its failure is recorded; and no replay runs while the adapter is still degraded. Tests:
   `tests/gateway/test_aqeelos_send_path_recovered_redeliver.py` (4; all fail without the change).
 
+## 2026-12-07-slack-channel-persona.patch (7 Dec 2026, applied by step 17b)
+
+`plugins/platforms/slack/adapter.py`: a Slack channel can show its own name and picture. `SLACK_CHANNEL_PERSONAS` (a secret the
+engine reads with `_get_scoped_secret`) is JSON `{"<channel id>": {"username": ..., "icon_url": ... | "icon_emoji": ...}}`; every
+`chat.postMessage` to a listed channel carries those fields (needs the Slack app's `chat:write.customize` scope), and native
+streaming is off there (a streamed message cannot carry them). A bad or missing value is ignored, never fatal. Made by hand on
+the P&P engine on 7 Dec 2026 and taken into git on 8 Dec, after every update of that box failed the engine update check
+("1 engine file would differ: plugins/platforms/slack/adapter.py"). This file is that edit, unchanged. aqeelOS test:
+`scripts/slack-channel-persona-patch.test.mjs` (runs the patch's own function; needs python3).
+
+## 2026-12-08-pool-usable-cache.patch (8 Dec 2026, applied by step 17b)
+
+`hermes_cli/model_switch_providers.py` and `hermes_cli/auth.py`, marked `aqeelos:pool-usable-cache`. Elkiya, 8 Dec 2026, 15:42
+and 15:47 WIB: a test chat to Randy (Kirimdev) got "Gateway connection failed" and then "Gateway did not answer
+session.resume", while `gateway-loop.jsonl` showed the event loop answering its heartbeat 2-15 s late (max 32 s). In two hours
+58% of all samples (7,942 of 13,604) had the asyncio thread in `secret_scope.load_env_file`, reached from
+`_credential_pool_is_usable` → `load_pool` → `_seed_from_env` → `config.load_env`: every provider list (session start, model
+options, the route alias fallback) runs `load_pool()` once per provider, and each one re-reads the profile `.env` and
+`auth.json` under shared locks while 3-7 other threads compete for the interpreter. The check's answer is now kept for 20 s
+per (profile home, provider, flags), at most 1,024 entries. `_save_auth_store` clears it, so a sign-in, a new key or an
+exhausted pool written to the auth store shows at once; a key added only to `.env` shows within 20 s. Made against the live
+engine's files (`git apply --check` passes on the live engine). Engine tests on Linux (a copy of the live engine under /tmp,
+its own Python): `tests/hermes_cli/test_aqeelos_pool_usable_cache.py` (5) pass. aqeelOS test:
+`scripts/engine-pool-usable-cache-patch.test.mjs` (runs the patch's own code; needs python3).
+
+## 2026-12-08-watch-intervals.patch (8 Dec 2026, applied by step 17b)
+
+`tui_gateway/change_watcher.py`, marked `aqeelos:watch-intervals`. Elkiya, 8 Dec 2026: with Randy and Gilang still getting
+"Gateway starting: deadline" and "did not answer session.resume", the last 40 lines of `gateway-loop.jsonl` put the
+`hermes-change-watcher` thread among the busiest stacks of the one gateway that serves all 17 agents: 2,530 samples in
+`_session_db_content_sig` (re-hashing every row of the sessions table) and ~1,640 in `_dir_tree_signature` (a recursive walk of
+every skills folder). `state.db` moves on every streamed token, so during replies the sessions check ran on every 0.5 s pass.
+Now `sessions.changed` is checked every 2 s (the same as its broadcast floor, so attached clients see no fewer updates while a
+reply streams) and `skills.changed` every 10 s (a newly installed skill can take up to 10 s to show). Made against the live
+engine's file (`git apply --check` passes on the live engine). Engine tests on the box, live tree with the new intervals set:
+`tests/tui_gateway/test_change_watcher.py` 30 passed. aqeelOS test: `scripts/engine-watch-intervals-patch.test.mjs`.
+
 ## v0.23.6: every patch for the next engine (6 Dec 2026)
 
 The engine check for v0.23.6 (a6d60eda) reported 24 aqeelOS changes that did not fit (19 patches, 5 text-edit fixes). v0.23.6

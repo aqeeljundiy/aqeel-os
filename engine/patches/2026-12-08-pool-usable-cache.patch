@@ -1,0 +1,133 @@
+diff --git a/hermes_cli/auth.py b/hermes_cli/auth.py
+index 0c737e4..d11f802 100644
+--- a/hermes_cli/auth.py
++++ b/hermes_cli/auth.py
+@@ -806,6 +806,11 @@ def _save_auth_store(auth_store: dict[str, Any], target_path: Optional[Path] = N
+         # filesystems a read-after-write in the same tick would keep serving the pre-write store.
+         global _global_auth_store_cache
+         _global_auth_store_cache = None
++    try:  # aqeelos:pool-usable-cache: a credential write is seen at once, not after the cache's few seconds
++        from hermes_cli.model_switch_providers import invalidate_pool_usable_cache
++        invalidate_pool_usable_cache()
++    except Exception:
++        pass
+     return auth_file
+ 
+ 
+diff --git a/hermes_cli/model_switch_providers.py b/hermes_cli/model_switch_providers.py
+index 953a641..2d57e59 100644
+--- a/hermes_cli/model_switch_providers.py
++++ b/hermes_cli/model_switch_providers.py
+@@ -165,7 +165,43 @@ def _fetch_picker_live_models(
+ _picker_prewarm_done = _threading.Event()
+ 
+ 
++# aqeelos:pool-usable-cache (Elkiya, 8 Dec 2026): the gateway's event loop spent 58% of two hours inside this check.
++# Every provider list (session start, model options, alias fallback) calls load_pool() per provider, and each one re-reads
++# the profile .env and auth.json under shared locks, so the loop answered 2-15 s late and customer lines got "Gateway did
++# not answer session.resume". The answer is kept per (profile home, provider, flags) for a few seconds; any auth store
++# write clears it (hermes_cli.auth._save_auth_store).
++_POOL_USABLE_TTL = 20.0
++_POOL_USABLE_MAX = 1024
++_POOL_USABLE_CACHE: dict = {}
++_POOL_USABLE_LOCK = _threading.Lock()
++
++
++def invalidate_pool_usable_cache() -> None:
++    with _POOL_USABLE_LOCK:
++        _POOL_USABLE_CACHE.clear()
++
++
+ def _credential_pool_is_usable(provider: str, *, raw_pool_present: bool = False, for_picker: bool = False) -> bool:
++    try:
++        from hermes_constants import get_hermes_home
++        home = str(get_hermes_home())
++    except Exception:
++        home = ""
++    key = (home, provider, bool(raw_pool_present), bool(for_picker))
++    now = time.monotonic()
++    with _POOL_USABLE_LOCK:
++        hit = _POOL_USABLE_CACHE.get(key)
++    if hit is not None and now - hit[0] < _POOL_USABLE_TTL:
++        return hit[1]
++    usable = _credential_pool_is_usable_uncached(provider, raw_pool_present=raw_pool_present, for_picker=for_picker)
++    with _POOL_USABLE_LOCK:
++        if len(_POOL_USABLE_CACHE) >= _POOL_USABLE_MAX:
++            _POOL_USABLE_CACHE.clear()
++        _POOL_USABLE_CACHE[key] = (now, usable)
++    return usable
++
++
++def _credential_pool_is_usable_uncached(provider: str, *, raw_pool_present: bool = False, for_picker: bool = False) -> bool:
+     """Whether *provider* has a credential that can be selected now.
+ 
+     Legacy opaque ``auth.json`` pool values that do not deserialize into ``PooledCredential``
+diff --git a/tests/hermes_cli/test_aqeelos_pool_usable_cache.py b/tests/hermes_cli/test_aqeelos_pool_usable_cache.py
+new file mode 100644
+index 0000000..28fc2ef
+--- /dev/null
++++ b/tests/hermes_cli/test_aqeelos_pool_usable_cache.py
+@@ -0,0 +1,63 @@
++"""aqeelos:pool-usable-cache: the provider-usable check is answered from a short cache.
++
++Elkiya, 8 Dec 2026: load_pool() per provider on every provider list held the gateway's event loop for seconds."""
++import pytest
++
++from hermes_cli import model_switch_providers as msp
++
++
++@pytest.fixture
++def calls(monkeypatch):
++    seen = []
++    clock = {"t": 1000.0}
++    monkeypatch.setattr(msp, "_credential_pool_is_usable_uncached", lambda p, **k: seen.append((p, k)) or p == "good")
++    monkeypatch.setattr(msp.time, "monotonic", lambda: clock["t"])
++    msp.invalidate_pool_usable_cache()
++    yield seen, clock
++    msp.invalidate_pool_usable_cache()
++
++
++def test_repeat_within_ttl_is_cached(calls):
++    seen, _ = calls
++    assert msp._credential_pool_is_usable("good") is True
++    assert msp._credential_pool_is_usable("good") is True
++    assert msp._credential_pool_is_usable("bad") is False
++    assert len(seen) == 2
++
++
++def test_flags_are_part_of_the_key(calls):
++    seen, _ = calls
++    msp._credential_pool_is_usable("good")
++    msp._credential_pool_is_usable("good", for_picker=True)
++    msp._credential_pool_is_usable("good", raw_pool_present=True)
++    assert len(seen) == 3
++
++
++def test_expires_after_ttl(calls):
++    seen, clock = calls
++    msp._credential_pool_is_usable("good")
++    clock["t"] += msp._POOL_USABLE_TTL + 0.1
++    msp._credential_pool_is_usable("good")
++    assert len(seen) == 2
++
++
++def test_each_profile_home_has_its_own_answer(calls, monkeypatch):
++    seen, _ = calls
++    import hermes_constants
++    monkeypatch.setattr(hermes_constants, "get_hermes_home", lambda: "/a")
++    msp._credential_pool_is_usable("good")
++    monkeypatch.setattr(hermes_constants, "get_hermes_home", lambda: "/b")
++    msp._credential_pool_is_usable("good")
++    assert len(seen) == 2
++
++
++def test_auth_store_write_clears_it(calls, tmp_path, monkeypatch):
++    seen, _ = calls
++    msp._credential_pool_is_usable("good")
++    from hermes_cli import auth
++    try:
++        auth._save_auth_store({"version": 1}, target_path=tmp_path / "auth.json")
++    except Exception:
++        pass  # the write itself may need more of a real home; the clear runs before its return
++    msp._credential_pool_is_usable("good")
++    assert len(seen) == 2

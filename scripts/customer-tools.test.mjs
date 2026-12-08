@@ -250,3 +250,16 @@ test('get_protocol gives one member\'s protocol or nothing: two members on one n
  const app=mk({pdfRules:async()=>({baseUrl:'https://m.example'}),protocolText:async(a,phone)=>phone==='628111'?{none:'More than one member has this number, so it is not certain whose protocol this is.'}:{text:'Protocol: Mine'}});
  assert.match((await app.call('a',app.begin({agent:'a',line:'1',conversation:'c',phone:'628111'}),'get_protocol',{})).text,/More than one member[\s\S]*hand off/);
  assert.equal((await app.call('a',app.begin({agent:'a',line:'1',conversation:'c',phone:'628222'}),'get_protocol',{phone:'628111'})).text,'Protocol: Mine')});
+
+// order_status (B7, 7 Dec 2026): THIS chat's own store orders with stage, courier and resi; never another customer's
+test('order_status returns only THIS chat\'s own orders with stage, courier and resi',async()=>{const W=await mkdtemp(path.join(tmpdir(),'ct-os-'));await mkdir(path.join(W,'a','.secrets'),{recursive:true});await writeFile(path.join(W,'a','.secrets','STORE_PW'),'pw\n');
+ const fetchFn=async(u)=>u.endsWith('/api/login')?{ok:true,status:200,headers:{getSetCookie:()=>['sess=1']}}:{ok:true,status:200,json:async()=>({contacts:[{id:'c1',phone:'+6280000000003'}],orders:[
+  {id:'o1',number:'CL-1001',phone:'080000000003',createdAt:'2026-12-01T02:00:00Z',payment:'paid',dispatch:{stage:'shipped',stageAt:'2026-12-02T05:00:00Z',parcels:[{courier:'Paxel',tracking:'PXL123',status:'shipped'},{courier:'Paxel',tracking:'VOID1',status:'void'}]}},
+  {id:'o2',number:'CL-1002',contactId:'c1',createdAt:'2026-12-05T02:00:00Z',payment:'paid',dispatch:{stage:'packing',parcels:[]}},
+  {id:'o3',number:'CL-9999',phone:'+628111',createdAt:'2026-12-06T02:00:00Z',payment:'paid',tracking:'OTHERRESI'}]})};
+ const C=createCustomerTools({WORK:W,DATA:path.join(W,'d'),fetchFn,formRules:async()=>({baseUrl:'https://s.example',username:'randy',secret:'STORE_PW'}),googleCall:async()=>({}),chatFind:async()=>({}),history:async()=>'',runAsAgent:async()=>({}),log:()=>{}});
+ assert.ok((await C.mcp('a','',{id:1,method:'tools/list'})).body.result.tools.some(t=>t.name==='order_status'));
+ const x=await C.call('a',C.begin({agent:'a',line:'1',conversation:'c',phone:'6280000000003'}),'order_status',{phone:'628111'});
+ assert.ok(x.text.indexOf('CL-1002')<x.text.indexOf('CL-1001'),'newest first');assert.match(x.text,/CL-1001.*shipped since 2026-12-02\n  courier Paxel · resi PXL123 · shipped/);assert.match(x.text,/CL-1002.*being packed/);
+ assert.ok(!/CL-9999|OTHERRESI|VOID1/.test(x.text),'nothing of another customer, no void parcel');
+ assert.match((await C.call('a',C.begin({agent:'a',line:'1',conversation:'c2',phone:'6289999999'}),'order_status',{})).text,/No store order/)});

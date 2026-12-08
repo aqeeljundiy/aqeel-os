@@ -30,6 +30,7 @@ The pieces, all read by GitHub from **main**, never from the pull request:
   request through the API only, with main's `scripts/pr-gate.mjs` and `.github/fixer-gate.json` (allow-list, size, the
   review-everything date, the owner's approval of the head commit). The job `tests-from-main` runs the pull request's tree
   with main's test runner and main's version of every existing test put over it, with no token and no secret.
+  Both skip a draft pull request (a draft cannot merge); marking it ready for review runs them again.
 - The issue text reaches the routine inside a marked block as data (`app/untrusted.mjs`), a "proposed fix" is never sent.
 - The box installs only a commit whose `tests` run on main passed (`scripts/auto-update.mjs`, see below).
 

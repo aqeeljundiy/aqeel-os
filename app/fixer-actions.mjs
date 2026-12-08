@@ -15,6 +15,7 @@ import {randomBytes} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {updateStore} from './store.mjs';
+import {teamTalk} from './kirim-guard.mjs';
 
 export const AGENT_ID=/^[a-z0-9][a-z0-9_-]{0,40}$/;
 // one part of a path: starts with a letter or digit (so never "." ".." or a dot file), no slash, no control character
@@ -138,7 +139,7 @@ export function createFixerActions({DATA,home,redactText=t=>String(t),run:runCmd
     await mkdir(path.dirname(dst.path),{recursive:true});await copyFile(src.path,dst.path);await note(ctx,{kind:'add',file:dst.path});return {ok:true,changed:true,note:'Copied '+rel+' into the skill.'}}},
   kirimdev_line_set:{args:'agent, key, value',does:'Set one wording or wait in an agent\'s Kirimdev line: humanWaitMin (0-60), humanWaitText, handoff.customerText (plain words, no links or numbers). Never the mode, testers, keys or webhook.',
    async do(ctx,a){await agentDir(ctx,a.agent);const key=S(a.key);let val;
-    if(key==='humanWaitMin')val=intIn(a.value,0,60);else if(key==='humanWaitText'||key==='handoff.customerText')val=text(a.value,300,{empty:true});else no('Allowed keys: humanWaitMin, humanWaitText, handoff.customerText.');
+    if(key==='humanWaitMin')val=intIn(a.value,0,60);else if(key==='humanWaitText'||key==='handoff.customerText'){val=text(a.value,300,{empty:true});if(teamTalk(val))no('The customer must never read that the team is asked or checked with: write it without the team (e.g. "Baik kak, sebentar ya saya cek dulu").')}else no('Allowed keys: humanWaitMin, humanWaitText, handoff.customerText.');
     if(!await isFile(KIRIM))no('There is no Kirimdev settings file.');const b=await backup(ctx,KIRIM);let changed=false;
     await updateStore(KIRIM,{},d=>{const line=d?.lines?.[a.agent];if(!line||typeof line!=='object')no('That agent has no Kirimdev line.');
      if(key==='handoff.customerText'){line.handoff=line.handoff&&typeof line.handoff==='object'?line.handoff:{};if(line.handoff.customerText===val)return false;line.handoff.customerText=val}
