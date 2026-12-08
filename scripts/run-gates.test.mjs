@@ -104,6 +104,10 @@ test('check: a schedule waits in the engine\'s queue before it goes and says how
  G.noteManual('sales','p2');const b=await G.check('sales','p2');assert.equal(b.trim().split('\n').pop(),'{"wakeAgent": true}');assert.equal(asked.length,1,'Run now is not queued');
  assert.match(gateBody({port:4400,agent:'sales',jobId:'p1',sig:'s'}),/curl -sf -m 1500 "\$U"/,'the gate script waits long enough for the queue')});
 
+test('check: a schedule the queue did not start (engine full, customers first) does not wake the agent and is counted as a skip (8 Dec 2026)',async()=>{
+ const rq={slot:async()=>({waitedMs:20*60e3,skipped:true})};const {G}=await make({sales:[job('p1','plain')]},{now:T,rq});
+ const a=await G.check('sales','p1');assert.equal(a.trim().split('\n').pop(),'{"wakeAgent": false}');assert.match(a,/runs at its next time/);assert.equal((await G.view()).jobs[0].skippedBy['engine full, customers first'],1)});
+
 test('check: a job\'s own check saying nothing to do is counted as a skip',async()=>{
  const {G}=await make({sales:[job('p1','plain')]},{now:T});const a=await G.check('sales','p1',{nothing:true});assert.equal(a.trim().split('\n').pop(),'{"wakeAgent": false}');assert.equal((await G.view()).jobs[0].skippedBy['nothing to do'],1)});
 

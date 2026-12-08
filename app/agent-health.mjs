@@ -47,7 +47,8 @@ export const alertable=x=>!['invite','ticket','access'].includes(x.kind)&&!x.tol
 // team, who are told in their own Telegram topic: neither the agent nor the code fixer can answer a customer (audit 12 Nov 2026, H7:
 // "a handoff has no answer" went to the agent itself, then 45 minutes later to the fixer)
 // transient CPU load spikes (e.g. local cargo/npm builds) stay visible on Health but never file hopeless Fixer issues or spam Telegram
-export const forLadder=x=>alertable(x)&&!['system','alerts','customer'].includes(x.kind)&&x.topic!=='health|aqeelos|load'&&(x.kind==='group'||!personNeed(x));
+// nor does what the engine cut off (engine true: a schedule run it stopped by restarting, engine-status.mjs): nothing in it to fix
+export const forLadder=x=>alertable(x)&&!x.engine&&!['system','alerts','customer'].includes(x.kind)&&x.topic!=='health|aqeelos|load'&&(x.kind==='group'||!personNeed(x));
 
 // the engine's failed-turn lines → per agent: failed turns in the window, how many were sent again by themselves and
 // worked, the most common cause, and the failures in the last hour that nobody recovered

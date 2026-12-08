@@ -38,7 +38,8 @@ export function createTeamPost({HERMES_HOME,homeOf=agentHome,live=true,python=as
  async function send(a,chatId,threadId,text,{preview=true}={}){const tok=await token(a);if(!tok||!live)return false;
   const r=await fetchFn('https://api.telegram.org/bot'+tok+'/sendMessage',{method:'POST',headers:{'content-type':'application/json'},
    body:JSON.stringify({chat_id:chatId,...(threadId?{message_thread_id:Number(threadId)}:{}),text:String(text).slice(0,4000),...(preview?{}:{disable_web_page_preview:true})}),signal:AbortSignal.timeout(30000)}).catch(()=>null);
-  const j=r&&r.ok?await r.json().catch(()=>({})):{};if(!j.ok)return false;
+  // Telegram's own reason when it refuses (7 Dec 2026: a paid order "not forwarded to … topic 3" said nothing more)
+  const j=r?await r.json().catch(()=>({})):{};if(!r?.ok||!j.ok){log('team post: '+a+' to '+chatId+(threadId?' topic '+threadId:'')+' refused: '+String(r?(r.status+' '+(j.description||'')):'no answer').slice(0,200));return false}
   mirror(a,chatId,threadId,text);   // not awaited: the post is done; keeping it in the conversation follows
   return j.result?.message_id||true}
  return {send,mirror}}

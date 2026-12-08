@@ -38,13 +38,16 @@ export function createGoogleFiles({HERMES_HOME,WORK,PORT,sig,token,levelOf,fetch
  const locked=async agent=>(await lockedAgents()).has(String(agent).split('--')[0]);
  const url=a=>`http://127.0.0.1:${PORT}/google-files/${a}/${sig(a)}`;
  // one call for an agent: {service,version,method,params,body,account?} -> {status, json}
- async function call(agent,req){const fail=(status,error)=>({status,json:{error}});
+ // read: file ids aqeelOS itself reads for this agent because the owner named them in an owner-only setting (7 Dec 2026: the sales recap
+ // of kirimdev.json lines.<agent>.repeatLookup was refused 403 dozens of times a day, as the agent's own file list did not hold it).
+ // Reading only, through the agent's own account and level; the agent itself still cannot reach them.
+ async function call(agent,req,{read=[]}={}){const fail=(status,error)=>({status,json:{error}});
   const service=String(req?.service||''),method=String(req?.method||''),key=service+'.'+method;const m=METHODS[key];
   if(!m)return fail(400,'aqeelOS does not offer '+key+' here. Allowed: '+Object.keys(METHODS).join(', ')+'.');
   const params={...(req.params&&typeof req.params==='object'?req.params:{})};const id=String(params[m[3]]||'');
   if(!id)return fail(400,'Missing '+m[3]+'.');if(m[4]&&!params[m[4]])return fail(400,'Missing '+m[4]+'.');
-  const mine=await filesOf(agent);let email=req.account?String(req.account).toLowerCase():Object.keys(mine).find(x=>mine[x].includes(id));
-  if(!email||!mine[email]?.includes(id))return fail(403,'aqeelOS only lets this agent use its own Google files (Abilities, Connections). Do not retry; tell the person which file you needed.');
+  const mine=await filesOf(agent),owned=!m[2]&&read.map(String).includes(id);let email=req.account?String(req.account).toLowerCase():Object.keys(mine).find(x=>mine[x].includes(id))||(owned?Object.keys(mine)[0]:undefined);
+  if(!email||!mine[email]?.includes(id)&&!(owned&&mine[email]))return fail(403,'aqeelOS only lets this agent use its own Google files (Abilities, Connections). Do not retry; tell the person which file you needed.');
   const level=await levelOf(email,agent).catch(()=>null);if(!level||level==='none')return fail(403,'This Google account is not shared with you in aqeelOS (Abilities, Connections).');
   if(m[2]&&!EDIT.has(level))return fail(403,'aqeelOS does not let this agent change Sheets, Docs or Drive files (Abilities, Connections). Do not retry; tell the person what you would have done.');
   let tok;try{tok=await token(email,EDIT.has(level)?'edit':'read')}catch(x){return fail(502,'aqeelOS could not get a Google key: '+x.message)}
