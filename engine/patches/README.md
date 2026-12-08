@@ -368,6 +368,35 @@ through two `UPGRADES` entries; this patch only changes the reader's two lines i
 fits v0.23.3 (no copy needed). Checked against the live engine's `gateway/platforms/base.py` (read-only, 5 Dec): the upgrade's text
 is there once. Test: `scripts/kept-messages-no-pickle.test.mjs` (the Python part needs python3; CI runs it).
 
+## 2026-12-05-reconnect-off-loop.patch (Elkiya outage 5 Dec 2026, applied by step 17b)
+
+From 06:27 to 11:30 UTC on 5 Dec the shared gateway (18 agents, one engine) answered nothing on Telegram. The engine's deadline
+watchdog logged "the loop thread appears BLOCKED in a synchronous call" over 100 times; the liveness watchdog's loop-thread dumps
+(`gateway-shutdown-watchdog.log`, 4 Dec 10:36 and 5 Dec 04:35) both show the loop thread in `_secondary_reconnect_attempt`
+(`gateway/run_adapters.py`) -> `_create_adapter` -> Telegram's `_build_adapter` -> `_resolve_notifications_mode` ->
+`load_gateway_config()` -> `_apply_env_overrides` (plugin manifest scan, `get_secret_source_values` realpaths). Each agent's
+Telegram reconnect re-read and parsed config.yaml, every .env and every plugin manifest on the loop; while it did, the other
+agents' connect deadlines expired, so they reconnected too and the loop never got free. The secondary reconnect now runs
+`load_gateway_config` and `_create_adapter` through `_run_in_executor_with_context` (it copies the context, so the profile scope
+still applies), and the primary reconnect (`_reconnect_failed_platform`) builds its adapter the same way. No adapter constructor
+binds the running loop (checked over every `plugins/platforms/*/adapter.py` `__init__`). Base: v0.22.5 (bf0203a) with steps 14-17b;
+not copied to `v0.23.3/` (not checked against that engine). Test (in the patch): `tests/gateway/test_aqeelos_reconnect_off_loop.py`,
+the loop keeps turning while a slow config load and adapter build run, for both reconnect paths. The aqeelOS side (restart a
+stuck engine within ~10 minutes) is `app/engine-stuck.mjs`.
+## 2026-12-05-telegram-held-inbound-journal.patch (Elkiya outage 5 Dec 2026, applied by step 17b, layered on 2026-11-29-inflight-inbound.patch)
+
+During the 5 Dec outage the owner wrote in the Finances topic at 08:23 and 09:08 UTC. Both were logged "Holding inbound
+(text-enqueue ...) - will redispatch on reconnect": the Telegram adapter's held-inbound queue (`telegram_held_inbound.py`) keeps
+them in memory only, Telegram had already been told they were received (`_accept_update`, the update offset moved on), and the
+11:27 restart dropped them; `aqeelos-held-inbound/` was empty. A held message now goes into the in-flight journal of
+`2026-11-29-inflight-inbound.patch` the moment it is held (`_aq_hold_note`), and stays open until `handle_message` has journaled
+it itself: `_aq_inflight_note` settles the held entry right after writing its own (`event._aq_hold_jid`), so there is no moment
+with neither and no second replay of one message. A message dropped from a full queue or discarded under a permanent fatal is
+settled (not replayed later either). A rebuilt adapter that adopts or is forwarded the queue takes the entries over (same bot,
+same journal file). The next engine replays what this one stopped holding through `_aq_inflight_recover`, as for the 28 Nov
+WhatsApp messages (only unadmitted messages, at most once, under 6 h old). An engine without the journal helpers is left as it
+was. Base: v0.22.5 (bf0203a) with steps 14-17b; not copied to `v0.23.3/` (not checked against that engine). Test (in the patch):
+`tests/gateway/test_aqeelos_held_inbound_journal.py`.
 ## 2026-12-06-whatsapp-bridge-reconnect.patch (6 Dec 2026, applied by step 17b, layered on the earlier WhatsApp patches)
 
 Donna's WhatsApp was down from 22:33 UTC on 5 Dec to 00:20 UTC on 6 Dec (the owner's "show my scheds" and the 7:00 morning

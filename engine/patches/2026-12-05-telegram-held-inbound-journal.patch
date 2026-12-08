@@ -1,0 +1,264 @@
+diff --git a/gateway/platforms/base.py b/gateway/platforms/base.py
+index 5a49eb05a9..c73bfed398 100644
+--- a/gateway/platforms/base.py
++++ b/gateway/platforms/base.py
+@@ -220,6 +220,10 @@ def _aq_inflight_note(adapter, event):
+         if open_ids is None:
+             open_ids = adapter._aq_inflight_open = set()
+         open_ids.add(jid)
++        held = getattr(event, "_aq_hold_jid", None)  # aqeelos:held-inbound-journal: Telegram's held entry ends here, once
++        if held:                                      # this one is on disk (no gap, and no second replay of one message)
++            event._aq_hold_jid = None
++            _aq_inflight_done(adapter, held)
+         return jid
+     except Exception:
+         logger.debug("[%s] inflight journal: could not note an inbound message", getattr(adapter, "name", "?"),
+diff --git a/plugins/platforms/telegram/telegram_held_inbound.py b/plugins/platforms/telegram/telegram_held_inbound.py
+index e9819bc317..3ca06ada5c 100644
+--- a/plugins/platforms/telegram/telegram_held_inbound.py
++++ b/plugins/platforms/telegram/telegram_held_inbound.py
+@@ -12,6 +12,45 @@ from gateway.platforms.helpers import cancel_task
+ logger = logging.getLogger("plugins.platforms.telegram.adapter")
+ 
+ 
++# aqeelos:held-inbound-journal (Elkiya, 5 Dec 2026): the owner's two messages in the Finances topic (08:23 and 09:08 UTC) came in
++# while the engine was stuck, were "Holding inbound (text-enqueue ...) - will redispatch on reconnect" in this queue only, and
++# were gone with the 11:27 restart: Telegram had been told they were received (the update offset moved on), so nothing brought
++# them back. A held message is now in the engine's in-flight journal (gateway/platforms/base.py, aqeelos:inflight-inbound) from
++# the moment it is held until handle_message has journaled it itself (its entry then replaces this one, see _aq_inflight_note) or
++# it is deliberately dropped, so the next engine handles what this one died or was restarted holding.
++def _aq_journal():
++    try:
++        from gateway.platforms.base import _aq_inflight_done, _aq_inflight_note
++        return _aq_inflight_note, _aq_inflight_done
++    except ImportError:  # an engine without the in-flight journal
++        return None, None
++
++
++def _aq_hold_note(adapter, event) -> None:
++    """Journal a held *event* once; a forwarded or adopted one keeps its entry, now open on *adapter*."""
++    jid = getattr(event, "_aq_hold_jid", None)
++    if not jid:
++        note, _done = _aq_journal()
++        jid = note(adapter, event) if note else None
++        if not jid:
++            return
++        event._aq_hold_jid = jid
++    open_ids = getattr(adapter, "_aq_inflight_open", None)
++    if open_ids is None:
++        open_ids = adapter._aq_inflight_open = set()
++    open_ids.add(jid)  # the journal is not trimmed away while this adapter holds it
++
++
++def _aq_hold_done(adapter, event) -> None:
++    jid = getattr(event, "_aq_hold_jid", None)
++    if not jid:
++        return
++    event._aq_hold_jid = None
++    _note, done = _aq_journal()
++    if done:
++        done(adapter, jid)
++
++
+ class TelegramHeldInboundMixin:
+     """Hold / redispatch / hand-over of inbound events for ``TelegramAdapter``."""
+ 
+@@ -46,11 +85,15 @@ class TelegramHeldInboundMixin:
+         if self._is_permanent_fatal():
+             logger.warning(
+                 "[Telegram] Discarding inbound under non-retryable fatal (%s, %d chars)", where, len(getattr(event, "text", None) or ""))
++            _aq_hold_done(self, event)
+             return
+         successor = getattr(self, "_held_inbound_successor", None)
+         target = successor() if successor is not None else None
+         if target is not None:  # retired by a runner rebuild (#132829)
+             self._accept_update()  # the claim being dispatched is ours, not the successor's
++            open_ids = getattr(self, "_aq_inflight_open", None)
++            if open_ids is not None and getattr(event, "_aq_hold_jid", None):
++                open_ids.discard(event._aq_hold_jid)  # the successor holds it now (same bot: the same journal file)
+             target._adopt_held_event(event, where=f"{where}-forwarded", schedule=schedule)
+             return
+         held = getattr(self, "_held_inbound_events", None)
+@@ -63,7 +106,9 @@ class TelegramHeldInboundMixin:
+             dropped = held.pop(0)
+             logger.warning(
+                 "[Telegram] Held-inbound queue full (%d); dropping oldest (%d chars)", max_n, len(getattr(dropped, "text", None) or ""))
++            _aq_hold_done(self, dropped)
+         held.append(event)
++        _aq_hold_note(self, event)
+         self._accept_update()
+         logger.warning(
+             "[Telegram] Holding inbound (%s, %d chars, queue=%d)%s", where, len(getattr(event, "text", None) or ""), len(held),
+@@ -80,6 +125,9 @@ class TelegramHeldInboundMixin:
+         held = getattr(predecessor, "_held_inbound_events", None) or []
+         events = list(held)
+         held.clear()
++        open_ids = getattr(predecessor, "_aq_inflight_open", None)
++        for event in events if open_ids is not None else ():
++            open_ids.discard(getattr(event, "_aq_hold_jid", None))
+         for event in events:
+             self._adopt_held_event(event, where="adopted", schedule=False)
+         self._schedule_held_inbound_redispatch()
+@@ -104,6 +152,8 @@ class TelegramHeldInboundMixin:
+         if self._is_permanent_fatal():
+             if held:
+                 n = len(held)
++                for event in held:
++                    _aq_hold_done(self, event)
+                 held.clear()
+                 logger.warning("[Telegram] Redispatch aborted; discarded %d held inbound under non-retryable fatal", n)
+             return
+@@ -121,6 +171,7 @@ class TelegramHeldInboundMixin:
+                     return
+                 try:
+                     await self.handle_message(event)
++                    _aq_hold_done(self, event)  # mostly settled already: handle_message's own entry replaces it
+                 except asyncio.CancelledError:
+                     self._rehold_from(events, idx, "redispatch-cancelled")
+                     raise
+diff --git a/tests/gateway/test_aqeelos_held_inbound_journal.py b/tests/gateway/test_aqeelos_held_inbound_journal.py
+new file mode 100644
+index 0000000000..ec65c028cf
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_held_inbound_journal.py
+@@ -0,0 +1,140 @@
++"""aqeelos:held-inbound-journal: a Telegram message held while the adapter cannot dispatch is in the in-flight journal, so
++an engine that dies or is restarted holding it hands it to the next engine.
++
++Elkiya, 5 Dec 2026: the owner wrote in the Finances topic at 08:23 and 09:08 UTC while the engine was stuck. Both were
++"Holding inbound (text-enqueue ...) - will redispatch on reconnect", in memory only, and gone with the 11:27 restart:
++Telegram had already been told they were received."""
++import os
++import subprocess
++from types import SimpleNamespace
++from unittest.mock import AsyncMock
++
++import pytest
++
++from gateway.config import Platform, PlatformConfig
++from gateway.platforms import base
++from gateway.platforms.event import MessageEvent, MessageType
++from gateway.session import SessionSource
++
++
++@pytest.fixture(autouse=True)
++def held_dir(tmp_path, monkeypatch):
++    monkeypatch.setattr(base, "_aq_held_dir", lambda: str(tmp_path))
++    monkeypatch.setattr(base, "_aq_admitted", lambda mid: False)
++    return tmp_path
++
++
++def _adapter():
++    """A TelegramAdapter with just the hold-queue state (as tests/gateway/test_telegram_text_batching.py builds it)."""
++    from plugins.platforms.telegram.adapter import TelegramAdapter
++
++    adapter = object.__new__(TelegramAdapter)
++    adapter._platform = adapter.platform = Platform.TELEGRAM
++    adapter.config = PlatformConfig(enabled=True, token="test-token")
++    adapter._running = True
++    adapter._fatal_error_code = adapter._fatal_error_message = None
++    adapter._fatal_error_retryable = True
++    adapter._drop_delayed_deliveries = True  # torn down: holds wait for a reconnect
++    adapter._held_inbound_events = []
++    adapter._held_inbound_redispatch_task = None
++    adapter.HELD_INBOUND_MAX = 64
++    adapter.handle_message = AsyncMock()
++    return adapter
++
++
++def _event(text, mid):
++    return MessageEvent(text=text, message_type=MessageType.TEXT, message_id=mid,
++                        source=SessionSource(platform=Platform.TELEGRAM, chat_id="-100777", chat_type="group",
++                                             user_id="42", thread_id="171"))
++
++
++def _journal(adapter):
++    """{jid: settled?} of this process's journal for the adapter's bot."""
++    f = base._aq_inflight_file(adapter)
++    if not os.path.exists(f):
++        return {}
++    out = {}
++    for line in open(f, encoding="ascii").read().splitlines():
++        kind, jid = line.split(" ")[:2]
++        out[jid] = kind == "D" or out.get(jid, False)
++    return out
++
++
++def _open(adapter):
++    return [jid for jid, settled in _journal(adapter).items() if not settled]
++
++
++def _dead_pid():
++    p = subprocess.Popen(["true"])
++    p.wait()
++    return p.pid
++
++
++@pytest.mark.asyncio
++async def test_a_message_held_when_the_engine_stops_is_handled_by_the_next_engine():
++    adapter = _adapter()
++    adapter._hold_inbound_event(_event("what did we spend on hosting?", "8301"), where="text-enqueue", schedule=False)
++    assert len(_open(adapter)) == 1
++    os.rename(base._aq_inflight_file(adapter), base._aq_inflight_file(adapter, pid=_dead_pid()))  # the engine stopped
++
++    nxt = SimpleNamespace(config=adapter.config, platform=SimpleNamespace(value="telegram"), name="Telegram",
++                          _message_handler=object(), handled=[])
++
++    async def handle(event):
++        nxt.handled.append(event)
++    nxt.handle_message = handle
++    await base._aq_inflight_recover(nxt, base._aq_inflight_key(nxt))
++
++    assert [e.text for e in nxt.handled] == ["what did we spend on hosting?"]
++
++
++@pytest.mark.asyncio
++async def test_redispatch_hands_the_entry_over_to_handle_messages_own_without_a_gap():
++    adapter = _adapter()
++    event = _event("and the invoices?", "8302")
++    adapter._hold_inbound_event(event, where="text-enqueue", schedule=False)
++    hold = _open(adapter)
++    seen = {}
++
++    async def handle_message(ev):  # what BasePlatformAdapter.handle_message does with the journal
++        jid = base._aq_inflight_note(adapter, ev)
++        seen["open"] = _open(adapter)
++        base._aq_inflight_done(adapter, jid)
++    adapter.handle_message = handle_message
++    adapter._drop_delayed_deliveries = False  # reconnected
++    await adapter._redispatch_held_inbound()
++
++    assert len(seen["open"]) == 1 and seen["open"] != hold  # handle_message's entry replaced the held one, at once
++    assert _open(adapter) == [] and len(_journal(adapter)) == 2
++    assert adapter._held_inbound_events == []
++
++
++@pytest.mark.asyncio
++async def test_a_failed_redispatch_keeps_the_message_journaled():
++    adapter = _adapter()
++    adapter._hold_inbound_event(_event("third try", "8303"), where="text-enqueue", schedule=False)
++    adapter.handle_message = AsyncMock(side_effect=RuntimeError("session store busy"))
++    adapter._drop_delayed_deliveries = False
++    await adapter._redispatch_held_inbound()
++    assert len(adapter._held_inbound_events) == 1 and len(_open(adapter)) == 1
++
++
++def test_dropped_or_discarded_messages_are_settled():
++    adapter = _adapter()
++    adapter.HELD_INBOUND_MAX = 1
++    adapter._hold_inbound_event(_event("oldest", "1"), where="text-enqueue", schedule=False)
++    adapter._hold_inbound_event(_event("newest", "2"), where="text-enqueue", schedule=False)
++    assert len(_open(adapter)) == 1  # the oldest was dropped from the full queue: not replayed later either
++
++    adapter._fatal_error_code, adapter._fatal_error_retryable = "unauthorized", False
++    adapter._hold_inbound_event(_event("after the token was revoked", "3"), where="text-enqueue", schedule=False)
++    assert len(_open(adapter)) == 1
++
++
++def test_a_replacement_adapter_takes_the_held_entries_over():
++    old, new = _adapter(), _adapter()
++    old._hold_inbound_event(_event("kept across the rebuild", "8304"), where="text-enqueue", schedule=False)
++    jid = _open(old)[0]
++    new.adopt_held_inbound(old)
++    assert jid not in old._aq_inflight_open and jid in new._aq_inflight_open
++    assert _open(new) == [jid]  # same bot, same journal: one entry, still open

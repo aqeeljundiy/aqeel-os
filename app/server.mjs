@@ -54,7 +54,7 @@ import {holdWrites,withAgent,withFlock,setKey,readConfig,pick,agentNames,isAgent
 import {createSchedules} from './schedules.mjs';
 import {createScreens} from './screens.mjs';
 import {createAgentAdspower} from './agent-adspower.mjs';
-import {createUsers,UNSAFE_TOOLSETS} from './users.mjs';import * as proxyAgent from './proxy-agent.mjs';import {createRelayKeys,reissue as reissueSigned,hideSigned} from './relay-keys.mjs';import {createFixerWatch,protectedFiles} from './fixer-watch.mjs';import {ownSettingProblem,ownSettingOk,ownSettingKey,OWN_SETTINGS_HELP} from './agent-settings.mjs';
+import {createUsers,UNSAFE_TOOLSETS} from './users.mjs';import * as proxyAgent from './proxy-agent.mjs';import {safeFileHeaders,headTimeout} from './proxy-guard.mjs';import {dashJson} from './dash-call.mjs';import {createRelayKeys,reissue as reissueSigned,hideSigned} from './relay-keys.mjs';import {createFixerWatch,protectedFiles} from './fixer-watch.mjs';import {ownSettingProblem,ownSettingOk,ownSettingKey,OWN_SETTINGS_HELP} from './agent-settings.mjs';
 import {createStarters} from './starters.mjs';
 import {createMail} from './mail.mjs';
 import {createUsage} from './usage.mjs';
@@ -244,12 +244,6 @@ const codeProvName=p=>{const s=String(p?.slug||''),n=String(p?.name||s);if(s==='
 function liveStart(key,user){const rec={user,chunks:[],size:0,subs:new Set(),done:false,t:Date.now(),last:Date.now(),gw:gwPidNow};LIVE.set(key,rec);return rec}
 setInterval(()=>{for(const [k,r] of LIVE)if(!r.done&&Date.now()-r.last>(r.asking?4*3600e3:20*60e3)){console.warn('live stream idle, ending it:',k);liveEnd(k,r)}},60000).unref();
 function liveEnd(key,rec){if(rec.done)return;rec.done=true;resumeLiveEnd(rec);saveThinking(key,rec);for(const r of rec.subs)r.end();rec.subs.clear();setTimeout(()=>{if(LIVE.get(key)===rec)LIVE.delete(key)},120000)}
-// A file from the engine's file routes (an agent may have written it) is shown inline only when it is a picture, sound, video or
-// PDF; everything else (html, svg, js, xml...) is a download of plain bytes, sandboxed (audit B-M3, 12 Nov 2026).
-function safeFileHeaders(out){const ct=String(out['content-type']||'').split(';')[0].trim().toLowerCase();
- const inline=/^(image\/(png|jpeg|gif|webp|avif|bmp|x-icon)|audio\/[\w.+-]+|video\/[\w.+-]+|application\/pdf|application\/json)$/.test(ct);
- if(!inline){if(!/^text\/plain$/.test(ct))out['content-type']='application/octet-stream';const cd=String(out['content-disposition']||'');out['content-disposition']=/^attachment/i.test(cd)?cd:'attachment'+(/filename/i.test(cd)?';'+cd.split(';').slice(1).join(';'):'')}
- if(!inline)out['content-security-policy']="sandbox; default-src 'none'";out['x-content-type-options']='nosniff';return out}
 function proxy(req,res,target,prefix,authHeaders,{transform,body,live}={}){
  const url=new URL(req.url,'http://x');
  // /hapi/status → dashboard /api/status · /gapi/api/sessions → gateway /api/sessions
@@ -278,6 +272,7 @@ function proxy(req,res,target,prefix,authHeaders,{transform,body,live}={}){
  });
  up.on('error',e=>{if(live?.jid&&!live.started)resume.end(live.jid);if(!res.headersSent)send(res,502,{error:'The aqeelOS engine is not reachable',detail:e.code||e.message});else res.end()});
  req.on('aborted',()=>{if(!live?.started)up.destroy()});res.on('close',()=>{if(!res.writableEnded&&!live?.started)up.destroy()});
+ if(req.method==='GET'&&!live)headTimeout(res,up,send);   // no reply head in 30 s: 504 (app/proxy-guard.mjs)
  if(body!==undefined)up.end(body);else req.pipe(up);
 }
 
@@ -1010,8 +1005,8 @@ async function toOwner(text){return ownerSend(text,'whatsapp')}
    are fixed by themselves; problems go to Bottlenecks and fixes to the bell's list, a failed fix also goes to WhatsApp at once. Agent copies
    (agent--2) have their own tool servers and logs, so they are watched too. */
 const alertQuiet=createQuiet({DATA,HERMES_HOME});
-const guard=createAutomationGuard({DATA,HERMES_HOME,LIVE:LIVE_APP,quiet:alertQuiet,readConfig,withAgent,setKey,listAgents:()=>agentNames({copies:true}),nameOf:a=>agentName(a),
- dash:(method,p,body)=>fetch(DASH.origin+p,{method,headers:{'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'},body:body&&method!=='GET'&&method!=='DELETE'?JSON.stringify(body):undefined,signal:AbortSignal.timeout(90000)}).then(async r=>({ok:r.ok,status:r.status,j:await r.json().catch(()=>({}))})),
+const guard=createAutomationGuard({DATA,HERMES_HOME,LIVE:LIVE_APP,quiet:alertQuiet,questions:()=>questions,readConfig,withAgent,setKey,listAgents:()=>agentNames({copies:true}),nameOf:a=>agentName(a),
+ dash:dashJson(DASH.origin,DASH_TOKEN,90000),
  busy:()=>liveCount()+engAgents.n,paused:()=>guardPaused({engineUpdate:engineUpd.busy(),gwRestarting:!!gwRestarting,restore:backups.busy()}),zone:async()=>installTz()||(await readConfig('default').catch(()=>null))?.timezone||sysTz(),isDaytime:dayNow,localDate:(ms,tz)=>localAt(ms,tz).date,
  tell:async(text,{detail,whatsapp,bell=true,topic,info,resolve}={})=>{if(resolve)await bottlenecks.resolve(resolve).catch(()=>{});if(!text)return;if(bell)await bottlenecks.event('automations',text,detail||'',{topic,info,told:!!whatsapp}).catch(()=>{});if(whatsapp)await toOwner(text+(detail?'\n'+detail:''))}});
 /* Backup models (backup-models.mjs, 30 Oct 2026): every agent's engine backup list from the Models page order, and the
@@ -1064,7 +1059,7 @@ const agentAccess=createAgentAccess({guard:()=>designGuard,sharing:shareLevels,H
 const connAccounts=createConnectedAccounts({sharing:shareLevels,DATA,HERMES_HOME,active:LIVE_APP||caTest,listAgents:()=>agentNames({copies:true}),readConfig,setKey,withAgent,python:enginePython,access,whyOf,nameOf:a=>agentName(a),
  ...(caTest?{WORK:env.ACCOUNTS_WORK||path.join(path.dirname(HERMES_HOME),'workspaces'),ends:{slack:env.ACCOUNTS_SLACK_API,revoke:env.ACCOUNTS_GOOGLE_REVOKE},STEP:1000}:{}),
  googleLabel:async(a,n)=>((await googleLabels())[a+'|'+n]||{}).label||'',signinNeeded:(a,n)=>signinsDue.get(a+'|'+n)||signinsDue.get(String(a).split('--')[0]+'|'+n)||null,
- dash:(method,p,body)=>fetch(DASH.origin+p,{method,headers:{'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'},body:body&&method!=='GET'&&method!=='DELETE'?JSON.stringify(body):undefined,signal:AbortSignal.timeout(60000)}).then(async r=>({ok:r.ok,status:r.status,j:await r.json().catch(()=>({}))})),
+ dash:dashJson(DASH.origin,DASH_TOKEN,60000),
  bell:(text,detail,o)=>bottlenecks.event('accounts',text,detail||'',o||{}),solve:id=>bottlenecks.resolve(id?'accounts|'+id:'accounts')});
 // planned changes put in DATA/apply-on-start/ are carried out once at start (apply-on-start.mjs): share levels,
 // moving an agent's own copy of a Google sign-in to a share
@@ -1096,7 +1091,7 @@ const connections=createConnections({DATA,access,accounts:connAccounts,listAgent
  // the engine's own sign-ins needed (the Bottlenecks list), read on every ask; Check now also tests the apps again (live app
  // only, at most every 10 min: each test can renew a sign-in, which a test copy must leave to the live app)
  signins:async()=>{await freshSignins();return [...signinsDue.values()]},recheck:()=>{if(LIVE_APP&&!signinsRun&&Date.now()-signinsAt>10*60e3)checkSignins().catch(()=>{})},
- engine:(method,p,body)=>fetch(DASH.origin+p,{method,headers:{'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'},body:body&&method!=='GET'&&method!=='DELETE'?JSON.stringify(body):undefined,signal:AbortSignal.timeout(60000)}).then(async r=>({ok:r.ok,status:r.status,j:await r.json().catch(()=>({}))})),
+ engine:dashJson(DASH.origin,DASH_TOKEN,60000),
  ads:()=>agentAds.list(),code:async()=>{const nm=Object.fromEntries(users.people().map(x=>[x.id,x.name||x.username||'Someone']));return {devices:(await code.allDevices()).map(d=>({...d,person:nm[d.user]||'Someone'})),live:{connected:(await live.list(null,true)).connected}}}});
 // engine updates at night, checked after; the owner is told on the main agent's channel (as when the server was off)
 const engineUpd=createEngineUpdates({guard,DATA,HERMES_HOME,PORT,LIVE:LIVE_APP,readConfig,python:enginePython,patches:enginePatches,restartGateway,resetForUpdate:engineReset,
@@ -1760,7 +1755,7 @@ accountHooks.idle=async a=>{if([...LIVE].some(([k,r])=>!r.done&&String(k).split(
 accountHooks.capped=({profile,n,max})=>bottlenecks.event('models',(NAMES[profile]||profile)+' changed AI account '+n+' times today and now stays where it is','aqeelOS moves an agent at most '+max+' times a day by itself. It stays on its account until tomorrow; move it by hand on Models › AI accounts if that account is used up. So many moves in one day usually means every account is close to its limit.',{topic:'account-moves|'+profile,agent:profile}).catch(()=>{});
 accountHooks.exhausted=until=>{if(until)providerLimits.set(until,'every AI account is used up','accounts');else if(providerLimits.hold()?.kind==='accounts')providerLimits.clear()};
 // questions for the owner (questions.mjs): the fixer, an agent (ask_owner) or the app asks; the answer goes back to the asker
-const questions=createQuestions({DATA,names:a=>agentName(a),onAnswer:async q=>{if(q.kind==='fixer'&&q.issue)await issues.answered(q.issue,q);if(q.kind==='app'&&q.issue==='brand-logo'&&q.answered?.choice==='b'){await brand.setMono(true);await pwa.current()}if(q.kind==='app'&&String(q.issue).startsWith('live-logo-')&&q.answered?.choice==='b')await live.useLetter(String(q.issue).slice(10))}});
+const questions=createQuestions({DATA,names:a=>agentName(a),onAnswer:async q=>{if(q.kind==='fixer'&&q.issue)await issues.answered(q.issue,q);if(q.kind==='app'&&q.issue==='brand-logo'&&q.answered?.choice==='b'){await brand.setMono(true);await pwa.current()}if(q.kind==='app'&&String(q.issue).startsWith('live-logo-')&&q.answered?.choice==='b')await live.useLetter(String(q.issue).slice(10));await guard.answered(q)}});
 // the cloud fixer (cloud-fixer.mjs, 12 Nov 2026): code fixes written in the cloud by the account with the most room
 const cloudFixer=createCloudFixer({DATA,accounts:async()=>{const b=accountsApi.backup,d=await b.load();return Promise.all(b.all(d).map(a=>b.details(a)))},github:id=>fixerGit.mergedPr(id)});
 const issues=createIssues({rq:RQ,DATA,watch:createFixerWatch({list:()=>protectedFiles({HOME:homedir(),HERMES_HOME,DATA}),log:m=>console.warn(m)}),onOver:n=>n?bottlenecks.event('issues',n+' open issues: more than the list is meant to hold','None is dropped. Close or decline the ones that no longer matter under System › Health, so new ones stay easy to find.',{topic:'issues-over'}):bottlenecks.resolve('issues-over'),retireQ:o=>questions.retire(o),ask:o=>questions.file({kind:o.kind,agent:o.agent,issue:o.issue},o),limits:providerLimits,git:fixerGit,sandbox:fixerSandbox,fixerAgent:createFixerAgent({DASH:DASH.origin,DASH_TOKEN,live:LIVE_APP}),needFull:why=>bottlenecks.event('fixer_full_rights','The fixer waits for its own user',String(why||'')+' Fixes and proofs never run as the box user, so they wait until the fixer\'s own user works (the root script makes it; Health shows when it is ready).',{topic:'fixer_full_rights'}),fullOk:()=>bottlenecks.resolve('fixer_full_rights'),cloud:cloudFixer,window:()=>windowOf(installSettings()),onLimit:(a,t)=>accountsApi.noteLimit(a,t),
