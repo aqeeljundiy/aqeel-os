@@ -17,9 +17,11 @@ for db in sorted(glob.glob(os.path.join(root, "profiles", "*", "state.db"))):
     prof = db.split(os.sep)[-2]
     try:
         c = sqlite3.connect(db, timeout=30)
-        rows = c.execute("select m.id, m.session_id, m.timestamp, m.content from messages m join sessions s on s.id=m.session_id "
-                         "where m.active=1 and s.ended_at is null and coalesce(s.source,'') not in ('cron','cli','local') and m.content like ?",
-                         ("%" + HDR + "%",)).fetchall()
+        # the open chat sessions first, then only their messages through the session index: one text search over every message
+        # (continue-threads' 1.45 GB, 9 Dec 2026) ran past its 60 s limit every hour and was killed, so it never fixed anything
+        sids = [r[0] for r in c.execute("select id from sessions where ended_at is null and coalesce(source,'') not in ('cron','cli','local')")]
+        rows = [r for sid in sids for r in c.execute("select id, session_id, timestamp, content from messages where session_id=? and active=1 and content like ?",
+                                                     (sid, "%" + HDR + "%")).fetchall()]
     except Exception as e:
         continue
     for mid, sid, ts, content in rows:

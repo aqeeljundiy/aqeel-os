@@ -45,3 +45,12 @@ test('kept while the pin is younger than 6 hours',{skip:!hasPy},async()=>{
   const r=await staleReplays({hermesHome:home,backup:path.join(home,'b.jsonl')});
   assert.equal(r.items.length,0);assert.match(read(db,1),/STILL IN PROGRESS/);
 });
+test('only open chat sessions are searched, each through the session index, never one text search over every message (9 Dec 2026: it ran past 60 s hourly on a 1.45 GB database)',{skip:!hasPy},async()=>{
+  const {home,db}=await makeHome([[1,'s1','user','sum\n\n'+HDR+'\n[AJ] do X',old],[2,'s1','user','[AJ] newer',old+86400],[3,'s2','user','sum\n\n'+HDR+'\n[AJ] ended',old],[4,'s2','user','[AJ] newer',old+86400]]);
+  assert.equal(spawnSync('python3',['-c','import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute("insert into sessions values(\'s2\',\'telegram\',1.0)");c.commit()',db]).status,0);
+  const r=await staleReplays({hermesHome:home,backup:path.join(home,'b.jsonl')});
+  assert.deepEqual(r.items.map(i=>i.session),['s1'],'the ended session is left alone');assert.match(read(db,3),/STILL IN PROGRESS/);
+  const src=await readFile(new URL('../app/stale-replay.mjs',import.meta.url),'utf8');
+  assert.match(src,/from messages where session_id=\? and active=1 and content like \?/,'the text search runs per open session');
+  assert.doesNotMatch(src,/from messages m join sessions/,'not one search over every message');
+});
