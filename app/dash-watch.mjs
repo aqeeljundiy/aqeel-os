@@ -6,7 +6,7 @@
 // engine on purpose, so nothing is started meanwhile.
 import {engineProcs,staleProcs,currentEnv} from './engine-procs.mjs';
 
-export function createDashWatch({DASH,HERMES_HOME,shx,event=async()=>{},log=console,now=()=>Date.now(),procs=engineProcs,kill=(pid,sig)=>process.kill(pid,sig),wait=ms=>new Promise(r=>setTimeout(r,ms))}){
+export function createDashWatch({DASH,HERMES_HOME,shx,event=async()=>{},log=console,now=()=>Date.now(),procs=engineProcs,kill=(pid,sig)=>process.kill(pid,sig),wait=ms=>new Promise(r=>setTimeout(r,ms)),probeMs=8000}){
  let missing=0,restarted=0,tries=0,ticks=0,gwNoted=0;const w={stopped:false};
  const restart=async why=>{restarted=now();log.warn('dashboard watch: '+why);await shx('tmux kill-session -t dashboard 2>/dev/null; ~/services.sh >/dev/null 2>&1')};
  async function envCheck(){const cur=await currentEnv(HERMES_HOME);const stale=staleProcs(await procs(),cur);if(!stale.length)return;
@@ -17,9 +17,12 @@ export function createDashWatch({DASH,HERMES_HOME,shx,event=async()=>{},log=cons
   const gw=stale.filter(p=>p.kind==='gateway');
   if(gw.length&&now()-gwNoted>6*3600e3){gwNoted=now();log.warn('engine processes: the gateway runs an old environment',gw.map(p=>p.pid).join(', '));
    await event('The engine runs an older version than the one installed','The gateway still runs '+gw[0].env.slice(0,8)+' (installed: '+String(cur).slice(0,8)+'). The next engine restart in the quiet hours fixes it.',{topic:'engine-env-gateway'}).catch(()=>{})}}
- // one minute's look: answering at all, and every tenth minute the environments
+ // one minute's look: answering at all, and every tenth minute the environments. It asks /api/config/defaults, which the dashboard
+ // answers from memory in ~15 ms. /api/status waits on the gateway's health and walks every agent's profile (1-6 s on Elkiya), so
+ // whenever the gateway or the box was busy it missed 8 s twice and a working dashboard was killed and started again: 121 times
+ // on 8 Dec 2026, each start a full engine import on a box already short of CPU. A miss now means the dashboard itself is down.
  w.tick=async()=>{if(w.stopped)return;
-  const ok=await fetch(DASH.origin+'/api/status',{signal:AbortSignal.timeout(8000)}).then(r=>r.status<500,()=>false);
+  const ok=await fetch(DASH.origin+'/api/config/defaults',{signal:AbortSignal.timeout(probeMs)}).then(r=>r.status<500,()=>false);
   if(!ok){if(now()-restarted<Math.min(60,5*2**tries)*60e3)return;if(++missing<2)return;missing=0;tries++;return restart('the dashboard stopped answering; starting it again')}
   missing=0;tries=0;if(++ticks%10)return;try{await envCheck()}catch(e){log.warn('engine processes',e.message)}};
  w.envCheck=envCheck;return w}
