@@ -160,6 +160,19 @@ print(json.dumps([n,list(counts.items()),s["heartbeat"],s["busyThreadsAvg"],s["t
  assert.deepEqual(r[2],{n:20,p50Ms:1,p95Ms:3000,maxMs:4000,stalls:3});
  assert.equal(r[3],1);assert.equal(r[4],3)});
 
+// 8 Dec 2026: every profile home loads its own copy of the plugin, so the gateway ran 3 watchers sampling every 0.2s (~12% of its CPU)
+test('gateway loop watch: two copies of the plugin in one process start one watcher and share the loops',()=>{
+ const r=JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,threading,importlib.util as u
+def load(n):
+  s=u.spec_from_file_location(n,sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m);return m
+a,b=load("g1"),load("g2")
+runs=[]
+a._watch_run=lambda: runs.append("a");b._watch_run=lambda: runs.append("b")
+a.watch_start();b.watch_start()
+[t.join(1) for t in threading.enumerate() if t.name=="aqeelos-loop-watch"]
+print(json.dumps([runs,a._loops is b._loops,a.LOOP_SAMPLE>=1.0]))`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
+ assert.deepEqual(r,[['a'],true,true])});
+
 // 1 Dec 2026: refusing alone did not end the turn when Gemini kept calling tools for over an hour (277+ API calls).
 // After ABORT_AFTER (10) more refused calls past REFUSE_MAX (6), the plugin aborts the turn with a short plain message.
 test('a turn that keeps calling tools past turn_stop aborts itself, interrupts on unpatched engines, and tells the person to ask again',()=>{
