@@ -430,3 +430,13 @@ v0.23.3.
   Now the adapter replays its failed replies the moment getUpdates proves the path healthy again; a reply refused just before
   that moment is replayed when its failure is recorded; and no replay runs while the adapter is still degraded. Tests:
   `tests/gateway/test_aqeelos_send_path_recovered_redeliver.py` (4; all fail without the change).
+
+## 2026-12-07-slack-channel-persona.patch (7 Dec 2026, applied by step 17b)
+
+`plugins/platforms/slack/adapter.py`: a Slack channel can show its own name and picture. `SLACK_CHANNEL_PERSONAS` (a secret the
+engine reads with `_get_scoped_secret`) is JSON `{"<channel id>": {"username": ..., "icon_url": ... | "icon_emoji": ...}}`; every
+`chat.postMessage` to a listed channel carries those fields (needs the Slack app's `chat:write.customize` scope), and native
+streaming is off there (a streamed message cannot carry them). A bad or missing value is ignored, never fatal. Made by hand on
+the P&P engine on 7 Dec 2026 and taken into git on 8 Dec, after every update of that box failed the engine update check
+("1 engine file would differ: plugins/platforms/slack/adapter.py"). This file is that edit, unchanged. aqeelOS test:
+`scripts/slack-channel-persona-patch.test.mjs` (runs the patch's own function; needs python3).
