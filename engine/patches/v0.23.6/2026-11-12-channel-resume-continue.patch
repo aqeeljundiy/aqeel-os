@@ -1,0 +1,26 @@
+diff --git a/gateway/run.py b/gateway/run.py
+index 2be6f13..459b6dc 100644
+--- a/gateway/run.py
++++ b/gateway/run.py
+@@ -1804,6 +1804,7 @@ _AGENT_ENV_BRIDGE = {
+     "restart_drain_timeout": "HERMES_RESTART_DRAIN_TIMEOUT",
+     "cron_drain_timeout": "HERMES_CRON_DRAIN_TIMEOUT",
+     "gateway_auto_continue_freshness": "HERMES_AUTO_CONTINUE_FRESHNESS",
++    "gateway_resume_continue": "HERMES_RESUME_CONTINUE",  # aqeelos:channel-resume-continue
+     "gateway_startup_restore_drain_timeout": "HERMES_STARTUP_RESTORE_DRAIN_TIMEOUT",
+     "gateway_startup_warmup_timeout": "HERMES_STARTUP_WARMUP_TIMEOUT"}
+ # config-authoritative knobs for the session-search index (env stays the cross-process carrier).
+diff --git a/hermes_cli/config_defaults.py b/hermes_cli/config_defaults.py
+index 12622c4..b8035d9 100644
+--- a/hermes_cli/config_defaults.py
++++ b/hermes_cli/config_defaults.py
+@@ -242,6 +242,9 @@ DEFAULT_CONFIG = {
+         # only when the last persisted transcript row is younger than this, so stale markers don't
+         # revive an unrelated old task. Covers gateway_timeout (1800) plus slack. 0 = always inject.
+         "gateway_auto_continue_freshness": 3600,
++        # aqeelos:channel-resume-continue — true: a chat turn a restart cut off and left unknown is resolved and continued
++        # by itself (aqeelos:restart-continue); the resume wording itself is upstream's since v0.23.6. aqeelOS sets it.
++        "gateway_resume_continue": False,
+         # Max seconds the gateway waits for boot auto-resume turns before releasing the
+         # startup-restore inbound gate (all inbound is QUEUED while shut, so one long resumed turn
+         # would leave every channel unanswered). On timeout the gate opens and the resume keeps

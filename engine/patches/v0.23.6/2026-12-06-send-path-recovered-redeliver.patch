@@ -1,0 +1,54 @@
+diff --git a/gateway/run_startup.py b/gateway/run_startup.py
+index 0766978..49ff8a6 100644
+--- a/gateway/run_startup.py
++++ b/gateway/run_startup.py
+@@ -568,6 +568,11 @@ class GatewayStartupMixin:
+         """Replay one adapter identity's transient failures after reconnect: the startup sweep cannot
+         claim live-owner rows, so ``send_path_degraded`` responses would otherwise stay failed until
+         the next restart. Best-effort; reuses the startup redelivery contract."""
++        # aqeelos:send-path-recovered-redeliver (6 Dec 2026): a reconnect that comes back degraded still lands here, and a
++        # send now fails again and spends one of the row's 3 attempts; the in-place recovery sweep replays them once healthy.
++        live = (getattr(self, "_profile_adapters", {}).get(profile, {}) if profile else getattr(self, "adapters", {})).get(platform)
++        if getattr(live, "send_path_degraded", False) is True:
++            return 0
+         claim, owned = None, []
+         try:
+             try:
+diff --git a/tests/gateway/test_aqeelos_send_path_recovered_redeliver.py b/tests/gateway/test_aqeelos_send_path_recovered_redeliver.py
+new file mode 100644
+index 0000000..0ec9385
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_send_path_recovered_redeliver.py
+@@ -0,0 +1,32 @@
++"""aqeelos:send-path-recovered-redeliver: no replay through a reconnect that came back degraded.
++
++Elkiya, 6 Dec 2026: replayed rows went out right after a degraded-mode reconnect, failed again and spent their 3 attempts:
++five replies were abandoned that day. v0.23.6 replays refused finals on the degraded -> healthy edge itself
++(telegram_send_path_recovery), so the only piece left is to skip the reconnect replay while the adapter is still degraded."""
++import asyncio
++from types import SimpleNamespace
++
++from gateway import delivery_ledger
++from gateway.config import Platform
++from gateway.run_startup import GatewayStartupMixin
++
++
++def test_no_replay_while_the_adapter_is_still_degraded(monkeypatch):
++    swept = []
++    monkeypatch.setattr(delivery_ledger, "ledger_enabled", lambda: True)
++    monkeypatch.setattr(delivery_ledger, "sweep_failed_for_runtime", lambda platform, profile=None: swept.append(platform) or [])
++    runner = SimpleNamespace(adapters={Platform.TELEGRAM: SimpleNamespace(send_path_degraded=True)}, _profile_adapters={})
++    assert asyncio.run(GatewayStartupMixin._redeliver_failed_obligations_for_platform(runner, Platform.TELEGRAM)) == 0
++    assert swept == [], "a send now would fail too and spend one of the row's attempts"
++    runner.adapters[Platform.TELEGRAM].send_path_degraded = False
++    asyncio.run(GatewayStartupMixin._redeliver_failed_obligations_for_platform(runner, Platform.TELEGRAM))
++    assert swept == ["telegram"]
++
++
++def test_a_profile_adapter_is_looked_up_under_its_profile(monkeypatch):
++    swept = []
++    monkeypatch.setattr(delivery_ledger, "ledger_enabled", lambda: True)
++    monkeypatch.setattr(delivery_ledger, "sweep_failed_for_runtime", lambda platform, profile=None: swept.append(profile) or [])
++    runner = SimpleNamespace(adapters={}, _profile_adapters={"p": {Platform.TELEGRAM: SimpleNamespace(send_path_degraded=True)}})
++    assert asyncio.run(GatewayStartupMixin._redeliver_failed_obligations_for_platform(runner, Platform.TELEGRAM, profile="p")) == 0
++    assert swept == []

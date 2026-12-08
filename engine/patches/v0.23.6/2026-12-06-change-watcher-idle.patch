@@ -1,0 +1,120 @@
+diff --git a/tests/tui_gateway/test_aqeelos_change_watcher_idle.py b/tests/tui_gateway/test_aqeelos_change_watcher_idle.py
+new file mode 100644
+index 0000000..3ca68f4
+--- /dev/null
++++ b/tests/tui_gateway/test_aqeelos_change_watcher_idle.py
+@@ -0,0 +1,79 @@
++"""aqeelos:change-watcher-idle: the change watcher does no work while no client could receive an event.
++
++Elkiya, 6 Dec 2026: started by the first client and never stopped, it re-read the config, the sessions and the
++skills twice a second for nobody: the gateway's biggest CPU user while its event loop froze."""
++import threading
++import time
++
++import pytest
++
++from tui_gateway import server
++
++
++class _Stop(Exception):
++    pass
++
++
++@pytest.fixture
++def watcher_loop(monkeypatch):
++    """The watcher's loop body, run on this thread for three ticks; -> (run, calls)."""
++    calls, loops = [], []
++    monkeypatch.setattr(server, "_broadcast_skin_if_changed", lambda: calls.append("skin"))
++    monkeypatch.setattr(server, "_broadcast_watched_changes", lambda: calls.append("watched"))
++    monkeypatch.setattr(server, "_note_skin_broadcast", lambda: None)
++    monkeypatch.setattr(server, "_skin_watcher_started", False)
++    monkeypatch.setattr(server, "_live_transports", set())
++    monkeypatch.setattr(server, "_stdio_is_rpc_channel", False)
++
++    class _Thread:
++        def __init__(self, target, name, daemon):
++            loops.append(target)
++
++        def start(self):
++            pass
++
++    monkeypatch.setattr(threading, "Thread", _Thread)
++    server._ensure_skin_watcher()
++    monkeypatch.undo()  # threading.Thread and the server globals back; the captured loop stays
++    monkeypatch.setattr(server, "_broadcast_skin_if_changed", lambda: calls.append("skin"))
++    monkeypatch.setattr(server, "_broadcast_watched_changes", lambda: calls.append("watched"))
++    monkeypatch.setattr(server, "_live_transports", set())
++    monkeypatch.setattr(server, "_stdio_is_rpc_channel", False)
++
++    def run(ticks=3):
++        n = {"i": 0}
++
++        def sleep(_s):
++            n["i"] += 1
++            if n["i"] > ticks:
++                raise _Stop
++
++        monkeypatch.setattr(time, "sleep", sleep)
++        with pytest.raises(_Stop):
++            loops[0]()
++        monkeypatch.setattr(time, "sleep", _real_sleep)
++
++    return run, calls
++
++
++_real_sleep = time.sleep
++
++
++def test_no_client_means_no_work(watcher_loop):
++    run, calls = watcher_loop
++    run()
++    assert calls == []
++
++
++def test_a_connected_client_gets_the_checks(watcher_loop, monkeypatch):
++    run, calls = watcher_loop
++    monkeypatch.setattr(server, "_live_transports", {object()})
++    run()
++    assert calls == ["skin", "watched"] * 3
++
++
++def test_the_stdio_tui_counts_as_a_listener(watcher_loop, monkeypatch):
++    run, calls = watcher_loop
++    monkeypatch.setattr(server, "_stdio_is_rpc_channel", True)
++    run(1)
++    assert calls == ["skin", "watched"]
+diff --git a/tui_gateway/change_watcher.py b/tui_gateway/change_watcher.py
+index 73f72e8..d1c64cd 100644
+--- a/tui_gateway/change_watcher.py
++++ b/tui_gateway/change_watcher.py
+@@ -539,6 +539,18 @@ def _broadcast_watched_changes(now: float | None = None) -> None:
+ _skin_watcher_started = False
+ 
+ 
++def _aq_watch_has_listener() -> bool:
++    """aqeelos:change-watcher-idle: whether a change event could reach anyone (a connected client, or stdout when it
++    is the stdio TUI's channel). The watcher starts with the first client and never stops; with nobody left it kept
++    re-reading the config (under the config lock), the sessions and the skills twice a second for nothing: the
++    biggest CPU user of a multi-profile gateway (Elkiya, 6 Dec 2026: 6.4 of the gateway's 20 s of CPU a minute)
++    while its event loop froze. Signatures go stale meanwhile; the next client's first pass repaints at most once."""
++    with _live_transports_lock:
++        if _live_transports:
++            return True
++    return bool(_stdio_is_rpc_channel)
++
++
+ def _ensure_skin_watcher() -> None:
+     """Start the process's one change watcher (named for its original skin-only duty): cheap
+     on-disk signatures → broadcast events, so changes go live without client polling. Idempotent."""
+@@ -551,8 +563,9 @@ def _ensure_skin_watcher() -> None:
+     def _loop() -> None:
+         while True:
+             time.sleep(0.5)
+-            _broadcast_skin_if_changed()
+-            _broadcast_watched_changes()
++            if _aq_watch_has_listener():  # aqeelos:change-watcher-idle (the room drivers' wake below still runs)
++                _broadcast_skin_if_changed()
++                _broadcast_watched_changes()
+             # A failed wake must never end this thread: every push (skin, sessions, groups...) runs on it.
+             with contextlib.suppress(Exception):  # health: allow BLE001 -- the driver's own idle poll still runs
+                 _wake_room_drivers()

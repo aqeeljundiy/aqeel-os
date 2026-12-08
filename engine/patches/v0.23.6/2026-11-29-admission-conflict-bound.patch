@@ -1,0 +1,182 @@
+diff --git a/gateway/run_notifications.py b/gateway/run_notifications.py
+index ec8eba4..461e6e9 100644
+--- a/gateway/run_notifications.py
++++ b/gateway/run_notifications.py
+@@ -72,6 +72,48 @@ _COMPLETION_INJECTION_RETRY_MAX_DELAY = 60
+ _WATCH_INJECTION_RETRY_BASE_DELAY = 4.0
+ 
+ 
++# aqeelos:admission-conflict-bound: an ``admission_conflict`` refusal (the route's authority will not
++# take this notice into the session it names) was never permanent, so a notice whose conflict does not
++# clear was offered again every minute for ever, across restarts too (Elkiya, 27 to 29 Nov 2026: about
++# 2,300 refusals of three finished delegations). After this many conflicts of the same notice in one
++# gateway run it counts as permanent: a watch event then drops after _MAX_COMPLETION_INJECTION_ATTEMPTS
++# more, and a durable completion spends one delivery attempt per refusal until its row is ``dropped``
++# (the result stays readable). 60 conflicts is about an hour at the 60 s retry cap, so a notice whose
++# owner reappears soon (d6635ffe03b) still waits for it. 0 turns the bound off.
++_AQ_CONFLICT_LIMIT_ENV = "HERMES_ADMISSION_CONFLICT_RETRIES"
++_AQ_CONFLICT_LIMIT_DEFAULT = 60
++_aq_conflicts: Dict[str, int] = {}
++
++
++def _aq_conflict_limit() -> int:
++    import os
++    try:
++        return max(0, int(os.environ.get(_AQ_CONFLICT_LIMIT_ENV, _AQ_CONFLICT_LIMIT_DEFAULT)))
++    except (TypeError, ValueError):
++        return _AQ_CONFLICT_LIMIT_DEFAULT
++
++
++def _aq_conflict_key(evt: dict) -> str:
++    """One notice across its retries: the durable delegation id, else the process incarnation."""
++    if evt.get("delegation_id"):
++        return "delegation:%s" % evt["delegation_id"]
++    return json.dumps([str(evt.get(k) or "") for k in (
++        "type", "session_id", "started_at", "session_key", "parent_session_id", "event_id")])
++
++
++def _aq_note_conflict(evt: dict) -> int:
++    """Count one more ``admission_conflict`` of *evt*; the running total."""
++    key = _aq_conflict_key(evt)
++    if key not in _aq_conflicts and len(_aq_conflicts) >= 4096:
++        _aq_conflicts.pop(next(iter(_aq_conflicts)))  # oldest first: a bounded map, never a leak
++    _aq_conflicts[key] = _aq_conflicts.get(key, 0) + 1
++    return _aq_conflicts[key]
++
++
++def _aq_forget_conflicts(evt: dict) -> None:
++    _aq_conflicts.pop(_aq_conflict_key(evt), None)
++
++
+ def _refusal_retry_at(step: int) -> float:
+     """When a refused queued notice is next offered: exponential from the drain base, capped."""
+     return time.monotonic() + jittered_backoff(
+@@ -948,6 +990,7 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
+                     raise WakeNotAccepted(str(exc), reason=exc.reason) from exc
+             else:
+                 await admit_internal_event(adapter, synth_event)
++            _aq_forget_conflicts(evt)  # aqeelos:admission-conflict-bound
+             return True
+         except WakeNotAccepted as exc:
+             # Permanent only on proof: a pin the authority's state shows gone (/new, #141562) or a
+@@ -955,6 +998,17 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
+             from gateway.wake import PERMANENT_REFUSAL_REASONS
+             pin_gone = await self._watch_pin_gone(evt, str(exc), log=not raise_not_accepted)
+             exc.permanent = pin_gone or exc.reason in PERMANENT_REFUSAL_REASONS
++            if not exc.permanent and exc.reason == "admission_conflict":  # aqeelos:admission-conflict-bound
++                limit, seen = _aq_conflict_limit(), _aq_note_conflict(evt)
++                if limit and seen >= limit:
++                    exc.permanent = True
++                    if seen == limit:
++                        logger.warning(
++                            "Watch notification for %s chat=%s (type=%s %s) refused with admission_conflict "
++                            "%d times; treating it as permanent from now on (it drops after its remaining "
++                            "attempts; output remains available via process(action='log'))",
++                            platform_name, source.chat_id, evt.get("type") or "?",
++                            evt.get("delegation_id") or evt.get("session_id") or "?", seen)
+             if pin_gone and not raise_not_accepted:
+                 return None
+             if not raise_not_accepted:
+diff --git a/tests/gateway/test_aqeelos_admission_conflict_bound.py b/tests/gateway/test_aqeelos_admission_conflict_bound.py
+new file mode 100644
+index 0000000..724ea00
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_admission_conflict_bound.py
+@@ -0,0 +1,97 @@
++"""aqeelos:admission-conflict-bound: a notice refused ``admission_conflict`` again and again is given
++up after HERMES_ADMISSION_CONFLICT_RETRIES conflicts, not retried every minute for ever (Elkiya, 27 to
++29 Nov 2026: about 2,300 refusals of three finished delegations, across restarts)."""
++import logging
++import queue
++
++import pytest
++
++from tests.module_clock import install_module_clock
++from tests.gateway.test_watch_notification_reset_pin import (
++    _foreign_pin, _gateway, _notice, _persist_delegation, _run_async_watcher,
++)
++
++
++def _close(authority):
++    """The test's stores, on either engine layout (authority.db on v0.22, persistence stores on v0.23)."""
++    db = getattr(authority, "db", None)
++    if db is not None:
++        db.close()
++        return
++    from persistence_assembly import close_stores_under
++    close_stores_under(authority.persistence.scope.profile_dir)
++
++
++@pytest.fixture(autouse=True)
++def _fresh_counts():
++    from gateway import run_notifications
++    run_notifications._aq_conflicts.clear()
++    yield
++    run_notifications._aq_conflicts.clear()
++
++
++@pytest.mark.asyncio
++async def test_conflicting_watch_notice_drops_after_the_bound(monkeypatch, caplog):
++    from gateway import run_notifications
++    from gateway.run_notifications import _MAX_COMPLETION_INJECTION_ATTEMPTS
++    monkeypatch.setenv('HERMES_ADMISSION_CONFLICT_RETRIES', '3')
++    runner, authority, entry = await _gateway(monkeypatch)
++    try:
++        pending = queue.Queue()
++        pending.put(_notice(entry, await _foreign_pin(runner)))
++        clock = install_module_clock(monkeypatch, run_notifications)
++        with caplog.at_level(logging.WARNING, logger='gateway.run'):
++            for _ in range(4000):
++                if pending.empty():
++                    break
++                await runner._drain_watch_notifications(pending)
++                clock.now += 1
++        messages = [r.getMessage() for r in caplog.records]
++        assert pending.empty(), 'given up, not requeued for ever'
++        assert sum('admission_conflict' in m and 'not admitted' in m for m in messages) == \
++            2 + _MAX_COMPLETION_INJECTION_ATTEMPTS
++        assert sum('treating it as permanent' in m for m in messages) == 1
++        assert sum('dropping the queued event' in m for m in messages) == 1
++    finally:
++        _close(authority)
++
++
++@pytest.mark.asyncio
++async def test_conflicting_durable_completion_converges_to_dropped(monkeypatch):
++    from gateway import run_notifications
++    from agent.subagents import background as delegation
++    from terminal_backends.process_registry import process_registry
++    monkeypatch.setenv('HERMES_ADMISSION_CONFLICT_RETRIES', '3')
++    runner, authority, entry = await _gateway(monkeypatch)
++    try:
++        _persist_delegation(entry, await _foreign_pin(runner), 'conflict-1')
++        clock = install_module_clock(monkeypatch, run_notifications)
++        for _process in range(4):
++            run_notifications._aq_conflicts.clear()  # a restart forgets the count; the ledger does not
++            monkeypatch.setattr(process_registry, 'completion_queue', queue.Queue())
++            delegation._offered.clear()
++            delegation.restore_undelivered_completions(process_registry.completion_queue)
++            await _run_async_watcher(runner, monkeypatch, clock, ticks=900)
++            row = delegation.get_durable_delegation('conflict-1')
++            if row['delivery_state'] != 'pending':
++                break
++        assert row['delivery_state'] == 'dropped'
++    finally:
++        _close(authority)
++
++
++@pytest.mark.asyncio
++async def test_zero_turns_the_bound_off(monkeypatch):
++    from gateway import run_notifications
++    monkeypatch.setenv('HERMES_ADMISSION_CONFLICT_RETRIES', '0')
++    runner, authority, entry = await _gateway(monkeypatch)
++    try:
++        pending = queue.Queue()
++        pending.put(_notice(entry, await _foreign_pin(runner)))
++        clock = install_module_clock(monkeypatch, run_notifications)
++        for _ in range(2000):
++            await runner._drain_watch_notifications(pending)
++            clock.now += 1
++        assert not pending.empty(), 'upstream behaviour: a conflict alone never drops the notice'
++    finally:
++        _close(authority)
