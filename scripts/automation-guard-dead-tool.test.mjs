@@ -19,13 +19,13 @@ test('the question names the agent, the server and only the site (never the toke
  assert.doesNotMatch(JSON.stringify(q),/SECRET/);assert.equal(q.allowOther,false);
  assert.deepEqual(q.options.map(o=>[o.label,!!o.recommended]),[['Remove it',true],['Keep it',false]]);assert.ok(q.options.every(o=>o.effect))});
 
-async function rig(url='https://design.gone.example/mcp?token=SECRET'){const d=await mkdtemp(path.join(tmpdir(),'dead-tool-'));
+async function rig(url='https://design.gone.example/mcp?token=SECRET',store=null){const d=await mkdtemp(path.join(tmpdir(),'dead-tool-'));
  const home=path.join(d,'profiles','a');await mkdir(home,{recursive:true});await writeFile(path.join(home,'config.yaml'),'mcp_servers:\n  pen:\n    url: x\n');
  const st={cfg:{mcp_servers:{pen:{url},ok:{url:'https://fine.example/mcp'}}},calls:[],asked:[],unasked:[],sent:[]};
  const dash=async(m,p)=>{st.calls.push(m+' '+p);if(m==='POST'&&/\/test/.test(p))return {ok:true,status:200,j:{ok:false,error:'MCPError: Not Found'}};
   if(m==='DELETE'){delete st.cfg.mcp_servers.pen;return {ok:true,status:200,j:{}}}return {ok:true,status:200,j:{}}};
  const g=createAutomationGuard({DATA:d,HERMES_HOME:d,LIVE:true,listAgents:async()=>['a'],readConfig:async()=>st.cfg,withAgent:async(a,fn)=>fn(),setKey:async()=>({ok:true}),dash,
-  nameOf:()=>'Elkiya Creative',tell:async(t,o)=>{st.sent.push([t,o])},ask:async(o,q)=>{st.asked.push([o,q])},unask:async(a,s)=>{st.unasked.push(a+'|'+s)}});
+  nameOf:()=>'Elkiya Creative',tell:async(t,o)=>{st.sent.push([t,o])},...(store?{questions:()=>store}:{ask:async(o,q)=>{st.asked.push([o,q])},unask:async(a,s)=>{st.unasked.push(a+'|'+s)}})});
  return {g,st,home}}
 const deletes=st=>st.calls.filter(c=>c.startsWith('DELETE')).length;
 
@@ -56,6 +56,15 @@ test('"Keep it": no more asking or telling for that address; a new address is as
 
 test('the app files the question and acts on the answer: "Remove it" (a) removes, anything else keeps',async()=>{
  const {readFile}=await import('node:fs/promises');const s=await readFile(new URL('../app/server.mjs',import.meta.url),'utf8');
- assert.match(s,/ask:\(o,qd\)=>questions\.file\(\{kind:'app',agent:o\.agent,issue:'dead-tool\|'\+o\.agent\+'\|'\+o\.name\},qd\)/);
- assert.match(s,/unask:\(a,s\)=>questions\.retire\(\{kind:'app',issue:'dead-tool\|'\+a\+'\|'\+s\}\)/);
- assert.match(s,/startsWith\('dead-tool\|'\)[^\n]*\n[^\n]*q\.answered\?\.choice==='a'\?await guard\.removeDead\(ag,nm\):await guard\.keepDead\(ag,nm\)/)});
+ assert.match(s,/createAutomationGuard\(\{[^\n]*questions:\(\)=>questions,/,'the guard gets the question store');
+ assert.match(s,/createQuestions\(\{[^\n]*onAnswer:[^\n]*await guard\.answered\(q\)/,'answers go back to the guard');
+ // through that store: the question's key names the agent and the server, and the answer to it acts on that server
+ const filed=[],retired=[],store={file:async(i,q)=>{filed.push([i,q])},retire:async i=>{retired.push(i)}};
+ const {g,st}=await rig(undefined,store);await g.repair('a','pen',{force:true});await g.repair('a','pen',{force:true});
+ assert.deepEqual(filed.map(([i])=>i),[{kind:'app',agent:'a',issue:'dead-tool|a|pen'}]);assert.match(filed[0][1].question,/design\.gone\.example/);
+ assert.equal(await g.answered({kind:'app',issue:'brand-logo',answered:{choice:'a'}}),null,'another question is not the guard’s');
+ assert.equal((await g.answered({kind:'app',issue:'dead-tool|a|pen',answered:{choice:'a'}})).ok,true);assert.equal(deletes(st),1,'Remove it removes');
+ const k=await rig(undefined,{file:async()=>{},retire:async i=>{retired.push(i)}});await k.g.repair('a','pen',{force:true});await k.g.repair('a','pen',{force:true});
+ assert.equal((await k.g.answered({kind:'app',issue:'dead-tool|a|pen',answered:{choice:'b'}})).ok,true);assert.equal(deletes(k.st),0,'Keep it removes nothing');
+ k.st.cfg.mcp_servers.pen.url='https://fine.example/mcp';delete k.st.cfg.mcp_servers.pen;await k.g._fixPass();
+ assert.deepEqual(retired.at(-1),{kind:'app',issue:'dead-tool|a|pen'},'gone from the settings: the question is retired through the store')});

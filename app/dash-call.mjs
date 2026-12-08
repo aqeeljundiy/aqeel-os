@@ -1,0 +1,3 @@
+// The engine dashboard called with a method and a JSON body, answered as {ok,status,j}. On 9 Dec 2026 server.mjs had three copies
+// of this (the automation guard, connected accounts, connections); they are this one, so server.mjs could take PR #99's wiring.
+export const dashJson=(origin,token,ms)=>(method,p,body)=>fetch(origin+p,{method,headers:{'x-hermes-session-token':token,'content-type':'application/json'},body:body&&method!=='GET'&&method!=='DELETE'?JSON.stringify(body):undefined,signal:AbortSignal.timeout(ms)}).then(async r=>({ok:r.ok,status:r.status,j:await r.json().catch(()=>({}))}));

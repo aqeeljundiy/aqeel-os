@@ -37,6 +37,7 @@ const UPSTREAM_DOWN=/\b(502 Bad Gateway|503 Service Unavailable|504 Gateway Time
 // once whether to remove it, never told "the automatic fix did not work" every 6 hours (6 Dec 2026, owner: "make it ask before
 // removing dead tool servers", after the Penpot site was deleted and Elkiya Creative's two servers on it kept alerting)
 export const SITE_GONE=/\bNot Found\b|\b404\b|ENOTFOUND|Name or service not known|nodename nor servname|No address associated with hostname/i;
+const DEAD='dead-tool|';   // the question's issue key: dead-tool|<agent>|<server>
 export const hostOf=u=>{try{return new URL(String(u)).host}catch{return ''}};
 export function deadQuestion({agentName,name,url,why}){const host=hostOf(url)||String(url||'').slice(0,80);
  return {question:agentName+'’s tool server "'+name+'" points at '+host+', which is gone ('+String(why||'').replace(/^MCPError:\s*/,'').slice(0,60)+'). Remove it from '+agentName+'?',
@@ -135,7 +136,7 @@ export function foldCopies(agents,nameOf=a=>a){const out=agents.filter(x=>!x.age
  for(const c of agents.filter(x=>x.agent.includes('--'))){const b=c.agent.split('--')[0];let m=out.find(x=>x.agent===b);if(!m){m={agent:b,name:nameOf(b),servers:[],jobs:[]};out.push(m)}
   for(const s of c.servers)if(!m.servers.some(x=>x.name===s.name&&x.state===s.state))m.servers.push({...s,agent:c.agent,label:s.name+' (extra number)'});m.jobs.push(...c.jobs.map(j=>({...j,agent:c.agent})))}
  return out}
-export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConfig,withAgent,setKey,dash,busy=()=>0,paused=()=>false,tell=async()=>{},zone=async()=>'UTC',nameOf=a=>a,readOnly=false,quiet:alertQuiet=()=>null,ask=async()=>null,unask=async()=>{},isDaytime=()=>true,localDate=ms=>new Date(ms).toISOString().slice(0,10)}){
+export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConfig,withAgent,setKey,dash,busy=()=>0,paused=()=>false,tell=async()=>{},zone=async()=>'UTC',nameOf=a=>a,readOnly=false,quiet:alertQuiet=()=>null,questions:qs=null,ask=async(o,qd)=>qs?.().file({kind:'app',agent:o.agent,issue:DEAD+o.agent+'|'+o.name},qd),unask=async(a,s)=>qs?.().retire({kind:'app',issue:DEAD+a+'|'+s}),isDaytime=()=>true,localDate=ms=>new Date(ms).toISOString().slice(0,10)}){
  const homeOf=a=>a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);
  const staleTick=createStaleReplayCheck({hermesHome:HERMES_HOME,logsDir:path.join(homedir(),'logs','aqeelos')});
  const signedBefore=(a,n)=>stat(path.join(homeOf(a),'mcp-tokens',n+'.json')).then(()=>true,()=>false);
@@ -308,6 +309,9 @@ export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConf
   if(!del?.ok&&del?.status!==404){const why='the engine would not remove it ('+(del?.status||'no answer')+')';
    await say('srv|'+key(a,s)+'|remove-failed',nameOf(a)+': the tool server "'+s+'" could not be removed',{detail:why+'. Open System › Health to try again.',whatsapp:true});return {ok:false,why,bak}}
   delete db.servers[key(a,s)];forget('srv|'+key(a,s)+'|');await save();console.log('automations: removed '+a+' '+s+' (the owner said so; settings in '+bak+')');return {ok:true,bak}})}
+ // the owner's answer to that question (questions.mjs onAnswer, server.mjs): 'a' Remove it, 'b' Keep it; another question is not ours
+ async function answered(q){if(q?.kind!=='app'||!String(q.issue).startsWith(DEAD))return null;const rest=String(q.issue).slice(DEAD.length),i=rest.indexOf('|'),ag=rest.slice(0,i),nm=rest.slice(i+1);
+  const r=q.answered?.choice==='a'?await removeDead(ag,nm):await keepDead(ag,nm);if(!r.ok&&r.why)throw Error(r.why);return r}
  async function keepDead(a,s){await load();const r=db.servers[key(a,s)];if(!r)return {ok:false,why:'not known'};const c=(await servers(a))[s];
   r.keptDead=c?.url||r.gone||'';forget('srv|'+key(a,s)+'|');await save();return {ok:true}}
  // a Python environment that no tool server names (the PDF tool's): rebuilt, nothing to reconnect
@@ -394,4 +398,4 @@ export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConf
  // "Run now" for a schedule that failed because of a tool server: the engine's own run-now
  async function runJob(a,id){await load();const j=db.jobs[key(a,id)];const r=await dash('POST','/api/cron/jobs/'+encodeURIComponent(id)+'/trigger'+q(a),{});if(!r.ok)throw new Error(String(r.j?.detail||'The engine did not start it ('+r.status+')'));if(j){j.offer=false;j.ranAt=Date.now();await save()}return {ok:true}}
  async function fixNow(a,s){await load();if(s.startsWith('/')){if(!db.venvs[s])return {ok:false,why:'aqeelOS does not know that environment'};const b=await rebuildVenv(s);if(b.ok&&db.venvs[s])db.venvs[s].state=b.already?'ok':'repaired';await save();return b}return repair(a,s,{force:true,why:'Fix now'})}
- return {tick,fullCheck,snapshot,status,runJob,fixNow,startFix,repair,removeDead,keepDead,_db:async()=>load(),_handshake:handshake,_inspect:inspect,_say:async(...a)=>{await load();return say(...a)},_fixPass:async()=>{await load();return fixPass()}}}
+ return {tick,fullCheck,snapshot,status,runJob,fixNow,startFix,repair,removeDead,keepDead,answered,_db:async()=>load(),_handshake:handshake,_inspect:inspect,_say:async(...a)=>{await load();return say(...a)},_fixPass:async()=>{await load();return fixPass()}}}
