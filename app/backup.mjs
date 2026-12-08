@@ -109,7 +109,8 @@ const sq=s=>"'"+String(s).replace(/'/g,"'\\''")+"'";
    in its manifest. A backup without a mac is older than this: it still opens, unless its name is from after this aqeelOS's first
    backup with one (since, state.macSince), so taking the mac off a new one does not get around the check. */
 const MISMATCH='This backup in Google Drive does not match its check code: it was changed after aqeelOS made it, or it was made with another backup key (Backup key). It was not opened. Nothing on the box was changed.';
-export async function macFile(file,key){const h=createHmac('sha256',createHash('sha256').update('aqeelos backup mac v1\0'+key).digest());for await(const c of createReadStream(file))h.update(c);return h.digest('hex')}
+const macOf=key=>createHmac('sha256',createHash('sha256').update('aqeelos backup mac v1\0'+key).digest());   // one HMAC for both: read back here, or taken while the archive is written (pack)
+export async function macFile(file,key){const h=macOf(key);for await(const c of createReadStream(file))h.update(c);return h.digest('hex')}
 export const nameAt=n=>{const m=/^aqeelos-(\d{4})-(\d\d)-(\d\d)-(\d\d)-(\d\d)/.exec(n||'');return m?Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5])-7*3600e3:null};   // nameOf's minute (WIB)
 export async function macCheck({file,key,mac,name,since}){
  if(!mac){const t=nameAt(name);if(since&&(t==null||t>=Math.floor(since/60e3)*60e3))throw Error(MISMATCH.replace('does not match its check code','has no check code, though every backup since '+new Date(since).toISOString().slice(0,10)+' has one'));return false}
@@ -219,6 +220,13 @@ export function createBackups({DATA,HOME,HERMES_HOME,tz=()=>'',ENV_ACCOUNT=proce
  async function listPacks(g,fid){const out={};let tok='';do{const l=await drive(g,'drive/v3/files?q='+encodeURIComponent("'"+fid+"' in parents and trashed=false")+'&fields=nextPageToken,files(id,name,size,md5Checksum)&pageSize=1000'+(tok?'&pageToken='+tok:''));
    for(const f of l.files||[])out[f.name]={id:f.id,size:Number(f.size)||0,md5:f.md5Checksum||''};tok=l.nextPageToken||''}while(tok);return out}
  const sh=(cmd,envx,ctl)=>new Promise((res,rej)=>{const p=spawn('bash',['-c',cmd],{cwd:HOME,env:{...process.env,...envx},stdio:['ignore','ignore','pipe'],detached:!!ctl});if(ctl)ctl.child=p;let err='';p.stderr.on('data',d=>err+=d);p.on('close',c=>c===0?res():rej(Error(err.trim().split('\n').slice(-2).join(' ')||'exit '+c)))});
+ /* sh whose output (openssl's encrypted bytes) is written to file here, each piece also given to hashes on the way; resolves with the bytes
+    written. The nightly archive used to be read back whole twice more before its upload, for its check code and for Drive's checksum
+    (9 Dec 2026, Elkiya: the archive step took 111 minutes with the disk 68 % busy, and those reads were about 7 GB more a night). Now the
+    upload is the only read. A write that fails (a full disk) is said as itself, not as openssl's broken pipe. */
+ const shTo=(cmd,envx,ctl,file,hashes)=>new Promise((res,rej)=>{const p=spawn('bash',['-c',cmd],{cwd:HOME,env:{...process.env,...envx},stdio:['ignore','pipe','pipe'],detached:!!ctl});if(ctl)ctl.child=p;let err='',n=0,werr=null;p.stderr.on('data',d=>err+=d);
+  const w=pipeline(p.stdout,async function*(src){for await(const c of src){n+=c.length;for(const h of hashes)h.update(c);yield c}},createWriteStream(file)).catch(e=>{werr=e;p.stdout.destroy()});
+  p.on('close',c=>w.then(()=>werr?rej(Error('Writing the backup to '+path.dirname(file)+' failed: '+werr.message)):c===0?res(n):rej(Error(err.trim().split('\n').slice(-2).join(' ')||'exit '+c))))});
  const q=sq;
  // the upload in 64 MB pieces on Google's resumable session: one dropped connection no longer loses a multi-GB upload
  // ("fetch failed", "aborted due to timeout" on 30 and 31 Oct 2026). A failed piece asks Google how much it has and goes on
@@ -250,11 +258,13 @@ export function createBackups({DATA,HOME,HERMES_HOME,tz=()=>'',ENV_ACCOUNT=proce
   try{return await body(ctl)}catch(e){throw full?Error(full):e}finally{over=true;clearTimeout(wd)}}
  // one file to Drive on a resumable session; afterwards its size and Drive's own checksum (md5) of what it holds are compared with the file here,
  // so a pack or an archive that arrived damaged fails this night instead of a restore months later. Returns Drive's file with that md5.
- async function upload(g,fid,name,file,size,props,onProgress){
+ // known: the md5 of the bytes as they were written (the nightly archive), so the file is not read once more for it, and Drive is compared
+ // with what was made rather than with what the disk gives back
+ async function upload(g,fid,name,file,size,props,onProgress,known){
   const start=await drive(g,'upload/drive/v3/files?uploadType=resumable&fields=id,name,size,md5Checksum',{method:'POST',raw:true,headers:{'content-type':'application/json; charset=UTF-8','x-upload-content-type':'application/octet-stream','x-upload-content-length':String(size)},body:JSON.stringify({name,parents:[fid],...(props?{appProperties:props}:{})})});
   const f=await sendFile(start.headers.get('location'),file,size,onProgress);
   if(f?.size!=null&&Number(f.size)!==size)throw Error('Google Drive holds '+f.size+' bytes of '+name+', but '+size+' were sent.');
-  const md5=await md5File(file);if(f?.md5Checksum&&f.md5Checksum!==md5){await drive(g,'drive/v3/files/'+f.id,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({trashed:true})}).catch(()=>{});throw Error('Google Drive holds '+name+' damaged (its checksum is not the one of the file that was sent), so it was put in the Drive bin.')}
+  const md5=known||await md5File(file);if(f?.md5Checksum&&f.md5Checksum!==md5){await drive(g,'drive/v3/files/'+f.id,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({trashed:true})}).catch(()=>{});throw Error('Google Drive holds '+name+' damaged (its checksum is not the one of the file that was sent), so it was put in the Drive bin.')}
   return {...f,md5}}
  // the skipped files: written once to DATA/backup-skipped.json with a reason; only files new on the list are said
  async function recordSkipped(found,at){const SK=path.join(DATA,'backup-skipped.json'),prev=await readStore(SK,{});
@@ -320,21 +330,26 @@ export function createBackups({DATA,HOME,HERMES_HOME,tz=()=>'',ENV_ACCOUNT=proce
    const terr=q(work+'.err'),oerr=q(work+'.oerr'),tcode=q(work+'.tcode'),junk=[terr,oerr,tcode].join(' ');
    // tar and openssl each report on their own (PIPESTATUS): when openssl stops first (disk full, file unwritable) tar only gets
    // SIGPIPE, exit 141, and the old one-line check reported that instead of the cause (11 Nov 2026). openssl's own error comes first.
-   onPhase('packing');t=Date.now();
-   await guarded(path.dirname(work),async ctl=>sh('{ tar -czf - --ignore-failed-read --hard-dereference --no-anchored '+EXCLUDE_ALL.map(e=>'--exclude='+q(e)).join(' ')+' --anchored --exclude-from='+q(excl)+' '+inc.map(q).join(' ')+' -C '+q(DATA)+' '+MANIFEST+' 2>'+terr+'; echo $? >'+tcode+'; } | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:AQ_BK -out '+q(work)+' 2>'+oerr+'; oc=${PIPESTATUS[1]}; tc=$(cat '+tcode+' 2>/dev/null); tc=${tc:-1}; '
+   // gzip level 1, as the media packs already are (9 Dec 2026: the engine froze while this step ran; in its first hour gzip at tar's default
+   // level 6 used 721 CPU seconds, tar 203, openssl 31). Measured on 64 MB of the engine's state.db: 1.0 instead of 2.8 CPU seconds, 12 %
+   // bigger. A restore is the same: gunzip opens every level. GZIP= is how tar -z takes a level (gzip 1.12 warns about it with exit 0).
+   // openssl writes to shTo, which writes the file and takes the check code (HMAC) and Drive's checksum (md5) on the way (none for a backup kept
+   // on the box: it is not uploaded); the bytes and the algorithms are the same as when they were read back from the file
+   onPhase('packing');t=Date.now();const hashes=local?[]:[macOf(await key()),createHash('md5')];
+   const written=await guarded(path.dirname(work),async ctl=>shTo('{ GZIP=-1 tar -czf - --ignore-failed-read --hard-dereference --no-anchored '+EXCLUDE_ALL.map(e=>'--exclude='+q(e)).join(' ')+' --anchored --exclude-from='+q(excl)+' '+inc.map(q).join(' ')+' -C '+q(DATA)+' '+MANIFEST+' 2>'+terr+'; echo $? >'+tcode+'; } | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:AQ_BK 2>'+oerr+'; oc=${PIPESTATUS[1]}; tc=$(cat '+tcode+' 2>/dev/null); tc=${tc:-1}; '
     +'[ "$oc" = 0 ] || { echo "encrypting the backup failed (openssl exit $oc): $(tail -c 300 '+oerr+' | tr "\\n" " ")" >&2; rm -f '+junk+'; exit 1; }; '
-    +'[ "$tc" -le 1 ] || { grep -v "socket ignored\\|Cannot open\\|Cannot stat\\|Cannot read" '+terr+' | tail -2 >&2; echo "tar stopped (exit $tc)" >&2; rm -f '+junk+'; exit "$tc"; }; rm -f '+oerr+' '+tcode,{AQ_BK:await key()},ctl));
+    +'[ "$tc" -le 1 ] || { grep -v "socket ignored\\|Cannot open\\|Cannot stat\\|Cannot read\\|GZIP environment" '+terr+' | tail -2 >&2; echo "tar stopped (exit $tc)" >&2; rm -f '+junk+'; exit "$tc"; }; rm -f '+oerr+' '+tcode,{AQ_BK:await key()},ctl,work,hashes));
    parts.archive=Math.round((Date.now()-t)/1000);
    const sk=await recordSkipped(parseSkips((await readFile(work+'.err','utf8').catch(()=>'')).slice(0,5e6)),at).catch(e=>{console.warn('backup: skipped list',e.message);return {count:0,fresh:0}});
-   const skipped=sk.count,size=(await stat(work)).size;if(size<MIN)throw Error('The backup came out too small ('+size+' bytes).');
+   const skipped=sk.count,size=(await stat(work)).size;if(size<MIN)throw Error('The backup came out too small ('+size+' bytes).');if(size!==written)throw Error('The backup file holds '+size+' bytes, but '+written+' were written.');
    const mb=media?.stats,mnote=mb?(mb.newFiles?', '+gb(mb.packBytes)+' of new media in a pack':'')+(mb.files?' ('+mb.files.toLocaleString('en')+' files, '+gb(mb.bytes)+' of media kept in packs)':'')+(media.lost.length?', '+media.lost.length+' media pack(s) of earlier nights were missing or damaged in Google Drive ('+media.lost[0]+'): their files were packed again for tonight, but an earlier night that named them cannot bring those files back':''):'',snote=sk.fresh?', '+sk.fresh+' new unreadable file(s) skipped ('+skipped+' in the skipped list)':'';
    const base={at,ok:true,name,size,why,secs:Math.round((Date.now()-at)/1000),skipped,skippedNew:sk.fresh,parts,...(mb?{media:mb,mediaHermes:mb.hermesBytes,uploaded:size+mb.packBytes}:{}),venvs:venvs.length};
    if(local){await rename(work,dest);const pruned=await pruneLocalDir();
     return {last:{...base,local:true,...(gwhy?{googleWhy:gwhy}:{})},
      note:name+' ('+Math.round(size/1e6)+' MB) kept on this box in '+LOCALDIR+' (no Google account)'+(pruned?', '+pruned+' older one(s) removed':'')+snote}}
-   onPhase('uploading',{done:0,total:size});t=Date.now();const mac=await macFile(tmp,await key());
+   onPhase('uploading',{done:0,total:size});t=Date.now();const mac=hashes[0].digest('hex');
    const g=await google().catch(()=>g0),fid=await folder(g);
-   const file=await upload(g,fid,name,tmp,size,{media:'1',mac},(done,total,bps)=>onPhase('uploading',{done,total,bps}));parts.upload=Math.round((Date.now()-t)/1000);
+   const file=await upload(g,fid,name,tmp,size,{media:'1',mac},(done,total,bps)=>onPhase('uploading',{done,total,bps}),hashes[1].digest('hex'));parts.upload=Math.round((Date.now()-t)/1000);
    // the upload can take over an hour: a token from before it may have run out, so prune with a fresh one
    const gp=await google().catch(()=>g);
    // keep the newest N (older ones go to the Drive bin, where Google keeps them 30 more days)
@@ -377,7 +392,11 @@ export function createBackups({DATA,HOME,HERMES_HOME,tz=()=>'',ENV_ACCOUNT=proce
    // no file yet: the job writes it first thing, give it half a minute; then a job that is gone or silent was cut off
    if(j&&j.at===at?!jobAlive(j):Date.now()-t0>30e3)throw Object.assign(Error(CUT),{cutOff:true});
    await new Promise(r=>setTimeout(r,jobPoll))}}
- async function viaJob(why,at,name){await rm(JOB,{force:true}).catch(()=>{});const [cmd,...args]=jobCmd||[process.execPath,JOB_FILE],ctl={};
+ /* The job runs at the lowest CPU priority, every thread and every child (tar, gzip, openssl, the hashing) with it (9 Dec 2026: the backup
+    ran 03:12 past 04:00 next to the engine in the same container, capped at 8 CPUs and throttled in 44 % of its periods since it started;
+    the engine froze and Telegram dropped). Niced, the backup only gets the CPU the agents leave; it takes longer, it never takes their turn. No ionice: the
+    box's disks have no I/O scheduler (none), where ionice does nothing, and under one that has classes a niced process is best-effort 7 anyway. */
+ async function viaJob(why,at,name){await rm(JOB,{force:true}).catch(()=>{});const [cmd,...args]=jobCmd||['nice','-n','19',process.execPath,JOB_FILE],ctl={};
   const child=spawn(cmd,args,{detached:true,stdio:'ignore',cwd:HOME,env:{...process.env,AQ_BACKUP_JOB:JSON.stringify({DATA,HOME,HERMES_HOME,TMP,LOCALDIR,MIN,tz:tz(),ENV_ACCOUNT,why,at,name})}});
   child.on('error',e=>{ctl.error=e.message});child.unref();return follow(at,ctl)}
  // what the job process runs (backup-job.mjs): the same pack(), its progress and result in the job file, never backups.json
