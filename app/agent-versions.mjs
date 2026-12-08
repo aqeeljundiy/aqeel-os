@@ -25,6 +25,7 @@ import {TOOL_HELP,TOOL_PROPS} from './design-guard.mjs';
 import {providerUnavailable,retryAt} from './provider-limits.mjs';
 import {readStore,writeStore,updateStore} from './store.mjs';
 import {tailSync} from './shutdown.mjs';
+import {ENGINE_NOT_READY,ENGINE_UNREACHABLE} from './engine-status.mjs';
 
 const run=(c,a,{cwd,timeout=60000,env}={})=>new Promise(res=>execFile(c,a,{cwd,timeout,env:env||process.env,maxBuffer:16e6},(e,o,er)=>res({ok:!e,code:e?.code??0,out:String(o||''),err:String(er||e?.message||'')})));
 const clip=(s,n)=>{s=String(s??'');return s.length>n?s.slice(0,n)+'…':s};
@@ -82,7 +83,7 @@ export async function recordAgentChange(e={}){if(!current||!e.agent)return null;
  return current(e.agent,{kind,target,what,why:e.why||'',by,before:setting?{value:e.before??null}:e.before,after:setting?{value:e.after??null}:e.after,undoable:setting||kind==='webhook'})}
 export function createAgentVersions({guard=()=>null,DATA,HERMES_HOME,DASH,DASH_TOKEN,PUBLIC_URL='',listAgents,nameOf=a=>a,readConfig,setKey,pick,
  instructions=null,kirimdev=null,issues=null,health=null,teamGroups=null,selfRuns=null,bin,python=async()=>null,
- ping=null,rq=null,tellOwner=async()=>{},quiet=()=>null,log=m=>console.log(m),now=()=>Date.now(),live=false,extraHealth=async()=>[],limits=null,outageAt=null,restartLog=path.join(process.env.HOME||'',  'logs','aqeelos','ui.log')}){
+ ping=null,rq=null,tellOwner=async()=>{},quiet=()=>null,log=m=>console.log(m),now=()=>Date.now(),live=false,extraHealth=async()=>[],limits=null,outageAt=null,engine=null,restartLog=path.join(process.env.HOME||'',  'logs','aqeelos','ui.log')}){
  // did the engine restart in the RESTART_WINDOW before t (or just after)? ui.log has a "gateway restart:" line for each (UTC times).
  // A "gateway did not answer" right after one is the restart; without one it may be the change itself (review 21 Nov 2026)
  const restartNear=t=>{try{return tailSync(restartLog,2e6).split('\n').some(l=>{if(!/gateway restart/.test(l))return false;
@@ -267,7 +268,9 @@ export function createAgentVersions({guard=()=>null,DATA,HERMES_HOME,DASH,DASH_T
   // the change, so nothing is undone and no issue is filed; it is asked again after the account's reset time, if known
   const lim=ok?null:providerUnavailable(why,{now:now(),strict:true});   // strict: an answer that only talks about a 429 or a limit is not one (audit M3)
   if(lim){limits?.note(why,{now:now()});unsure=true}
-  if(!ok&&!lim&&(ENGINE_NOT_READY.test(why)&&restartNear(now())||ENGINE_UNREACHABLE.test(why)))unsure=true
+  // nor when the engine itself was in trouble around the ping (engine-status.mjs, 7 Dec 2026): a restart it did by itself, a frozen
+  // loop or a loop seconds late leave no line in ui.log, and 4 good changes were still undone on 5-7 Dec after #58
+  if(!ok&&!lim&&(ENGINE_UNREACHABLE.test(why)||ENGINE_NOT_READY.test(why)&&restartNear(now())||engine?.trouble(now())))unsure=true
   if(unsure){await lock(a,async()=>{const d1=await load(a);if(d1.watch){d1.watch.due=lim?retryAt(lim,{now:now(),fallback:10*60e3}):now()+4*60e3;
    if(lim&&!d1.events.slice(-1).some(e=>e.kind==='unavailable'&&now()-e.at<HOUR))d1.events.push({kind:'unavailable',at:now(),text:'the AI provider is not available ('+lim.kind+'), so nothing was checked: '+clip(lim.why,160)});await save(a)}});continue}
   await lock(a,async()=>{const d2=await load(a);if(!d2.watch)return;
@@ -290,13 +293,10 @@ export function createAgentVersions({guard=()=>null,DATA,HERMES_HOME,DASH,DASH_T
  // the 22:29 WIB engine update on P&P restarted it, five agents could not start the model connection for minutes, and their
  // fresh skill updates were undone as if they had broken them)
  const RESTART_WINDOW=20*60e3;
- const ENGINE_NOT_READY=/couldn'?t start the model connection|gateway (?:is )?draining|Gateway did not answer|engine (?:is )?(?:re)?starting/i;
- // aqeelOS could not even reach the engine (3 Dec 2026: during a deploy's live test the busy engine timed out the connection and Continue
- // Support's new instructions were undone). An agent's own change cannot cause that, restart or not: never a miss.
- const ENGINE_UNREACHABLE=/Gateway connection failed/i;
+ // ENGINE_NOT_READY and ENGINE_UNREACHABLE: engine-status.mjs, the one list of the engine's words
  const AUTO='aqeelOS (automatic rollback)',redoable=x=>x.undoable!==false&&(x.kind==='setting'||x.kind==='skill');
  const reasonOf=e=>e.why||/Last reason: (.*)$/.exec(String(e.text||''))?.[1]||'';
- function falseRollbacksOf(d,{since=48*HOUR}={}){return d.events.filter(e=>e.kind==='rollback'&&e.at>=now()-since&&(providerUnavailable(reasonOf(e))||ENGINE_NOT_READY.test(reasonOf(e))&&restartNear(e.at)||ENGINE_UNREACHABLE.test(reasonOf(e))||/^it did not answer \(\d+\):?$/.test(reasonOf(e).trim())&&outageAt?.(e.at))).map(e=>{
+ function falseRollbacksOf(d,{since=48*HOUR}={}){return d.events.filter(e=>e.kind==='rollback'&&e.at>=now()-since&&(providerUnavailable(reasonOf(e))||ENGINE_NOT_READY.test(reasonOf(e))&&restartNear(e.at)||ENGINE_UNREACHABLE.test(reasonOf(e))||/^it did not answer \(\d+\):?$/.test(reasonOf(e).trim())&&outageAt?.(e.at)||engine?.trouble(e.at))).map(e=>{
    const items=d.items.filter(x=>x.state==='undone'&&x.undoneBy===AUTO&&(e.ids?e.ids.includes(x.id):x.undoneAt>=e.at-300e3&&x.undoneAt<=e.at+1000));
    return {at:e.at,reason:clip(reasonOf(e),200),restoredAt:e.restored||null,instructions:e.instr||null,changes:items.map(x=>({id:x.id,kind:x.kind,target:x.target,what:x.what,redoable:redoable(x)}))}})}
  async function falseRollbacks(a,o){return falseRollbacksOf(await load(a),o)}

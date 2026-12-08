@@ -1,0 +1,82 @@
+diff --git a/cron/scheduler_authority.py b/cron/scheduler_authority.py
+index eea00d65..352b8293 100644
+--- a/cron/scheduler_authority.py
++++ b/cron/scheduler_authority.py
+@@ -158,7 +158,7 @@ def reconcile_pending(*, allow_connect=True):
+     from cron.executions import execution_owner_live, get_execution
+     from cron.jobs import get_job, pause_job
+     from cron.scheduler import (_RunDelivery, _FireOwnership, _apply_agent_failure_marker,
+-                                _save_compose_deliver)
++                                _fire_secret_scope, _save_compose_deliver)
+     from cron.scheduler_bookkeeping import fail_empty_response, finish_completed_run
+     from utils import atomic_json_write
+     import logging
+@@ -221,10 +221,15 @@ def reconcile_pending(*, allow_connect=True):
+             # The canonical receipt supplies the result; a dead scheduler's fire claim does not
+             # authorize replay and must not prevent finishing its durable bookkeeping.
+             fence = _FireOwnership(dict(job, fire_claim=None))
+-            _save_compose_deliver(delivery, fence, answer, output, adapters=None, loop=None,
+-                                 verbose=False, execution_token=None)
+-            fail_empty_response(delivery, answer)
+-            if finish_completed_run(delivery, None, params['request_id'], recovered=True):
++            # aqeelos:cron-recovery-scope (4 Dec 2026): the tail runs under the same profile secret scope the live fire's
++            # tail does. Without it a multiplexing gateway's recovery read MATRIX_HOME_ROOM (the home-channel fallback of a
++            # deliver=origin job) unscoped, raised UnscopedSecretError, and retried the same receipt every tick forever.
++            with _fire_secret_scope():
++                _save_compose_deliver(delivery, fence, answer, output, adapters=None, loop=None,
++                                     verbose=False, execution_token=None)
++                fail_empty_response(delivery, answer)
++                finished = finish_completed_run(delivery, None, params['request_id'], recovered=True)
++            if finished:
+                 _lift_pause(params['job_id'], record.get('pause_recorded'))
+         except Exception:
+             logging.getLogger(__name__).warning('Cron receipt recovery deferred: %s', journal, exc_info=True)
+diff --git a/tests/cron/test_aqeelos_cron_recovery_scope.py b/tests/cron/test_aqeelos_cron_recovery_scope.py
+new file mode 100644
+index 00000000..01606073
+--- /dev/null
++++ b/tests/cron/test_aqeelos_cron_recovery_scope.py
+@@ -0,0 +1,43 @@
++"""aqeelos:cron-recovery-scope: receipt recovery finishes a dead firer's run under the profile secret scope. On a multiplexing
++gateway the unscoped home-channel read (MATRIX_HOME_ROOM for a deliver=origin job with no origin) raised UnscopedSecretError,
++so the receipt was 'deferred' and retried every minute, never delivered (4 Dec 2026)."""
++from contextlib import asynccontextmanager
++import json
++
++from agent import secret_scope
++from cron import jobs, executions, scheduler, scheduler_authority
++from hermes_cli import gateway_client
++
++
++def test_recovery_reads_secrets_inside_the_profile_scope(tmp_path, monkeypatch):
++    class Peer:
++        async def rpc(self, method, **params):
++            return {'status': 'terminal', 'job': job, 'result': [True, 'document', 'answer', None]}
++
++    @asynccontextmanager
++    async def connected():
++        yield Peer()
++    monkeypatch.setattr(gateway_client, 'connect_gateway', connected)
++    read = []
++
++    def deliver(*a, **k):
++        read.append(secret_scope.get_secret('MATRIX_HOME_ROOM'))  # what _resolve_delivery_targets does for a home fallback
++    monkeypatch.setattr(scheduler, '_save_compose_deliver', deliver)
++    with jobs.use_cron_store(tmp_path / 'cron'):
++        job = jobs.create_job(prompt='report', schedule='every 1h', deliver='origin')
++        execution = executions.create_execution(job['id'], source='test')
++        executions.mark_execution_running(execution['id'])
++        with executions._transaction() as conn:
++            conn.execute('UPDATE executions SET process_id=?,pid=? WHERE id=?', ('old-owner', 999999, execution['id']))
++        journal = scheduler_authority.journal_path(job['id'], execution['id'])
++        journal.parent.mkdir(parents=True, exist_ok=True)
++        journal.write_text(json.dumps({'params': {'job_id': job['id'], 'request_id': execution['id'], 'extra_prompt': None},
++                                       'receipt': None}))
++        token = secret_scope.set_multiplex_context(True)  # the multiplexing gateway's ticker thread
++        try:
++            scheduler_authority.reconcile_pending()
++        finally:
++            secret_scope.reset_multiplex_context(token)
++        assert len(read) == 1, 'the delivery ran instead of raising UnscopedSecretError'
++        assert executions.get_execution(execution['id'])['status'] == 'completed'
++        assert not journal.exists(), 'the receipt is retired, not retried every tick'

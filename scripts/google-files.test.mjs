@@ -36,3 +36,10 @@ test('the helper written to the workspace holds no key, and synced managed keys 
  assert.match(h,/\/google-files\/bot\/Sbot/);assert.ok(!/TOK|token"/.test(h));
  assert.deepEqual((await readdir(path.join(W,'bot','.hermes'))).sort(),['google_token_own.json']);
  assert.equal(await f.locked('bot'),true);assert.equal(await f.locked('bot--copy'),true);assert.equal(await f.locked('other'),false)});
+
+// 7 Dec 2026: the sales recap the owner named for the returning-customer lookup is read by aqeelOS through the agent's own account, reading only
+test('a file aqeelOS reads for the agent (read) works for reading only, through the agent\'s own account',async()=>{const {f,calls}=await make();
+ assert.equal((await f.call('bot',{service:'sheets',method:'spreadsheets.values.get',params:{spreadsheetId:'RECAP',range:'A!A:Q'}})).status,403,'not without read');
+ assert.equal((await f.call('bot',{service:'sheets',method:'spreadsheets.values.get',params:{spreadsheetId:'RECAP',range:'A!A:Q'}},{read:['RECAP']})).status,200);assert.match(calls.at(-1).u,/spreadsheets\/RECAP\/values/);
+ const n=calls.length;assert.equal((await f.call('bot',{service:'sheets',method:'spreadsheets.values.update',params:{spreadsheetId:'RECAP',range:'A!A1'}},{read:['RECAP']})).status,403,'never a change');
+ assert.equal((await f.call('stranger',{service:'sheets',method:'spreadsheets.values.get',params:{spreadsheetId:'RECAP',range:'A!A:Q'}},{read:['RECAP']})).status,403,'an agent with no Google files gets nothing');assert.equal(calls.length,n)});
