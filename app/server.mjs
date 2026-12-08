@@ -399,6 +399,7 @@ async function displayName(a){const i=String((await readIds())[a]?.name||'').tri
    paragraphs although aqeelOS shows formatting. Each agent gets the engine's own override with the truth. */
 import {CHAT_HINT} from './chat-hint.mjs';
 import {formPaths,uploadBudget} from './multipart.mjs';   // a member's upload is checked on its bytes, all uploads share one budget (audit triage row 4)
+import {createEngineStuck,telegramDirect} from './engine-stuck.mjs';
 const uploads=uploadBudget();
 async function ensureChatHint(a){const cfgFile=path.join(a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a),'config.yaml');const y=await readFile(cfgFile,'utf8').catch(()=>'');
  // app chats (api_server) and scheduled runs that show their result in the app (delivered "local") read the same way
@@ -728,7 +729,8 @@ async function gatewayWatch(){estop.tick().catch(()=>{});if(gwStopped||gwRestart
  if(pid&&lastGwPid&&pid!==lastGwPid&&Date.now()-lastOwnRestart>180000)noteSys('restart-self','');if(pid)lastGwPid=pid;
  // nothing running at all, twice in a row (so an engine restart in progress is not cut off): start it
  if(!pid&&!inTmux){if(++gwMissing<2)return;gwMissing=0;console.warn('gateway watch: no gateway was running');return restartGateway('no gateway was running',{wait:false,auto:true})}
- gwMissing=0;if(inTmux||!pid)return;
+ gwMissing=0;if(pid&&inTmux&&await engineStuck.tick())return;   // the managed engine: stuck for ~10 minutes while the network is fine -> restarted (engine-stuck.mjs)
+ if(inTmux||!pid)return;
  // an engine a chat run started while the engine was down (audit, 5 Nov 2026): with the tools' home (~/.hermes/home)
  // it has no Claude login and every agent falls back to another model; it is replaced at once (replies at work get 2 minutes)
  const gwHome=(await readFile('/proc/'+pid+'/environ','latin1').catch(()=>'')).split('\0').find(x=>x.startsWith('HOME='))?.slice(5);
@@ -737,6 +739,14 @@ async function gatewayWatch(){estop.tick().catch(()=>{});if(gwStopped||gwRestart
  const log=(await shx('tail -400 ~/.hermes/logs/agent.log')).out.split('\n').filter(l=>/ClaudeCodeLoggedOut|no usable login/.test(l));
  const bad=log.some(l=>{const t=Date.parse(l.slice(0,19).replace(' ','T')+'Z');return t&&t>since+5000&&Date.now()-t<10*60e3});
  if(bad){console.warn('gateway watch: the gateway the engine started cannot reach Claude; restarting it properly');return restartGateway('gateway outside its session cannot reach Claude',{auto:true})}}
+// 5 Dec 2026: a stuck engine is restarted (engine-stuck.mjs). The owner hears it on Telegram straight from the main agent's bot, the
+// standalone path (the engine's live adapter is what broke); alerts that go to another channel, or a send that fails, go through ownerSend
+const engineStuck=createEngineStuck({logs:[path.join(homedir(),'logs','aqeelos','gateway.log'),path.join(HERMES_HOME,'logs','gateway.log')],
+ restart:async why=>{const t0=lastOwnRestart;await restartGateway(why,{auto:true,waitMax:60});return lastOwnRestart!==t0},clock:t=>clockAt(t,installTz()||'UTC'),
+ tell:async text=>{bottlenecks.event('engine','The engine was stuck and was restarted',text,{info:true}).catch(()=>{});const c=await ownerChannel('telegram').catch(()=>null);
+  if(c?.platform==='telegram'){const env=await readFile(path.join(homeOfAg(c.owner),'.env'),'utf8').catch(()=>''),get=k=>((new RegExp('^'+k+'=["\']?([^"\'\\s]+)','m')).exec(env)||[])[1]||'';
+   if(await telegramDirect({token:get('TELEGRAM_BOT_TOKEN'),chat:c.chat||get('TELEGRAM_HOME_CHANNEL'),text}))return}
+  await ownerSend(text,'telegram')}});
 if(LIVE_APP){setInterval(()=>gatewayWatch().catch(()=>{}),60000).unref()}
 /* After an engine update (from the app or by itself), the renames are applied again and, once nothing is in
    progress, the engine restarts once so people see aqeelOS again in channel messages, prompts and errors. */
