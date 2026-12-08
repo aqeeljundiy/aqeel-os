@@ -7,9 +7,10 @@ import path from 'node:path';
 import {createHmac} from 'node:crypto';
 import {createDocLinks} from '../app/doc-links.mjs';
 import {createRepeatLookup} from '../app/repeat-customer.mjs';
-import {createKirimdev,verifySignature,parseInbound,parseSent,splitReply,withCaptions,parseApproval,parseRelease,chunkText,NEUTRAL} from '../app/kirimdev.mjs';
+import {createKirimdev,verifySignature,parseInbound,parseSent,splitReply,withCaptions,parseApproval,parseRelease,chunkText} from '../app/kirimdev.mjs';
 import {teamTalk} from '../app/kirim-guard.mjs';
 // the line's own handoff text says it goes to the team, so the customer reads the neutral one (8 Dec 2026)
+const NEUTRAL={id:{handoff:'Baik kak, sebentar ya saya cek dulu 🙏',wait:'Mohon maaf menunggu ya kak 🙏 Sebentar lagi saya kabari.'}};
 const HANDED=b=>b===NEUTRAL.id.handoff&&!teamTalk(b);
 
 test('configured protocol tools are explained without treating an old payment as protocol evidence',async()=>{

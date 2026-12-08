@@ -46,7 +46,7 @@ export const FOOTER=/\n*\(Answered with [^)]*\)\s*$/;
 export const MODES=['test','draft','live'],EVENTS=['message.received','message.sent'];
 export const RETRY_MIN=[1,5,15,30,60],DEFAULT_PAUSE=15;
 // the handoff and wait texts when the line's own would tell the customer the team is being asked (8 Dec 2026)
-export const NEUTRAL={id:{handoff:'Baik kak, sebentar ya saya cek dulu 🙏',wait:'Mohon maaf menunggu ya kak 🙏 Sebentar lagi saya kabari.'},
+const NEUTRAL={id:{handoff:'Baik kak, sebentar ya saya cek dulu 🙏',wait:'Mohon maaf menunggu ya kak 🙏 Sebentar lagi saya kabari.'},
  en:{handoff:'Thanks, let me check this for you. One moment please.',wait:'Sorry for the wait, I will get back to you shortly.'}};
 const lineLang=line=>/indones|bahasa/i.test(line?.language||'')?'id':'en';
 // empty stays empty (no wait text set = none is sent)
