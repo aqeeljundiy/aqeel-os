@@ -106,7 +106,7 @@ test('end to end: checks become Bottlenecks items, each filed once for the fixer
   const h5=createAgentHealth({DATA,HERMES_HOME:HOME,bottlenecks:bn,python:async()=>null,link:'L',listAgents:async()=>['default','pixel'],nameOf:a=>a,fileIssue,healthGone,fixFirst:async(a,x)=>asked.push([a,x.title]),engineUp:async()=>true,botToken:async()=>null,items:()=>bn.list({admin:true,mayUse:()=>true})});
   assert.equal(await h5.tick(),3);assert.equal(asked.length,3,'not asked twice');assert.equal(filed.length,9,'still there after 45 minutes: the fixer');
   // an agent that cannot run itself: straight to the fixer
-  const st5=JSON.parse(await readFile(path.join(DATA,'agent-health.json'),'utf8'));delete st5.filed;delete st5.selfTried;delete st5.selfStarts;await writeFile(path.join(DATA,'agent-health.json'),JSON.stringify(st5));
+  const st5=JSON.parse(await readFile(path.join(DATA,'agent-health.json'),'utf8'));delete st5.filed;delete st5.selfTried;await writeFile(path.join(DATA,'agent-health.json'),JSON.stringify(st5));
   const h6=createAgentHealth({DATA,HERMES_HOME:HOME,bottlenecks:bn,python:async()=>null,link:'L',listAgents:async()=>['default','pixel'],nameOf:a=>a,fileIssue,healthGone,fixFirst:async()=>{throw Error('it cannot run itself')},engineUp:async()=>true,botToken:async()=>null,items:()=>bn.list({admin:true,mayUse:()=>true})});
   assert.equal(await h6.tick(),3);assert.equal(filed.length,12)}
  await writeFile(path.join(cron,'ticker_last_success'),String(Date.now()/1000));await h2.ok('pixel','handoff|c1');await h2.tick();assert.equal(filed.length,12,'nothing new filed');
@@ -115,8 +115,8 @@ test('end to end: checks become Bottlenecks items, each filed once for the fixer
 });
 
 // 9 Dec 2026 (Elkiya: 124 of 129 self-runs failed in 48 h while the engine kept restarting): while the engine is in trouble the
-// ladder waits, and one agent starts at most SELF_PER_HOUR fixes of its own an hour; the rest wait their turn, not the fixer.
-test('the ladder waits while the engine is in trouble, and an agent starts at most 3 fixes of its own an hour',async()=>{
+// ladder waits, and one agent starts at most SELF_PER_HOUR fixes of its own an hour; the rest go to the fixer's queue.
+test('the ladder waits while the engine is in trouble, and an agent starts at most 3 fixes of its own an hour; the rest go to the fixer',async()=>{
  const DATA=await mkdtemp(path.join(tmpdir(),'health-')),HOME=path.join(DATA,'hermes');await mkdir(path.join(HOME,'logs'),{recursive:true});
  const bn=createBottlenecks({DATA,dash:async()=>[],listAgents:async()=>[],names:a=>a});const filed=[],asked=[];let up=false;
  const mk=()=>createAgentHealth({DATA,HERMES_HOME:HOME,bottlenecks:bn,python:async()=>null,link:'L',listAgents:async()=>['default','pixel'],nameOf:a=>a,fileIssue:async o=>{filed.push(o);return {issue:{id:'i'+filed.length}}},healthGone:async()=>{},
@@ -124,10 +124,8 @@ test('the ladder waits while the engine is in trouble, and an agent starts at mo
  const h=mk();for(const i of [1,2,3,4])await h.problem('pixel','handoff','A handoff was not delivered '+i,{topic:'handoff|c'+i});
  await h.tick();const f=path.join(DATA,'agent-health.json'),st=JSON.parse(await readFile(f,'utf8'));for(const k in st.seen)st.seen[k]-=4*60e3;await writeFile(f,JSON.stringify(st));
  await mk().tick();assert.equal(asked.length,0,'engine in trouble: no self-runs');assert.equal(filed.length,0,'and nothing filed');
- up=true;await mk().tick();assert.equal(asked.length,SELF_PER_HOUR,'three fixes of its own');assert.equal(filed.length,0,'the fourth waits, not filed');
- await mk().tick();assert.equal(asked.length,SELF_PER_HOUR,'still the same hour');assert.equal(filed.length,0);
- const st2=JSON.parse(await readFile(f,'utf8'));st2.selfStarts.pixel=st2.selfStarts.pixel.map(t=>t-61*60e3);await writeFile(f,JSON.stringify(st2));
- await mk().tick();assert.equal(asked.length,SELF_PER_HOUR+1,'an hour later the fourth gets its turn');
+ up=true;await mk().tick();assert.equal(asked.length,SELF_PER_HOUR,'three fixes of its own');assert.equal(filed.length,1,'the fourth goes to the fixer, no fourth run');
+ await mk().tick();assert.equal(asked.length,SELF_PER_HOUR,'still the same hour');assert.equal(filed.length,1);
 });
 
 test('an agent can report a system problem; it shows as one, not as "blocked"',async()=>{

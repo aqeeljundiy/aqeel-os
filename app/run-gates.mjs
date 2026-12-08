@@ -66,7 +66,7 @@ export const APPROVED=[{agent:'continue-threads',name:/outbound DM/i,expr:'7 * *
 const SPREAD_MINUTE=7;          // away from :00, :05, :10 ... where the other runners of that agent start
 export const MIN_CADENCE=30,SLOT_MS=28*60e3;   // 28, not 30: a 10-minute schedule's third firing after a start lands at 29:58
 const HOUR=3600e3,KEEP_HOURS=8*24;
-export const PACE_AFTER=3,PACE_MAX_MIN=360;
+const PACE_AFTER=3;export const PACE_MAX_MIN=360;
 const RUN_CHECK=path.join(path.dirname(fileURLToPath(import.meta.url)),'..','scripts','run-check.mjs');
 
 const jobsOf=d=>Array.isArray(d)?d:d?.jobs||[];

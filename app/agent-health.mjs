@@ -218,12 +218,13 @@ print(json.dumps(out))`;
   // 9 Dec 2026 (Elkiya: 124 of 129 self-runs failed in 48 h, "Gateway starting" / "did not answer"): while the engine itself is in
   // trouble (restarting, frozen, stopped, or was in the last 20 minutes) nothing climbs the ladder. The problems it causes (schedules
   // stopped, Telegram not connected) are not the agents' fault, a self-run cannot start anyway, and each try adds load to the engine.
-  // They stay listed and climb once it is well again. An agent also starts at most SELF_PER_HOUR runs of its own an hour.
+  // They stay listed and climb once it is well again. An agent also starts at most SELF_PER_HOUR runs of its own an hour; a
+  // further problem in that hour goes straight to the fixer's queue, as one the agent cannot fix itself.
   const engineOk=await engineUp().catch(()=>true);if(!engineOk)console.log('health: the engine is in trouble, the ladder waits');st.selfStarts||={};
   for(const x of all.filter(forLadder)){const k=alertKey(x);if(curKeys.has(k))continue;curKeys.add(k);if(!st.told[k]||st.filed[k]||quiet(x.agent||null)==='test'||!engineOk)continue;
    // urgent (aqeelOS's own tool server): no agent can fix aqeelOS's code, so straight to the fixer
    const ag=x.agent?String(x.agent).split('--')[0]:null,recent=(st.selfStarts[ag]||[]).filter(t=>now-t<3600e3);
-   if(fixFirst&&ag&&!x.data?.urgent&&!st.selfTried[k]){if(recent.length>=SELF_PER_HOUR)continue;
+   if(fixFirst&&ag&&!x.data?.urgent&&!st.selfTried[k]&&recent.length<SELF_PER_HOUR){
     try{await fixFirst(ag,x);st.selfTried[k]=now;st.selfStarts[ag]=[...recent,now];console.log('health: '+x.agent+' fixes it itself first: '+k);continue}catch(e){console.log('health: '+x.agent+' cannot fix it itself ('+e.message+')')}}
    if(st.selfTried[k]&&now-st.selfTried[k]<45*60e3)continue;toFile.push(x)}
   for(const a of Object.keys(st.selfStarts)){st.selfStarts[a]=st.selfStarts[a].filter(t=>now-t<3600e3);if(!st.selfStarts[a].length)delete st.selfStarts[a]}
