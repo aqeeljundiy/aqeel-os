@@ -858,13 +858,14 @@ def _group_replies(args=None, session_id="", **_):
 # delay (p50 / p95 / max, and how many waited over 2 s) and the stacks that took the time, busiest first. That says what to
 # fix, and it stays on as the warning before customers feel it. Read only and fail open; AQEELOS_LOOP_WATCH=0 turns it off.
 LOOP_FILE = "gateway-loop.jsonl"
-LOOP_EVERY, LOOP_SAMPLE, LOOP_STALL, LOOP_KEYS, LOOP_MAX_BYTES = 300.0, 0.2, 2.0, 4000, 5 * 1024 * 1024
+LOOP_EVERY, LOOP_SAMPLE, LOOP_STALL, LOOP_KEYS, LOOP_MAX_BYTES = 300.0, 1.0, 2.0, 4000, 5 * 1024 * 1024
 # the innermost call of a thread that is waiting, not working (a selector, a lock, a queue, a socket, a sleep)
 _IDLE = re.compile(r"^(select|poll|epoll|_poll|wait|_wait_for_tstate_lock|acquire|sleep|recv|recv_into|_recv|accept|readline|"
                    r"readinto|read|get|_get|_worker|run_forever|_run_once|serve_forever|join|handle_request|_handle_request_noblock)$")
 _TICKS = (os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100) or 100
-_loops = {}  # id(loop) -> loop: the event loops the gateway's hooks ran on
-_watch = {"pid": 0}
+# each profile home loads its own copy of this plugin, so the watch state lives on sys: one watcher per process, not one per copy
+_watch = sys.__dict__.setdefault("_aqeelos_loop_watch", {"pid": 0, "loops": {}})
+_loops = _watch["loops"]  # id(loop) -> loop: the event loops the gateway's hooks ran on
 
 
 def _stack_of(frame, depth=8):
