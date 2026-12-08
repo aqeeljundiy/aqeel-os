@@ -25,6 +25,7 @@
 // - brands never mix: a line takes only events for its own phoneNumberId, and whatsapp_reply refuses a number that
 //   wrote to another line and not to this one
 import {reviewPrompt,parseReview} from './kirim-review.mjs';
+import {engineText} from './engine-status.mjs';
 import {createCatalog,money} from './price-catalog.mjs';
 import {customerHistory} from './customer-history.mjs';
 import {createRepeatLookup} from './repeat-customer.mjs';   // returning customers from the team's sales recap, read with the agent's own Google files lock (google-files.mjs) like read_sheet
@@ -44,6 +45,12 @@ export const TOLERANCE=300,MAX_BODY=1024*1024,API=(process.env.KIRIMDEV_API||'ht
 export const FOOTER=/\n*\(Answered with [^)]*\)\s*$/;
 export const MODES=['test','draft','live'],EVENTS=['message.received','message.sent'];
 export const RETRY_MIN=[1,5,15,30,60],DEFAULT_PAUSE=15;
+// the handoff and wait texts when the line's own would tell the customer the team is being asked (8 Dec 2026)
+const NEUTRAL={id:{handoff:'Baik kak, sebentar ya saya cek dulu 🙏',wait:'Mohon maaf menunggu ya kak 🙏 Sebentar lagi saya kabari.'},
+ en:{handoff:'Thanks, let me check this for you. One moment please.',wait:'Sorry for the wait, I will get back to you shortly.'}};
+const lineLang=line=>/indones|bahasa/i.test(line?.language||'')?'id':'en';
+// empty stays empty (no wait text set = none is sent)
+const safeWait=(line,text,kind)=>{const t=String(text||'').trim();return !t?'':teamTalk(t)?NEUTRAL[langOf(t)||lineLang(line)][kind]:t};
 // AI hours (30 Nov 2026, the team: "AI every day 22:00–07:00", people the other hours): lines.<agent>.hours.ai, weekly windows
 // {days:[0 Sun..6 Sat],from,to} in Jakarta time (fixed UTC+7, as payment-providers.mjs) when a Live line's agent is the whole CS.
 // Outside them a Live line works as Draft (the agent drafts, a person approves); Test and Draft stay as they are. A window whose
@@ -141,7 +148,7 @@ export function withCaptions(parts){const out=[];for(let i=0;i<parts.length;i++)
  return out}
 
 // the exit guard (kirim-guard.mjs): what may never reach a customer. guardReply checks what the agent wrote for a turn, leaks() every text in deliver()
-import {guardReply,leaks,leakWords,internalLine,internalText,langOf} from './kirim-guard.mjs';
+import {guardReply,leaks,leakWords,internalLine,internalText,langOf,teamTalk} from './kirim-guard.mjs';
 export {guardReply,leaks,internalLine,internalText};
 
 // CH-7 (19 Nov 2026): "release 4567" (also lepas, lepaskan, buka; "chat"/"tahanan" may follow) from a team member in the team group: the
@@ -202,9 +209,10 @@ export const BRIDGE={url:process.env.WHATSAPP_BRIDGE_URL||'http://127.0.0.1:3000
 // it lost, or the engine's own error text in place of a reply ("No reply: ... didn't produce a reply", "Send continue") (17 Nov 2026,
 // i0003b8dc, ic88fca57). The engine's own words never go to a customer. Such a turn waits and is answered again (the run below), whether
 // the engine is restarting or only too busy to answer (2 Dec 2026: "Gateway connection failed (TimeoutError)" too).
-const ENGINE_DOWN=/the agent stopped \((SIGINT|SIGTERM|SIGKILL)\)|Gateway did not answer|Gateway connection failed|No session found matching|couldn't start the model connection|didn't produce a reply|Send `?continue`? to|Your message was not sent|ECONNREFUSED 127\.0\.0\.1|socket hang up/i;
-const engineDown=t=>ENGINE_DOWN.test(String(t||''));
-export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,simulatePaid=null,qrSince=null,codesSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,protocolMake=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,teamPerson=async()=>null,googleFiles=null,repeatCustomer=googleFiles&&createRepeatLookup({call:(a,req)=>googleFiles.call(a,req),log}),docCache=a=>path.join(homeOf(a),'cache','documents')}){
+// The words live in engine-status.mjs (7 Dec 2026), the one list every part reads; a run that failed while the engine's own records
+// show it restarting, frozen or stopping is waited on the same way (engineTrouble), whatever its text said.
+const engineDown=engineText;
+export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,simulatePaid=null,qrSince=null,codesSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,protocolMake=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,engineTrouble=async()=>false,teamPerson=async()=>null,googleFiles=null,repeatCustomer=googleFiles&&createRepeatLookup({call:(a,req)=>googleFiles.call(a,req,{read:[req?.params?.spreadsheetId]}),log}),docCache=a=>path.join(homeOf(a),'cache','documents')}){
  const pub=()=>String(PUBLIC_URL??publicUrl()).replace(/\/+$/,'');   // the address given (tests) or the install's current one
  const ASK_MIN=30;   // minutes a handoff may wait for the team's answer before Health shows it
  const catalog=createCatalog({DATA,log}),CONF=path.join(DATA,'kirimdev.json'),SEC=path.join(DATA,'kirimdev-secrets.json'),ST=path.join(DATA,'kirimdev-state.json');
@@ -388,7 +396,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   if(now()-(h.nudged||0)>=10*60e3){h.nudged=now();const t=await target(agent);
    if(t)await telegram(agent,t.chatId,t.threadId,'🔁 STILL WAITING ('+line.persona+', '+(h.name||'customer')+', +'+h.from+')\nThe customer wrote again: '+String(text||'(a photo or file)').slice(0,300)+'\n\nHanded to the team '+mins+' min ago. '+line.persona+' stays silent in this chat until a person answers.\nChat: '+chatLink(line,h)+(t.mention?'\n'+t.mention:'')).catch(()=>false)}
   if(line.humanWaitText&&modeOf(line)!=='draft'&&now()-(h.wait||0)>=3600e3&&within24h(agent,h.from)&&pausedUntil(agent,h.conversationId,h.from)<=now()){h.wait=now();
-   await send(agent,line,h.from,line.humanWaitText).catch(e=>log('kirimdev '+agent+': the wait text was not sent: '+e.message))}}
+   await send(agent,line,h.from,waitText(line)).catch(e=>log('kirimdev '+agent+': the wait text was not sent: '+e.message))}}
 
  // an outbound message on this line: ours (aqeelOS sent it) or a person's, which pauses the agent in that conversation
  const inflight=new Map();
@@ -439,7 +447,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
    const pu=pausedUntil(p.agent,p.conversationId,p.from);if(pu>now()){later=true;delete st.turns[key];schedule(key,{debounceSec:Math.ceil((pu-now())/1000)+5});return}
    const hd=holdOf(p.agent,p.from);if(hd&&!p.outbound){later=true;delete st.turns[key];schedule(key,{debounceSec:Math.ceil((hd.until-now())/1000)+5});return}
    // after a team answer (teamMessage): only while the customer's last message has no reply from a person or aqeelOS (the handoff and wait texts are none)
-   if(p.rerun){const w=[handoffText(line),line.humanWaitText].filter(Boolean).map(squashText);
+   if(p.rerun){const w=[handoffText(line),waitText(line)].filter(Boolean).map(squashText);
     if(humanAt(p.agent,p.conversationId,p.from)>=p.rerun||Object.values(st.outbox).some(o=>o.agent===p.agent&&o.to===p.from&&o.at>=p.rerun&&o.receipt?.id&&!w.includes(squashText(bodyText(o.body))))){
      log('kirimdev '+p.agent+': the hold ended and '+tail(p.from)+' was answered meanwhile; nothing more to send');if(st.pending[key]?.token===p.token)delete st.pending[key];delete st.turns[key];await saveState();return}
     log('kirimdev '+p.agent+': hold ended with the customer still waiting; answering '+tail(p.from))}
@@ -480,7 +488,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     // no more the chat's fault than a restart: the chat waits the same 10 minutes, ONE Health problem per line says the engine is not
     // answering (not during a restart, which is expected), the first good answer clears it, and a chat that still could not run after
     // 10 minutes goes to the team saying so, in words a person can act on.
-    if(engineDown(e.message)){const n=(p.engineTries||0)+1,restart=await engineRestarting().catch(()=>false);
+    if(engineDown(e.message)||!providerUnavailable(e.message,{now:now()})&&await engineTrouble().catch(()=>false)){const n=(p.engineTries||0)+1,restart=await engineRestarting().catch(()=>false);try{engineBusy?.()}catch{}   // customers first: background work waits (run-queue.mjs)
      if(n<=ENGINE_TRIES){p.engineTries=n;later=true;await saveState();
       log('kirimdev '+p.agent+': the engine was not answering'+(restart?' (restarting)':'')+' ('+String(e.message).slice(0,100)+'); '+tail(p.from)+' is answered again in '+ENGINE_WAIT+' s ('+n+'/'+ENGINE_TRIES+')');schedule(key,{debounceSec:ENGINE_WAIT});
       if(!restart&&!st.engine?.[p.agent]){(st.engine||={})[p.agent]=now();await saveState();await problem?.(p.agent,'kirimdev|engine','Kirimdev line ('+line.persona+'): the engine is not answering','The engine did not start the agent run ('+String(e.message).slice(0,200)+'). Customers are not answered meanwhile; their messages wait and are answered by themselves when it answers again (a chat that waits more than 10 minutes goes to the Questions topic). This clears itself with the first good answer. If it keeps coming back, the engine is overloaded: its loop is measured in ~/.hermes/logs/gateway-loop.jsonl.').catch(()=>{})}
@@ -503,7 +511,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
     await postHandoff({id:'h'+(++st.seq),agent:p.agent,from:p.from,conversationId:p.conversationId,name:p.name,lastQ,why:'The agent stopped '+n+' times in a row on this chat ('+e.message+'). Nothing was sent to the customer, so a person needs to answer.',notify:false,kind:'stopped',hold:false,tries:0,at:now()},line);
     await problem?.(p.agent,'stopped|'+key,'Kirimdev line ('+line.persona+'): the agent keeps stopping on one chat','The agent stopped '+n+' times in a row on the chat with …'+String(p.from).slice(-4)+' ('+e.message+'). It is not tried again by itself; the chat is in the Questions topic. Its next message from the customer starts a fresh try.').catch(()=>{});await saveState();return}
    if(st.provider?.[p.agent]){delete st.provider[p.agent];await solved?.(p.agent,'kirimdev|provider').catch(()=>{})}
-   if(st.engine?.[p.agent]){delete st.engine[p.agent];await solved?.(p.agent,'kirimdev|engine').catch(()=>{})}
+   if(st.engine?.[p.agent]){delete st.engine[p.agent];try{engineBusy?.(0)}catch{}await solved?.(p.agent,'kirimdev|engine').catch(()=>{})}
    if(st.stopped?.[key]){delete st.stopped[key];await solved?.(p.agent,'stopped|'+key).catch(()=>{})}
    delete st.fails?.[key];
    // Only consume the snapshot we answered, never a newer arrival.
@@ -574,7 +582,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  async function answer(agent,line,p,key){if(p.outbound){for(const id of p.outbound)await deliver(id);return}const epoch=st.cut[key]||'';const hist=await history(agent,line,p,key);const mode=modeOf(line);
   const who=mode==='test'?'WHATSAPP TEST CHAT (customer = a team tester, treat them exactly like a real customer).':'WHATSAPP CHAT with a customer.';
   const protocolNote=line.protocolPdf?'\n\nThis line has get_protocol and send_protocol_pdf for this chat\'s own number only. When a customer asks for their existing protocol, check get_protocol rather than guessing from order history. A protocol the expert team has set on the member profile IS the team\'s confirmation (TS-6, 21 Nov 2026): you need no separate confirmation in the Orders topic to send it. An expired or unpaid order does not prove that no protocol exists. Never invent, prescribe or change a protocol. If the team has already set one and the customer requests its PDF, use send_protocol_pdf; this document tool is the exception to "Do NOT send anything yourself" below. Only say it was sent after the tool confirms success; if none is found or sending fails, hand off with the tool\'s actual result.':'';
-  const q=who+protocolNote+' You are '+line.persona+' for '+line.business+'. Customer WhatsApp number: '+((line.localPrefix?String(p.from||'').replace(new RegExp('^'+String(line.localPrefix.country||'').replace(/\D/g,'')),String(line.localPrefix.local??'')):String(p.from||''))||'unknown')+' (use it for the phone field of the order form; never ask the customer for it). In customer chats you have no shell and no files: read your knowledge sheet with read_sheet and your decisions, briefing and template files with read_file (list_files shows them), this chat with conversation, and make a payment only with create_payment (never .tools/sheet, cat, .tools/kirim, .tools/qris or .tools/pay here). Prices are never yours to set: quote_order gives the total of an order from the price list aqeelOS holds, and create_payment charges that total. When the customer says they paid, asks if it arrived, or sends a receipt, use check_payment and answer from it: PAID means confirmed, anything else means the team is still checking; never hand that off and never ask for the receipt again. A line like [customer photo: …] is a description of a picture they sent, and a picture never proves a payment. Read your knowledge sheet tabs + decisions file first; for anything they do not cover (product facts, how something works), look up how the team answered it before with past_chats (scope answers) before you hand off. Never give one customer another person\'s name, number, address or order. Conversation so far (oldest first):\n\n'+hist+
+  const q=who+protocolNote+' You are '+line.persona+' for '+line.business+'. Customer WhatsApp number: '+((line.localPrefix?String(p.from||'').replace(new RegExp('^'+String(line.localPrefix.country||'').replace(/\D/g,'')),String(line.localPrefix.local??'')):String(p.from||''))||'unknown')+' (use it for the phone field of the order form; never ask the customer for it). In customer chats you have no shell and no files: read your knowledge sheet with read_sheet and your decisions, briefing and template files with read_file (list_files shows them), this chat with conversation, and make a payment only with create_payment (never .tools/sheet, cat, .tools/kirim, .tools/qris or .tools/pay here). Prices are never yours to set: quote_order gives the total of an order from the price list aqeelOS holds, and create_payment charges that total. When the customer says they paid, asks if it arrived, or sends a receipt, use check_payment and answer from it: PAID means confirmed, anything else means the team is still checking; never hand that off and never ask for the receipt again.'+(line.websiteForm?' When the customer asks where their order or parcel is, whether it shipped, or for the resi, call order_status first and answer from it (stage, courier, resi); hand off only if it finds no order or the parcel looks late or lost.':'')+' A line like [customer photo: …] is a description of a picture they sent, and a picture never proves a payment. Read your knowledge sheet tabs + decisions file first; for anything they do not cover (product facts, how something works), look up how the team answered it before with past_chats (scope answers) before you hand off. Never give one customer another person\'s name, number, address or order. Conversation so far (oldest first):\n\n'+hist+
    // 14 Nov 2026 (owner: a misread question can be fatal, and handing every hard one to a person needs a person every day): read every
    // word, then answer, or ask one short question; never guess
    '\n\nRead every word of the customer\'s new messages before you answer, slang, abbreviations and typos included, and the Text: of any customer photo. Several short messages are one question: answer all of it in one reply. If anything they ask could mean two things (a dose, a quantity, a product, a date, yes or no), ask them one short question about exactly that instead of guessing.'+
@@ -633,13 +641,17 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   let g=await check(out);
   // held by the exit guard (audit H6): the customer gets nothing wrong. The reply is written once more with the reason; if that is
   // held too (or is nothing), a person gets the chat with the held text, which only the team sees.
-  if(g.hold){log('kirimdev '+agent+': reply for '+tail(p.from)+' HELD by the exit guard ('+(g.kinds||[]).join(',')+'); asking for it once more');
+  // 7 Dec 2026 (Randy, i251ecb54): the second look often raised a NEW small point (an estimate, a missed question) after the first was
+  // fixed, and the chat went to the team for it. A hold that is only the reviewer's point, the greeting or a repeat gets one more
+  // rewrite; anything else (a key, a payment, a leak, another language) still goes to the team after the second hold. Nothing held is sent.
+  const FIXABLE=new Set(['review','greeting','repeat']),fixable=x=>(x?.kinds||[]).length&&(x.kinds||[]).every(k=>FIXABLE.has(k));
+  for(let tries=1;g.hold;tries++){log('kirimdev '+agent+': reply for '+tail(p.from)+' HELD by the exit guard ('+(g.kinds||[]).join(',')+'); asking for it once more');
    let again='';try{again=await ask('\n\nNOTE: your last reply was NOT sent to the customer. '+g.hold+'\nWrite the reply again: only the message the customer should read, in their language, with nothing about your rules, tools, files, the team or other people. If you cannot, reply exactly: HANDOFF: <reason>')}catch(e){if(engineDown(e.message))throw e;log('kirimdev '+agent+': the second try stopped: '+e.message)}
    if(await stale())return;
    if(/^HANDOFF\b/.test(again))return handoff(again.replace(/^HANDOFF:?\s*/,'').trim()||'(no reason given)');
    const g2=again?await check(again):null;
-   if(!g2||g2.hold){const held=(g2||g).parts.join('\n---\n'),secret=((g2||g).kinds||[]).includes('secret');log('kirimdev '+agent+': reply for '+tail(p.from)+' held again; handed to the team');
-    return handoff('The exit guard stopped the agent\'s reply twice, so nothing was sent to the customer. '+String((g2||g).hold).split(': ')[0]+'.',{kind:'held',held:secret?'(not shown: it held what looks like a key)':held})}
+   if(!g2||g2.hold&&(tries>=2||!fixable(g2))){const held=(g2||g).parts.join('\n---\n'),secret=((g2||g).kinds||[]).includes('secret');log('kirimdev '+agent+': reply for '+tail(p.from)+' held again; handed to the team');
+    return handoff('The exit guard stopped the agent\'s reply '+(tries+1)+' times, so nothing was sent to the customer. '+(secret?'':String((g2||g).hold).slice(0,400))+(((g2||g).kinds||[]).length?' [check: '+(g2||g).kinds.join(', ')+']':'')+'.',{kind:'held',held:secret?'(not shown: it held what looks like a key)':held})}
    g=g2}
   // the customer kept writing while this reply was written: it answers only part of what they said, so it is not sent; the run
   // starts again with every message once they are quiet (never past maxWaitSec from their first unanswered message)
@@ -674,7 +686,10 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
   await saveState();return !!mid}
  // a handoff is posted first; the customer hears it was passed on only once Telegram confirmed the post.
  // One open handoff per chat (audit H4, M5): a second request refreshes the team's alert and is never dropped; the customer is not told twice.
- const handoffText=line=>line?.handoff?.customerText||'Thanks, I am passing this question to our team. They will get back to you shortly.';
+ // what the customer reads while the team answers never says it went to the team (owner, 8 Dec 2026: "saya bantu teruskan ke tim kami"
+ // reached a customer): a line text that does is replaced by a neutral one in the line's language (the exit guard would stop it anyway)
+ const handoffText=line=>safeWait(line,line?.handoff?.customerText,'handoff')||NEUTRAL[lineLang(line)].handoff;
+ const waitText=line=>safeWait(line,line?.humanWaitText,'wait');
  async function postHandoff(h,line){const t=await target(h.agent),hk=h.agent+'|'+h.from;
   // the person taking over sees the customer's earlier orders and past-use answers (owner, 14 Nov 2026), not only the last question
   if(h.history==null){const oc=orderContextOf(line?.payment);h.history=await customerHistory(DATA,h.agent,h.from,{currency:line?.payment?.currency||'',fields:oc.fields,missing:oc.missing}).catch(()=>'')}
@@ -764,7 +779,7 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  async function resumeWaits(){for(const [id,w] of Object.entries(st.waits||{})){if(w.due>now())continue;delete st.waits[id];const line=await lineOf(w.agent);if(!line||modeOf(line)==='draft'||!line.humanWaitText)continue;
    const h=holdOf(w.agent,w.from);if(!h||humanAt(w.agent,w.conversationId,w.from)>(w.at||0)||pausedUntil(w.agent,w.conversationId,w.from)>now()||!within24h(w.agent,w.from)||now()-(h.wait||0)<3600e3)continue;// the customer already got the wait text this hour (sent while held), not twice
    h.wait=now();log('kirimdev '+w.agent+': no team reply to '+tail(w.from)+' after the handoff; the customer gets the wait text, the agent stays silent');
-   await send(w.agent,line,w.from,line.humanWaitText).catch(e=>log('kirimdev '+w.agent+': the wait text was not sent: '+e.message));await saveState()}}
+   await send(w.agent,line,w.from,waitText(line)).catch(e=>log('kirimdev '+w.agent+': the wait text was not sent: '+e.message));await saveState()}}
  // a handoff the team has not answered after ASK_MIN minutes: the team is told once more in their topic, and Health shows it (kind
  // "customer": for people, never for the agent or the code fixer); after a day it is let go
  async function unanswered(){let ch=false;for(const [id,a] of Object.entries(st.asked||{})){const age=now()-a.at;
@@ -950,8 +965,10 @@ export function createKirimdev({onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bri
  // settings a line may add (kirimdev.json lines.<agent>.guard): allow [phrases that are fine, e.g. the shop's own address], phones [the team's
  // own numbers customers may be given], names [people customers may be told about], blockedHosts [more internal sites]
  async function guardCtx(agent,line,num,{hist=null}={}){const g=line.guard||{},kn=st.known[agent+'|'+num]||{};
+  // the team's own QUICK_REPLIES.md is vetted text (office address, phone, names): quoting it is the business's own, not another person's (i251ecb54)
+  const qrText=await readFile(path.join(WORK,agent,'QUICK_REPLIES.md'),'utf8').catch(()=>'');
   return {appHost:pub(),blockedHosts:g.blockedHosts||[],allow:g.allow||[],secrets:await secretList(agent),
-   own:{phones:[num,line.phone,...(g.phones||[])].filter(Boolean),names:[kn.name,line.persona,line.business,...(g.names||[])].filter(Boolean),text:(hist||'')+'\n'+await ownText(agent,line,num)+'\n'+(g.allow||[]).join('\n')}}}
+   own:{phones:[num,line.phone,...(g.phones||[])].filter(Boolean),names:[kn.name,line.persona,line.business,...(g.names||[])].filter(Boolean),text:(hist||'')+'\n'+await ownText(agent,line,num)+'\n'+(g.allow||[]).join('\n')+'\n'+qrText}}}
  // Persist intent before I/O; never replay beyond the provider's bounded idempotency cache.
  function cancelOutbound(agent,to){for(const o of Object.values(st.outbox))if(o.agent===agent&&o.to===to&&!o.receipt)o.status='cancelled'}
  const delivering=new Map();

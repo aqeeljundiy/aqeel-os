@@ -50,7 +50,7 @@ async function make(o={}){const root=await mkdtemp(path.join(tmpdir(),'av-'));co
  await writeFile(path.join(H,'profiles','bot','skills','cat','one','SKILL.md'),'v1\n');const d=await fakeDash();let t=Date.UTC(2026,10,6,8,0);const told=[],filed=[],cfg={stt:{language:'id'}};
  const v=createAgentVersions({DATA,HERMES_HOME:H,DASH:d.url,DASH_TOKEN:'x',listAgents:async()=>['default','bot'],nameOf:a=>a==='bot'?'Bot':a,readConfig:async()=>cfg,
   setKey:async(a,k,val)=>{const p=k.split('.');let x=cfg;while(p.length>1)x=x[p.shift()]||={};x[p[0]]=val;return {ok:true}},pick:(o,k)=>k.split('.').reduce((x,y)=>x&&typeof x==='object'?x[y]:undefined,o),
-  issues:{file:async x=>{filed.push(x);return {issue:{id:'i1'}}},forAgent:async()=>[]},ping:o.ping||(async()=>({ok:true})),rq:o.rq||null,tellOwner:async x=>{told.push(x)},quiet:o.quiet,now:()=>t,live:true,log:()=>{}});
+  issues:{file:async x=>{filed.push(x);return {issue:{id:'i1'}}},forAgent:async()=>[]},ping:o.ping||(async()=>({ok:true})),rq:o.rq||null,tellOwner:async x=>{told.push(x)},quiet:o.quiet,now:()=>t,live:true,log:()=>{},engine:o.engine||null});
  return {v,d,H,DATA,cfg,told,filed,tick:ms=>{t+=ms}}}
 
 test('schedules: create, edit, pause and remove are versions; undo brings back exactly what was there',async()=>{const {v,d}=await make();
@@ -133,6 +133,18 @@ test('watch: the engine could not even be reached (busy, no restart) is not a mi
   assert.equal(cfg.stt.language,'xx');assert.equal((await v.load('bot')).watch.fails,0);assert.equal(told.length,0);
   const dd=await v.load('bot');dd.events.push({kind:'rollback',at:Date.UTC(2026,10,6,8,30),text:'x',why});
   assert.equal((await v.falseRollbacks('bot')).length,1)}finally{d.srv.close()}});
+
+test('watch: no answer while the engine\'s own records show it restarting, frozen or slow is not a miss, though aqeelOS logged no restart; such a rollback is listed as false (7 Dec 2026)',async()=>{
+ // 5-7 Dec 2026: "Gateway did not answer" while the engine restarted by itself (no "gateway restart:" line in ui.log) still undid good changes
+ const why='it did not answer (1): aqeelOS couldn\'t start the model connection: Gateway did not answer session.create';let bad=null;
+ const engine={trouble:t=>bad&&t>=bad[0]&&t<=bad[1]?{kind:'restart',why:'the engine restarted'}:null};
+ const {v,d,cfg,tick,told,filed}=await make({ping:async()=>({ok:false,why}),engine});
+ try{await v.mySetting('bot','stt.language','xx',{by:'Bot'});const t0=Date.UTC(2026,10,6,8,0);bad=[t0,t0+60*60e3];
+  for(let i=0;i<4;i++){tick(5*60e3);await v.watchTick()}
+  assert.equal(cfg.stt.language,'xx','not undone');assert.equal((await v.load('bot')).watch.fails,0);assert.equal(told.length+filed.length,0);
+  const dd=await v.load('bot');dd.events.push({kind:'rollback',at:t0+30*60e3,text:'x',why:'it did not answer (1):'});
+  assert.equal((await v.falseRollbacks('bot')).length,1,'a rollback made while the engine was in trouble is listed as false');
+  bad=null;tick(5*60e3);await v.watchTick();tick(5*60e3);await v.watchTick();assert.equal(cfg.stt.language,'id','a quiet engine and still no answer: the change is undone as before')}finally{d.srv.close()}});
 
 test('watch: a full engine (run queue) is not pinged at all: no miss, asked again later (3 Dec 2026)',async()=>{
  let pings=0,full=true;const {v,d,cfg,tick}=await make({ping:async()=>{pings++;return {ok:false,why:'exit 1'}},rq:{room:()=>!full}});

@@ -39,6 +39,12 @@
 // A manual "Run now", an event-started run and a resume after a restart are never limited: the app calls noteManual() just before the
 // engine's trigger and the gate consumes that note (only the schedule's own clock firings are limited).
 //
+// The pace (9 Dec 2026; Elkiya, 48 h audit: the engine froze 40 times under background load while some AI schedules ended
+// "[SILENT]" run after run): a schedule that fires more often than every 6 hours and whose last 3 or more AI runs found nothing
+// ("[SILENT]", read from the engine's own cron/output/<job>/ files; gate skips do not count) starts less often: twice its cadence
+// after 3 quiet runs, doubling with each further one, at most every 6 hours. The first run that finds something sets it back.
+// Not paced: Run now and event starts (noteManual), schedules the person kept, and schedules that answer people (their words name
+// DMs, comments or replies: those get a check instead, so a customer never waits hours).
 // Rate: a job that sends N messages an hour gains nothing from running more often than once an hour. aqeelOS does not
 // change a schedule silently: it records a proposal (proposals in DATA/run-gates.json, shown by view()). A proposal
 // the owner approved is applied once; a later hand change of that schedule is left alone.
@@ -60,9 +66,16 @@ export const APPROVED=[{agent:'continue-threads',name:/outbound DM/i,expr:'7 * *
 const SPREAD_MINUTE=7;          // away from :00, :05, :10 ... where the other runners of that agent start
 export const MIN_CADENCE=30,SLOT_MS=28*60e3;   // 28, not 30: a 10-minute schedule's third firing after a start lands at 29:58
 const HOUR=3600e3,KEEP_HOURS=8*24;
+const PACE_AFTER=3;export const PACE_MAX_MIN=360;
 const RUN_CHECK=path.join(path.dirname(fileURLToPath(import.meta.url)),'..','scripts','run-check.mjs');
 
 const jobsOf=d=>Array.isArray(d)?d:d?.jobs||[];
+// what one engine output file says about its run: g = the gate skipped it, x = a script-only run, s = the AI found nothing
+// ("[SILENT]" as the whole response), w = the AI answered with something, f = it failed. Reads the file's tail only.
+export function runKind(tail){const t=String(tail||'');if(/wakeAgent=false/.test(t))return 'g';if(/\*\*Mode:\*\* no_agent/.test(t))return 'x';
+ if(/## Response\s*\n\s*\[SILENT\]\s*$/.test(t))return 's';if(/\*\*Status:\*\*\s*(?:failed|error|blocked)|^\[CRON_FAILURE\]|\(FAILED\)/m.test(t))return 'f';return 'w'}
+// the minutes a quiet schedule waits between starts: null when it is not paced
+export function paceMin(cad,quiet){if(cad==null||cad>=PACE_MAX_MIN||quiet<PACE_AFTER)return null;return Math.min(cad*2**(quiet-PACE_AFTER+1),PACE_MAX_MIN)}
 const isoOr=(s)=>{const t=Date.parse(s);return Number.isFinite(t)?t:null};
 
 // the latest "holding outbound sends until <ISO time>" in some text (the engine's proxy writes it when the AI service
@@ -164,7 +177,7 @@ export function createRunGates({rq:queue=null,limitsText=null,strict=async()=>({
  const key=(a,id)=>a+'/'+id;
  const tail=async f=>{try{const h=await open(f,'r');try{const {size}=await h.stat();const n=Math.min(size,LOG_TAIL),b=Buffer.alloc(n);await h.read(b,0,n,size-n);return b.toString('utf8')}finally{await h.close()}}catch{return ''}};
  const jobRow=(a,j)=>(db.jobs[key(a,j.id)]||={name:'',runs:0,skips:0,by:{},since:now()});
- const reasonShort={backoff:'the AI service asked for a pause',limits:'posting limits',nothing:'nothing to do',cadence:'nothing-to-do skip (no check)'};
+ const reasonShort={pace:'quiet runs, slowed down',backoff:'the AI service asked for a pause',limits:'posting limits',nothing:'nothing to do',cadence:'nothing-to-do skip (no check)',engine:'engine full, customers first'};
 
  // the 30-minute rule: the schedule's cadence when it applies to this job (starts the AI more often than every 30 minutes, has no
  // check script, no event rule, was not kept by the person, the rule is on), else null
@@ -180,6 +193,12 @@ export function createRunGates({rq:queue=null,limitsText=null,strict=async()=>({
  const eventRules=async()=>{if(now()-evCache.at>60e3){let v={};try{v=JSON.parse(await readFile(path.join(DATA,'event-runs.json'),'utf8')).rules||{}}catch{}evCache={at:now(),v}}return evCache.v};
  const hasEvent=async(a,id)=>((await eventRules())[a]||[]).some(r=>r&&r.job===id);
  const hasCheck=(a,id)=>exists(path.join(home(a),'scripts',CHECK_PREFIX+id+'.sh'));
+ // the AI runs in a row, newest first, that found nothing (gate skips and script runs are passed over); at most the newest 12 files read
+ async function quietRuns(a,id){const dir=path.join(home(a),'cron','output',id);let fs=[];try{fs=(await readdir(dir)).filter(f=>f.endsWith('.md')).sort().reverse()}catch{return 0}
+  let n=0;for(const f of fs.slice(0,12)){const h=await open(path.join(dir,f),'r').catch(()=>null);if(!h)break;let t='';try{const {size}=await h.stat(),m=Math.min(size,4096),b=Buffer.alloc(m);await h.read(b,0,m,size-m);t=b.toString('utf8')}finally{await h.close()}
+   const k=runKind(t);if(k==='g'||k==='x')continue;if(k!=='s')break;n++}return n}
+ async function paced(a,job,rules){if(!job||job.no_agent||rules.keep)return null;const s=suggestCheck((job.name||'')+' '+(job.prompt||''));if(s&&s.checks!=='--posting')return null;
+  const cad=cadenceOf(job.schedule);if(cad==null||cad>=PACE_MAX_MIN)return null;const q=await quietRuns(a,job.id),m=paceMin(cad,q);return m==null?null:{quiet:q,min:m}}
  async function unchecked(a,job){if(!job||job.no_agent||job.enabled===false||job.state==='completed'||!await rule())return null;
   const c=cadenceOf(job.schedule);if(c==null||c>=MIN_CADENCE)return null;const r=db.rules[key(a,job.id)]||{};if(r.keep||r.off)return null;
   if(await hasCheck(a,job.id)||await hasEvent(a,job.id))return null;return c}
@@ -204,10 +223,13 @@ export function createRunGates({rq:queue=null,limitsText=null,strict=async()=>({
     if(pd&&limitsText)limits=await limitsText(a,pk).catch(()=>'')}
    // the 30-minute rule: no check of its own and no event rule, so at most one start per 30 minutes
    const asked=manualAsked=takeManual(a,jobId),cad=asked?null:await unchecked(a,job);
+   const pc=asked?null:await paced(a,job,rules);
+   if(pc&&row.lastRunAt&&t-row.lastRunAt<pc.min*60e3-2*60e3)return await skip('pace','aqeelOS run check: no run started. The last '+pc.quiet+' runs of this schedule found nothing to do, so it now starts at most once every '+(pc.min>=60?Math.round(pc.min/6)/10+' h':pc.min+' min')+' until a run finds something. Run now and event starts always run.');
    if(cad!=null&&row.lastRunAt&&t-row.lastRunAt<SLOT_MS)return await skip('cadence','aqeelOS run check: no run started. This schedule starts every '+cad+' min and has no check that says whether there is anything to do, so it starts at most once every '+MIN_CADENCE+' minutes ('+Math.round((t-row.lastRunAt)/60e3)+' min since the last start).')
   }catch(e){log('run gate '+a+'/'+jobId+': '+e.message)}
   // the engine's room (run-queue.mjs): a schedule waits while the engine carries too many runs; Run now does not wait
-  let waitNote='';if(queue&&!manualAsked){try{const w=await queue.slot('schedule',{label:a+' "'+(row.name||jobId)+'"'});if(w.waitedMs>=60e3)waitNote='aqeelOS run check: waited '+Math.round(w.waitedMs/60e3)+' min for the engine to have room'+(w.forced?' (started anyway)':'')+'.\n'}catch{}}
+  let waitNote='',w=null;if(queue&&!manualAsked){try{w=await queue.slot('schedule',{label:a+' "'+(row.name||jobId)+'"'});if(w.waitedMs>=60e3)waitNote='aqeelOS run check: waited '+Math.round(w.waitedMs/60e3)+' min for the engine to have room'+(w.forced?' (started anyway)':'')+'.\n'}catch{}}
+  if(w?.skipped)return await skip('engine','aqeelOS run check: no run started. The engine stayed full (or customers were waiting for it) for '+Math.round(w.waitedMs/60e3)+' min; the schedule runs at its next time.');
   row.runs++;row.lastRunAt=now();await save().catch(()=>{});
   return waitNote+(limits?limits.replace(/\n?\{"wakeAgent": (?:true|false)\}\s*$/,'')+'\n':'aqeelOS run check: clear to run.\n')+'{"wakeAgent": true}'}
 
