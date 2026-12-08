@@ -160,6 +160,19 @@ print(json.dumps([n,list(counts.items()),s["heartbeat"],s["busyThreadsAvg"],s["t
  assert.deepEqual(r[2],{n:20,p50Ms:1,p95Ms:3000,maxMs:4000,stalls:3});
  assert.equal(r[3],1);assert.equal(r[4],3)});
 
+// 8 Dec 2026: every profile home loads its own copy of the plugin, so the gateway ran 3 watchers sampling every 0.2s (~12% of its CPU)
+test('gateway loop watch: two copies of the plugin in one process start one watcher and share the loops',()=>{
+ const r=JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,threading,importlib.util as u
+def load(n):
+  s=u.spec_from_file_location(n,sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m);return m
+a,b=load("g1"),load("g2")
+runs=[]
+a._watch_run=lambda: runs.append("a");b._watch_run=lambda: runs.append("b")
+a.watch_start();b.watch_start()
+[t.join(1) for t in threading.enumerate() if t.name=="aqeelos-loop-watch"]
+print(json.dumps([runs,a._loops is b._loops,a.LOOP_SAMPLE>=1.0]))`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
+ assert.deepEqual(r,[['a'],true,true])});
+
 // 1 Dec 2026: refusing alone did not end the turn when Gemini kept calling tools for over an hour (277+ API calls).
 // After ABORT_AFTER (10) more refused calls past REFUSE_MAX (6), the plugin aborts the turn with a short plain message.
 test('a turn that keeps calling tools past turn_stop aborts itself, interrupts on unpatched engines, and tells the person to ask again',()=>{
@@ -220,3 +233,21 @@ b=m.loop_sample({1:pump,2:work},{1:"mcp-stderr",2:"MainThread"},c2)
 s=m.loop_summary([0.001],c1,1,a,1000.0,cpu={"MainThread":250,"mcp-stderr":0})
 print(json.dumps([a,list(c1),b,s["cpuSec"][0],"cpuSec" in m.loop_summary([],{},0,0,1.0)]))`);
  assert.deepEqual(r,[1,['MainThread | encoder.py:iterencode:200'],2,['MainThread',2.5],false])});
+test('gateway loop watch: an idle thread\'s stack is never walked, and the watch looks once a second, not 5 times (5 Dec 2026, the watch was the gateway\'s biggest Python user at peak)',()=>{
+ const py=code=>JSON.parse(execFileSync('python3',['-I','-c',`import sys,json,importlib.util as u,types
+s=u.spec_from_file_location("g",sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)
+F=lambda f,n,l,b=None: types.SimpleNamespace(f_code=types.SimpleNamespace(co_filename="/x/"+f,co_name=n),f_lineno=l,f_back=b)
+${code}`,path.join(ENGINE,'__init__.py')],{encoding:'utf8'}));
+ const r=py(`walked=[]
+class Idle:
+    @property
+    def f_code(self): walked.append(1); return types.SimpleNamespace(co_filename="/x/run.py",co_name="work")
+    f_lineno=1
+    f_back=None
+work=F("json/encoder.py","iterencode",200)
+c={}
+frames={i:Idle() for i in range(1,151)}
+frames[200]=work
+n=m.loop_sample(frames,{200:"MainThread"},c,active={200})
+print(json.dumps([n,list(c),len(walked),m.LOOP_SAMPLE>=1.0]))`);
+ assert.deepEqual(r,[1,['MainThread | encoder.py:iterencode:200'],0,true])});

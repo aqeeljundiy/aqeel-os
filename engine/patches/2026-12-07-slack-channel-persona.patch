@@ -1,0 +1,65 @@
+diff --git a/plugins/platforms/slack/adapter.py b/plugins/platforms/slack/adapter.py
+--- a/plugins/platforms/slack/adapter.py
++++ b/plugins/platforms/slack/adapter.py
+@@ -2180,6 +2180,8 @@
+         """``client_fn().<method>(**kwargs)``; on a Block Kit rejection retry once without
+         ``blocks`` (an edit sends ``blocks=[]`` so the message drops its stale layout). The client
+         is re-resolved for the retry."""
++        if method == "chat_postMessage":
++            kwargs = {**kwargs, **_channel_persona(kwargs.get("channel"))}
+         try:
+             return await getattr(client_fn(), method)(**kwargs)
+         except Exception as e:
+@@ -2459,6 +2461,8 @@
+             return SendResult(success=False, error="Not connected")
+         if self._native_stream_unsupported:
+             return SendResult(success=False, error="native streaming unsupported")
++        if _channel_persona(chat_id):
++            return SendResult(success=False, error="native streaming off for persona channel")
+         text = self._strip_stream_cursor(content)
+         stream_key = self._stream_key(chat_id, metadata)
+         if stream_key is None:
+@@ -5018,6 +5022,7 @@
+         if thread_ts:
+             kwargs["thread_ts"] = thread_ts
+         team_id = self._metadata_team_id(metadata) if team_scoped else None
++        kwargs.update(_channel_persona(chat_id))
+         return await self._get_client(chat_id, team_id=team_id).chat_postMessage(**kwargs)
+ 
+     async def _send_interactive_prompt(
+@@ -5271,6 +5276,7 @@
+             if thread_ts:
+                 kwargs["thread_ts"] = thread_ts
+ 
++            kwargs.update(_channel_persona(kwargs.get("channel")))
+             result = await self._get_client(
+                 chat_id, team_id=self._metadata_team_id(metadata)
+             ).chat_postMessage(**kwargs)
+@@ -6729,11 +6735,26 @@
+         return None
+ 
+ 
++def _channel_persona(chat_id: Any) -> dict[str, Any]:
++    """P&P patch: ``SLACK_CHANNEL_PERSONAS`` = JSON {channel_id: {"username": ..., "icon_url": ...}}.
++    Posts in that channel show that name and picture (needs the chat:write.customize scope).
++    A bad value is ignored, never fatal."""
++    try:
++        raw = _get_scoped_secret("SLACK_CHANNEL_PERSONAS", "") or ""
++        if not raw.strip():
++            return {}
++        p = json.loads(raw).get(str(chat_id or "")) or {}
++        return {k: str(p[k]) for k in ("username", "icon_url", "icon_emoji") if p.get(k)}
++    except Exception:
++        return {}
++
++
+ def _standalone_post_kwargs(
+     chat_id: str, text: Any, unfurl_kwargs: dict[str, Any], thread_id: Optional[str]
+ ) -> dict[str, Any]:
+     """``chat.postMessage`` kwargs for the standalone senders (key order is the wire order)."""
+-    kwargs: dict[str, Any] = {"channel": chat_id, "text": text, "mrkdwn": True, **unfurl_kwargs}
++    kwargs: dict[str, Any] = {"channel": chat_id, "text": text, "mrkdwn": True, **unfurl_kwargs,
++                              **_channel_persona(chat_id)}
+     if thread_id:
+         kwargs["thread_ts"] = thread_id
+     return kwargs

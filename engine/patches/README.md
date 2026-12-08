@@ -304,6 +304,58 @@ a bounded in-memory map of (chat id, message id) to a hash of the text; `_handle
 message whose entry matches. An edit that changes the text still passes. A restart forgets the map. Test:
 `tests/gateway/test_telegram_dedup.py` (in the patch). Not copied to `v0.23.3/` (not checked against that engine).
 
+## 4 Dec 2026: restart cut-offs, message bursts, a flaky Telegram IP, cron recovery's secret scope (applied by step 17b)
+
+Found on ai-box (engine bf0203a, v0.22.5). Not copied to `v0.23.3/` (not checked against that engine). All take effect after the
+engine restarts.
+
+- `2026-12-04-restart-continue.patch` (`gateway/session_unattended_unknown.py`, `gateway/session_authority.py`, marked
+  `aqeelos:restart-continue`). A restart, rollback or deploy that cut off a running Telegram/WhatsApp turn left its admission
+  `unknown`; startup recovery answered `unknown_execution` (`recover_native_sessions`) and the drain logged "Session <id> paused:
+  unknown_execution", so nothing the person sent afterwards ran until they typed `/discard`. The engine settled only automation
+  turns this way (`settle_unattended_unknown`), and the boot auto-resume skips every session that holds a canonical admission, so
+  `2026-11-12-channel-resume-continue.patch` never reached these chats. With `agent.gateway_resume_continue` on
+  (`HERMES_RESUME_CONTINUE`, set for every agent by `app/agent-defaults.mjs`), a person's lost Telegram/WhatsApp row is resolved
+  through the owner's `resolve_unknown_as_owner` (the `/discard` path), in startup recovery and in the drain, and the chat's
+  `resume_pending` mark is cleared. Then: when the person's message is younger than `HERMES_AUTO_CONTINUE_FRESHNESS` (the
+  install's `resumeMaxHours`, 2 h by default) and nothing newer is queued behind it, one continuation wake is admitted into the
+  same FIFO (the route's committed envelope, as `admit_route_wake` does) with the note "you were interrupted by a restart; check
+  what already went out before repeating it, never send the same thing twice, continue from where you stopped". A newer queued
+  message simply runs; a stale turn is only resolved. Crash-loop guard: the wake is an automation row, so if a restart cuts it off
+  too it settles as interrupted (GW-10) and is never continued again: at most one automatic continuation per lost turn. Other
+  channels (API, Desktop, Slack...) keep the engine's pause. Tests: `tests/gateway/test_aqeelos_restart_continue.py` (9, in the
+  patch; a real GatewayRunner, authority and drain over SQLite for the wake).
+- `2026-12-04-text-burst.patch` (`gateway/session_ingress_burst.py`, `gateway/platforms/base.py`,
+  `plugins/platforms/telegram/adapter.py`, marked `aqeelos:text-burst`). Four or five bubbles finishing one thought got four or five
+  replies: an idle chat's text batch waits ~0.2-0.3 s (Telegram's adaptive delays, ceiling 2 s). The engine already merges a
+  same-sender burst that arrives while a turn runs (`display.busy_text_debounce_seconds` / `display.busy_text_hard_cap_seconds`,
+  per agent, defaults 0.35 / 1 s). When an agent's window is longer than that default it now also holds an idle chat's bubbles: the
+  quiet period restarts with each bubble and the burst waits at most the hard cap from its first bubble (`idle_burst_delay`).
+  Commands never enter a text batch; `/stop`, `/new` and `/reset` also drop held idle bubbles (`burst_gate`), as they drop a held
+  busy burst. At the engine's defaults nothing changes. aqeelOS sets 4 s / 15 s once per agent (`app/agent-defaults.mjs` `BURST`).
+  Tests: `tests/gateway/test_aqeelos_text_burst.py` (6, in the patch).
+- `2026-12-04-telegram-ip-cooldown.patch` (`plugins/platforms/telegram/telegram_network.py`, marked `aqeelos:telegram-ip-cooldown`).
+  `149.154.166.110` (first of `SEED_FALLBACK_IPS`) failed to connect now and then while `149.154.167.220` answered; each time the
+  sticky path broke the walk started at the first seed again and paid its failed connect first, enough for the polling heartbeat's
+  timeout ("Telegram polling degraded", then replies refused `send_path_degraded`). An IPv4 literal that failed a connect is now
+  tried after the healthy ones (still before the dual-stack hostname) for 5 minutes; a success clears it. Tests:
+  `tests/gateway/test_aqeelos_telegram_ip_cooldown.py` (3, in the patch).
+- `2026-12-04-cron-recovery-scope.patch` (`cron/scheduler_authority.py`, marked `aqeelos:cron-recovery-scope`). The
+  `UnscopedSecretError` for `MATRIX_HOME_ROOM` in `errors.log`: no Matrix setting is wrong. A scheduled run whose firer died before
+  its tail (a restart mid-run) leaves a receipt in `cron/admissions/`; the gateway's ticker finishes it (`reconcile_pending`), but
+  called the save-and-deliver tail without the profile secret scope the live fire's tail runs under (`_fire_secret_scope`). On the
+  multiplexing gateway the first secret read, the home-channel fallback of a `deliver: origin` job, failed closed, the receipt was
+  "deferred", and the same receipt failed again every minute (one on ai-box: 165 times on 4 Dec, its answer never delivered). The
+  tail now runs inside `_fire_secret_scope()`. After the restart the stuck run delivers once and its receipt is retired. Test:
+  `tests/cron/test_aqeelos_cron_recovery_scope.py` (1, in the patch).
+
+Checked 4 Dec 2026 on a scratch copy of v0.22.5 (bf0203a) with this folder's other patches applied, never the live engine: the 19
+new tests pass and fail without their patch; related engine tests, in five runs: unknown resolution, recovery and drain 112 passed
+(1 skipped); Telegram transport 59; text batching and burst merge 50; commands, stop and held bursts 155; all of `tests/cron` 1414
+passed with the same 10 failures with and without the cron patch (Windows: interpreters, symlinks, user bus). The one other failure
+seen, `test_session_hosted_daemon.py::test_native_room_service_local_member_and_restart`, fails the same without these patches
+(Windows). Run the engine update check (`engine-sim.sh`) on the box before the deploy: it proves the four apply on the live files.
+
 ## 2026-12-05-inbound-no-pickle.patch (audit 5 Dec 2026, applied by step 17b, layered on 2026-11-29-inflight-inbound.patch)
 
 The in-flight journal's reader (`_aq_inflight_recover`) and the held-message replay (`_aq_replay_held`, engine fix 10 in
@@ -315,3 +367,103 @@ journal's own fallback already did. Files written before the change still load. 
 through two `UPGRADES` entries; this patch only changes the reader's two lines inside the 11-29 patch's own code, so the same file
 fits v0.23.3 (no copy needed). Checked against the live engine's `gateway/platforms/base.py` (read-only, 5 Dec): the upgrade's text
 is there once. Test: `scripts/kept-messages-no-pickle.test.mjs` (the Python part needs python3; CI runs it).
+
+## 2026-12-06-whatsapp-bridge-reconnect.patch (6 Dec 2026, applied by step 17b, layered on the earlier WhatsApp patches)
+
+Donna's WhatsApp was down from 22:33 UTC on 5 Dec to 00:20 UTC on 6 Dec (the owner's "show my scheds" and the 7:00 morning
+brief got nothing). WhatsApp closed the connection (500), then refused every reconnect with 405: the bridge announced the
+WhatsApp Web version from Baileys' published list, which now answers 404 (resolving with `error` set, not throwing), so the
+library's months-old default `2.3000.1035194821` went out while WhatsApp Web was at `2.3000.1057574009`. The engine had adopted
+the running bridge at its start, so it saw no process exit, kept reporting WhatsApp connected, and nothing reconnected it.
+- `scripts/whatsapp-bridge/bridge_helpers.js` `currentWAVersion`, used by `bridge.js`: WhatsApp Web's own current version first
+  (`fetchLatestWaWebVersion`), the Baileys list only when it is current; a 404 default is a failure, so the resolver keeps the last
+  good version.
+- `plugins/platforms/whatsapp/adapter.py` `_check_bridge_stuck`, on every pass of the poll loop: the bridge's `/health` is asked
+  once a minute; not `connected` (or no answer) for 5 minutes gives the same retryable fatal error as an exited bridge
+  (`whatsapp_bridge_disconnected`), so the reconnect watcher connects again and `connect()` restarts a bridge that is not connected.
+  A reconnect blip under 5 minutes is left alone.
+Made against the live engine's files (all earlier patches applied) and applied there on 6 Dec (backups `*.bak-20261206-*`); the
+new code runs from the next engine restart. Engine tests in the patch: `scripts/whatsapp-bridge/bridge_helpers.version.test.mjs`
+(5) and `tests/gateway/test_aqeelos_whatsapp_bridge_stuck.py` (4); the engine's other WhatsApp tests fail the same 31 ways on a
+Windows copy with and without it. aqeelOS test: `scripts/whatsapp-bridge-reconnect-patch.test.mjs` (runs the patch's own code;
+the Python part needs python3). Not checked against v0.23.3.
+
+## 6 Dec 2026: the engine froze twice and lost a Telegram DM (three patches, applied by step 17b)
+
+The liveness watchdog restarted the engine at 04:31 and 06:35 UTC (exit 75: the event loop missed 3 probes). Both times the loop
+was waiting for `hermes_cli.config._CONFIG_LOCK`, other threads too, and no thread in the dump was inside it. The owner's DM to
+Donna at 13:33 WIB (06:33 UTC) was never answered: Telegram had acked it, it was waiting in the adapter's text batch window, and
+the restarted engine had no record of it. 12 such freezes since 10 Nov; earlier ones blocked on `env_loader`'s secret cache lock or
+inside `open()`/`realpath()`, which points at a thread holding a lock (or the interpreter) for minutes, not at the disk.
+- `2026-12-06-watchdog-lock-owner.patch` (`gateway/shutdown_watchdog.py`, marked `aqeelos:watchdog-lock-owner`, layered on
+  `2026-11-29-watchdog-loop-stack.patch`): faulthandler prints 100 threads and the gateway runs about 115, so the holder was cut
+  off. The dump's event loop section now lists every module-level RLock that is held (any loaded module, the stdlib's too), the
+  thread holding it and that thread's stack; a holder no live thread matches is called a leaked lock. The next freeze names its
+  cause. Tests: `tests/gateway/test_aqeelos_watchdog_lock_owner.py` (3).
+- `2026-12-06-change-watcher-idle.patch` (`tui_gateway/change_watcher.py`, marked `aqeelos:change-watcher-idle`): the change
+  watcher starts with the first dashboard or TUI client and never stops. Every 0.5 s it re-read the config (taking the config
+  lock), the sessions and the skills, for no one when no client was left: in one measured minute 6.4 of the gateway's 20 s of
+  CPU, more than its main thread. It now skips its pass while no client is connected and stdout is not the stdio TUI's channel;
+  the next client's first pass repaints at most once. Tests: `tests/tui_gateway/test_aqeelos_change_watcher_idle.py` (3).
+- `2026-12-06-inflight-batch.patch` (`gateway/platforms/base.py`, marked `aqeelos:inflight-batch`, layered on
+  `2026-11-29-inflight-inbound.patch`): closes that patch's documented gap. A text chunk is journaled when it enters the batch
+  window (`_enqueue_text_event`), and the batch's entries are settled in `handle_message` right after the merged message is
+  journaled in their place. An engine that dies inside the window leaves the chunks open, and the next engine replays each one
+  (the same rules: not admitted, younger than 6 h, once). Tests: `tests/gateway/test_aqeelos_inflight_batch.py` (2).
+Made against the live engine's files. Engine tests on Linux (a copy of the live engine under /tmp, its own Python): the 8 new
+tests and the 39 of `test_aqeelos_inflight_inbound`, `test_aqeelos_watchdog_loop_stack` and `test_change_watcher` pass; without
+the three changes 5 of the new tests fail (the other 3 check that a connected client still gets every pass). aqeelOS test:
+`scripts/engine-loop-freeze-patches.test.mjs` (runs the patches' own code; the Python parts need python3). Not checked against
+v0.23.3.
+- `2026-12-06-text-burst-stop-settles.patch` (`gateway/session_ingress_burst.py`, marked `aqeelos:text-burst-stop-settles`,
+  layered on `2026-12-04-text-burst.patch` and `2026-12-06-inflight-batch.patch`): the two together hold an idle chat's bubbles
+  for up to 15 s and journal each one. `/stop`, `/new` and `/reset` drop held bubbles; they now also settle their journal entries,
+  so a restart does not answer bubbles the person stopped. Tests: `tests/gateway/test_aqeelos_text_burst_stop_settles.py` (2; the
+  stop test fails without the change). With every patch of 4 and 6 Dec applied to a clean v0.22.5, all 51 `test_aqeelos_*` engine
+  tests pass on the box.
+- `2026-12-06-send-path-recovered-redeliver.patch` (`gateway/platforms/base.py`, `gateway/run_startup.py`,
+  `plugins/platforms/telegram/adapter.py`, marked `aqeelos:send-path-recovered-redeliver`, layered on
+  `2026-12-06-inflight-batch.patch`): a DM reply written at 16:15 WIB was never sent. Telegram refused it with
+  `send_path_degraded` while polling reconnected, and the delivery ledger replays such a reply only when a new adapter replaces
+  the old one. Telegram recovers in place, so the reply waited for the next restart. Replies that were replayed went out right
+  after a degraded-mode reconnect, failed again and used up their 3 attempts: 5 replies were abandoned on 6 Dec, 13 since 4 Dec.
+  Now the adapter replays its failed replies the moment getUpdates proves the path healthy again; a reply refused just before
+  that moment is replayed when its failure is recorded; and no replay runs while the adapter is still degraded. Tests:
+  `tests/gateway/test_aqeelos_send_path_recovered_redeliver.py` (4; all fail without the change).
+
+## 2026-12-07-slack-channel-persona.patch (7 Dec 2026, applied by step 17b)
+
+`plugins/platforms/slack/adapter.py`: a Slack channel can show its own name and picture. `SLACK_CHANNEL_PERSONAS` (a secret the
+engine reads with `_get_scoped_secret`) is JSON `{"<channel id>": {"username": ..., "icon_url": ... | "icon_emoji": ...}}`; every
+`chat.postMessage` to a listed channel carries those fields (needs the Slack app's `chat:write.customize` scope), and native
+streaming is off there (a streamed message cannot carry them). A bad or missing value is ignored, never fatal. Made by hand on
+the P&P engine on 7 Dec 2026 and taken into git on 8 Dec, after every update of that box failed the engine update check
+("1 engine file would differ: plugins/platforms/slack/adapter.py"). This file is that edit, unchanged. aqeelOS test:
+`scripts/slack-channel-persona-patch.test.mjs` (runs the patch's own function; needs python3).
+
+## 2026-12-08-pool-usable-cache.patch (8 Dec 2026, applied by step 17b)
+
+`hermes_cli/model_switch_providers.py` and `hermes_cli/auth.py`, marked `aqeelos:pool-usable-cache`. Elkiya, 8 Dec 2026, 15:42
+and 15:47 WIB: a test chat to Randy (Kirimdev) got "Gateway connection failed" and then "Gateway did not answer
+session.resume", while `gateway-loop.jsonl` showed the event loop answering its heartbeat 2-15 s late (max 32 s). In two hours
+58% of all samples (7,942 of 13,604) had the asyncio thread in `secret_scope.load_env_file`, reached from
+`_credential_pool_is_usable` → `load_pool` → `_seed_from_env` → `config.load_env`: every provider list (session start, model
+options, the route alias fallback) runs `load_pool()` once per provider, and each one re-reads the profile `.env` and
+`auth.json` under shared locks while 3-7 other threads compete for the interpreter. The check's answer is now kept for 20 s
+per (profile home, provider, flags), at most 1,024 entries. `_save_auth_store` clears it, so a sign-in, a new key or an
+exhausted pool written to the auth store shows at once; a key added only to `.env` shows within 20 s. Made against the live
+engine's files (`git apply --check` passes on the live engine). Engine tests on Linux (a copy of the live engine under /tmp,
+its own Python): `tests/hermes_cli/test_aqeelos_pool_usable_cache.py` (5) pass. aqeelOS test:
+`scripts/engine-pool-usable-cache-patch.test.mjs` (runs the patch's own code; needs python3).
+
+## 2026-12-08-watch-intervals.patch (8 Dec 2026, applied by step 17b)
+
+`tui_gateway/change_watcher.py`, marked `aqeelos:watch-intervals`. Elkiya, 8 Dec 2026: with Randy and Gilang still getting
+"Gateway starting: deadline" and "did not answer session.resume", the last 40 lines of `gateway-loop.jsonl` put the
+`hermes-change-watcher` thread among the busiest stacks of the one gateway that serves all 17 agents: 2,530 samples in
+`_session_db_content_sig` (re-hashing every row of the sessions table) and ~1,640 in `_dir_tree_signature` (a recursive walk of
+every skills folder). `state.db` moves on every streamed token, so during replies the sessions check ran on every 0.5 s pass.
+Now `sessions.changed` is checked every 2 s (the same as its broadcast floor, so attached clients see no fewer updates while a
+reply streams) and `skills.changed` every 10 s (a newly installed skill can take up to 10 s to show). Made against the live
+engine's file (`git apply --check` passes on the live engine). Engine tests on the box, live tree with the new intervals set:
+`tests/tui_gateway/test_change_watcher.py` 30 passed. aqeelOS test: `scripts/engine-watch-intervals-patch.test.mjs`.

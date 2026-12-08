@@ -15,6 +15,9 @@ test('"Gateway connection failed (TimeoutError)" is tried again for customer run
  n=0;assert.equal(await createReviewer({home:DATA,live:true,retryMs:1,execute:flaky('{"ok":true}')})('agent','p'),'{"ok":true}');assert.equal(n,3);
  n=-9;await assert.rejects(createImageReader({home:DATA,live:true,retryMs:1,execute:flaky('x')})('agent','/x.jpg'),/Gateway connection failed/);assert.equal(n,-6,'three tries, then it fails for the caller to wait');
  n=0;await assert.rejects(createImageReader({home:DATA,live:true,retryMs:1,execute:(b,a,o,cb)=>{n++;cb({code:1},'','HTTP 400 bad image')}})('agent','/x.jpg'));assert.equal(n,1,'other errors are not retried');
+ // 5 Dec 2026: the whole description was printed, then the engine was stopped closing the session; the answer is kept
+ assert.equal(await createImageReader({home:DATA,live:true,retryMs:1,execute:(b,a,o,cb)=>cb({signal:'SIGINT'},'Text: BYOND Rp 10.000\nShows: A payment receipt.\nsession_id: x','')})('agent','/x.jpg'),'Text: BYOND Rp 10.000 Shows: A payment receipt.');
+ await assert.rejects(createImageReader({home:DATA,live:true,retryMs:1,execute:(b,a,o,cb)=>cb({signal:'SIGINT'},'Text: BYOND','')})('agent','/x.jpg'),/SIGINT/,'half an answer is not kept');
 });
 test('runner uses supported named continue, unique private files, cleanup on success and error',async()=>{
  const DATA=await mkdtemp(path.join(tmpdir(),'kd-runner-'));const pending=[];

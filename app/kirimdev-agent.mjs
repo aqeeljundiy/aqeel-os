@@ -29,10 +29,13 @@ export const cleanImageText=out=>String(out||'').split('\n').filter(l=>!/^\s*ses
 // seconds apart, before it fails (the caller then waits and tries again by itself)
 export const ENGINE_BUSY=/Gateway did not answer session\.(resume|create)|Gateway connection failed/i;
 export async function busyRetry(f,retryMs=5000){for(let i=0;;i++){try{return await f()}catch(e){if(i>=2||!ENGINE_BUSY.test(e?.message||''))throw e;await new Promise(r=>setTimeout(r,retryMs*(i+1)))}}}
+// the whole answer was printed and the engine was stopped after it, closing the session (5 Dec 2026: two transfer receipts on Gilang's
+// line were described in full, then "the agent stopped (SIGINT)" threw the description away): an answer with its "Shows:" part is kept
+export const readAnyway=out=>/\bShows:\s*\S.{2,}/.test(cleanImageText(out));
 export function createImageReader({home,live,execute=execFile,retryMs=5000}){
  return (agent,file)=>busyRetry(()=>new Promise((resolve,reject)=>{if(!live)return reject(Error('not on the live box'));
   execute(path.join(home,'.local','bin','hermes'),['-p',agent,'chat','-Q','--source','tool','-t',CUSTOMER_TOOLSET,'--image',file,'-q',IMAGE_ASK],
-   {cwd:path.join(home,'workspaces',agent),timeout:90e3,maxBuffer:1e6},(error,out,err)=>error?reject(Error(stoppedWhy(error,out,err))):resolve(cleanImageText(out)))}),retryMs)}
+   {cwd:path.join(home,'workspaces',agent),timeout:90e3,maxBuffer:1e6},(error,out,err)=>error&&!readAnyway(out)?reject(Error(stoppedWhy(error,out,err))):resolve(cleanImageText(out)))}),retryMs)}
 // the second look at a draft (kirim-review.mjs): the agent's own model and profile (its instructions and knowledge), the customer
 // tool set with no run key so every tool refuses, no thread kept. Answers one line of JSON.
 export function createReviewer({home,live,execute=execFile,retryMs=5000}){
