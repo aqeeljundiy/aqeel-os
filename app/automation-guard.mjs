@@ -33,6 +33,16 @@ const TS=/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)(?:,(\d{1,3}))?\s/;
 const AUTHY=/oauth|unauthori[sz]ed|\b401\b|invalid_grant|invalid_token|hermes mcp login|sign[- ]?in/i;
 const MISSING_SECRET=/\$\{[A-Z0-9_]+\}.*not set|not set in this profile['’]s \.env|secret source|missing required env/i;
 const UPSTREAM_DOWN=/\b(502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\b/i;
+// a web tool server whose address is gone (its site was taken down or moved): no fix brings it back, so the owner is asked
+// once whether to remove it, never told "the automatic fix did not work" every 6 hours (6 Dec 2026, owner: "make it ask before
+// removing dead tool servers", after the Penpot site was deleted and Elkiya Creative's two servers on it kept alerting)
+export const SITE_GONE=/\bNot Found\b|\b404\b|ENOTFOUND|Name or service not known|nodename nor servname|No address associated with hostname/i;
+const DEAD='dead-tool|';   // the question's issue key: dead-tool|<agent>|<server>
+export const hostOf=u=>{try{return new URL(String(u)).host}catch{return ''}};
+export function deadQuestion({agentName,name,url,why}){const host=hostOf(url)||String(url||'').slice(0,80);
+ return {question:agentName+'’s tool server "'+name+'" points at '+host+', which is gone ('+String(why||'').replace(/^MCPError:\s*/,'').slice(0,60)+'). Remove it from '+agentName+'?',
+  options:[{label:'Remove it',effect:agentName+' stops trying it; its settings are kept in a backup file',recommended:true},
+   {label:'Keep it',effect:'Nothing changes; no more asking until its address changes or it works again'}],allowOther:false}}
 const classifyErr=s=>AUTHY.test(s)?'signin':MISSING_SECRET.test(s)?'config':'failed';
 const names=s=>[...String(s||'').matchAll(/'([^']+)'/g)].map(m=>m[1]);
 // "a (why); b (why (more))": the names, split only where the brackets are closed
@@ -126,7 +136,7 @@ export function foldCopies(agents,nameOf=a=>a){const out=agents.filter(x=>!x.age
  for(const c of agents.filter(x=>x.agent.includes('--'))){const b=c.agent.split('--')[0];let m=out.find(x=>x.agent===b);if(!m){m={agent:b,name:nameOf(b),servers:[],jobs:[]};out.push(m)}
   for(const s of c.servers)if(!m.servers.some(x=>x.name===s.name&&x.state===s.state))m.servers.push({...s,agent:c.agent,label:s.name+' (extra number)'});m.jobs.push(...c.jobs.map(j=>({...j,agent:c.agent})))}
  return out}
-export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConfig,withAgent,setKey,dash,busy=()=>0,paused=()=>false,tell=async()=>{},zone=async()=>'UTC',nameOf=a=>a,readOnly=false,quiet:alertQuiet=()=>null,isDaytime=()=>true,localDate=ms=>new Date(ms).toISOString().slice(0,10)}){
+export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConfig,withAgent,setKey,dash,busy=()=>0,paused=()=>false,tell=async()=>{},zone=async()=>'UTC',nameOf=a=>a,readOnly=false,quiet:alertQuiet=()=>null,questions:qs=null,ask=async(o,qd)=>qs?.().file({kind:'app',agent:o.agent,issue:DEAD+o.agent+'|'+o.name},qd),unask=async(a,s)=>qs?.().retire({kind:'app',issue:DEAD+a+'|'+s}),isDaytime=()=>true,localDate=ms=>new Date(ms).toISOString().slice(0,10)}){
  const homeOf=a=>a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);
  const staleTick=createStaleReplayCheck({hermesHome:HERMES_HOME,logsDir:path.join(homedir(),'logs','aqeelos')});
  const signedBefore=(a,n)=>stat(path.join(homeOf(a),'mcp-tokens',n+'.json')).then(()=>true,()=>false);
@@ -251,7 +261,7 @@ export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConf
  // the whole fix for one server; returns what happened (and tells the owner)
  function repair(a,s,{force=false,why=''}={}){return lane(a,async()=>{await load();const r=rec(a,s),now=Date.now();
   if(!force&&!mayTry(r,now))return {ok:false,why:'tried less than 30 min ago',wait:true};
-  const c=(await servers(a))[s];if(!c||!enabled(c)){delete db.servers[key(a,s)];forget('srv|'+key(a,s)+'|');await save();return {ok:true,removed:true,why:'it is no longer in the agent’s settings'}}
+  const c=(await servers(a))[s];if(!c||!enabled(c)){delete db.servers[key(a,s)];forget('srv|'+key(a,s)+'|');unask(a,s).catch(()=>{});await save();return {ok:true,removed:true,why:'it is no longer in the agent’s settings'}}
   if(readOnly)return {ok:false,why:'read only'};if(c.auth==='oauth'&&r.state==='signin'&&!force)return {ok:false,signin:true,why:'needs someone to sign in'};
   if(r.state==='config'&&!force)return {ok:false,config:true,why:r.reason||'missing secret or configuration'};
   r.lastTry=now;r.tries=(r.tries||0)+1;await save();if(!force){await quiet();await scanLogs();if(r.state==='ok')return {ok:true,already:true,steps:[]}}const steps=[];
@@ -265,11 +275,13 @@ export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConf
   if(!t.ok){if(AUTHY.test(t.why)){r.state='signin';r.reason=t.why;await save();return {ok:false,signin:true,why:t.why}}
    if(MISSING_SECRET.test(t.why)){r.state='config';r.reason=t.why;r.failWhy=t.why;await save();return {ok:false,config:true,why:t.why}}
    if(UPSTREAM_DOWN.test(t.why)){r.failWhy=t.why;await save();return {ok:false,upstream:true,why:t.why}}
+   if(c.url&&SITE_GONE.test(t.why))return gone(a,s,c,t.why,steps)
    return fail(a,s,'the engine’s Test fails: '+t.why,steps)}
   // 3. the engine connects it again
   const rc=await reconnect(a,s,c);if(!rc.ok)return fail(a,s,rc.why,steps);steps.push('reconnected'+(rc.added?'':' (the engine did not confirm it yet)'));
   const t2=await test(a,s);if(!t2.ok)return fail(a,s,'after reconnecting, the engine’s Test fails: '+t2.why,steps);
   r.state='ok';r.since=0;r.reason='';r.conn='up';r.repairedAt=Date.now();r.fixed=steps.join(', ');r.tries=0;r.failRun=0;forget('srv|'+key(a,s)+'|');
+  if(r.askedDead||r.keptDead){delete r.askedDead;delete r.keptDead;delete r.gone;unask(a,s).catch(()=>{})}
   for(const j of Object.values(db.jobs))if(j.agent===a&&j.fail&&j.servers?.includes(s)&&Date.now()-j.at<6*3600e3)j.offer=true;   // a schedule that failed because of it is offered again
   db.digest.push({at:Date.now(),text:nameOf(a)+': '+s+' ('+steps.join(', ')+')'});await save();
   await say('fixed|'+key(a,s)+'|'+r.repairedAt,nameOf(a)+': the tool server "'+s+'" works again',{detail:'aqeelOS '+steps.join(', ')+'. '+(why?'It had: '+why+'. ':'')+'The engine’s Test passes ('+t2.tools+' tools).',every:Infinity});
@@ -280,6 +292,28 @@ export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConf
   if(r.failRun<2)return {ok:false,why,steps};
   await say('srv|'+key(a,s)+'|failed',nameOf(a)+': the tool server "'+s+'" is broken and the automatic fix did not work',{detail:String(why).replace(/\.$/,'')+(steps.length?' (done so far: '+steps.join(', ')+')':'')+'. Open System › Health to try again.',whatsapp:true,every:6*3600e3});
   return {ok:false,why,steps}}
+ // its site is gone: the same one-blip rule as fail(), then the owner is asked once per address (Health › Needs you and a
+ // WhatsApp line); "Keep it" stays quiet for that address. Nothing is removed until the owner says so (removeDead below)
+ async function gone(a,s,c,why,steps){const r=rec(a,s);r.state=r.state==='ok'?'broken':r.state;r.failedAt=Date.now();r.failWhy='the engine’s Test fails: '+why;r.failRun=(r.failRun||0)+1;r.gone=c.url;await save();
+  if(r.failRun<2||r.keptDead===c.url)return {ok:false,gone:true,kept:r.keptDead===c.url,why,steps};
+  if(r.askedDead!==c.url){const qd=deadQuestion({agentName:nameOf(a),name:s,url:c.url,why});r.askedDead=c.url;await save();
+   await ask({agent:a,name:s},qd).catch(e=>console.warn('automations: asking',e.message));
+   await say('srv|'+key(a,s)+'|gone|'+c.url,qd.question,{detail:'Answer under System › Health › Needs you.',whatsapp:true,bell:false,every:Infinity})}
+  return {ok:false,gone:true,asked:true,why,steps}}
+ // the owner's answer: removed through the engine (the agent's settings copied to a backup first), or kept and not asked again
+ function removeDead(a,s){return lane(a,async()=>{await load();const c=(await servers(a))[s];
+  if(!c){delete db.servers[key(a,s)];forget('srv|'+key(a,s)+'|');await save();return {ok:true,already:true}}
+  const cf=path.join(homeOf(a),'config.yaml'),bak=cf+'.bak-removed-'+String(s).replace(/[^\w.-]/g,'_')+'-'+new Date().toISOString().replace(/[-:]/g,'').replace(/\..*/,'')+'Z';
+  await writeFile(bak,await readFile(cf));
+  const del=await withAgent(a,()=>dash('DELETE','/api/mcp/servers/'+encodeURIComponent(s)+q(a)));
+  if(!del?.ok&&del?.status!==404){const why='the engine would not remove it ('+(del?.status||'no answer')+')';
+   await say('srv|'+key(a,s)+'|remove-failed',nameOf(a)+': the tool server "'+s+'" could not be removed',{detail:why+'. Open System › Health to try again.',whatsapp:true});return {ok:false,why,bak}}
+  delete db.servers[key(a,s)];forget('srv|'+key(a,s)+'|');await save();console.log('automations: removed '+a+' '+s+' (the owner said so; settings in '+bak+')');return {ok:true,bak}})}
+ // the owner's answer to that question (questions.mjs onAnswer, server.mjs): 'a' Remove it, 'b' Keep it; another question is not ours
+ async function answered(q){if(q?.kind!=='app'||!String(q.issue).startsWith(DEAD))return null;const rest=String(q.issue).slice(DEAD.length),i=rest.indexOf('|'),ag=rest.slice(0,i),nm=rest.slice(i+1);
+  const r=q.answered?.choice==='a'?await removeDead(ag,nm):await keepDead(ag,nm);if(!r.ok&&r.why)throw Error(r.why);return r}
+ async function keepDead(a,s){await load();const r=db.servers[key(a,s)];if(!r)return {ok:false,why:'not known'};const c=(await servers(a))[s];
+  r.keptDead=c?.url||r.gone||'';forget('srv|'+key(a,s)+'|');await save();return {ok:true}}
  // a Python environment that no tool server names (the PDF tool's): rebuilt, nothing to reconnect
  async function repairVenv(dir){const x=db.venvs[dir]||={};const now=Date.now();if(!mayTry(x,now))return {ok:false,wait:true};x.lastTry=now;await save();await quiet();
   const b=await rebuildVenv(dir);if(b.ok){if(!b.already){db.digest.push({at:Date.now(),text:'rebuilt '+dir});await save();await say('venv|'+dir+'|fixed|'+Date.now(),'The Python environment '+path.basename(dir)+' was built again',{detail:dir+' pointed at a Python the engine removed. It now uses the engine’s current Python with the same '+b.packages+' packages; the old one is kept as '+path.basename(b.old)+'.',every:Infinity})}return b}
@@ -290,7 +324,7 @@ export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConf
   for(const r of Object.values(db.servers)){
    if(!cfgs.has(r.agent))cfgs.set(r.agent,await servers(r.agent));
    const cur=cfgs.get(r.agent)[r.name];
-   if(!cur||!enabled(cur)){delete db.servers[key(r.agent,r.name)];forget('srv|'+key(r.agent,r.name)+'|');pruned=true;continue}
+   if(!cur||!enabled(cur)){delete db.servers[key(r.agent,r.name)];forget('srv|'+key(r.agent,r.name)+'|');unask(r.agent,r.name).catch(()=>{});pruned=true;continue}
    const st=nextStep(r,now,{stdio:!!r.stdio});
    // missing secret/env var: notify once (never loop auto-repairing a secret the fixer cannot invent)
    if(st==='config'){await say('srv|'+key(r.agent,r.name)+'|config',nameOf(r.agent)+': the tool server "'+r.name+'" is missing a secret or setting',{detail:String(r.reason||'').replace(/\.$/,'')+'. Add the key under Models › Keys, or remove "'+r.name+'" if this agent does not need it. aqeelOS will not retry it by itself.',every:Infinity});continue}
@@ -364,4 +398,4 @@ export function createAutomationGuard({DATA,HERMES_HOME,LIVE,listAgents,readConf
  // "Run now" for a schedule that failed because of a tool server: the engine's own run-now
  async function runJob(a,id){await load();const j=db.jobs[key(a,id)];const r=await dash('POST','/api/cron/jobs/'+encodeURIComponent(id)+'/trigger'+q(a),{});if(!r.ok)throw new Error(String(r.j?.detail||'The engine did not start it ('+r.status+')'));if(j){j.offer=false;j.ranAt=Date.now();await save()}return {ok:true}}
  async function fixNow(a,s){await load();if(s.startsWith('/')){if(!db.venvs[s])return {ok:false,why:'aqeelOS does not know that environment'};const b=await rebuildVenv(s);if(b.ok&&db.venvs[s])db.venvs[s].state=b.already?'ok':'repaired';await save();return b}return repair(a,s,{force:true,why:'Fix now'})}
- return {tick,fullCheck,snapshot,status,runJob,fixNow,startFix,repair,_db:async()=>load(),_handshake:handshake,_inspect:inspect,_say:async(...a)=>{await load();return say(...a)},_fixPass:async()=>{await load();return fixPass()}}}
+ return {tick,fullCheck,snapshot,status,runJob,fixNow,startFix,repair,removeDead,keepDead,answered,_db:async()=>load(),_handshake:handshake,_inspect:inspect,_say:async(...a)=>{await load();return say(...a)},_fixPass:async()=>{await load();return fixPass()}}}

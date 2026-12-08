@@ -368,6 +368,21 @@ through two `UPGRADES` entries; this patch only changes the reader's two lines i
 fits v0.23.3 (no copy needed). Checked against the live engine's `gateway/platforms/base.py` (read-only, 5 Dec): the upgrade's text
 is there once. Test: `scripts/kept-messages-no-pickle.test.mjs` (the Python part needs python3; CI runs it).
 
+## 2026-12-05-reconnect-off-loop.patch (Elkiya outage 5 Dec 2026, applied by step 17b)
+
+From 06:27 to 11:30 UTC on 5 Dec the shared gateway (18 agents, one engine) answered nothing on Telegram. The engine's deadline
+watchdog logged "the loop thread appears BLOCKED in a synchronous call" over 100 times; the liveness watchdog's loop-thread dumps
+(`gateway-shutdown-watchdog.log`, 4 Dec 10:36 and 5 Dec 04:35) both show the loop thread in `_secondary_reconnect_attempt`
+(`gateway/run_adapters.py`) -> `_create_adapter` -> Telegram's `_build_adapter` -> `_resolve_notifications_mode` ->
+`load_gateway_config()` -> `_apply_env_overrides` (plugin manifest scan, `get_secret_source_values` realpaths). Each agent's
+Telegram reconnect re-read and parsed config.yaml, every .env and every plugin manifest on the loop; while it did, the other
+agents' connect deadlines expired, so they reconnected too and the loop never got free. The secondary reconnect now runs
+`load_gateway_config` and `_create_adapter` through `_run_in_executor_with_context` (it copies the context, so the profile scope
+still applies), and the primary reconnect (`_reconnect_failed_platform`) builds its adapter the same way. No adapter constructor
+binds the running loop (checked over every `plugins/platforms/*/adapter.py` `__init__`). Base: v0.22.5 (bf0203a) with steps 14-17b;
+not copied to `v0.23.3/` (not checked against that engine). Test (in the patch): `tests/gateway/test_aqeelos_reconnect_off_loop.py`,
+the loop keeps turning while a slow config load and adapter build run, for both reconnect paths. The aqeelOS side (restart a
+stuck engine within ~10 minutes) is `app/engine-stuck.mjs`.
 ## 2026-12-05-telegram-held-inbound-journal.patch (Elkiya outage 5 Dec 2026, applied by step 17b, layered on 2026-11-29-inflight-inbound.patch)
 
 During the 5 Dec outage the owner wrote in the Finances topic at 08:23 and 09:08 UTC. Both were logged "Holding inbound
