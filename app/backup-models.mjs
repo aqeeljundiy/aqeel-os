@@ -30,7 +30,7 @@ import {execFile} from 'node:child_process';
 import path from 'node:path';
 
 export const PLUGIN='claude-subscription-directsdk-experimental';
-export const SYNC_EVERY=15*60e3;   // backup lists kept in sync (9 Dec 2026: was 5 min)
+const SYNC_EVERY=15*60e3;   // backup lists kept in sync (9 Dec 2026: was 5 min)
 export const RULES={window:10*60e3,fails:3,drops:8,clean:15*60e3,oks:2,hold:20*60e3,probeEvery:5*60e3,again:2*3600e3};
 
 /* ---------- the parts that only decide (tested) ---------- */
