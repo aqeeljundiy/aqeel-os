@@ -1,0 +1,114 @@
+diff --git a/plugins/platforms/telegram/telegram_network.py b/plugins/platforms/telegram/telegram_network.py
+index 8a21799f..98e485e7 100644
+--- a/plugins/platforms/telegram/telegram_network.py
++++ b/plugins/platforms/telegram/telegram_network.py
+@@ -7,6 +7,7 @@ import asyncio
+ import ipaddress
+ import logging
+ import socket
++import time
+ from typing import Iterable, Optional
+ 
+ import httpx
+@@ -59,6 +60,12 @@ _DOH_PROVIDERS: list[dict] = [
+ # Last-resort IPv4 Bot API endpoints (149.154.160.0/20). Used when DoH is blocked AND as
+ # first-try connect targets so a blackholed IPv6 AAAA for the hostname can't pin initialize().
+ SEED_FALLBACK_IPS: list[str] = ["149.154.166.110", "149.154.167.220"]
++# aqeelos:telegram-ip-cooldown (4 Dec 2026): ai-box saw 149.154.166.110 fail to connect now and then while 149.154.167.220
++# answered. Every time the sticky path broke, the walk began again at the first seed, so each break paid that IP's failed
++# connect first, enough for the heartbeat's short timeout to expire ("Telegram polling degraded", then replies refused as
++# send_path_degraded). An IPv4 literal that failed a connect is now tried after the healthy ones (still before the
++# dual-stack hostname) for this long; a success clears it.
++_IP_COOLDOWN_S = 300.0
+ _UNSET = object()
+ 
+ 
+@@ -93,6 +100,7 @@ class TelegramFallbackTransport(httpx.AsyncBaseTransport):
+         self._sticky_ip: object = _UNSET
+         self._sticky_lock = asyncio.Lock()
+         self._last_failure: tuple[str, str] | None = None
++        self._ip_cooldown: dict[str, float] = {}  # aqeelos:telegram-ip-cooldown — IPv4 literal -> monotonic time it is healthy again
+ 
+     async def _get_fallback(self, ip: str) -> httpx.AsyncHTTPTransport:
+         async with self._fallback_lock:
+@@ -135,6 +143,9 @@ class TelegramFallbackTransport(httpx.AsyncBaseTransport):
+         order: list[Optional[str]] = []
+         if self._sticky_ip is not _UNSET:
+             order.append(None if self._sticky_ip is None else str(self._sticky_ip))
++        now = time.monotonic()  # aqeelos:telegram-ip-cooldown — a literal that just failed goes after the healthy ones
++        cooling = {ip for ip, until in getattr(self, "_ip_cooldown", {}).items() if until > now}
++        order.extend(ip for ip in self._fallback_ips if ip not in order and ip not in cooling)
+         order.extend(ip for ip in self._fallback_ips if ip not in order)
+         if None not in order:
+             order.append(None)
+@@ -149,6 +160,8 @@ class TelegramFallbackTransport(httpx.AsyncBaseTransport):
+             transport = self._primary if ip is None else await self._get_fallback(ip)
+             try:
+                 response = await transport.handle_async_request(candidate)
++                if ip is not None:
++                    self._ip_cooldown.pop(ip, None)  # aqeelos:telegram-ip-cooldown
+                 if self._last_failure is not None:
+                     failed_path, failure = self._last_failure
+                     self._last_failure = None
+@@ -185,6 +198,7 @@ class TelegramFallbackTransport(httpx.AsyncBaseTransport):
+                     logger.warning("[Telegram] Dual-stack api.telegram.org path failed (%s)", failure)
+                     continue
+                 logger.warning("[Telegram] IPv4 Telegram API IP %s failed: %s", ip, failure)
++                self._ip_cooldown[ip] = time.monotonic() + _IP_COOLDOWN_S  # aqeelos:telegram-ip-cooldown
+                 await self._reset_fallback(ip)
+                 continue
+         if last_error is None:
+diff --git a/tests/gateway/test_aqeelos_telegram_ip_cooldown.py b/tests/gateway/test_aqeelos_telegram_ip_cooldown.py
+new file mode 100644
+index 00000000..1c7fcc14
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_telegram_ip_cooldown.py
+@@ -0,0 +1,48 @@
++"""aqeelos:telegram-ip-cooldown: an IPv4 literal that just failed to connect is tried after the healthy ones (still before the
++dual-stack hostname), so each break of the sticky path no longer pays the flaky seed's failed connect first (ai-box, Dec 2026:
++149.154.166.110 failing now and then, heartbeat timeouts, "Telegram polling degraded", replies refused send_path_degraded)."""
++import httpx
++import pytest
++
++import plugins.platforms.telegram.telegram_network as tnet
++from tests.gateway.test_telegram_network import _fake_transport_factory, _telegram_request
++
++FLAKY, GOOD = "149.154.166.110", "149.154.167.220"
++
++
++@pytest.mark.asyncio
++async def test_a_failed_seed_is_walked_after_the_healthy_one(monkeypatch):
++    calls = []
++    behavior = {FLAKY: "connect_error", GOOD: "ok"}
++    monkeypatch.setattr(tnet.httpx, "AsyncHTTPTransport", _fake_transport_factory(calls, behavior))
++    transport = tnet.TelegramFallbackTransport([FLAKY, GOOD])
++    assert (await transport.handle_async_request(_telegram_request())).status_code == 200
++    assert [c["url_host"] for c in calls] == [FLAKY, GOOD]
++    # The sticky path breaks (a blip on GOOD): the walk starts again, and the seed that just failed is no longer first.
++    transport._sticky_ip = tnet._UNSET
++    assert transport._attempt_order() == [GOOD, FLAKY, None]
++    calls.clear()
++    assert (await transport.handle_async_request(_telegram_request())).status_code == 200
++    assert [c["url_host"] for c in calls] == [GOOD], "no failed connect paid before the working path"
++
++
++@pytest.mark.asyncio
++async def test_a_cooling_seed_is_still_tried_before_the_hostname_and_a_success_clears_it(monkeypatch):
++    calls = []
++    behavior = {FLAKY: "connect_error", GOOD: "connect_error", "api.telegram.org": "ok"}
++    monkeypatch.setattr(tnet.httpx, "AsyncHTTPTransport", _fake_transport_factory(calls, behavior))
++    transport = tnet.TelegramFallbackTransport([FLAKY, GOOD])
++    await transport.handle_async_request(_telegram_request())
++    assert [c["url_host"] for c in calls] == [FLAKY, GOOD, "api.telegram.org"]
++    transport._sticky_ip = tnet._UNSET
++    assert transport._attempt_order()[-1] is None, "the dual-stack hostname stays last"
++    behavior[FLAKY] = "ok"
++    calls.clear()
++    await transport.handle_async_request(_telegram_request())
++    assert FLAKY not in transport._ip_cooldown, "a seed that answers again is healthy again"
++
++
++def test_the_cooldown_ends(monkeypatch):
++    transport = tnet.TelegramFallbackTransport([FLAKY, GOOD])
++    transport._ip_cooldown[FLAKY] = tnet.time.monotonic() - 1
++    assert transport._attempt_order() == [FLAKY, GOOD, None]

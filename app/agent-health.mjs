@@ -47,7 +47,8 @@ export const alertable=x=>!['invite','ticket','access'].includes(x.kind)&&!x.tol
 // team, who are told in their own Telegram topic: neither the agent nor the code fixer can answer a customer (audit 12 Nov 2026, H7:
 // "a handoff has no answer" went to the agent itself, then 45 minutes later to the fixer)
 // transient CPU load spikes (e.g. local cargo/npm builds) stay visible on Health but never file hopeless Fixer issues or spam Telegram
-export const forLadder=x=>alertable(x)&&!['system','alerts','customer'].includes(x.kind)&&x.topic!=='health|aqeelos|load'&&(x.kind==='group'||!personNeed(x));
+// nor does what the engine cut off (engine true: a schedule run it stopped by restarting, engine-status.mjs): nothing in it to fix
+export const forLadder=x=>alertable(x)&&!x.engine&&!['system','alerts','customer'].includes(x.kind)&&x.topic!=='health|aqeelos|load'&&(x.kind==='group'||!personNeed(x));
 
 // the engine's failed-turn lines → per agent: failed turns in the window, how many were sent again by themselves and
 // worked, the most common cause, and the failures in the last hour that nobody recovered
@@ -119,6 +120,7 @@ export function overview(agents,items,drops,nameOf=a=>a){const rows=agents.map(a
  for(const x of items){if(['invite','ticket','access'].includes(x.kind))continue;const base=x.agent?String(x.agent).split('--')[0]:null;(base&&idx.get(base)||(base?null:sys))?.problems.push(x)}
  for(const r of rows)r.ok=!r.problems.length;const list=[...rows.filter(r=>!r.ok),...rows.filter(r=>r.ok)];if(sys.problems.length)list.unshift({...sys,ok:false});return list}
 
+const SELF_PER_HOUR=3;   // self-runs one agent may start from Health in an hour (9 Dec 2026)
 export function createAgentHealth({postingLine=async()=>null,pluginLine=()=>null,DATA,HERMES_HOME,bottlenecks,items,listAgents,nameOf,botToken,engineUp,python,tellOwner=null,link,quiet=()=>null,fixFirst=null,fileIssue=null,healthGone=null,customerTools=null,kirimdevAgents=async()=>[],memInfo=readMem,ps=readPs,fwFile=null,fwScript=ROOT_SCRIPT,fetchJson=(u,o)=>fetch(u,{...o,signal:AbortSignal.timeout(15000)}).then(r=>r.json())}){
  const FILE=path.join(DATA,'agent-health.json');let st=null;
  const load=async()=>{if(!st){st=await readStore(FILE);st.told||={};st.seen||={};st.groups||={}}return st};
@@ -213,10 +215,19 @@ print(json.dumps(out))`;
   // Owner's ladder: a problem in one agent's own work goes to that agent first (fixFirst: a run of its own); only if it
   // is still there 45 minutes later, or the agent cannot run itself, does it go to the fixer.
   st.fixing=undefined;st.ownerTold=undefined;st.filed||={};st.selfTried||={};const curKeys=new Set(),toFile=[],now=Date.now();
-  for(const x of all.filter(forLadder)){const k=alertKey(x);if(curKeys.has(k))continue;curKeys.add(k);if(!st.told[k]||st.filed[k]||quiet(x.agent||null)==='test')continue;
+  // 9 Dec 2026 (Elkiya: 124 of 129 self-runs failed in 48 h, "Gateway starting" / "did not answer"): while the engine itself is in
+  // trouble (restarting, frozen, stopped, or was in the last 20 minutes) nothing climbs the ladder. The problems it causes (schedules
+  // stopped, Telegram not connected) are not the agents' fault, a self-run cannot start anyway, and each try adds load to the engine.
+  // They stay listed and climb once it is well again. An agent also starts at most SELF_PER_HOUR runs of its own an hour; a
+  // further problem in that hour goes straight to the fixer's queue, as one the agent cannot fix itself.
+  const engineOk=await engineUp().catch(()=>true);if(!engineOk)console.log('health: the engine is in trouble, the ladder waits');st.selfStarts||={};
+  for(const x of all.filter(forLadder)){const k=alertKey(x);if(curKeys.has(k))continue;curKeys.add(k);if(!st.told[k]||st.filed[k]||quiet(x.agent||null)==='test'||!engineOk)continue;
    // urgent (aqeelOS's own tool server): no agent can fix aqeelOS's code, so straight to the fixer
-   if(fixFirst&&x.agent&&!x.data?.urgent&&!st.selfTried[k]){try{await fixFirst(String(x.agent).split('--')[0],x);st.selfTried[k]=now;console.log('health: '+x.agent+' fixes it itself first: '+k);continue}catch(e){console.log('health: '+x.agent+' cannot fix it itself ('+e.message+')')}}
+   const ag=x.agent?String(x.agent).split('--')[0]:null,recent=(st.selfStarts[ag]||[]).filter(t=>now-t<3600e3);
+   if(fixFirst&&ag&&!x.data?.urgent&&!st.selfTried[k]&&recent.length<SELF_PER_HOUR){
+    try{await fixFirst(ag,x);st.selfTried[k]=now;st.selfStarts[ag]=[...recent,now];console.log('health: '+x.agent+' fixes it itself first: '+k);continue}catch(e){console.log('health: '+x.agent+' cannot fix it itself ('+e.message+')')}}
    if(st.selfTried[k]&&now-st.selfTried[k]<45*60e3)continue;toFile.push(x)}
+  for(const a of Object.keys(st.selfStarts)){st.selfStarts[a]=st.selfStarts[a].filter(t=>now-t<3600e3);if(!st.selfStarts[a].length)delete st.selfStarts[a]}
   for(const m of [st.filed,st.selfTried])for(const k of Object.keys(m))if(!curKeys.has(k)){if(m===st.selfTried&&!st.filed[k])console.log('health: fixed by the agent itself: '+k);delete m[k]}
   for(const x of toFile){const k=alertKey(x);if(!fileIssue){console.log('health: found (no fixer): '+k);continue}
    try{const r=await fileIssue({agent:x.agent?String(x.agent).split('--')[0]:'default',affects:x.agent?[]:['aqeelos'],source:'health',healthKey:k,what:'Health check ('+(x.kind||'problem')+')',

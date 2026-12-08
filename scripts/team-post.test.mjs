@@ -29,3 +29,9 @@ test('nothing is kept when Telegram did not take the post; a failed mirror never
  const bad=await make({mirrorOut:'Traceback'});assert.equal(await bad.P.send('cove-support',-1,2,'x',{preview:false}),77);await bad.mirrored;await new Promise(r=>setImmediate(r));
  assert.equal(bad.sent[0][1].disable_web_page_preview,true);assert.ok(bad.logs.some(l=>/not kept in the topic/.test(l)));
  const off=await make({live:false});assert.equal(await off.P.send('cove-support',-1,2,'x'),false);assert.equal(off.sent.length,0)});
+
+// 7 Dec 2026: a forward "not forwarded to … topic 3" said nothing more; Telegram's own reason is logged
+test('a post Telegram refuses is logged with its reason',async()=>{const H=await mkdtemp(path.join(tmpdir(),'tp-'));await mkdir(path.join(H,'profiles','cove-support'),{recursive:true});
+ await writeFile(path.join(H,'profiles','cove-support','.env'),'TELEGRAM_BOT_TOKEN=123:abc\n');const logs=[];
+ const P=createTeamPost({HERMES_HOME:H,homeOf:a=>path.join(H,'profiles',a),live:true,python:async()=>null,log:m=>logs.push(m),fetchFn:async()=>({ok:false,status:400,json:async()=>({ok:false,description:'Bad Request: message thread not found'})})});
+ assert.equal(await P.send('cove-support',-1001,3,'x'),false);assert.ok(logs.some(l=>/cove-support to -1001 topic 3 refused: 400 Bad Request: message thread not found/.test(l)),logs.join('\n'))});

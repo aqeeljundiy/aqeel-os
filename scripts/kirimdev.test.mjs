@@ -8,6 +8,10 @@ import {createHmac} from 'node:crypto';
 import {createDocLinks} from '../app/doc-links.mjs';
 import {createRepeatLookup} from '../app/repeat-customer.mjs';
 import {createKirimdev,verifySignature,parseInbound,parseSent,splitReply,withCaptions,parseApproval,parseRelease,chunkText} from '../app/kirimdev.mjs';
+import {teamTalk} from '../app/kirim-guard.mjs';
+// the line's own handoff text says it goes to the team, so the customer reads the neutral one (8 Dec 2026)
+const NEUTRAL={id:{handoff:'Baik kak, sebentar ya saya cek dulu 🙏',wait:'Mohon maaf menunggu ya kak 🙏 Sebentar lagi saya kabari.'}};
+const HANDED=b=>b===NEUTRAL.id.handoff&&!teamTalk(b);
 
 test('configured protocol tools are explained without treating an old payment as protocol evidence',async()=>{
  const t=await make({extra:{protocolPdf:{baseUrl:'https://member.example.com',email:'staff@example.com',secret:'MEMBER_PASSWORD'}}});
@@ -144,7 +148,7 @@ test('Live answers everyone; a bad signature, an old one and a repeated event id
 test('a handoff goes to the Telegram topic and the customer is told; reset starts the chat again',async()=>{const t=await make({agentSays:'HANDOFF: COA question'});
  await t.post(meta('628123','ada COA?'));await t.settle();
  assert.equal(t.posts.length,1);assert.deepEqual(t.posts[0].slice(0,3),['cove-support',-100,3]);assert.equal(t.told.length,0);assert.match(t.posts[0][3],/\+628123/);assert.match(t.posts[0][3],/@team/);
- assert.match(t.sent[0].text.body,/teruskan ke tim/);
+ assert.ok(HANDED(t.sent[0].text.body),t.sent[0].text.body);
  await t.post(meta('628123','reset'));await t.settle();assert.match(t.sent.at(-1).text.body,/Test reset/);assert.equal(t.asked.length,1)});
 
 test('whatsapp_reply: only to someone who wrote in the last 24 hours, a tester while in Test',async()=>{const t=await make();
@@ -164,7 +168,7 @@ test('a failed handoff post tells the customer nothing, tells the owner, and is 
  assert.equal(t.posts.length,1);assert.equal(t.sent.length,0);assert.equal(t.told.length,1);assert.match(t.told[0],/could not post a handoff/);
  await t.k._tick();assert.equal(t.posts.length,1,'not before its time');
  t.later(61e3);await t.k._tick();assert.equal(t.posts.length,2);assert.equal(t.sent.length,0);assert.equal(t.told.length,1,'the owner is told once');
- t.tg.ok=true;t.later(5*60e3+1);await t.k._tick();assert.equal(t.posts.length,3);assert.equal(t.sent.length,1);assert.match(t.sent[0].text.body,/teruskan ke tim/);
+ t.tg.ok=true;t.later(5*60e3+1);await t.k._tick();assert.equal(t.posts.length,3);assert.equal(t.sent.length,1);assert.ok(HANDED(t.sent[0].text.body),t.sent[0].text.body);
  // an hour on, nobody answered: the handoff is not posted again, the team is reminded once in their topic (audit H7)
  t.later(3600e3);await t.k._tick();assert.equal(t.posts.length,4);assert.match(t.posts[3][3],/NO REPLY SENT[\s\S]*no answer after 30 minutes[\s\S]*wa\.me\/628123/);
  t.later(3600e3);await t.k._tick();assert.equal(t.posts.length,4,'reminded once')});
@@ -357,10 +361,10 @@ test('a delivery check first opens the window from the main WhatsApp, and says s
 test('after a handoff the agent stays silent: only the wait text goes out, the agent is never asked to answer the handed-off question (audit H4)',async()=>{
  const t=await make({agentSays:q=>/NOTE: you handed|Do not hand off again/.test(q)?'Untuk COA bisa saya bantu kak':'HANDOFF: wants a person',extra:{humanWaitMin:5,humanWaitText:'Halo Kak, tim kami masih sibuk 🙏'}});
  await t.post(meta('628123','mau ngomong sama orang'));await t.settle();
- assert.equal(t.posts.length,1);assert.match(t.sent.at(-1).text.body,/teruskan ke tim/);const n=t.sent.length,runs=t.asked.length;
+ assert.equal(t.posts.length,1);assert.ok(HANDED(t.sent.at(-1).text.body),t.sent.at(-1).text.body);const n=t.sent.length,runs=t.asked.length;
  t.later(4*60e3);await t.k._tick();await t.settle();assert.equal(t.sent.length,n,'not before 5 minutes');
  t.later(2*60e3);await t.k._tick();await t.settle();
- assert.deepEqual(t.sent.slice(n).map(b=>b.text.body),['Halo Kak, tim kami masih sibuk 🙏'],'exactly the wait text');assert.equal(t.asked.length,runs,'the agent was not run again');
+ assert.deepEqual(t.sent.slice(n).map(b=>b.text.body),[NEUTRAL.id.wait],'the wait text, without the team in it');assert.equal(t.asked.length,runs,'the agent was not run again');
  assert.ok(!t.asked.some(x=>/Do not hand off again|continue helping the customer yourself/.test(x[1])));
  // the customer writes again while the chat is with the team: kept, the team's alert is refreshed, the agent still does not answer
  t.later(11*60e3);await t.post(meta('628123','halo? ada orang?','m2'));await t.settle();
@@ -426,6 +430,11 @@ test('a check before sending cut by a restart does not count as held',async()=>{
  let n=0;const t=await make({kd:{engineRestarting:async()=>true},agentSays:'Halo kak',reviewReply:async()=>{if(++n===1)throw Error('the agent stopped (SIGINT): {"ok":true}');return '{"ok":true}'}});
  await t.post(meta('628123','tolong','m1'));await t.settle();
  assert.equal(t.posts.length,0,'no "held twice" handoff');assert.ok(t.sent.some(b=>/Halo kak/.test(b.text?.body||'')))});
+test('a run that failed while the engine\'s own records show it restarting or frozen waits like a restart, whatever its text said: not handed to the team as the agent stopping (7 Dec 2026)',async()=>{
+ let runs=0,trouble=true;const t=await make({kd:{engineTrouble:async()=>trouble},agentSays:async()=>{runs++;if(runs<=3)throw Error('the agent stopped (1)');trouble=false;return 'Halo kak'}});
+ await t.post(meta('628123','tolong','m1'));for(let i=0;i<3;i++)await t.settle();
+ assert.equal(runs,4);assert.ok(!t.posts.some(x=>/agent stopped 3 times/.test(String(x[3]))),'not handed to the team');
+ assert.ok(t.sent.some(b=>/Halo kak/.test(b.text?.body||'')),'answered once the engine was back')});
 test('the wait is only while a restart is under way; an engine that stays down for 10 minutes ends as before (the agent stopped), not in an endless wait',async()=>{
  let runs=0;const t=await make({kd:{engineRestarting:async()=>true},agentSays:async()=>{runs++;throw Error('Gateway did not answer session.create')}});
  await t.post(meta('628123','tolong','m1'));for(let i=0;i<5;i++)await t.settle();
@@ -519,7 +528,7 @@ test('held twice: the customer gets nothing wrong, a person gets the chat with t
  await t.post(meta('628777','ada yang pesan paket ini?',undefined,'cnv_Q'));await t.settle();
  assert.equal(t.asked.length,2,'one more try, not more');assert.equal(t.posts.length,1);assert.match(t.posts[0][3],/^❓ HANDOFF[\s\S]*exit guard stopped[\s\S]*Held text \(NOT sent to the customer\):[\s\S]*Budi Santoso/);
  // the customer hears only the line's own "passed on" text
- assert.equal(t.sent.length,1);assert.match(t.sent[0].text.body,/teruskan ke tim/);assert.ok(!JSON.stringify(t.sent).includes('Budi'))});
+ assert.equal(t.sent.length,1);assert.ok(HANDED(t.sent[0].text.body),t.sent[0].text.body);assert.ok(!JSON.stringify(t.sent).includes('Budi'))});
 test('another customer\'s number never leaves through whatsapp_reply either; the customer\'s own number and a number the line allows do (audit C1)',async()=>{
  const t=await make({mode:'live',extra:{guard:{phones:['0812-0000-3333']}}});await t.post(meta('6281200001111','halo, nomor saya 0812-0000-1111'));await t.settle();const n=t.sent.length;
  await assert.rejects(t.k.reply('cove-support','6281200001111','Kemarin ada yang pesan juga, nomornya 0812-0000-2222 kak'),/not sent to the customer \(a phone number that is not this customer/);assert.equal(t.sent.length,n);
@@ -917,3 +926,27 @@ test('a wait text sent for a message during the hold is not sent again when the 
  t.later(2*60e3);await t.post(meta('628999','gimana kak?','r2','cnv_Z'));await t.settle();
  t.later(4*60e3);await t.k._tick();await t.settle();
  assert.deepEqual(t.sent.slice(n).map(b=>b.text.body),['W'],'the wait text once')});
+
+// i251ecb54 (7 Dec 2026): the check raised a new small point after the first was fixed and the chat went to the team; a reviewer-only
+// hold now gets one more rewrite, and the third hold still goes to the team with nothing sent
+test('a reviewer hold gets one more rewrite when the second look raises a new point; the third hold goes to the team',async()=>{let n=0;
+ const t=await make({mode:'live',agentSays:q=>'Halo kak '+(++n),reviewReply:async(a,prompt)=>/Halo kak 3/.test(prompt)?'{"ok":true}':'{"ok":false,"problems":["point '+n+'"]}'});
+ await t.post(meta('628123','pesan 2 ya'));await t.settle();
+ assert.equal(t.asked.length,3);assert.match(t.asked[2][1],/point 2/);assert.deepEqual(t.sent.map(b=>b.text?.body),['Halo kak 3']);assert.equal(t.posts.length,0);
+ const u=await make({mode:'live',agentSays:'Halo kak',reviewReply:async()=>'{"ok":false,"problems":["misreads the quantity"]}'});
+ await u.post(meta('628124','pesan 2 ya'));await u.settle();
+ assert.equal(u.asked.length,3,'two rewrites, not more');assert.ok(!u.sent.some(b=>b.text?.body==='Halo kak'));assert.ok(u.posts.some(x=>/stopped the agent.s reply 3 times/.test(String(x[3]))))});
+
+// B7 (7 Dec 2026): customer tools are called by name, so a shipping question went to the team while order_status sat unused
+test('a line with a store is told to check order_status for a shipping question; a line without one is not',async()=>{
+ const t=await make({extra:{websiteForm:{baseUrl:'https://shop.example.com'}}});await t.post(meta('628123','paket saya udah dikirim belum?'));await t.settle();
+ assert.match(t.asked[0][1],/call order_status first and answer from it/);
+ const u=await make({});await u.post(meta('628123','paket saya udah dikirim belum?'));await u.settle();
+ assert.doesNotMatch(u.asked[0][1],/order_status/)});
+
+// 8 Dec 2026: Randy's chat waited on a gateway kept busy by background schedules; a busy engine now tells the run queue customers come first
+test('a busy engine tells the run queue customers are waiting; the first good answer ends it',async()=>{
+ let down=true;const busy=[];const t=await make({health:true,kd:{engineBusy:ms=>busy.push(ms)},agentSays:async()=>{if(down)throw Error('Gateway did not answer session.create');return 'Halo kak'}});
+ await t.post(meta('628123','tolong','m1'));const fns=[...t.due.values()];t.due.clear();await Promise.all(fns.map(f=>f()));
+ assert.ok(busy.length>=1&&busy.every(x=>x===undefined),'held while the engine is busy: '+JSON.stringify(busy));
+ down=false;await t.settle();assert.equal(busy.at(-1),0,'cleared by the good answer')});
