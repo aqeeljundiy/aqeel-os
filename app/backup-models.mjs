@@ -6,7 +6,7 @@
 //     agent is signed in to and that work (not signed out, key not rejected, not out of credit), each with the model picked
 //     on the Models page or else that provider's strongest model, and only models the agent owner's role allows. The engine
 //     tries them in order after 3 failed tries on the current one, for that one reply, and starts on the agent's own model
-//     again next turn. Kept in sync every 5 minutes, at start and after every change on the Models page. A list someone
+//     again next turn. Kept in sync every 15 minutes (5 until 9 Dec 2026), at start and after every change on the Models page. A list someone
 //     made by hand (hermes fallback add) is left alone.
 //   - the outage switch: the agents' engine logs are read every minute. 3 failed replies (every try used) within 10 min, or
 //     8 dropped connections within 10 min, on one provider: the agents on it move to their first backup through the same
@@ -30,6 +30,7 @@ import {execFile} from 'node:child_process';
 import path from 'node:path';
 
 export const PLUGIN='claude-subscription-directsdk-experimental';
+export const SYNC_EVERY=15*60e3;   // backup lists kept in sync (9 Dec 2026: was 5 min)
 export const RULES={window:10*60e3,fails:3,drops:8,clean:15*60e3,oks:2,hold:20*60e3,probeEvery:5*60e3,again:2*3600e3};
 
 /* ---------- the parts that only decide (tested) ---------- */
@@ -267,7 +268,9 @@ export function createBackupModels({DATA,HERMES_HOME,live=false,agents,acc,readC
    await tell(t.text,{topic:'route|'+f.agent,detail:t.detail}).catch(e=>console.warn('backup models: telling the owner',e.message))}
   for(const a of Object.keys(on))if(!cur.some(f=>f.agent===a)){delete on[a];await tell('',{resolve:'route|'+a}).catch(()=>{})}}
  if(live){setInterval(()=>tick().catch(e=>console.warn('backup models',e.message)),60e3).unref();setTimeout(()=>tick().catch(e=>console.warn('backup models',e.message)),30e3).unref();
-  setInterval(()=>sync('every 5 min').catch(e=>console.warn('backup models',e.message)),5*60e3).unref();setTimeout(()=>sync('start').catch(e=>console.warn('backup models',e.message)),60e3).unref()}
+  // every 15 min, not 5 (9 Dec 2026, Elkiya audit): each sync reads every agent's model options from the gateway; a change on the Models page
+  // and the start still sync at once, and the outage switch (tick, every minute) does not wait for it
+  setInterval(()=>sync('every 15 min').catch(e=>console.warn('backup models',e.message)),SYNC_EVERY).unref();setTimeout(()=>sync('start').catch(e=>console.warn('backup models',e.message)),60e3).unref()}
 
  // for System › Health: each agent's backups, a switch going on now, the last ones
  async function status(){await load();const out=[];

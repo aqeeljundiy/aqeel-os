@@ -48,6 +48,7 @@ export const limitNote=(refused,note,now=Date.now())=>refused&&note?.until>now?{
 export const keepQueueKeys=(c,env='')=>{const t=c?.platforms?.telegram,on=(t&&typeof t==='object')||/^TELEGRAM_BOT_TOKEN=\S/m.test(env);
  return on&&c&&(t===null||t===undefined||typeof t==='object')&&t?.extra?.drop_pending_on_cold_boot===undefined?['platforms.telegram.extra.drop_pending_on_cold_boot']:[]};
 export const accountHooks={idle:null,exhausted:null,capped:null,giveSkills:null,trimSkills:null,forgetSkills:null,afterSetup:null,moveOff:null,keyStatus:null,keyCheck:null,held:null,backupSync:null};   // keyStatus/keyCheck: connect.mjs (API keys tested); held/backupSync: backup-models.mjs
+export const OPTIONS_TTL=4*60e3;   // how long one agent's model options answer is reused (9 Dec 2026)
 export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code')}={}){
  const FILE=path.join(DATA,'accounts.json'),LIM_FILE=path.join(DATA,'claude-limits.json');let lims=null;
  const limits=async()=>lims||=await readFile(LIM_FILE,'utf8').then(JSON.parse,()=>({}));
@@ -191,13 +192,21 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
  // subscriptions report windows; one that reports none has unknown room (only pay-per-use counts as 0)
  const SUBS=/subscription|codex|antigravity|agy/i;
  const catalogs=()=>catalogs.c||=createModelCatalog({DATA,options:p=>options(p),allow:async()=>(await load()).allow||[],stats:a=>modelStats(HERMES_HOME,a)});   // the one model list (model-catalog.mjs)
- const options=profile=>fetch(GATE+(!profile||profile==='default'?'':'/p/'+encodeURIComponent(profile))+'/api/model/options',{headers:{authorization:'Bearer '+(process.env.API_SERVER_KEY||'')},signal:AbortSignal.timeout(20000)}).then(r=>{if(!r.ok)throw new Error('options '+r.status);return r.json()});
+ const optionsRaw=profile=>fetch(GATE+(!profile||profile==='default'?'':'/p/'+encodeURIComponent(profile))+'/api/model/options',{headers:{authorization:'Bearer '+(process.env.API_SERVER_KEY||'')},signal:AbortSignal.timeout(20000)}).then(r=>{if(!r.ok)throw new Error('options '+r.status);return r.json()});
+ // 9 Dec 2026 (Elkiya audit: 19,993 /api/model/options reads in 48 h, 0.2-2.9 s each inside the one gateway process that serves every
+ // agent, while the engine froze 40 times): one read per agent at a time, and an answer is reused for OPTIONS_TTL by every caller
+ // (Models page, backup models, routes). fresh: true reads again (nobody needs it today; kept for a sign-in that just changed).
+ const optCache=new Map();
+ const options=(profile,{fresh=false}={})=>{const k=profile||'default',c=optCache.get(k);if(c?.p)return c.p.then(v=>structuredClone(v));
+  if(c?.v&&!fresh&&Date.now()-c.t<OPTIONS_TTL)return Promise.resolve(structuredClone(c.v));
+  const p=optionsRaw(profile).then(v=>{optCache.set(k,{t:Date.now(),v});return v},e=>{if(c?.v)optCache.set(k,{t:c.t,v:c.v});else optCache.delete(k);throw e});
+  optCache.set(k,{t:c?.t||0,v:c?.v,p});return p.then(v=>structuredClone(v))};
  const provCache=new Map();   // agent → {t,v}
  // null when that agent's gateway did not answer (and nothing was read before): callers skip instead of guessing
  async function providers(fresh,profile='default'){const hit=provCache.get(profile);
   // the last answer at once; one read behind the scenes once it is a minute old
   if(hit&&!fresh){if(Date.now()-hit.t>=60000&&!hit.r){hit.r=1;providers(true,profile).catch(()=>{})}return withPics(hit.v,profile)}
-  try{const j=await options(profile);
+  try{const j=await options(profile,{fresh:fresh==='force'});
    const allow=(await load()).allow||[];const v=(j.providers||[]).filter(p=>p.authenticated&&(!SKIP.test(p.slug)||allow.includes(p.slug))&&p.slug!=='gemini-subscription').map(p=>({slug:p.slug,name:p.name,models:p.models||[],
     windows:(p.usage?.windows||[]).map(w=>({label:w.label,used:Math.round(Number(w.used_percent)||0),resets:w.resets_at||null,scope:w.scope||'account'})),details:p.usage?.details||[]}));
    await agyFill(v);await deadFill(v,profile);await withExtras(v,{HERMES_HOME}).catch(()=>{});provCache.set(profile,{t:Date.now(),v});return withPics(v,profile)}catch{if(hit)hit.r=0;return hit?withPics(hit.v,profile):null}}
