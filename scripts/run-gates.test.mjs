@@ -5,6 +5,8 @@ import {mkdtemp,mkdir,writeFile,readFile,readdir,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {holdIn,backoffUntil,runsPerHour,sendLimit,proposalFor,nextHourly,gateBody,createRunGates,GATE_PREFIX} from '../app/run-gates.mjs';
+import {createServer} from 'node:http';
+import {execFile,execFileSync} from 'node:child_process';
 
 const T=Date.parse('2026-11-11T15:00:00Z');
 const sched=expr=>({kind:'cron',expr,display:expr});
@@ -123,3 +125,19 @@ test('check: posting limits skip a posting schedule only, with the reason',async
 test('a broken jobs.json or missing agent never throws',async()=>{
  const {G,H}=await make({sales:[job('p1','plain')]});await writeFile(path.join(H,'profiles','sales','cron','jobs.json'),'{not json');
  assert.deepEqual(await G.install(),[]);assert.match(await G.check('sales','p1'),/wakeAgent/)});
+
+// 9 Dec 2026 (Continue Threads, "Allowed to post for 120 runs, nothing posted"): the answering flow's own script said {"wakeAgent": false} at nearly
+// every firing, so no AI started, and aqeelOS never heard of it. Run for real: bash + curl against a stand-in aqeelOS.
+const hasBash=(()=>{try{return execFileSync('bash',['-c','command -v curl awk grep >/dev/null && echo ok'],{encoding:'utf8'}).trim()==='ok'}catch{return false}})();
+test('the gate script reports back when the schedule\'s own script says no run; its output reaches the engine unchanged',{skip:!hasBash&&'no bash or curl here'},async()=>{
+ const hits=[],srv=createServer((q,r)=>{hits.push(q.url);r.end(/nothing=1/.test(q.url)?'skipped\n{"wakeAgent": false}\n':'aqeelOS run check: clear to run.\n{"wakeAgent": true}\n')});
+ await new Promise(r=>srv.listen(0,'127.0.0.1',r));const port=srv.address().port,U='/run-gate/x/j1/s';
+ try{const d=await mkdtemp(path.join(tmpdir(),'gate-sh-'));
+  const run=async orig=>{await writeFile(path.join(d,'mine.sh'),orig);const f=path.join(d,'aqeelos-gate-j1.sh');await writeFile(f,gateBody({port,agent:'x',jobId:'j1',sig:'s',original:'mine.sh'}),{mode:0o755});hits.length=0;
+   return new Promise(res=>execFile('bash',[f],{encoding:'utf8'},(e,out)=>res({out,code:e?e.code:0})))};
+  assert.deepEqual(await run('#!/bin/bash\necho "nothing waiting"\necho \'{"wakeAgent": false}\'\n'),{out:'nothing waiting\n{"wakeAgent": false}\n',code:0});
+  assert.deepEqual(hits,[U,U+'?nothing=1'],'the "no run" is reported back to aqeelOS');
+  assert.deepEqual(await run('#!/bin/bash\necho "What is waiting now:"\necho \'{"dms":[1]}\'\n'),{out:'What is waiting now:\n{"dms":[1]}\n',code:0});assert.deepEqual(hits,[U],'a run that goes ahead is not');
+  assert.equal((await run('#!/bin/bash\necho \'{"wakeAgent": false}\'\nexit 3\n')).code,3,'a script that fails still fails');assert.deepEqual(hits,[U]);
+  assert.match(gateBody({port,agent:'x',jobId:'j1',sig:'s',original:'aqeelos-posting-gate.sh'}),/exec bash "\$D\/aqeelos-posting-gate\.sh"/,'aqeelOS\'s own posting gate is handed over as before')}
+ finally{srv.close()}});

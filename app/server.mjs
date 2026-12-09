@@ -1935,7 +1935,7 @@ if(LIVE_APP){const effApply=()=>efficiency.apply().then(async c0=>{const c=[];fo
  rec.add('efficient defaults',{run:effApply,reads:['cfg'],why:'was every 10 min'})}
 // Run gates (run-gates.mjs, 11 Nov 2026): every schedule that starts the AI first asks this app whether the run can do
 // anything (the AI service asked for a pause, posting limits, a check of the job's own); if not, no run starts. Same rhythm.
-const runGates=createRunGates({rq:RQ,limitsText:(a,kinds)=>postingLimits.gate(a,{kinds}),strict:a=>conflicts.strict(a),HERMES_HOME,DATA,WORK:path.join(homedir(),'workspaces'),PORT,sig:a=>relay.sig(a),live:LIVE_APP,lock:withFlock,skipAgent:a=>isTestAgent(a),names:a=>agentName(a),rule:()=>installSettings().cadenceRule!==false});
+const runGates=createRunGates({rq:RQ,limits:postingLimits,strict:a=>conflicts.strict(a),HERMES_HOME,DATA,WORK:path.join(homedir(),'workspaces'),PORT,sig:a=>relay.sig(a),live:LIVE_APP,lock:withFlock,skipAgent:a=>isTestAgent(a),names:a=>agentName(a),rule:()=>installSettings().cadenceRule!==false});
 if(LIVE_APP)rec.add('rule conflicts',{run:()=>conflicts.sync(),reads:['jobs'],files:[path.join(DATA,'posting-limits.json')],why:'was every 10 min'});
 // self-retiring schedules (9 Dec 2026, owner's ask after the Elkiya audit): a schedule quiet for a week or failing for its own reason is paused,
 // one bell item and one message from the main agent; resuming it keeps it for good
