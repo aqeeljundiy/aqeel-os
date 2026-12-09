@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {createKirimdevAgent,conversationSession,stoppedWhy,dropEngineNotes,createImageReader,createReviewer} from '../app/kirimdev-agent.mjs';
+import {createKirimdevAgent,conversationSession,stoppedWhy,dropEngineNotes,createImageReader,createReviewer,createThreadRoute,routedThread} from '../app/kirimdev-agent.mjs';
 test('"Gateway connection failed (TimeoutError)" is tried again for customer runs, photos and the review (i2de4c80d)',async()=>{
  const FAIL="aqeelOS couldn't start the model connection: Gateway connection failed; no local fallback (TimeoutError)";
  const DATA=await mkdtemp(path.join(tmpdir(),'kd-conn-'));let n=0;
@@ -85,3 +85,30 @@ test('a gateway too busy for session.resume is tried again on the same thread be
 test('the engine\'s toolset notice never reaches the reply (3 Dec 2026)',()=>{
  assert.equal(dropEngineNotes('Warning: Unknown toolsets: billion-context\nHalo Kak\n---\nWarning: keep this'),'Halo Kak\n---\nWarning: keep this');
  assert.equal(dropEngineNotes(undefined),'')});
+// 9 Dec 2026: a Randy chat begun on Claude kept running on the spent Claude account after aqeelOS moved the agent to GPT via Codex
+test('a chat held on another provider than the agent\'s continues on one thread of the agent\'s provider, and back',async()=>{
+ const DATA=await mkdtemp(path.join(tmpdir(),'kd-route-'));const seen=[];let route={pinned:'claude-subscription-directsdk-experimental',current:'openai-codex'};const asked=[];
+ const run=createKirimdevAgent({DATA,home:DATA,live:true,customer:()=>({begin:()=>'t',end:()=>{}}),routeOf:async(a,t)=>{asked.push(t);if(route==='boom')throw Error('no db');return route},
+  execute:(b,args,o,cb)=>{seen.push(args[args.indexOf('--continue')+1]);cb(null,'ok')}});
+ const s=conversationSession('a','l','c');
+ await run('a','q',{session:s});await run('a','q',{session:s});
+ assert.notEqual(seen[0],s,'the thread held on Claude is not continued');assert.match(seen[0],/^kirimdev-[a-f0-9]{64}$/);assert.equal(seen[1],seen[0],'one stable thread per provider');assert.equal(asked[0],s);
+ await run('a','q',{session:s,run:{line:'l',conversation:'c',phone:'1'}});
+ assert.notEqual(seen[2],seen[0]);assert.notEqual(seen[2],s);assert.match(asked[2],/^kirimdev-[a-f0-9]{64}$/,'the sandboxed thread is the one looked up');assert.notEqual(asked[2],s);
+ route={pinned:'claude-subscription-directsdk-experimental',current:'claude-subscription-directsdk-experimental'};await run('a','q',{session:s});assert.equal(seen[3],s,'back on Claude: the first thread again');
+ route={pinned:'',current:''};await run('a','q',{session:s});assert.equal(seen[4],s,'a new chat: its own thread');
+ route='boom';await run('a','q',{session:s});assert.equal(seen[5],s,'not known: its own thread');
+ assert.equal(routedThread(s,{pinned:'x',current:''}),s,'the agent\'s provider not known: its own thread');
+});
+test('the thread\'s held provider comes from the agent\'s state.db, the agent\'s own from its config',async()=>{
+ const {DatabaseSync}=await import('node:sqlite');const dir=await mkdtemp(path.join(tmpdir(),'kd-db-'));const db=new DatabaseSync(path.join(dir,'state.db'));
+ db.exec('create table sessions(id text primary key,title text unique,model_config text,started_at real)');
+ const put=db.prepare('insert into sessions values(?,?,?,?)');
+ put.run('local-1','kirimdev-old',JSON.stringify({gateway_runtime:{provider:'claude-subscription-directsdk-experimental',api_mode:'x'}}),1);
+ put.run('local-2','kirimdev-flat',JSON.stringify({provider:'openai-codex'}),2);put.run('local-3','kirimdev-bare',null,3);db.close();
+ let reads=0;const r=createThreadRoute({homeOf:a=>a==='gone'?path.join(dir,'nowhere'):dir,readConfig:async()=>{reads++;return {model:{provider:'openai-codex',default:'gpt-6-luna'}}}});
+ assert.deepEqual(await r('a','kirimdev-old'),{pinned:'claude-subscription-directsdk-experimental',current:'openai-codex'});
+ assert.deepEqual(await r('a','kirimdev-flat'),{pinned:'openai-codex',current:'openai-codex'});
+ const n=reads;assert.deepEqual(await r('a','kirimdev-bare'),{pinned:'',current:''});assert.deepEqual(await r('a','kirimdev-new'),{pinned:'',current:''});
+ assert.deepEqual(await r('gone','kirimdev-old'),{pinned:'',current:''});assert.equal(reads,n,'the config is read only for a held thread');
+});
