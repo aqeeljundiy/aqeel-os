@@ -299,3 +299,24 @@ test('Settings and Models: the parts added round the page ask with the page, not
 // 8 Dec 2026: the nightly sweep ran past its 14 minutes and the Health item said "found problems (twice):" with no reason
 test('a page sweep stopped at its time limit says so instead of an empty reason',()=>{const bc=readFileSync(new URL('./box-check.sh',import.meta.url),'utf8');
  assert.match(bc,/sweep\(\)\{ local o; o=\$\(timeout 840 node scripts\/shot\.mjs [^\n]*echo "\$\{o:-it ran out of time \(14 minutes\) before it finished\}"; \}/)});
+
+// 9 Dec 2026 (nightly sweep on Elkiya's test copy: Connections moved 0.052 while it loaded): the card of keys nothing uses sits above
+// the list; its read began only after the list had drawn and the page did not wait for it, so the page was shown without it and the card
+// pushed the list down 123 px when it came. It is asked with the list, and the page is done only once the card is in.
+test('Connections: the card of unused keys is asked with the page and drawn before the page is done (nothing lands above the list later)',async()=>{
+ const asked=[],ans=new Map();
+ const UI=p=>{asked.push(p);return new Promise(r=>ans.set(p,r))};
+ const needs={after(x){x.placed=true;slot=x}};let slot=null;
+ const el={isConnected:true,_rt:0,querySelector:s=>s==='.cn-keys-slot'?slot:s==='.cn-needs-slot'?needs:null,firstElementChild:needs};
+ const Pages={},S={me:{admin:true}},Cx={rows:()=>[]},PAGES={connections:async(p,e)=>{asked.push('page');Pages._cxEl=e;await UI('/ui/connections')}};
+ const document={createElement:()=>({className:'',innerHTML:''})},pageTok=e=>{const t=e._rt;return ()=>e._rt!==t||!e.isConnected};
+ const env=new Function('UI','Pages','S','Cx','PAGES','document','pageTok','icon','esc','st','ident','pretty','del','toast','leave','fail',
+  grab('google-connect.js','Cx.keys=async function(')+'\n'+grab('google-connect.js','{const base=PAGES.connections;PAGES.connections=')+'\nreturn PAGES.connections');
+ const page=env(UI,Pages,S,Cx,PAGES,document,pageTok,()=>'',x=>String(x),()=>'',a=>({name:a}),x=>x,null,null,null,null);
+ let done=false;const run=page({},el).then(()=>{done=true});await tick();
+ assert.deepEqual(asked,['/ui/mcp/keys?all=1','page','/ui/connections'],'the keys are asked before the list is awaited, not after it has drawn');
+ ans.get('/ui/connections')({rows:[]});await tick();
+ assert.equal(done,false,'the page is not done while the card is still on its way (Stage would show it without the card)');
+ ans.get('/ui/mcp/keys?all=1')({keys:[{key:'NOTION_TOKEN',text:'Nothing reads it',agent:'default',used:false}]});await run;
+ assert.ok(slot?.placed&&/1 key nothing uses/.test(slot.innerHTML),'the card is in place when the page is done');
+ assert.equal(asked.filter(p=>p.startsWith('/ui/mcp/keys')).length,1,'asked once')});
