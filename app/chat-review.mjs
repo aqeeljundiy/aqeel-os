@@ -10,6 +10,7 @@ import {mkdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {readStore,writeStore} from './store.mjs';
 import {SYSTEM_ROW} from './escalations.mjs';
+import {MIRROR_LABEL} from './team-post.mjs';
 import {oneCopy} from './one-copy.mjs';
 
 const CHANNELS=['telegram','whatsapp','slack','discord','signal','email','matrix'];
@@ -44,7 +45,9 @@ export function reviewRows(rows,{now=Date.now()/1000,answerWithin=30*60}={}){con
  for(const [sid,l] of by){r.chats.add(sid);let prev=null;
   for(let i=0;i<l.length;i++){const [,src,role,ts,raw,ct]=l[i];if(compact.test(raw))continue;
    if(role==='assistant'){if(NOT_PROCESSED.test(raw)){r.notProcessed++;ex(src,'not processed','',sid,ts)}prev=null;continue}
-   if(SYSTEM_ROW.test(raw))continue;const t=clean(raw);if(!t)continue;
+   // what aqeelOS itself posted in the team's topic (team-post.mjs MIRROR_LABEL: HANDOFF posts and the like) is no team message (9 Dec 2026,
+   // Elkiya: Biomarkers' 8 Dec review counted its own HANDOFF post, "…tool menolak permintaan dan belum bisa…", as an unhappy team chat)
+   if(SYSTEM_ROW.test(raw)||String(raw).trimStart().startsWith(MIRROR_LABEL))continue;const t=clean(raw);if(!t)continue;
    if(prev&&prev.t===t&&Math.abs(ts-prev.ts)<=2){r.doubled++;continue}prev={t,ts};
    if(UNHAPPY.test(t.replace(OWN_SLIP,' '))){r.unhappy++;ex(src,'unhappy',t,sid,ts)}
    const answered=l.slice(i+1).some(y=>y[2]==='assistant'&&y[3]-ts<=answerWithin);

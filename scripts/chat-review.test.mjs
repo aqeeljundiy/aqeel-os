@@ -61,3 +61,8 @@ test('a flagged chat gets a reference the Health item names, and my_flagged_chat
  assert.ok((await open('pixel','')).text.includes(chatRef('team1')+' (unhappy, telegram'),'no ref: the list');
  for(const [a,ref] of [['pixel',chatRef('other')],['pixel','team1'],['someone-else',chatRef('team1')]]){const x=await open(a,ref);assert.equal(x.isError,true,a+' '+ref);assert.ok(!x.text.includes('no review named'))}
 });
+
+test('what aqeelOS posted in the team topic (a HANDOFF post) is no unhappy team message (9 Dec 2026)',async()=>{const {MIRROR_LABEL}=await import('../app/team-post.mjs');
+ const rows=[['g1','telegram','user',1000,MIRROR_LABEL+' ❓ HANDOFF (Gilang, …757) Customer asked: untuk apa? Why: tool menolak permintaan dan belum bisa memberikan referensinya','group'],
+  ['g1','telegram','user',1100,'  '+MIRROR_LABEL+' 🔁 STILL WAITING: masih belum dijawab','group'],['g1','telegram','user',1200,'[xvr] the pricing is wrong','group'],['g1','telegram','assistant',1210,'Fixed','group']];
+ const r=reviewRows(rows,{now:9999});assert.equal(r.unhappy,1,'only the person');assert.deepEqual(r.examples,['unhappy: "[xvr] the pricing is wrong"'])});
