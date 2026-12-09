@@ -8,6 +8,7 @@
 // { "<agent>": {
 //    "currency": "Rp",
 //    "products":  { "<id>": {"name": "Reta 10mg", "price": 3200000, "label": "S-Reta"} },   // label: the sales label set once paid (optional)
+//                 uses: the usage estimate the customer reads, e.g. "Estimasi sekitar 5x pemakaian." (optional; scripts/price-catalog-import.mjs --uses-only)
 //                 a bundle may have "parts": [{"name": "Retatrutide 10mg", "price": 3600000, "label": "S-Reta"}, {"name": "Add On Pen", "price": 1000000}]
 //                 (30 Nov 2026: the kit sheet's stock tracks each item). The customer still pays the product's own price; the parts' prices
 //                 (their normal prices) only share out what the product was charged, in the "lines" of the payment log (quote().sold).
@@ -45,7 +46,7 @@ const cleanParts=p=>{const x=Array.isArray(p?.parts)&&p.parts.length<=10?p.parts
 export function cleanCatalog(c){if(!c||typeof c!=='object'||!c.products||typeof c.products!=='object')return null;const ID=/^[A-Za-z0-9][\w.+-]{0,60}$/;const out={currency:String(c.currency||''),products:{},shipping:{},discounts:{},free:{},fees:{},updated:String(c.updated||''),source:String(c.source||'')};
  // was: the strike-through price (harga coret) the team set, kept when it is above the selling price (19 Nov 2026: the check before sending
  // needs it from here, not from prices typed into a line's settings that go stale when the list changes)
- for(const [id,p] of Object.entries(c.products)){const price=int(p?.price),was=int(p?.was);if(!ID.test(id)||!(price>=0)||!p?.name)continue;out.products[id]={name:String(p.name).slice(0,120),price,...(was>price?{was}:{}),...(p.label&&/^S-/.test(p.label)?{label:String(p.label)}:{}),...cleanParts(p)}}
+ for(const [id,p] of Object.entries(c.products)){const price=int(p?.price),was=int(p?.was);if(!ID.test(id)||!(price>=0)||!p?.name)continue;out.products[id]={name:String(p.name).slice(0,120),price,...(was>price?{was}:{}),...(p.label&&/^S-/.test(p.label)?{label:String(p.label)}:{}),...cleanParts(p),...usesOf(p)}}
  for(const [id,s] of Object.entries(c.shipping||{})){const price=int(s?.price);if(!ID.test(id)||!(price>=0))continue;out.shipping[id]={name:String(s.name||id).slice(0,80),price,...(s.default?{default:true}:{})}}
  for(const [code,d] of Object.entries(c.discounts||{})){const k=String(code).trim().toUpperCase(),pc=Number(d?.percent),am=int(d?.amount);if(!/^[A-Z0-9][A-Z0-9_-]{1,30}$/.test(k))continue;
   if(pc>0&&pc<=100)out.discounts[k]={percent:pc};else if(am>0)out.discounts[k]={amount:am};else continue;
@@ -54,6 +55,20 @@ export function cleanCatalog(c){if(!c||typeof c!=='object'||!c.products||typeof 
  for(const [id,f] of Object.entries(c.free||{}))if(out.products[id]&&int(f?.over)>=0)out.free[id]={over:int(f.over),max:Math.max(1,int(f.max)||1)};
  if(Number(c.fees?.card?.percent)>0&&Number(c.fees.card.percent)<=20)out.fees.card={percent:Number(c.fees.card.percent)};
  return Object.keys(out.products).length?out:null}
+
+// uses: the usage estimate the team keeps beside the price (Continue's sheet tab "Continue - Usage Estimates"). 9 Dec 2026: Randy's rules sent
+// him to that tab, the check before sending never saw it and held "Estimasi sekitar 5x pemakaian." as unsupported, and quiz leads went to the
+// team with no recommendation (Amri: "ga mau kirim rekomendasi padahal udah ada semua"). Kept here, quote_order's list and the check read one copy.
+const usesOf=p=>{const u=String(p?.uses??'').replace(/\s+/g,' ').trim().slice(0,120);return u?{uses:u}:{}};
+// rows of a usage-estimate list: "name | 5 | Estimasi sekitar 5x pemakaian." (tabs or | between cells; a header row has no number). The wording
+// is what the customer reads; a bare number becomes "<n>x". A row whose number and wording disagree is left out and named (the Continue tab's
+// SS-31 row said 5 and "20x", 9 Dec 2026): a wrong estimate sent to a customer is worse than a question to the team.
+export function parseUses(text){const uses={},odd=[],num=x=>parseFloat(String(x).replace(',','.'));
+ for(const row of String(text||'').split(/\r?\n/)){const c=row.split(/\t|\|/).map(x=>x.trim()).filter(Boolean);if(c.length<2)continue;const name=c[0].replace(/^[-*]\s*/,'');
+  const n=c.slice(1).find(x=>/^\d+(?:[.,]\d+)?\s*x?$/i.test(x)),w=c.slice(1).find(x=>/[a-z]{3}/i.test(x)&&/\d/.test(x)&&!/^rp/i.test(x));if(!n&&!w)continue;
+  const wn=w&&(w.match(/(\d+(?:[.,]\d+)?)\s*x\b/i)||[])[1];if(n&&wn&&num(n)!==num(wn)){odd.push(name);continue}
+  uses[name]=(w||num(n)+'x').slice(0,120)}
+ return {uses,odd}}
 
 // the price of an order, from the list alone. order: {items:[{id,qty,free?}], shipping, discount, kind}
 export function quote(cat,order={},{now=Date.now()}={}){const fail=why=>({ok:false,why});if(!cat)return fail('This line has no price list.');
@@ -90,7 +105,7 @@ export function quoteText(q,cur=''){if(!q.ok)return q.why;
   ...(q.discount?['Discount '+q.discount.code+(q.discount.percent?' ('+q.discount.percent+'%)':'')+': -'+money(q.discount.amount,cur)]:[]),
   ...(q.shipping?['Shipping ('+q.shipping.name+'): '+(q.shipping.price?money(q.shipping.price,cur):'free')]:[]),'TOTAL: '+money(q.total,cur),
   ...(q.fee?['Card fee '+q.feePercent+'%: '+money(q.fee,cur),'TOTAL PAID BY CARD: '+money(q.charge,cur)]:[])].join('\n')}
-export const listText=(cat,cur=cat?.currency||'')=>!cat?'This line has no price list in aqeelOS.':['PRODUCTS (id: name, price)',...Object.entries(cat.products).map(([id,p])=>id+': '+p.name+', '+money(p.price,cur)),
+export const listText=(cat,cur=cat?.currency||'')=>!cat?'This line has no price list in aqeelOS.':['PRODUCTS (id: name, price, usage estimate where the team gave one)',...Object.entries(cat.products).map(([id,p])=>id+': '+p.name+', '+money(p.price,cur)+(p.uses?', '+p.uses:'')),
  ...(Object.keys(cat.shipping).length?['SHIPPING (id: name, price)',...Object.entries(cat.shipping).map(([id,s])=>id+': '+s.name+', '+money(s.price,cur))]:[]),
  ...(Object.keys(cat.discounts).length?['PROMO CODES: '+Object.entries(cat.discounts).map(([c,d])=>c+' ('+(d.percent?d.percent+'%':money(d.amount,cur))+(d.until?', until '+d.until:'')+')').join(', ')]:['PROMO CODES: none']),
  ...(Object.keys(cat.free).length?['FREE ITEMS: '+Object.entries(cat.free).map(([id,f])=>id+' when the paid products reach '+money(f.over,cur)).join(', ')]:[]),

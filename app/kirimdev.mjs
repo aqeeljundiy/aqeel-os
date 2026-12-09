@@ -562,7 +562,12 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
   // with the team's strike-through price (coret) where the list has one: it can break the line's general rule on purpose (the pen's fixed
   // ~Rp1.500.000~), and coming from the list it stays right when the team changes a price (19 Nov 2026; before, it was typed into reviewFacts)
   const cur=cat?.currency||line.payment?.currency||'Rp';
-  if(pl.length)facts.push('Prices in the price list aqeelOS charges from (a price or strike-through price that matches this list is right, even where it breaks a general rule): '+pl.map(x=>x.name+' '+money(x.price,cur)+(x.was?' (coret '+money(x.was,cur)+')':'')).join('; ')+'.');
+  // and the team's usage estimate per product, and the list's promo codes as quote_order takes them off: the check held Randy's "Estimasi
+  // sekitar 5x pemakaian." from the team's sheet as unsupported and IG5 on the Reta + pen bundle as not allowed (both are the team's rules),
+  // and quiz leads went to the team without a recommendation (9 Dec 2026, Amri: "ga mau kirim rekomendasi padahal udah ada semua")
+  if(pl.length)facts.push('Prices in the price list aqeelOS charges from (a price, strike-through price or usage estimate that matches this list is right, even where it breaks a general rule): '+pl.map(x=>x.name+' '+money(x.price,cur)+(x.was?' (coret '+money(x.was,cur)+')':'')+(x.uses?' ['+x.uses+']':'')).join('; ')+'.');
+  const dc=Object.entries(cat?.discounts||{}).slice(0,20);
+  if(dc.length)facts.push('Promo codes of that price list; quote_order and create_payment take a valid one off every product of the order, promo bundles included, so a reply that counts one on a bundle is right: '+dc.map(([c,d])=>c+' '+(d.percent?d.percent+'%':money(d.amount,cur))+(d.on==='total'?' off the total with shipping':'')+(d.min?' from '+money(d.min,cur):'')+(d.until?' until '+d.until:'')).join('; ')+'.');
   let r;try{r=parseReview(await reviewReply(agent,reviewPrompt({newMessages,history,draft:g.parts,language:line.language||'',facts})))}
   catch(e){if(providerUnavailable(e.message,{now:now()})||engineDown(e.message))throw e;r={ok:false,problems:['the reply could not be checked before sending ('+String(e.message).slice(0,120)+')']}}
   if(r.ok)return g;log('kirimdev '+agent+': the check before sending held a reply: '+r.problems.join(' | ').slice(0,300));

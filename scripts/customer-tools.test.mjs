@@ -106,7 +106,14 @@ test('a payment whose delivery to the customer failed is not "made": not counted
 });
 
 // ---- customer-safety audit, 12 Nov 2026: C2 (the amount comes from code), H2 (no direct sends), H8a (one member), M9, C1 (past chats)
-import {quote,formTotal,splitAmounts,parsePriceList,parseMoney,cleanCatalog} from '../app/price-catalog.mjs';
+import {quote,formTotal,splitAmounts,parsePriceList,parseMoney,cleanCatalog,parseUses,listText} from '../app/price-catalog.mjs';
+// 9 Dec 2026: the team's usage estimate per product lives in the price list, so quote_order's list and the check before sending both have it
+test('a usage estimate is kept on a product and shown in the list; a sheet row whose number and wording disagree is left out',()=>{
+ const c=cleanCatalog({currency:'Rp',products:{'reta-10mg':{name:'Reta 10mg',price:3200000,uses:'  Estimasi sekitar 5x   pemakaian. '},pen:{name:'Pen',price:1000000,uses:''}}});
+ assert.equal(c.products['reta-10mg'].uses,'Estimasi sekitar 5x pemakaian.');assert.equal('uses' in c.products.pen,false);
+ assert.match(listText(c),/reta-10mg: Reta 10mg, Rp3\.200\.000, Estimasi sekitar 5x pemakaian\./);
+ const u=parseUses('Product + size\tUsage estimate (x)\tCustomer wording\tPromo price (Rp)\nReta 10mg\t5\tEstimasi sekitar 5x pemakaian.\tRp3,200,000\r\nSS-31 10mg | 5 | Estimasi sekitar 20x pemakaian.\nTesamorelin 10mg | 20\nnothing | here');
+ assert.deepEqual(u,{uses:{'Reta 10mg':'Estimasi sekitar 5x pemakaian.','Tesamorelin 10mg':'20x'},odd:['SS-31 10mg']})});
 import {createPaymentProviders} from '../app/payment-providers.mjs';
 import {createAgentKeys} from '../app/agent-keys.mjs';
 const CAT=cleanCatalog({currency:'Rp',products:{'reta-10mg':{name:'Reta 10mg',price:3200000,label:'S-Reta'},'reta-30mg':{name:'Reta 30mg',price:6000000},pen:{name:'Premium Reusable Pen',price:1000000,label:'S-Pen'},'bac-water':{name:'Bacteriostatic Water',price:300000}},
