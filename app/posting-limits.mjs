@@ -161,13 +161,19 @@ export function createPostingLimits({DATA,WORK,HERMES_HOME,PORT,live=true,reconn
  const stoppedFor=async(a,r,kind)=>{const rk=ruleFor(r,kind);return rk?stopped(a,rk):false};
  const normKind=(k,r)=>KINDS.includes(String(k||'').toLowerCase())?String(k).toLowerCase():defaultKind(r);
  // kinds: the kinds this run's schedule posts (run-gates.mjs); none = the posting gate script of the whole agent
- async function gate(a,{kinds=null}={}){const r=await rulesOf(a);if(!r?.on)return 'aqeelOS posting limits are off for this agent: no post this run.\n{"wakeAgent": false}';
+ // job: the schedule the run gate asks for (logged with the entry, so noRun() can take back the one of a firing that started no run)
+ async function gate(a,{kinds=null,job=null}={}){const r=await rulesOf(a);if(!r?.on)return 'aqeelOS posting limits are off for this agent: no post this run.\n{"wakeAgent": false}';
   const l=await entries(a);let text,d0;
   if(!(kinds&&kinds.length)&&!hasSubjects(r)){const d=decide(r,l,{now:now(),stopped:await stopped(a,r)});d0=d;text=gateText(r,d)}
   else{const ks=kinds&&kinds.length?kinds:KINDS.filter(k=>r.subjects[k]),list=[];
    for(const k of ks)list.push({kind:k,d:decideKind(r,l,k,{now:now(),stopped:await stoppedFor(a,r,k)}),rule:ruleFor(r,k)});
    const j=jobDecision(list);d0={allow:j.allow,n:Math.max(0,...list.map(x=>x.d.allow?x.d.n:0)),reason:j.reason};text=gateTextKinds(list,j)}
-  await load();db.gates[a]={at:now(),allow:d0.allow,n:d0.n,reason:d0.reason};db.gateLog[a]=[...(db.gateLog[a]||[]),{at:now(),allow:d0.allow,n:d0.n}].filter(g=>now()-g.at<48*3600e3).slice(-120);await save();return text}
+  await load();db.gates[a]={at:now(),allow:d0.allow,n:d0.n,reason:d0.reason};db.gateLog[a]=[...(db.gateLog[a]||[]),{at:now(),allow:d0.allow,n:d0.n,...(job?{job:String(job)}:{})}].filter(g=>now()-g.at<48*3600e3).slice(-120);await save();return text}
+ // 9 Dec 2026 (Continue Threads, "Allowed to post for 120 runs, nothing posted"): its answering flow was let through by the run gate every 10
+ // minutes and its own check then said nothing to do, so no AI started; each firing still stood here as a run allowed to post. The run gate
+ // calls this when a firing it let through ended that way: that firing's entry goes, so silentPosting() counts only runs that could post.
+ async function noRun(a,job){await load();const l=db.gateLog[a]||[];let i=l.length;while(i--&&l[i].job!==String(job));
+  if(i<0||now()-l[i].at>6*3600e3)return false;l.splice(i,1);await save();return true}
 
  // the same decision as the gate, for a script that posts without a model (12 Nov 2026, the comment queue): numbers, no text, nothing logged as a gate call
  async function allowNow(a,kind){const r=await rulesOf(a);if(!r?.on)return {allow:false,n:0,reason:'aqeelOS posting limits are off for this agent'};
@@ -360,4 +366,4 @@ export function createPostingLimits({DATA,WORK,HERMES_HOME,PORT,live=true,reconn
   // every other signature in the agents' folders too (relay-heal.mjs), so none of them can go stale after a key rotation
   if(live&&heal){const r=await heal.sweep().catch(e=>({changed:[],failed:[],err:e.message}));if(r.changed.length)log('relay keys: '+r.changed.length+' file(s) in the agents folders carried an old signature and were made again')}}
  const usesLimits=async a=>!!(await rulesOf(a))?.on;
- return {gate,allowNow,guard,mark,record,withdraw,line,tick,view,set,ensure,staleKey,usesLimits,gateName,silence:async a=>{silenceAt.delete(a);const r=await rulesOf(a);if(r?.on)await silence(a,r,await entries(a))}}}
+ return {gate,noRun,allowNow,guard,mark,record,withdraw,line,tick,view,set,ensure,staleKey,usesLimits,gateName,silence:async a=>{silenceAt.delete(a);const r=await rulesOf(a);if(r?.on)await silence(a,r,await entries(a))}}}

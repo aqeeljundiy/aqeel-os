@@ -160,10 +160,15 @@ export function gateBody({port,agent,jobId,sig,original,posting=false}){const U=
   '  cpass=$(printf \'%s\\n\' "$cout" | awk \'NF\' | sed \'$d\' | head -c 20000)',
   'fi',
   'if [ -n "$cpass" ]; then printf "What the check of this schedule printed just now (it has run; do not run it again):\\n%s\\n" "$cpass"; fi',
-  ...(original&&!posting?['exec bash "$D/'+original+'"']
+  // 9 Dec 2026 (Continue Threads, "Allowed to post for 120 runs, nothing posted"): the answering flow's own script said {"wakeAgent": false} at
+  // nearly every 10-minute firing, so no AI started, but aqeelOS had already logged the run as allowed to post and never heard otherwise.
+  // A script of the person's now reports that "no run" back (?nothing=1, as an own check does). The posting gate is aqeelOS's own and logs its own answer.
+  ...(original&&!posting?(original===POSTING_GATE?['exec bash "$D/'+original+'"']:['o=$(bash "$D/'+original+'"); rc=$?','[ -n "$o" ] && printf \'%s\\n\' "$o"',
+    'if [ "$rc" = 0 ] && printf \'%s\\n\' "$o" | awk \'NF\' | tail -n 1 | grep -q \'"wakeAgent": *false\'; then curl -sf -m 15 "$U?nothing=1" >/dev/null 2>&1; fi','exit $rc'])
    :['[ -n "$out" ] || out=$(printf \'aqeelOS run check: clear to run.\\n{"wakeAgent": true}\')','printf \'%s\\n\' "$out"']),''].join('\n')}
 
-export function createRunGates({rq:queue=null,limitsText=null,strict=async()=>({}),HERMES_HOME,DATA,WORK,PORT,sig,live=true,lock=async(f,fn)=>fn(),skipAgent=async()=>false,names=a=>a,rule:ruleFn=()=>true,runCheck=RUN_CHECK,now=()=>Date.now(),log=m=>console.log(m),dayOf=t=>new Date(t).toISOString().slice(0,10).replace(/-/g,'')}){
+// limits: the posting limits (posting-limits.mjs); limitsText and noRun can be given on their own instead (tests)
+export function createRunGates({rq:queue=null,limits:pl=null,limitsText=pl&&((a,kinds,job)=>pl.gate(a,{kinds,job})),noRun=pl?(a,job)=>pl.noRun(a,job):async()=>{},strict=async()=>({}),HERMES_HOME,DATA,WORK,PORT,sig,live=true,lock=async(f,fn)=>fn(),skipAgent=async()=>false,names=a=>a,rule:ruleFn=()=>true,runCheck=RUN_CHECK,now=()=>Date.now(),log=m=>console.log(m),dayOf=t=>new Date(t).toISOString().slice(0,10).replace(/-/g,'')}){
  const FILE=path.join(DATA,'run-gates.json'),OFF=path.join(HERMES_HOME,'.aqeelos-run-gates-off');
  const home=a=>a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);
  let db=null;
@@ -210,8 +215,10 @@ export function createRunGates({rq:queue=null,limitsText=null,strict=async()=>({
   const skip=async(why,text)=>{row.by[why]=(row.by[why]||0)+1;row.skips++;row.lastSkipAt=t;row.lastSkipWhy=why;row.lastSkipText=text;
    if(why==='cadence'){const h=Math.floor(t/HOUR),b=row.hours||={};b[h]=(b[h]||0)+1;for(const k of Object.keys(b))if(h-k>KEEP_HOURS)delete b[k]}await save().catch(()=>{});
    return text+'\n{"wakeAgent": false}'};
-  let limits='';try{
-   if(nothing)return await skip('nothing','aqeelOS run check: this schedule\'s own check found nothing to do, so no run started.');
+  // 9 Dec 2026: "nothing" arrives after this firing was let through (row.open): it was no run, so it is taken off the runs and, when the posting
+  // limits were asked for it (2), off their gate log, whose allowed runs are what the silent-posting check counts (posting-limits noRun)
+  let limits='',lk=null;const open=row.open;if(!nothing)delete row.open;try{
+   if(nothing){delete row.open;if(open){row.runs=Math.max(0,(row.runs||0)-1);if(open===2)await noRun(a,jobId).catch(()=>{})}return await skip('nothing','aqeelOS run check: this schedule\'s own check found nothing to do, so no run started.')}
    const hold=job?backoffUntil({job,logText:await tail(path.join(home(a),'logs','agent.log')),now:t}):null;
    if(hold){const mins=Math.max(1,Math.ceil((hold.t-t)/60e3));
     return await skip('backoff','aqeelOS run check: no run started, '+hold.src+'. It is over in about '+mins+' min; the schedule tries again at its next time.')}
@@ -220,7 +227,7 @@ export function createRunGates({rq:queue=null,limitsText=null,strict=async()=>({
    const pk=await postKinds(a,job,orig,rules);
    if(pk){const pd=await postingDecision(a,t,pk);
     if(pd&&!pd.allow)return await skip('limits','aqeelOS run check: no run started, the posting limits do not allow a post now. '+pd.reason);
-    if(pd&&limitsText)limits=await limitsText(a,pk).catch(()=>'')}
+    if(pd)lk=pk}
    // the 30-minute rule: no check of its own and no event rule, so at most one start per 30 minutes
    const asked=manualAsked=takeManual(a,jobId),cad=asked?null:await unchecked(a,job);
    const pc=asked?null:await paced(a,job,rules);
@@ -230,7 +237,9 @@ export function createRunGates({rq:queue=null,limitsText=null,strict=async()=>({
   // the engine's room (run-queue.mjs): a schedule waits while the engine carries too many runs; Run now does not wait
   let waitNote='',w=null;if(queue&&!manualAsked){try{w=await queue.slot('schedule',{label:a+' "'+(row.name||jobId)+'"'});if(w.waitedMs>=60e3)waitNote='aqeelOS run check: waited '+Math.round(w.waitedMs/60e3)+' min for the engine to have room'+(w.forced?' (started anyway)':'')+'.\n'}catch{}}
   if(w?.skipped)return await skip('engine','aqeelOS run check: no run started. The engine stayed full (or customers were waiting for it) for '+Math.round(w.waitedMs/60e3)+' min; the schedule runs at its next time.');
-  row.runs++;row.lastRunAt=now();await save().catch(()=>{});
+  // asked last (9 Dec 2026), so the posting limits log "allowed" only for a firing no rule above skipped
+  if(lk&&limitsText)limits=await limitsText(a,lk,jobId).catch(()=>'');
+  row.runs++;row.lastRunAt=now();row.open=limits?2:1;await save().catch(()=>{});
   return waitNote+(limits?limits.replace(/\n?\{"wakeAgent": (?:true|false)\}\s*$/,'')+'\n':'aqeelOS run check: clear to run.\n')+'{"wakeAgent": true}'}
 
  // the kinds a schedule posts: [] = the agent's one rule (a schedule marked as posting, or run through the posting gate), null = it does not post.
