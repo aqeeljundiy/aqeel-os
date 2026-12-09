@@ -295,3 +295,7 @@ test('Settings and Models: the parts added round the page ask with the page, not
  // Memory for all agents: the memory service is asked with the page, and each agent's two files at once
  const m=grab('all-agents-more.js',' async memory(p,el){');assert.ok(m.indexOf("prov=Promise.all([H('/memory')")>=0&&m.indexOf("prov=Promise.all([H('/memory')")<m.indexOf('await viewAgents()'));
  assert.match(m,/const \[m,hub\]=await prov;/);assert.match(m,/await Promise\.all\(\[read\(home\(a\)\+'MEMORY\.md'\),read\(home\(a\)\+'USER\.md'\)\]\)/)});
+
+// 8 Dec 2026: the nightly sweep ran past its 14 minutes and the Health item said "found problems (twice):" with no reason
+test('a page sweep stopped at its time limit says so instead of an empty reason',()=>{const bc=readFileSync(new URL('./box-check.sh',import.meta.url),'utf8');
+ assert.match(bc,/sweep\(\)\{ local o; o=\$\(timeout 840 node scripts\/shot\.mjs [^\n]*echo "\$\{o:-it ran out of time \(14 minutes\) before it finished\}"; \}/)});

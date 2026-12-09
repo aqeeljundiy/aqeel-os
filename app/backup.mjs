@@ -1,7 +1,7 @@
 // Backups (SYS-44): every night (03:00 by default, in the box's time zone) the AI box's own data is packed, encrypted
 // with the backup key and uploaded to Google Drive (folder "aqeelOS backups" by default). Inside: the agents (settings,
-// memories, skills, chats, sign-ins), aqeelOS's data and settings, people's files and the coding tools' sign-ins. Left
-// out: programs, caches and browser data, which are reinstalled. The newest 14 are kept by default; older ones go to the
+// memories, skills, chats, sign-ins), aqeelOS's data and settings, people's files and the coding tools' settings. Left
+// out: programs, caches and browser data, which are reinstalled, and Claude's login tokens (EXCLUDE). The newest 14 are kept by default; older ones go to the
 // Drive bin. A restore test downloads the newest backup, decrypts and unpacks it into a scratch folder and checks the
 // important files. The Google account, the time, how many to keep and the Drive folder are settings (System › Health).
 // Large files that did not change are kept once in media packs (backup-media.mjs) and only named in each night's manifest; what can be made
@@ -30,7 +30,11 @@ export const EXCLUDE=['.hermes/installs','.hermes/hermes-agent','.hermes/tools',
  // (not 'out', 'build' or 'dist': Continue social keeps its finished videos in work/**/out)
  '.cache','.npm','.next','.turbo','.vercel','playwright-report','test-results','__pycache__',
  'Cache','Code Cache','GPUCache','CacheStorage','ScriptCache','GrShaderCache','ShaderCache','*venv.broken*','.claude/remote',
- '.hermes/home/.local','.hermes/profile-exports','workspaces/.aqeelos-python'];
+ '.hermes/home/.local','.hermes/profile-exports','workspaces/.aqeelos-python',
+ // Claude's login tokens (and their .bak- copies): a refresh token works once, so a restored copy renewing anywhere else signs the box
+ // out for good (9 Dec 2026: every Elkiya Claude account died at its first renewal after a good one, with nothing on the box using the
+ // token in between). After a restore each Claude account is reconnected instead (RESTORE.md).
+ '.credentials.json*'];
 
 // everything a backup leaves out by name: EXCLUDE here, EXCLUDE_MORE in backup-media.mjs (the measured big re-creatable things, 13 Nov 2026)
 export const EXCLUDE_ALL=[...EXCLUDE,...EXCLUDE_MORE];

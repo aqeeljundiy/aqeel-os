@@ -6,8 +6,10 @@ Everything here is done in the app, under **System › Health › Backups**. Cod
 ## What a backup holds
 Every night (03:00 in the box's time zone by default) aqeelOS packs the box's own data, encrypts it with the backup key
 and uploads it to Google Drive (folder "aqeelOS backups" by default). Inside: the agents (settings, memories, skills,
-chats, sign-ins), aqeelOS's data and settings, people's files, the agents' workspaces and the coding tools' sign-ins.
-Left out: programs, caches and browser caches, which are installed again. The newest 14 are kept; older ones go to the
+chats, sign-ins), aqeelOS's data and settings, people's files, the agents' workspaces and the coding tools' settings.
+Left out: programs, caches and browser caches, which are installed again, and Claude's login tokens (`.credentials.json`):
+a Claude refresh token works once, so a copy renewing on another machine would sign the box out. After a restore,
+press **Reconnect** on each Claude account (Models and accounts). The newest 14 are kept; older ones go to the
 Drive bin (Google keeps them 30 more days).
 
 ### Media packs (13 Nov 2026)
