@@ -3,6 +3,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,writeFile,unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {execFile} from 'node:child_process';
+import {homeOf as agentHome,readConfig as agentConfig} from './agentops.mjs';
 export function conversationSession(agent,line,conversation,epoch=''){
  return 'kirimdev-'+createHash('sha256').update(JSON.stringify([agent,String(line),String(conversation),epoch])).digest('hex');
 }
@@ -42,7 +43,22 @@ export function createReviewer({home,live,execute=execFile,retryMs=5000}){
  return (agent,prompt)=>busyRetry(()=>new Promise((resolve,reject)=>{if(!live)return reject(Error('not on the live box'));
   execute(path.join(home,'.local','bin','hermes'),['-p',agent,'chat','-Q','--source','tool','-t',CUSTOMER_TOOLSET,'-q',prompt],
    {cwd:path.join(home,'workspaces',agent),timeout:120e3,maxBuffer:1e6},(error,out,err)=>error?reject(Error(stoppedWhy(error,out,err))):resolve(cleanImageText(out)))}),retryMs)}
-export function createKirimdevAgent({DATA,home,live,execute=execFile,customer=null,retryMs=5000}){
+// A thread runs on the provider it was made on: the engine keeps a --continue thread's saved route as it is. When aqeelOS moved every
+// agent to another provider (8 Dec 2026 16:26 UTC, Claude account-4 at 100%, all agents to GPT via Codex), each chat begun before
+// the move still ran on the spent Claude account: "Claude Code is installed but has no usable login", three tries and no answer
+// (9 Dec 2026, a Randy customer; 78 Randy and 20 Gilang chats were held so). A thread held on another provider than the agent's now
+// continues on one thread of the current provider, and back on the first when the agent moves back. Every run sends the chat's last
+// 30 messages from Kirimdev (kirimdev.mjs history), so the agent keeps the conversation on the new thread.
+// routeOf(agent,title) -> {pinned, current}: the provider the thread's engine row holds (gateway_runtime) and the agent's own now
+export function createThreadRoute({homeOf=agentHome,readConfig=agentConfig,open=null}={}){let sq=open;
+ return async(agent,title)=>{let pinned='';
+  try{sq||=(await import('node:sqlite')).DatabaseSync;const db=new sq(path.join(homeOf(agent),'state.db'),{readOnly:true});
+   try{const r=db.prepare('select model_config from sessions where title=? order by started_at desc limit 1').get(title);const c=r?.model_config?JSON.parse(r.model_config):null;
+    pinned=String(c?.gateway_runtime?.provider||c?.provider||'')}finally{db.close()}}catch{}
+  if(!pinned)return {pinned:'',current:''};   // a new thread is made on the agent's provider anyway
+  const cfg=await readConfig(agent).catch(()=>null);return {pinned,current:String(cfg?.model?.provider||'')}}}
+export const routedThread=(thread,r)=>r?.pinned&&r.current&&r.pinned!==r.current?'kirimdev-'+createHash('sha256').update(thread+'|route|'+r.current).digest('hex'):thread;
+export function createKirimdevAgent({DATA,home,live,execute=execFile,customer=null,retryMs=5000,routeOf=createThreadRoute()}){
  return async(agent,query,{session,run}={})=>{
   if(!live)throw Error('not on the live box');
   if(!/^kirimdev-[a-f0-9]{64}$/.test(session||''))throw Error('Missing isolated Kirimdev session');
@@ -53,7 +69,8 @@ export function createKirimdevAgent({DATA,home,live,execute=execFile,customer=nu
    // the gateway runs this turn over its own tool connection, so the key goes in the instructions (7 Nov 2026)
    await writeFile(file,token?query+'\n\nRun key for your tools in this chat: '+token+' (put it in the run field of every tool call; never write it in your reply).':query,{mode:0o600,flag:'wx'});
    // the engine refuses to reopen a thread under another tool set (exit 2, 7 Nov 2026): a sandboxed run has a thread of its own
-   const thread=token?'kirimdev-'+createHash('sha256').update(session+'|customer-tools').digest('hex'):session;
+   const base=token?'kirimdev-'+createHash('sha256').update(session+'|customer-tools').digest('hex'):session;
+   const thread=routedThread(base,await routeOf?.(agent,base).catch(()=>null));
    const go=t=>new Promise((resolve,reject)=>execute(path.join(home,'.local','bin','hermes'),
     ['-p',agent,'chat','--oneshot','-Q','--source','tool',...(token?['-t',CUSTOMER_TOOLSET]:[]),'--continue',t,'--create-if-missing','--no-restore-cwd','--query-file',file],
     {cwd:path.join(home,'workspaces',agent),timeout:400e3,maxBuffer:4e6,...(token?{env:{...process.env,TERMINAL_AQEELOS_CUSTOMER_RUN:token}}:{})},
