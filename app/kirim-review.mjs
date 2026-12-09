@@ -23,10 +23,10 @@ export function reviewPrompt({newMessages=[],history='',draft=[],language='',fac
   'Do not hold it for style, length, tone or greetings alone.'+(language?' The customer may write '+language+' or their own language; judge meaning, not wording.':''),
   '','Answer with ONE line of JSON and nothing else: {"ok":true} or {"ok":false,"problems":["short reason the writer can act on", ...]}'].join('\n')}
 
-// the reviewer's answer: anything that is not a clear {"ok":true} holds the reply (fail closed)
+// the reviewer's answer: anything that is not a clear {"ok":true} holds the reply (fail closed); failed = it gave no verdict at all (kirimdev.mjs looks once more)
 export function parseReview(out){const t=String(out||'');const m=t.match(/\{[\s\S]*\}/);
- if(!m)return {ok:false,problems:['the check gave no answer']};
- let j;try{j=JSON.parse(m[0])}catch{return {ok:false,problems:['the check answered in a form that could not be read']}}
+ if(!m)return {ok:false,failed:true,problems:['the check gave no answer']};
+ let j;try{j=JSON.parse(m[0])}catch{return {ok:false,failed:true,problems:['the check answered in a form that could not be read']}}
  if(j&&j.ok===true)return {ok:true,problems:[]};
  const problems=(Array.isArray(j?.problems)?j.problems:[]).map(x=>String(x).replace(/\s+/g,' ').trim().slice(0,240)).filter(Boolean).slice(0,5);
  return {ok:false,problems:problems.length?problems:['the check held it without a reason']}}
