@@ -49,6 +49,13 @@ export const keepQueueKeys=(c,env='')=>{const t=c?.platforms?.telegram,on=(t&&ty
  return on&&c&&(t===null||t===undefined||typeof t==='object')&&t?.extra?.drop_pending_on_cold_boot===undefined?['platforms.telegram.extra.drop_pending_on_cold_boot']:[]};
 export const accountHooks={idle:null,exhausted:null,capped:null,giveSkills:null,trimSkills:null,forgetSkills:null,afterSetup:null,moveOff:null,keyStatus:null,keyCheck:null,held:null,backupSync:null};   // keyStatus/keyCheck: connect.mjs (API keys tested); held/backupSync: backup-models.mjs
 export const OPTIONS_TTL=4*60e3;   // how long one agent's model options answer is reused (9 Dec 2026)
+// The text `claude auth login` prints, as a person reads it: without colour codes (CSI) and without terminal links (OSC 8,
+// ESC ]8;;<url> BEL <text> ESC ]8;; BEL). 9 Dec 2026: Claude Code 2.1.301's sign-in link was refused at Anthropic's callback,
+// and Claude Code 2.1.340 wraps its new link in an OSC 8 link. aqeelOS stripped only colour codes, so the link it showed ran
+// on through the hidden part ("…yvk%07https://claude.ai/…%1B]8;;") and claude.ai said "Missing client_id parameter".
+export const termText=s=>String(s).replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g,'').replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'');
+// the sign-in link in that text: up to the first space or control character
+export const loginLink=s=>(/https:\/\/[^\s\x00-\x1f\x7f]+/.exec(String(s))||[])[0]||null;
 export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code')}={}){
  const FILE=path.join(DATA,'accounts.json'),LIM_FILE=path.join(DATA,'claude-limits.json');let lims=null;
  const limits=async()=>lims||=await readFile(LIM_FILE,'utf8').then(JSON.parse,()=>({}));
@@ -156,11 +163,11 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
   try{child=spawn(CLAUDE,['auth','login'],{env:e,stdio:['pipe','pipe','pipe']})}catch(er){logins.delete(id);await fail().catch(()=>{});throw new Error('Could not start the sign-in: '+er.message)}
   Object.assign(s,{child,out:'',state:'running'});logins.set(id,s);let end;s.closed=new Promise(r=>end=r);
   child.on('error',er=>{s.state='failed';s.out+='\n'+er.message});
-  const add=b=>{s.out=(s.out+String(b).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'')).slice(-8000)};child.stdout.on('data',add);child.stderr.on('data',add);
+  let raw='';const add=b=>{raw=(raw+String(b)).slice(-16000);s.out=termText(raw).slice(-8000)};child.stdout.on('data',add);child.stderr.on('data',add);
   child.on('close',async code=>{try{s.state=code===0?'done':'failed';if(code===0)await done();else await fail()}catch(er){s.state='failed';console.warn('account sign-in',er.message)}finally{cache.drop(id);end();accountHooks.backupSync?.('sign-in')}});
   setTimeout(()=>{if(s.state==='running'){s.state='failed';child.kill()}},10*60000).unref();
-  for(let i=0;i<40&&!/https:\/\/\S+/.test(s.out)&&s.state==='running';i++)await new Promise(r=>setTimeout(r,250));
-  return {id,url:(/https:\/\/\S+/.exec(s.out)||[])[0]||null,state:s.state}}
+  for(let i=0;i<40&&!loginLink(s.out)&&s.state==='running';i++)await new Promise(r=>setTimeout(r,250));
+  return {id,url:loginLink(s.out),state:s.state}}
  /* ---------- reconnecting an account that is there already: the same sign-in, in that account's own folder (main: Claude's
     default place), so its id, name, priority and agents stay. Its sign-in file is copied to .credentials.json.bak-<time>
     first and put back if the sign-in is cancelled or fails, unless something renewed the login meanwhile. ---------- */

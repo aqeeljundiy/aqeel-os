@@ -29,3 +29,13 @@ test('the Claude usage file stays valid when two saves run at once (21 Nov 2026:
  for(let i=0;i<20;i++){await Promise.all([writeStore(f,long),writeStore(f,short)]);JSON.parse(await readFile(f,'utf8'))}
  const src=(await import('node:fs')).readFileSync(new URL('../app/accounts.mjs',import.meta.url),'utf8');
  assert.match(src,/usageSave=\(\)=>\{[^\n]*writeStore\(USAGE_FILE,/,'the usage save goes through writeStore');assert.doesNotMatch(src,/USAGE_FILE\+'\.tmp'/)});
+
+// 9 Dec 2026: Claude Code 2.1.340 prints its sign-in link as a terminal link (OSC 8); aqeelOS showed the hidden part too and
+// claude.ai answered "Missing client_id parameter"
+test('the sign-in link is read without terminal links or colour codes, and the sign-in uses that reading',async()=>{
+ const {termText,loginLink}=await import('../app/accounts.mjs');const url='https://claude.ai/oauth/authorize?z-CkirQe_Ddla';
+ const out='Opening browser to sign in\u2026\nIf the browser didn\'t open, visit:\n\x1b]8;;'+url+'\x07\x1b[4m'+url+'\x1b[24m\x1b]8;;\x07\nPaste code here if prompted > ';
+ assert.equal(loginLink(termText(out)),url);assert.equal(loginLink(url+'\x07https://x'),url);assert.equal(loginLink('no link'),null);
+ assert.equal(termText('a\x1b]8;;u\x1b\\b\x1b]8;;\x1b\\c'),'abc');
+ const src=(await import('node:fs')).readFileSync(new URL('../app/accounts.mjs',import.meta.url),'utf8');
+ assert.match(src,/s\.out=termText\(raw\)/);assert.match(src,/url:loginLink\(s\.out\)/)});
