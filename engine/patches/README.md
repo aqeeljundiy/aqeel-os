@@ -497,6 +497,21 @@ reply streams) and `skills.changed` every 10 s (a newly installed skill can take
 engine's file (`git apply --check` passes on the live engine). Engine tests on the box, live tree with the new intervals set:
 `tests/tui_gateway/test_change_watcher.py` 30 passed. aqeelOS test: `scripts/engine-watch-intervals-patch.test.mjs`.
 
+## 2026-12-09-typing-under-load.patch (9 Dec 2026, applied by step 17b)
+
+`gateway/platforms/base.py` `_keep_typing`, marked `aqeelos:typing-under-load`. Elkiya, 9 Dec 2026, 18:05 WIB: the owner's
+message in a Telegram forum group got Donna's answer at 18:08 (delivered), but no typing bubble at any point. The loop starts at
+the batch flush and pings every 2 s, but each ping was cut off after 1.5 s, and in the 5-minute windows around it
+`gateway-loop.jsonl` had the event loop answering its heartbeat 0.8-1.5 s late at p95 (0.9-5.2 s over the hour before) with
+stalls up to 30.6 s; a fresh connection to api.telegram.org from the box took 0.4-0.8 s on its own. No ping landed, and
+`send_typing` failures are only logged at debug level. A ping now runs as its own task with up to 5 s (about how long Telegram
+shows the bubble) and the next tick fires on time beside it; at most 3 are open at once; open pings are cancelled when the chat
+is paused (the delivery path pauses it before the reply goes out, and a ping landing after the reply would show the bubble
+again) and when the loop ends. Upstream's per-chat 30 s Telegram cooldown after a failed ping is unchanged. `v0.23.3/` holds the
+copy for upstream's `asyncio.timeout` and `typing_pause_key` version of the loop; it also fits v0.23.6 (the same function).
+Tests: `tests/gateway/test_aqeelos_typing_under_load.py` (3; the slow-ping one fails on the old loop). aqeelOS test:
+`scripts/engine-typing-under-load-patch.test.mjs` (runs each copy's own `_keep_typing`; needs python3).
+
 ## v0.23.6: every patch for the next engine (6 Dec 2026)
 
 The engine check for v0.23.6 (a6d60eda) reported 24 aqeelOS changes that did not fit (19 patches, 5 text-edit fixes). v0.23.6
