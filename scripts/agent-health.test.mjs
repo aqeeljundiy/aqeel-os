@@ -229,3 +229,33 @@ test('a tool server that failed in the last full list but revived or registered 
  // failing again after the revive: failing
  const full2='2026-11-07 15:50:00,100 INFO tools.mcp_tool: MCP: registered 30 tool(s) from 5 server(s) (1 failed: aqeelos-notify (HTTP 500))';
  assert.deepEqual(mcpState([full,park,rev,full2].join('\n'),now).failed,['aqeelos-notify'])});
+
+// 9 Dec 2026 (P&P, report r8c411b077652): Wood Origins fixed its maps skill at 08:11; the hourly check kept the warning until 09:03,
+// so the agent read it in my_health, reported Health as wrong, and the warning went to the fixer at 08:57
+import {utimes} from 'node:fs/promises';
+test('a skill warning goes as soon as the skill no longer needs the file, not at the next hourly check',async()=>{
+ const DATA=await mkdtemp(path.join(tmpdir(),'health-')),HOME=path.join(DATA,'hermes'),S=path.join(HOME,'profiles','wood','skills','productivity'),sk=path.join(S,'maps'),md=path.join(sk,'SKILL.md');
+ await mkdir(sk,{recursive:true});await mkdir(path.join(S,'other'),{recursive:true});await mkdir(path.join(HOME,'logs'),{recursive:true});
+ await writeFile(md,'Run: python3 ~/.hermes/skills/maps/scripts/maps_client.py search');await writeFile(path.join(S,'other','SKILL.md'),'Read references/gone.md first');
+ const bn=createBottlenecks({DATA,dash:async()=>[],listAgents:async()=>[],names:a=>a});
+ const mk=()=>createAgentHealth({DATA,HERMES_HOME:HOME,bottlenecks:bn,python:async()=>null,link:'L',listAgents:async()=>['default','wood'],nameOf:a=>a,engineUp:async()=>true,botToken:async()=>null,
+  ps:async()=>[],memInfo:async()=>({used:1,max:10,load1:0,cpus:1}),items:()=>bn.list({admin:true,mayUse:()=>true})});
+ const skills=async()=>(await bn.list({admin:true,mayUse:()=>true})).filter(x=>x.kind==='skill').map(x=>x.text.slice(0,27)).sort();
+ await mk().tick();assert.equal((await skills()).length,2,'found both');
+ // the agent changes its maps skill a minute later: it no longer names the missing script. my_health (view) right after lists only the other
+ await mkdir(path.join(sk,'scripts'));await writeFile(path.join(sk,'scripts','maps_client.py'),'');await writeFile(md,'Use the bundled [maps client](scripts/maps_client.py).');
+ const t=new Date(Date.now()+60e3);await utimes(md,t,t);
+ await mk().view();assert.deepEqual(await skills(),['Missing: references/gone.md']);
+ // the other one's missing file is put back: the next tick (same hour) clears it, and nothing comes back after
+ await mkdir(path.join(S,'other','references'));await writeFile(path.join(S,'other','references','gone.md'),'x');await mk().tick();assert.deepEqual(await skills(),[],'the file is back: gone');
+ await mk().tick();assert.deepEqual(await skills(),[])});
+
+// 9 Dec 2026 (Elkiya, r1e1861686a67): an item keeps its detail in text, and the agent's own fix run got only the title
+test('the agent\'s own fix run gets the Health item\'s detail, not only its title',async()=>{
+ const DATA=await mkdtemp(path.join(tmpdir(),'health-')),HOME=path.join(DATA,'hermes');await mkdir(path.join(HOME,'logs'),{recursive:true});
+ const bn=createBottlenecks({DATA,dash:async()=>[],listAgents:async()=>[],names:a=>a});const asked=[];
+ const mk=()=>createAgentHealth({DATA,HERMES_HOME:HOME,bottlenecks:bn,python:async()=>null,link:'L',listAgents:async()=>['default','pixel'],nameOf:a=>a,fileIssue:async()=>({issue:{id:'i1'}}),healthGone:async()=>{},
+  fixFirst:async(a,x)=>asked.push([a,x]),engineUp:async()=>true,botToken:async()=>null,ps:async()=>[],memInfo:async()=>({used:1,max:10,load1:0,cpus:1}),items:()=>bn.list({admin:true,mayUse:()=>true})});
+ await mk().problem('pixel','chatreview','Pixel\'s chats yesterday: 1 unhappy',{topic:'chatreview',fix:'Open it with my_flagged_chat: c0123456789 (unhappy, telegram).'});
+ await mk().tick();const f=path.join(DATA,'agent-health.json'),st=JSON.parse(await readFile(f,'utf8'));for(const k in st.seen)st.seen[k]-=4*60e3;await writeFile(f,JSON.stringify(st));
+ await mk().tick();assert.equal(asked.length,1);assert.equal(asked[0][0],'pixel');assert.match(asked[0][1].detail||'',/my_flagged_chat: c0123456789/)});

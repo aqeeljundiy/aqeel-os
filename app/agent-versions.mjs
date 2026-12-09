@@ -11,7 +11,8 @@
 //    its own); when it does not answer twice, the changes it made in the last hour are undone, newest first, the owner
 //    is told and an issue is filed. Nothing waits for a person.
 // 3. Own-scope tools (aqeelos-notify): my_logs (redacted), my_runs, my_health, my_deliveries (Kirimdev status of its own
-//    sends), my_schedules, my_changes, undo_my_change, reconnect_my_connector, create_my_webhook, test_send.
+//    sends), my_flagged_chat (a chat Health's daily review flagged), my_schedules, my_changes, undo_my_change, reconnect_my_connector,
+//    create_my_webhook, test_send.
 //    Anything outside its own scope is filed for the aqeelOS fixer by itself (issues.mjs), never refused bare.
 // 4. "What you can do": a list read from the agent's real config (tools per channel, apps and whether they are signed
 //    in, skills, schedules, Kirimdev line, team group, webhooks) written into its context file, which every chat loads
@@ -26,6 +27,7 @@ import {providerUnavailable,retryAt} from './provider-limits.mjs';
 import {readStore,writeStore,updateStore} from './store.mjs';
 import {tailSync} from './shutdown.mjs';
 import {ENGINE_NOT_READY,ENGINE_UNREACHABLE} from './engine-status.mjs';
+import {flaggedChat} from './chat-review.mjs';
 
 const run=(c,a,{cwd,timeout=60000,env}={})=>new Promise(res=>execFile(c,a,{cwd,timeout,env:env||process.env,maxBuffer:16e6},(e,o,er)=>res({ok:!e,code:e?.code??0,out:String(o||''),err:String(er||e?.message||'')})));
 const clip=(s,n)=>{s=String(s??'');return s.length>n?s.slice(0,n)+'…':s};
@@ -67,7 +69,7 @@ export function capabilityLines(c){const L=[];const tools=c.toolsByChannel||{};
  if(c.team)L.push('- Team group: '+c.team+'.');else L.push('- Team group: none set yet.');
  if(c.webhooks?.length)L.push('- Your webhooks: '+c.webhooks.join(', ')+'. create_my_webhook makes another (for example a payment callback).');else L.push('- Webhooks: none yet. create_my_webhook makes one for you (for example a payment callback that checks the provider\'s signature).');
  L.push('- Run yourself: '+(c.selfRuns?'yes (run_self)':'no')+'. Terminal: '+(c.terminal||'none')+'.');
- L.push('- Fixing yourself: my_logs, my_runs, my_health, my_deliveries, my_changes and undo_my_change show and undo what you did; every change you make is versioned and rolled back by itself if you stop answering. Outside your own files: report_bottleneck with system true (it is fixed by aqeelOS, not by another agent).');
+ L.push('- Fixing yourself: my_logs, my_runs, my_health, my_flagged_chat (a chat Health flagged), my_deliveries, my_changes and undo_my_change show and undo what you did; every change you make is versioned and rolled back by itself if you stop answering. Outside your own files: report_bottleneck with system true (it is fixed by aqeelOS, not by another agent); close_my_report closes a report of yours once it is fixed or no longer true.');
  return L}
 
 // Hook used by agent-access.mjs (one agent changing another): attributes the change to the target agent so it shows
@@ -200,8 +202,9 @@ export function createAgentVersions({guard=()=>null,DATA,HERMES_HOME,DASH,DASH_T
   try{const b=Buffer.alloc(n);await fh.read(b,0,n,st.size-n);t=b.toString('utf8')}finally{await fh.close()}
   let L=t.split('\n').filter(Boolean);if(match){const re=new RegExp(String(match).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i');L=L.filter(l=>re.test(l))}
   L=L.slice(-Math.max(1,Math.min(+lines||60,200)));return {text:L.length?'Your '+which+' log (last '+L.length+' lines, keys and numbers hidden):\n'+L.map(l=>clip(redactLog(l),400)).join('\n'):'Nothing'+(match?' matching "'+match+'"':'')+' in your '+which+' log.'}}
+ // a report of the agent's own shows its id (9 Dec 2026, P&P: Wood Origins saw its own outdated reports here and had no id to close them by)
  async function myHealth(a){const lines=[];
-  try{const v=await health?.view();const r=v?.agents?.find(x=>x.agent===a);if(r){lines.push(r.problems?.length?'Problems aqeelOS sees for you:\n'+r.problems.map(p=>'- '+(p.text||p.title||p.what)+(p.detail?': '+clip(p.detail,200):'')).join('\n'):'aqeelOS sees no problems for you.');if(r.drops)lines.push('Failed messages this week: '+JSON.stringify(r.drops))}}catch(e){lines.push('Health could not be read: '+e.message)}
+  try{const v=await health?.view();const r=v?.agents?.find(x=>x.agent===a);if(r){lines.push(r.problems?.length?'Problems aqeelOS sees for you:\n'+r.problems.map(p=>'- '+(/^report\|/.test(p.id||'')?'Your report '+p.id.slice(7)+' (close_my_report once it is fixed or no longer true): '+clip(p.missing,200)+(p.text?'. '+clip(p.text,160):''):(p.text||p.title||p.what)+(p.detail?': '+clip(p.detail,200):''))).join('\n'):'aqeelOS sees no problems for you.');if(r.drops)lines.push('Failed messages this week: '+JSON.stringify(r.drops))}}catch(e){lines.push('Health could not be read: '+e.message)}
   try{const l=await issues?.forAgent(a);if(l?.length)lines.push('Your issues with the aqeelOS fixer:\n'+l.slice(0,8).map(i=>'- '+i.id+' '+i.state+': '+clip(i.missing,160)).join('\n'))}catch{}
   const jobs=await myJobs(a).catch(()=>[]);const bad=jobs.filter(j=>j.last_status&&j.last_status!=='ok'||j.failure_streak);if(bad.length)lines.push('Schedules that failed last time: '+bad.map(j=>j.name+' ('+j.id+')').join(', '));
   try{lines.push(...(await extraHealth(a)||[]))}catch{}
@@ -342,7 +345,7 @@ export function createAgentVersions({guard=()=>null,DATA,HERMES_HOME,DASH,DASH_T
  async function undoAny(a,id,{by,agent=false}={}){if(/^i\d+$/.test(String(id))){const v=+String(id).slice(1);if(!instructions||v<2)throw Error('That instructions version has nothing before it.');await instructions.restore(a,v-1,by||'undo');return {kind:'instructions',v:v-1}}return undo(a,id,{by,agent})}
 
  current=record; // module-level hook for agent-access.mjs (recordAgentChange)
- return {myJobs,updateJob:(a,id,up)=>api('/cron/jobs/'+encodeURIComponent(id)+q(a),{method:'PUT',body:JSON.stringify({updates:up})}),arm,record,undo:undoAny,changes,mySchedules,mySetting,myRuns,myLogs,myHealth,myDeliveries,createWebhook,hookGate,testSend,capabilities,skillsSnap,watchTick,skillsTick,load,falseRollbacks,restoreFalseRollbacks,restoreAllFalseRollbacks,
+ return {myFlaggedChat:(a,A={})=>flaggedChat({DATA,HERMES_HOME},a,A.chat,{limit:A.limit}),myJobs,updateJob:(a,id,up)=>api('/cron/jobs/'+encodeURIComponent(id)+q(a),{method:'PUT',body:JSON.stringify({updates:up})}),arm,record,undo:undoAny,changes,mySchedules,mySetting,myRuns,myLogs,myHealth,myDeliveries,createWebhook,hookGate,testSend,capabilities,skillsSnap,watchTick,skillsTick,load,falseRollbacks,restoreFalseRollbacks,restoreAllFalseRollbacks,
   noteSelfChange:async(a,{kind,what,why,by,before,after,undoable})=>record(a,{kind,target:kind,what,why,by:by||nameOf(a),before,after,undoable})}}
 
 // tool list for aqeelos-notify (shown to every agent except the main one, which already changes everything)
@@ -352,6 +355,7 @@ export const VERSION_TOOLS=[
  {name:'my_logs',description:'Read your own logs (errors, agent, gateway or tools), newest lines last, with keys, tokens and phone numbers hidden. Use match to filter, e.g. a job id or an error word.',inputSchema:{type:'object',properties:{which:{type:'string',enum:['errors','agent','gateway','tools']},match:{type:'string'},lines:{type:'number'}}},annotations:{readOnlyHint:true}},
  {name:'my_runs',description:'How your own schedules ran (last run, status, error, delivery problems) and your run_self runs.',inputSchema:{type:'object',properties:{limit:{type:'number'}}},annotations:{readOnlyHint:true}},
  {name:'my_health',description:'What aqeelOS sees wrong with you: problems on System › Health, failed messages, schedules that failed, your open issues with the fixer, automatic rollbacks.',inputSchema:{type:'object',properties:{}},annotations:{readOnlyHint:true}},
+ {name:'my_flagged_chat',description:'Read one of your own chats that the daily chat review on Health flagged (unhappy, unanswered, "not processed"): chat is the reference my_health names, e.g. c1a2b3c4d. Read only, your own chats only, the ones your latest review names; it sends nothing. Leave chat out for the list.',inputSchema:{type:'object',properties:{chat:{type:'string'},limit:{type:'number',description:'messages up to the flagged one (default 20, max 50); the 10 after it come too'}}},annotations:{readOnlyHint:true}},
  {name:'my_deliveries',description:'Status of your own sends on your Kirimdev line (sent, delivered, read, failed, still pending after 10 minutes). Use it to find messages that did not arrive and follow up.',inputSchema:{type:'object',properties:{limit:{type:'number'}}},annotations:{readOnlyHint:true}},
  {name:'my_schedules',description:'Your own schedule list: list, create, edit (name, prompt, schedule, deliver, and how it starts), pause, resume, run_now or remove. Every change is a version you can undo. Use this to fix duplicate or broken schedules of your own; prefer pause over remove.'+TOOL_HELP,inputSchema:{type:'object',properties:{action:{type:'string',enum:['list','create','edit','pause','resume','run_now','remove']},id:{type:'string'},name:{type:'string'},prompt:{type:'string',description:'what the AI does each run; leave out for a script-only schedule'},schedule:{type:'string',description:'cron like "0 9 * * 1-5" or "every 2h"'},deliver:{type:'string'},...TOOL_PROPS,why:{type:'string',description:'create: one sentence on what starts this work and why you chose that; shown on the schedule'}},required:['action']}},
  {name:'reconnect_my_connector',description:'Sign in again to one of your own apps (an MCP tool such as notion or slack) or restart one of your own channels (whatsapp, telegram…). For an app you get the steps to send the person.',inputSchema:{type:'object',properties:{name:{type:'string',description:'the app name from your list, or a channel: whatsapp, telegram, slack'}},required:['name']}},

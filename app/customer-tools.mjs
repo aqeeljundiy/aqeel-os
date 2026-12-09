@@ -178,7 +178,9 @@ export function createCustomerTools({WORK,DATA,catalogOf=async()=>null,saveDisco
  async function files(a){const out=[];const W=path.join(WORK,a),fr=await fileRules(a).catch(()=>null)||{};const walk=async(d,depth)=>{for(const e of await readdir(path.join(W,d),{withFileTypes:true}).catch(()=>[])){const rel=d?d+'/'+e.name:e.name;
    if(e.isDirectory()&&depth<2&&!e.name.startsWith('.'))await walk(rel,depth+1);else if(e.isFile()&&readable(rel,fr))out.push(rel)}};await walk('',0);return out.sort()}
  const payLog=async e=>{await mkdir(DATA,{recursive:true});await appendFile(path.join(DATA,'payments.jsonl'),JSON.stringify({at:new Date(now()).toISOString(),...e})+'\n',{mode:0o600})};
- async function call(agent,token,name,args={}){const r=runOf(agent,token);if(!r)return {isError:true,text:'These tools only work inside a customer chat run.'};
+ // outside a run, conversation points to my_flagged_chat (9 Dec 2026, Elkiya r1e1861686a67: an agent's own run tried this to read the
+ // chat Health flagged, got the bare refusal and filed a report): that tool is on the agent's signed own server, this one is not
+ async function call(agent,token,name,args={}){const r=runOf(agent,token);if(!r)return {isError:true,text:'These tools only work inside a customer chat run.'+(name==='conversation'?' A chat Health flagged for you opens with my_flagged_chat (its reference is in my_health).':'')};
   try{
    if(name==='read_sheet'){const m=String(args.method||'');if(!READ_METHODS.has(m))return {isError:true,text:'Only reading: '+[...READ_METHODS].join(', ')+'.'};
     const x=await googleCall(agent,{service:'sheets',version:'v4',method:m,params:args.params||{}});return {isError:x.status!==200,text:clip(JSON.stringify(x.json),60000)}}
