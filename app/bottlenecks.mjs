@@ -173,7 +173,15 @@ export function createBottlenecks({DATA,dash,listAgents,names,onInfo=async()=>{}
  // the open report behind a "report|<id>", so the caller can check who may act on it
  // the open reports of one agent whose text matches re are closed (a check proved it works again); how many
  async function closeReports(agent,re){await load();let n=0;for(const r of db.reports)if(!r.fixed&&r.agent===agent&&re.test(r.missing+' '+(r.what||''))){r.fixed=clock();r.closedBy='check';n++}if(n)await save();return n}
+ // an agent closes ITS OWN report once it is fixed or no longer true (close_my_report). 9 Dec 2026, P&P: Wood Origins could not, and
+ // filed two more reports asking a person to clear its outdated ones ("There is no agent action exposed to close that historical
+ // blocker"). The same mark an admin's Done sets (fixed), plus who closed it, how and why. Another agent's report reads as not there;
+ // what aqeelOS keeps itself (events: skills, schedules, sign-ins) is not a report and goes away when its own check passes.
+ async function closeOwn(agent,id,{state,why}={}){await load();const k=String(id||'').trim().replace(/^report\|/,''),w=String(why||'').replace(/\s+/g,' ').trim().slice(0,300);
+  const r=k&&db.reports.find(x=>x.id===k);if(!r||r.agent!==agent)throw Error('You have no report '+(k||'(no id given)')+'. my_health lists yours with their ids.');
+  if(r.fixed)return {already:true,r};if(!w)throw Error('Say in a few words why it is fixed or no longer true (why).');
+  r.fixed=clock();r.closedBy='agent';r.closeState=state==='obsolete'?'obsolete':'fixed';r.closeWhy=w;await save();return {r}}
  async function find(id){await load();return db.reports.find(x=>'report|'+x.id===id&&!x.fixed)||null}
  // the open Health events as they are (the morning line, morning.mjs)
  async function events(){await load();return db.events.map(e=>({...e}))}
- return {report,event,resolve,list,visible,done,later,find,failedSchedules,events,closeReports}}
+ return {report,event,resolve,list,visible,done,later,find,failedSchedules,events,closeReports,closeOwn}}

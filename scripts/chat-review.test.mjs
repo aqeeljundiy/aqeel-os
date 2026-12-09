@@ -34,3 +34,30 @@ test('a person own mistake is no complaint (20 Nov 2026)',()=>{
   ['s2','telegram','user',2000,'yang dikirim salah ukurannya','group'],['s2','telegram','assistant',2010,'Maaf kak','group']];
  const r=reviewRows(rows,{now:9999});assert.equal(r.unhappy,1,'only the second, which says something sent was wrong');
  assert.equal('aku salah pesan'.replace(OWN_SLIP,' ').includes('salah'),false)});
+
+// 9 Dec 2026 (Elkiya, report r1e1861686a67): the item named no chat and the agent's own run could not open the one it was about.
+import {chatRef,flaggedChat} from '../app/chat-review.mjs';
+import {mkdir as mkdirp} from 'node:fs/promises';
+test('a flagged chat gets a reference the Health item names, and my_flagged_chat opens only a chat the agent\'s own review names',async()=>{
+ const rows=[['team1','telegram','user',now-5*H,'wrong again, you are not reading your knowledge sheets','group'],['team1','telegram','assistant',now-5*H+30,'Sorry, checking.','group'],
+  ['wa9','whatsapp','user',now-3*H,'halo kak, masih belum bisa bayar'],['ok1','slack','user',now-H,'hi'],['ok1','slack','assistant',now-H+9,'hello']];
+ const r=reviewRows(rows,{now});assert.deepEqual(r.refs.map(x=>[x.chat,x.kind]),[['team1','unhappy'],['wa9','unhappy']]);
+ assert.equal(r.refs[0].ref,chatRef('team1'));assert.match(r.refs[0].ref,/^c[0-9a-f]{9}$/);
+ const s=summary('Pixel',r);assert.ok(s.detail.includes('my_flagged_chat: '+chatRef('team1')+' (unhappy, telegram), '+chatRef('wa9')+' (unhappy, whatsapp)'),s.detail);
+ assert.ok(s.detail.length<400,'the refs fit in a Health item\'s detail');
+ // the review keeps the refs; the agent's own engine database holds the chat
+ const DATA=await mkdtemp(path.join(tmpdir(),'crf-')),HH=path.join(DATA,'hermes');await mkdirp(path.join(HH,'profiles','pixel'),{recursive:true});
+ const {DatabaseSync}=await import('node:sqlite');const db=new DatabaseSync(path.join(HH,'profiles','pixel','state.db'));
+ db.exec('create table messages(id integer primary key,session_id text,role text,content text,timestamp real,message_uid text,active integer,compacted integer)');
+ const add=db.prepare('insert into messages(session_id,role,content,timestamp,active) values(?,?,?,?,1)');
+ add.run('team1','user','earlier: please use the 10 mg list, call 0812-3456-7890',now-6*H);add.run('team1','user','wrong again, you are not reading your knowledge sheets',now-5*H);
+ add.run('team1','tool','{"raw":"tool output"}',now-5*H+10);add.run('team1','assistant','Sorry, checking.',now-5*H+30);add.run('team1','user','a day later',now+30*H);
+ add.run('other','user','a chat no review named',now-5*H);db.close();
+ const cr=createChatReview({DATA,HERMES_HOME:HH,python:async()=>'py',listAgents:async()=>['pixel'],problem:async()=>{},ok:async()=>{},log:()=>{},run:async()=>rows});await cr.once(new Date(now*1000));
+ const open=(a,ref)=>flaggedChat({DATA,HERMES_HOME:HH},a,ref);
+ const t=(await open('pixel',chatRef('team1'))).text;
+ assert.match(t,/>> \S+ \S+ PERSON: wrong again, you are not reading your knowledge sheets/);assert.match(t,/YOU: Sorry, checking\./);assert.match(t,/PERSON: earlier/);
+ assert.ok(!t.includes('3456-7890')&&t.includes('…890'),'a phone number is hidden');assert.ok(!t.includes('tool output')&&!t.includes('a day later'),'only what the people and the agent said, near the flagged message');
+ assert.ok((await open('pixel','')).text.includes(chatRef('team1')+' (unhappy, telegram'),'no ref: the list');
+ for(const [a,ref] of [['pixel',chatRef('other')],['pixel','team1'],['someone-else',chatRef('team1')]]){const x=await open(a,ref);assert.equal(x.isError,true,a+' '+ref);assert.ok(!x.text.includes('no review named'))}
+});

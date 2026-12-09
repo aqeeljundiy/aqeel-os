@@ -22,7 +22,7 @@ import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {checkSkills} from './skill-check.mjs';
+import {checkSkills,skillMoved} from './skill-check.mjs';
 import {personNeed} from './bottlenecks.mjs';
 
 const H=3600e3,DAY=24*H;
@@ -168,15 +168,18 @@ print(json.dumps(out))`;
   const found=duplicateProcesses(rows,agentOf),keep=new Set(found.map(x=>x.topic));for(const x of found)await bottlenecks.event('twice',x.text,x.detail,{topic:x.topic,agent:x.agent});
   await load();for(const t of st.twice||[])if(!keep.has(t))await bottlenecks.resolve(t);st.twice=[...keep]}
  // skills pointing to missing files, hourly: one problem per skill and missing files, however many agents have a copy
- // of it (7 Nov 2026: continue-vial-labels showed twice); the first agent that has it tries first, then the fixer
- async function checkSkillFiles(agents){await load();const now=Date.now();if(now-(st.skillsAt||0)<H)return;st.skillsAt=now;const keep=new Set(),realHome=path.dirname(HERMES_HOME);
+ // of it (7 Nov 2026: continue-vial-labels showed twice); the first agent that has it tries first, then the fixer.
+ // Sooner when a flagged skill changed or its file came back (skillMoved, 9 Dec 2026): at the next tick, and when Health is read
+ // (view: my_health, System › Health) with onlyMoved, so an agent that just fixed its skill no longer reads the old warning.
+ async function checkSkillFiles(agents,{onlyMoved=false}={}){await load();const now=Date.now(),realHome=path.dirname(HERMES_HOME),moved=()=>skillMoved(st.skillFound,st.skillsAt||0,{home:realHome}).catch(()=>false);
+  if(onlyMoved||now-(st.skillsAt||0)<H?!await moved():false)return false;st.skillsAt=now;const keep=new Set();
   const found=new Map();
   for(const a of agents)for(const x of await checkSkills(path.join(home(a),'skills'),{home:realHome}).catch(()=>[])){const k=skillKey(x);
    const f=found.get(k)||{x,agents:[],dirs:[]};f.agents.push(a);f.dirs.push(path.join(home(a),'skills',x.skill));found.set(k,f)}
   for(const [k,f] of found){const topic='health|'+f.agents[0]+'|skill|'+k;keep.add(topic);
    await bottlenecks.event('skill','The skill '+path.basename(f.x.skill)+' points to '+(f.x.missing.length===1?'a file that is':f.x.missing.length+' files that are')+' not there',
     'Missing: '+f.x.missing.slice(0,6).join(', ')+'. An agent fails halfway when it follows this skill. Find the file in a backup, an older copy of the skill or git history and put it back; otherwise change the skill so it no longer needs it. Skill folder'+(f.dirs.length>1?'s':'')+': '+f.dirs.join(', ')+(f.agents.length>1?' (agents '+f.agents.join(', ')+')':'')+'.',{topic,agent:f.agents[0]})}
-  for(const t of st.skills||[])if(!keep.has(t))await bottlenecks.resolve(t);st.skills=[...keep]}
+  for(const t of st.skills||[])if(!keep.has(t))await bottlenecks.resolve(t);st.skills=[...keep];st.skillFound=[...found.values()].map(f=>({dirs:f.dirs,missing:f.x.missing}));return true}
  async function checkDrops(agents){const d=await drops();for(const a of agents){const pr=dropProblem(a,d[a]);if(pr)await bottlenecks.event('dropped',pr.text,pr.detail,{topic:pr.topic,agent:a});else await bottlenecks.resolve('health|'+a+'|dropped')}}
  // each check below keeps the topics it found (st.live[name]) so the ones that work again go away
  async function keep(name,found){await load();st.live||={};for(const x of found)await bottlenecks.event(x.kind||name,x.text,x.detail,{topic:x.topic,...(x.agent?{agent:x.agent}:{}),...(x.urgent?{data:{urgent:true}}:{})});
@@ -224,8 +227,10 @@ print(json.dumps(out))`;
   for(const x of all.filter(forLadder)){const k=alertKey(x);if(curKeys.has(k))continue;curKeys.add(k);if(!st.told[k]||st.filed[k]||quiet(x.agent||null)==='test'||!engineOk)continue;
    // urgent (aqeelOS's own tool server): no agent can fix aqeelOS's code, so straight to the fixer
    const ag=x.agent?String(x.agent).split('--')[0]:null,recent=(st.selfStarts[ag]||[]).filter(t=>now-t<3600e3);
+   // the item's text goes along as its detail (9 Dec 2026, Elkiya r1e1861686a67: a Health item keeps its detail in text, so the agent's
+   // own run got "Biomarkers Support's chats yesterday: 1 unhappy" and nothing of which chat, and could not find it)
    if(fixFirst&&ag&&!x.data?.urgent&&!st.selfTried[k]&&recent.length<SELF_PER_HOUR){
-    try{await fixFirst(ag,x);st.selfTried[k]=now;st.selfStarts[ag]=[...recent,now];console.log('health: '+x.agent+' fixes it itself first: '+k);continue}catch(e){console.log('health: '+x.agent+' cannot fix it itself ('+e.message+')')}}
+    try{await fixFirst(ag,{...x,detail:x.detail||x.text});st.selfTried[k]=now;st.selfStarts[ag]=[...recent,now];console.log('health: '+x.agent+' fixes it itself first: '+k);continue}catch(e){console.log('health: '+x.agent+' cannot fix it itself ('+e.message+')')}}
    if(st.selfTried[k]&&now-st.selfTried[k]<45*60e3)continue;toFile.push(x)}
   for(const a of Object.keys(st.selfStarts)){st.selfStarts[a]=st.selfStarts[a].filter(t=>now-t<3600e3);if(!st.selfStarts[a].length)delete st.selfStarts[a]}
   for(const m of [st.filed,st.selfTried])for(const k of Object.keys(m))if(!curKeys.has(k)){if(m===st.selfTried&&!st.filed[k])console.log('health: fixed by the agent itself: '+k);delete m[k]}
@@ -238,7 +243,7 @@ print(json.dumps(out))`;
   if(fixed.length)console.log('health: went away:',fixed.map(f=>f.key).join(', '));
   await save();return toFile.length})().finally(()=>{running=null});return running}
  // one line per agent that posts in public: today's numbers per kind against its limits, and the actions no record came for (posting-limits.mjs line())
- async function view(){const agents=(await listAgents()).filter(a=>!a.includes('--'));const rows=overview(agents,await items(),await drops(),nameOf);
+ async function view(){const agents=(await listAgents()).filter(a=>!a.includes('--'));if(await checkSkillFiles(agents,{onlyMoved:true}).catch(()=>false))await save();const rows=overview(agents,await items(),await drops(),nameOf);
   await Promise.all(rows.filter(r=>r.agent).map(async r=>{const l=await postingLine(r.agent).catch(()=>null);if(l)r.posting=l;const pl=await pluginLine(r.agent);if(pl)r.plugins=pl}));return {agents:rows,at:Date.now()}}   // plugins: an engine plugin was updated and waits for the reload, or is older than shipped (plugin-sync.mjs)
  return {problem,ok,tick,view,drops}}
 // ---- live checks in plain code, no model calls (7 Nov 2026, owner: "save tokens"). Each failure is a Health problem,

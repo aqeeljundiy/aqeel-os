@@ -29,3 +29,13 @@ export async function checkSkills(skillsDir,{home}){const out=[],exists=p=>stat(
   for(const r of run)if(!await exists(r.replace(/^~/,home)))missing.push(r);
   if(missing.length)out.push({skill:path.relative(skillsDir,dir),missing})}
  return out}
+
+// 9 Dec 2026 (P&P, report r8c411b077652): Wood Origins changed its maps skill at 08:11 (7 Dec) so it no longer named the missing
+// ~/.hermes/skills/maps/scripts/maps_client.py, but Health checks skills once an hour and kept the old warning until 09:03: the agent
+// read it in my_health, reported Health as wrong, and at 08:57 the warning went to the fixer as a problem. What was found is looked at
+// again as soon as it can have changed. found: [{dirs, missing}] (a skill's folders and its missing paths as the skill wrote them).
+// True when a flagged SKILL.md changed after `since` or is gone, or a missing file is there now: then the full check runs at once.
+export async function skillMoved(found,since,{home}){const there=p=>stat(p).then(()=>true,()=>false);
+ for(const f of found||[])for(const d of f.dirs||[]){const s=await stat(path.join(d,'SKILL.md')).catch(()=>null);if(!s||s.mtimeMs>since)return true;
+  for(const m of f.missing||[])if(await there(m.startsWith('~')?m.replace(/^~/,home):path.isAbsolute(m)?m:path.join(d,m)))return true}
+ return false}
