@@ -184,12 +184,17 @@ const McpEdit={async open(agent,name){const d=drawer('Edit '+pretty(name),'<div 
 ACT['mcp-edit']=a=>{const r=Cx.cur;McpEdit.open(a.dataset.agent||r?.owner||'default',a.dataset.name||r?.id)};
 
 /* Connections: app keys nothing reads, each with what to do (Notion signs in with the account: open it and Sign in) */
-Cx.keys=async function(){const el=Pages._cxEl;if(!el?.isConnected||S.me?.admin===false)return;let l;try{l=(await UI('/ui/mcp/keys?all=1')).keys.filter(k=>!k.used)}catch{return}
+// pre: the read already on its way (the page asks it with its own list, below)
+Cx.keys=async function(pre){const el=Pages._cxEl;if(!el?.isConnected||S.me?.admin===false)return;let l;try{l=(await (pre||UI('/ui/mcp/keys?all=1'))).keys.filter(k=>!k.used)}catch{return}
  let slot=el.querySelector('.cn-keys-slot');if(!slot){slot=document.createElement('div');slot.className='cn-keys-slot';(el.querySelector('.cn-needs-slot')||el.firstElementChild)?.after(slot)}
  slot.innerHTML=l.length?`<div class="card cn-keys"><div class="cn-keys-h">${icon('key',15)}<b>${l.length===1?'1 key nothing uses':l.length+' keys nothing uses'}</b></div>${l.map((k,i)=>{const row=k.server&&Cx.rows().find(r=>r.kind==='mcp'&&r.id===k.server&&(r.owner||'default')===k.agent);
   return `<div class="cn-key" ${st(i)}><div class="txt"><code>${esc(k.key)}</code><span>${esc(k.text)}${Pages._cx?.agents?.length>1?' ('+esc(ident(k.agent).name)+')':''}</span></div><div class="act">${row?`<button class="small${k.why==='oauth'?' primary':''}" data-act="cn-open" data-key="${esc(row.key)}">${k.why==='oauth'?'Open and sign in':'Open '+esc(pretty(k.server))}</button>`:''}<button class="ghost small" data-rmk="${esc(k.key)}" data-ag="${esc(k.agent)}">${icon('trash',14)}Remove key</button></div></div>`}).join('')}</div>`:'';
  slot.onclick=async e=>{const b=e.target.closest('[data-rmk]');if(!b)return;b.disabled=true;try{await del(UI,'/ui/mcp/keys',{agent:b.dataset.ag,key:b.dataset.rmk});toast(b.dataset.rmk+' removed');const x=b.closest('.cn-key');leave(x,200);setTimeout(()=>Cx.keys(),220)}catch(er){b.disabled=false;fail(er)}}};
-{const base=PAGES.connections;PAGES.connections=async(p,el)=>{const gone=pageTok(el);await base(p,el);if(gone())return;Cx.keys()}}
+// 9 Dec 2026 (nightly sweep, Elkiya's test copy: Connections moved 0.052 while it loaded, its search bar and list 107 then 16 px down 3.3 s
+// after opening): this card sits above the list, and its read began only once the list had drawn and was not waited for, so on a busy
+// box it was still on its way when Stage gave up waiting (2.2 s with nothing new) and showed the page, and the card pushed the list down
+// when it came. It is now asked with the list and the page waits for it (as Settings' parts do): Stage shows the page with the card in.
+{const base=PAGES.connections;PAGES.connections=async(p,el)=>{const gone=pageTok(el),pre=S.me?.admin===false?null:UI('/ui/mcp/keys?all=1');pre?.catch(()=>{});await base(p,el);if(gone())return;await Cx.keys(pre)}}
 // the side panel of a Google login: what it may use, and Reconnect (the same sign-in again); an app: Edit
 {const body=Cx.body.bind(Cx);Cx.body=function(r){let h=body(r);const admin=Pages._cx?.canEdit||!!r.may?.level;   // an agent's owner too, on its own apps (11 Nov 2026)
  if(admin&&r.kind==='mcp'&&r.type==='app'&&!r.own)h=h.replace('<div class="cn-btns">',`<div class="cn-btns"><button class="small" data-act="mcp-edit">${icon('edit',14)}Edit</button>`);
