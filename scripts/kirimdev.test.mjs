@@ -759,6 +759,14 @@ test('the check before sending is told the promo codes quote_order settled, and 
   await t.post(meta('628123','kode ASAL123 bisa?'));await t.settle();
   assert.deepEqual(t.sent.map(b=>b.text?.body),['Kode ASAL123 belum aktif ya kak']);
   if(codesSince.toString().includes('ASAL123'))assert.match(seen[0],/checked the promo code ASAL123 with quote_order[\s\S]*NOT accepted/)}});
+// 9 Dec 2026: it held Randy's usage estimate from the team's sheet and IG5 on the Reta + pen bundle, both right, and quiz leads went to the team
+test('the check before sending is told the usage estimates and the promo codes of the price list, bundles included',async()=>{const seen=[];
+ const t=await make({mode:'live',agentSays:'Reta 10mg Rp3.200.000, estimasi sekitar 5x pemakaian',reviewReply:async(a,prompt)=>{seen.push(prompt);return '{"ok":true}'}});
+ await writeFile(path.join(t.DATA,'price-catalog.json'),JSON.stringify({'cove-support':{currency:'Rp',products:{'reta-10mg':{name:'Reta 10mg',price:3200000,was:4000000,uses:'Estimasi sekitar 5x pemakaian.'},
+  bundle:{name:'Reta 10mg + Pen',price:3900000}},discounts:{IG5:{percent:5},ALL10:{percent:10,on:'total'}}}}));
+ await t.post(meta('628123','rekomendasinya apa kak?'));await t.settle();
+ assert.match(seen[0],/Reta 10mg Rp3\.200\.000 \(coret Rp4\.000\.000\) \[Estimasi sekitar 5x pemakaian\.\]/);
+ assert.match(seen[0],/promo bundles included[^\n]*IG5 5%; ALL10 10% off the total with shipping/)});
 test('the check before sending holds a draft that misses the question; the agent rewrites it with the reasons',async()=>{const seen=[];let n=0;
  const t=await make({mode:'live',agentSays:q=>/check before sending found problems/.test(q)?'Dosis 1.5 mg itu serum saja kak, belum termasuk water.':'Halo kak',
   reviewReply:async(a,prompt)=>{seen.push(prompt);return ++n===1?'{"ok":false,"problems":["it does not answer whether 1.5 mg includes the water"]}':'{"ok":true}'}});
