@@ -1,0 +1,176 @@
+diff --git a/gateway/platforms/base.py b/gateway/platforms/base.py
+--- a/gateway/platforms/base.py
++++ b/gateway/platforms/base.py
+@@ -3747,42 +3747,66 @@
+         return list(unique), re.sub(r'\n{3,}', '\n\n', cleaned).strip()
+ 
+     async def _keep_typing(self, chat_id: str, interval: float = 2.0, metadata=None,
+                            stop_event: asyncio.Event | None = None) -> None:
+         """Refresh the typing indicator every ``interval`` seconds until cancelled (platform typing
+         state expires after ~5s). Chats in ``_typing_paused`` are skipped (approval waits — Slack's
+-        setStatus disables the compose box). Each ``send_typing`` is bounded by a sub-interval
+-        timeout so one slow round-trip is abandoned before the next tick, not the bubble lapsing."""
+-        _send_typing_timeout = max(0.25, min(1.5, interval - 0.25))
++        setStatus disables the compose box). Each ``send_typing`` runs as its own ping, so a slow
++        round-trip never holds up the next tick."""
++        # aqeelos:typing-under-load (9 Dec 2026, Elkiya: no typing bubble at all through a 3-minute reply in the owner's
++        # Telegram group while the event loop answered its heartbeat up to 5 s late at p95, 30 s at worst): a ping cut off after
++        # 1.5 s never lands on a loop that slow. A ping now gets 5 s, about as long as a bubble stays up, and runs beside the
++        # next tick; at most 3 are open at once, and open ones are dropped when the chat is paused (the reply is going out,
++        # and a ping landing after it would show the bubble again) or typing stops.
++        _ping_budget = 5.0
++        pings: set = set()
++
++        def _paused() -> bool:
++            return chat_id in self._typing_paused
++
++        async def _ping() -> None:
++            try:
++                await asyncio.wait_for(self.send_typing(chat_id, metadata=metadata), timeout=_ping_budget)
++            except TimeoutError:
++                pass  # No answer within a bubble's lifetime: the next tick's ping is the useful one.
++            except Exception as typing_err:
++                logger.debug("[%s] send_typing error (non-fatal): %s", self.name, typing_err)
++
++        def _drop_pings() -> None:
++            for ping in pings:
++                ping.cancel()
++            pings.clear()
++
+         try:
+             while True:
+                 if stop_event is not None and stop_event.is_set():
+                     return
+-                if chat_id not in self._typing_paused:
+-                    try:
+-                        await asyncio.wait_for(self.send_typing(chat_id, metadata=metadata),
+-                                               timeout=_send_typing_timeout)
+-                    except TimeoutError:
+-                        pass  # Slow network — abandon this tick, stay on schedule.
+-                    except Exception as typing_err:
+-                        logger.debug("[%s] send_typing error (non-fatal): %s", self.name, typing_err)
++                if _paused():
++                    _drop_pings()
++                elif len(pings) < 3:
++                    ping = asyncio.create_task(_ping())
++                    pings.add(ping)
++                    ping.add_done_callback(pings.discard)
+                 if stop_event is None:
+                     await asyncio.sleep(interval)
+                     continue
+                 loop = asyncio.get_running_loop()
+                 deadline = loop.time() + interval
+                 while not stop_event.is_set():
++                    if pings and _paused():
++                        _drop_pings()
+                     remaining = deadline - loop.time()
+                     if remaining <= 0:
+                         break
+                     # Poll, not wait_for(stop_event.wait()): cancelling that wedges
+                     # 3.11/pytest-asyncio.
+                     await asyncio.sleep(min(0.25, remaining))
+         except asyncio.CancelledError:
+             pass  # Normal cancellation when handler completes
+         finally:
++            _drop_pings()
+             # A send_typing after an outer stop_typing() may have recreated the platform loop.
+             await self._stop_typing_quietly(chat_id, metadata)
+             self._typing_paused.discard(chat_id)
+             # getattr-guard: tests build adapters via object.__new__ without _status_text.
+             getattr(self, "_status_text", {}).pop(str(chat_id), None)
+ 
+diff --git a/tests/gateway/test_aqeelos_typing_under_load.py b/tests/gateway/test_aqeelos_typing_under_load.py
+new file mode 100644
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_typing_under_load.py
+@@ -0,0 +1,90 @@
++"""aqeelos:typing-under-load (9 Dec 2026, Elkiya): the owner's Telegram group showed no typing bubble through a whole
++3-minute reply while the gateway's event loop answered its heartbeat up to 5 s late at p95. Each ping was cut off after
++1.5 s, so none landed. A ping now gets 5 s and runs beside the next tick; at most 3 are open, and open ones are dropped
++when the chat is paused (the reply is going out) or typing stops."""
++
++import asyncio
++
++import pytest
++
++from gateway.platforms.base import BasePlatformAdapter, Platform, PlatformConfig, SendResult
++
++
++class _StubAdapter(BasePlatformAdapter):
++    def __init__(self):
++        super().__init__(PlatformConfig(enabled=True, token="test"), Platform.TELEGRAM)
++
++    async def connect(self, *, is_reconnect: bool = False) -> bool:
++        return True
++
++    async def disconnect(self) -> None:
++        self._mark_disconnected()
++
++    async def send(self, chat_id, content, reply_to=None, metadata=None):
++        return SendResult(success=True, message_id="m1")
++
++    async def get_chat_info(self, chat_id):
++        return {"id": chat_id, "type": "dm"}
++
++    async def stop_typing(self, *args, **kwargs):
++        return None
++
++
++def _adapter(send_typing):
++    adapter = _StubAdapter()
++    adapter.send_typing = send_typing
++    return adapter
++
++
++def _hanging(started, cancelled):
++    async def send_typing(chat_id, metadata=None):
++        started.append(chat_id)
++        try:
++            await asyncio.sleep(60)
++        except asyncio.CancelledError:
++            cancelled.append(chat_id)
++            raise
++    return send_typing
++
++
++@pytest.mark.asyncio
++async def test_a_ping_slower_than_the_old_cut_off_still_lands():
++    landed = []
++
++    async def slow(chat_id, metadata=None):
++        await asyncio.sleep(2.0)  # the old loop gave up after 1.5 s
++        landed.append(chat_id)
++
++    adapter, stop = _adapter(slow), asyncio.Event()
++    task = asyncio.create_task(adapter._keep_typing("1", interval=2.0, stop_event=stop))
++    await asyncio.sleep(3.0)
++    stop.set()
++    await asyncio.wait_for(task, timeout=2.0)
++    assert landed, "every typing ping was cut off before it landed"
++
++
++@pytest.mark.asyncio
++async def test_open_pings_are_capped_and_dropped_when_typing_stops():
++    started, cancelled = [], []
++    adapter, stop = _adapter(_hanging(started, cancelled)), asyncio.Event()
++    task = asyncio.create_task(adapter._keep_typing("2", interval=0.2, stop_event=stop))
++    await asyncio.sleep(1.5)
++    assert len(started) == 3, started
++    stop.set()
++    await asyncio.wait_for(task, timeout=1.0)
++    await asyncio.sleep(0.05)
++    assert len(cancelled) == 3, "a typing ping outlived its typing loop"
++
++
++@pytest.mark.asyncio
++async def test_pausing_the_chat_drops_open_pings():
++    started, cancelled = [], []
++    adapter, stop = _adapter(_hanging(started, cancelled)), asyncio.Event()
++    task = asyncio.create_task(adapter._keep_typing("3", interval=2.0, stop_event=stop))
++    await asyncio.sleep(0.1)
++    assert started == ["3"]
++    adapter.pause_typing_for_chat("3")
++    await asyncio.sleep(0.5)
++    assert cancelled == ["3"], "an open ping survived the pause before delivery"
++    stop.set()
++    await asyncio.wait_for(task, timeout=1.0)
