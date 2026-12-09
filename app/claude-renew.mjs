@@ -52,6 +52,12 @@ async function dirLock(p,stale=60000){try{await mkdir(p)}catch(e){if(e.code!=='E
 export function createClaudeRenew({accounts,busy=()=>false,live=false}){
  const state=new Map(),seen=new Map(),tried=new Set();   // id → {state,since,why}; id → good copies seen (memory only)
  let noFlock=false;
+ // Which login aqeelOS itself saved last, by fingerprint (never the token), in a file next to it so a restart keeps it; and the
+ // login seen in the file last. 9 Dec 2026: every account died at its first renewal after a good one, and the log could not
+ // say whether Anthropic refused aqeelOS's own token or one something else had put there.
+ const noteF=a=>path.join(a.dir,'.aqeelos-renew.json'),inFile=new Map();
+ const saved=async a=>credsOf(await readFile(noteF(a),'utf8').catch(()=>''))||{};
+ const ago=t=>t?Math.round((Date.now()-t)/60000)+' min ago':'at an unknown time';
  async function post(body){const r=await fetch(TOKEN_URL,{method:'POST',headers:{'content-type':'application/json','user-agent':'axios/1.7.9'},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
   const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error('Anthropic answered '+r.status+(j.error?' '+j.error:''));e.dead=r.status===400||r.status===401;throw e}if(!j.access_token)throw new Error('Anthropic sent no token');return j}
  const refresh=c=>post({grant_type:'refresh_token',refresh_token:c.refreshToken,client_id:CLIENT_ID,...(Array.isArray(c.scopes)&&c.scopes.length?{scope:c.scopes.join(' ')}:{})});
@@ -73,6 +79,9 @@ export function createClaudeRenew({accounts,busy=()=>false,live=false}){
   return false}
  async function one(a){if(busy(a.id))return;const f=path.join(a.dir,'.credentials.json');const j=credsOf(await readFile(f,'utf8').catch(()=>''));const c=j?.claudeAiOauth;if(!c?.refreshToken&&!c?.accessToken)return;
   const st=state.get(a.id),exp=Number(c.expiresAt);
+  // a login that changed without aqeelOS: Claude Code renewing it, a Reconnect, or a copy written back
+  const k0=fp(c.refreshToken||''),was=inFile.get(a.id);inFile.set(a.id,k0);
+  if(was&&was!==k0){const m=await saved(a);console.log('claude renew',a.id,'the login in the file changed',was,'→',k0,m.fp===k0?'(saved by aqeelOS)':'(not by aqeelOS: Claude Code, a Reconnect or a copy)')}
   // a new sign-in (Reconnect) clears what we knew about the old one
   if(st&&st.tok!==fp(c.refreshToken||''))state.delete(a.id);
   if(exp>Date.now()){const l=seen.get(a.id)||[];if(!l.some(x=>x.refreshToken===c.refreshToken))seen.set(a.id,[{...c},...l].slice(0,3))}
@@ -80,9 +89,14 @@ export function createClaudeRenew({accounts,busy=()=>false,live=false}){
   const lost=!(exp>0);if(!lost&&exp-Date.now()>AHEAD)return;
   const r=await locked(a.dir,async()=>{const j2=credsOf(await readFile(f,'utf8').catch(()=>''));const c2=j2?.claudeAiOauth||{};const e2=Number(c2.expiresAt);
    if(e2>0&&e2-Date.now()>AHEAD)return 'fresh';   // someone renewed it meanwhile
-   if(e2>0&&c2.refreshToken){try{const t=await refresh(c2);await write(f,merged(j2,c2,t));return 'renewed'}catch(e){if(!e.dead)return 'later';console.warn('claude renew',a.id,'refresh token refused:',e.message)}}
+   if(e2>0&&c2.refreshToken){const k=fp(c2.refreshToken);
+    try{const t=await refresh(c2),to=fp(t.refresh_token||c2.refreshToken);await write(f,merged(j2,c2,t));inFile.set(a.id,to);
+     await atomicWrite(noteF(a),JSON.stringify({fp:to,from:k,at:Date.now()}),{mode:0o600}).catch(()=>{});
+     console.log('claude renew',a.id,'renewed: login',k,'→',to+(t.refresh_token?'':' (Anthropic sent no new refresh token)'));return 'renewed'}
+    catch(e){if(!e.dead)return 'later';const m=await saved(a);
+     console.warn('claude renew',a.id,'refresh token',k,'refused:',e.message,m.fp===k?'(the one aqeelOS saved '+ago(m.at)+': something else used it since)':m.fp?'(not the one aqeelOS saved last: '+m.fp+', '+ago(m.at)+')':'')}}
    return await recover(a,f,j2,c2.refreshToken)?'recovered':'out'});
-  if(r==='renewed'||r==='recovered'){state.delete(a.id);if(r==='renewed')console.log('claude renew',a.id,'renewed')}
+  if(r==='renewed'||r==='recovered')state.delete(a.id);
   else if(r==='out'){state.set(a.id,{state:'out',since:Date.now(),tok:fp(c.refreshToken||''),why:'This sign-in stopped working. Reconnect it.'});console.warn('claude renew',a.id,'needs sign-in')}}
  let running=false;
  async function tick(){if(running)return;running=true;try{for(const a of await accounts())await one(a).catch(e=>console.warn('claude renew',a.id,e.message))}finally{running=false}}

@@ -945,6 +945,25 @@ test('a reviewer hold gets one more rewrite when the second look raises a new po
  await u.post(meta('628124','pesan 2 ya'));await u.settle();
  assert.equal(u.asked.length,3,'two rewrites, not more');assert.ok(!u.sent.some(b=>b.text?.body==='Halo kak'));assert.ok(u.posts.some(x=>/stopped the agent.s reply 3 times/.test(String(x[3]))))});
 
+// 9 Dec 2026 (Amri's test "boleh tanya-tanya dulu?"): the check held the reply for leaving out the template, then held the rewrite for
+// having it. A check that would hold again unless it knows what the earlier one asked for now lets the rewrite through.
+test('the check of a rewrite is told what the earlier check asked for, so it does not hold the rewrite for doing it',async()=>{const seen=[];
+ const t=await make({mode:'live',agentSays:'Halo kak',reviewReply:async(a,prompt)=>{seen.push(prompt);
+  return /Earlier checks of this same answer held a draft and asked for: "add the team template"/.test(prompt)?'{"ok":true}':'{"ok":false,"problems":["add the team template"]}'}});
+ await t.post(meta('628123','boleh tanya dulu?'));await t.settle();
+ assert.equal(seen.length,2);assert.doesNotMatch(seen[0],/Earlier checks/);assert.deepEqual(t.sent.map(b=>b.text?.body),['Halo kak']);assert.equal(t.posts.length,0,'not handed to the team')});
+
+// 9 Dec 2026: after a tester's reset, the line's own "✅ Test reset" message counted as the agent's first reply, so a test chat never got the
+// greeting template a new lead gets
+test('after a tester reset the next reply is the first one of the chat and gets the greeting template',async()=>{
+ const R='✅ Test reset. Chat dari awal ya, anggap kamu customer baru.',G='Halo kak, saya Rory dari Cove. Boleh isi data berikut: nama, kota, usia.';
+ const chat=out=>[{direction:'inbound',content:'reset',created_at:'2026-11-05T10:00:00.000Z',type:'text'},{direction:'outbound',content:out,created_at:'2026-11-05T10:00:02.000Z',type:'text'},{direction:'inbound',content:'Halo kak, boleh tanya-tanya dulu?',created_at:'2026-11-05T10:01:00.000Z',type:'text'}];
+ for(const [out,first] of [[R,true],['Halo kak, ada yang bisa dibantu?',false]]){
+  const t=await make({extra:{resetText:R},chat:chat(out),agentSays:'Tentu boleh kak. '+G});
+  await mkdir(path.join(t.DATA,'work','cove-support','templates'),{recursive:true});await writeFile(path.join(t.DATA,'work','cove-support','templates','GREETING.md'),G);
+  await t.post(meta('628123','Halo kak, boleh tanya-tanya dulu?'));await t.settle();
+  assert.equal(/This is the FIRST reply in this chat/.test(t.asked[0][1]),first,out)}});
+
 // B7 (7 Dec 2026): customer tools are called by name, so a shipping question went to the team while order_status sat unused
 test('a line with a store is told to check order_status for a shipping question; a line without one is not',async()=>{
  const t=await make({extra:{websiteForm:{baseUrl:'https://shop.example.com'}}});await t.post(meta('628123','paket saya udah dikirim belum?'));await t.settle();

@@ -11,7 +11,7 @@ const ok={ok:true,by:{kind:'api_server',who:'Abel'}};
 
 async function make(o={}){const DATA=await mkdtemp(path.join(tmpdir(),'sr-'));let t=Date.UTC(2026,10,5,3,0);const told=[],notes=[],launched=[],exits={},gone=new Set();
  const s=createSelfRuns({DATA,now:()=>t,nameOf:a=>a,launch:async r=>{if(o.cannot)throw Error('no engine');launched.push(r);return {pid:1000+launched.length}},
-  alive:async r=>!gone.has(r.id),kill:async r=>{exits[r.id]={code:143}},readExit:async r=>exits[r.id]||null,readOut:async()=>'done, wrote test.txt',
+  alive:async r=>!gone.has(r.id),kill:async r=>{exits[r.id]={code:143}},readExit:async r=>exits[r.id]||null,readOut:async r=>o.out?.(r)??'done, wrote test.txt',
   notify:async(r,ans)=>{notes.push([r.id,r.state,ans])},tellOwner:async x=>{told.push(x)},bell:async()=>{}});
  return {s,DATA,told,notes,launched,exits,gone,tick:ms=>{t+=ms},set:v=>{t=v},now:()=>t}}
 
@@ -80,6 +80,19 @@ test('a pause for failures ends by itself after an hour and lets ONE run through
  tick(2*60e3);assert.equal((await s.mine('a')).paused,null,'an hour later it is open again');
  await run(1);assert.equal((await s.mine('a')).paused.why,'failures','the one run failing again pauses it at once');
  tick(61*60e3);await run(0);assert.equal((await s.mine('a')).paused,null);await run(1);await run(1);assert.equal((await s.mine('a')).paused,null,'a good run reset the count')});
+
+// 9 Dec 2026: the engine gateway restarted about 15 times on 8 Dec; twelve agents' self-runs were paused for it and waited for an admin
+test('a run the engine could not start does not count as the agent\'s failure, and a pause made only of those ends by itself',async()=>{
+ const DOWN='aqeelOS couldn\'t start the model connection: Gateway did not answer \nsession.create. Your message was not sent.';let out=DOWN;
+ const {s,exits,told}=await make({out:()=>out});
+ const run=async code=>{const r=await s.start({agent:'a',args:{prompt:'p',reason:'r',timeout_minutes:1},origin:ok});exits[r.id]={code};await s.check();return r};
+ for(let i=0;i<4;i++)await run(1);assert.equal((await s.mine('a')).paused,null,'engine failures do not pause');assert.equal(told.length,0);
+ out='the agent broke';await run(1);await run(1);await run(1);assert.equal((await s.mine('a')).paused?.why,'failures','its own failures still do');
+ // a pause from before this change whose runs all failed for the engine: lifted at the next check, the count cleared
+ const t2=await make({out:()=>DOWN});for(let i=0;i<3;i++){const r=await t2.s.start({agent:'b',args:{prompt:'p',reason:'r',timeout_minutes:1},origin:ok});t2.exits[r.id]={code:1};await t2.s.check()}
+ const F=path.join(t2.DATA,'self-runs.json'),j=JSON.parse(await readFile(F,'utf8'));j.paused.b={why:'failures',at:Date.UTC(2026,10,5,3,0)};j.fails.b=3;for(const r of Object.values(j.runs))delete r.engine;await writeFile(F,JSON.stringify(j));
+ const t3=createSelfRuns({DATA:t2.DATA,now:()=>Date.UTC(2026,10,5,3,5),readExit:async()=>null,alive:async()=>false});await t3.check();
+ const o=(await t3.overview(['b'])).agents[0];assert.equal(o.paused,null,'lifted minutes after the pause, not an hour');assert.equal(o.fails,0)});
 
 test('a stopped run or a restart does not count as a failure',async()=>{const {s,gone,told}=await make();
  for(let i=0;i<3;i++){const r=await s.start({agent:'a',args:{prompt:'p',reason:'r'},origin:ok});await s.stop(r.id,'owner');await s.check();assert.equal((await s.status('a',r.id)).state,'stopped')}

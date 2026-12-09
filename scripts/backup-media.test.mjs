@@ -347,3 +347,8 @@ test('only what tar itself lists as put in a pack is recorded as packed: a file 
  assert.equal(last.media.files,1,'b only');assert.deepEqual(Object.keys(b.index().files),['workspaces/agent/reels/b é.png']);
  const members=membersOf(diskFile(b,b.g.inFolder('aqeelOS backups')[0]),keyOf(b));assert.ok(members.includes('workspaces/agent/reels/a.png'),'a is in the archive, not lost');assert.ok(!members.some(m=>/reels\/b /.test(m)),'b is in its pack');
  assert.ok(LEFTOVER.test('aqeelos-media-2026-11-13-03-04-3fa9.tar.gz.enc.idx'));assert.deepEqual(readdirSync(b.TMP),[])}finally{process.env.PATH=PATH0;b.done()}});
+
+// 9 Dec 2026: a Claude refresh token works once, so a restored copy renewing elsewhere signs the box out; backups leave the tokens out
+test('backups leave out Claude login tokens and their copies, and keep the rest of the Claude folders',()=>{const t=excludeTester(EXCLUDE_ALL);
+ for(const p of ['.claude/.credentials.json','.claude-accounts/claude-account-2/.credentials.json','.claude-accounts/a/.credentials.json.bak-1796'])assert.ok(t(p),p);
+ for(const p of ['.claude/.claude.json','.claude-accounts/a/settings.json','.claude-accounts/a/.aqeelos-renew.json'])assert.ok(!t(p),p)});

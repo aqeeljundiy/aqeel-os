@@ -66,7 +66,8 @@ echo "$r" | grep -q '"errors":\[\]' || { echo "✗ a page did not load: $(echo "
 # When it fails, a page flickers (it says which, what and when) or never finished loading: fix that, do not skip the check.
 if [ "${FLICKER_CHECK:-1}" = 0 ]; then echo "· 2/5 fast page switching: skipped (FLICKER_CHECK=0)"; else
 echo "· 2/5 fast page switching and flicker (replays, jumps, pictures loading again, the bell, pop-ups, the shell drawn again, pages that move while they load)"
-sweep(){ timeout 840 node scripts/shot.mjs /tmp/sweep.png "#/chat" "" "" 1280 900 "$(cat scripts/sweep.js)" 2>&1 | head -1; }
+# a sweep stopped at its limit prints nothing (8 Dec 2026: "found problems (twice):" with no reason, while the dashboard restarted every 10 min)
+sweep(){ local o; o=$(timeout 840 node scripts/shot.mjs /tmp/sweep.png "#/chat" "" "" 1280 900 "$(cat scripts/sweep.js)" 2>&1 | head -1); echo "${o:-it ran out of time (14 minutes) before it finished}"; }
 s=$(sweep); echo "$s" | grep -q '\\"bad\\":0' || { again "fast page switching" "$s"; s=$(sweep); }
 echo "$s" | grep -q '\\"bad\\":0' || { echo "✗ fast page switching found problems (twice): $(echo "$s" | tr '\n' ' ' | cut -c1-280)"; exit 1; }   # on the ✗ line: the Health item keeps only ✗ lines and showed no reason
 # slow is not a flicker, but it is said: the pages that took over 6 s to settle (Stage.hard: the longest anyone looks at the ring)

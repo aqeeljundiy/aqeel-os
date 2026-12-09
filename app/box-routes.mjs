@@ -53,7 +53,7 @@ async function srMcp(req,res,ms){const ra=req.socket.remoteAddress||'';if(!/^(12
    // (5 Nov 2026: a run's own run_self waited 3 minutes behind its parent's run_self_status)
    const r=args.wait?await selfRuns.wait(a,args.id,SR_WAIT):await selfRuns.status(a,args.id);return r?reply(srText(r)):reply('You have no run with id '+String(args.id||'').slice(0,40)+'. run_self_list shows yours.',true)}
   const m=await selfRuns.mine(a);
-  return reply('Today: '+m.today+' of '+m.cap+' runs.'+(m.paused?' Self-runs are PAUSED ('+(m.paused.why==='cap'?'daily limit reached, until tomorrow':'3 failed runs in a row, until an admin resumes them')+').':'')+(m.on?'':' Running yourself is switched off for you in aqeelOS.')+'\n'+(m.runs.map(r=>'- '+r.id+' · '+(SR_STATE[r.state]||r.state)+(r.secs!=null?' · '+srDur(r.secs):'')+' · '+r.reason).join('\n')||'No runs yet.'))}
+  return reply('Today: '+m.today+' of '+m.cap+' runs.'+(m.paused?' Self-runs are PAUSED ('+(m.paused.why==='cap'?'daily limit reached, until tomorrow':'3 failed runs in a row (runs the engine could not start do not count); an hour later one run is let through, or an admin resumes them')+').':'')+(m.on?'':' Running yourself is switched off for you in aqeelOS.')+'\n'+(m.runs.map(r=>'- '+r.id+' · '+(SR_STATE[r.state]||r.state)+(r.secs!=null?' · '+srDur(r.secs):'')+' · '+r.reason).join('\n')||'No runs yet.'))}
  catch(e){return reply(e.message,true)}}
  return async function handle(req,res,p,url){
   // the code bridge agents' engines call during a Code run for a computer project (app/code-bridge.mjs)

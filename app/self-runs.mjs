@@ -16,6 +16,7 @@ import {readStore,writeStore} from './store.mjs';
 import {readFile,writeFile,rename,mkdir,rm,realpath,lstat} from 'node:fs/promises';
 import {randomBytes} from 'node:crypto';
 import path from 'node:path';
+import {engineText} from './engine-status.mjs';
 
 export const MAX_MIN=25,DEFAULT_MIN=10,DEFAULT_CAP=40,MAX_AT_ONCE=2,FAILS_TO_PAUSE=3,LOCK_WAIT=600,CODE_LIFE=15*60e3;
 // a pause for failures lasts this long, then ONE run is let through to see if the cause is gone (10 Nov 2026: three runs that
@@ -74,7 +75,12 @@ export function createSelfRuns({DATA,now=()=>Date.now(),day=t=>new Date(t).toISO
  const active=a=>Object.values(db.runs).filter(r=>r.agent===a&&(r.state==='waiting'||r.state==='running'));
  // a cap pause ends by itself the next day; a pause for failures ends after PAUSE_COOL_MS and lets one run through: the failure
  // count stays one short of the limit, so that run failing again pauses it at once for another hour, and one that works clears it
+ // the last runs of an agent all failed because the engine was down (finish below), so nothing of the agent's own failed
+ const engineOnly=a=>{const l=Object.values(db.runs).filter(r=>r.agent===a&&r.done&&['ok','failed','timeout'].includes(r.state)).reverse().sort((x,y)=>y.done-x.done).slice(0,FAILS_TO_PAUSE);   // newest first, ties too
+  return l.length>0&&l.every(r=>r.state==='failed'&&(r.engine||engineText(r.answer||r.error)))};
  const pausedOf=a=>{const p=db.paused[a];if(!p)return null;if(p.why==='cap'&&p.day!==today()){delete db.paused[a];return null}
+  // a pause made only of the engine's failures ends at once, the count cleared (9 Dec 2026: nine agents waited for an admin since 8 Dec)
+  if(p.why==='failures'&&engineOnly(a)){delete db.paused[a];db.fails[a]=0;audit({event:'resumed',agent:a,by:{who:'aqeelOS (the engine failed, not the agent)'}});write().catch(()=>{});return null}
   if(p.why==='failures'&&now()-p.at>=PAUSE_COOL_MS){delete db.paused[a];db.fails[a]=Math.min(db.fails[a]||0,FAILS_TO_PAUSE-1);audit({event:'resumed',agent:a,by:{who:'aqeelOS (cool-down)'}});write().catch(()=>{});return null}return p};
  const view=r=>({id:r.id,agent:r.agent,agentName:nameOf(r.agent),by:r.by,at:r.at,started:r.started||null,done:r.done||null,state:r.state,reason:r.reason,prompt:r.prompt,minutes:r.minutes,lock:r.lockRel||null,exit:r.exit??null,secs:r.done&&(r.started||r.at)?Math.round((r.done-(r.started||r.at))/1000):null,stoppedBy:r.stoppedBy||null});
 
@@ -106,6 +112,7 @@ export function createSelfRuns({DATA,now=()=>Date.now(),day=t=>new Date(t).toISO
 
  // every few seconds: started, finished, over time, or gone (aqeelOS restarted meanwhile: a run still going is kept)
  const check=()=>queue(async()=>{await load();let changed=false;const t=now();
+  for(const a of Object.keys(db.paused))pausedOf(a);   // a pause that ended is lifted now, not at the agent's next try (the bell says so)
   for(const r of Object.values(db.runs)){if(r.state!=='waiting'&&r.state!=='running')continue;
    const ex=await readExit(r).catch(()=>null);
    if(ex&&ex.started&&r.state==='waiting'){r.state='running';r.started=ex.started;changed=true}
@@ -127,6 +134,9 @@ export function createSelfRuns({DATA,now=()=>Date.now(),day=t=>new Date(t).toISO
   const tail=await readOut(r).catch(()=>'');r.answer=clip(tail,4000);r.session=(/session_id:\s*(\S+)/.exec(tail)||[])[1]||null;
   audit({event:r.state,run:r.id,agent:r.agent,exit:code,secs:Math.round((t-(r.started||r.at))/1000)});
   if(r.state==='ok')db.fails[r.agent]=0;
+  // a run that never reached a model because the engine was down or restarting is not the agent's failure (9 Dec 2026: the gateway
+  // restarted about 15 times on 8 Dec, and twelve agents' self-runs were paused for it with nothing wrong in them)
+  else if(r.state==='failed'&&engineText(tail))r.engine=true;
   else if(r.state==='failed'||r.state==='timeout'){db.fails[r.agent]=(db.fails[r.agent]||0)+1;
    if(db.fails[r.agent]>=FAILS_TO_PAUSE&&!db.paused[r.agent]){db.paused[r.agent]={why:'failures',at:t};audit({event:'paused',agent:r.agent,why:'failures'});
     tellOwner(nameOf(r.agent)+'\'s self-runs are paused: its last '+FAILS_TO_PAUSE+' runs failed. Look at them and resume in aqeelOS (Automations › Runs itself).').catch(()=>{})}}

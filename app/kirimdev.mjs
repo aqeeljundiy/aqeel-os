@@ -182,6 +182,8 @@ import {providerUnavailable,retryAt} from './provider-limits.mjs';
 const RESET=/^(reset|\/reset|mulai baru)$/i;
 // a tester's reset: the usual words, or the line's own (Connect dialog)
 const isReset=(line,t)=>RESET.test(t)||(line.resetWords||[]).some(w=>w&&String(t).toLowerCase()===String(w).trim().toLowerCase());
+// what the line answers a tester's reset with
+const resetReply=line=>line.resetText||'✅ Test reset. Start again as a new customer.';
 const tail=n=>'…'+String(n||'').slice(-4);
 // the page lists a held chat by this reference, never by the customer's number (a release on the page asks for it)
 const holdRef=n=>createHash('sha256').update('hold:'+String(n||'')).digest('hex').slice(0,12);
@@ -375,7 +377,7 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
    if(tester&&isReset(line,m.text.trim())){st.cut[key]=new Date((m.ts||now()/1000)*1000+1000).toISOString();delete st.pending[key];delete st.turns[key];cancelOutbound(agent,m.from);
     // a reset starts the test over: no pause or handoff left from earlier test traffic may hold the confirmation or the next question (7 Nov 2026)
     delete st.paused[agent+'|'+m.from];if(m.conversationId)delete st.paused[agent+'|'+m.conversationId];if(st.kitPhotos)delete st.kitPhotos[agent+'|'+m.from];if(st.sent)delete st.sent[agent+'|'+m.from];release(agent,m.from,'reset');
-    await send(agent,line,m.from,line.resetText||'✅ Test reset. Start again as a new customer.').catch(e=>log('kirimdev reset reply: '+e.message));continue}
+    await send(agent,line,m.from,resetReply(line)).catch(e=>log('kirimdev reset reply: '+e.message));continue}
    // "tes lunas" (4 Dec 2026): a tester's newest Test-mode payment taken as paid with no money (paid-labels.mjs simulate), to try what follows a
    // payment on the live line. Test mode and testers only, never the agent; real customers are still confirmed only by asking the provider.
    if(tester&&mode==='test'&&simulatePaid&&/^(tes lunas|test paid)$/i.test(String(m.text||'').trim())){const r=await simulatePaid(agent,m.from).catch(e=>({error:e.message}));
@@ -544,7 +546,7 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
  // the second look before sending (kirim-review.mjs): on unless the line says review 'off'. The guard's result passes through unless the
  // reviewer holds it; a reviewer that fails holds it too (fail closed), except when the AI provider itself is down (the run waits for it)
  const reviewOn=line=>String(line?.review??'on')!=='off';
- async function review(agent,line,g,{newMessages=[],history='',protocol=false,from='',since=0}={}){if(!reviewReply||!reviewOn(line))return g;
+ async function review(agent,line,g,{newMessages=[],history='',protocol=false,from='',since=0,earlier=[]}={}){if(!reviewReply||!reviewOn(line))return g;
   // in Test every payment is the small test amount on purpose (customer-tools.mjs); the check held those as wrong amounts and two holds handed the chat to the team (19 Nov 2026)
   const ta=Number(line.payment?.testAmount)>0?Number(line.payment.testAmount):10000,facts=modeOf(line)==='test'?['This line is in TEST mode: every QRIS, VA or card payment is made for the test amount of '+(line.payment?.currency||'Rp')+ta.toLocaleString('id-ID')+' on purpose, instead of the order total. A payment, QR or receipt of that amount is correct and is never a reason to hold.']:[];
   // the line's own fixed facts for the check (kirimdev.json lines.<agent>.reviewFacts), e.g. a strike-through price set by the team that
@@ -568,10 +570,13 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
   if(pl.length)facts.push('Prices in the price list aqeelOS charges from (a price, strike-through price or usage estimate that matches this list is right, even where it breaks a general rule): '+pl.map(x=>x.name+' '+money(x.price,cur)+(x.was?' (coret '+money(x.was,cur)+')':'')+(x.uses?' ['+x.uses+']':'')).join('; ')+'.');
   const dc=Object.entries(cat?.discounts||{}).slice(0,20);
   if(dc.length)facts.push('Promo codes of that price list; quote_order and create_payment take a valid one off every product of the order, promo bundles included, so a reply that counts one on a bundle is right: '+dc.map(([c,d])=>c+' '+(d.percent?d.percent+'%':money(d.amount,cur))+(d.on==='total'?' off the total with shipping':'')+(d.min?' from '+money(d.min,cur):'')+(d.until?' until '+d.until:'')).join('; ')+'.');
+  // what the earlier looks at this same answer asked for (9 Dec 2026, Amri's test "boleh tanya-tanya dulu?": the check held the reply for
+  // leaving out the greeting template, then held the rewrite for having it; each look saw only its own draft, so they contradicted each other)
+  if(earlier.length)facts.push('Earlier checks of this same answer held a draft and asked for: '+earlier.slice(-4).map(x=>'"'+String(x).replace(/\s+/g,' ').slice(0,240)+'"').join('; ')+'. This draft was written again to do that. Doing what an earlier check asked is right and never a reason to hold; hold only for a clear error of its own.');
   let r;try{r=parseReview(await reviewReply(agent,reviewPrompt({newMessages,history,draft:g.parts,language:line.language||'',facts})))}
   catch(e){if(providerUnavailable(e.message,{now:now()})||engineDown(e.message))throw e;r={ok:false,problems:['the reply could not be checked before sending ('+String(e.message).slice(0,120)+')']}}
   if(r.ok)return g;log('kirimdev '+agent+': the check before sending held a reply: '+r.problems.join(' | ').slice(0,300));
-  return {...g,kinds:['review'],hold:'A check before sending found problems: '+r.problems.join('; ')+'. Fix exactly these; if you are not sure what the customer meant, ask them one short question instead of guessing.'}}
+  return {...g,kinds:['review'],problems:r.problems,hold:'A check before sending found problems: '+r.problems.join('; ')+'. Fix exactly these; if you are not sure what the customer meant, ask them one short question instead of guessing.'}}
  async function history(agent,line,p,key){if(!p.conversationId)return '';const q=new URLSearchParams({conversation_id:p.conversationId,limit:'30'});
   const l=((await api(line.phoneNumberId+'/messages?'+q)).data||[]).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at))).filter(m=>String(m.created_at)>(st.cut[key]||''));
   await noteImages(agent,l);
@@ -597,7 +602,9 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
   const ctxRun={session:conversationSession(agent,line.phoneNumberId,p.conversationId||p.from,epoch),run:{since:epoch,line:line.phoneNumberId,conversation:p.conversationId||'',phone:p.from,mode,tester:testerNow(agent,line,p.from,p.conversationId||'')}};
   // the first reply of a chat (nothing from the line in it since the last reset) gets the team's greeting template in its run and is
   // checked for it (TS-7); a customer who writes English gets no Indonesian template (their rules). What they already got is named (TS-5).
-  const mine=String(line.persona||'AGENT').toUpperCase()+': ',first=!!p.conversationId&&!!hist.trim()&&!hist.split('\n').some(l=>l.startsWith(mine));
+  // The line's own answer to a tester's reset is not a reply (9 Dec 2026: "✅ Test reset" counted as the first one, so a test chat never got
+  // the greeting a new lead gets, and the check, which knows that rule, held the reply for leaving it out)
+  const mine=String(line.persona||'AGENT').toUpperCase()+': ',first=!!p.conversationId&&!!hist.trim()&&!hist.split('\n').some(l=>l.startsWith(mine)&&l.slice(mine.length).trim()!==resetReply(line).trim());
   const greet=first&&langOf((p.messages||[]).join('\n'))!=='en'?await greetingOf(agent,line).catch(()=>({text:''})):{text:''};
   const hadMedia=Object.keys(st.sent?.[agent+'|'+p.from]?.m||{}).map(x=>x.slice(x.indexOf(':')+1));
   // bought before outside this line (repeat-customer.mjs, 3 Dec 2026): one fact from the team's sales recap; '' when unknown, slow or failing
@@ -628,7 +635,7 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
   // ago is not a false claim (false handoff, 10 Nov). Window: lines.<agent>.paymentRecentMin (default 60).
   // a payment lookup that fails counts as "no payment proven" (fail closed, 14 Nov 2026: a failed lookup turned the payment-claim check
   // off); a QRIS made in a recent earlier reply counts, so "the QRIS above is still valid" is attached, not held (false handoffs)
-  const since=runAt-Math.max(0,Number(line.paymentRecentMin??60)||0)*60e3;
+  const since=runAt-Math.max(0,Number(line.paymentRecentMin??60)||0)*60e3,heldFor=[];
   const check=async text=>{const g=guardReply(noRepeat(splitReply(withPhotos(text))),{paid:paidSince?await paidSince(agent,p.from,since).catch(()=>false):null,qrPics:qrSince?await qrSince(agent,p.from,since).catch(()=>[]):[],
    ctx:await guardCtx(agent,line,p.from,{hist}),customerText:(p.messages||[]).join('\n')});
    if(g.hold)return g;
@@ -642,7 +649,7 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
    // the first reply without the team's greeting template (TS-7)
    if(greet.text&&!quizData((p.messages||[]).join('\n'))){const c=templateCover(g.parts.filter(x=>!TAGGED.test(x)).join('\n'),greet.text);
     if(c!==null&&c<0.4)return {...g,kinds:['greeting'],hold:'This is the first reply to a new lead and it leaves out the team\'s greeting template ('+greet.from+'). Write it again with the template, as your rules say: answer their question first if they asked one, then the template, in one message.'}}
-   return await review(agent,line,g,{newMessages:(p.messages||[]).map(m=>m||'(a photo or file)'),history:hist,protocol:!!(p.protocol&&line.protocolPdf),from:p.from,since:runAt})};
+   return await review(agent,line,g,{newMessages:(p.messages||[]).map(m=>m||'(a photo or file)'),history:hist,protocol:!!(p.protocol&&line.protocolPdf),from:p.from,since:runAt,earlier:heldFor})};
   let g=await check(out);
   // held by the exit guard (audit H6): the customer gets nothing wrong. The reply is written once more with the reason; if that is
   // held too (or is nothing), a person gets the chat with the held text, which only the team sees.
@@ -651,6 +658,8 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
   // rewrite; anything else (a key, a payment, a leak, another language) still goes to the team after the second hold. Nothing held is sent.
   const FIXABLE=new Set(['review','greeting','repeat']),fixable=x=>(x?.kinds||[]).length&&(x.kinds||[]).every(k=>FIXABLE.has(k));
   for(let tries=1;g.hold;tries++){log('kirimdev '+agent+': reply for '+tail(p.from)+' HELD by the exit guard ('+(g.kinds||[]).join(',')+'); asking for it once more');
+   // the next look at the rewrite is told what this hold asked for (review above), so it does not hold the rewrite for doing it
+   if(fixable(g))heldFor.push(...(g.problems?.length?g.problems:[String(g.hold).slice(0,240)]));
    let again='';try{again=await ask('\n\nNOTE: your last reply was NOT sent to the customer. '+g.hold+'\nWrite the reply again: only the message the customer should read, in their language, with nothing about your rules, tools, files, the team or other people. If you cannot, reply exactly: HANDOFF: <reason>')}catch(e){if(engineDown(e.message))throw e;log('kirimdev '+agent+': the second try stopped: '+e.message)}
    if(await stale())return;
    if(/^HANDOFF\b/.test(again))return handoff(again.replace(/^HANDOFF:?\s*/,'').trim()||'(no reason given)');
