@@ -558,6 +558,19 @@ test('the agent wrote nothing, or only pictures aqeelOS does not have: ONE team 
  assert.equal((await t.k.status())[0].noReply.today,1);
  const p=await make({mode:'live',agentSays:'[FOTO: missing.png]'});await p.post(meta('628777','lihat fotonya',undefined,'cnv_Q'));await p.settle();
  assert.equal(p.sent.length,0);assert.equal(p.posts.length,1);assert.match(p.posts[0][3],/only pictures aqeelOS does not have/)});
+test('the agent chose no reply: nothing reaches a customer who only said ok, and a person gets a chat that asked something (9-10 Dec 2026)',async()=>{
+ // Elkiya: "NO_REPLY" and "No reply to send. ... under the dry-chat rule nothing goes to her." were sent to customers word for word
+ for(const says of ['NO_REPLY','No reply to send. The team already sent her the resi and she only answered "Ok" with no question.']){
+  const t=await make({mode:'live',agentSays:says});await t.post(meta('628777','ok ok',undefined,'cnv_Q'));await t.settle();
+  assert.equal(t.sent.length,0,says);assert.equal(t.posts.length,0,'no alert for a dry ok');assert.equal(t.asked.length,1,'not asked again')}
+ const q=await make({mode:'live',agentSays:'NO_REPLY'});await q.post(meta('628777','kapan dikirim kak?',undefined,'cnv_Q'));await q.settle();
+ assert.equal(q.sent.length,0);assert.equal(q.posts.length,1);assert.match(q.posts[0][3],/HANDOFF[\s\S]*chose not to reply/);
+ // a photo with no caption (a transfer receipt) is never taken as a dry ok
+ const ph=await make({mode:'live',agentSays:'NO_REPLY'});const img=JSON.parse(meta('628777','x',undefined,'cnv_Q')),m0=img.entry[0].changes[0].value.messages[0];delete m0.text;m0.type='image';m0.image={id:'media1'};await ph.post(JSON.stringify(img));await ph.settle();
+ assert.equal(ph.sent.length,0);assert.equal(ph.posts.length,1,'a person gets a message with no text');
+ // a rewrite after a hold may choose silence too
+ let n=0;const h=await make({mode:'live',agentSays:()=>++n===1?'Kak Budi Santoso di Jl. Melati 12 Bandung (081234567890) juga pesan kok':'NO_REPLY'});
+ await h.post(meta('628777','siap',undefined,'cnv_Q'));await h.settle();assert.equal(h.sent.length,0);assert.equal(h.posts.length,0)});
 test('a message WhatsApp did not deliver is told to the team in their topic, once (audit H7)',async()=>{const t=await make({mode:'live'});
  await t.post(meta('628777','halo',undefined,'cnv_Q'));await t.settle();assert.equal(t.sent.length,1);
  t.receipt={status:'failed',error:{code:'131047'}};await t.k._tick();await t.k._tick();

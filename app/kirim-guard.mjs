@@ -102,6 +102,13 @@ export function leaks(text,ctx={}){const out=[];let t=String(text||'');
 export const internalLine=(l,ctx)=>leaks(l,ctx).length>0;
 export const internalText=(t,ctx)=>leaks(t,ctx).length>0;
 export const leakWords=l=>[...new Set(l.map(x=>x.why))].join('; ');
+// the agent chose to send nothing (the team's DRY CHAT rule, 9 Dec 2026): "NO_REPLY" and "No reply to send. ..." reached customers word for word
+export const noReplyNote=t=>/^\s*\[?\s*(?:NO[_ ]?REPLY|SILENT)\s*\]?[.!]?\s*$/i.test(String(t||''))||/^\s*(?:no reply\b|no message (?:to|for) the customer\b|nothing (?:to send|goes (?:out|to))\b)/i.test(String(t||''));
+// what the customer wrote is only an acknowledgement ("Ok", "ok ok", "Baik, kak", "makasih ya", 👍): every word is one of these, so
+// "ok kak udah transfer" or "siap, alamatnya Jl. ..." is not (shortcut: a fixed word list, extend it when the team sees a dry word missed)
+const ACK=new Set('ok oke okey okay okai oce okee sip siap siapp baik baiklah noted mantap mantab good nice thanks thank thx tq ty you makasih makasi makasihh terima kasih trims tengkyu sama samasama kak ka kakak kk ya yaa yah iya iyaa yes sure hehe wkwk'.split(' '));
+// a message with no text (a photo, voice note or sticker without caption; a transfer receipt is one) is never dry: only text or emoji is
+export const dryAck=t=>{const s=String(t||'').trim();if(!s||s.length>80||s.includes('?'))return false;const w=s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').split(/\s+/).filter(Boolean);return w.every(x=>ACK.has(x)||ACK.has(x.replace(/(.)\1+$/,'$1')))};
 
 // ---- which language a text is in, when that is clear ('id' | 'en' | null): a reply in another language than the customer writes is held
 const ID_WORDS=/\b(yang|dan|di|ke|kak|ya|untuk|dengan|saya|kami|bisa|ada|tidak|ini|itu|sudah|mau|apa|berapa|terima|kasih|silakan|mohon|harga|nya|dulu|juga|atau|dari|akan|boleh|halo|baik|bagaimana|gimana|dong|nih|ga|gak|nggak)\b/gi;
