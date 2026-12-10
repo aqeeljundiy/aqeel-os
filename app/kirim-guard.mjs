@@ -43,6 +43,12 @@ export const RULES=[
  ['reasoning',/\b(sesuai|menurut|berdasarkan|dari)\s+(sop|rules?|briefing|decisions?|knowledge\s*sheet|aturan\s+internal|(?:aturan|panduan|sop|rules?)\s+(?:saya|aku|internal))\b/i,'the agent citing its rules'],
  ['reasoning',/\b(the|this)\s+(user|customer)\s+(is|was|wants?|asked|asks|needs?|said|says|has|sent|wrote|seems|might|may)\b/i,'the agent talking about the customer'],
  ['reasoning',/^\s*(the\s+)?(customer|user|pelanggan)\s+(wants?|asks?|asked|is\s+asking|needs?|said|sent|minta|menanyakan|bertanya)\b/i,'the agent talking about the customer'],
+ // a note about the customer or the chat instead of a message to them (9 Dec 2026: "No reply to send. The team already sent her the resi,
+ // and she only answered "Ok" with no question. The chat is closed, so under the dry-chat rule nothing goes to her." reached a customer)
+ ['reasoning',/\b(?:under|per|by|following)\s+the\s+[\w -]{2,30}?\s+rule\b|\bdry[- ]?(?:chat|text)\b/i,'the agent citing its rules'],
+ ['reasoning',/\bthe\s+chat\s+(?:is|was|stays)\s+(?:already\s+)?(?:closed|over|done|finished)\b|\bnothing\s+(?:goes|is\s+sent|should\s+(?:go|be\s+sent))\s+(?:out|to)\b|\bno\s+(?:reply|message)\s+(?:to\s+send|is\s+needed|needed|for\s+(?:this|the)\s+(?:chat|customer))\b/i,'a note that nothing should be sent'],
+ ['reasoning',/\b(?:she|he)\s+(?:only|just)\s+(?:answered|replied|said|wrote|sent|asked)\b|\bthe\s+team\s+(?:already\s+)?(?:sent|answered|replied)\s+(?:her|him|them|the\s+customer)\b/i,'the agent talking about the customer'],
+ ['reasoning',/\b(?:customer|pelanggan|cust)(?:-?nya)?\s+(?:cuma|hanya|sudah|udah)\s+(?:bilang|jawab|menjawab|membalas|bales|balas)\b|\b(?:tidak|gak|nggak|ga)\s+perlu\s+(?:dibalas|dibales|balasan|di\s?reply)\b/i,'the agent talking about the customer'],
  ['reasoning',/\bI\s+should\s+(check|ask|hand|look|read|search|call|use|reply|respond|verify|first|not|now)\b/i,'the agent planning aloud'],
  ['reasoning',/\b(check(ing|ed)?|read(ing)?|search(ing|ed)?|look(ing|ed)?\s+(at|in|up|through))\s+(the\s+|my\s+)?(sheet|rules|past\s+chats|knowledge|decisions|briefing|sop)\b/i,'the agent planning aloud'],
  ['reasoning',/^\s*(let\s+me\s+(check|look|think|see|read|search)\s*([.,…:]|$|(at\s+|in\s+)?the\s+(sheet|rules|chat|history|decisions|briefing))|okay,?\s+(so\b|let\s+me\b|i\s+(will|need|should)\b)|now\s+i\b|first,?\s+i\b|i\s+(read|checked|looked\s+at|searched|found\s+in)\s+(the|my)\b|(reply|draft|response|answer|balasan|jawaban)\s*:|based\s+on\s+(the|my)\s+(rules?|sheet|instructions?|briefing|sop|decisions?))/i,'the agent thinking aloud'],

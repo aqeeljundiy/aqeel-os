@@ -21,3 +21,6 @@ test('facts from aqeelOS (a Test line pays the test amount) are given to the che
 test('nothing about one install is written in the reviewer (it reads the agent\'s own instructions and knowledge)',async()=>{
  const src=(await import('node:fs')).readFileSync(new URL('../app/kirim-review.mjs',import.meta.url),'utf8');
  assert.ok(!/pept[i]de|reta|continue|elkiya|randy|gilang|qris/i.test(src))});
+
+test('the check holds a note about the customer or a code word even when sending nothing is right (9-10 Dec 2026)',()=>{
+ const p=reviewPrompt({newMessages:['ok'],draft:['NO_REPLY']});assert.match(p,/6\. It is not a message TO the customer[\s\S]*NO_REPLY[\s\S]*Hold it even when sending nothing is the right call/)});

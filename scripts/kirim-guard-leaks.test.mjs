@@ -102,3 +102,13 @@ test('telling the customer it is checked with the team is stopped; inviting them
   'Tim kami kirim setiap Senin sampai Sabtu ya kak','Baik kak, sebentar ya saya cek dulu 🙏','Mohon maaf menunggu ya kak 🙏 Sebentar lagi saya kabari.',
   'Thanks, let me check this for you. One moment please.','Please ask our team if you have any question','Untuk konsultasi lebih lanjut bisa dengan dokter ya kak'])
   assert.ok(!teamTalk(t),t)});
+
+test('a note about the customer or the chat, instead of a message to them, never goes out (9-10 Dec 2026, dry chat)',()=>{
+ for(const t of ['No reply to send. The team already sent Rania her resi, and she only answered "Ok" with no question. The chat is closed, so under the dry-chat rule nothing goes to her.',
+  'No reply for this chat. The customer\'s "Okey" doesn\'t ask anything, and the chat was already closed with our note about storing the package.',
+  'The chat is closed.','Nothing goes out to her here.','Customernya cuma bilang ok, jadi tidak perlu dibalas.','Under the dry text rule I send nothing.'])
+  assert.ok(leaks(t,CTX).length>0,t);
+ for(const t of ['Sama-sama, Kak Rania. Terima kasih sudah repeat order ya.','Siap kak, ini totalnya: Rp3.040.000, ongkir ke Jogja gratis.',
+  'Thank you! Your order ships tomorrow and we will send the tracking number here.','He said the package arrived? Great to hear kak.',
+  'Kakak tidak perlu bayar ongkir ya.','Untuk dosis tetap ikuti arahan tim kami ya kak.','Siap kak, chat ini tetap terbuka kalau ada pertanyaan ya.'])
+  assert.deepEqual(leaks(t,CTX).map(x=>x.why),[],t)});
