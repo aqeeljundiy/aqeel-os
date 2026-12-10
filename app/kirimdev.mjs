@@ -151,7 +151,7 @@ export function withCaptions(parts){const out=[];for(let i=0;i<parts.length;i++)
  return out}
 
 // the exit guard (kirim-guard.mjs): what may never reach a customer. guardReply checks what the agent wrote for a turn, leaks() every text in deliver()
-import {guardReply,leaks,leakWords,internalLine,internalText,langOf,teamTalk} from './kirim-guard.mjs';
+import {guardReply,leaks,leakWords,internalLine,internalText,langOf,teamTalk,noReplyNote,dryAck} from './kirim-guard.mjs';
 export {guardReply,leaks,internalLine,internalText};
 
 // CH-7 (19 Nov 2026): "release 4567" (also lepas, lepaskan, buka; "chat"/"tahanan" may follow) from a team member in the team group: the
@@ -607,7 +607,7 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
    '\n\nRead every word of the customer\'s new messages before you answer, slang, abbreviations and typos included, and the Text: of any customer photo. Several short messages are one question: answer all of it in one reply. If anything they ask could mean two things (a dose, a quantity, a product, a date, yes or no), ask them one short question about exactly that instead of guessing.'+
    '\n\nNew inbound messages (authoritative even if provider history is delayed):\n'+(p.messages||[]).map(t=>'CUSTOMER: '+(t||'(a photo or file, shown in the conversation above)')).join('\n')+(p.protocol&&line.protocolPdf?PROTOCOL_NOTE:'')+
    '\n\nWrite ONLY the WhatsApp reply text to send next ('+(line.language?'in '+line.language+', or in the customer\'s own language when they write another':'in the customer\'s own language')+', WhatsApp formatting with *bold*, short paragraphs). Do NOT send anything yourself. Output only the message addressed to the customer, never an operator preface, draft commentary, or a statement that you have not sent it. Never only ask the customer to wait: nothing brings you back to this chat later, so answer now or hand off. '+
-   'If several messages are needed, separate them with a line containing only ---. If this must go to a human (handoff rules), reply exactly: HANDOFF: <reason, and what you already checked (sheet, past chats) and found>';
+   'If several messages are needed, separate them with a line containing only ---. If this must go to a human (handoff rules), reply exactly: HANDOFF: <reason, and what you already checked (sheet, past chats) and found>. If the customer only acknowledged (ok, siap, makasih, a thumbs-up) and nothing is open, so nothing should be sent, reply exactly: NO_REPLY';
   const ctxRun={session:conversationSession(agent,line.phoneNumberId,p.conversationId||p.from,epoch),run:{since:epoch,line:line.phoneNumberId,conversation:p.conversationId||'',phone:p.from,mode,tester:testerNow(agent,line,p.from,p.conversationId||'')}};
   // the first reply of a chat (nothing from the line in it since the last reset) gets the team's greeting template in its run and is
   // checked for it (TS-7); a customer who writes English gets no Indonesian template (their rules). What they already got is named (TS-5).
@@ -633,6 +633,11 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
   if(await stale())return;
   // nothing written: the customer would never hear back and nobody would know (audit H7). A person gets the chat.
   if(!out){log('kirimdev '+agent+': the agent wrote nothing; the team was told');await alertTeam(agent,line,{key:'empty|'+p.from,title:'the agent wrote nothing for a customer message',detail:'Customer wrote: '+String(lastQ).slice(0,300)+'\nNothing was sent. Answer in Kirimdev if it needs an answer.',from:p.from,conversationId:p.conversationId,name:p.name});return}
+  // the agent chose silence: nothing goes out when the customer's messages ask nothing, else a person gets the chat (9-10 Dec 2026:
+  // "NO_REPLY" and "No reply to send. ..." were sent to customers word for word, the check before sending passed them)
+  const silence=async t=>{if((p.messages?.length?p.messages:[lastQ]).every(dryAck)){log('kirimdev '+agent+': no reply for '+tail(p.from)+' (the customer only acknowledged)');return true}
+   await handoff('The agent chose not to reply, but the customer\'s message may need an answer. It wrote: '+String(t).slice(0,300));return true};
+  if(noReplyNote(out))return silence(out);
   if(/^HANDOFF\b/.test(out))return handoff(out.replace(/^HANDOFF:?\s*/,'').trim()||'(no reason given)');
   // pictures the agent should send with a recommendation, when it forgets the tags
   // once per chat (19 Nov 2026): the pattern also matches order and payment replies ("saat ini rp"), so the photos went out again and the
@@ -675,6 +680,7 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
    if(fixable(g)&&!g.unchecked)heldFor.push(...(g.problems?.length?g.problems:[String(g.hold).slice(0,240)]));
    let again='';try{again=await ask('\n\nNOTE: your last reply was NOT sent to the customer. '+g.hold+'\nWrite the reply again: only the message the customer should read, in their language, with nothing about your rules, tools, files, the team or other people. If you cannot, reply exactly: HANDOFF: <reason>')}catch(e){if(engineDown(e.message))throw e;log('kirimdev '+agent+': the second try stopped: '+e.message)}
    if(await stale())return;
+   if(noReplyNote(again))return silence(again);
    if(/^HANDOFF\b/.test(again))return handoff((again.replace(/^HANDOFF:?\s*/,'').trim()||'(no reason given)')+'\nIt handed off after the check before sending stopped its reply:\n'+stopList());
    const g2=again?await check(again):null;
    if(!g2||g2.hold&&(tries>=2||!fixable(g2))){const held=(g2||g).parts.join('\n---\n'),secret=((g2||g).kinds||[]).includes('secret');log('kirimdev '+agent+': reply for '+tail(p.from)+' held again; handed to the team');
