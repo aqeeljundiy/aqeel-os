@@ -35,3 +35,14 @@ test('a post Telegram refuses is logged with its reason',async()=>{const H=await
  await writeFile(path.join(H,'profiles','cove-support','.env'),'TELEGRAM_BOT_TOKEN=123:abc\n');const logs=[];
  const P=createTeamPost({HERMES_HOME:H,homeOf:a=>path.join(H,'profiles',a),live:true,python:async()=>null,log:m=>logs.push(m),fetchFn:async()=>({ok:false,status:400,json:async()=>({ok:false,description:'Bad Request: message thread not found'})})});
  assert.equal(await P.send('cove-support',-1001,3,'x'),false);assert.ok(logs.some(l=>/cove-support to -1001 topic 3 refused: 400 Bad Request: message thread not found/.test(l)),logs.join('\n'))});
+
+// 9 Dec 2026: a paid order's forward got "429 Too Many Requests: retry after 10" and was lost
+test('a post Telegram asks to wait for is sent again once after the wait; a second refusal is logged',async()=>{const H=await mkdtemp(path.join(tmpdir(),'tp-'));await mkdir(path.join(H,'profiles','cove-support'),{recursive:true});
+ await writeFile(path.join(H,'profiles','cove-support','.env'),'TELEGRAM_BOT_TOKEN=123:abc\n');
+ const busy={ok:false,status:429,json:async()=>({ok:false,description:'Too Many Requests: retry after 10',parameters:{retry_after:10}})},fine={ok:true,status:200,json:async()=>({ok:true,result:{message_id:9}})};
+ const mk=answers=>{const logs=[],waited=[],bodies=[];return {logs,waited,bodies,P:createTeamPost({HERMES_HOME:H,homeOf:a=>path.join(H,'profiles',a),live:true,python:async()=>null,log:m=>logs.push(m),
+  wait:async ms=>{waited.push(ms)},fetchFn:async(u,o)=>{bodies.push(o.body);return answers.shift()}})}};
+ const t=mk([busy,fine]);assert.equal(await t.P.send('cove-support',-1001,3,'🧾 PAID ORDER'),9);assert.deepEqual(t.waited,[10250]);assert.equal(t.bodies.length,2);assert.equal(t.bodies[0],t.bodies[1]);
+ const u=mk([busy,busy]);assert.equal(await u.P.send('cove-support',-1001,3,'x'),false);assert.equal(u.bodies.length,2,'only once more');assert.ok(u.logs.some(l=>/refused: 429/.test(l)));
+ const v=mk([{ok:false,status:429,json:async()=>({ok:false,parameters:{retry_after:600}})}]);assert.equal(await v.P.send('cove-support',-1001,3,'x'),false);assert.deepEqual(v.waited,[],'a long wait is not held');
+ const w=mk([{ok:false,status:400,json:async()=>({ok:false,description:'Bad Request'})}]);assert.equal(await w.P.send('cove-support',-1001,3,'x'),false);assert.deepEqual(w.waited,[])});

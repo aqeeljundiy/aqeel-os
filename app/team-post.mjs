@@ -25,7 +25,7 @@ from gateway.mirror import mirror_to_session
 ok=mirror_to_session('telegram',str(d['chat']),d['text'],source_label='aqeelos',thread_id=(str(d['thread']) if d.get('thread') not in (None,'') else None),role='user')
 print('mirrored' if ok else 'no-session')`;
 
-export function createTeamPost({HERMES_HOME,homeOf=agentHome,live=true,python=async()=>null,fetchFn=(...a)=>fetch(...a),run=execFile,log=m=>console.log(m)}){
+export function createTeamPost({HERMES_HOME,homeOf=agentHome,live=true,python=async()=>null,fetchFn=(...a)=>fetch(...a),run=execFile,log=m=>console.log(m),wait=ms=>new Promise(r=>setTimeout(r,ms))}){
  const token=async a=>{const t=await readFile(path.join(HERMES_HOME,'profiles',a,'.env'),'utf8').catch(()=>'');return (/^TELEGRAM_BOT_TOKEN=["']?([^"'\s]+)/m.exec(t)||[])[1]||''};
  // into the topic's conversation; resolves 'mirrored', 'no-session' or 'failed', never throws
  async function mirror(a,chatId,threadId,text){try{const py=await python();if(!py)return 'failed';
@@ -36,10 +36,15 @@ export function createTeamPost({HERMES_HOME,homeOf=agentHome,live=true,python=as
   catch(e){log('team post: not kept in the topic\'s conversation for '+a+' ('+e.message+')');return 'failed'}}
  // the post; its message id once Telegram confirmed it (false when not sent). preview:false turns link previews off.
  async function send(a,chatId,threadId,text,{preview=true}={}){const tok=await token(a);if(!tok||!live)return false;
-  const r=await fetchFn('https://api.telegram.org/bot'+tok+'/sendMessage',{method:'POST',headers:{'content-type':'application/json'},
-   body:JSON.stringify({chat_id:chatId,...(threadId?{message_thread_id:Number(threadId)}:{}),text:String(text).slice(0,4000),...(preview?{}:{disable_web_page_preview:true})}),signal:AbortSignal.timeout(30000)}).catch(()=>null);
+  const body=JSON.stringify({chat_id:chatId,...(threadId?{message_thread_id:Number(threadId)}:{}),text:String(text).slice(0,4000),...(preview?{}:{disable_web_page_preview:true})});
+  const once=async()=>{const r=await fetchFn('https://api.telegram.org/bot'+tok+'/sendMessage',{method:'POST',headers:{'content-type':'application/json'},body,signal:AbortSignal.timeout(30000)}).catch(()=>null);
+   return [r,r?await r.json().catch(()=>({})):{}]};
+  let [r,j]=await once();
+  // Telegram asked to wait (9 Dec 2026: a paid order's second forward, a second after the first, got "429 ... retry after 10" and was lost): wait as asked, once
+  const after=Number(j?.parameters?.retry_after)||0;
+  if(r?.status===429&&after>0&&after<=60){log('team post: '+a+' to '+chatId+(threadId?' topic '+threadId:'')+' waits '+after+' s as Telegram asked');await wait(after*1000+250);[r,j]=await once()}
   // Telegram's own reason when it refuses (7 Dec 2026: a paid order "not forwarded to … topic 3" said nothing more)
-  const j=r?await r.json().catch(()=>({})):{};if(!r?.ok||!j.ok){log('team post: '+a+' to '+chatId+(threadId?' topic '+threadId:'')+' refused: '+String(r?(r.status+' '+(j.description||'')):'no answer').slice(0,200));return false}
+  if(!r?.ok||!j.ok){log('team post: '+a+' to '+chatId+(threadId?' topic '+threadId:'')+' refused: '+String(r?(r.status+' '+(j.description||'')):'no answer').slice(0,200));return false}
   mirror(a,chatId,threadId,text);   // not awaited: the post is done; keeping it in the conversation follows
   return j.result?.message_id||true}
  return {send,mirror}}
