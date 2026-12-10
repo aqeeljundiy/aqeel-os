@@ -20,6 +20,7 @@ export function reviewPrompt({newMessages=[],history='',draft=[],language='',fac
   '3. It shows the customer may have been misread (a number, product, quantity, date or yes/no taken the wrong way), and asking would have been right.',
   '4. Its parts are out of order or contradict each other or something already said in the conversation.',
   '5. It promises something the agent cannot do or will not come back for.',
+  '6. It is not a message TO the customer: it explains why nothing is sent, talks about the customer or the chat in the third person ("she only said ok", "the chat is closed"), names a rule, or is a code word like NO_REPLY. Hold it even when sending nothing is the right call: the customer would read every word.',
   'Do not hold it for style, length, tone or greetings alone.'+(language?' The customer may write '+language+' or their own language; judge meaning, not wording.':''),
   '','Answer with ONE line of JSON and nothing else: {"ok":true} or {"ok":false,"problems":["short reason the writer can act on", ...]}'].join('\n')}
 
