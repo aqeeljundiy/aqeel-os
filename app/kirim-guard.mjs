@@ -79,8 +79,10 @@ const esc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 // ---- other people's data (C1). own: {phones:[], names:[], text:''} = this chat's own identifiers and everything already said in it.
 export const normPhone=x=>{let d=String(x||'').replace(/\D/g,'');if(d.startsWith('0'))d='62'+d.slice(1);return d};
 const PHONE=/(?<![\w.,/-])(?:(?:\+?62|0)[\s-]?8\d{1,3}(?:[\s-]?\d{3,4}){2,3}|\+\d{1,3}[\s-]?\d{2,4}(?:[\s-]?\d{3,4}){2,3})(?![\d-])/g;
-// An address field left empty on the order form is followed by the form's next field: that line is not an address.
-const ADDRESS=/\b(?:jl\.?|jln\.?|jalan|gg\.?|gang|komp(?:lek|\.)?|perum(?:ahan)?|blok)\s+[\p{L}0-9][\p{L}0-9 .'-]{2,40}?\s*(?:no\.?\s*)?\d+[a-z]?\b|\bRT\s*\.?\s*0?\d{1,3}\s*[\/,-]?\s*RW\s*\.?\s*0?\d{1,3}\b|\b(?:alamat(?:\s+lengkap)?|address)\s*:(?![\s*]*\n[\s*•-]*(?:voucher|referral|kode|pesanan|order|items?|e-?mail|nomor|no|phone|nama|name|total|metode|payment|mengetahui|catatan|notes?)\b[^\n:]{0,40}:)\s*\*?\s*\S[^\n]{12,}/giu;
+const ADDRESS=/\b(?:jl\.?|jln\.?|jalan|gg\.?|gang|komp(?:lek|\.)?|perum(?:ahan)?|blok)\s+[\p{L}0-9][\p{L}0-9 .'-]{2,40}?\s*(?:no\.?\s*)?\d+[a-z]?\b|\bRT\s*\.?\s*0?\d{1,3}\s*[\/,-]?\s*RW\s*\.?\s*0?\d{1,3}\b|\b(?:alamat(?:\s+lengkap)?|address)\s*:\s*\*?\s*\S[^\n]{12,}/giu;
+// An address label left empty on the order form is followed by the form's next field, which is not an address.
+const FIELDS='voucher|referral|kode|pesanan|order|items?|e-?mail|nomor|no|phone|nama|name|total|metode|payment|mengetahui|catatan|notes?';
+const EMPTY_ADDRESS=new RegExp('(?:alamat|alamat lengkap|address)\\s?:[ \\t*]*\\n(?=[\\s*]*(?:'+FIELDS+')\\b[^\\n:]{0,40}:)','giu');
 const NAMED=/(?:\b(?:[Kk]ak|[Kk]akak|[Bb]u|[Ii]bu|[Pp]ak|[Bb]apak|[Mm]as|[Mm]bak|[Mm]ba|[Bb]ang|[Ss]dri?\.?|M(?:r|rs|s)\.?)[ \t]+|(?:\b[Aa]tas[ \t]+[Nn]ama|\b[Aa]\.?[Nn]\.|\b[Nn]ama(?:[ \t]+[Ll]engkap)?[ \t]*:)[ \t]*\*?[ \t]*)(\p{Lu}[\p{L}'.-]+(?:[ \t]+\p{Lu}[\p{L}'.-]+){0,3})/gu;
 // capitalised words that follow "Kak" without being a name
 const NOT_NAME=new Set('untuk berikut terima mohon silakan silahkan boleh apakah baik oke ok jadi kalau saya kami kita ini itu ada bisa sudah mau total harga pesanan paket qris va dengan dan atau yang jika nanti setelah sebelum maaf halo hai selamat siap noted betul benar tidak ya iya tentu tapi namun karena supaya agar pembayaran pengiriman produk order form formulir alamat nomor email voucher promo gratis ongkir stok ready tersedia lengkap anda kakak customer admin tim team dokter doctor the for and you your please thanks thank yes no'.split(' '));
@@ -89,7 +91,7 @@ export function foreign(text,own={}){const out=[],t=String(text||'');if(!t.trim(
  const ownText=String(own.text||''),ownDigits=ownText.replace(/\D/g,''),ownSquash=' '+squash(ownText+' '+(own.names||[]).join(' '))+' ';
  const phones=new Set((own.phones||[]).map(normPhone).filter(Boolean));for(const m of ownText.match(PHONE)||[])phones.add(normPhone(m));
  for(const m of t.match(PHONE)||[]){const n=normPhone(m),raw=m.replace(/\D/g,'');if(n.length<10||phones.has(n)||ownDigits.includes(raw)||ownDigits.includes(n))continue;out.push({kind:'foreign',why:'a phone number that is not this customer\'s',line:'…'+n.slice(-4)})}
- for(const m of t.match(ADDRESS)||[]){const s=squash(m.replace(/^(alamat(\s+lengkap)?|address)\s*:/i,''));if(s.length<6||ownSquash.includes(' '+s+' ')||ownSquash.includes(s))continue;out.push({kind:'foreign',why:'an address that is not from this chat',line:m.slice(0,24)+'…'})}
+ for(const m of t.replace(EMPTY_ADDRESS,'\n').match(ADDRESS)||[]){const s=squash(m.replace(/^(alamat(\s+lengkap)?|address)\s*:/i,''));if(s.length<6||ownSquash.includes(' '+s+' ')||ownSquash.includes(s))continue;out.push({kind:'foreign',why:'an address that is not from this chat',line:m.slice(0,24)+'…'})}
  for(const m of t.matchAll(NAMED)){const toks=squash(m[1]).split(' ').filter(w=>w.length>=3&&!NOT_NAME.has(w));if(!toks.length)continue;
   if(toks.some(w=>ownSquash.includes(' '+w+' ')))continue;out.push({kind:'foreign',why:'a person\'s name that is not from this chat',line:m[0].slice(0,24)})}
  return out}
