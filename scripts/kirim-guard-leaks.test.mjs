@@ -80,6 +80,12 @@ const PASS=[
 test('30 real support replies, Indonesian and English, pass both checks untouched',()=>{assert.equal(PASS.length,30);
  for(const [cust,t] of PASS){const parts=splitReply(t),g=guardReply(parts,{paid:false,qrPics:[],ctx:CTX,customerText:cust});
   assert.equal(g.hold,null,'held: '+t+' → '+g.hold);assert.deepEqual(g.parts,parts,t);assert.deepEqual(leaks(t,CTX),[],'exit check: '+t)}});
+test('an order form with the address left empty goes out; an address under the label is still looked at',()=>{
+ for(const t of ['Email:\nNomor HP: 0812-0000-1111\nAlamat Lengkap:\nVoucher / Referral Code: IG5\n\n*Pesanan:*',
+  'Alamat:\nVoucher Code: LUNA\nOrder:\n• 1x GHK-Cu 50mg','*Alamat Lengkap:*\n\n*Pesanan:*\n1x Retatrutide 10mg','Alamat Lengkap: \nMengetahui Continue Life dari:\n• Instagram',
+  'Address:\nVoucher / Referral Code: IG5'])assert.deepEqual(foreign(t,OWN),[],t);
+ for(const t of ['Alamat:\nDesa Cangkringan dekat pasar lama','Alamat Lengkap: Desa Cangkringan dekat pasar lama\nVoucher Code: LUNA','Alamat:\nOrder: ke Jl. Mawar Merah No. 45','Alamat:\nDesa: Cangkringan dekat pasar lama'])
+  assert.ok(foreign(t,OWN).some(x=>/address/.test(x.why)),t)});
 test('other people\'s data: a number, address or name that is not from this chat is stopped; the customer\'s own passes',()=>{
  assert.equal(foreign('Nomor kakak 0812 0000 1111 ya, alamat Jl. Kenanga 7 No. 12',OWN).length,0);
  assert.ok(foreign('Nomornya 0812-0000-2222 kak',OWN).some(x=>/phone/.test(x.why)));
