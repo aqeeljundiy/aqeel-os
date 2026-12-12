@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,chmodSync} from 'node:fs';import {tmpdir} from 'node:os';import path from 'node:path';import {execFileSync} from 'node:child_process';
-import {stopGatewayCmd,stopTimeoutMs,STOP_WAIT_S,STATE_PID} from '../app/gateway-stop.mjs';
+import {stopGatewayCmd,stopTimeoutMs,STOP_WAIT_S,STATE_PID,drainWait} from '../app/gateway-stop.mjs';
 import {src as sourceOf} from './lib/source.mjs';
 // 7 Nov 2026: the engine needs ~40 s to stop; aqeelOS closed its window after 30 s and every such stop was an unclean exit
 assert.ok(STOP_WAIT_S>=120,'waits well past the engine\'s 30-45 s teardown');
@@ -40,4 +40,11 @@ assert.match(stopGatewayCmd({dashboard:true}),/kill-session -t "=dashboard"/);as
 const src=sourceOf('app/server.mjs');
 assert.doesNotMatch(src,/seq 1 30\); do p=\$\(grep -o "\[0-9\]\*" ~\/\.hermes\/gateway\.pid/,'no 30 s stop loop left');
 assert.equal((src.match(/stopGatewayCmd\(/g)||[]).length,3,'restart, restore and Stop use it');
+// 12 Dec 2026: the engine's restart drain (agent.restart_drain_timeout) is waited for, plus its teardown; nothing set keeps 150 s
+{const H=mkdtempSync(path.join(tmpdir(),'gs-'));const c=v=>{writeFileSync(path.join(H,'config.yaml'),v);return drainWait(H)};
+ assert.equal(drainWait(H),STOP_WAIT_S,'no config: the old wait');
+ assert.equal(c('agent:\n  max_turns: 90\n  restart_drain_timeout: 600\n'),660,'600 s drain + 60 s teardown');
+ assert.equal(c('agent:\n  restart_drain_timeout: 30\n'),STOP_WAIT_S,'a short drain never shortens the wait');
+ assert.equal(c('agent:\n  restart_drain_timeout: 99999\n'),2400,'capped at 40 minutes');
+ process.env.HERMES_HOME=H;c('agent:\n  restart_drain_timeout: 600\n');assert.match(stopGatewayCmd(),/seq 1 660\)/,'the default stop uses it');assert.ok(stopTimeoutMs()>660e3);delete process.env.HERMES_HOME}
 console.log('gateway-stop ok');
