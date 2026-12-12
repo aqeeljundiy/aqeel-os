@@ -31,7 +31,9 @@ async function ulDrill(panel,days,key){const box=panel.querySelector('.ul-drill'
  const panel=document.createElement('div');panel.className='panel card ul';
  // the record can be slow to read (sweep: #/system/usage, layout shift 0.40: the card landed above the page after Stage had shown it, 0.30 with a grey placeholder).
  // So the card's place is held at once, at the height it took last time (core.js Keep), and the record is drawn into it when it arrives
- const kk='usage.ledger';if(!Keep.hold(kk,panel))panel.style.minHeight='300px';
+ // 12 Dec 2026: the first visit (no height kept yet, as in the night's check, which opens a fresh browser) held 300 px for a card of about
+ // 614 px on both boxes, so the page below it jumped 314 px when the record came (layout shift 0.31). The first guess is the usual height.
+ const kk='usage.ledger';if(!Keep.hold(kk,panel))panel.style.minHeight='620px';
  panel.innerHTML='<h2>Every AI call, every provider</h2>';el.prepend(panel);
  let d;try{d=await UI('/ui/usage/ledger?days='+days)}catch(e){if(gone())return;panel.innerHTML='<h2>Every AI call, every provider</h2>'+alertBox(esc(e.message||'Could not read the usage record.'));Keep.note(kk,panel);return}if(gone()){panel.remove();return}
  const draw=()=>{const t=d.total,est=t.calls?Math.round(t.est/t.calls*100):0;
