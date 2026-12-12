@@ -1,5 +1,5 @@
 diff --git a/agent/aqeelos_route.py b/agent/aqeelos_route.py
-index b28f4e0..c307afe 100644
+index 09579a4a..1427db36 100644
 --- a/agent/aqeelos_route.py
 +++ b/agent/aqeelos_route.py
 @@ -10,7 +10,8 @@ The order, always (the app, accounts.mjs / route-order.mjs, does the parts it ca
@@ -12,7 +12,7 @@ index b28f4e0..c307afe 100644
    (d) otherwise the run stops, with the reason in the reply.
  Every switch and every refusal is one line in <HERMES_HOME>/logs/route-switches.jsonl (asked model, actual model, reason, step);
  the app reads it (backup-models.mjs) for the run, Usage and Health.
-@@ -108,15 +109,22 @@ def run_kind(env=None, platform: str = "") -> str:
+@@ -116,15 +117,22 @@ def run_kind(env=None, platform: str = "") -> str:
  
  
  def decide(*, asked_model: str, cand_model: str, reason=None, message: str = "", policy: dict | None = None,
@@ -37,7 +37,7 @@ index b28f4e0..c307afe 100644
          return False, "not-account", (
              "it is not a failure of the account (" + (reason_name(reason) or "no failure named")
              + "), so aqeelOS does not switch to another model; it retries instead")
-@@ -170,8 +178,10 @@ def note(rec: dict, home=None, now: float | None = None) -> bool:
+@@ -178,8 +186,10 @@ def note(rec: dict, home=None, now: float | None = None) -> bool:
          return False
  
  
@@ -50,7 +50,7 @@ index b28f4e0..c307afe 100644
      try:
          primary = getattr(agent, "_primary_runtime", None) or {}
          asked = str(primary.get("model") or getattr(agent, "model", "") or "")
-@@ -179,7 +189,7 @@ def gate(agent, reason, message, fb_provider, fb_model, reset_at=None, home=None
+@@ -187,7 +197,7 @@ def gate(agent, reason, message, fb_provider, fb_model, reset_at=None, home=None
          env_kind = run_kind(platform=platform)
          ok, step, why = decide(
              asked_model=asked, cand_model=fb_model, reason=reason, message=message, policy=load_policy(home, now),
@@ -59,7 +59,7 @@ index b28f4e0..c307afe 100644
          if not ok:
              note({"denied": True, "kind": env_kind, "platform": platform, "session": str(getattr(agent, "session_id", "") or ""),
                    "asked": asked, "candidate": str(fb_model), "candidateProvider": str(fb_provider),
-@@ -202,6 +212,7 @@ def switched(agent, reason, old_model, old_provider, fb_model, fb_provider, why=
+@@ -210,6 +220,7 @@ def switched(agent, reason, old_model, old_provider, fb_model, fb_provider, why=
          note({"kind": run_kind(platform=platform), "platform": platform, "session": str(getattr(agent, "session_id", "") or ""),
                "asked": asked, "askedProvider": str(primary.get("provider") or old_provider or ""),
                "actual": str(fb_model), "actualProvider": str(fb_provider), "reason": reason_name(reason),
@@ -69,11 +69,11 @@ index b28f4e0..c307afe 100644
      except Exception:
          pass
 diff --git a/agent/chat_completion_helpers.py b/agent/chat_completion_helpers.py
-index 676382a..4937606 100644
+index d0f48053..3787d448 100644
 --- a/agent/chat_completion_helpers.py
 +++ b/agent/chat_completion_helpers.py
-@@ -2051,7 +2051,8 @@ def _buffer_fallback_notice(agent, notice: str) -> None:
-         agent._pending_fallback_notice = [str(pending), notice] if pending else [notice]
+@@ -1984,7 +1984,8 @@ def _rescope_fallback_extra_body(agent, old_model: str, old_provider: str, old_b
+         logger.debug("Failed to resolve extra_body for fallback %s; keeping current: %s", agent.model, _eb_err)
  
  
 -def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=None, message: str | None = None) -> bool:
@@ -82,7 +82,7 @@ index 676382a..4937606 100644
      """Switch to the next fallback model/provider in the chain; False when exhausted. Swaps client,
      model slug and provider in place so the retry loop continues on the new backend; client
      construction goes through resolve_provider_client (no duplicated provider→key mappings)."""
-@@ -2075,9 +2076,11 @@ def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=
+@@ -2009,9 +2010,11 @@ def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=
          # aqeelos:route-order: only an account failure may leave the asked model, never while the pool has room or a
          # background run's reset is near; every refusal and every switch is recorded (agent/aqeelos_route.py)
          from agent.aqeelos_route import active as _aq_active, gate as _aq_gate
@@ -96,10 +96,10 @@ index 676382a..4937606 100644
  
          try:
 diff --git a/agent/turn_api_error.py b/agent/turn_api_error.py
-index b7d191b..f70d910 100644
+index 2a38d566..339a1811 100644
 --- a/agent/turn_api_error.py
 +++ b/agent/turn_api_error.py
-@@ -390,7 +390,13 @@ def settle_unrecovered_error(
+@@ -395,7 +395,13 @@ def settle_unrecovered_error(
          if agent._has_pending_fallback():
              agent._buffer_diagnostic_status(f"⚠️ Max retries ({max_retries}) exhausted — trying fallback...")
          reset_at = error_context.get("reset_at") if isinstance(error_context, dict) else None
@@ -115,7 +115,7 @@ index b7d191b..f70d910 100644
              # re-runs the pre-API preflight against the fallback's context window.
              active_system_prompt = _arm_fallback_restart(agent, api_messages, active_system_prompt, _retry)
 diff --git a/tests/agent/test_aqeelos_route.py b/tests/agent/test_aqeelos_route.py
-index 54d5c1d..2c9d134 100644
+index ac749301..bee65671 100644
 --- a/tests/agent/test_aqeelos_route.py
 +++ b/tests/agent/test_aqeelos_route.py
 @@ -123,3 +123,25 @@ def test_route_order_is_on_in_every_real_run():

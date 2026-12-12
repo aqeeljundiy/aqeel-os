@@ -1,0 +1,120 @@
+diff --git a/gateway/shutdown_watchdog.py b/gateway/shutdown_watchdog.py
+index ac8e3c29..be9586e8 100644
+--- a/gateway/shutdown_watchdog.py
++++ b/gateway/shutdown_watchdog.py
+@@ -266,6 +266,7 @@ def _write_watchdog_dump(dump_path: Path, *, delay_s: float, snapshot: Optional[
+         header["monitored_loop_thread_id"] = loop_thread_id
+         header["monitored_loop_thread_name"] = _thread_name(loop_thread_id)
+         loop_section = _format_loop_thread_section(loop_thread_id)
++    loop_section += _aq_lock_section()  # aqeelos:watchdog-lock-owner
+     with contextlib.suppress(OSError):  # unwritable dir: skip only the file copy, stderr still runs
+         dump_path.parent.mkdir(parents=True, exist_ok=True)
+     with contextlib.suppress(Exception), open(dump_path, "a", encoding="utf-8") as fh:
+@@ -288,6 +289,39 @@ def _write_watchdog_dump(dump_path: Path, *, delay_s: float, snapshot: Optional[
+         faulthandler.dump_traceback(all_threads=True)
+ 
+ 
++def _aq_lock_section() -> str:
++    """aqeelos:watchdog-lock-owner: every module-level RLock that is held, with the thread holding it and that
++    thread's stack (file, line, function and source line only, as in _format_loop_thread_section), for both dump
++    copies. The loop froze waiting for ``hermes_cli.config._CONFIG_LOCK`` (Elkiya, 6 Dec 2026, twice) and no thread
++    in the dump was inside it: the holder was past faulthandler's 100-thread cut. An RLock knows its owner; a holder
++    that no live thread matches means the lock leaked. Never raises."""
++    import re
++    out = ["--- held module-level RLocks (aqeelos:watchdog-lock-owner) ---\n"]
++    try:
++        rlock = type(threading.RLock())
++        frames = sys._current_frames()
++        names = {thread.ident: thread.name for thread in threading.enumerate()}
++        for mod_name, mod in list(sys.modules.items()):
++            try:
++                items = list(vars(mod).items())
++            except Exception:  # health: allow BLE001 -- odd module objects are skipped
++                continue
++            for attr, val in items:
++                if type(val) is not rlock:
++                    continue
++                m = re.search(r"owner=(\d+) count=(\d+)", repr(val))
++                if not m or m.group(1) == "0":
++                    continue
++                owner = int(m.group(1))
++                out.append(f"  {mod_name}.{attr} held by thread {owner} "
++                           f"[{names.get(owner, 'no live thread: the lock leaked')}] count={m.group(2)}\n")
++                if frames.get(owner) is not None:
++                    out.append("".join(traceback.format_stack(frames[owner])))
++    except Exception as exc:  # health: allow BLE001 -- a hard-exit diagnostic path must never raise
++        out.append(f"(held lock report failed: {type(exc).__name__})\n")
++    return "".join(out if len(out) > 1 else out + ["  (none)\n"])
++
++
+ def _format_loop_thread_section(loop_thread_id: int) -> str:
+     """The monitored loop thread's stack, formatted once for both dump copies. Built from
+     ``sys._current_frames()`` + ``traceback.format_stack``: file, line, function and source line
+diff --git a/tests/gateway/test_aqeelos_watchdog_lock_owner.py b/tests/gateway/test_aqeelos_watchdog_lock_owner.py
+new file mode 100644
+index 00000000..d681278c
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_watchdog_lock_owner.py
+@@ -0,0 +1,62 @@
++"""aqeelos:watchdog-lock-owner: a liveness dump names the thread holding a module-level RLock, with its stack.
++
++Elkiya, 6 Dec 2026: twice the event loop froze waiting for hermes_cli.config._CONFIG_LOCK, and no thread in the
++dump was inside it (faulthandler stops at 100 threads), so nothing said who held it. v0.23.6 writes the dump in
++_write_watchdog_dump (file + stderr copy); the held-lock section goes into both."""
++import sys
++import threading
++import types
++
++from gateway.shutdown_watchdog import _write_watchdog_dump
++
++
++def _fake_module(monkeypatch, name):
++    mod = types.ModuleType(name)
++    mod._CONFIG_LOCK = threading.RLock()
++    monkeypatch.setitem(sys.modules, name, mod)
++    return mod
++
++
++def _aq_hold_the_lock(lock, entered, release):
++    with lock:
++        entered.set()
++        release.wait(10)
++
++
++def _dump(tmp_path, capsys):
++    path = tmp_path / "dump.txt"
++    _write_watchdog_dump(path, delay_s=1.0, snapshot=None, loop_thread_id=threading.get_ident())
++    return path.read_text(encoding="utf-8"), capsys.readouterr().err
++
++
++def test_the_dump_names_the_holder_and_its_stack(monkeypatch, tmp_path, capsys):
++    mod = _fake_module(monkeypatch, "aq_fake_config")
++    entered, release = threading.Event(), threading.Event()
++    holder = threading.Thread(target=_aq_hold_the_lock, args=(mod._CONFIG_LOCK, entered, release),
++                              name="aq-lock-holder", daemon=True)
++    holder.start()
++    assert entered.wait(5)
++    try:
++        file_copy, err_copy = _dump(tmp_path, capsys)
++    finally:
++        release.set()
++        holder.join(5)
++    for report in (file_copy, err_copy):
++        assert "aq_fake_config._CONFIG_LOCK held by thread %d [aq-lock-holder]" % holder.ident in report
++        assert "_aq_hold_the_lock" in report
++
++
++def test_a_lock_whose_holder_is_gone_is_reported_as_leaked(monkeypatch, tmp_path, capsys):
++    mod = _fake_module(monkeypatch, "aq_fake_leak")
++    gone = threading.Thread(target=mod._CONFIG_LOCK.acquire, name="aq-gone", daemon=True)
++    gone.start()
++    gone.join(5)
++    file_copy, _ = _dump(tmp_path, capsys)
++    assert "aq_fake_leak._CONFIG_LOCK held by thread %d [no live thread: the lock leaked]" % gone.ident in file_copy
++
++
++def test_a_free_lock_is_not_listed(monkeypatch, tmp_path, capsys):
++    _fake_module(monkeypatch, "aq_fake_free")
++    file_copy, _ = _dump(tmp_path, capsys)
++    assert "held module-level RLocks" in file_copy
++    assert "aq_fake_free" not in file_copy

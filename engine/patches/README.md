@@ -512,6 +512,24 @@ copy for upstream's `asyncio.timeout` and `typing_pause_key` version of the loop
 Tests: `tests/gateway/test_aqeelos_typing_under_load.py` (3; the slow-ping one fails on the old loop). aqeelOS test:
 `scripts/engine-typing-under-load-patch.test.mjs` (runs each copy's own `_keep_typing`; needs python3).
 
+## v0.23.3 copies of the 2-8 Dec fixes (12 Dec 2026)
+
+Every deploy to P&P (engine v0.23.3, caafe538) printed five MISFITs, and the engine ran without them: route-person-waiting,
+reconnect-off-loop, telegram-held-inbound-journal, watchdog-lock-owner and watch-intervals. On Elkiya (v0.22.5) the same five
+reverse-apply on the live engine (in place). Ported on a scratch copy of P&P's live engine, with the engine's own Python:
+- route-person-waiting: the old v0.23.3 copy no longer found `try_activate_fallback` (upstream moved it); same change, new place.
+  tests/agent/test_aqeelos_route.py 15 passed.
+- reconnect-off-loop: v0.23.3 builds every adapter through `_create_adapter_off_loop_deps` (deps off the loop, the build still on
+  it), so the build moves into the executor there (inside the deps scope, the context is copied), and the secondary reconnect's
+  `load_gateway_config` moved to gateway/run_adapters_recovery.py. Its test plus the reconnect and multiplex suites: 160 passed;
+  2 upstream restart-notice tests fail on the "aqeelOS" brand (step 16), as without this patch.
+- telegram-held-inbound-journal: the same hooks in the newer held-inbound mixin (arrival order, identity dedupe). The test's fake
+  adapter gets the three batch maps that v0.23.3's adopt salvages. 54 passed with the in-flight and Telegram batching suites.
+- watchdog-lock-owner: v0.23.3 writes the dump in `_write_watchdog_dump` like v0.23.6, without `_format_frame_stack`, so the
+  holder's stack uses `traceback.format_stack` (file, line, function, source line: no frame locals). 111 passed, 1 skipped.
+- watch-intervals: the same two numbers in a table with an extra column. tests/tui_gateway change watcher suites: 52 passed.
+`scripts/engine-sim.sh` on P&P with these copies: no MISFIT, the update check matches the live engine (895 files).
+
 ## v0.23.6: every patch for the next engine (6 Dec 2026)
 
 The engine check for v0.23.6 (a6d60eda) reported 24 aqeelOS changes that did not fit (19 patches, 5 text-edit fixes). v0.23.6

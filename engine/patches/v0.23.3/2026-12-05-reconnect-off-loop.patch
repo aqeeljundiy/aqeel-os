@@ -1,0 +1,138 @@
+diff --git a/gateway/run_adapters.py b/gateway/run_adapters.py
+index 3a87ba06..6e6ebc51 100644
+--- a/gateway/run_adapters.py
++++ b/gateway/run_adapters.py
+@@ -1782,7 +1782,11 @@ class GatewayAdapterLifecycleMixin(GatewaySecondaryReconnectMixin):
+         # None (no registered entry) leaves create_adapter / the built-in path to decide as before.
+         deps_ok = await self._run_in_executor_with_context(platform_registry.ensure_deps, platform.value)
+         with platform_registry.deps_resolved_off_loop(deps_ok):
+-            return self._create_adapter(platform, config)
++            # aqeelos:reconnect-off-loop: building the adapter loads the gateway config (Telegram's _build_adapter reads
++            # config.yaml, every .env and plugin manifest again). On the loop it blocked it for seconds per attempt, so the
++            # other adapters' deadlines expired and reconnected too (Elkiya, 4-5 Dec 2026: 5 h without Telegram). The
++            # executor copies this context, so the off-loop deps result and any profile scope still apply there.
++            return await self._run_in_executor_with_context(self._create_adapter, platform, config)
+ 
+     def _instantiate_adapter(self, platform: Platform, config: Any) -> Optional[BasePlatformAdapter]:
+         """Instantiate the adapter for a platform: plugin registry first, then built-ins."""
+diff --git a/gateway/run_adapters_recovery.py b/gateway/run_adapters_recovery.py
+index a107909c..3ad25a3b 100644
+--- a/gateway/run_adapters_recovery.py
++++ b/gateway/run_adapters_recovery.py
+@@ -249,7 +249,8 @@ class GatewaySecondaryReconnectMixin:
+         # Hydrate external secret sources off-loop so they cannot starve heartbeats.
+         await asyncio.to_thread(hydrate_profile_secret_sources, profile_home)
+         with _profile_runtime_scope(profile_home, hydrate_secrets=False):
+-            profile_config = load_gateway_config().platforms.get(platform)
++            # aqeelos:reconnect-off-loop: the config load reads and parses config.yaml, every .env and plugin manifest; off the loop
++            profile_config = (await self._run_in_executor_with_context(load_gateway_config)).platforms.get(platform)
+             if profile_config is None or not profile_config.enabled:
+                 if predecessor is None:
+                     self._stand_down_unbuilt_secondary(profile_name, platform, "disabled in config")
+diff --git a/tests/gateway/test_aqeelos_reconnect_off_loop.py b/tests/gateway/test_aqeelos_reconnect_off_loop.py
+new file mode 100644
+index 00000000..6334b997
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_reconnect_off_loop.py
+@@ -0,0 +1,101 @@
++"""aqeelos:reconnect-off-loop: a reconnect builds its adapter (and loads the gateway config) off the event loop.
++
++Elkiya, 4-5 Dec 2026: the loop watchdog caught the loop thread twice inside
++_run_secondary_profile_reconnect -> _create_adapter -> telegram _build_adapter ->
++load_gateway_config (env overrides, plugin manifests, secret sources). While it parsed, every
++other adapter's deadline expired, so they reconnected too; Telegram was down for 5 hours.
++"""
++import asyncio
++import threading
++import time
++from unittest.mock import patch
++
++import pytest
++
++from gateway.config import GatewayConfig, Platform, PlatformConfig
++from tests.gateway.test_multiplex_adapter_registry import (
++    _SecondaryRecoveryAdapter,
++    _install_secondary_reconnect_context,
++    _secondary_recovery_runner,
++)
++from tests.gateway.test_platform_reconnect import StubAdapter, _make_runner
++
++
++class _Ticker:
++    """Counts event-loop turns while a slow call runs: zero turns means the call held the loop."""
++
++    def __init__(self):
++        self.busy = threading.Event()
++        self.ticks = 0
++        self._stop = asyncio.Event()
++        self._task = asyncio.create_task(self._run())
++
++    async def _run(self):
++        while not self._stop.is_set():
++            if self.busy.is_set():
++                self.ticks += 1
++            await asyncio.sleep(0)
++
++    def slow(self, fn, threads):
++        def wrapped(*args, **kwargs):
++            threads.append(threading.get_ident())
++            self.busy.set()
++            try:
++                time.sleep(0.05)
++                return fn(*args, **kwargs)
++            finally:
++                self.busy.clear()
++        return wrapped
++
++    async def stop(self):
++        self._stop.set()
++        await self._task
++
++
++@pytest.mark.asyncio
++async def test_secondary_reconnect_loads_config_and_builds_adapter_off_the_loop(monkeypatch):
++    runner = _secondary_recovery_runner()
++    replacement = _SecondaryRecoveryAdapter()
++    _install_secondary_reconnect_context(monkeypatch, runner, replacement)
++    monkeypatch.setattr("hermes_cli.env_loader.hydrate_profile_secret_sources", lambda home: {})
++
++    async def connect(adapter, platform, **_kwargs):
++        return True
++
++    monkeypatch.setattr(runner, "_connect_adapter_with_timeout", connect)
++    loop_thread = threading.get_ident()
++    ticker = _Ticker()
++    config_threads, build_threads = [], []
++    cfg = GatewayConfig(multiplex_profiles=True, platforms={Platform.DISCORD: PlatformConfig(enabled=True, token="profile-token")})
++    monkeypatch.setattr("gateway.config.load_gateway_config", ticker.slow(lambda: cfg, config_threads))
++    monkeypatch.setattr(runner, "_create_adapter", ticker.slow(lambda platform, config: replacement, build_threads))
++    try:
++        adapter, ok = await runner._secondary_reconnect_attempt("reviewer", Platform.DISCORD)
++    finally:
++        await ticker.stop()
++    assert adapter is replacement and ok is True
++    assert config_threads and loop_thread not in config_threads
++    assert build_threads and loop_thread not in build_threads
++    assert ticker.ticks > 0, "the event loop kept running while the config loaded and the adapter was built"
++
++
++@pytest.mark.asyncio
++async def test_primary_reconnect_builds_adapter_off_the_loop():
++    runner = _make_runner()
++    runner._sync_voice_mode_state_to_adapter = lambda adapter: None
++    runner._failed_platforms[Platform.TELEGRAM] = {
++        "config": PlatformConfig(enabled=True, token="test"), "attempts": 1, "next_retry": time.monotonic() - 1}
++    adapter = StubAdapter(succeed=True)
++    loop_thread = threading.get_ident()
++    ticker = _Ticker()
++    build_threads = []
++    runner._create_adapter = ticker.slow(lambda platform, config: adapter, build_threads)
++    try:
++        with patch("gateway.run.build_channel_directory", create=True):
++            await runner._reconnect_failed_platform(Platform.TELEGRAM, time.monotonic())
++    finally:
++        await ticker.stop()
++    assert build_threads and loop_thread not in build_threads
++    assert ticker.ticks > 0
++    assert adapter.connect_calls == [True]
++    assert runner.adapters.get(Platform.TELEGRAM) is adapter
