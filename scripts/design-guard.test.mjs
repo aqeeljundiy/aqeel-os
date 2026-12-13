@@ -13,7 +13,7 @@ import {fileURLToPath} from 'node:url';
 import {EVENTS,EVENT_IDS,RULE_LINES,TOOL_HELP,TOOL_PROPS,classify,echoOf,step0Of,filterOf,cadenceOfText,relCommand,fileOf,checkedCommand,cleanChecks,jobScript,ownCheckScript,STEP0_NOTE,createDesignGuard} from '../app/design-guard.mjs';
 import {EVENTS as TEBAR_EVENTS} from '../app/tebar.mjs';
 import {cleanHook,createEventHooks} from '../app/event-hooks.mjs';
-import {gateBody} from '../app/run-gates.mjs';
+import {gateBody,LOOK_TWICE,looksTwice} from '../app/run-gates.mjs';
 import {createAgentCare,scriptOnlyCommand} from '../app/agent-care.mjs';
 import {createAgentVersions,VERSION_TOOLS} from '../app/agent-versions.mjs';
 import {src} from './lib/source.mjs';
@@ -130,7 +130,10 @@ test('at creation: "step 0: run X, stop if nothing" is sent back with X as the c
   const ok=await x.sched({action:'create',name:'Meeting watcher',schedule:'*/30 9-19 * * 1-5',prompt:'Each line you were given is STATUS, file id, name, path. Handle FAILED and READY as the rules say.',check_script:'python3 gate.py',why:'Transcripts appear a few times a day, so a no-AI check looks first.'});
   assert.ok(!ok.isError,ok.text);assert.match(ok.text,/Its check "python3 gate\.py" runs before each start with no AI: the AI starts only when it prints something, and gets what it printed/);
   const c=await x.scriptOf('aqeelos-check-j1.sh');assert.match(c,/"anythingToDo": false/);assert.match(c,/"anythingToDo": true/);assert.equal(Buffer.from(/echo (\S+) \| base64 -d \| bash/.exec(c)[1],'base64').toString(),'python3 gate.py');
-  assert.equal(x.jobs()[0].no_agent,undefined,'the AI still does the work');assert.equal((await x.G.triggers([{id:'j1',profile:'bot'}]))['bot|j1'].kind,'check')}finally{x.close()}});
+  assert.equal(x.jobs()[0].no_agent,undefined,'the AI still does the work');assert.equal((await x.G.triggers([{id:'j1',profile:'bot'}]))['bot|j1'].kind,'check');
+  // 13 Dec 2026: a script that says it may run twice keeps that when aqeelOS writes the check, so the run gate looks before it waits (run-gates.mjs, d)
+  assert.ok(!c.includes(LOOK_TWICE));const f=path.join(x.WORK,'bot','gate.py');await writeFile(f,'#!/usr/bin/env python3\n'+LOOK_TWICE+'\n'+await readFile(f,'utf8'));
+  const again=await x.sched({action:'edit',id:'j1',check_script:'python3 gate.py',why:'Looking changes nothing.'});assert.ok(!again.isError,again.text);assert.ok(looksTwice(await x.scriptOf('aqeelos-check-j1.sh')))}finally{x.close()}});
 
 test('at creation: faster than 30 minutes needs a check or an event; the person may still accept the cost',async()=>{const x=await make();
  try{const base={action:'create',name:'Answer DMs and replies',schedule:'every 10m',prompt:THREADS};

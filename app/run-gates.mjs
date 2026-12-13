@@ -19,6 +19,11 @@
 //     script was the posting gate, so three of Continue Threads' four posting schedules ran unlimited. Now the kinds a schedule posts (comment, dm,
 //     thread, reply: jobKinds() in posting-limits.mjs, from its name or the owner's list) are asked: it starts while ANY of its kinds has room, and the
 //     answer it hands the agent lists each kind's numbers. The scripts that post enforce the same limits one action at a time (posting-guard.py).
+//  d) look before the queue (13 Dec 2026; Continue Threads, one run at a time: its DM check waited up to 20 min for room in the engine
+//     (run-queue.mjs) before it looked, mostly to find no message, and held up the agent's comments and posts meanwhile). A check that
+//     says LOOK_TWICE in its file runs first; only when it finds something does the run wait for room, and then it looks again, because
+//     what it saw may be 20 min old. Only a check that changes nothing by looking may say so: one that marks what it printed as seen
+//     (--new-since) would lose it when the engine stays full and the run does not start. Every other check runs after the wait, as before.
 // A schedule that already has a script of its own (the posting gate) keeps it: our script runs first and then runs
 // that one, so its output reaches the AI as before. Schedules whose script is the whole job (no_agent) and Python
 // scripts (which need the job's own interpreter) are left alone. If aqeelOS does not answer, the run goes ahead.
@@ -139,23 +144,32 @@ export function savedStarts(gates,now=Date.now()){const h=Math.floor(now/HOUR),o
   if(b){const i=k.indexOf('/');out.jobs.push({agent:k.slice(0,i),job:k.slice(i+1),name:v.name||'',h24:a,d7:b})}out.h24+=a;out.d7+=b}
  out.jobs.sort((x,y)=>y.d7-x.d7);return out}
 
-export function gateBody({port,agent,jobId,sig,original,posting=false}){const U='http://127.0.0.1:'+port+'/run-gate/'+agent+'/'+jobId+'/'+sig;
+// the line a check's file carries when running it twice does no harm: the gate then looks before it waits for the engine (d above)
+export const LOOK_TWICE='# aqeelos: safe to run twice';
+export const looksTwice=text=>String(text||'').split(/\r?\n/).some(l=>l.trim()===LOOK_TWICE);
+
+export function gateBody({port,agent,jobId,sig,original,posting=false,look=false}){const U='http://127.0.0.1:'+port+'/run-gate/'+agent+'/'+jobId+'/'+sig;
+ const stop=['last=$(printf \'%s\\n\' "$out" | awk \'NF\' | tail -n 1)',
+  'if printf \'%s\' "$last" | grep -q \'"wakeAgent": *false\'; then printf \'%s\\n\' "$out"; exit 0; fi'];
+ const runCheck=['  cout=$(timeout '+(look?120:30)+' bash "$C" 2>/dev/null); crc=$?',
+  '  clast=$(printf \'%s\\n\' "$cout" | awk \'NF\' | tail -n 1)',
+  '  if [ "$crc" = 0 ] && printf \'%s\' "$clast" | grep -q \'"anythingToDo": *false\'; then',
+  '    curl -sf -m 15 "$U?nothing=1" 2>/dev/null || printf \'aqeelOS run check: nothing to do this time.\\n{"wakeAgent": false}\\n\'',
+  '    exit 0',
+  '  fi'];
  return ['#!/bin/bash',
   '# Written by aqeelOS (run gates). Asks aqeelOS whether this run can do anything; if not, the AI does not start',
   '# and costs nothing. If aqeelOS does not answer, the run goes ahead.',
   original?MARK+original:'# aqeelos-run-gate original=',
   'U="'+U+'"','D="$(cd "$(dirname "$0")" && pwd)"',
+  ...(look?['# This check may run twice: it looks first, and the run waits for room in the engine only when there is something to do.',
+   'out=$(curl -sf -m 15 "$U?look=1" 2>/dev/null) || out=""',...stop,
+   'C="$D/'+CHECK_PREFIX+jobId+'.sh"','if [ -f "$C" ]; then',...runCheck,'fi']:[]),
   'out=$(curl -sf -m 1500 "$U" 2>/dev/null) || out=""',   // up to 20 min in the engine's queue (run-queue.mjs), then it runs anyway
-  'last=$(printf \'%s\\n\' "$out" | awk \'NF\' | tail -n 1)',
-  'if printf \'%s\' "$last" | grep -q \'"wakeAgent": *false\'; then printf \'%s\\n\' "$out"; exit 0; fi',
+  ...stop,
   'C="$D/'+CHECK_PREFIX+jobId+'.sh"; cpass=""',
   'if [ -f "$C" ]; then',
-  '  cout=$(timeout 30 bash "$C" 2>/dev/null); crc=$?',
-  '  clast=$(printf \'%s\\n\' "$cout" | awk \'NF\' | tail -n 1)',
-  '  if [ "$crc" = 0 ] && printf \'%s\' "$clast" | grep -q \'"anythingToDo": *false\'; then',
-  '    curl -sf -m 15 "$U?nothing=1" 2>/dev/null || printf \'aqeelOS run check: nothing to do this time.\\n{"wakeAgent": false}\\n\'',
-  '    exit 0',
-  '  fi',
+  ...runCheck,
   // what a check of the agent's own printed (design-guard.mjs ownCheckScript) is handed to the run, so the prompt need not run it again
   '  cpass=$(printf \'%s\\n\' "$cout" | awk \'NF\' | sed \'$d\' | head -c 20000)',
   'fi',
@@ -209,7 +223,9 @@ export function createRunGates({rq:queue=null,limits:pl=null,limitsText=pl&&((a,
   if(await hasCheck(a,job.id)||await hasEvent(a,job.id))return null;return c}
 
  // the gate's answer for one run of one job. Never throws: whatever goes wrong, the run goes ahead.
- async function check(a,jobId,{nothing=false}={}){await load();const t=now();let row,job=null,manualAsked=false;
+ // look: may this schedule look now whether there is anything to do? The same rules, but no waiting for room and not counted as a run:
+ // when the look finds something, the gate script asks again without it.
+ async function check(a,jobId,{nothing=false,look=false}={}){await load();const t=now();let row,job=null,manualAsked=false;
   try{job=jobsOf(await readJobs(a)).find(x=>x.id===jobId)||null}catch{}
   row=job?jobRow(a,job):(db.jobs[key(a,jobId)]||={name:'',runs:0,skips:0,by:{},since:t});if(job)row.name=job.name||row.name;
   const skip=async(why,text)=>{row.by[why]=(row.by[why]||0)+1;row.skips++;row.lastSkipAt=t;row.lastSkipWhy=why;row.lastSkipText=text;
@@ -218,7 +234,7 @@ export function createRunGates({rq:queue=null,limits:pl=null,limitsText=pl&&((a,
   // 9 Dec 2026: "nothing" arrives after this firing was let through (row.open): it was no run, so it is taken off the runs and, when the posting
   // limits were asked for it (2), off their gate log, whose allowed runs are what the silent-posting check counts (posting-limits noRun)
   let limits='',lk=null;const open=row.open;if(!nothing)delete row.open;try{
-   if(nothing){delete row.open;if(open){row.runs=Math.max(0,(row.runs||0)-1);if(open===2)await noRun(a,jobId).catch(()=>{})}return await skip('nothing','aqeelOS run check: this schedule\'s own check found nothing to do, so no run started.')}
+   if(nothing){takeManual(a,jobId);delete row.open;if(open){row.runs=Math.max(0,(row.runs||0)-1);if(open===2)await noRun(a,jobId).catch(()=>{})}return await skip('nothing','aqeelOS run check: this schedule\'s own check found nothing to do, so no run started.')}
    const hold=job?backoffUntil({job,logText:await tail(path.join(home(a),'logs','agent.log')),now:t}):null;
    if(hold){const mins=Math.max(1,Math.ceil((hold.t-t)/60e3));
     return await skip('backoff','aqeelOS run check: no run started, '+hold.src+'. It is over in about '+mins+' min; the schedule tries again at its next time.')}
@@ -229,11 +245,13 @@ export function createRunGates({rq:queue=null,limits:pl=null,limitsText=pl&&((a,
     if(pd&&!pd.allow)return await skip('limits','aqeelOS run check: no run started, the posting limits do not allow a post now. '+pd.reason);
     if(pd)lk=pk}
    // the 30-minute rule: no check of its own and no event rule, so at most one start per 30 minutes
-   const asked=manualAsked=takeManual(a,jobId),cad=asked?null:await unchecked(a,job);
+   const asked=manualAsked=takeManual(a,jobId);if(asked&&look)noteManual(a,jobId,5*60e3);   // still a Run now when it asks again after the look
+   const cad=asked?null:await unchecked(a,job);
    const pc=asked?null:await paced(a,job,rules);
    if(pc&&row.lastRunAt&&t-row.lastRunAt<pc.min*60e3-2*60e3)return await skip('pace','aqeelOS run check: no run started. The last '+pc.quiet+' runs of this schedule found nothing to do, so it now starts at most once every '+(pc.min>=60?Math.round(pc.min/6)/10+' h':pc.min+' min')+' until a run finds something. Run now and event starts always run.');
    if(cad!=null&&row.lastRunAt&&t-row.lastRunAt<SLOT_MS)return await skip('cadence','aqeelOS run check: no run started. This schedule starts every '+cad+' min and has no check that says whether there is anything to do, so it starts at most once every '+MIN_CADENCE+' minutes ('+Math.round((t-row.lastRunAt)/60e3)+' min since the last start).')
   }catch(e){log('run gate '+a+'/'+jobId+': '+e.message)}
+  if(look)return 'aqeelOS run check: look first.\n{"wakeAgent": true}';
   // the engine's room (run-queue.mjs): a schedule waits while the engine carries too many runs; Run now does not wait
   let waitNote='',w=null;if(queue&&!manualAsked){try{w=await queue.slot('schedule',{label:a+' "'+(row.name||jobId)+'"'});if(w.waitedMs>=60e3)waitNote='aqeelOS run check: waited '+Math.round(w.waitedMs/60e3)+' min for the engine to have room'+(w.forced?' (started anyway)':'')+'.\n'}catch{}}
   if(w?.skipped)return await skip('engine','aqeelOS run check: no run started. The engine stayed full (or customers were waiting for it) for '+Math.round(w.waitedMs/60e3)+' min; the schedule runs at its next time.');
@@ -300,7 +318,8 @@ export function createRunGates({rq:queue=null,limits:pl=null,limitsText=pl&&((a,
       if(cur&&!cur.startsWith(GATE_PREFIX)&&!SKIP_EXT.test(cur)){row.unchained=cur;continue}   // a Python script keeps its own interpreter: left alone
       const original=cur.startsWith(GATE_PREFIX)?await originalOf(a,cur):cur;
       if(!live)continue;
-      const body=gateBody({port:PORT,agent:a,jobId:j.id,sig:sig(a),original,posting:original===POSTING_GATE&&await postsKinds(a,j)});
+      const body=gateBody({port:PORT,agent:a,jobId:j.id,sig:sig(a),original,posting:original===POSTING_GATE&&await postsKinds(a,j),
+       look:looksTwice(await readFile(path.join(home(a),'scripts',CHECK_PREFIX+j.id+'.sh'),'utf8').catch(()=>''))});
       if(await writeScript(a,j.id,body))did=true;
       if(j.script!==GATE_PREFIX+j.id+'.sh'){j.script=GATE_PREFIX+j.id+'.sh';did=true}
       if(row.original!==(original||null)){row.original=original||null;dirty=true}}

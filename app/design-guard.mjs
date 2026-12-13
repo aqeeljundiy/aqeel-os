@@ -22,7 +22,7 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {budgetStatus} from './ledger.mjs';
 import {commandOf,cleanHook,fallbackScript,isTrusted} from './event-hooks.mjs';
-import {GATE_PREFIX,CHECK_PREFIX,MIN_CADENCE,cadenceOf,suggestCheck,checkBody} from './run-gates.mjs';
+import {GATE_PREFIX,CHECK_PREFIX,LOOK_TWICE,MIN_CADENCE,cadenceOf,suggestCheck,checkBody,looksTwice} from './run-gates.mjs';
 
 // The events this install emits (server.mjs emitEvent: both an event hook, a script with no model, and an event-started run can start
 // from each). Only what the code really sees: paid-labels.mjs (payments), kirimdev.mjs (the WhatsApp line), tebar.mjs (the webhook).
@@ -191,10 +191,11 @@ export function jobScript({agent,user,local=false,key,cwd,cmd,keep='',drop='',pr
  PRINT_LINE,
  'exit $rc',''].join('\n')}
 // a schedule's own check: the run gate runs it before the AI (run-gates.mjs gateBody). Nothing printed = nothing to do. What it prints is
-// handed to the run, so the prompt need not run it again. A check that fails never stops a run.
-export function ownCheckScript({agent,user,local=false,key,cwd,cmd}){return ['#!/bin/bash',
+// handed to the run, so the prompt need not run it again. A check that fails never stops a run. twice: the agent's script carries the line
+// LOOK_TWICE (looking changes nothing), so the gate may look before the run waits for room in the engine (run-gates.mjs, d).
+export function ownCheckScript({agent,user,local=false,key,cwd,cmd,twice=false}){return ['#!/bin/bash',
  '# Written by aqeelOS (design-guard.mjs): '+agent+'\'s own check for this schedule, run '+asWho(user,local)+' before the AI starts.',
- '# The command: '+String(cmd).replace(/\s+/g,' '),
+ '# The command: '+String(cmd).replace(/\s+/g,' '),...(twice?[LOOK_TWICE]:[]),
  'out=$('+sshRun({user,local,key,cwd,cmd})+' 2>/dev/null); rc=$?',
  'if [ "$rc" = 0 ] && [ -z "$(printf \'%s\' "$out" | tr -d \'[:space:]\')" ]; then echo \'{"anythingToDo": false}\'; exit 0; fi',
  'printf \'%s\\n\' "$out"','echo \'{"anythingToDo": true}\'',''].join('\n')}
@@ -210,6 +211,7 @@ export function createDesignGuard({HERMES_HOME,DATA,WORK,PORT=4400,sig=()=>'',ow
  const save=async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(db,null,1))};
  const exists=f=>stat(f).then(()=>true,()=>false);
  const put=async(a,name,body)=>{const f=path.join(home(a),'scripts',name);await mkdir(path.dirname(f),{recursive:true});await writeFile(f,body,{mode:0o700});await chmod(f,0o700).catch(()=>{});return name};
+ const putCheck=async(a,id,o,cmd)=>put(a,CHECK_PREFIX+id+'.sh',ownCheckScript({agent:a,user:o.user,local:o.local,key:sshKey,cwd:o.cwd,cmd,twice:looksTwice(await readFile(path.resolve(WORK,base(a),fileOf(cmd)||'.'),'utf8').catch(()=>''))}));
  // runs: aqeelOS can run a command for this agent: as its own ag- user, or here (local) for the main agent and a trusted one (event-hooks.mjs isTrusted)
  const own=async a=>{const o=await Promise.resolve(ownOf(a)).catch(()=>null)||{},user=/^ag-[\w-]+$/.test(String(o.user||''))?o.user:'',local=!user&&(o.trusted===true||await isTrusted(DATA,a));
   return {user,local,runs:!!(user||local),cwd:String(o.cwd||path.join(WORK,base(a)))}};
@@ -296,7 +298,7 @@ export function createDesignGuard({HERMES_HOME,DATA,WORK,PORT=4400,sig=()=>'',ow
     (c.suggest?'add the check that fits (checks "'+c.suggest.checks+'": '+c.suggest.what+')':'add a check (checks, or check_script with a small script of yours that prints only when there is work)')+'; or run it every '+MIN_CADENCE+' minutes or slower. Only if the person still wants it after hearing this, pass accept_cost true.'+TELL};
    const kind=events.length?'event':checks||checkCmd?'check':c.trigger||'model';
    return {body:{},after:async j=>{const out=[];if(!j?.id)return out;
-    if(checkCmd){await put(a,CHECK_PREFIX+j.id+'.sh',ownCheckScript({agent:a,user:o.user,local:o.local,key:sshKey,cwd:o.cwd,cmd:checkCmd}));out.push('Its check "'+checkCmd+'" runs before each start with no AI: the AI starts only when it prints something, and gets what it printed (do not run it again in the prompt).')}
+    if(checkCmd){await putCheck(a,j.id,o,checkCmd);out.push('Its check "'+checkCmd+'" runs before each start with no AI: the AI starts only when it prints something, and gets what it printed (do not run it again in the prompt).')}
     else if(checks){await put(a,CHECK_PREFIX+j.id+'.sh',checkBody({agent:a,home:home(a),data:DATA,job:j.id,checks}));out.push('Its check ('+checks+') runs before each start with no AI: the AI starts only when there is something to do.')}
     if(events.length){const l=(await rulesOf(a)).filter(r=>r.job!==j.id);l.push({event:events,job:j.id});await eventRules.set(a,l);out.push('It starts at once when '+events.join(' or ')+' happens; its clock is only the slow safety run.')}
     if(c.kind==='fast')out.push('It starts the AI every '+c.every+' minutes with no check, so aqeelOS lets it start at most once every '+MIN_CADENCE+' minutes until the owner keeps it as it is in Health.');
@@ -340,7 +342,7 @@ export function createDesignGuard({HERMES_HOME,DATA,WORK,PORT=4400,sig=()=>'',ow
    await updateJob(a,jobId,{no_agent:true,script:name});await setTrigger(a,jobId,{kind:'script',cmd:adv.cmd,why:'aqeelOS: the prompt only ran one command and repeated what it printed',by});
    await record(a,{kind:'schedule',what:'"'+j.name+'" now runs its command without a model turn (script '+name+'); same output, no tokens',why:'aqeelOS: the prompt only ran one command',before:{prompt:j.prompt,script:j.script||null,no_agent:false},after:{script:name,no_agent:true}}).catch(()=>{});
    log('design guard: '+a+' schedule '+jobId+' is script-only now');cache=null;return {ok:true,how:'script',script:name}}
-  if(adv.how==='step0'){await put(a,CHECK_PREFIX+jobId+'.sh',ownCheckScript({agent:a,user:o.user,local:o.local,key:sshKey,cwd:o.cwd,cmd:adv.cmd}));
+  if(adv.how==='step0'){await putCheck(a,jobId,o,adv.cmd);
    if(!String(j.prompt||'').startsWith(STEP0_NOTE))await updateJob(a,jobId,{prompt:STEP0_NOTE+'\n\n'+j.prompt});await setTrigger(a,jobId,{kind:'check',cmd:adv.cmd,why:'aqeelOS: step 0 of the prompt was a script that decides whether there is anything to do',by});
    await record(a,{kind:'schedule',what:'"'+j.name+'" runs its step 0 script as a check before the AI starts; the AI starts only when it prints something',why:'aqeelOS: most runs said nothing',before:{prompt:j.prompt},after:{check:CHECK_PREFIX+jobId+'.sh'}}).catch(()=>{});
    log('design guard: '+a+' schedule '+jobId+' has its step 0 as the check now');cache=null;return {ok:true,how:'check',check:adv.cmd}}

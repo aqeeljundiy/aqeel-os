@@ -86,7 +86,7 @@ async function srMcp(req,res,ms){const ra=req.socket.remoteAddress||'';if(!/^(12
   // the run gate every schedule runs first (run-gates.mjs): from this box only, signed per agent; always answers
   {const mr=/^\/run-gate\/([\w-]+)\/([\w-]+)\/([\w-]+)$/.exec(p);if(mr){const ra=req.socket.remoteAddress||'';if(!/^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(ra))return send(res,403,'local only'),true;
    if(!relayKeys.ok(mr[3],'relay:',mr[1]))return send(res,403,'bad signature'),true;
-   const t=await runGates.check(mr[1],mr[2],{nothing:url.searchParams.get('nothing')==='1'}).catch(()=>'aqeelOS run check: clear to run.\n{"wakeAgent": true}');res.writeHead(200,{'content-type':'text/plain; charset=utf-8'});return res.end(t+'\n'),true}}
+   const t=await runGates.check(mr[1],mr[2],{nothing:url.searchParams.get('nothing')==='1',look:url.searchParams.get('look')==='1'}).catch(()=>'aqeelOS run check: clear to run.\n{"wakeAgent": true}');res.writeHead(200,{'content-type':'text/plain; charset=utf-8'});return res.end(t+'\n'),true}}
   // the slow fallback run of an event hook (event-hooks.mjs, scripts/hooks-wire.mjs): from this box only, signed per agent; 200 when the run went well, else 500 with the error
   {const mh=/^\/event-hook\/([\w-]+)\/([\w-]+)\/([\w-]+)$/.exec(p);if(mh){const ra=req.socket.remoteAddress||'';if(!/^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(ra))return send(res,403,'local only'),true;
    if(!relayKeys.ok(mh[3],'relay:',mh[1]))return send(res,403,'bad signature'),true;
