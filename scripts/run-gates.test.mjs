@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,readdir,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {holdIn,backoffUntil,runsPerHour,sendLimit,proposalFor,nextHourly,gateBody,createRunGates,GATE_PREFIX} from '../app/run-gates.mjs';
+import {holdIn,backoffUntil,runsPerHour,sendLimit,proposalFor,nextHourly,gateBody,createRunGates,GATE_PREFIX,LOOK_TWICE} from '../app/run-gates.mjs';
 import {createServer} from 'node:http';
 import {execFile,execFileSync} from 'node:child_process';
 
@@ -140,4 +140,38 @@ test('the gate script reports back when the schedule\'s own script says no run; 
   assert.deepEqual(await run('#!/bin/bash\necho "What is waiting now:"\necho \'{"dms":[1]}\'\n'),{out:'What is waiting now:\n{"dms":[1]}\n',code:0});assert.deepEqual(hits,[U],'a run that goes ahead is not');
   assert.equal((await run('#!/bin/bash\necho \'{"wakeAgent": false}\'\nexit 3\n')).code,3,'a script that fails still fails');assert.deepEqual(hits,[U]);
   assert.match(gateBody({port,agent:'x',jobId:'j1',sig:'s',original:'aqeelos-posting-gate.sh'}),/exec bash "\$D\/aqeelos-posting-gate\.sh"/,'aqeelOS\'s own posting gate is handed over as before')}
+ finally{srv.close()}});
+
+// 13 Dec 2026 (Continue Threads runs one schedule at a time): its DM check waited up to 20 min for room in the engine before it looked, mostly to
+// find no message, and its comments and posts waited behind it. A check that may run twice looks first.
+test('a look asks the same rules, but does not wait for room and is no run; Run now stays Run now after it',async()=>{
+ const asked=[],rq={slot:async(k,o)=>{asked.push(o.label);return {waitedMs:0}}};const hourly={schedule:sched('0 * * * *')},{G,logTo}=await make({sales:[job('p1','plain',hourly)],ads:[job('p2','held',hourly)]},{now:T,rq});
+ const last=t=>t.trim().split('\n').pop(),row=async id=>(await G.view()).jobs.find(j=>j.job===id);
+ assert.equal(last(await G.check('sales','p1',{look:true})),'{"wakeAgent": true}');assert.deepEqual(asked,[],'it did not stand in line');assert.equal((await row('p1')).runs,0,'and is not counted as a run');
+ await G.check('sales','p1',{nothing:true});let r=await row('p1');assert.equal(r.runs,0);assert.equal(r.skippedBy['nothing to do'],1);
+ await G.check('sales','p1',{look:true});await G.check('sales','p1');r=await row('p1');assert.equal(r.runs,1,'look, then run: one run');assert.equal(asked.length,1);
+ G.noteManual('sales','p1');await G.check('sales','p1',{look:true});await G.check('sales','p1');assert.equal(asked.length,1,'Run now does not wait, also after a look');
+ G.noteManual('sales','p1');await G.check('sales','p1',{look:true});await G.check('sales','p1',{nothing:true});await G.check('sales','p1');assert.equal(asked.length,2,'a Run now that found nothing is over');
+ await logTo('ads','holding outbound sends until 2026-11-11T15:08:03.389Z');assert.equal(last(await G.check('ads','p2',{look:true})),'{"wakeAgent": false}','a pause of the AI service stops the look too')});
+
+test('install: only a schedule whose check says it may run twice looks first; the others keep the script they had',async()=>{
+ const {G,H}=await make({sales:[job('a1','may look twice'),job('a2','marks what it printed as seen'),job('a3','no check')]});const S=path.join(H,'profiles','sales','scripts');
+ await writeFile(path.join(S,'aqeelos-check-a1.sh'),'#!/bin/bash\n'+LOOK_TWICE+'\necho x\n');await writeFile(path.join(S,'aqeelos-check-a2.sh'),'#!/bin/bash\necho "not '+LOOK_TWICE+'"\n');await G.install();
+ const body=id=>readFile(path.join(S,GATE_PREFIX+id+'.sh'),'utf8');assert.match(await body('a1'),/\?look=1/);
+ for(const id of ['a2','a3'])assert.equal(await body(id),gateBody({port:4400,agent:'sales',jobId:id,sig:'sig-sales',original:''}));
+ assert.doesNotMatch(await body('a2'),/look/);assert.match(await body('a2'),/timeout 30 bash/)});
+
+test('the gate script looks before it waits, and looks again before the AI starts',{skip:!hasBash&&'no bash or curl here'},async()=>{
+ let full=false;const hits=[],srv=createServer((q,r)=>{hits.push(q.url.split('/s').pop());r.end(/nothing=1/.test(q.url)||(full&&!/look=1/.test(q.url))?'no run\n{"wakeAgent": false}\n':'clear to run.\n{"wakeAgent": true}\n')});
+ await new Promise(r=>srv.listen(0,'127.0.0.1',r));const port=srv.address().port;
+ try{const d=await mkdtemp(path.join(tmpdir(),'gate-look-')),f=path.join(d,'aqeelos-gate-j1.sh');await writeFile(f,gateBody({port,agent:'x',jobId:'j1',sig:'s',look:true}),{mode:0o755});
+  // the check prints the next line of `says` at each look; an empty line = nothing waiting
+  const run=async(...says)=>{await writeFile(path.join(d,'says'),says.join('\n')+'\n');await writeFile(path.join(d,'aqeelos-check-j1.sh'),'#!/bin/bash\n'+LOOK_TWICE+'\nf="$(dirname "$0")/says"; l=$(head -n 1 "$f"); sed -i 1d "$f"\n'
+    +'if [ "$l" = broken ]; then exit 1; fi\nif [ -z "$l" ]; then echo \'{"anythingToDo": false}\'; else echo "$l"; echo \'{"anythingToDo": true}\'; fi\n');hits.length=0;
+   const out=await new Promise(res=>execFile('bash',[f],{encoding:'utf8'},(e,o)=>res(o)));return {out,wakes:out.trim().split('\n').pop()==='{"wakeAgent": true}',hits:[...hits],left:(await readFile(path.join(d,'says'),'utf8')).split('\n').filter(Boolean)}};
+  let r=await run('','never read');assert.equal(r.wakes,false);assert.deepEqual(r.hits,['?look=1','?nothing=1'],'nothing waiting: it never stood in line');assert.deepEqual(r.left,['never read']);
+  r=await run('one message','two messages');assert.equal(r.wakes,true);assert.deepEqual(r.hits,['?look=1','']);assert.match(r.out,/two messages/);assert.doesNotMatch(r.out,/one message/,'the AI gets what is there now, not what was there before the wait');
+  r=await run('one message','');assert.equal(r.wakes,false,'somebody answered it during the wait');assert.deepEqual(r.hits,['?look=1','','?nothing=1']);
+  r=await run('broken','one message');assert.equal(r.wakes,true,'a look that fails never stops a run');assert.deepEqual(r.hits,['?look=1','']);
+  full=true;r=await run('one message','still there');assert.equal(r.wakes,false);assert.deepEqual(r.hits,['?look=1',''],'the engine stayed full: no run');assert.deepEqual(r.left,['still there'],'and no second look')}
  finally{srv.close()}});
