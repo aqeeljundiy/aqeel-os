@@ -18,8 +18,8 @@ export const RUN_ROOM={limit:10,fixerHeadroom:2,pollMs:2000,cacheMs:2000,sparesM
 const RANK={schedule:1,check:2,fixer:3};
 
 // is this process a standby nobody used lately? Its command line names its own folder (engine/claude-subscription-directsdk-experimental/directsdk.py)
-export const STANDBY='standby';
-export function idleStandby(cmdline,now=Date.now()){const dir=/(?:^|\0)([^\0]*[\\/]claude-directsdk-[^\\/\0]+)[\\/]system\.md(?:\0|$)/.exec(cmdline)?.[1];if(!dir)return false;
+const STANDBY='standby';
+function idleStandby(cmdline,now=Date.now()){const dir=/(?:^|\0)([^\0]*[\\/]claude-directsdk-[^\\/\0]+)[\\/]system\.md(?:\0|$)/.exec(cmdline)?.[1];if(!dir)return false;
  try{return now-statSync(dir+'/'+STANDBY).mtimeMs>RUN_ROOM.sparesMs}catch{return false}}
 
 // live processes named `comm` owned by this user, without the idle standbys (one /proc pass; 0 where there is no /proc)
