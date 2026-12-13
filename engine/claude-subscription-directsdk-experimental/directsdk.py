@@ -635,6 +635,12 @@ def warm_keep():
     return keep if math.isfinite(keep) and keep > 0 else 0.0
 
 
+# aqeelOS (13 Dec 2026) counts the live `claude` processes to keep background runs from filling the engine (app/run-queue.mjs). A standby
+# looks like a working native from outside, so it carries this file in its own folder, dated when its key was last used; the file goes
+# before the standby gets a question. A process without the file counts as working.
+STANDBY_MARK = 'standby'
+
+
 def _spawn_detached(command, **kwargs):
     return subprocess.Popen(command, **kwargs, **_own_process_group())
 
@@ -712,6 +718,16 @@ class Native:
         a = self.admission
         return self.process.poll() is None and not a.used and not a.denied and not a.cancelled and time.monotonic() < self.expires
 
+    def mark_standby(self, used):
+        """Say this native only waits: STANDBY_MARK, dated `used` (monotonic), the last use of its key."""
+        try:
+            mark = self.root / STANDBY_MARK
+            mark.touch()
+            then = time.time() - max(0.0, time.monotonic() - used)
+            os.utime(mark, (then, then))
+        except OSError as error:
+            logger.info('claude native standby not marked: %s', error)
+
     def release(self):
         """End of a request (its tree is already killed): close the relay, reap, close pipes, drop files."""
         if self._released:
@@ -767,6 +783,11 @@ class WarmPool:
         if not native.usable():
             native.discard()
             return None
+        try:
+            (native.root / STANDBY_MARK).unlink(missing_ok=True)
+        except OSError:
+            native.discard()   # it would work while aqeelOS takes it for idle; a cold start is the safe answer
+            return None
         return native
 
     def offer(self, key, factory, most, idle, renew=False):
@@ -799,6 +820,7 @@ class WarmPool:
                 surplus.append(native)
             else:
                 native.expires = time.monotonic() + idle
+                native.mark_standby(self.recent[key][3] if key in self.recent else time.monotonic())
                 self.idle[key] = native
                 while len(self.idle) > most:
                     surplus.append(self.idle.pop(next(iter(self.idle))))

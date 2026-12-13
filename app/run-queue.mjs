@@ -4,20 +4,32 @@
 // The load is counted where every run shows, whoever started it (app chats, Kirimdev, Telegram, the engine's own schedules,
 // the fixer): the live `claude` processes of this user. Background work (schedules, fixer runs, checks) waits for room, in
 // priority order and one start at a time; chats with customers and the owner never wait here.
-import {readdirSync,readFileSync} from 'node:fs';
+//
+// What counts (13 Dec 2026): the engine's Claude plugin keeps up to 4 standby processes per agent ready for the next message, each renewed for 2
+// hours after a chat. They wait on an empty pipe, but were counted as runs: 16 "runs" with no model call going on, so on a quiet evening the
+// schedules waited 20 min each and were dropped. The plugin leaves a file STANDBY in the folder of a standby, dated when its chat was last used,
+// and removes it before the standby gets a question. A standby whose chat was used in the last sparesMs still counts (a busy run has only its standby open
+// between two calls); an older one does not. No file, or no way to read it: the process counts.
+import {readdirSync,readFileSync,statSync} from 'node:fs';
 
 // how many model runs the engine can carry before background work waits; the AQEELOS_MAX_MODEL_RUNS env overrides.
 // The fixer waits for more room than a schedule.
-export const RUN_ROOM={limit:10,fixerHeadroom:2,pollMs:2000,cacheMs:2000,startMs:15e3,customersMs:10*60e3};
+export const RUN_ROOM={limit:10,fixerHeadroom:2,pollMs:2000,cacheMs:2000,sparesMs:2*60e3,startMs:15e3,customersMs:10*60e3};
 const RANK={schedule:1,check:2,fixer:3};
 
-// live processes named `comm` owned by this user (one /proc pass; 0 where there is no /proc)
-export function countModelProcs({proc='/proc',comm='claude',uid=process.getuid?.()}={}){let n=0,dirs;
+// is this process a standby nobody used lately? Its command line names its own folder (engine/claude-subscription-directsdk-experimental/directsdk.py)
+export const STANDBY='standby';
+export function idleStandby(cmdline,now=Date.now()){const dir=/(?:^|\0)([^\0]*[\\/]claude-directsdk-[^\\/\0]+)[\\/]system\.md(?:\0|$)/.exec(cmdline)?.[1];if(!dir)return false;
+ try{return now-statSync(dir+'/'+STANDBY).mtimeMs>RUN_ROOM.sparesMs}catch{return false}}
+
+// live processes named `comm` owned by this user, without the idle standbys (one /proc pass; 0 where there is no /proc)
+export function countModelProcs({proc='/proc',comm='claude',uid=process.getuid?.(),now=Date.now()}={}){let n=0,dirs;
  try{dirs=readdirSync(proc)}catch{return 0}
  for(const d of dirs){if(!/^\d+$/.test(d))continue;
   try{if(readFileSync(proc+'/'+d+'/comm','utf8').trim()!==comm)continue;
    if(uid!=null){const m=/^Uid:\s+(\d+)/m.exec(readFileSync(proc+'/'+d+'/status','utf8'));if(!m||+m[1]!==uid)continue}
-   n++}catch{}}
+   let cmd='';try{cmd=readFileSync(proc+'/'+d+'/cmdline','utf8')}catch{}
+   if(!idleStandby(cmd,now))n++}catch{}}
  return n}
 
 export function roomLimit(env=process.env){const v=Number(env.AQEELOS_MAX_MODEL_RUNS);return Number.isFinite(v)&&v>=2?Math.floor(v):RUN_ROOM.limit}

@@ -24,8 +24,11 @@ def note(*parts):
         f.write(' '.join(str(p) for p in (os.getpid(), time.monotonic()) + parts) + '\n')
 note('start')
 rows = []
+mark = pathlib.Path(sys.argv[sys.argv.index('--system-prompt-file') + 1]).parent / 'standby'
 for line in sys.stdin:
     row = json.loads(line); rows.append(row)
+    if mark.exists():
+        note('asked-while-marked')
     if row.get('shouldQuery') is False:
         print(json.dumps({'type': 'result', 'num_turns': 0, 'is_error': False}), flush=True)
 note('query', len(rows))
@@ -296,6 +299,50 @@ def test_recently_used_key_is_kept_warm_then_goes_cold(tmp_path, pool, monkeypat
         assert modes(caplog)[-1] == 'warm' and native.queries()[-1][0] == renewed
         # the adopting call offered again (a new use); with no further calls the key ends cold within KEEP + idle
         assert _until(lambda: len(pool) == 0 and not pool.recent, timeout=20), 'the key was kept warm past KEEP'
+    finally:
+        client.close()
+
+
+def test_standby_carries_its_mark_until_it_is_asked(tmp_path, pool, monkeypatch, caplog):
+    # aqeelOS (app/run-queue.mjs) leaves out processes with this file, dated when the chat was last used. A native that gets a
+    # question with the file still there would work uncounted, so it must be gone before the first line of the replay.
+    caplog.set_level(logging.INFO, logger=directsdk.logger.name)
+    monkeypatch.setenv(directsdk.WARM_IDLE_ENV, '2')
+    monkeypatch.setenv(directsdk.WARM_KEEP_ENV, '60')
+    native = Native(tmp_path)
+    client = native.client()
+    try:
+        before = time.time()
+        first = client.create(**request())
+        used = time.time()
+        assert _until(lambda: len(pool) == 1)
+        fresh = next(iter(pool.idle.values()))
+        assert before - 1 <= (fresh.root / directsdk.STANDBY_MARK).stat().st_mtime <= used + 1
+        assert fresh.process.args[fresh.process.args.index('--system-prompt-file') + 1] == str(fresh.root / 'system.md'), 'aqeelOS finds the folder by this path'
+        # renewed without being used: the new one keeps the date of the last use, so it does not look busy again
+        assert _until(lambda: len(pool) == 1 and next(iter(pool.idle.values())) is not fresh), 'never renewed'
+        renewed = next(iter(pool.idle.values()))
+        assert (renewed.root / directsdk.STANDBY_MARK).stat().st_mtime <= used + 1 < time.time()
+        client.create(**follow_up(request(), first))
+        assert modes(caplog)[-1] == 'warm'
+        assert 'asked-while-marked' not in {r[2] for r in native.rows()}
+    finally:
+        client.close()
+
+
+def test_standby_whose_mark_cannot_be_removed_is_not_used(tmp_path, pool, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger=directsdk.logger.name)
+    native = Native(tmp_path)
+    client = native.client()
+    try:
+        first = client.create(**request())
+        assert _until(lambda: len(pool) == 1)
+        standby = next(iter(pool.idle.values()))
+        mark = standby.root / directsdk.STANDBY_MARK
+        mark.unlink()
+        mark.mkdir()   # unlink() of a folder fails
+        assert client.create(**follow_up(request(), first)).choices[0].message.content.startswith('done after 3 frames')
+        assert modes(caplog)[-1] == 'cold' and not _alive(standby.process.pid)
     finally:
         client.close()
 
