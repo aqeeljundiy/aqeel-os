@@ -1,0 +1,487 @@
+// aqeelOS v3, the frame around every page (21 Dec 2026, boards "Apps9 aqeelOS Frame"): the top bar's own buttons (things
+// stuck, the bell, search, light or dark), the banner under the bar, the account menu with Preferences and Switch agent,
+// your profile, and the menu counts. Everything comes from the server; nothing is shown that it did not say.
+//   Things stuck: /ui/bottlenecks, only what truly needs a person (bottlenecks.mjs), each with the one button that does it.
+//   The bell: /ui/news, "Needs you" (the same items) and "You started it" (runs you asked for that finished).
+import { icon } from './icons.js';
+import { esc, ago, plural, initials, toneOf, listWords } from './fmt.js';
+import { empty, skLines, tag, toggle, field, codeBoxes, wireCode, steps as stepList, banner } from './ui.js';
+
+let A, $, emojis = null, noBoard = false;   // noBoard: the task board plugin is not installed, so it is not asked again
+const later = new Map();   // poll timers
+const poll = (name, fn, every, first = 1500) => {
+  const run = async () => { if (!A.me) return; if (!document.hidden) await fn().catch(() => {}); later.set(name, setTimeout(run, every)); };
+  clearTimeout(later.get(name)); later.set(name, setTimeout(run, first));
+};
+
+// ---------------------------------------------------------------- what needs a person: actions per kind (old bottlenecks.js)
+const KIND_IC = { cadence: 'calendar', design: 'calendar', budget: 'pulse', estop: 'pause', conflict: 'warn', instructions: 'doc', access: 'lock', signin: 'key', account: 'key', schedule: 'calendar', invite: 'applicants', report: 'warn', down: 'pulse', update: 'refresh', ticket: 'note', channel: 'chat', system: 'settings', question: 'sparkle', accounts: 'key', apps: 'link', kirimdev: 'phone', group: 'users', stopped: 'calendar', repeat: 'chat', alerts: 'bell', google_api: 'globe', github_token: 'key' };
+const KIND_TONE = { estop: 'neg', report: 'neg', down: 'neg', budget: 'cau', conflict: 'cau', account: 'cau', signin: 'cau', question: 'blue', access: 'blue', invite: 'blue', ticket: 'blue' };
+const post = (path, body) => A.ui(path, { body: body || {} });
+const away = href => () => { A.closeDrawer(); A.go(href); return 'away'; };
+
+// [label, run, primary, {step, say, done}]; run returns 'away' when it left the page, 'field' when it opened words
+function actions(x) {
+  const ids = [x.id, ...(x.also || [])];
+  const done = () => Promise.all(ids.map(id => post('/bottlenecks/done', { id })));
+  const remind = () => Promise.all(ids.map(id => post('/bottlenecks/later', { id }))).then(() => A.toast('It comes back tomorrow.'));
+  const short = n => { n = String(n || '').replace(/^\[[^\]]*\]\s*/, ''); return n.length <= 26 ? n : n.slice(0, 26).replace(/\s+\S*$/, ''); };
+  const k = x.kind;
+  if (k === 'question') return null;   // drawn as choices
+  if (k === 'account') { const s = x.account?.state; return s === 'exhausted' || s === 'credit' ? [['Add an Account', away('#/models'), true]] : [[s === 'rejected' ? 'Paste a New Key' : 'Sign In Again', away('#/models'), true]]; }
+  if (k === 'google_api') return [['Switch On the Google APIs', () => { if (x.data?.link) window.open(x.data.link, '_blank', 'noopener'); }, true]];
+  if (k === 'github_token') return [['Paste the Token', c => wordsField(c, { ph: 'github_pat_', go: 'Save', secret: true }, async v => { await post('/health/fixer-token', { token: v }); A.toast('Saved. The fixer opens its pull requests.'); }), true]];
+  if (x.acts?.length && ['report', 'alerts', 'apps'].includes(k)) return x.acts.map((a, i) => [a.label, () => needAct(a, x), i === 0, a.step ? { step: a.step, say: a.say, done: a.do === 'done' } : null]);
+  if (k === 'instructions') return [['Read the Changes', away(A.href('agents', 'profiles', x.agent || 'default')), true]];
+  if (k === 'signin') return [['Sign In Again', away('#/abilities/logins'), true]];
+  if (k === 'cadence') return (x.jobs || []).flatMap(j => { const n = x.jobs.length > 1 ? ', ' + short(j.name) : ''; return [...(j.suggest ? [['Add a Check' + n, async () => { await post('/run-gates/decide', { agent: x.agent, job: j.job, choice: 'check' }); A.toast('Check added.'); }, true]] : []), ['Keep Every ' + j.every + ' Min' + n, async () => { await post('/run-gates/decide', { agent: x.agent, job: j.job, choice: 'keep' }); A.toast('Kept as it is.'); }, !j.suggest]]; });
+  if (k === 'design') return (x.jobs || []).flatMap(j => { const n = x.jobs.length > 1 ? ', ' + short(j.name) : ''; return [...(j.mechanical ? [[(j.label || 'Apply It') + n, async () => { await post('/design-guard/decide', { agent: x.agent, job: j.job, choice: 'apply' }); A.toast('Done.'); }, true]] : []), ['Keep as It Is' + n, async () => { await post('/design-guard/decide', { agent: x.agent, job: j.job, choice: 'keep' }); A.toast('Kept as it is.'); }, !j.mechanical]]; });
+  if (k === 'conflict') return [...(x.sides || []).map(s => [s.label.slice(0, 48), async () => { await post('/conflicts/decide', { cid: x.cid, choice: s.key }); A.toast('Done. The other versions are removed.'); }, false]), ['Keep This One', null, false]].filter(a => a[1]);
+  if (k === 'access') return A.isAdmin() ? [['Allow', async () => { await post('/access/decide', { rid: x.rid, ok: true }); A.toast('Allowed. It is ready in about a minute.'); }, true], ['Decline', async () => { await post('/access/decide', { rid: x.rid, ok: false }); A.toast('Declined.'); }, false]] : [];
+  if (k === 'schedule') return [['Run Again', async () => { await A.h('/cron/jobs/' + encodeURIComponent(x.job.id) + '/trigger', x.agent, { method: 'POST', body: {} }); await done(); A.toast('Running again.'); }, true], ['Open Schedules', away('#/automations/schedules'), false]];
+  if (k === 'invite') return [['Make a New Link', async () => { const i = x.invite; const r = await post('/people/invite', { name: i.name, role: i.role, roleId: i.roleId, caps: i.caps, agents: i.agents, ownAgent: i.ownAgent }); await navigator.clipboard.writeText(location.origin + '/#invite/' + r.code).catch(() => {}); await done(); A.toast('A new link is copied. It works for 7 days.'); }, true]];
+  if (k === 'report') return [['Ask ' + (A.agentName(x.agent) || 'the agent') + ' to Retry', async () => { await done(); A.prompt_(x.agent, 'That should be fixed now: ' + String(x.title || '').replace(/^.*? is blocked: /, '') + '. Please try again.'); return 'away'; }, true]];
+  if (k === 'accounts') { const id = x.data?.account; return id ? [['Keep It', async () => { await post('/connected-accounts/approve', { id }); await done(); A.toast('Kept. It shows under Connections.'); }, true], ['Disconnect', async () => { if (!await A.confirm({ title: 'Disconnect ' + (x.data.label || 'this login') + '?', body: 'Every agent loses it at once. To use it again, someone has to sign in again.', yes: 'Disconnect', no: 'Keep' })) return 'kept'; await post('/connected-accounts/disconnect', { id }); await done(); A.toast('Disconnected.'); }, false]] : [['Open Connections', away('#/abilities/logins'), true]]; }
+  if (k === 'apps') return [['Open Apps', away('#/abilities/mcp'), true]];
+  if (k === 'channel') { const c = x.channel || {}; return [[c.id === 'whatsapp' && c.needs_link ? 'Link WhatsApp Again' : 'Reconnect It', c.id === 'whatsapp' && c.needs_link ? away('#/channels/channels') : async () => { await post('/channels/reconnect', { agent: c.agent, platform: String(c.id).split('-')[0] }); A.toast('Reconnecting.'); }, true]]; }
+  if (k === 'estop') return [['Lift the Stop', async () => { await post('/engine/resume', {}); A.toast('Lifted. The agents take new work again.'); }, true]];
+  if (k === 'budget') return [['Open Usage', away('#/system/usage'), true]];
+  if (k === 'repeat') return [['Open the Post', () => { const u = x.data?.post || (/https:\/\/\S+?(?=\.?\s|$)/.exec(x.text || '') || [])[0]; if (u) window.open(u, '_blank', 'noopener'); }, true], ['I Deleted It', done, false]];
+  if (k === 'kirimdev' && !x.info) return [['Open Kirimdev', away('#/channels/kirimdev'), true]];
+  if (k === 'stopped') return [['Open Schedules', away('#/automations/schedules'), true]];
+  if (k === 'group') { const tt = String(x.title || ''), dg = String(x.data?.group || '').replace(/\.$/, ''), g = (/Telegram group (.+?)\.?$/.exec(tt) || /\bto the (.+?) group\b/i.exec(tt))?.[1] || (dg && dg.split(' ').length <= 4 ? dg : '') || 'the group', bot = x.data?.bot ? '@' + x.data.bot : 'the agent\u2019s bot'; return [['Check Again', async () => { await post('/health/issues/retry', { id: x.id }).catch(() => {}); A.toast('Checking the group again.'); }, true, { step: 1, say: 'Open the group ' + g + ' on Telegram.' }], ['', null, false, { step: 2, say: 'Tap the group name, then Add members.' }], ['', null, false, { step: 3, say: 'Search for ' + bot + ' and add it.' }]]; }
+  if (k === 'ticket') return [['Answer Tickets', away('#/help/admin'), true]];
+  if (k === 'alerts') { const id = /\bissue (i[0-9a-f]{8})\b/.exec((x.title || '') + ' ' + (x.text || ''))?.[1]; return id ? [['Try the Fix Again', async () => { await post('/health/issues/retry', { id }); await done(); A.toast('The fixer tries again.'); }, true]] : [['Open Health', away('#/system/health'), true]]; }
+  return [];
+}
+// a need the server worked out a button for (need-action.mjs)
+function needAct(a, x) {
+  switch (a.do) {
+    case 'signin-app': case 'signin-account': case 'google': return away('#/abilities/logins')();
+    case 'screen': return away(A.href('chat', a.agent || x.agent || 'default'))();
+    case 'copy': return navigator.clipboard.writeText(a.cmd).then(() => A.toast('Copied. Run it on the AI box, then press Check Again.'));
+    case 'go': return away('#' + String(a.to || '/system/health').replace(/^#?\/?/, '/'))();
+    case 'unlist-account': return A.confirm({ title: 'Take ' + a.name + ' out of the priority list?', body: 'Agents stop trying it. It stays on Models, where you can put it back.', yes: 'Take It Out', no: 'Keep', danger: false }).then(ok => ok ? post('/accounts/unlist', { key: a.key }).then(() => A.toast(a.name + ' is out of the priority list.')) : 'kept');
+    case 'remove-app': return A.confirm({ title: 'Remove ' + (a.app || a.name) + ' from ' + A.agentName(a.agent) + '?', body: 'That agent stops trying to use it. Nothing else changes.', yes: 'Remove', no: 'Keep' }).then(ok => ok ? A.h('/mcp/servers/' + encodeURIComponent(a.name), a.agent, { method: 'DELETE' }).then(() => A.toast((a.app || a.name) + ' is removed.')) : 'kept');
+    case 'recheck': return post('/health/issues/retry', { id: x.id }).then(() => A.toast('Checking it again.'));
+    case 'done': return Promise.resolve('kept');
+    default: return Promise.reject(new Error('This button is not in the new front end yet. Open the classic aqeelOS for it.'));
+  }
+}
+// words typed right in the item: a key, or what to do instead
+function wordsField(c, o, save) {
+  const { box, back } = c;
+  box.innerHTML = `<div class="st-in">${o.rows ? `<label class="field"><span>${esc(o.label || 'Tell the agent what to do instead')}</span><textarea class="input" rows="3" maxlength="400" placeholder="${esc(o.ph || '')}"></textarea></label>` : `<input class="input" type="${o.secret ? 'password' : 'text'}" autocomplete="off" spellcheck="false" placeholder="${esc(o.ph || '')}" aria-label="${esc(o.ph || o.go)}">`}<div class="st-acts"><button class="btn btn-sm btn-ghost" type="button" data-no>Cancel</button><button class="btn btn-sm btn-dark" type="button" data-ok>${esc(o.go)}</button></div></div>`;
+  const inp = box.querySelector('input,textarea'); inp.focus();
+  box.querySelector('[data-no]').onclick = back;
+  const go = async () => { const v = inp.value.trim(); if (!v) return inp.focus(); const b = box.querySelector('[data-ok]'); b.disabled = true; try { await save(v); c.after(); } catch (e) { b.disabled = false; A.toast(e.message || 'That did not work.', 'neg'); } };
+  box.querySelector('[data-ok]').onclick = go;
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } });
+  return 'field';
+}
+// the buttons of one item: the one main button, then Remind Me Later and Custom Prompt as quiet links
+function paintActs(box, x, after) {
+  box.replaceChildren();
+  const ids = [x.id, ...(x.also || [])];
+  const done = () => Promise.all(ids.map(id => post('/bottlenecks/done', { id })));
+  const remind = () => Promise.all(ids.map(id => post('/bottlenecks/later', { id }))).then(() => A.toast('It comes back tomorrow.'));
+  const c = { box, back: () => paintActs(box, x, after), after };
+  let acts = actions(x);
+  if (x.kind === 'question') {
+    const opts = [...(x.options || [])].sort((p, q) => (q.recommended ? 1 : 0) - (p.recommended ? 1 : 0));
+    let pick = opts[0]?.key;
+    box.innerHTML = `<div class="st-opts" role="radiogroup" aria-label="${esc(x.title)}">${opts.map((o, i) => `<button type="button" role="radio" class="st-opt" data-k="${esc(o.key)}" aria-checked="${i === 0}"><span class="two"><span>${esc(o.label)}</span>${o.text ? `<small>${esc(o.text)}</small>` : ''}</span>${o.recommended ? tag('Recommended', 'blue') : ''}</button>`).join('')}</div><div class="st-acts"><button class="btn btn-sm" type="button" data-choose>Choose</button><span class="grow"></span><button class="txtbtn" type="button" data-later>Remind Me Later</button>${x.allowOther !== false ? '<button class="txtbtn" type="button" data-custom>Custom Prompt</button>' : ''}</div>`;
+    box.querySelectorAll('.st-opt').forEach(b => b.onclick = () => { pick = b.dataset.k; box.querySelectorAll('.st-opt').forEach(o => o.setAttribute('aria-checked', o === b)); });
+    box.querySelector('[data-choose]').onclick = e => A.act(e.currentTarget, async () => { const o = opts.find(y => y.key === pick); if (o?.go) { A.closeDrawer(); A.go('#' + o.go.replace(/^#?\/?/, '/')); return; } const r = await post('/questions/answer', { qid: x.qid, choice: pick }); A.toast('Answered: ' + (r.answer || o?.label) + '.'); after(); });
+    box.querySelector('[data-later]').onclick = e => A.act(e.currentTarget, async () => { await remind(); after(); });
+    box.querySelector('[data-custom]')?.addEventListener('click', () => wordsField(c, { rows: true, go: 'Send', ph: 'What should happen instead?' }, async v => { const r = await post('/questions/answer', { qid: x.qid, choice: 'other', text: v }); A.toast('Answered.'); }));
+    return;
+  }
+  acts = acts || [];
+  const stepped = acts.filter(a => a[3]?.step);
+  if (stepped.length > 1) box.insertAdjacentHTML('beforeend', stepList(stepped.map(a => ({ say: esc(a[3].say || a[0]), done: a[3].done }))));
+  const row = document.createElement('div'); row.className = 'st-acts';
+  const mk = (label, run, kind) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = kind === 'main' ? 'btn btn-sm' : 'txtbtn'; b.textContent = label;
+    b.onclick = async () => { b.disabled = true; let r; try { r = await run(c); } catch (e) { A.toast(e.message || 'That did not work.', 'neg'); } finally { if (b.isConnected) b.disabled = false; } if (r !== 'away' && r !== 'field' && r !== 'kept') after(); };
+    row.append(b);
+  };
+  let main = false;
+  for (const a of acts) { if (!a[1] || (a[3]?.done)) continue; if (stepped.length > 1 && a[3]?.step && a !== stepped.find(y => !y[3].done && y[1])) continue; mk(a[0], a[1], !main && a[2] ? 'main' : 'link'); if (a[2]) main = true; }
+  if (x.kind !== 'system') {
+    row.insertAdjacentHTML('beforeend', '<span class="grow"></span>');
+    mk('Remind Me Later', async () => { await remind(); });
+    if (x.kind !== 'access') mk('Custom Prompt', c2 => wordsField(c2, { rows: true, go: 'Send', ph: '' }, async v => { await done(); A.prompt_(x.agent || 'default', 'About: ' + String(x.title || '') + (x.ask ? ' (' + x.ask + ')' : '') + '\n\n' + v); }));
+  }
+  if (row.childElementCount) box.append(row);
+  const it = box.closest('.st-item');
+  if (it && x.kind !== 'system' && !it.querySelector('.st-ign')) {
+    it.insertAdjacentHTML('beforeend', `<button class="icbtn nt-x st-ign" type="button" aria-label="Ignore" title="Ignore">${icon('x')}</button>`);
+    it.querySelector('.st-ign').onclick = async e => { e.currentTarget.disabled = true; try { await done(); A.toast('Ignored.'); } catch (er) { A.toast(er.message, 'neg'); } after(); };
+  }
+}
+const itemHtml = (x, i, when) => `<div class="st-item" data-i="${i}"><span class="icbox" data-tone="${KIND_TONE[x.kind] || 'cau'}">${icon(KIND_IC[x.kind] || 'warn')}</span><div class="st-body"><div class="st-top"><b>${esc(dotEnd(x.title))}</b>${when ? `<small class="num">${esc(when)}</small>` : ''}</div>${x.ask || x.text ? `<p>${esc(dotEnd(x.ask || x.text))}</p>` : ''}<div class="st-box"></div></div></div>`;
+const dotEnd = s => { s = String(s || '').trim(); return !s || /[.!?]$/.test(s) ? s : s + '.'; };
+// 10:42 today, 12 Dec before that: one format in light and dark (21 Dec 2026 audit: "Sun" next to "21 Dec")
+const hhmm = t => { if (!t) return ''; const d = new Date(t > 1e12 ? t : t * 1000), now = new Date(); if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
+
+// ---------------------------------------------------------------- things stuck
+const stuck = { items: [], loaded: false };
+async function loadStuck() { const d = await A.ui('/bottlenecks'); stuck.items = d.items || []; stuck.loaded = true; paintTools(); return stuck.items; }
+function openStuck() {
+  const draw = () => {
+    const n = stuck.items.length;
+    const el = A.drawer({ title: 'Things stuck.', sub: !stuck.loaded ? 'Loading.' : n ? `${plural(n, 'thing waits', 'things wait')} for you.` : 'Nothing waits for you.', label: 'Things stuck',
+      body: !stuck.loaded ? skLines(6) : n ? `<div class="st-list">${stuck.items.map((x, i) => itemHtml({ ...x, title: x.kind === 'report' ? A.agentName(x.agent) + ' is blocked: ' + x.missing : x.title }, i)).join('')}</div>`
+        : empty('Nothing is stuck.', 'Only what needs you shows up here. Everything else is fixed by itself and shows on Health.', 'check', 'pos') });
+    el.querySelectorAll('.st-item').forEach(it => paintActs(it.querySelector('.st-box'), stuck.items[+it.dataset.i], async () => { await loadStuck().catch(() => {}); if (document.documentElement.classList.contains('drawer-open')) draw(); }));
+  };
+  draw();
+  if (!stuck.loaded) loadStuck().then(draw, e => A.drawer({ title: 'Things stuck.', body: A.fail('things stuck', e) }));
+  else loadStuck().then(draw).catch(() => {});
+}
+
+// ---------------------------------------------------------------- the bell
+const bell = { items: [], needs: [], loaded: false };
+// something you started that finished while you were here gets a toast with Open (board Notifications)
+async function loadBell() {
+  const d = await A.ui('/news'), was = bell.loaded ? new Set(bell.items.map(x => String(x.id))) : null;
+  bell.items = Array.isArray(d.items) ? d.items : []; bell.needs = Array.isArray(d.needs) ? d.needs : []; bell.loaded = true; paintTools();
+  const fresh = was ? bell.items.filter(x => !x.read && !was.has(String(x.id))) : [];
+  if (fresh.length === 1 && !document.documentElement.classList.contains('drawer-open')) { const x = fresh[0]; A.toast(dotEnd(x.title), null, x.go ? { label: x.label || 'Open', run: () => A.go('#' + String(x.go).replace(/^#?\/?/, '/')) } : null); }
+  return d;
+}
+const bellCount = () => bell.needs.length + bell.items.filter(x => !x.read).length;
+function openBell() {
+  const draw = () => {
+    const nn = bell.needs.length, l = bell.items;
+    let body;
+    if (!bell.loaded) body = `<div class="nt-load">${skLines(6)}</div>`;
+    else if (!nn && !l.length) body = empty('Nothing needs you.', 'What needs a yes, a sign-in or an answer shows up here.', 'bell');
+    else body = (nn ? `<div class="nt-group nt-needs"><div class="nt-h">Needs you.</div>${bell.needs.map((x, i) => itemHtml(x, i, hhmm(x.at || x.t))).join('')}</div>` : '')
+      + (l.length ? `<div class="nt-group"><div class="nt-h"><span>You started it.</span><button class="txtbtn" type="button" data-clear>Clear</button></div>${l.map(x => `<div class="st-item nt-mine${x.read ? '' : ' unread'}" data-id="${esc(x.id)}"><span class="icbox" data-tone="${x.kind === 'warn' || x.kind === 'neg' ? 'cau' : 'pos'}">${icon(x.kind === 'warn' || x.kind === 'neg' ? 'warn' : 'check')}</span><div class="st-body"><div class="st-top"><b>${esc(dotEnd(x.title))}</b><small class="num">${esc(hhmm(x.t || x.at))}</small></div>${x.text ? `<p>${esc(dotEnd(x.text))}</p>` : ''}${x.go ? `<div class="st-acts"><button class="btn btn-sm" type="button" data-go>${esc(x.label || 'Open')}</button></div>` : ''}</div><button class="icbtn nt-x" type="button" data-x aria-label="Clear">${icon('x')}</button></div>`).join('')}</div>` : '');
+    const un = l.filter(x => !x.read).length, sn = phone() ? stuck.items.length : 0;
+    if (sn) body = `<button class="st-item nt-stuck" type="button" data-stuck><span class="icbox" data-tone="cau">${icon('warn')}</span><span class="st-body"><b>${plural(sn, 'thing is', 'things are')} stuck.</b><small>Open them to answer or fix them.</small></span>${icon('right')}</button>` + body;
+    const el = A.drawer({ title: 'Notifications.', sub: bell.loaded ? [nn ? `${plural(nn, 'thing needs', 'things need')} you.` : sn ? '' : 'Nothing needs you.', sn ? `${plural(sn, 'thing is', 'things are')} stuck.` : '', un ? `${plural(un, 'new update')}.` : ''].filter(Boolean).join(' ') : 'Loading.', label: 'Notifications', body,
+      foot: `<a class="txtbtn" href="#/system/activity">${icon('right')}<span>Open Activity</span></a>` });
+    el.querySelector('[data-stuck]')?.addEventListener('click', () => { A.closeDrawer(); openStuck(); });
+    el.querySelectorAll('.nt-needs .st-item[data-i]').forEach(it => paintActs(it.querySelector('.st-box'), bell.needs[+it.dataset.i], async () => { await loadBell().catch(() => {}); draw(); }));
+    el.querySelector('[data-clear]')?.addEventListener('click', async () => { const all = bell.items; bell.items = []; draw(); paintTools(); await Promise.all(all.map(x => post('/news/hide', { id: x.id }).catch(() => {}))); });
+    el.querySelectorAll('.nt-mine').forEach(it => {
+      const x = l.find(y => String(y.id) === it.dataset.id);
+      it.querySelector('[data-x]').onclick = () => { bell.items = bell.items.filter(y => y !== x); post('/news/hide', { id: x.id }).catch(() => {}); draw(); paintTools(); };
+      it.querySelector('[data-go]')?.addEventListener('click', () => { post('/news/hide', { id: x.id }).catch(() => {}); bell.items = bell.items.filter(y => y !== x); paintTools(); A.closeDrawer(); A.go('#' + String(x.go).replace(/^#?\/?/, '/')); });
+    });
+    // what you started counts as read once you have seen the list
+    const unread = l.filter(x => !x.read).map(x => x.id);
+    if (unread.length) setTimeout(() => { post('/news/read', { ids: unread }).catch(() => {}); l.forEach(x => { x.read = true; }); paintTools(); }, 3000);
+  };
+  draw();
+  loadBell().then(draw, e => { if (!bell.loaded) A.drawer({ title: 'Notifications.', body: A.fail('notifications', e) }); });
+}
+
+// ---------------------------------------------------------------- the top bar's own buttons
+const nfmt = n => (n > 99 ? '99+' : String(n));
+const phone = () => matchMedia('(max-width: 640px)').matches;
+// 21 Dec 2026 (owner: the phone bar is "hella cramped"): on a phone the bar holds the menu, the title, one action and the
+// bell, nothing else. The things-stuck count goes into the bell (one number, its sheet lists both). On a computer the bar
+// keeps the agent's screen, my browser, things stuck and the bell; the star (light or dark) left, it is in the account menu,
+// and the search icon hides on pages with their own search. The two screen buttons are the old app's (core.js topbar),
+// on every page, so the agent's screen can be watched from anywhere.
+let scr = null; const scrMod = () => (scr ||= import('./pages/chat-screen.js'));
+function paintTools() {
+  const box = $('#bar-tools'); if (!box || !A.me) return;
+  const s = stuck.items.length, b = bellCount(), ph = phone(), n = ph ? s + b : b, own = !!document.querySelector('#bar-extra .search, #page .search');
+  scrMod().then(m => { box.querySelectorAll('[data-tb=box],[data-tb=mine]').forEach(x => x.setAttribute('aria-pressed', String(m.isOpen() === x.dataset.tb))); });
+  const sb = (v, ic, label) => `<button class="icbtn tb-wide tb-scr" type="button" data-tb="${v}" aria-label="${label}" title="${label}" aria-pressed="false">${icon(ic)}</button>`;
+  box.innerHTML = (A.can('chat') ? sb('box', 'image', "The agent's screen on the AI box") + sb('mine', 'globe', 'My browser, where agents work in your own Chrome') : '')
+    + (s && !ph ? `<button class="tb-btn tb-stuck" type="button" data-tb="stuck" aria-label="${plural(s, 'thing', 'things')} stuck" title="Things stuck">${icon('warn')}<span class="tb-n">${nfmt(s)}</span></button>` : '')
+    + `<button class="tb-btn tb-bell${n ? '' : ' none'}" type="button" data-tb="bell" aria-label="${n ? plural(n, 'notification') : 'Notifications'}" title="Notifications">${icon('bell')}${n ? `<span class="tb-n${ph && s ? '' : ' blue'}">${nfmt(n)}</span>` : ''}</button>`
+    + (own ? '' : `<button class="icbtn tb-wide" type="button" data-tb="search" aria-label="Search" title="Search, Ctrl K">${icon('search')}</button>`);
+}
+const F_setTheme = dark => {
+  document.documentElement.classList.toggle('dark', dark);
+  try { localStorage.setItem('aq3-theme', dark ? 'dark' : 'light'); } catch (e) { /* private mode */ }
+  A.ui('/prefs', { method: 'PUT', body: { set: { 'hui-theme': dark ? 'dark' : 'light' }, del: [] } }).catch(() => {});
+  paintTools();
+};
+
+// ---------------------------------------------------------------- the banner under the bar: one at a time, the most urgent first
+const BAN_ORDER = { neg: 0, cau: 1, blue: 2 };
+const seenBan = () => { try { return JSON.parse(localStorage.getItem('aq3-ban') || '{}'); } catch (e) { return {}; } };
+let bans = [];
+function paintBanner() {
+  const box = $('#banners'); if (!box) return;
+  const gone = seenBan(), b = bans.filter(x => gone[x.key] == null || (x.level || 0) > gone[x.key]).sort((p, q) => BAN_ORDER[p.tone] - BAN_ORDER[q.tone])[0];
+  if (!b) { box.innerHTML = ''; return; }
+  if (box.dataset.key === b.key && box.firstChild) return;
+  box.dataset.key = b.key;
+  box.innerHTML = banner(b.text, { tone: b.tone, icon: b.icon, key: b.key, action: b.action, action2: b.action2 });
+  box.querySelector('[data-close]').onclick = () => { const g = seenBan(); g[b.key] = b.level || 0; try { localStorage.setItem('aq3-ban', JSON.stringify(g)); } catch (e) { /* private mode */ } box.dataset.key = ''; paintBanner(); };
+  box.querySelectorAll('[data-act]').forEach(btn => btn.onclick = () => { const a = btn.dataset.act; if (a === 'reload') location.reload(); else if (a === 'later') box.querySelector('[data-close]').click(); });
+}
+const build = () => document.querySelector('meta[name="build"]')?.content || '';
+async function checkBanners() {
+  if (!A.isAdmin()) return;
+  const out = [];
+  // agents that stopped answering (the engine's own list)
+  const profs = await A.h('/profiles').catch(() => null);
+  if (profs && Array.isArray(profs.profiles) && profs.profiles.length > 1) {
+    A.profiles = profs.profiles;
+    const off = profs.profiles.filter(p => p.gateway_running === false), on = profs.profiles.filter(p => p.gateway_running !== false);
+    A._boxN = off.length; A.setCount('box', off.length, true); A.setCount('box/running', off.length, true);
+    if (off.length) out.push({ key: 'agents-off', level: off.length, tone: 'neg', icon: 'warn', text: on.length ? `Only ${listWords(on.slice(0, 3).map(p => A.agentName(p.name)))}${on.length > 3 ? ' and others are' : on.length > 1 ? ' are' : ' is'} answering. ${listWords(off.slice(0, 3).map(p => A.agentName(p.name)))}${off.length > 3 ? ' and others' : ''} stopped.` : 'No agent is answering. They all stopped.', action: { label: 'Fix on Health', href: '#/system/health' } });
+  }
+  // the AI box running out of memory (box-routes.mjs /ui/box)
+  const box = await A.ui('/box').catch(() => null);
+  const m = box?.memory;
+  if (m && typeof m.pct === 'number' && m.pct >= 85) out.push({ key: 'box-mem', level: Math.floor(m.pct / 5), tone: m.pct >= 95 ? 'neg' : 'cau', icon: 'cpu', text: `Memory on the AI box is at ${Math.round(m.pct)}%. Big replies may stop.`, action: { label: 'Open Overview', href: '#/box/overview' } });
+  // a new version of aqeelOS (the build number in /healthz)
+  const hz = await fetch('/healthz', { cache: 'no-store' }).then(r => r.json()).catch(() => null);
+  if (build() && hz?.build && String(hz.build) !== build()) out.push({ key: 'build-' + hz.build, tone: 'blue', icon: 'sparkle', text: 'A new version of aqeelOS is ready.', action: { label: 'Reload', act: 'reload' }, action2: { label: 'Later', act: 'later' } });
+  // health problems that need a person: the menu count on Health
+  const iss = await A.ui('/health/issues').catch(() => null);
+  if (iss && Array.isArray(iss.items)) { A._healthN = iss.items.filter(i => i.state === 'needs_human' || (i.state === 'stuck' && i.need)).length; A.setCount('system', A._healthN, true); A.setCount('system/health', A._healthN, true); }
+  bans = out; paintBanner();
+}
+// the task board's count: cards that are blocked or wait for a review
+async function checkBoard() {
+  if (!A.can('automations/kanban')) return;
+  if (noBoard) return;
+  const d = await A.h('/plugins/kanban/board', 'default', { q: { include_archived: 'false' } }).catch(e => { if (e.status === 404) noBoard = true; return null; });
+  if (!d || !Array.isArray(d.columns)) return;
+  const n = d.columns.filter(c => c.name === 'blocked' || c.name === 'review').reduce((t, c) => t + (c.tasks || []).length, 0);
+  A.setCount('automations', n, true); A.setCount('automations/kanban', n, true);
+}
+
+// ---------------------------------------------------------------- the account menu, Preferences, Switch agent
+const STATE = { online: ['Online', 'pos'], starting: ['Starting', 'blue'], stopped: ['Stopped', 'grey'], offline: ['Offline', 'grey'] };
+const F_agent = (() => { try { return localStorage.getItem('aq3-agent') || ''; } catch (e) { return ''; } })();
+const F_setAgent = id => { A.agent = id; try { localStorage.setItem('aq3-agent', id); } catch (e) { /* private mode */ } paintAccount(); };
+const F_curAgent = () => (A.agent && A.agents.includes(A.agent) ? A.agent : A.agents[0] || 'default');
+// a chat that should open with words already typed (Custom Prompt, Ask to Retry): Chat takes them with A.takePrompt(agent)
+const F_prompt_ = (agent, text) => { A.closeDrawer(); try { sessionStorage.setItem('aq3-prompt', JSON.stringify({ agent: agent || 'default', text })); } catch (e) { /* private mode */ } A.go(A.href('chat', agent || 'default', 'new')); };
+const F_takePrompt = agent => { try { const p = JSON.parse(sessionStorage.getItem('aq3-prompt') || 'null'); if (p && (!agent || p.agent === agent)) { sessionStorage.removeItem('aq3-prompt'); return p.text; } } catch (e) { /* none */ } return ''; };
+function agentState(id) {
+  const p = (A.profiles || []).find(x => x.name === id);
+  if (!p) return null;
+  return p.gateway_running === false ? STATE.stopped : STATE.online;
+}
+const modelName = m => String(m || '').replace(/^claude-/, '').replace(/^(opus|sonnet|haiku)-(\d+)-(\d+)$/, (x, a, b, c) => a[0].toUpperCase() + a.slice(1) + ' ' + b + '.' + c).replace(/^gpt-/i, 'GPT ');
+function paintAccount() {
+  const id = A.curAgent(), st = agentState(id), btn = $('#account');
+  if (!btn || !A.me) return;
+  btn.dataset.state = st ? st[1] : '';
+  let t = btn.querySelector('.acct-st');
+  if (st && st !== STATE.online) { if (!t) { t = document.createElement('span'); btn.querySelector('#me-name').after(t); } t.outerHTML = `<span class="acct-st">${tag(st[0], st[1])}</span>`; } else t?.remove();
+}
+function openAccount(e) {
+  const btn = e.currentTarget, id = A.curAgent(), st = agentState(id), p = (A.profiles || []).find(x => x.name === id), adm = A.isAdmin();
+  const active = A._active || 0;
+  A.popover(btn, [
+    { head: `${A.agentName(id)}, ${st ? st[0].toLowerCase() : 'state unknown'}${p?.model ? ', ' + modelName(p.model) : ''}.` },
+    { label: 'Your chats', icon: 'chat', note: active ? `${active} active now` : '', href: '#/chat' },
+    { label: 'Your profile', icon: 'applicants', run: openProfile },
+    { label: 'Switch agent', icon: 'forward', sub: true, run: () => setTimeout(() => openSwitch(btn)) },
+    { label: 'Preferences', icon: 'settings', sub: true, run: () => setTimeout(() => openPrefs(btn)) },
+    ...(adm ? [{ label: 'Agents: ' + (st ? st[0].toLowerCase() : 'status'), icon: 'pulse', href: '#/system/health' }] : []),
+    '-', { label: 'Sign out', icon: 'left', run: () => A.signOut() },
+  ], { alignLeft: true });
+}
+function openSwitch(btn) {
+  const id = A.curAgent();
+  A.popover(btn, [
+    ...A.agents.map(a => ({ label: A.agentName(a), two: A.agentTitle(a) || (a === 'default' ? 'Main agent' : ''), av: A.av(a, 24), on: a === id, run: () => { A.setAgent(a); A.toast('Now talking to ' + A.agentName(a) + '.'); A.go(A.href('chat', a)); } })),
+    ...(A.isAdmin() ? ['-', { label: 'Manage agents', icon: 'settings', href: '#/agents/profiles' }] : []),
+  ], { alignLeft: true, search: A.agents.length > 5 ? 'Find an agent' : false, checks: true, cls: 'pop-wide', title: 'Switch agent.', again: true });
+}
+function openPrefs(btn) {
+  const dark = document.documentElement.classList.contains('dark'), idr = A.currency === 'IDR';
+  A.popover(btn, [
+    { head: 'Preferences.' },
+    { label: 'Light', icon: 'star', on: !dark, run: () => A.setTheme(false) }, { label: 'Dark', icon: 'star', on: dark, run: () => A.setTheme(true) }, '-',
+    { label: 'Costs in Rupiah', icon: 'doc', on: idr, run: () => setCurrency('IDR') }, { label: 'Costs in US dollars', icon: 'doc', on: !idr, run: () => setCurrency('USD') }, '-',
+    { label: 'English', icon: 'globe', on: true, run: () => {} }, { label: 'Bahasa Indonesia', icon: 'globe', note: 'Not ready yet', disabled: true }, '-',
+    { label: 'Keyboard shortcuts', icon: 'key', kbd: 'Ctrl /', run: () => A.shortcuts() },
+    ...(A.isAdmin() ? [{ label: 'Development board', icon: 'bolt', href: '/backlog', blank: true }] : []),
+  ], { alignLeft: true, checks: true, cls: 'pop-wide', title: 'Preferences.', again: true });
+}
+async function loadFx() { if (A.fx) return; const r = await A.ui('/fx').catch(() => null); if (r?.rates) A.fx = r.rates; }
+function setCurrency(c) {
+  A.currency = c; try { localStorage.setItem('hui-currency', c); } catch (e) { /* private mode */ }
+  A.ui('/prefs', { method: 'PUT', body: { set: { 'hui-currency': c }, del: [] } }).catch(() => {});
+  (c === 'IDR' ? loadFx() : Promise.resolve()).then(() => { A.toast(c === 'IDR' ? 'Costs now show in Rupiah.' : 'Costs now show in US dollars.'); A.go(location.hash); });
+}
+
+// ---------------------------------------------------------------- your profile (board Profile Drawer; endpoints as old people.js)
+function personAv(me, size) {
+  if (me.avatar) return `<span class="av" style="--sz:${size}px"><img src="/ui/avatar/user-${esc(me.id)}?v=${esc(me.avatar)}" alt=""></span>`;
+  if (me.emoji) return `<span class="av emo" style="--sz:${size}px"><img src="/assets/emoji/${encodeURIComponent(me.emoji)}.png" alt=""></span>`;
+  return `<span class="av" data-tone="${toneOf(me.name || me.username || 'you')}" style="--sz:${size}px">${esc(initials(me.name || me.username || 'You'))}</span>`;
+}
+const F_personAv = personAv;
+function openProfile() {
+  const me = A.me || {}, owner = me.role === 'owner';
+  const role = { owner: 'owner', admin: 'admin', member: 'member' }[me.role] || '';
+  const mailTag = me.email ? (me.emailVerified ? tag('Confirmed', 'pos') : tag('Not confirmed', 'cau')) : '';
+  const el = A.drawer({
+    title: 'Your profile.', sub: esc(me.name || me.username || '') + (role ? ', ' + role + '.' : '.'), label: 'Your profile',
+    body: `<div class="pf-pic"><span id="pf-av">${personAv(me, 64)}</span><div class="pf-pic-acts"><button class="btn btn-sm" type="button" id="pf-up">${icon('upload')}<span>Upload Photo</span></button><button class="txtbtn" type="button" id="pf-rm"${me.avatar || me.emoji ? '' : ' hidden'}>Remove</button><span class="pf-emo-l">Or an emoji:</span><button class="btn btn-sm btn-ghost" type="button" id="pf-emo" aria-haspopup="menu">${esc(me.emoji && !me.avatar ? me.emoji.replace(/[-_]+/g, ' ') : 'Auto')}${icon('down')}</button><input type="file" id="pf-file" accept="image/jpeg,image/png,image/webp" hidden></div></div>
+      <div class="pf-crop" id="pf-crop" hidden></div>
+      <form class="form" id="pf-form" novalidate>
+        ${field({ name: 'name', label: 'Name', value: me.name || '', auto: 'name' })}
+        ${field({ name: 'username', label: 'Username', value: me.username || '', hint: 'You sign in with it.', auto: 'username', attrs: 'autocapitalize="none" spellcheck="false"' })}
+        <div class="pf-mail">${field({ name: 'email', label: 'Email', value: me.email || '', type: 'email', hint: 'Codes and alerts go here.', auto: 'email', attrs: 'autocapitalize="none" spellcheck="false" inputmode="email"' })}<span class="pf-mail-tag">${mailTag}</span></div>
+        <div class="pf-verify" id="pf-verify"${me.email && !me.emailVerified ? '' : ' hidden'}><span class="k">Enter the code sent to <span class="pf-to">${esc(me.email || '')}</span>.</span>${codeBoxes('code')}<div class="st-acts"><button class="btn btn-sm btn-dark" type="button" id="pf-verify-go">Confirm Email</button><button class="txtbtn" type="button" id="pf-resend">Send a New Code</button></div></div>
+      </form>
+      <div class="rows pf-rows">
+        <div class="r"><span class="two"><span>Two-step sign-in.</span><small>${me.emailVerified ? 'After your password, a 6-digit code goes to your email.' : 'Confirm your email first. Then a code goes to it after your password.'}</small></span>${toggle(!!me.twoStep, `id="pf-2s"${me.emailVerified ? '' : ' disabled'}`, 'Two-step sign-in')}</div>
+        ${owner ? `<div class="r"><span class="two"><span>Owner recovery code.</span><small>${me.recovery ? 'You have one. It opens aqeelOS once if your email is lost. A new one replaces it.' : 'Opens aqeelOS once if your email is lost. Keep it in your password manager.'}</small></span><button class="btn btn-sm" type="button" id="pf-rec">${me.recovery ? 'Make a New Code' : 'Make a Code'}</button></div>` : ''}
+      </div>
+      <div class="pf-more"><button class="btn btn-sm" type="button" id="pf-pw">${icon('lock')}<span>Change Password</span></button><button class="txtbtn" type="button" id="pf-all">Sign Out on Every Device</button></div>`,
+  });
+  const reload = async () => { A.me = { ...A.me, ...(await A.ui('/me')) }; A.paintMe(); };
+  const saved = r => { A.me = { ...A.me, avatar: r.avatar || null, emoji: r.emoji || null }; el.querySelector('#pf-av').innerHTML = personAv(A.me, 64); el.querySelector('#pf-rm').hidden = !A.me.avatar && !A.me.emoji; A.paintMe(); };
+  el.querySelector('#pf-up').onclick = () => el.querySelector('#pf-file').click();
+  el.querySelector('#pf-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) crop(el.querySelector('#pf-crop'), f, async blob => { const r = await A.api('/ui/me/avatar', { method: 'PUT', body: blob, headers: { 'content-type': blob.type } }); saved(r); A.toast('Photo saved.'); }); };
+  el.querySelector('#pf-emo').onclick = async e => {
+    const btn = e.currentTarget;
+    if (!emojis) emojis = await fetch('/assets/emoji/list.json').then(r => (r.ok ? r.json() : [])).catch(() => []);
+    if (!emojis.length) return A.toast('The emoji list did not load. Try again.', 'neg');
+    const pick = async slug => { try { saved(await A.ui('/me/emoji', { method: 'PUT', body: { emoji: slug } })); btn.firstChild.textContent = slug ? slug.replace(/[-_]+/g, ' ') : 'Auto'; A.toast('Picture updated.'); } catch (er) { A.toast(er.message, 'neg'); } };
+    A.popover(btn, [{ label: 'Auto', two: 'Your initials', on: !A.me.emoji, run: () => pick('') }, ...emojis.slice(0, 400).map(m => ({ label: m.name || m.slug, av: `<span class="av emo" style="--sz:20px"><img src="/assets/emoji/${encodeURIComponent(m.slug)}.png" alt="" loading="lazy"></span>`, on: A.me.emoji === m.slug, run: () => pick(m.slug) }))], { search: 'Find an emoji', checks: true, cls: 'pop-wide pop-emo', title: 'Or an emoji.' });
+  };
+  el.querySelector('#pf-rm').onclick = e => A.act(e.currentTarget, async () => { saved(A.me.avatar ? await A.ui('/me/avatar', { method: 'DELETE' }) : await A.ui('/me/emoji', { method: 'PUT', body: { emoji: '' } })); }, 'Picture removed.');
+  let vkey = null;
+  wireCode(el);
+  el.querySelector('#pf-verify-go').onclick = e => A.act(e.currentTarget, async () => {
+    if (!vkey) vkey = (await A.ui('/me/email/resend', { body: {} })).key;
+    await A.ui('/me/email/verify', { body: { key: vkey, code: el.querySelector('#pf-verify input[type=hidden]').value } }); await reload(); A.toast('Email confirmed.'); openProfile();
+  });
+  el.querySelector('#pf-resend').onclick = e => A.act(e.currentTarget, async () => { vkey = (await A.ui('/me/email/resend', { body: {} })).key; }, 'A new code is sent. Check spam too.');
+  el.querySelector('#pf-2s').addEventListener('click', async e => {
+    const sw = e.currentTarget, on = sw.getAttribute('aria-checked') !== 'true';
+    let current;
+    if (!on) { const v = await A.form({ title: 'Turn off two-step sign-in?', sub: 'Type your password to turn it off.', fields: [{ name: 'current', label: 'Current password', type: 'password', required: true }], yes: 'Turn Off' }); if (!v) return; current = v.current; }
+    const r = await A.act(sw, () => A.ui('/me/two-step', { method: 'PUT', body: { on, current } }), on ? 'Two-step sign-in is on.' : 'Two-step sign-in is off.');
+    if (r !== undefined) { sw.setAttribute('aria-checked', on); await reload(); }
+  });
+  el.querySelector('#pf-rec')?.addEventListener('click', async () => {
+    const v = await A.form({ title: 'Make a recovery code.', sub: 'The old code stops working.', fields: [{ name: 'current', label: 'Current password', type: 'password', required: true }], yes: 'Make the Code' }); if (!v) return;
+    const r = await A.act(null, () => A.ui('/me/recovery', { body: { current: v.current } })); if (!r) return;
+    A.me.recovery = true;
+    await A.form({ title: 'Your recovery code.', sub: 'Save it in your password manager. It opens aqeelOS once if you lose your password or email.', fields: [{ name: 'c', label: 'Recovery code', value: r.code }], yes: 'Done', no: 'Close' });
+  });
+  el.querySelector('#pf-pw').onclick = async () => {
+    const v = await A.form({ title: 'Change your password.', fields: [{ name: 'current', label: 'Current password', type: 'password', required: true, placeholder: 'Your password' }, { name: 'next', label: 'New password', type: 'password', required: true, placeholder: 'At least 8 characters', hint: 'Other devices are signed out after.' }], yes: 'Change Password' });
+    if (v) await A.act(null, () => A.ui('/me/password', { method: 'PUT', body: { current: v.current, next: v.next } }), 'Password changed.');
+  };
+  el.querySelector('#pf-all').onclick = async () => {
+    if (!await A.confirm({ title: 'Sign out on every device?', body: 'Every browser and phone signed in as you is signed out, this one too.', yes: 'Sign Out Everywhere', no: 'Cancel' })) return;
+    await fetch('/auth/logout-all', { method: 'POST', headers: { 'x-hui': '1' } }).catch(() => {}); location.reload();
+  };
+  // name and username save when you leave the field; an error shows under it and the old value stays on the server
+  const fieldErr = (inp, msg) => { const lab = inp.closest('.field'); lab.classList.toggle('bad', !!msg); inp.toggleAttribute('aria-invalid', !!msg); lab.querySelector('.field-msg').textContent = msg || lab.dataset.hint || ''; };
+  el.querySelectorAll('#pf-form .field').forEach(l => { l.dataset.hint = l.querySelector('.field-msg').textContent; });
+  ['name', 'username'].forEach(k => el.querySelector(`#pf-form [name=${k}]`).addEventListener('change', async e => {
+    const inp = e.currentTarget, v = k === 'username' ? inp.value.trim().toLowerCase() : inp.value.trim();
+    if (!v) return fieldErr(inp, k === 'name' ? 'Your name cannot be empty.' : 'Your username cannot be empty.');
+    try { await A.ui('/me', { method: 'PUT', body: { name: k === 'name' ? v : A.me.name, username: k === 'username' ? v : A.me.username } }); fieldErr(inp, ''); await reload(); A.toast(k === 'name' ? 'Name saved.' : 'Username saved.'); }
+    catch (x) { fieldErr(inp, x.message); }
+  }));
+  el.querySelector('#pf-form [name=email]').addEventListener('change', async e => {
+    const inp = e.currentTarget, mail = inp.value.trim().toLowerCase();
+    if (mail === (A.me.email || '')) return fieldErr(inp, '');
+    if (mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return fieldErr(inp, 'Add the part after the @, for example sari@example.com.');
+    let current = '';
+    if (A.me.email) { const v = await A.form({ title: mail ? 'Change the sign-in email.' : 'Remove your email.', fields: [{ name: 'current', label: 'Password', type: 'password', required: true, placeholder: 'Your password' }], yes: 'Save' }); if (!v) { inp.value = A.me.email || ''; return fieldErr(inp, ''); } current = v.current; }
+    try {
+      const r = await A.ui('/me/email', { method: 'PUT', body: { email: mail, current } }); fieldErr(inp, '');
+      if (r?.key) { vkey = r.key; el.querySelector('#pf-verify').hidden = false; el.querySelector('.pf-to').textContent = mail; el.querySelector('.pf-mail-tag').innerHTML = tag('Not confirmed', 'cau'); el.querySelector('#pf-verify .code-box').focus(); A.toast('A code went to ' + mail + '.'); }
+      else { await reload(); A.toast('Email saved.'); }
+    } catch (x) { fieldErr(inp, x.message); }
+  });
+}
+// the photo in a round frame: drag to move, the slider or the wheel to zoom; saves a 512 px square
+function crop(host, file, save) {
+  const url = URL.createObjectURL(file), img = new Image();
+  host.hidden = false;
+  host.innerHTML = `<div class="crop"><div class="crop-vp" tabindex="0" aria-label="Drag to move the photo"><img alt=""><span class="crop-ring"></span></div><label class="crop-z"><span>Zoom</span><input type="range" min="1" max="4" step="0.01" value="1" aria-label="Zoom"></label><div class="st-acts"><span class="grow"></span><button class="btn btn-sm btn-ghost" type="button" data-no>Cancel</button><button class="btn btn-sm btn-dark" type="button" data-ok>Save Photo</button></div></div>`;
+  const vp = host.querySelector('.crop-vp'), im = host.querySelector('img'), zr = host.querySelector('input');
+  let z = 1, x = 0, y = 0, base = 1, S = 240;
+  const draw = () => { const w = img.width * base * z, h = img.height * base * z; x = Math.min(0, Math.max(S - w, x)); y = Math.min(0, Math.max(S - h, y)); im.style.width = w + 'px'; im.style.transform = `translate(${x}px,${y}px)`; };
+  img.onload = () => { S = vp.clientWidth || 240; base = S / Math.min(img.width, img.height); im.src = url; x = (S - img.width * base) / 2; y = (S - img.height * base) / 2; draw(); };
+  img.src = url;
+  const zoomTo = (nz, cx = S / 2, cy = S / 2) => { nz = Math.min(4, Math.max(1, nz)); x = cx - (cx - x) * nz / z; y = cy - (cy - y) * nz / z; z = nz; zr.value = z; draw(); };
+  zr.oninput = () => zoomTo(+zr.value);
+  vp.addEventListener('wheel', e => { e.preventDefault(); const r = vp.getBoundingClientRect(); zoomTo(z * (e.deltaY < 0 ? 1.08 : 1 / 1.08), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+  vp.addEventListener('pointerdown', e => { vp.setPointerCapture(e.pointerId); let lx = e.clientX, ly = e.clientY; const mv = ev => { x += ev.clientX - lx; y += ev.clientY - ly; lx = ev.clientX; ly = ev.clientY; draw(); }; const up = () => { vp.removeEventListener('pointermove', mv); vp.removeEventListener('pointerup', up); }; vp.addEventListener('pointermove', mv); vp.addEventListener('pointerup', up); });
+  vp.addEventListener('keydown', e => { const d = { ArrowLeft: [8, 0], ArrowRight: [-8, 0], ArrowUp: [0, 8], ArrowDown: [0, -8] }[e.key]; if (d) { e.preventDefault(); x += d[0]; y += d[1]; draw(); } if (e.key === '+' || e.key === '=') zoomTo(z * 1.1); if (e.key === '-') zoomTo(z / 1.1); });
+  const end = () => { URL.revokeObjectURL(url); host.hidden = true; host.innerHTML = ''; };
+  host.querySelector('[data-no]').onclick = end;
+  host.querySelector('[data-ok]').onclick = e => A.act(e.currentTarget, async () => {
+    const c = document.createElement('canvas'); c.width = c.height = 512; const k = 512 / S;
+    c.getContext('2d').drawImage(img, x * k, y * k, img.width * base * z * k, img.height * base * z * k);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9)); await save(blob); end();
+  });
+}
+
+// ---------------------------------------------------------------- the page's bar buttons on a phone
+// One action at most (21 Dec 2026). A page marks its main action data-main. Alone, it shows as a 44 px icon with no
+// border. With other buttons beside it, all of them go into one "⋯" sheet, the main one first. Search fields, pickers
+// and filters never belong in the bar; pages put them in the page body, so they are hidden here if one slips through.
+const label = b => (b.getAttribute('aria-label') || b.title || b.textContent || '').trim().replace(/\s+/g, ' ');
+function foldBar() {
+  const ex = $('#bar-extra'), more = $('#bar-more'); if (!ex || !more) return;
+  const kids = [...ex.children];
+  kids.forEach(k => k.classList.remove('ph-hide', 'ph-main'));
+  const acts = kids.filter(k => k.matches('button, a') && !k.hidden && !k.matches('.search, [data-keep-wide]'));
+  const main = acts.find(k => k.matches('[data-main]')) || (acts.length === 1 ? acts[0] : null);
+  const fold = phone() && (acts.length > 1);
+  if (phone()) kids.forEach(k => { if (fold || k !== main) k.classList.add('ph-hide'); else k.classList.add('ph-main'); });
+  more.hidden = !fold;
+  more.onclick = () => A.popover(more, [main, ...acts.filter(k => k !== main)].filter(Boolean).map(k => ({ label: label(k), danger: k.matches('.danger, [data-danger]'), run: () => k.click() })), { title: 'More for this page.' });
+}
+let foldObs = null;
+function watchBar() {
+  const ex = $('#bar-extra'); if (!ex || foldObs) return;
+  foldObs = new MutationObserver(() => { foldBar(); paintTools(); }); foldObs.observe(ex, { childList: true });
+  matchMedia('(max-width: 640px)').addEventListener('change', () => { foldBar(); paintTools(); });
+}
+
+// ---------------------------------------------------------------- start: wire the buttons, then keep the counts fresh
+export function initFrame(app) {
+  A = app; $ = s => document.querySelector(s);
+  Object.assign(A, { setTheme: F_setTheme, agent: F_agent, setAgent: F_setAgent, curAgent: F_curAgent, prompt_: F_prompt_, takePrompt: F_takePrompt, personAv: F_personAv });
+  $('#bar-tools').addEventListener('click', e => {
+    const b = e.target.closest('[data-tb]'); if (!b) return;
+    const v = b.dataset.tb; if (v === 'box' || v === 'mine') { scrMod().then(m => m.toggleScreen(A, v)); return; }
+    ({ stuck: openStuck, bell: openBell, search: () => A.openSearch() })[v]();
+  });
+  $('#account').addEventListener('click', openAccount);
+  // Rupiah unless the person picked dollars (21 Dec 2026: the boards are in Rp, and US dollars was ticked while pages showed Rp)
+  A.currency = (() => { try { return localStorage.getItem('hui-currency') || ''; } catch (e) { return ''; } })() || 'IDR';
+  A.openProfile = openProfile; A.openStuck = openStuck; A.openBell = openBell; A.foldBar = () => foldBar();
+  // aqeelOS installs as an app (board Phone Install): the browser offers it once; More and search then list Add to Home Screen
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); A.install = async () => { e.prompt(); await e.userChoice.catch(() => {}); A.install = null; }; });
+  addEventListener('appinstalled', () => { A.install = null; });
+  // offline: a note over the page until the connection is back (board Phone Offline)
+  const off = $('#offline');
+  const net = () => { off.hidden = navigator.onLine; off.innerHTML = navigator.onLine ? '' : `<div class="card">${empty('You are offline.', 'aqeelOS needs the internet to reach your agents. Your draft is kept on this device.', 'globe', null, '<button class="btn" type="button" data-retry-net>' + icon('refresh') + '<span>Try Again</span></button>')}</div>`; off.querySelector('[data-retry-net]')?.addEventListener('click', () => location.reload()); };
+  addEventListener('online', net); addEventListener('offline', net); net();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && A.me) { loadStuck().catch(() => {}); loadBell().catch(() => {}); } });
+}
+export async function startFrame() {
+  // preferences saved on the account (old Prefs: hui-theme, hui-currency)
+  A.ui('/prefs').then(({ prefs = {} }) => {
+    if (prefs['hui-currency'] && !localStorage.getItem('hui-currency')) A.currency = prefs['hui-currency'];
+    if (prefs['hui-theme'] && !localStorage.getItem('aq3-theme')) { document.documentElement.classList.toggle('dark', prefs['hui-theme'] === 'dark'); paintTools(); }
+    if (A.currency === 'IDR') loadFx();
+  }).catch(() => {});
+  paintTools(); paintAccount(); watchBar();
+  A.h('/status').then(s => { A._active = s?.active_sessions || 0; }).catch(() => {});
+  poll('stuck', loadStuck, 120000, 600);
+  poll('bell', loadBell, 60000, 900);
+  poll('banners', async () => { await checkBanners(); paintAccount(); }, 120000, 1200);
+  poll('board', checkBoard, 300000, 2500);
+}

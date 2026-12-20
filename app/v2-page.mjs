@@ -17,3 +17,8 @@ export function v2Html(html){
 // The app page as served for any address (moved verbatim from app/server.mjs, 13 Nov 2026): Cloudflare makes browsers keep
 // .js/.css for hours, so every start gets fresh file addresses (?v=BUILD); every address but /v1 gets the v2 layer first.
 export const appPage=(page,p,BUILD)=>(isV1(p)?page:v2Html(page)).replace(/(\.(?:js|css))"/g,`$1?v=${BUILD}"`).replace('<meta charset="utf-8">',`<meta charset="utf-8"><meta name="build" content="${BUILD}">`);
+// /v3 (owner, 20 Dec 2026: "Now do aqeelOS next"): the new front end, drawn first on the ElkiyaCraft boards "Apps9 aqeelOS",
+// its own page and files in app/v3/ (plain modules, no kit). It only reads and calls the same /ui, /hapi and /gapi routes as
+// the app at /, so / and /v1 stay exactly as they are until the owner moves people over.
+export const isV3=p=>p==='/v3'||p==='/v3/';
+export const v3Page=(page,BUILD)=>page.replace(/(\/app\/v3\/[\w./-]+\.(?:js|css))"/g,`$1?v=${BUILD}"`).replace('<meta charset="utf-8">',`<meta charset="utf-8"><meta name="build" content="${BUILD}">`);

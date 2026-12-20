@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#f5f7fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)">
+<title>aqeelOS</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preload" href="/app/v3/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app/v3/aqeelos.css">
+<link rel="modulepreload" href="/app/v3/app.js">
+<script src="/app/v3/boot.js"></script>
+</head>
+<body>
+<div class="ldr" role="progressbar" aria-label="Opening aqeelOS." aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="ldr-mk" id="ldr-mark"></span><span class="ldr-pct">0%</span></div>
+
+<div class="app" id="app" hidden>
+  <nav class="side" aria-label="aqeelOS">
+    <button class="brand" type="button" id="brand" aria-haspopup="menu" aria-expanded="false"><span class="brand-mark" id="brand-mark"></span><span class="brand-n">aqeelOS</span><span class="ic-slot" data-icon="updown"></span></button>
+    <button class="side-search" type="button" data-cmd><span class="ic-slot" data-icon="search"></span><span>Search</span><kbd>Ctrl K</kbd></button>
+    <div class="nav" id="nav"></div>
+    <div class="side-foot">
+      <a class="nav-item" href="#/help" data-k="help" title="Help" aria-label="Help"><span class="ic-slot" data-icon="note"></span><span>Help</span><span class="tag" id="help-new" hidden>New</span></a>
+      <button class="account" type="button" id="account" aria-haspopup="menu" aria-expanded="false"><span class="av" id="me-av" style="--sz:24px"></span><span id="me-name"></span><span class="ic-slot" data-icon="more"></span></button>
+    </div>
+  </nav>
+
+  <div class="main">
+    <header class="bar">
+      <button class="icbtn bar-menu" type="button" id="menu-btn" aria-label="Menu"><span class="ic-slot" data-icon="menu"></span></button>
+      <div class="crumb" id="crumb"></div>
+      <div class="bar-extra" id="bar-extra"></div>
+      <button class="icbtn bar-more" type="button" id="bar-more" aria-label="More for this page" aria-haspopup="menu" hidden><span class="ic-slot" data-icon="more"></span></button>
+      <div class="bar-tools" id="bar-tools"></div>
+    </header>
+    <div class="banners" id="banners"></div>
+    <main class="page" id="page" tabindex="-1"></main>
+  </div>
+</div>
+
+<div class="signin" id="signin" hidden></div>
+<nav class="tabs" id="tabs" aria-label="Main pages" hidden></nav>
+<div class="offline" id="offline" hidden></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script type="module" src="/app/v3/app.js"></script>
+</body>
+</html>

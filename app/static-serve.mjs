@@ -13,7 +13,7 @@ const IMMUT_EXT=new Set(['.js','.css','.woff2','.svg','.png']);
 // restarts without code changes keep ?v= URLs stable and browser caches warm.
 export function computeBuildHash(rootDir){
  try{
-  const h=createHash('sha256'),dirs=[path.join(rootDir,'app'),path.join(rootDir,'app','vendor','admin-kit')];
+  const h=createHash('sha256'),dirs=[path.join(rootDir,'app'),path.join(rootDir,'app','vendor','admin-kit'),path.join(rootDir,'app','v3'),path.join(rootDir,'app','v3','pages')];
   let n=0;
   for(const d of dirs){
    let entries;try{entries=readdirSync(d).sort()}catch{continue}

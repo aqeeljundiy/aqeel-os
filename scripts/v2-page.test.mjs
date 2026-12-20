@@ -117,3 +117,11 @@ test('Code inside aqeelOS: a folded conversation is its 56px strip, without butt
  const c=read('code/studio.css');
  assert.match(c,/body\.embed \.studio\.chat-folded\{grid-template-columns:56px 1px minmax\(280px,1fr\)\}/);
  assert.match(c,/\.chat-folded \.panel-heading>#team-btn,\.chat-folded \.panel-heading>#publish-btn/)});
+
+test('/v3 is the new front end in app/v3/, its own page; every other address keeps the app page',async()=>{
+ const {isV3,v3Page}=await import('../app/v2-page.mjs');
+ for(const p of ['/v3','/v3/'])assert.equal(isV3(p),true,p);for(const p of ['/','/v2','/v1','/v3x','/app/v3/app.js','/V3'])assert.equal(isV3(p),false,p);
+ assert.match(read('app/server.mjs'),/isV3\(p\)\?v3Page\(await readFile\(path\.join\(root,'app','v3','index\.html'\),'utf8'\),BUILD\):appPage\(/);
+ const h=v3Page(read('app/v3/index.html'),'B1');
+ assert.ok(h.includes('/app/v3/app.js?v=B1')&&h.includes('/app/v3/aqeelos.css?v=B1')&&h.includes('<meta name="build" content="B1">'));
+ assert.ok(!/\/app\/(core|chat|pages|boot)\.js/.test(h),'/v3 loads none of the first front end')});
