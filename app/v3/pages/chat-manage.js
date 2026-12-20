@@ -56,6 +56,8 @@ export async function renderManage(A, r, el, actions) {
     }
     rows.sort((x, y) => (M.order === 'created' ? (y.started_at || 0) - (x.started_at || 0) : (y.last_active || y.started_at || 0) - (x.last_active || x.started_at || 0)));
     data.stats = S; data.rows = rows; data.total = Object.values(data.perAgent).reduce((s, x) => s + (x.total || 0), 0);
+    // round 2: "12 chats." over "11 of 11 chats.": the heading counts the same list the table does
+    if (!M.q && Object.keys(data.perAgent).length) S.total = Math.max(data.total, rows.length);
     data.empty = per.reduce((s, p) => s + (p.em?.count || 0), 0);
     draw(soft);
   }

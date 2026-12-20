@@ -20,16 +20,17 @@ const pn = n => 4 - Math.max(0, Math.min(3, +n || 0));
 export const prio = n => `P${pn(n)}`;
 export const prioTone = n => (pn(n) === 1 ? 'blue' : 'grey');
 export const PRIOS = [[3, 'P1, first'], [2, 'P2'], [1, 'P3'], [0, 'P4, last']];
-const SEV = { critical: ['Critical', 'neg'], high: ['High', 'neg'], medium: ['Medium', 'cau'], low: ['Low', 'grey'] };
 export const ageShort = s => { s = Math.max(0, s); if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' min'; if (s < 86400) return Math.round(s / 3600) + ' h'; if (s < 2 * 86400) return 'Yesterday'; if (s < 14 * 86400) return Math.round(s / 86400) + ' d'; return Math.round(s / 604800) + ' wk'; };
 export const ageOf = t => (t.status === 'running' && t.age?.started_age_seconds != null ? t.age.started_age_seconds : t.created_at ? Date.now() / 1000 - tms(t.created_at) / 1000 : null);
 // what a person must do, in a few words: blocked says why, review asks for a yes
 export const needOf = t => t.status === 'blocked' ? 'Needs you: ' + (t.block_reason ? String(t.block_reason).split(/\.(\s|$)/)[0].replace(/^./, c => c.toLowerCase()) : 'it is blocked') + '.' : t.status === 'review' ? 'Needs you: a yes.' : '';
+// a card shows one priority chip, P1 to P4, and never the engine's severity next to it (21 Dec audit round 2: T-148 read
+// "High" and "P1", T-151 only "P1"); the severity stays in the task's Details
 export function card(A, t, o = {}) {
-  const sev = SEV[String(t.severity || '').toLowerCase()], age = ageOf(t), late = (t.warnings || []).length;
+  const age = ageOf(t), late = (t.warnings || []).length;
   const pct = t.progress_pct != null ? Math.max(0, Math.min(100, +t.progress_pct)) : null;
   return `<div class="au-card${o.sel ? ' sel' : ''}${late ? ' late' : ''}" role="button" tabindex="0" data-id="${esc(t.id)}" ${o.drag ? 'draggable="true"' : ''} aria-label="${esc(t.id + ', ' + t.title)}">
-    <span class="au-card-top"><span class="au-chk" aria-hidden="true">${icon('check')}</span><span>${esc(t.id)}</span><span class="grow"></span>${sev ? tag(sev[0], sev[1]) : ''}${tag(prio(t.priority), prioTone(t.priority))}</span>
+    <span class="au-card-top"><span class="au-chk" aria-hidden="true">${icon('check')}</span><span>${esc(t.id)}</span><span class="grow"></span>${tag(prio(t.priority), prioTone(t.priority))}</span>
     <span class="au-card-t">${esc(dot(t.title))}</span>
     ${needOf(t) ? `<span class="au-card-need">${esc(needOf(t))}</span>` : ''}
     ${pct != null ? `<span class="au-prog" aria-label="${pct} percent done"><b style="width:${pct}%"></b></span>` : ''}

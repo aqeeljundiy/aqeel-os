@@ -63,12 +63,13 @@ export function sources(d, claudeModels = [], me = null) {
     const u = a.usage || {};
     const ws = [['Session (5 h)', u.session, 'account'], ['This week', u.week, 'account'], ['This week, Opus', u.opus, 'model'], ['This week, Sonnet', u.sonnet, 'model']].filter(([, w]) => w).map(([label, w, scope]) => ({ label, used: w.used, resets: w.resets, scope }));
     const owner = a.ownerName || (me && me.name && a.email && me.email && me.email === a.email ? me.name : '');
-    const name = L['claude:' + a.id] || (a.label && !GENERIC.test(a.label) ? a.label : planName(a) + (owner ? ', ' + poss(owner) : ''));
+    // plan and person (audit round 2): "Claude Max 20x, Aqeel’s"; with no name known, the address it signed in with
+    const name = L['claude:' + a.id] || (a.label && !GENERIC.test(a.label) ? a.label : planName(a) + (owner ? ', ' + poss(owner) : a.email ? ', ' + a.email : ''));
     return { key: 'claude:' + a.id, id: a.id, kind: 'claude', main: !!a.main, name, sub: a.email ? 'Signed in as ' + a.email : 'Claude', models: claudeModels, status: status('claude:' + a.id, a.partial ? 'checking' : a.signedIn ? 'ok' : 'out'), windows: ws, note: a.usage ? '' : a.usageError || '' };
   });
   const prov = (d.providers || []).map(p => {
     const key = 'p:' + p.slug, kind = /antigravity/.test(p.slug) ? 'google' : /openai-codex/.test(p.slug) ? 'chatgpt' : 'key';
-    return { key, kind, extra: p.slug.includes('#'), name: L[key] || p.label || p.name, sub: p.email ? 'Signed in as ' + p.email : p.name, models: (p.models || []).map(mid), status: status(key, /^(rejected|credit)$/.test(d.keys?.[key]?.state) ? d.keys[key].state : 'ok'), keyNote: d.keys?.[key]?.message || '', windows: (p.windows || []).map(w => ({ label: w.scope === 'image' ? 'Pictures' : w.label, used: w.used, resets: w.resets, scope: w.scope || 'account' })), details: p.details || [] };
+    return { key, kind, extra: p.slug.includes('#'), name: L[key] || p.label || (p.name + (p.email ? ', ' + p.email : '')), sub: p.email ? 'Signed in as ' + p.email : p.name, models: (p.models || []).map(mid), status: status(key, /^(rejected|credit)$/.test(d.keys?.[key]?.state) ? d.keys[key].state : 'ok'), keyNote: d.keys?.[key]?.message || '', windows: (p.windows || []).map(w => ({ label: w.scope === 'image' ? 'Pictures' : w.label, used: w.used, resets: w.resets, scope: w.scope || 'account' })), details: p.details || [] };
   });
   const gone = (d.signedOut || []).filter(x => x.key.startsWith('p:') && !prov.some(p => p.key === x.key)).map(x => ({ key: x.key, kind: 'key', name: L[x.key] || x.name, sub: x.name, models: [], status: 'out', windows: [], gone: true, since: x.since }));
   const out = [...claude, ...prov, ...gone];
@@ -146,7 +147,7 @@ async function accountsTab({ A, r, el, tabs }) {
     const pctBtn = (id, v, unit) => `<button class="btn" type="button" id="${id}" aria-haspopup="menu"><span>At ${v}% ${unit}</span>${icon('down', 'chev')}</button>`;
     const lowCard = card('If an account runs low.', `<div class="md-rows">
       <div class="md-r"><span class="md-k">Switch automatically</span><div class="md-v md-inline"><span>When an account reaches its limit, its agents move to the next account that has room.</span>${toggle(auto.on, 'id="mdAuto"', 'Switch automatically')}</div></div>
-      <div class="md-r"><span class="md-k">Which limit</span><div class="md-v"><div class="seg" role="tablist" aria-label="Which limit counts" id="mdBasis">${[['session', 'Session only'], ['week', 'Week only'], ['either', 'Session or week']].map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${(auto.basis || 'either') === v}">${l}</button>`).join('')}</div></div></div>
+      <div class="md-r"><span class="md-k">Which limit</span><div class="md-v"><div class="seg" role="tablist" aria-label="Which limit counts" id="mdBasis">${[['session', 'Session'], ['week', 'Week'], ['either', 'Either one']].map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${(auto.basis || 'either') === v}">${l}</button>`).join('')}</div></div></div>
       <div class="md-r"><span class="md-k">When</span><div class="md-v">${pctBtn('mdTh', +auto.threshold || 90, 'used')}<small>A reply in progress finishes on the old account first.</small></div></div>
       <div class="md-r"><span class="md-k">Go back up the list</span><div class="md-v md-inline"><span>When an account higher up has room again, agents go back to it for new chats.</span>${toggle(auto.backHome !== false, 'id="mdBack"', 'Go back up the list')}</div></div>
     </div>`);

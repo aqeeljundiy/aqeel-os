@@ -1,6 +1,6 @@
 // Models, Agents' models (board "Models Agents") and Pictures and teams (board "Models Pictures").
 // Agents' models: each agent's model and effort, which accounts it uses (Important work follows Priority, Routine work uses
-// Gemini then ChatGPT and never Claude, Custom is its own list; move it now; set several), the default effort per model and
+// the accounts in Priority that are not Claude, Custom is its own list; move it now; set several), the default effort per model and
 // the helper models (one for all, or one per job; Reset). Pictures and teams: who makes pictures (Change), and the teams of
 // models: several models answer and one writes the answer (New Team, Edit, Delete, the default team).
 // Data (old front end pages.js, people.js, accounts-page.js): /hapi/model/info, /hapi/model/auxiliary, POST /hapi/model/set,
@@ -25,7 +25,17 @@ const routine = main => [...main].map((e, i) => ({ e, i })).sort((a, b) => ['goo
 const eff = (main, own) => { if (!Array.isArray(own) || !own.length) return main; const o = own.filter(e => !e.off && main.some(m => ordId(m) === ordId(e))); for (const m of main) if (!own.some(e => ordId(e) === ordId(m))) o.push(m); return o; };
 const same = (a, b) => a.length === b.length && a.every((e, i) => ordId(e) === ordId(b[i]));
 const modeOf = (main, own) => (!Array.isArray(own) || !own.length ? 'priority' : same(eff(main, own), eff(main, routine(main))) ? 'routine' : 'custom');
-const MODES = [['priority', 'Important work', 'Follows Priority, Claude first, in your order.'], ['routine', 'Routine work', 'Gemini, then ChatGPT. It never uses Claude.'], ['custom', 'Custom', 'Its own list: pick which accounts and in what order.']];
+const MODES = [['priority', 'Important work', 'Follows Priority, in your order.'], ['routine', 'Routine work', 'Accounts other than Claude. It never uses Claude.'], ['custom', 'Custom', 'Its own list: pick which accounts and in what order.']];
+// what each mode means with the accounts that exist now (audit round 2: it named Gemini with no Gemini account, and
+// "Claude first" while Priority was empty)
+const KIND_ORDER = ['google', 'chatgpt', 'key', 'other'];
+const entryName = (src, e) => sentenceName(src.find(s => s.key === e.key)?.name || e.key.replace(/^p:/, ''));
+const routineNames = (src, main) => [...new Set(routine(main).filter(e => !e.off).map(e => entryName(src, e)))];
+const others = src => src.filter(s => s.kind !== 'claude' && s.ok).sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)).map(s => sentenceName(s.name));
+const modeHelp = (src, main) => ({
+  priority: main.length ? `Follows Priority: ${[...new Set(main.map(e => entryName(src, e)))].join(', then ')}.` : 'Follows Priority. Priority is empty now, so it stays on the account it was given.',
+  routine: (l => l.length ? `${l.join(', then ')}. It never uses Claude.` : others(src).length ? `Accounts other than Claude in Priority. Add ${others(src).join(' or ')} to Priority first.` : 'Accounts other than Claude. You have none yet.')(routineNames(src, main)),
+  custom: MODES[2][2] });
 
 // a model picker on a button: every model the accounts offer, grouped by provider
 const modelItems = (provs, cur, run, extra = []) => [...extra, ...provs.flatMap((p, i) => [...(i || extra.length ? ['-'] : []), { head: p.name + '.' }, ...(p.models || []).map(m => { const id = mid(m); return { label: mname(id), on: cur && cur.model === id && (!cur.provider || cur.provider === p.slug), run: () => run(p.slug, id) }; })])];
@@ -79,8 +89,8 @@ export async function agentsTab({ A, r, el, tabs }) {
     const accCard = acc ? (() => {
       const n = pick, m = modeOf(main, acc.orders?.[n]), on = src.find(s => s.key === routeKey(acc, n));
       return card(esc(A.agentName(n)) + '.', `<div class="seg md-modes" role="tablist" aria-label="Which accounts ${esc(A.agentName(n))} uses">${MODES.map(([k, l]) => `<button type="button" role="tab" data-mode="${k}" aria-selected="${k === m}">${l}</button>`).join('')}</div>
-        <dl class="md-dl">${MODES.map(([, l, h]) => `<div><dt>${l}.</dt><dd>${h}</dd></div>`).join('')}</dl>
-        <p class="md-now">${on ? `${esc(A.agentName(n))} is on ${esc(sentenceName(on.name))}${route[n]?.model ? ' with ' + esc(mname(route[n].model)) : ''} now.` : `${esc(A.agentName(n))} is not on an account yet.`}</p>
+        <dl class="md-dl">${MODES.map(([k, l]) => `<div><dt>${l}.</dt><dd>${esc(modeHelp(src, main)[k])}</dd></div>`).join('')}</dl>
+        <p class="md-now">${on && !on.ok ? `${esc(A.agentName(n))} is set to ${esc(sentenceName(on.name))}, but that account is signed out. Sign it in again on AI accounts, or move ${esc(A.agentName(n))} now.` : on ? `${esc(A.agentName(n))} is on ${esc(sentenceName(on.name))}${route[n]?.model ? ' with ' + esc(mname(route[n].model)) : ''} now.` : `${esc(A.agentName(n))} is not on an account yet.`}</p>
         <div class="md-acts">${btn('Move It Now', { act: 'md-move', cls: 'btn-sm' })}<button class="txtbtn" type="button" data-act="md-several">Set Several Agents</button></div>`, { cls: 'md-which' });
     })() : '';
     el.innerHTML = tabs + head('Each agent has its model, its effort and its accounts.', 'A chat can still pick another model for itself. Helper models do the small jobs, such as chat titles and summaries.')
@@ -130,10 +140,10 @@ export async function agentsTab({ A, r, el, tabs }) {
   // Important work or Routine work save at once; Custom opens the list of accounts with switches
   async function setMode(n, mode) {
     const main = acc.priority || [];
-    if (mode === 'routine' && !main.some(e => lvKind(e) !== 'claude')) return A.toast('Add a Gemini or ChatGPT account to Priority first.', 'neg');
+    if (mode === 'routine' && !main.some(e => lvKind(e) !== 'claude')) return A.toast('Add an account other than Claude to Priority first.', 'neg');
     if (mode === 'custom') return custom(n);
     const order = mode === 'priority' ? null : routine(main);
-    if ((await A.act(null, () => A.ui('/accounts/order', { method: 'PUT', body: { agent: n, order } }), A.agentName(n) + (mode === 'priority' ? ' follows Priority' : ' uses Gemini, then ChatGPT, never Claude') + ' from its next message.')) !== undefined) again();
+    if ((await A.act(null, () => A.ui('/accounts/order', { method: 'PUT', body: { agent: n, order } }), A.agentName(n) + (mode === 'priority' ? ' follows Priority' : ' uses ' + routineNames(sources(acc), main).join(', then ') + ', never Claude') + ' from its next message.')) !== undefined) again();
   }
   function custom(n) {
     const main = acc.priority || [], saved = acc.orders?.[n], src = sources(acc), name = e => sentenceName(src.find(s => s.key === e.key)?.name || e.key.replace(/^p:/, '')) + (e.model ? ', ' + mname(e.model) : '');
@@ -167,7 +177,7 @@ export async function agentsTab({ A, r, el, tabs }) {
     dr.querySelector('#mdSevMode').addEventListener('click', ev => { const b = ev.target.closest('[data-v]'); if (!b) return; mode = b.dataset.v; dr.querySelectorAll('#mdSevMode [data-v]').forEach(x => x.setAttribute('aria-selected', x === b)); });
     go.addEventListener('click', async ev => {
       const main = acc.priority || [], order = mode === 'priority' ? null : routine(main);
-      if (mode === 'routine' && !main.some(e => lvKind(e) !== 'claude')) return A.toast('Add a Gemini or ChatGPT account to Priority first.', 'neg');
+      if (mode === 'routine' && !main.some(e => lvKind(e) !== 'claude')) return A.toast('Add an account other than Claude to Priority first.', 'neg');
       if ((await A.act(ev.currentTarget, async () => { for (const n of chosen) await A.ui('/accounts/order', { method: 'PUT', body: { agent: n, order } }); return true; }, listWords([...chosen].map(n => A.agentName(n))) + (mode === 'priority' ? ' follow Priority.' : ' use routine accounts.'))) !== undefined) { A.closeDrawer(); again(); }
     });
   }

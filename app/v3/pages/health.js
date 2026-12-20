@@ -46,7 +46,8 @@ export async function render(A, r, el) {
     const agents = A_.filter(a => a.agent).map(a => { const k = eng && a.agent in eng ? agentState(eng[a.agent]) : null; return k && k.needs ? { ...a, ok: false, eng: k, problems: [{ kind: 'engine', title: `${a.name} ${k.why}` }, ...a.problems] } : { ...a, eng: k }; }), self = A_.find(a => !a.agent);
     const bad = agents.filter(a => !a.ok), idle = agents.filter(a => a.ok && a.eng && a.eng.label !== 'Running').length, working = agents.length - bad.length - idle, need = items.filter(needsYou), open = items.filter(i => !END.includes(i.state));
     const week = Date.now() - 7 * 864e5, fixedWeek = items.filter(i => i.state === 'fixed' && (i.updated || 0) > week).length;
-    const errToday = agents.reduce((s, a) => s + a.problems.length, 0) + (self?.problems.length || 0);
+    // the same number as the Problems column of Your agents; aqeelOS's own problems are counted under Needs you
+    const errToday = agents.reduce((s, a) => s + a.problems.length, 0);
     const asks = need.length + (self?.problems.length || 0);
     const title = !bad.length && !asks ? 'Your agents work, and nothing needs you.'
       : !bad.length ? `Your agents work, and ${asks === 1 ? 'one thing waits' : wordsLow(asks) + ' things wait'} for you.`
@@ -74,12 +75,12 @@ export async function render(A, r, el) {
       const p = a.problems[0], m = memA[a.agent];
       return `<tr data-agent="${esc(a.agent)}"><td class="wrap"><span class="who">${A.av(a.agent, 24)}<span class="two"><span>${esc(a.name)}</span>${p ? `<small>${esc(dot(unbracket(p.title)))}</small>` : ''}</span></span></td>
         <td>${a.ok ? (a.eng && a.eng.label !== 'Running' ? tag(a.eng.label, a.eng.tone) : tag('Working', 'pos')) : a.eng?.needs ? tag(a.eng.label, a.eng.tone) : tag(p?.kind === 'channel' ? 'Channel down' : p?.kind === 'schedule' ? 'A schedule failed' : 'Has a problem', 'cau')}</td>
-        <td class="end num">${a.problems.length ? n0(a.problems.length) : '<span class="sy-dim">None</span>'}</td>
-        ${hasSize ? `<td class="end num">${sizeOf(a) != null ? esc(bytes(sizeOf(a))) : '<span class="sy-dim">—</span>'}</td>` : ''}
-        ${hasMem ? `<td class="end num">${m?.used != null ? esc(bytes(m.used)) : '<span class="sy-dim">—</span>'}</td>` : ''}
+        <td class="end num" data-l="Problems">${a.problems.length ? n0(a.problems.length) : '<span class="sy-dim">None</span>'}</td>
+        ${hasSize ? `<td class="end num" data-l="Size">${sizeOf(a) != null ? esc(bytes(sizeOf(a))) : '<span class="sy-dim">—</span>'}</td>` : ''}
+        ${hasMem ? `<td class="end num" data-l="Memory">${m?.used != null ? esc(bytes(m.used)) : '<span class="sy-dim">—</span>'}</td>` : ''}
         <td class="end">${icbtn('right', 'Open ' + a.name, { attrs: `data-go="${esc(a.agent)}"` })}</td></tr>`;
     }).join('');
-    const agCard = box('Your agents.', `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Agent</th><th>State</th><th class="end">Problems</th>${hasSize ? '<th class="end">Size</th>' : ''}${hasMem ? '<th class="end">Memory</th>' : ''}<th></th></tr></thead><tbody>${agRows}</tbody></table></div>`, { flush: true });
+    const agCard = box('Your agents.', `<div class="tbl-wrap"><table class="tbl sy-agtbl"><thead><tr><th>Agent</th><th>State</th><th class="end">Problems</th>${hasSize ? '<th class="end">Size</th>' : ''}${hasMem ? '<th class="end">Memory</th>' : ''}<th></th></tr></thead><tbody>${agRows}</tbody></table></div>`, { flush: true });
 
     const mw = !inst?._err && inst?.maintenance, win = mw ? (mw.text || `${mw.from} to ${mw.to}`) : null;
     const fixer = fixerCard(A, fx, items, win);

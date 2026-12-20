@@ -45,7 +45,8 @@ export async function render(A, r, el, id) {
   const headHtml = () => {
     const st = statusOf(p, c.acc, arr(health, 'agents').find(x => x.agent === id), setup?.agents?.[id]), sh = (c.acc.shared || []).length, ttl = A.agentTitle(id);
     const line = ttl || '';
-    const who = `Owner: ${c.acc.owner?.name || A.me.name || 'you'}${sh ? `, shared with ${plural(sh, 'person', 'people')}` : ''}.`;
+    const mine = !c.acc.owner || c.acc.owner.id === A.me.id || c.acc.owner.name === A.me.name;
+    const who = `${mine ? 'Yours' : `Belongs to ${c.acc.owner.name}`}${sh ? `, shared with ${plural(sh, 'person', 'people')}` : ''}.`;
     return `<div class="ag-prof"><span class="ag-prof-av">${A.av(id, 48)}</span><div class="ag-prof-t"><div class="ag-prof-n"><h2>${esc(c.name)}</h2>${id === 'default' ? tag('Main agent', 'blue') : ''}${tag(st[0], st[1])}</div><p>${esc(line ? sentence(line) + ' ' : '')}${esc(who)}</p></div></div>`;
   };
   c.redrawHead = () => { el.querySelector('.ag-prof').outerHTML = headHtml(); A.crumb(c.name); const cb = bb.querySelector('.btn span'); if (cb) cb.textContent = 'Chat With ' + c.name; };

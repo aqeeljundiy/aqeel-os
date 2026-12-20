@@ -136,3 +136,14 @@
   .cd-explain { margin-top: 0; }
   .cd-find input { font-size: 16px; }
 }
+
+/* round 2 audit: one tab set (Build, Live, All apps) at every width; the install card and the live apps card side by
+   side at the same height, each filled, never a lone link or a half-empty card */
+.cd-tabs + .cd-build { height: calc(100dvh - 256px); }
+.cd-pair { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+.cd-pair > .card, .cd-pair > .stack, .cd-pair > .stack > .card { height: 100%; margin: 0; }
+.cd-pair .cd-lock { min-height: 360px; }
+.cd-pair > .stack > .card { display: flex; flex-direction: column; }
+.cd-pair > .stack > .card > :last-child:not(.card-head) { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+@media (max-width: 900px) { .cd-tabs + .cd-build { height: auto; } }
+@media (max-width: 760px) { .cd-pair { grid-template-columns: minmax(0, 1fr); } .cd-pair .cd-lock { min-height: 0; } }

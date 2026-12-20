@@ -4,7 +4,7 @@
 // Data (old front end pages.js PAGES.usage; server ledger.mjs): /ui/usage/ledger?days=N[&agent=], /ui/usage?days=N,
 // /ui/usage/savings, PUT /ui/usage/budget {agent, tokens}, /ui/fx.
 import { icon } from '../icons.js';
-import { esc, big, pct, dm, words, n0, plural } from '../fmt.js';
+import { esc, big, pct, dm, words, n0, plural, listWords } from '../fmt.js';
 import { head, stats, chg, seg, icbtn, empty, skHead, skStats, sk, tag, wireSort } from '../ui.js';
 import { usd } from './lib.js';
 import { box, money, cur, setCur, loadRate, stackChart, wireChart, SERIES, hbars, rows, failRow } from './system-lib.js';
@@ -12,6 +12,8 @@ import { box, money, cur, setCur, loadRate, stackChart, wireChart, SERIES, hbars
 const VIEWS = [['agent', 'Agent'], ['person', 'Person'], ['model', 'Model'], ['provider', 'Provider'], ['schedule', 'Schedule']];
 const modelName = m => String(m || '').replace(/^claude-/, '').replace(/^(\w)/, c => c.toUpperCase()).replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-/g, ' ');
 const day = d => new Date(d + 'T12:00:00');
+// a schedule's folder in brackets ("[Client reports] Weekly report") is the list it sits in, not part of its name
+const unbracket = t => String(t || '').replace(/\[[^\]]{1,40}\]\s*/g, '').trim();
 
 export async function render(A, r, el) {
   await A.css('system');
@@ -28,12 +30,14 @@ export async function render(A, r, el) {
     if (e.target.closest('#u-re')) load();
   });
   const loading = () => { el.innerHTML = skHead() + tools() + skStats(4) + `<div class="sy-split"><div class="stack"><section class="card"><div class="card-head"><h3>Cost per day, by agent.</h3></div><div class="card-body">${sk(100, 200)}</div></section></div><div class="stack"><section class="card"><div class="card-head"><h3>By model.</h3></div><div class="card-body">${sk(80)}${sk(60)}${sk(70)}</div></section></div></div><p class="sk-note">Reading the usage ledger.</p>`; };
-  let L, P, U, S, M, top = [], per = {};
+  let L, P, U, S, M, J = [], top = [], per = {};
   const load = async () => {
     loading();
     try {
       [L, P, U, S] = await Promise.all([A.ui('/usage/ledger', { q: { days } }), A.ui('/usage/ledger', { q: { days: days * 2 } }), A.ui('/usage', { q: { days } }).catch(() => null), A.ui('/usage/savings').catch(() => null), loadRate(A)]);
       M = await A.ui('/usage/ledger', { q: { days: 1 } }).catch(() => null);
+      // the schedules' names, as Activity shows them, for runs whose name the ledger did not keep
+      J = await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).then(j => (Array.isArray(j) ? j : j?.jobs) || [], () => []);
       top = (L.agent || []).slice().sort((a, b) => b.usd - a.usd).slice(0, 3).map(a => a.key);
       per = Object.fromEntries(await Promise.all(top.map(a => A.ui('/usage/ledger', { q: { days, agent: a } }).then(j => [a, j], () => [a, null]))));
     } catch (e) { if (r.alive()) el.innerHTML = A.fail('usage', e); return; }
@@ -54,7 +58,7 @@ export async function render(A, r, el) {
 
     const st = stats([
       // the change sits on the line under the figure, so every figure in the row starts at the same height
-      { k: 'Cost', v: money(T.usd), sub: ch == null ? (T.est ? `${plural(T.est, 'call')} estimated` : 'At list prices') : `${chg((ch > 0 ? '+' : '−') + pct(Math.abs(ch)), ch > 0 ? 'neg' : 'pos')} than ${days === 7 ? 'last week' : 'before'}` },
+      { k: 'Cost', v: money(T.usd), sub: ch == null ? (T.est ? `${plural(T.est, 'call')} estimated` : 'At list prices') : `${chg((ch > 0 ? '+' : '−') + pct(Math.abs(ch)), Math.abs(ch) < 0.1 ? '' : ch > 0 ? 'neg' : 'pos')} than ${days === 7 ? 'last week' : 'before'}` },
       { k: 'Chats', v: chats == null ? '—' : n0(chats), sub: `${n0(T.calls)} AI calls` },
       { k: 'Saved by reuse', v: pct(reuse), sub: `${big(T.cached || 0)} tokens read again from the cache` },
       { k: 'Text handled', v: big(T.tokens || 0), sub: 'Tokens in and out' },
@@ -71,9 +75,12 @@ export async function render(A, r, el) {
     const tbl = box('Every AI call.', `<div class="card-body" style="padding-bottom:0"><div class="sy-viewseg">${seg('view', VIEWS, view, 'View by')}</div></div><div id="u-tbl">${callTable(view)}</div>`, { flush: true, foot: L.estimatedNote ? `<span>${esc(L.estimatedNote)}</span>` : '' });
 
     const sched = (L.schedule || []).filter(s => s.kind !== 'chat').sort((a, b) => b.usd - a.usd).slice(0, 6);
-    // runs whose schedule name was not kept are grouped per agent and said so, never "A scheduled run"
-    const sname = s => s.name && s.name !== 'A scheduled run' ? s.name : `${s.agentName || A.agentName(s.agent)}'s scheduled runs`;
-    const schedCard = box('Spending by schedule.', sched.length ? rows(sched.map(s => ({ main: esc(sname(s)), sub: s.name && s.name !== 'A scheduled run' ? `${esc(s.agentName || A.agentName(s.agent))}, ${plural(s.calls, 'call')}` : `${plural(s.calls, 'call')}, schedule names not recorded`, right: `<span class="num">${money(s.usd)}</span>` }))) : '<p class="sy-empty-line">No schedule made an AI call in these days.</p>', { flush: true });
+    // runs whose schedule name was not kept are grouped per agent under that agent's schedules, by name, never "A scheduled run"
+    const named = s => s.name && s.name !== 'A scheduled run';
+    const jobsOf = a => J.filter(j => (j.profile || j.agent || 'default') === a).map(j => unbracket(j.name)).filter(Boolean);
+    const sname = s => named(s) ? unbracket(s.name) : `${s.agentName || A.agentName(s.agent)}'s schedules`;
+    const ssub = s => named(s) ? `${esc(s.agentName || A.agentName(s.agent))}, ${plural(s.calls, 'call')}` : `${esc(listWords(jobsOf(s.agent)) || 'Its schedules')}, ${plural(s.calls, 'call')}`;
+    const schedCard = box('Spending by schedule.', sched.length ? rows(sched.map(s => ({ main: esc(sname(s)), sub: ssub(s), right: `<span class="num">${money(s.usd)}</span>` }))) : '<p class="sy-empty-line">No schedule made an AI call in these days.</p>', { flush: true });
 
     const sv = savings(S);
     const models = (L.model || []).slice().sort((a, b) => b.usd - a.usd);
@@ -98,7 +105,7 @@ export async function render(A, r, el) {
     const list = (L[v] || []).slice().sort((a, b) => b.usd - a.usd);
     if (!list.length) return '<p class="sy-empty-line">No calls in these days.</p>';
     const budgets = Object.fromEntries((L.budgets || []).map(b => [b.agent, b]));
-    const name = x => v === 'agent' ? `<span class="who">${A.av(x.key, 24)}${esc(x.name || A.agentName(x.key))}</span>` : v === 'person' ? esc(x.key === '_work' ? 'Schedules and background work' : x.name) : v === 'model' ? esc(modelName(x.name)) : v === 'schedule' ? `<span class="two"><span>${esc(x.name)}</span><small>${esc(x.agentName || '')}</small></span>` : esc(String(x.name || x.key).replace(' · ', ', '));
+    const name = x => v === 'agent' ? `<span class="who">${A.av(x.key, 24)}${esc(x.name || A.agentName(x.key))}</span>` : v === 'person' ? esc(x.key === '_work' ? 'Schedules and background work' : x.name) : v === 'model' ? esc(modelName(x.name)) : v === 'schedule' ? `<span class="two"><span>${esc(x.name === 'A scheduled run' ? `${x.agentName || A.agentName(x.agent)}'s schedules` : unbracket(x.name))}</span><small>${esc(x.agentName || '')}</small></span>` : esc(String(x.name || x.key).replace(' · ', ', '));
     const share = x => { const all = (x.read || 0) + (x.cached || 0) + (x.written || 0) || 1; return `<span class="sy-share" title="New text ${pct((x.read || 0) / all)}, reused ${pct((x.cached || 0) / all)}"><i><b style="width:${((x.cached || 0) / all * 100).toFixed(1)}%" class="r"></b><b style="left:${((x.cached || 0) / all * 100).toFixed(1)}%;width:${((x.read || 0) / all * 100).toFixed(1)}%"></b></i><small class="num">${pct((x.cached || 0) / all)} reused</small></span>`; };
     const bud = x => { const b = budgets[x.key], ppt = perTok(x.key); return b ? `<button class="txtbtn" data-budget="${esc(x.key)}">${ppt ? `${money(b.used * ppt)} of ${money(b.budget * ppt)}` : `${big(b.used)} of ${big(b.budget)} tokens`}</button>${b.pct >= 80 ? ' ' + tag(b.pct >= 100 ? 'Over' : 'Near', b.pct >= 100 ? 'neg' : 'cau') : ''}` : `<button class="txtbtn" data-budget="${esc(x.key)}">None</button>`; };
     const cols = [{ l: VIEWS.find(x => x[0] === v)[1], sort: 'txt' }, { l: 'Calls', end: true, sort: 'num' }, { l: 'Where tokens go', mid: true }, ...(v === 'agent' && A.isAdmin() ? [{ l: 'Daily budget', mid: true }] : []), { l: 'Cost', end: true, sort: 'num' }];
@@ -115,7 +122,7 @@ export async function render(A, r, el) {
         fields: [{ name: 'amt', label: ppt ? `${cur() === 'USD' ? 'Dollars' : 'Rupiah'} a day` : 'Tokens a day', type: 'number', value: cur0 ? String(ppt ? Math.round(cur0 * ppt * rate) : cur0) : '', hint: 'Leave it empty for no budget.' }], yes: 'Save' });
       if (!v) return;
       const tokens = ppt ? Math.round((+v.amt || 0) / rate / ppt) : +v.amt || 0;
-      if (await A.act(null, () => A.ui('/usage/budget', { method: 'PUT', body: { agent: a, tokens } }), tokens ? `${A.agentName(a)} has a budget of ${money(tokens * (ppt || 0)) !== '—' && ppt ? money(tokens * ppt) : n0(tokens) + ' tokens'} a day.` : `${A.agentName(a)} has no budget.`) !== undefined) load();
+      if (await A.act(null, () => A.ui('/usage/budget', { method: 'PUT', body: { agent: a, tokens } }), tokens ? `${A.agentName(a)} has a budget of ${money(tokens * (ppt || 0)) !== '—' && ppt ? money(tokens * ppt) : big(tokens) + ' tokens'} a day.` : `${A.agentName(a)} has no budget.`) !== undefined) load();
     }
   });
   await load();

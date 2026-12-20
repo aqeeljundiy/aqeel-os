@@ -58,7 +58,8 @@ async function list(A, r, el) {
     return head(esc(need.length ? `${title}, and ${need.length === 1 ? 'one needs' : wordsLow(need.length) + ' need'} you.` : title + (ph ? ' work for the team.' : '.')), esc(sub));
   }
   const ownerName = x => x.acc.owner?.name || A.me.name || 'you';
-  const ownerLine = x => `Owner: ${ownerName(x)}`;
+  // round 2: no "Owner" label: the person's own agents say Yours, the rest say whose they are
+  const ownerLine = x => (!x.acc.owner || x.acc.owner.id === A.me.id || x.acc.owner.name === A.me.name ? 'Yours' : `Belongs to ${ownerName(x)}`);
   const sharedLine = x => x.shared ? `Shared with ${plural(x.shared, 'person', 'people')}.` : '';
   // the description repeats the title on many agents ("Chief of staff" and "Chief of staff for Aqeel."): show it once
   const same = (a, b) => a && b && b.toLowerCase().replace(/[.\s]+$/, '').startsWith(a.toLowerCase().replace(/[.\s]+$/, ''));
@@ -97,7 +98,7 @@ async function list(A, r, el) {
   function draw() {
     const shown = all.filter(x => (scope === 'all' || (scope === 'mine' ? x.mine : !x.mine)) && (!q || [A.agentName(x.id), A.agentTitle(x.id), x.id, x.p.description].join(' ').toLowerCase().includes(q)));
     const sc = nMine && nOther ? scopes('agscope', [['all', 'All', all.length], ['mine', 'Mine', nMine], ['shared', 'Shared with me', nOther]], scope) : '';
-    const phRows = l => `<section class="card"><div class="rows">${l.map(x => `<a class="r ag-prow" href="${A.href('agents', 'profiles', x.id)}">${A.av(x.id, 40)}<span class="two"><span>${esc(A.agentName(x.id))}</span><small>${esc([A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''), 'owned by ' + ownerName(x)].filter(Boolean).join(', '))}</small></span>${tag(x.st[0], x.st[1])}</a>`).join('')}</div></section>`;
+    const phRows = l => `<section class="card"><div class="rows">${l.map(x => `<a class="r ag-prow" href="${A.href('agents', 'profiles', x.id)}">${A.av(x.id, 40)}<span class="two"><span>${esc(A.agentName(x.id))}</span><small>${esc([A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''), (ownerLine(x) === 'Yours' ? 'yours' : 'belongs to ' + ownerName(x))].filter(Boolean).join(', '))}</small></span>${tag(x.st[0], x.st[1])}</a>`).join('')}</div></section>`;
     const body = shown.length ? ph ? phRows(shown) : (view === 'grid' ? `<div class="ag-grid">${shown.map(cardHtml).join('')}</div>` : `<section class="card">${rows(shown)}</section>`)
       : `<section class="card">${empty(esc(`No agent is called ${qRaw}.`), canMake ? 'Check the spelling, or make a new agent.' : 'Check the spelling.', 'search', null, canMake ? `<div class="empty-act">${btn('New Agent', { icon: 'plus', href: A.href('agents', 'profiles', 'new') })}</div>` : '')}</section>`;
     const find = `<label class="search ag-psearch">${icon('search')}<input type="search" id="ag-q" placeholder="Find an agent" aria-label="Find an agent" value="${esc(qRaw)}" autocomplete="off"></label>`;

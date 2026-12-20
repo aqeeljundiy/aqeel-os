@@ -25,7 +25,7 @@
   --bar-h: 48px;
   font-family: Inter, system-ui, sans-serif;
   font-size: 14px; line-height: 1.45; color: var(--ink);
-  font-feature-settings: "cv11", "ss01"; font-variant-numeric: tabular-nums;
+  font-feature-settings: "cv11", "ss01"; /* round 2: tabular-nums on the body widened every hyphen (sign-in, T-148); digits that line up use .num */
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
   background: var(--sunk);
 }
@@ -1247,6 +1247,9 @@ html.dark .bnr-x:hover { background: #ffffff14; }
   .bar-extra .ph-main.btn { width: 44px; height: 44px; padding: 0; border: 0; box-shadow: none; background: transparent; color: var(--ink); justify-content: center; }
   .bar-extra .ph-main.btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .bar-extra .ph-main.btn.primary .ic { color: var(--blue); }
+  /* round 2: a dark main button lost its fill here and drew a white icon on the white bar, so it looked missing */
+  .bar-extra .ph-main.btn.btn-dark, .bar-extra .ph-main.btn.btn-dark:hover { background: transparent; color: var(--ink); }
+  .bar-extra .ph-main.btn.btn-dark .ic { color: var(--ink); }
   .bar-extra .icbtn.ph-main { width: 44px; height: 44px; border: 0; box-shadow: none; }
   .bar-tools { gap: 0; }
   .bar-tools .tb-wide, .bar-tools .tb-stuck { display: none; }
@@ -1281,3 +1284,26 @@ html.no-tabs .page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
     .bar-tools .tb-btn { padding: 0 6px; }
   }
 }
+
+/* round 2: buttons folded into ⋯ so the page title is never cut on a tablet or computer (frame.js foldBar) */
+.bar-extra .fit-hide { display: none !important; }
+@media (min-width: 641px) {
+  .bar-more.fit-on { display: grid; place-items: center; flex: none; width: 32px; height: 32px; }
+  .bar-more.fit-on[hidden] { display: none; }
+}
+
+/* round 2: one look for a "needs you" count everywhere: the menu, the folded rail and the phone tab bar */
+.nav-item .count.hot, .nav-sub .count.hot, .count.hot { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--ink); color: var(--card); font-size: 11px; font-weight: 500; }
+.tabs .tab-n { background: var(--ink); color: var(--card); }
+
+.tb-scr .tb-l { display: none; }
+@media (min-width: 1280px) {
+  .bar-tools .tb-scr { width: auto; padding: 0 8px; gap: 6px; display: inline-flex; align-items: center; }
+  .bar-tools .tb-scr .tb-l { display: inline; font-size: 13px; color: var(--ink2); }
+  @container bar (max-width: 820px) { .bar-tools .tb-scr { width: 32px; padding: 0; justify-content: center; } .bar-tools .tb-scr .tb-l { display: none; } }
+}
+
+/* round 2: the folded rail shows its own corner badge, so the row count stays hidden there */
+html.rail .nav-item > .count, html.rail .nav-item > .count.hot { display: none !important; }
+/* the tablet rail (641 to 1023 px) also badges with ::after: hide the row count there too */
+@media (min-width: 641px) and (max-width: 1023px) { .nav-item > .count, .nav-item > .count.hot { display: none !important; } }

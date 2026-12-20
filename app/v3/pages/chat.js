@@ -208,8 +208,10 @@ export async function render(A, r, el) {
     if (!(phone && a0)) { phead.hidden = true; return; }
     phead.hidden = false;
     const s = sid && rowOf(agent, sid);
-    phead.innerHTML = `<a class="icbtn" href="#/chat" aria-label="All chats">${icon('back')}</a><b>${esc(s ? titleOf(s) : chatTitle || (sid ? 'Chat' : 'New chat'))}</b><button class="icbtn" type="button" data-b="more" aria-label="More for this chat" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button>`;
+    phead.innerHTML = `<a class="icbtn" href="#/chat" aria-label="All chats">${icon('back')}</a><b>${esc(s ? titleOf(s) : chatTitle || (sid ? 'Chat' : 'New chat'))}</b><button class="icbtn" type="button" data-b="more" aria-label="More for this chat" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button><button class="icbtn" type="button" data-b="bell" aria-label="Notifications">${icon('bell')}</button>`;
     phead.querySelector('[data-b=more]').onclick = e => chatMenu(e.currentTarget);
+    // round 2: the open chat on a phone had no bell, unlike every other page
+    phead.querySelector('[data-b=bell]').onclick = () => A.openBell?.();
   };
 
   // ---------- the open chat ----------

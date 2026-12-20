@@ -119,3 +119,9 @@
 .hp-inline { align-self: center; }
 .hp-v .btn[disabled] { opacity: 1; color: var(--ink3); cursor: not-allowed; }
 @media (max-width: 640px) { .hp-v .btn { height: 44px; } }
+/* round 2 audit: a label beside a button sits on the button's middle line (the icon in Help model pulled the baseline
+   4 px down); labels beside text keep the text's first line */
+@media (min-width: 641px) {
+  .hp-row:has(> .hp-v > .btn:first-child) { align-items: start; }
+  .hp-row:has(> .hp-v > .btn:first-child) > .hp-k { line-height: 32px; }
+}

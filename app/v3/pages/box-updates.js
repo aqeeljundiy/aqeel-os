@@ -51,9 +51,9 @@ export async function render(A, r, el) {
         row('Automatic', `${seg('mode', [['off', 'Off'], ['ask', 'Ask me first'], ['adaptive', 'Adaptive']], mode, 'Automatic updates')}${sub(esc(TEXT[mode] || ''))}`),
         row('Install window', `${btn(esc(w || 'Not set'), { icon: 'calendar', act: 'window' })}${sub(m ? 'Updates, planned restarts and the fixer\'s reloads happen only inside it.' : 'The quietest hours of the last 4 weeks of messages. Set a window to choose them yourself.')}`),
         eu.running ? row('Now', `<span class="bx-busy">${ring()}<span>${esc(eu.running.to ? 'Updating to ' + v(eu.running.to) : 'Updating')}${eu.running.step ? ', ' + esc(eu.running.step) : ''}.</span></span>`)
-          : eu.tonight ? row('Tonight', `<span class="bx-line"><span>${esc(next || 'The update')} waits for tonight${eu.waiting ? ', ' + esc(eu.waiting) : ''}.</span>${btn('Cancel', { kind: 'ghost', act: 'not-tonight' })}</span>`)
+          : eu.tonight ? row('Tonight', `<span class="bx-line"><span>${esc(next || 'The update')} waits for tonight${eu.waiting ? ', ' + esc(eu.waiting) : ''}.</span>${btn('Cancel', { act: 'not-tonight' })}</span>`)
             : mode === 'adaptive' && eu.waiting ? row('Tonight', `<span>${esc(cap(eu.waiting))}.</span>`)
-              : ready && !outside ? row('Tonight', `<span class="bx-line"><span>Nothing is planned for tonight.</span>${btn('Update Tonight', { kind: 'ghost', act: 'tonight' })}</span>`) : ''].filter(Boolean)), { flush: true, right: btn('Check Again', { icon: 'refresh', act: 'check2', cls: 'btn-sm' }) });
+              : ready && !outside ? row('Tonight', `<span class="bx-line"><span>Nothing is planned for tonight.</span>${btn('Update Tonight', { act: 'tonight' })}</span>`) : ''].filter(Boolean)), { flush: true, right: btn('Check Again', { icon: 'refresh', act: 'check2', cls: 'btn-sm' }) });
 
     const log = !bad(eu) && Array.isArray(eu.log) ? eu.log : [];
     const tries = card('Last tries.', log.length ? rows(log.slice(0, 8).map(e => {

@@ -35,7 +35,7 @@ export async function render(A, r, el) {
     const nErr = errs[o.agent];
     el.innerHTML = head(`Logs for ${esc(A.agentName(o.agent))}.`, 'What the engine wrote while it worked: chats, tools, schedules and channels. The newest line is at the bottom.')
       + barH() + `<div class="sy-split"><div class="stack">
-        <div class="sy-tabsrow" style="margin:0">${scopes('lg-file', FILES.map(([v, l]) => [v, l, v === 'errors' && nErr ? nErr : null]), o.file)}
+        <div class="sy-tabsrow sy-logfilters" style="margin:0">${scopes('lg-file', FILES.map(([v, l]) => [v, l, v === 'errors' && nErr ? nErr : null]), o.file)}
           <span class="grow"></span>${pick('level', LEVELS.find(x => x[0] === o.level)[1])}${pick('part', PARTS.find(x => x[0] === o.component)[1])}${pick('lines', `${n0(o.lines)} lines`)}</div>
         <div id="lg-box"></div></div>
         <div class="stack" id="lg-side"></div></div>`;
@@ -43,7 +43,7 @@ export async function render(A, r, el) {
   };
   const side = () => {
     const s = el.querySelector('#lg-side'); if (!s) return;
-    s.innerHTML = box('All agents at once.', rows(A.agents.map(a => ({ tag: 'button', a: `type="button" data-ag="${esc(a)}" aria-current="${a === o.agent}"`, lead: A.av(a, 24), main: esc(A.agentName(a)), sub: errs[a] == null ? 'Not read yet.' : errs[a] ? `${errs[a] === 1 ? 'One error' : words(errs[a]) + ' errors'} in the last 200 lines.` : 'No errors in the last 200 lines.', right: errs[a] ? `<span class="tag" data-tone="neg">${errs[a]}</span>` : '' })), { cls: 'sy-agentlist' }), { flush: true });
+    s.innerHTML = box('All agents at once.', rows(A.agents.map(a => ({ tag: 'button', a: `type="button" data-ag="${esc(a)}" aria-current="${a === o.agent}"`, lead: A.av(a, 24), main: esc(A.agentName(a)), sub: errs[a] == null ? 'Not read yet.' : errs[a] ? `${errs[a] === 1 ? 'One error' : words(errs[a]) + ' errors'} in the last ${n0(o.lines)} lines.` : `No errors in the last ${n0(o.lines)} lines.`, right: errs[a] ? `<span class="tag" data-tone="neg">${errs[a]}</span>` : '' })), { cls: 'sy-agentlist' }), { flush: true });
   };
   const paint = () => {
     const b = el.querySelector('#lg-box'); if (!b) return;
@@ -70,10 +70,11 @@ export async function render(A, r, el) {
     paint();
   };
   const counts = async () => {
-    const res = await each(A.agents, a => A.h('/logs', a, { q: { file: 'errors', lines: 200 } }));
+    // one count everywhere: the errors in the same number of lines the picker shows
+    const res = await each(A.agents, a => A.h('/logs', a, { q: { file: 'errors', lines: o.lines } }));
     if (!r.alive()) return;
     for (const [a, v] of Object.entries(res)) errs[a] = v ? (v.lines || []).length : null;
-    side(); const sc = el.querySelector('[data-scope="lg-file"] [data-v="errors"]'); if (sc && errs[o.agent] && !sc.querySelector('.cnt')) sc.insertAdjacentHTML('beforeend', `<span class="cnt">${errs[o.agent]}</span>`);
+    side(); const sc = el.querySelector('[data-scope="lg-file"] [data-v="errors"]'); if (sc) { const c = sc.querySelector('.cnt'); if (!errs[o.agent]) c?.remove(); else if (c) c.textContent = errs[o.agent]; else sc.insertAdjacentHTML('beforeend', `<span class="cnt">${errs[o.agent]}</span>`); }
   };
   el.addEventListener('click', e => {
     const t = e.target;
@@ -87,7 +88,7 @@ export async function render(A, r, el) {
     if (n === 'level') return LEVELS.map(([v, l]) => ({ label: l, on: v === o.level, run: set('level', v, l) }));
     if (n === 'part') return PARTS.map(([v, l]) => ({ label: l, on: v === o.component, run: set('component', v, l) }));
     if (n === 'agent') return A.agents.map(a => ({ label: A.agentName(a), on: a === o.agent, run: () => { o.agent = a; keep(); lines = []; draw(); load(true); } }));
-    if (n === 'lines') return LINES.map(v => ({ label: `${n0(v)} lines`, on: v === o.lines, run: set('lines', v, `${n0(v)} lines`) }));
+    if (n === 'lines') return LINES.map(v => ({ label: `${n0(v)} lines`, on: v === o.lines, run: () => { set('lines', v, `${n0(v)} lines`)(); counts(); } }));
   });
   draw(); await load(true); counts();
   timer = setInterval(() => { if (o.live && document.visibilityState === 'visible' && r.alive()) load(); }, 5000);

@@ -6,6 +6,8 @@ import { esc, words } from '../fmt.js';
 import { head, card, btn, tag, table, two, empty } from '../ui.js';
 import { settle, bad, facts, command, wireCopy, skel, memberLock, barBtn, loop } from './box-lib.js';
 
+// a Linux user name, as the box would send it; anything else (a Windows account, nothing) is not the box's
+const linuxUser = u => /^[a-z_][a-z0-9_-]{0,31}$/.test(String(u || ''));
 const nice = n => String(n || '').replace(/-/g, ' ');
 const short = fp => { const s = String(fp || ''); return s.length > 22 ? s.slice(0, 15) + '…' + s.slice(-4) : s; };
 
@@ -28,18 +30,20 @@ export async function render(A, r, el) {
     A.bar(barBtn(A, 'Give a Device Access', { kind: 'dark', icon: 'plus', act: 'add', main: true })).querySelector('[data-act="add"]').addEventListener('click', add);
     const keys = d.keys || [], n = keys.length;
     // the box's real address: a loopback name is the machine aqeelOS was opened on, never the box
-    const host = [d.host, location.hostname].find(h => h && !loop(h)) || (!sys.err && sys.hostname) || 'the-box';
-    const user = d.user || 'root', home = user === 'root' ? '/root' : '/home/' + user;
-    const conn = `ssh${d.port && +d.port !== 22 ? ' -p ' + d.port : ''} ${user}@${host}`;
+    const host = [d.host, location.hostname].find(h => h && !loop(h)) || (!sys.err && sys.hostname) || '';
+    // only a Linux user name the box sent: a PC account ("Komputer") or nothing means the box did not say
+    const user = linuxUser(d.user) ? d.user : '', home = user === 'root' ? '/root' : '/home/' + user;
+    const conn = user && host ? `ssh${d.port && +d.port !== 22 ? ' -p ' + d.port : ''} ${user}@${host}` : '';
     el.innerHTML = head(n ? `${words(n)} key${n > 1 ? 's' : ''} can sign in to the AI box.` : 'No key can sign in to the AI box yet.',
       'Each laptop or AI tool gets its own key, so you can remove one without touching the others. Only the public key is ever pasted here.')
       + card('SSH keys.', n ? table([{ l: 'Key', sort: 'text' }, { l: 'Fingerprint', mid: 1 }, { l: '', end: 1 }],
         keys.map(k => ({ c: [{ h: two(esc(nice(k.name)), esc(k.type)), v: k.name }, `<span class="mono" title="${esc(k.fp)}">${esc(short(k.fp))}</span>`,
           `<span class="bx-end">${k.protected ? tag('Protected', 'grey') + btn('Allow Removing', { kind: 'ghost', attrs: `data-prot="${esc(k.fp)}" data-on=""` })
-            : btn('Protect', { kind: 'ghost', attrs: `data-prot="${esc(k.fp)}" data-on="1" title="Keep it from being removed by mistake"` }) + btn('Remove', { kind: 'danger-ghost', attrs: `data-del="${esc(k.fp)}" data-n="${esc(k.name)}"` })}</span>`] })))
+            : btn('Protect', { kind: 'ghost', attrs: `data-prot="${esc(k.fp)}" data-on="1" title="Keep it from being removed by mistake"` }) + btn('Remove', { kind: 'danger-ghost', attrs: `data-del="${esc(k.fp)}" data-n="${esc(k.name)}"` })}</span>`] })), { cls: 'bx-keys' })
         : empty('No keys yet.', 'Give a device access to reach the box over SSH.', 'key', '', `<div class="empty-act">${btn('Give a Device Access', { act: 'add' })}</div>`), { flush: true })
-      + `<div class="grid2">${card('Sign-in user.', `<div class="bx-pad">${facts([['User', esc(user)], ['Home folder', esc(d.home || home)], ['Address', esc(host)], ['Port', esc(String(d.port || 22))], ['Run as admin', d.sudo == null ? (user === 'root' ? 'Yes, it is the admin user' : 'Not reported by the box') : d.sudo ? 'Yes, with sudo' : 'No'], ['Password sign-in', d.password == null ? 'Not reported by the box' : d.password ? 'On' : 'Off, keys only']])}</div>`, { flush: true, right: btn('Change', { kind: 'ghost', act: 'user' }) })}
-        ${card('How to connect.', `<p class="bx-text">From a device whose key is listed above, run:</p><div class="bx-gap">${command(conn)}</div><p class="bx-help">To make a key on a new device, run ssh-keygen -t ed25519, then paste the line in ~/.ssh/id_ed25519.pub with Give a Device Access.</p>`)}</div>`;
+      + `<div class="grid2">${card('Sign-in user.', !user ? empty('The box did not say which user people sign in as.', 'Set the Linux user, like root or aqeel, and the command to connect shows here.', 'users', '', `<div class="empty-act">${btn('Set the User', { act: 'user' })}</div>`) : `<div class="bx-pad">${facts([['User', esc(user)], ['Home folder', esc(d.home || home)], ['Address', esc(host)], ['Port', esc(String(d.port || 22))], ['Run as admin', d.sudo == null ? (user === 'root' ? 'Yes, it is the admin user' : 'Not reported by the box') : d.sudo ? 'Yes, with sudo' : 'No'], ['Password sign-in', d.password == null ? 'Not reported by the box' : d.password ? 'On' : 'Off, keys only']])}</div>`, { flush: true, right: user ? btn('Change', { kind: 'ghost', act: 'user' }) : '' })}
+        ${card('How to connect.', conn ? `<p class="bx-text">From a device whose key is listed above, run:</p><div class="bx-gap">${command(conn)}</div><p class="bx-help">To make a key on a new device, run ssh-keygen -t ed25519, then paste the line in ~/.ssh/id_ed25519.pub with Give a Device Access.</p>`
+          : empty('The command shows once the box sends its user and address.', user ? 'The box did not send its address.' : 'Set the sign-in user first.', 'terminal'), conn ? {} : { flush: true })}</div>`;
   };
 
   const add = async () => {
@@ -65,7 +69,7 @@ export async function render(A, r, el) {
     const b = e.target.closest('[data-act]'); if (!b) return;
     if (b.dataset.act === 'add') add();
     if (b.dataset.act === 'user') {
-      const v = await A.form({ title: 'Change the sign-in user.', sub: 'The Linux user people sign in as over SSH.', fields: [{ name: 'user', label: 'User', value: d?.user || '', required: true }] });
+      const v = await A.form({ title: 'Change the sign-in user.', sub: 'The Linux user people sign in as over SSH.', fields: [{ name: 'user', label: 'User', value: linuxUser(d?.user) ? d.user : '', required: true, placeholder: 'root' }] });
       if (!v) return;
       if (await A.act(null, () => A.ui('/ssh-keys', { method: 'PUT', body: { user: v.user.trim() } }), 'Saved.') !== undefined) draw();
     }

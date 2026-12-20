@@ -17,6 +17,9 @@ const get = (o, p) => p.split('.').reduce((x, k) => (x == null ? undefined : x[k
 const set = (o, p, v) => { const ks = p.split('.'); let x = o; for (const k of ks.slice(0, -1)) x = (x[k] = x[k] && typeof x[k] === 'object' ? x[k] : {}); x[ks[ks.length - 1]] = v; };
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const pretty = k => k.split('.').pop().replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+// values as people say them: model ids as model names, short option codes as words
+const OPTW = { low: 'Low', medium: 'Medium', high: 'High', auto: 'Automatic', en: 'English', id: 'Indonesian', off: 'Off', new: 'New steps only', all: 'Every step', ask: 'Ask first', smart: 'Ask for risky ones', DEBUG: 'Everything', INFO: 'Normal', WARNING: 'Warnings only' };
+const modelWord = m => /^(claude|gpt|gemini|o\d)/i.test(String(m)) ? String(m).replace(/^claude-/, '').replace(/^gpt-/, 'GPT ').replace(/^(\w)/, c => c.toUpperCase()).replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-/g, ' ') : String(m);
 const TZ = (() => { try { return Intl.supportedValuesOf('timeZone'); } catch (e) { return ['Asia/Jakarta', 'Asia/Singapore', 'Europe/Stockholm', 'Europe/London', 'America/New_York', 'UTC']; } })();
 
 export async function render(A, r, el) {
@@ -65,18 +68,20 @@ export async function render(A, r, el) {
     // on a phone the groups scroll sideways: keep the chosen one in view, so the highlighted tab is the one shown
     const cur = el.querySelector('.sy-cats [aria-current="true"]'); if (cur && A.phone()) cur.scrollIntoView({ block: 'nearest', inline: 'center' });
   };
+  const word = (k, v) => v == null ? v : /(^|\.)model(\.|$)/.test(k) && typeof v === 'string' ? (MO.find(m => m.id === v)?.label || modelWord(v)) : typeof v === 'string' && OPTW[v] ? OPTW[v] : v;
   const setRow = f => {
     const v = get(C, f.k), d = get(DEF, f.k), changed = v !== undefined && d !== undefined && !same(v, d);
     const id = 'f-' + f.k.replace(/\W/g, '-');
     let ctl;
     if (f.type === 'boolean') ctl = toggle(!!v, `data-k="${esc(f.k)}" data-t="bool"`, pretty(f.k));
     else if (/(^|\.)model(\.default)?$|^model\.(default|fallback|summary)/.test(f.k) && MO.length) ctl = pick('model:' + f.k, (MO.find(m => m.id === (v ?? d))?.label || v || d || 'Not set') + (v === undefined && d !== undefined ? ', the default' : ''));
-    else if (f.type === 'select' || Array.isArray(f.options)) ctl = pick('opt:' + f.k, String(v ?? (d !== undefined ? d + ', the default' : 'Not set')));
+    else if (f.type === 'select' || Array.isArray(f.options)) ctl = pick('opt:' + f.k, String(v != null ? word(f.k, v) : d !== undefined ? word(f.k, d) + ', the default' : 'Not set'));
     else if (f.type === 'number' || f.type === 'integer' || f.type === 'float') ctl = `<input class="input num" id="${id}" data-k="${esc(f.k)}" data-t="num" inputmode="decimal" value="${esc(v ?? '')}" placeholder="${esc(d ?? '')}">`;
     else if (f.type === 'list' || f.type === 'text' || (typeof v === 'string' && v.length > 60)) ctl = `<textarea class="input" id="${id}" rows="3" data-k="${esc(f.k)}" data-t="${f.type === 'list' ? 'list' : 'str'}">${esc(Array.isArray(v) ? v.join('\n') : v ?? '')}</textarea>`;
     else ctl = `<input class="input" id="${id}" data-k="${esc(f.k)}" data-t="str" value="${esc(v ?? '')}" placeholder="${esc(d ?? 'Not set')}">`;
     const wide = /textarea/.test(ctl);
-    return `<div class="sy-set${wide ? ' wide' : ''}${changed ? ' changed' : ''}"><span class="two"><span>${esc(dot(f.description ? f.description.split(/(?<=\.)\s/)[0] : pretty(f.k)))}</span><small><span class="key">${esc(f.k)}</span>${changed ? `<button type="button" class="txtbtn" data-reset="${esc(f.k)}">Reset to ${esc(fmtVal(d))}</button>` : ''}</small></span><span class="ctl">${ctl}</span></div>`;
+    // the sentence leads; the raw key ("agent.max_turns") is only in the tooltip and the search, never a label
+    return `<div class="sy-set${wide ? ' wide' : ''}${changed ? ' changed' : ''}" title="${esc(f.k)}"><span class="two"><span>${esc(dot(f.description ? f.description.split(/(?<=\.)\s/)[0] : pretty(f.k)))}</span>${changed ? `<small><button type="button" class="txtbtn" data-reset="${esc(f.k)}">Reset to ${esc(fmtVal(word(f.k, d)))}</button></small>` : ''}</span><span class="ctl">${ctl}</span></div>`;
   };
   const save = async (k, v, msg) => {
     const prev = get(C, k); set(C, k, v);
@@ -114,7 +119,7 @@ export async function render(A, r, el) {
     if (n === 'agent') return A.agents.map(a => ({ label: A.agentName(a), on: a === agent, run: () => { agent = a; sessionStorage.setItem('aq3-set-agent', a); load(); } }));
     if (n === 'more') return [{ label: 'Import a YAML File', icon: 'upload', run: () => importYaml(A, agent, load) }, { label: 'Export as YAML', icon: 'down', run: () => exportYaml(A, agent) }];
     if (n.startsWith('model:')) { const k = n.slice(6); return [...new Set(MO.map(m => m.from))].flatMap((g, i) => [...(i ? ['-'] : []), { head: g + '.' }, ...MO.filter(m => m.from === g).map(m => ({ label: m.label || m.id, on: get(C, k) === m.id, run: () => save(k, m.id, `New chats start with ${m.label || m.id}.`) }))]); }
-    if (n.startsWith('opt:')) { const k = n.slice(4), f = S.fields[k]; return (f.options || []).map(o => ({ label: String(o), on: same(get(C, k), o), run: () => save(k, o) })); }
+    if (n.startsWith('opt:')) { const k = n.slice(4), f = S.fields[k]; return (f.options || []).map(o => ({ label: String(word(k, o)), on: same(get(C, k), o), run: () => save(k, o) })); }
     if (n === 'tz') return TZ.filter(z => /^(Asia|Europe|America|Australia|Africa|Pacific)\//.test(z) || z === 'UTC').map(z => ({ label: z, on: z === (I.timezone.zone || I.timezone.box), run: () => A.act(null, () => A.ui('/install/timezone', { method: 'POST', body: { zone: z } }), `Times now show in ${z}.`).then(v => v !== undefined && load()) }));
     if (n === 'mode') return [['direct', 'From the server'], ['smtp', 'Through a mail account']].map(([v, l]) => ({ label: l, on: M.mode === v, run: () => { M.mode = v; draw(); } }));
   });

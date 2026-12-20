@@ -193,3 +193,8 @@ label.md-pick-r > span { flex: 1; }
 .md-cap-r .txtbtn { font-size: 12px; min-height: 28px; }
 .md-grid > .stack > .md-cap-r { margin-bottom: -8px; }
 @media (max-width: 640px) { .md-cap-r .txtbtn { min-height: 44px; } }
+/* "Which limit" at 375 (audit round 2): three short labels on one line each, the row as wide as the card */
+@media (max-width: 640px) {
+  #mdBasis { width: 100%; display: flex; }
+  #mdBasis button { flex: 1; white-space: nowrap; justify-content: center; padding: 0 8px; }
+}

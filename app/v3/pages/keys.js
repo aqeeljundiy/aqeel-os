@@ -12,7 +12,11 @@ import { box, kvRows, pick, wireMenus, copy } from './system-lib.js';
 
 const GROUPS = [['provider', 'LLM providers.'], ['tool', 'Tools.'], ['custom', 'Your own keys.'], ['other', 'Other.']];
 const ST = { works: ['Works', 'pos'], rejected: ['Rejected', 'neg'], unknown: ['Not checked', 'grey'], unchecked: ['Checking soon', 'grey'] };
-const nice = k => k.replace(/_(API_)?(KEY|TOKEN|SECRET)$/, '').replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
+// the friendly name leads; the raw env name stays small under it, for whoever needs to type it
+const BRAND = { OPENAI: 'OpenAI', OPENROUTER: 'OpenRouter', ELEVENLABS: 'ElevenLabs', FIRECRAWL: 'Firecrawl', BROWSERBASE: 'Browserbase', GITHUB: 'GitHub', HUBSPOT: 'HubSpot', META: 'Meta', ADS: 'ads', API: 'API', AWS: 'AWS', GOOGLE: 'Google' };
+const nice = k => { const w = k.replace(/_(API_)?(KEY|TOKEN|SECRET)$/, '').split('_').filter(Boolean).map((x, i) => BRAND[x] || (i ? x.toLowerCase() : x[0] + x.slice(1).toLowerCase())).join(' ');
+  return w + (/TOKEN$/.test(k) ? ' token' : ' key'); };
+const withKey = l => (/ (key|token)$/i.test(l) ? l : l + ' key');
 
 export async function render(A, r, el) {
   await A.css('system');
@@ -39,8 +43,9 @@ export async function render(A, r, el) {
   };
   const keep = ([k, v]) => k !== 'API_SERVER_KEY' && !(/^HERMES_/.test(k) && v.category !== 'provider') && v.category !== 'messaging' && v.category !== 'setting';
   const draw = () => {
-    const all = Object.entries(env).filter(keep);
-    const shown = all.filter(([k, v]) => (adv || !v.advanced || v.is_set) && (!q || lower(k + ' ' + (v.description || '') + ' ' + (v.provider_label || '')).includes(q)));
+    // the heading counts the keys the page lists (advanced ones only while Show advanced is on), so the two agree
+    const all = Object.entries(env).filter(keep).filter(([, v]) => adv || !v.advanced || v.is_set);
+    const shown = all.filter(([k, v]) => !q || lower(k + ' ' + nice(k) + ' ' + (v.description || '') + ' ' + (v.provider_label || '')).includes(q));
     const set = all.filter(([, v]) => v.is_set).length, unset = all.length - set;
     // a key that is not set is not a problem by itself: the agents may pay through a signed-in account (Models)
     const title = `${words(all.length)} ${all.length === 1 ? 'key is' : 'keys are'} listed for ${esc(A.agentName(agent))}${unset ? `, and ${unset === all.length ? (all.length === 1 ? 'it is' : 'none is') : wordsLow(unset)} ${unset === all.length ? 'set' : unset === 1 ? 'is not set' : 'are not set'}` : ''}.`;
@@ -52,13 +57,13 @@ export async function render(A, r, el) {
       const id = idOf(k), st = id && ST[id.status];
       const val = v.is_set ? `<span class="sy-val" data-red="${esc(k)}">${esc(v.redacted_value || '••••••••' + (id?.last4 || ''))}</span>` : `<span class="sy-val sy-dim">Not set.</span>`;
       const ub = v.is_set ? usedBy(k) : [];
-      return `<tr><td><span class="two"><span>${esc(v.provider_label || nice(k))}</span><small class="mono">${esc(k)}</small></span></td>
+      return `<tr><td><span class="two"><span>${esc(v.provider_label || nice(k))}</span><small class="sy-raw">${esc(k)}</small></span></td>
         <td>${val}${st && v.is_set ? ' ' + tag(st[0], st[1]) : ''}</td>
-        <td class="mid wrap sy-dim">${v.is_set ? esc(ub.map(a => A.agentName(a)).join(', ')) : v.category === 'provider' ? 'Nobody. The agents use a signed-in account on Models.' : 'Nobody yet.'}</td>
+        <td class="wrap sy-dim">${v.is_set ? esc(ub.map(a => A.agentName(a)).join(', ')) : v.category === 'provider' ? 'Nobody. The agents use a signed-in account on Models.' : 'Nobody yet.'}</td>
         <td class="end"><span class="sy-keyacts">${v.is_set ? icbtn('eye', 'Show for 30 seconds', { attrs: `data-show="${esc(k)}"` }) + icbtn('more', 'More for ' + k, { attrs: `data-kmenu="${esc(k)}"` }) : btn('Add', { attrs: `data-addk="${esc(k)}"` })}</span></td></tr>`;
     };
     el.innerHTML = head(title, sub) + tools() + (!shown.length ? `<section class="card">${empty(q ? `No key matches “${esc(q)}”.` : 'No keys yet.', q ? 'Try part of the name, like OPENAI.' : 'Add a key an agent needs, like a service’s API key.', 'key')}</section>`
-      : `<div class="stack">${groups.map(([g, t, l]) => box(t, `<div class="tbl-wrap"><table class="tbl sy-keys"><thead><tr><th>Key</th><th>Value</th><th class="mid">Used by</th><th class="end"></th></tr></thead><tbody>${l.sort((a, b) => (b[1].is_set - a[1].is_set) || a[0].localeCompare(b[0])).map(row).join('')}</tbody></table></div>`, { flush: true, right: `<span class="sy-dim sy-r">${l.filter(x => x[1].is_set).length} of ${l.length} set</span>` })).join('')}
+      : `<div class="stack">${groups.map(([g, t, l]) => box(t, `<div class="tbl-wrap"><table class="tbl sy-keys"><thead><tr><th>Key</th><th>Value</th><th>Used by</th><th class="end"></th></tr></thead><tbody>${l.sort((a, b) => (b[1].is_set - a[1].is_set) || a[0].localeCompare(b[0])).map(row).join('')}</tbody></table></div>`, { flush: true, right: `<span class="sy-dim sy-r">${l.filter(x => x[1].is_set).length} of ${l.length} set</span>` })).join('')}
         ${box('Ask someone for a secret.', '<p class="sy-empty-line" style="padding:0">Need a key someone else holds? Send them a link from Abilities › Connections: they paste it there, and it is saved without passing through a chat.</p>', { right: btn('Open Connections', { href: A.href('abilities', 'logins') }) })}</div>`);
     A.crumb();
   };
@@ -82,7 +87,7 @@ export async function render(A, r, el) {
         { label: 'Its Account', icon: 'users', run: () => account(A, k, id, ids, load), disabled: !id, note: id ? '' : 'Not looked up yet' },
         '-',
         { label: 'Delete', icon: 'trash', danger: true, run: async () => {
-          if (!await A.confirm({ title: `Delete the ${env[k]?.provider_label || nice(k)} key?`, body: `${A.agentName(agent)} loses ${k}. Anything it runs with this key stops working until you add it again.`, yes: 'Delete Key', no: 'Keep' })) return;
+          if (!await A.confirm({ title: `Delete the ${withKey(env[k]?.provider_label || nice(k))}?`, body: `${A.agentName(agent)} loses ${k}. Anything it runs with this key stops working until you add it again.`, yes: 'Delete Key', no: 'Keep' })) return;
           if (await A.act(null, () => A.h('/env', agent, { method: 'DELETE', body: { key: k } }), `${k} is deleted from ${A.agentName(agent)}.`) !== undefined) load(); } },
       ]); }
   });
@@ -91,7 +96,7 @@ export async function render(A, r, el) {
 
 async function edit(A, agent, key, again, v) {
   const label = key ? (v?.provider_label || nice(key)) : '';
-  const f = await A.form({ title: key ? `${v?.is_set ? 'Change' : 'Add'} the ${label} key.` : 'Add a key.', sub: `Saved for ${A.agentName(agent)} on the AI box${key ? ` as ${key}` : ''}. It is never shown in full again.`, fields: [
+  const f = await A.form({ title: key ? `${v?.is_set ? 'Change' : 'Add'} the ${withKey(label)}.` : 'Add a key.', sub: `Saved for ${A.agentName(agent)} on the AI box${key ? ` as ${key}` : ''}. It is never shown in full again.`, fields: [
     ...(key ? [] : [{ name: 'key', label: 'Name', required: true, hint: 'Capitals, digits and _ only, like SHOPIFY_TOKEN.' }]),
     { name: 'value', label: 'Value', type: 'password', required: true }], yes: 'Save Key' });
   if (!f) return;

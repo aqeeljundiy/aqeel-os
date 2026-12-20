@@ -266,12 +266,13 @@ async function form(A, r, el, ids) {
 }
 
 // ---------- run rules ----------
+const PAUSE = '.tools/PAUSE_POSTS'; // the pause file offered when none is set, a path inside the agent's folder (posting-limits.mjs)
 const KIND = { comment: 'Comments', dm: 'Messages to people', thread: 'Own posts', reply: 'Answers in chats' };
 async function rules(A, r, el) {
   A.crumb('Run rules');
   if (!A.isAdmin()) { A.bar(''); el.innerHTML = `<div class="card">${empty('Only admins set run rules.', 'Ask an admin if an agent posts too much or too little.', 'lock')}</div>`; return; }
   let agent = A.agents.includes('default') ? 'default' : A.agents[0];
-  A.bar(btn('Save Rules', { kind: 'dark', act: 'save', attrs: 'data-main' })); // the agent picker sits in the page (frame contract)
+  A.bar(btn('Save Rules', { kind: 'dark', icon: 'check', act: 'save', attrs: 'data-main' })); // the agent picker sits in the page (frame contract)
   const phT = () => `<div class="au-ph-tools au-tools">${fltBtn('agent', 'users', 'Agent', A.agentName(agent))}</div>`;
   let v, s, targets = [];
   const load = async () => {
@@ -280,15 +281,24 @@ async function rules(A, r, el) {
     if (!r.alive()) return;
     s = { serial: !!v.serial, rules: JSON.parse(JSON.stringify(v.rules || {})) };
     s.rules.subjects ||= {};
+    // no pause file yet: offer the usual name, so the page can show its commands; it is used once the rules are saved
+    if (!s.rules.stopFile) s.rules.stopFile = PAUSE;
     draw();
   };
   const num = (k, kind, val) => `<input class="input" type="number" min="0" max="999" inputmode="numeric" data-n="${k}" data-kind="${kind}" value="${esc(val ?? '')}" aria-label="${esc((KIND[kind] || 'Every post') + ', ' + { perHour: 'per hour', perDay: 'per day', quietPerHour: 'at night per hour' }[k])}">`;
+  // the pause file: its name, its state, and the two commands to pause and go on, each with a copy button (21 Dec audit;
+  // round 2: with no file set there was no command, no copy button and no state)
+  const pauseHtml = R => `<div class="au-col au-pause" data-pause><div class="au-sw"><span class="au-txt">While this file exists on the box, nothing posts.</span>${(R.stopFile || '') !== (v.rules?.stopFile || '') ? tag('Not saved yet', 'cau') : v.stopped ? tag('Paused', 'neg') : tag('Not paused', 'pos')}</div><input class="input" data-r="stopFile" value="${esc(R.stopFile || '')}" placeholder="${esc(PAUSE)}" aria-label="Pause file">${R.stopFile ? `<span class="au-cmd-l">To pause every post, in ${esc(A.agentName(agent))}'s folder</span>${copyLine('touch ' + R.stopFile)}<span class="au-cmd-l">To go on again</span>${copyLine('rm ' + R.stopFile)}` : '<span class="au-cmd-l">Give the file a name to see the commands.</span>'}</div>`;
   const draw = () => {
     const R = s.rules, today = (v.recent || []).filter(x => new Date(x.at).toDateString() === new Date().toDateString()), held = today.filter(x => x.over);
     const kinds = ['', ...Object.keys(KIND).filter(k => R.subjects[k])];
     const night = `Night is ${String(R.quietFrom ?? 1).padStart(2, '0')}:00 to ${String(R.quietTo ?? 5).padStart(2, '0')}:00.`;
     const alertName = a => !a ? 'Nobody' : targets.find(t => t.id === a)?.name || whereTo(a).filter(Boolean).join(' ');
-    el.innerHTML = `<div class="head"><h2>${R.on ? 'Agents post only inside the limits you set.' : `${esc(A.agentName(agent))} has no posting limits yet.`}</h2><p>Admins only. These rules apply to every schedule ${esc(A.agentName(agent))} runs and every post it sends on its own.${v.set ? ` Today ${wordsLow(today.length)} ${today.length === 1 ? 'post' : 'posts'} went out${held.length ? ` and ${wordsLow(held.length)} ${held.length === 1 ? 'was' : 'were'} held` : ''}.` : ''}</p></div>${phT()}
+    // the headline says what the table shows: the limits always have numbers (the engine's defaults until saved), so the
+    // question is only whether posting checks hold posts to them (21 Dec audit round 2: "no posting limits yet" sat next
+    // to limits of 3, 20 and 1)
+    const nm = A.agentName(agent);
+    el.innerHTML = `<div class="head"><h2>${esc(R.on ? `${nm} posts only inside these limits.` : `${nm} has limits, but posting checks are off.`)}</h2><p>Admins only. These rules apply to every schedule ${esc(nm)} runs and every post it sends on its own.${R.on ? '' : ' Turn on Posting checks and save to hold posts to them.'}${v.set ? ` Today ${wordsLow(today.length)} ${today.length === 1 ? 'post' : 'posts'} went out${held.length ? ` and ${wordsLow(held.length)} ${held.length === 1 ? 'was' : 'were'} held` : ''}.` : ''}</p></div>${phT()}
     ${v.stopped ? `<div class="au-banner" data-tone="neg">${icon('pause')}<span>The pause file is on. Nothing posts until it is removed from the box: <code>rm ${esc(R.stopFile)}</code></span></div>` : ''}
     ${v.status && !v.status.allow && !v.stopped && R.on ? `<div class="au-banner">${icon('warn')}<span>${esc(dot(v.status.reason || v.status.why || 'The limit is reached. The next post waits.'))}</span></div>` : ''}
     <div class="au-grid">
@@ -297,7 +307,7 @@ async function rules(A, r, el) {
           ['One at a time', swRow('Run one schedule at a time.', 'The next waits until the one running ends.', s.serial, 'data-x="serial"')],
           ['Posting checks', swRow('Check every post against the limits.', 'A post over a limit waits for the next hour.', !!R.on, 'data-x="on"')],
           // the pause file: its name, its state, and the two commands to pause and go on, each with a copy button (21 Dec audit)
-          ['Pause file', `<div class="au-col au-pause"><div class="au-sw"><span class="au-txt">While this file exists on the box, nothing posts.</span>${R.stopFile ? (v.stopped ? tag('Paused', 'neg') : tag('Not paused', 'pos')) : tag('No file set', 'grey')}</div><input class="input" data-r="stopFile" value="${esc(R.stopFile || '')}" placeholder="pause, a file in the agent's folder" aria-label="Pause file">${R.stopFile ? `<span class="au-cmd-l">To pause every post</span>${copyLine('touch ' + R.stopFile)}<span class="au-cmd-l">To go on again</span>${copyLine('rm ' + R.stopFile)}` : ''}</div>`],
+          ['Pause file', pauseHtml(R)],
           ['Public page', `<label class="field"><span>Page to check after posting</span><input class="input" data-r="checkUrl" value="${esc(R.checkUrl || '')}" placeholder="https://threads.net/@yourpage" inputmode="url"></label>`],
           ['Alerts', `<label class="field"><span>Tell someone when a post is missing</span><button class="input au-pick" type="button" data-act="alert" aria-haspopup="listbox"><span>${esc(alertName(R.alert))}</span>${icon('down')}</button></label>`]])}</div>
         <div class="card"><div class="card-head"><h3>Limits by hour, day, night and kind.</h3></div>
@@ -324,6 +334,7 @@ async function rules(A, r, el) {
   V.on(el, 'input', e => {
     const i = e.target;
     if (i.dataset.r) s.rules[i.dataset.r] = i.value.trim();
+    if (i.dataset.r === 'stopFile') { const box = el.querySelector('[data-pause]'), keep = i.selectionStart; box.outerHTML = pauseHtml(s.rules); const ni = el.querySelector('[data-r="stopFile"]'); ni.focus(); ni.setSelectionRange(keep, keep); }
     if (i.dataset.n) { const n = i.value === '' ? undefined : Math.max(0, parseInt(i.value, 10) || 0); if (i.dataset.kind) s.rules.subjects[i.dataset.kind][i.dataset.n] = n; else s.rules[i.dataset.n] = n; }
   });
   V.on(el, 'click', e => { const b = e.target.closest('[data-act="agent"]'); if (b) pickAgent(b); });
@@ -331,7 +342,7 @@ async function rules(A, r, el) {
   document.querySelector('#bar-extra [data-act="save"]').addEventListener('click', async e => {
     const body = { agent, rules: s.rules }; if (s.serial !== !!v.serial) body.serial = s.serial;
     const nv = await A.act(e.currentTarget, () => A.ui('/run-rules', { method: 'PUT', body }), 'Rules saved.');
-    if (nv && r.alive()) { v = nv; s = { serial: !!v.serial, rules: JSON.parse(JSON.stringify(v.rules || {})) }; s.rules.subjects ||= {}; draw(); }
+    if (nv && r.alive()) { v = nv; s = { serial: !!v.serial, rules: JSON.parse(JSON.stringify(v.rules || {})) }; s.rules.subjects ||= {}; if (!s.rules.stopFile) s.rules.stopFile = PAUSE; draw(); }
   });
   await load();
 }

@@ -9,15 +9,18 @@ import { icon } from '../icons.js';
 import { esc, plural, wordsLow, words, ago, dm } from '../fmt.js';
 import { head, card, btn, tag, empty, note, skHead, skLines, table, scopes, seg, kv, field } from '../ui.js';
 import { bar, dot, Count } from './lib.js';
-import { logo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, ctl, ctlSearch, wireCtl, plainName } from './abilities-kit.js';
+import { logo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord } from './abilities-kit.js';
 
 const TYPES = [['need', 'Needs you'], ['all', 'All'], ['app', 'Apps'], ['account', 'Logins'], ['skill', 'Skills'], ['plugin', 'Plugins'], ['key', 'Keys']];
 const KIND = { app: 'App', account: 'Login', skill: 'Skill', plugin: 'Plugin', key: 'Key' };
 const LV = { read: 'Read only', edit: 'Can edit', draft: 'Ask first', full: 'Can use', on: 'On', off: 'Off' };
 const needs = r => !r.busy && (r.registered === false || r.status === 'signin');
-const stTag = r => r.status === 'signin' ? tag('Needs sign-in', 'cau') : r.status === 'paused' ? tag('Paused', 'grey') : r.status === 'off' ? tag('Off', 'grey') : r.registered === false ? tag('Not approved', 'cau') : r.type === 'key' ? tag('Saved', 'pos') : tag('Working', 'pos');
-const nameOf = r => r.type === 'key' && /^[A-Z][A-Z0-9_]*$/.test(r.name || '') ? r.name.split('_').filter(Boolean).map((w, i) => ['API', 'URL', 'ID', 'AI', 'MCP'].includes(w) ? w : i ? w.toLowerCase() : w[0] + w.slice(1).toLowerCase()).join(' ') : plainName(r.name);
+const stTag = r => r.status === 'signin' ? tag('Needs sign-in', 'cau') : r.status === 'paused' ? tag('Paused', 'grey') : r.status === 'off' ? tag('Off', 'grey') : r.registered === false ? tag('Not approved', 'cau') : r.type === 'key' ? tag('Saved', 'pos') : r.type === 'skill' || r.type === 'plugin' ? tag('On', 'pos') : tag('Working', 'pos');
+const nameOf = r => r.type === 'key' && /^[A-Z][A-Z0-9_]*$/.test(r.name || '') ? r.name.split('_').filter(Boolean).map((w, i) => ['API', 'URL', 'ID', 'AI', 'MCP'].includes(w) ? w : i ? w.toLowerCase() : w[0] + w.slice(1).toLowerCase()).join(' ') : r.type === 'skill' || r.type === 'plugin' ? friendly(r.id || r.name) : plainName(r.name);
 const S = { t: 'all', q: '' };
+// the address picks the chip: #/abilities/logins opens on Logins (audit round 2), #/abilities/logins/<kind> on that kind
+const URL_T = { all: 'all', apps: 'app', logins: 'account', skills: 'skill', plugins: 'plugin', keys: 'key', need: 'need' };
+const T_URL = Object.fromEntries(Object.entries(URL_T).map(([k, v]) => [v, k]));
 
 export async function render(A, r, el) {
   await A.css('abilities'); await A.css('channels');
@@ -30,18 +33,20 @@ export async function render(A, r, el) {
   if (!r.alive()) return;
   be.querySelector('[data-act="check"]').onclick = async e => { if (await A.act(e.currentTarget, () => load({ check: 1 }), 'Checked.') !== undefined) paint(); };
   be.querySelector('[data-act="people"]')?.addEventListener('click', () => people(A));
+  S.t = URL_T[r.arg[0]] || 'account';
   paint = () => {
     const rows = d.rows || [], need = rows.filter(needs), cnt = k => k === 'all' ? rows.length : k === 'need' ? need.length : rows.filter(x => x.type === k).length;
-    if (S.t === 'need' && !need.length) S.t = 'all';
+    // a chip with nothing in it is not shown, so the page never opens on one
+    if (S.t !== 'all' && !cnt(S.t)) S.t = 'all';
     const pool = (S.t === 'all' ? rows : S.t === 'need' ? need : rows.filter(x => x.type === S.t)).filter(x => !S.q || [nameOf(x), x.service, x.what, x.ownerName, A.agentName(x.owner)].join(' ').toLowerCase().includes(S.q));
-    const shared = x => { const u = (x.users || []).filter(y => y.level !== 'off'); return !u.length ? 'Nobody' : u.length === (d.agents || A.agents).length && u.length > 1 ? 'Everyone' : u.length === 1 ? `Only ${A.agentName(u[0].id)}` : u.length > 2 ? plural(u.length, 'agent') : u.map(y => A.agentName(y.id)).join(', '); };
+    const shared = x => sharedWord(A, x.users, (d.agents || A.agents).length);
     const title = need.length ? `${words(need.length)} ${need.length === 1 ? 'connection needs' : 'connections need'} you.` : `${Count(rows.length, 'connection')}, and none needs you.`;
     const sub = 'Everything an agent can reach: apps, logins it uses as you, skills, plugins and keys. Open one to choose which agents may use it and how much.';
     const tbl = pool.length ? table([{ l: 'Connection' }, { l: 'Kind', mid: 1 }, { l: 'Belongs to', mid: 1 }, { l: 'Shared with', mid: 1 }, { l: 'State', end: 1 }],
       pool.map(x => ({ a: `data-open="${esc(x.key)}" tabindex="0"`, cls: 'click', c: [`<span class="who">${logo(x.service || nameOf(x), 28)}<span class="two"><span>${esc(nameOf(x))}</span><small>${esc(dot(plainName(x.what || x.service || '')).replace(/\.$/, ''))}</small></span></span>`, KIND[x.type] || esc(x.type), esc(x.owner ? A.agentName(x.owner) : x.ownerName || 'Nobody'), esc(shared(x)), stTag(x)] })))
       : `<div class="card-body">${empty(S.q ? `Nothing matches ${esc(S.q)}.` : 'Nothing here yet.', S.q ? 'Try fewer letters.' : 'Add an app, a login or a key to start.', 'link')}</div>`;
     el.innerHTML = head(esc(title), sub)
-      + ctl(scopes('cx', TYPES.filter(([k]) => k !== 'need' || need.length).map(([k, l]) => [k, l, cnt(k)]), S.t), ctlSearch('Find a connection', S.q))
+      + ctl(scopes('cx', TYPES.filter(([k]) => k === 'all' || cnt(k)).map(([k, l]) => [k, l, cnt(k)]), S.t), ctlSearch('Find a connection', S.q))
       + (need.length ? card('Needs you.', `<div class="ch-rows">${need.map(x => line(logo(x.service || nameOf(x), 28), esc(x.status === 'signin' ? `${nameOf(x)} needs a new sign-in.` : `${nameOf(x)} waits for your OK.`), esc(dot(plainName(x.why || x.what || '')))
         , x.status === 'signin' ? btn('Sign In', { attrs: `data-signin="${esc(x.key)}"` }) : btn('Open', { attrs: `data-open="${esc(x.key)}"` }))).join('')}</div>`, { flush: true, right: `<span class="count">${need.length}</span>` }) : '')
       + (d.partial ? `<div class="cx-note">${note('Some agents did not answer, so this list may miss a few of their connections.', 'warn', 'cau')}</div>` : '')
@@ -50,7 +55,7 @@ export async function render(A, r, el) {
   const paint0 = paint; paint = () => { paint0(); wireCtl(el, { onSearch: q => { S.q = q; paint(); } }); };
   paint();
   el.onclick = async e => {
-    const sc = e.target.closest('[data-scope="cx"] [data-v]'); if (sc) { S.t = sc.dataset.v; paint(); return; }
+    const sc = e.target.closest('[data-scope="cx"] [data-v]'); if (sc) { S.t = sc.dataset.v; history.replaceState(null, '', A.href('abilities', 'logins', T_URL[S.t])); paint(); return; }
     const si = e.target.closest('[data-signin]'); if (si) return signIn(A, si, d.rows.find(x => x.key === si.dataset.signin));
     const o = e.target.closest('[data-open]'); if (o) panel(A, o.dataset.open, async () => { await load({ fresh: 1 }).catch(() => {}); if (r.alive()) paint(); });
   };

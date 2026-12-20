@@ -1,0 +1,57 @@
+// aqeelOS v3 frame, round 2 audit (21 Dec 2026): the phone main action was a white icon on a white bar, titles were cut
+// at 768, the menu pill was caught between rows, the hyphen drew wide, badges had three looks, and "Owner" was a label.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const src = f => readFileSync(new URL('../app/v3/' + f, import.meta.url), 'utf8');
+
+test('a dark main button stays visible on the phone bar', () => {
+  assert.match(src('aqeelos.css'), /\.bar-extra \.ph-main\.btn\.btn-dark \.ic \{ color: var\(--ink\); \}/);
+});
+
+test('a lone action without an icon goes into the ⋯ sheet instead of an empty square', () => {
+  assert.match(src('frame.js'), /acts\.length === 1 && !acts\[0\]\.querySelector\('svg, \.ic-slot'\)/);
+});
+
+test('on wider screens buttons fold into ⋯ while they would cut the title, and the fold runs again once the page settles', () => {
+  const f = src('frame.js');
+  assert.match(f, /k\.classList\.add\('fit-hide'\)/);
+  assert.match(f, /setTimeout\(foldBar, 250\)/);
+  assert.match(src('aqeelos.css'), /\.bar-more\.fit-on \{ display: grid;/);
+});
+
+test('the menu pill jumps into place right after load instead of sliding', () => {
+  assert.match(src('app.js'), /const snap = !pillAt \|\| performance\.now\(\) - pillAt < 600/);
+});
+
+test('the body has no tabular digits, which widened every hyphen', () => {
+  assert.doesNotMatch(src('aqeelos.css').split('\n').slice(20, 35).join('\n'), /font-variant-numeric: tabular-nums;/);
+});
+
+test('one badge look, More carries the counts it holds, and the AI box badge uses the box pages\' rule', () => {
+  assert.match(src('aqeelos.css'), /\.tabs \.tab-n \{ background: var\(--ink\);/);
+  assert.match(src('app.js'), /const moreN = \(\) =>/);
+  assert.match(src('frame.js'), /m\.needCount\(await m\.statuses\(A\)\)/);
+});
+
+test('no "Owner" label on agents, and the chat heading counts the table\'s list', () => {
+  assert.doesNotMatch(src('pages/agents.js'), /`Owner: /);
+  assert.doesNotMatch(src('pages/agents-edit.js'), /`Owner: /);
+  assert.match(src('pages/chat-manage.js'), /S\.total = Math\.max\(data\.total, rows\.length\)/);
+});
+
+test('the open chat on a phone has the bell and a left title; menu rows never repeat their section', () => {
+  assert.match(src('pages/chat.js'), /data-b="bell"/);
+  assert.match(src('app.js'), /label: 'All channels'/);
+  assert.match(src('app.js'), /label: 'All agents'/);
+});
+
+test('with several actions on a phone the main one stays in the bar and only the rest fold into ⋯', () => {
+  assert.match(src('frame.js'), /const keep = fold && main && main\.matches\('\[data-main\]'\)/);
+});
+
+test('the rails never show a second count, and Settings keeps its Advanced switch on narrow screens', () => {
+  assert.match(src('aqeelos.css'), /@media \(min-width: 641px\) and \(max-width: 1023px\) \{ \.nav-item > \.count, \.nav-item > \.count\.hot \{ display: none !important; \} \}/);
+  assert.doesNotMatch(src('pages/system.css'), /\.sy-cats \.sy-adv \{ display: none; \}/);
+});

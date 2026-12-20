@@ -8,7 +8,7 @@ import { icon } from '../icons.js';
 import { esc, plural, wordsLow, words, dmy } from '../fmt.js';
 import { head, card, btn, tag, empty, note, skHead, skLines, table, toggle, scopes, seg, kv, field } from '../ui.js';
 import { bar, dot } from './lib.js';
-import { linkTabs, agentPick, abAgent, radios, wireFolds, line, drawerOf, ctl, ctlSearch, wireCtl } from './abilities-kit.js';
+import { linkTabs, agentPick, abAgent, radios, wireFolds, line, drawerOf, ctl, ctlSearch, wireCtl, friendly, nameWithSlug, sharedWord } from './abilities-kit.js';
 import { md } from '../md.js';
 
 const pretty = s => { const t = String(s || 'other').replace(/[-_]+/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -53,13 +53,14 @@ export async function render(A, r, el) {
   }
   el.innerHTML = skHead() + `<div class="card">${skLines(8)}</div>`;
   const list = k => x => (Array.isArray(x) ? x : Array.isArray(x?.[k]) ? x[k] : x);
-  const [skills, sets, pol] = await Promise.all([A.h('/skills', agent).then(list('skills')).catch(e => e), A.h('/tools/toolsets', agent).then(list('toolsets')).catch(e => e), A.ui('/skills-policy').catch(() => ({}))]);
+  // Connections is the one source for who has a skill (audit round 2: Skills said All agents, Connections said Nobody)
+  const [skills, sets, pol, cx] = await Promise.all([A.h('/skills', agent).then(list('skills')).catch(e => e), A.h('/tools/toolsets', agent).then(list('toolsets')).catch(e => e), A.ui('/skills-policy').catch(() => ({})), view === 'installed' ? A.ui('/connections').catch(() => null) : null]);
   if (!r.alive()) return;
   const nSk = Array.isArray(skills) ? skills.length : null, nTs = Array.isArray(sets) ? sets.length : null;
   if (view === 'tools') return tools(A, r, el, agent, sets, tabs(nSk, nTs));
   if (view === 'find') return find(A, r, el, agent, skills, tabs(nSk, nTs));
   if (!Array.isArray(skills)) { el.innerHTML = head('Skills.', '') + tabs(nSk, nTs) + A.fail('the skills', skills); el._abWire(); return; }
-  draw = () => installed(A, r, el, agent, skills, pol || {}, tabs(nSk, nTs));
+  draw = () => installed(A, r, el, agent, skills, { ...(pol || {}), cx }, tabs(nSk, nTs));
   draw();
 }
 
@@ -73,17 +74,19 @@ function installed(A, r, el, agent, list, pol, tabsHtml) {
   const shown = pool.filter(s => !S.q || (s.name + ' ' + (s.description || '') + ' ' + (s.category || '')).toLowerCase().includes(S.q));
   const cats = [...new Set(shown.map(s => s.category || 'other'))].sort((a, b) => a.localeCompare(b));
   // the same owner Connections shows (connections.mjs): who added it, else the main agent, whose copy new agents get
-  const owner = s => { const o = pol.owners?.[s.name] || (A.agents.includes('default') ? 'default' : A.agents[0]); return esc(A.agentName(o) || o); };
-  const users = s => { const l = pol.restricted?.[s.name]; return Array.isArray(l) && l.length ? esc(l.length > 2 ? `${A.agentName(l[0])} and ${plural(l.length - 1, 'more')}` : l.map(a => A.agentName(a)).join(', ')) : 'All agents'; };
+  const cxRow = s => (pol.cx?.rows || []).find(x => x.type === 'skill' && (x.id || x.name) === s.name);
+  const owner = s => { const x = cxRow(s), o = x?.owner || pol.owners?.[s.name] || (A.agents.includes('default') ? 'default' : A.agents[0]); return esc(A.agentName(o) || o); };
+  // the same words Connections uses: which agents have it on (Everyone, Only Donna, Nobody); else who may have it
+  const users = s => { const x = cxRow(s); if (x) return esc(sharedWord(A, x.users, (pol.cx.agents || A.agents).length)); const l = pol.restricted?.[s.name]; return Array.isArray(l) && l.length ? esc(l.length > 2 ? `${A.agentName(l[0])} and ${plural(l.length - 1, 'more')}` : l.map(a => A.agentName(a)).join(', ')) : 'Everyone'; };
   const rows = cats.flatMap(c => {
     const inC = shown.filter(s => (s.category || 'other') === c), open = S.q ? true : S.open[c] ?? (cats.length < 4 || cats.indexOf(c) < 2);
     return [{ cls: 'grp', c: [`<button type="button" data-fold="${esc(c)}" aria-expanded="${open}">${icon('down', 'chev')}${icon('folder')}<span>${esc(pretty(c))}</span><span class="count">${inC.length}</span></button>`, '', '', ''] },
-      ...inC.map(s => ({ a: `data-in="${esc(c)}" data-open="${esc(s.name)}" tabindex="0"${open ? '' : ' hidden'}`, cls: 'click', c: [`<span class="two sk-name"><span>${esc(s.name)}</span><small>${esc(dot(s.description || ''))}</small></span>`, owner(s), users(s), skillTag(s)] }))];
+      ...inC.map(s => ({ a: `data-in="${esc(c)}" data-open="${esc(s.name)}" tabindex="0"${open ? '' : ' hidden'}`, cls: 'click', c: [`<span class="two sk-name"><span>${nameWithSlug(s.name)}</span><small>${esc(dot(s.description || ''))}</small></span>`, owner(s), users(s), skillTag(s)] }))];
   });
   const tbl = rows.length ? table([{ l: 'Skill' }, { l: 'Belongs to', mid: 1 }, { l: 'Who can use', mid: 1 }, { l: 'Status', end: 1 }], rows, { cls: 'sk-tbl' })
     : S.q ? `<div class="card-body">${empty(`No skill matches ${esc(S.q)}.`, 'Try fewer letters, or find one in the catalog.', 'search')}</div>` : '';
   el.innerHTML = head(esc(title), esc(sub)) + tabsHtml
-    + (list.length ? `<div class="tools-row">${scopes('sk', [['all', 'All', list.length], ['own', 'Added on this OS', own.length], ['built', 'Built in', list.length - own.length]], S.scope)}<span class="grow"></span>${ups ? btn(`Update ${ups === 1 ? 'It' : 'All ' + ups}`, { icon: 'refresh', act: 'update-all' }) : ''}</div>`
+    + (list.length ? `<div class="tools-row">${scopes('sk', [['all', 'All', list.length], ['own', 'Added on this OS', own.length], ['built', 'Built in', list.length - own.length]].filter(x => x[0] === 'all' || x[2]), S.scope)}<span class="grow"></span>${ups ? btn(`Update ${ups === 1 ? 'It' : 'All ' + ups}`, { icon: 'refresh', act: 'update-all' }) : ''}</div>`
       + card(null, tbl || `<div class="card-body">${empty('Nothing here.', S.scope === 'own' ? 'No skill was added on this OS yet.' : 'No built-in skill is installed.', 'sparkle')}</div>`, { flush: true, foot: '<span class="card-note">Turning a skill off for one agent is on that agent’s Abilities tab.</span>' })
       : card(null, empty(`${esc(name)} has no skills of its own yet.`, 'Built-in skills still work. Add one from the catalog.', 'sparkle', '', btn('Find More Skills', { href: A.href('abilities', 'skills', 'find') }))));
   wireFolds(el); el._abWire?.();
@@ -99,7 +102,7 @@ function installed(A, r, el, agent, list, pol, tabsHtml) {
 async function openSkill(A, r, el, agent, s, owner, users) {
   if (!s) return;
   let mode = 'preview', text = null;
-  const d = drawerOf(A, { title: esc(s.name + '.'), sub: esc(dot(s.description || '')), label: s.name, body: skLines(5) });
+  const d = drawerOf(A, { title: esc(friendly(s.name) + '.'), sub: esc(dot(s.description || '')), label: friendly(s.name), body: skLines(5) });
   const body = d.querySelector('.drawer-body'), foot = d.querySelector('.drawer-foot');
   const paint = () => {
     body.innerHTML = `<div class="ab-form">${kv([['Status', skillTag(s)], ['Belongs to', owner(s)], ['Who can use', users(s)], ['Came from', builtIn(s) ? 'Built in' : 'Added on this OS'], ['Folder', esc(pretty(s.category))], ['Version', esc(s.version ? s.version + (s.update_available ? ', an update is ready' : '') : 'Not given')], ['Changed', esc(s.updated_at || s.installed_at || s.modified_at ? dmy(s.updated_at || s.installed_at || s.modified_at) : 'Not known')]])}
@@ -120,7 +123,7 @@ async function openSkill(A, r, el, agent, s, owner, users) {
     if (b.dataset.act === 'cancel') { mode = 'preview'; paint(); }
     if (b.dataset.act === 'save') { const t = body.querySelector('textarea').value; if (await A.act(b, () => A.h('/skills/content', agent, { method: 'PUT', body: { name: s.name, content: t } }), 'Saved.') !== undefined) { text = t; mode = 'preview'; paint(); } }
     if (b.dataset.act === 'up' && await A.act(b, () => A.h('/skills/hub/update', agent, { method: 'POST', body: { name: s.name } }), 'Updated.') !== undefined) { d.querySelector('[data-close]')?.click(); render(A, r, el); }
-    if (b.dataset.act === 'rm' && await A.confirm({ title: `Uninstall ${s.name}?`, body: `${A.agentName(agent)} stops using it at once. Chats that used it keep their answers.`, yes: 'Uninstall' })
+    if (b.dataset.act === 'rm' && await A.confirm({ title: `Uninstall ${friendly(s.name)}?`, body: `${A.agentName(agent)} stops using it at once. Chats that used it keep their answers.`, yes: 'Uninstall' })
       && await A.act(b, () => A.h('/skills/hub/uninstall', agent, { method: 'POST', body: { name: s.name } }), 'Uninstalled.') !== undefined) { d.querySelector('[data-close]')?.click(); render(A, r, el); }
   };
 }
@@ -246,7 +249,7 @@ async function find(A, r, el, agent, mine, tabsHtml) {
       el.querySelector('#hub-cats').innerHTML = cats.length > 1 ? scopes('hubc', [['popular', 'Popular'], ...cats.map(c => [c, pretty(c), res.filter(x => x.category === c).length])], S.hub.cat) : '';
       const shown = res.filter(x => S.hub.cat === 'popular' || x.category === S.hub.cat);
       el.querySelector('#hub-q').placeholder = j.total ? `Search ${Number(j.total).toLocaleString('en-US')} skills` : 'Search skills';
-      list.innerHTML = shown.length ? shown.map(x => { const got = inst[x.identifier] || has.has(x.name); return `<button type="button" class="card hub-card" data-hub="${esc(x.identifier)}"><span class="hub-top"><b>${esc(x.name)}</b>${got ? tag('Installed', 'pos') : `<span class="btn btn-sm">Install</span>`}</span><span class="hub-say">${esc(dot(x.description || ''))}</span><small>${esc([x.trust_level === 'official' ? 'aqeelOS catalog' : pretty(x.source), x.installs ? `${Number(x.installs).toLocaleString('en-US')} installs` : ''].filter(Boolean).join(', '))}</small></button>`; }).join('')
+      list.innerHTML = shown.length ? shown.map(x => { const got = inst[x.identifier] || has.has(x.name); return `<button type="button" class="card hub-card" data-hub="${esc(x.identifier)}"><span class="hub-top"><b>${nameWithSlug(x.name)}</b>${got ? tag('Installed', 'pos') : `<span class="btn btn-sm">Install</span>`}</span><span class="hub-say">${esc(dot(x.description || ''))}</span><small>${esc([x.trust_level === 'official' ? 'aqeelOS catalog' : pretty(x.source), x.installs ? `${Number(x.installs).toLocaleString('en-US')} installs` : ''].filter(Boolean).join(', '))}</small></button>`; }).join('')
         : `<div class="card hub-none">${empty(S.hub.q ? `No skill matches ${esc(S.hub.q)}.` : 'The catalog is empty.', `Try fewer words, or ask ${esc(name)} to learn one from a chat.`, 'search')}</div>`;
     } catch (e) { if (my === seq) list.innerHTML = `<div class="hub-none">${A.fail('the catalog', e)}</div>`; }
   };
@@ -263,7 +266,7 @@ async function find(A, r, el, agent, mine, tabsHtml) {
 async function hubDrawer(A, agent, x, done) {
   if (!x) return;
   let tab = 'check', scan = null, text = null;
-  const d = drawerOf(A, { title: esc(x.name), sub: esc(`${dot(x.description || '')} From ${x.trust_level === 'official' ? 'the aqeelOS catalog' : pretty(x.source)}.`), label: x.name, body: skLines(5) });
+  const d = drawerOf(A, { title: esc(friendly(x.name) + "."), sub: esc(`${dot(x.description || '')} From ${x.trust_level === 'official' ? 'the aqeelOS catalog' : pretty(x.source)}.`), label: x.name, body: skLines(5) });
   const body = d.querySelector('.drawer-body'), foot = d.querySelector('.drawer-foot');
   const sev = s => s === 'high' || s === 'critical' ? 'neg' : s === 'medium' ? 'cau' : 'grey';
   const paint = () => {

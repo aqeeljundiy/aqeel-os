@@ -6,7 +6,7 @@
 // /ui/people/<id>/{password,email,signout,two-step-off,suspend}, /ui/people/share, /ui/people/invite[/<code>[/email|/renew]],
 // /ui/roles[/<id>].
 import { icon } from '../icons.js';
-import { esc, dmy, words, initials, toneOf, n0, listWords } from '../fmt.js';
+import { esc, dmy, words, initials, toneOf, n0, big, listWords } from '../fmt.js';
 import { head, tag, btn, icbtn, toggle, empty, skHead, sk } from '../ui.js';
 import { lower } from './lib.js';
 import { box, rows, pick, wireMenus, copy } from './system-lib.js';
@@ -21,10 +21,13 @@ export async function render(A, r, el) {
   await A.css('system');
   if (!A.isAdmin()) { el.innerHTML = `<div class="card">${empty('Only admins see People.', 'Ask an admin to change who can use aqeelOS.', 'key')}</div>`; return; }
   let q = '';
+  // the page's own search (class "search") is drawn before the bar is set, so the frame sees it and hides its own search
+  const find = () => `<div class="sy-toolrow"><label class="search sy-search">${icon('search')}<input type="search" id="p-q" placeholder="Find a person" aria-label="Find a person" value="${esc(q)}" autocomplete="off"></label></div>`;
+  el.innerHTML = skHead() + find();
   // the bar keeps Invite Someone; the search is the first row under the heading (the phone top bar rule)
   A.bar(btn('Invite Someone', { kind: 'dark', icon: 'plus', act: 'invite', attrs: 'data-main', cls: 'sy-barbtn' })).querySelector('[data-act="invite"]').addEventListener('click', () => invite(A, d, load));
   el.addEventListener('input', e => { if (e.target.id === 'p-q') { q = lower(e.target.value.trim()); filter(); } });
-  el.innerHTML = skHead() + `<div class="sy-split"><div class="stack">${['People.', 'Roles.', 'Waiting to join.'].map(t => `<section class="card"><div class="card-head"><h3>${t}</h3></div><div class="card-body">${sk(70)}${sk(55)}${sk(62)}</div></section>`).join('')}</div><div></div></div>`;
+  el.innerHTML = skHead() + find() + `<div class="sy-split"><div class="stack">${['People.', 'Roles.', 'Waiting to join.'].map(t => `<section class="card"><div class="card-head"><h3>${t}</h3></div><div class="card-body">${sk(70)}${sk(55)}${sk(62)}</div></section>`).join('')}</div><div></div></div>`;
   let d;
   const load = async () => {
     try { d = await A.ui('/people', { fresh: true }); } catch (e) { if (r.alive()) el.innerHTML = A.fail('people', e); return; }
@@ -50,7 +53,7 @@ export async function render(A, r, el) {
       const bits = [ag.length ? 'Chat with ' + listWords(ag) : 'No agents shared yet', ...caps.slice(0, 2).map(c => lowFirst(d.caps[c] || c))];
       return bits.join(', ');
     };
-    const limitOf = u => { const l = (u.roleId && d.roles[u.roleId] ? d.roles[u.roleId].limit : u.limit); return l?.tokens ? n0(l.tokens) + ' tokens' : 'None'; };
+    const limitOf = u => { const l = (u.roleId && d.roles[u.roleId] ? d.roles[u.roleId].limit : u.limit); return l?.tokens ? big(l.tokens) + ' tokens' : 'None'; };
     const roleTag = u => u.disabled ? tag('Suspended', 'neg') : tag(roleOf(u), u.role === 'owner' ? 'blue' : 'grey');
     const waiting = inv.map(i => i.name || 'someone').filter(Boolean);
     const title = `${words(all.length)} ${all.length === 1 ? 'person uses' : 'people use'} aqeelOS${inv.length ? `, and ${listWords(waiting.slice(0, 2))}${waiting.length > 2 ? ' and others' : ''} ${inv.length === 1 ? 'has' : 'have'} not joined yet` : ''}.`;
@@ -58,13 +61,13 @@ export async function render(A, r, el) {
     const ppl = `<div class="tbl-wrap"><table class="tbl" id="sy-people"><thead><tr><th>Person</th><th>Role</th><th class="mid">Allowed to</th><th class="end">Daily limit</th><th></th></tr></thead><tbody>${all.map(u => {
       const can = u.role !== 'owner' && (owner || u.role !== 'admin');
       return `<tr data-q="${esc(lower(u.name + ' ' + u.username + ' ' + (u.email || '')))}"${can ? ` data-open="${esc(u.id)}" tabindex="0"` : ''}>
-        <td><span class="who">${face(u.name)}<span class="two"><span>${esc(u.name)}</span><small>${esc(u.username || u.email || '')}</small></span></span></td>
+        <td><span class="who">${face(u.name)}<span class="two"><span>${esc(u.name)}</span>${u.email ? `<small>${esc(u.email)}</small>` : ''}</span></span></td>
         <td>${roleTag(u)}</td><td class="mid wrap sy-dim">${esc(allowed(u))}</td><td class="end num">${esc(limitOf(u))}</td>
         <td class="end">${can ? icbtn('more', 'More for ' + u.name, { attrs: `data-menu="${esc(u.id)}"` }) : ''}</td></tr>`;
     }).join('')}</tbody></table></div><p class="sy-empty-line" id="sy-none" hidden>Nobody matches the search.</p>`;
 
-    const roleRows = [{ main: 'Admin.', sub: 'Everything but the owner’s own account and billing.', right: '<span class="sy-dim sy-r">May own any agent</span>' },
-      ...Object.entries(d.roles || {}).map(([id, ro]) => ({ main: esc(ro.name) + '.', sub: esc(roleSummary(ro, d.caps)), right: `<span class="sy-dim sy-r">May own ${ro.maxAgents ? words(ro.maxAgents).toLowerCase() + (ro.maxAgents === 1 ? ' agent' : ' agents') : 'no agent'}</span>${btn('Edit', { attrs: `data-role="${esc(id)}"` })}` }))];
+    const roleRows = [{ main: 'Admin.', sub: `Everything but ${A.me.role === 'owner' ? 'your' : esc((d.owner?.name || 'the main') + '’s')} own account and billing.`, right: '<span class="sy-acts sy-role-r"><span class="sy-dim sy-r">May own any agent</span></span>' },
+      ...Object.entries(d.roles || {}).map(([id, ro]) => ({ main: esc(ro.name) + '.', sub: esc(roleSummary(ro, d.caps)), right: `<span class="sy-acts sy-role-r"><span class="sy-dim sy-r">May own ${ro.maxAgents ? words(ro.maxAgents).toLowerCase() + (ro.maxAgents === 1 ? ' agent' : ' agents') : 'no agent'}</span>${btn('Edit', { attrs: `data-role="${esc(id)}"` })}</span>` }))];
 
     const invRows = [...inv.map(i => ({ lead: face(i.name || '?'), a: `data-q="${esc(lower((i.name || '') + ' ' + (i.email || '')))}"`, main: esc([i.name || 'Anyone with the link', i.email].filter(Boolean).join(', ')),
       sub: `Invited${i.by ? ' by ' + esc(i.by === 'owner' ? d.owner.name : (d.users.find(u => u.id === i.by)?.name || 'an admin')) : ''} as ${i.role === 'admin' ? 'an admin' : 'a ' + lower(d.roles[i.roleId]?.name || 'member')}. The link works for ${days(i.expires) === 1 ? 'one more day' : words(days(i.expires)).toLowerCase() + ' more days'}.`,
@@ -72,9 +75,9 @@ export async function render(A, r, el) {
       ...exp.map(i => ({ lead: face(i.name || '?'), main: esc(i.name || 'Anyone with the link'), sub: `The link expired on ${dmy(i.expired)}. Renew it to send the same link again.`, right: `${btn('Renew', { attrs: `data-renew="${esc(i.code)}"` })}` }))];
 
     el.innerHTML = head(title, 'Admins see this page. Each person has a role, what they are allowed to do, which models they may use and a daily limit. Agents are shared per person: can chat, can edit, or owner.')
-      + `<div class="sy-toolrow"><label class="search sy-search">${icon('search')}<input type="search" id="p-q" placeholder="Find a person" aria-label="Find a person" value="${esc(q)}" autocomplete="off"></label></div>`
+      + find()
       + `<div class="sy-split"><div class="stack">`
-      + box('People.', ppl, { flush: true, foot: '<span>Models and agents per person are in Edit Access. Click a person to open it.</span>' })
+      + box('People.', ppl, { flush: true, foot: '<span>Models and agents per person are in Edit Access. Open a person to change them.</span>' })
       + box('Roles.', rows(roleRows), { flush: true, right: btn('New Role', { attrs: 'data-role="new"' }) })
       + (invRows.length ? box('Waiting to join.', rows(invRows), { flush: true }) : box('Waiting to join.', `<p class="sy-empty-line">Nobody is waiting. Invite someone to give them a link that works once, for 7 days.</p>`))
       + `</div><div class="stack">`

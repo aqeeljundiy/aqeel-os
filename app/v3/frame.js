@@ -193,8 +193,9 @@ function paintTools() {
   const box = $('#bar-tools'); if (!box || !A.me) return;
   const s = stuck.items.length, b = bellCount(), ph = phone(), n = ph ? s + b : b, own = !!document.querySelector('#bar-extra .search, #page .search');
   scrMod().then(m => { box.querySelectorAll('[data-tb=box],[data-tb=mine]').forEach(x => x.setAttribute('aria-pressed', String(m.isOpen() === x.dataset.tb))); });
-  const sb = (v, ic, label) => `<button class="icbtn tb-wide tb-scr" type="button" data-tb="${v}" aria-label="${label}" title="${label}" aria-pressed="false">${icon(ic)}</button>`;
-  box.innerHTML = (A.can('chat') ? sb('box', 'image', "The agent's screen on the AI box") + sb('mine', 'globe', 'My browser, where agents work in your own Chrome') : '')
+  // round 2: the two icons said nothing without a hover, so on a wide screen each carries a short word
+  const sb = (v, ic, label, word) => `<button class="icbtn tb-wide tb-scr" type="button" data-tb="${v}" aria-label="${label}" title="${label}" aria-pressed="false">${icon(ic)}<span class="tb-l" aria-hidden="true">${word}</span></button>`;
+  box.innerHTML = (A.can('chat') ? sb('box', 'image', "The agent's screen on the AI box", 'Box screen') + sb('mine', 'globe', 'My browser, where agents work in your own Chrome', 'My browser') : '')
     + (s && !ph ? `<button class="tb-btn tb-stuck" type="button" data-tb="stuck" aria-label="${plural(s, 'thing', 'things')} stuck" title="Things stuck">${icon('warn')}<span class="tb-n">${nfmt(s)}</span></button>` : '')
     + `<button class="tb-btn tb-bell${n ? '' : ' none'}" type="button" data-tb="bell" aria-label="${n ? plural(n, 'notification') : 'Notifications'}" title="Notifications">${icon('bell')}${n ? `<span class="tb-n${ph && s ? '' : ' blue'}">${nfmt(n)}</span>` : ''}</button>`
     + (own ? '' : `<button class="icbtn tb-wide" type="button" data-tb="search" aria-label="Search" title="Search, Ctrl K">${icon('search')}</button>`);
@@ -230,6 +231,9 @@ async function checkBanners() {
     A.profiles = profs.profiles;
     const off = profs.profiles.filter(p => p.gateway_running === false), on = profs.profiles.filter(p => p.gateway_running !== false);
     A._boxN = off.length; A.setCount('box', off.length, true); A.setCount('box/running', off.length, true);
+    // round 2: the badge counts what the AI box pages call "needs you" (a channel offline, could not start), so the menu
+    // says 2 when Overview says "two agents need you"
+    import('./pages/box-lib.js').then(async m => { if (!A.agents?.length) return; const n = m.needCount(await m.statuses(A)); A._boxN = n; A.setCount('box', n, true); A.setCount('box/running', n, true); }).catch(() => {});
     if (off.length) out.push({ key: 'agents-off', level: off.length, tone: 'neg', icon: 'warn', text: on.length ? `Only ${listWords(on.slice(0, 3).map(p => A.agentName(p.name)))}${on.length > 3 ? ' and others are' : on.length > 1 ? ' are' : ' is'} answering. ${listWords(off.slice(0, 3).map(p => A.agentName(p.name)))}${off.length > 3 ? ' and others' : ''} stopped.` : 'No agent is answering. They all stopped.', action: { label: 'Fix on Health', href: '#/system/health' } });
   }
   // the AI box running out of memory (box-routes.mjs /ui/box)
@@ -437,16 +441,38 @@ function foldBar() {
   kids.forEach(k => k.classList.remove('ph-hide', 'ph-main'));
   const acts = kids.filter(k => k.matches('button, a') && !k.hidden && !k.matches('.search, [data-keep-wide]'));
   const main = acts.find(k => k.matches('[data-main]')) || (acts.length === 1 ? acts[0] : null);
-  const fold = phone() && (acts.length > 1);
-  if (phone()) kids.forEach(k => { if (fold || k !== main) k.classList.add('ph-hide'); else k.classList.add('ph-main'); });
-  more.hidden = !fold;
-  more.onclick = () => A.popover(more, [main, ...acts.filter(k => k !== main)].filter(Boolean).map(k => ({ label: label(k), danger: k.matches('.danger, [data-danger]'), run: () => k.click() })), { title: 'More for this page.' });
+  // a lone action with no icon would show as an empty 44 px square on a phone (round 2: New Webhook, Save Rules, Invite),
+  // so it goes into the ⋯ sheet instead: one main action in the bar, everything else in ⋯, never dropped
+  const fold = phone() && (acts.length > 1 || (acts.length === 1 && !acts[0].querySelector('svg, .ic-slot')));
+  // round 2: the main action stays in the bar when it has an icon, and only the rest go into ⋯ ("never drop it")
+  const keep = fold && main && main.matches('[data-main]') && main.querySelector('svg, .ic-slot') ? main : null;
+  if (phone()) kids.forEach(k => { if (k === keep || (!fold && k === main)) k.classList.add('ph-main'); else k.classList.add('ph-hide'); });
+  const rest = [main, ...acts.filter(k => k !== main)].filter(k => k && k !== keep);
+  more.hidden = !fold || !rest.length;
+  const sheet = list => () => A.popover(more, list.filter(Boolean).map(k => ({ label: label(k), danger: k.matches('.danger, [data-danger]'), run: () => k.click() })), { title: 'More for this page.' });
+  more.onclick = sheet(rest);
+  more.classList.remove('fit-on');
+  if (phone()) return;
+  // round 2 (768 wide: "Automations /" with the name gone, "AI box / Ba"): on a computer or tablet the extra buttons
+  // fold into ⋯ one by one, last first, only while they would cut the page title; the main action goes last
+  kids.forEach(k => k.classList.remove('fit-hide'));
+  const cr = $('#crumb');
+  const cut = () => !!cr && (cr.scrollWidth > cr.clientWidth + 1 || [...cr.querySelectorAll('.cur, .cur *')].some(e => e.scrollWidth > e.clientWidth + 1));
+  if (!cut()) return;
+  const hid = [];
+  for (const k of [...acts.filter(k => k !== main).reverse(), main].filter(Boolean)) {
+    k.classList.add('fit-hide'); hid.unshift(k); more.hidden = false; more.classList.add('fit-on');
+    if (!cut()) break;
+  }
+  more.onclick = sheet(hid);
 }
 let foldObs = null;
 function watchBar() {
   const ex = $('#bar-extra'); if (!ex || foldObs) return;
-  foldObs = new MutationObserver(() => { foldBar(); paintTools(); }); foldObs.observe(ex, { childList: true });
+  foldObs = new MutationObserver(() => { foldBar(); paintTools(); setTimeout(foldBar, 250); }); foldObs.observe(ex, { childList: true });
   matchMedia('(max-width: 640px)').addEventListener('change', () => { foldBar(); paintTools(); });
+  let rt = 0; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(foldBar, 120); });
+  const cr = $('#crumb'); if (cr) new MutationObserver(() => requestAnimationFrame(foldBar)).observe(cr, { childList: true, subtree: true, characterData: true });
 }
 
 // ---------------------------------------------------------------- start: wire the buttons, then keep the counts fresh
@@ -461,7 +487,7 @@ export function initFrame(app) {
   $('#account').addEventListener('click', openAccount);
   // Rupiah unless the person picked dollars (21 Dec 2026: the boards are in Rp, and US dollars was ticked while pages showed Rp)
   A.currency = (() => { try { return localStorage.getItem('hui-currency') || ''; } catch (e) { return ''; } })() || 'IDR';
-  A.openProfile = openProfile; A.openStuck = openStuck; A.openBell = openBell; A.foldBar = () => foldBar();
+  A.openProfile = openProfile; A.openStuck = openStuck; A.openBell = openBell; A.foldBar = () => { foldBar(); setTimeout(foldBar, 250); setTimeout(foldBar, 900); }; document.fonts?.ready.then(() => foldBar());
   // aqeelOS installs as an app (board Phone Install): the browser offers it once; More and search then list Add to Home Screen
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); A.install = async () => { e.prompt(); await e.userChoice.catch(() => {}); A.install = null; }; });
   addEventListener('appinstalled', () => { A.install = null; });

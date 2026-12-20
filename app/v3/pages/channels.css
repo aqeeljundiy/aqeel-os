@@ -5,7 +5,7 @@
 .ch-more .ic { width: 14px; height: 14px; }
 .banner[data-tone="neg"] { background: var(--neg-t); color: var(--neg); }
 .banner .btn-dark { color: #fff; }
-.ch-add-grid { display: grid; gap: 16px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ch-add-grid { display: grid; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ch-add { display: flex; flex-direction: column; gap: 12px; padding: 16px; min-width: 0; }
 .ch-add-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .ch-add-say { font-size: 13px; color: var(--ink2); flex: 1; }
@@ -100,3 +100,11 @@
 .ch-qr-t { min-height: 18px; font-size: 12px; color: var(--ink3); text-align: center; max-width: 192px; }
 .ch-qr-img:has(.ch-err) { height: auto; min-height: 192px; }
 @media (max-width: 640px) { .ch-qr-box { align-self: center; } }
+
+/* the Channel column folds into the agent cell whenever the table is too narrow to show it (audit round 2: at 768
+   the column was hidden and the rows read "Donna, Chief of staff" three times) */
+@container tbl (max-width: 720px) {
+  .ch-list .ch-ph { display: inline; }
+  .ch-list small.ch-ph { display: block; }
+  .ch-list .tbl td:first-child small:not(.ch-ph) { display: none; }
+}

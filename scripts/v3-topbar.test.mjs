@@ -16,7 +16,7 @@ test('the bar has a ⋯ for folded page buttons, and a phone fold that keeps one
   const f = read('frame.js');
   assert.match(f, /function foldBar\(\)/);
   assert.match(f, /\[data-main\]/);
-  assert.match(f, /fold \|\| k !== main/);
+  assert.match(f, /if \(k === keep \|\| \(!fold && k === main\)\) k\.classList\.add\('ph-main'\)/);
   const css = read('aqeelos.css');
   assert.match(css, /\.bar-extra \.ph-hide \{ display: none !important; \}/);
   assert.match(css, /\.bar-tools \.tb-wide, \.bar-tools \.tb-stuck \{ display: none; \}/);

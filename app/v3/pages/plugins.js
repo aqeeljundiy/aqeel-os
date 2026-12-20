@@ -8,7 +8,7 @@ import { icon } from '../icons.js';
 import { esc, plural, words, wordsLow } from '../fmt.js';
 import { head, card, btn, tag, empty, skHead, skLines, table, field } from '../ui.js';
 import { bar, dot } from './lib.js';
-import { linkTabs, agentPick, abAgent, wireFolds, line, ctl, wireCtl, plainName } from './abilities-kit.js';
+import { linkTabs, agentPick, abAgent, wireFolds, line, ctl, wireCtl, friendly as plainName, nameWithSlug } from './abilities-kit.js';
 
 const stTag = p => p.update_available ? tag('Update ready', 'blue') : p.runtime_status === 'enabled' || p.enabled ? tag('On', 'pos') : p.runtime_status === 'error' ? tag('Broken', 'neg') : tag('Off', 'grey');
 
@@ -30,7 +30,7 @@ export async function render(A, r, el) {
   const title = list.length ? `${words(list.length)} ${list.length === 1 ? 'plugin is' : 'plugins are'} installed${ups ? `, and ${wordsLow(ups)} ${ups === 1 ? 'has' : 'have'} an update` : ''}.` : `${A.agentName(agent)} has no plugins yet.`;
   const own = list.filter(p => p.source !== 'bundled'), built = list.filter(p => p.source === 'bundled');
   const grp = (key, label, l) => l.length ? [{ cls: 'grp', c: [`<button type="button" data-fold="${key}" aria-expanded="true">${icon('down', 'chev')}${icon('folder')}<span>${esc(label)}</span><span class="count">${l.length}</span></button>`, '', '', ''] },
-    ...l.map(p => ({ a: `data-in="${key}"`, c: [`<span class="two"><span>${esc(plainName(p.name))}</span><small>${esc(dot(p.description || ''))}</small></span>`, esc(p.source === 'bundled' ? 'Built in' : p.source === 'git' ? 'GitHub' : 'This box'), `${stTag(p)}`, `<span class="ab-end">${p.can_remove || p.can_update_git || p.has_dashboard_manifest ? '' : ''}<button class="icbtn" type="button" data-menu="${esc(p.name)}" aria-label="More for ${esc(p.name)}" aria-haspopup="menu">${icon('more')}</button></span>`] }))] : [];
+    ...l.map(p => ({ a: `data-in="${key}"`, c: [`<span class="two"><span>${nameWithSlug(p.name)}</span><small>${esc(dot(p.description || ''))}</small></span>`, esc(p.source === 'bundled' ? 'Built in' : p.source === 'git' ? 'GitHub' : 'This box'), `${stTag(p)}`, `<span class="ab-end">${p.can_remove || p.can_update_git || p.has_dashboard_manifest ? '' : ''}<button class="icbtn" type="button" data-menu="${esc(p.name)}" aria-label="More for ${esc(plainName(p.name))}" aria-haspopup="menu">${icon('more')}</button></span>`] }))] : [];
   el.innerHTML = head(esc(title), 'A plugin adds tools, skills or a page to aqeelOS. Rescan looks for plugins copied onto the box by hand.') + tabs
     + (list.length ? card(null, table([{ l: 'Plugin' }, { l: 'From', mid: 1 }, { l: 'State' }, { l: '', end: 1, w: 56 }], [...grp('own', `${A.agentName(agent)}’s plugins`, own), ...grp('built', 'Everyone’s plugins', built)], { cls: 'pl-tbl' }), { flush: true, foot: '<span class="card-note">Turning a plugin off changes only this agent.</span>' })
       : card(null, empty('Nothing is installed.', 'Install one from GitHub or the catalog.', 'bolt', '', btn('Browse', { href: base + '/browse' }))));
@@ -65,9 +65,9 @@ async function browse(A, r, el, agent, mine, tabs) {
   try { cat = await A.h('/dashboard/plugins/catalog', agent); } catch (e) { box.innerHTML = card('The catalog.', A.fail('the catalog', e)); }
   if (cat && r.alive()) {
     const l = cat.entries || [];
-    box.innerHTML = card('The catalog.', l.length ? `<div class="ch-rows">${l.map(x => line('', esc(plainName(x.name)), esc(dot(x.description || '')), has.has(x.name) ? (mine.find(p => p.name === x.name)?.update_available ? btn('Update', { attrs: `data-up="${esc(x.name)}"` }) : tag('Installed', 'pos')) : x.installed ? btn(`Turn On for ${A.agentName(agent)}`, { attrs: `data-on="${esc(x.name)}"` }) : btn('Install', { attrs: `data-cat="${esc(x.name)}"` }))).join('')}</div>` : `<div class="card-body">${empty('The catalog is empty.', 'Install one from GitHub instead.', 'bolt')}</div>`, { flush: true });
+    box.innerHTML = card('The catalog.', l.length ? `<div class="ch-rows">${l.map(x => line('', nameWithSlug(x.name), esc(dot(x.description || '')), has.has(x.name) ? (mine.find(p => p.name === x.name)?.update_available ? btn('Update', { attrs: `data-up="${esc(x.name)}"` }) : tag('Installed', 'pos')) : x.installed ? btn(`Turn On for ${A.agentName(agent)}`, { attrs: `data-on="${esc(x.name)}"` }) : btn('Install', { attrs: `data-cat="${esc(x.name)}"` }))).join('')}</div>` : `<div class="card-body">${empty('The catalog is empty.', 'Install one from GitHub instead.', 'bolt')}</div>`, { flush: true });
   }
-  const install = (b, body, what) => A.act(b, () => A.h('/dashboard/agent-plugins/install', agent, { method: 'POST', body }), `${what} installed.`);
+  const install = (b, body, what) => A.act(b, () => A.h('/dashboard/agent-plugins/install', agent, { method: 'POST', body }), `${plainName(what)} installed.`);
   el.onclick = async e => {
     const c = e.target.closest('[data-cat]'); if (c) { if (await install(c, { identifier: '', catalog_name: c.dataset.cat, force: false, enable: false }, c.dataset.cat) !== undefined) render(A, r, el); return; }
     const u = e.target.closest('[data-up]'); if (u) return update(A, agent, u.dataset.up, () => render(A, r, el));

@@ -48,6 +48,8 @@ export async function render(A, r, el) {
   const ramCard = card('What uses RAM.', bad(box)
     ? empty('The box did not say what uses its RAM.', esc(plainErr(box.err, 'The box')), 'cpu', 'cau')
     : parts.length ? `<div class="bx-meters"><p>Near the limit the box stops the biggest program, often a browser or a reply in progress.${kills ? ` It has done that ${kills === 1 ? 'once' : kills === 2 ? 'twice' : kills + ' times'} since the box started.` : ''}</p>${parts.slice(0, 6).map(p => meter(esc(p.name), gb(p.bytes), '', of ? p.bytes / of : 0)).join('')}</div>`
+      // no breakdown: show the same total as the RAM tile, and say plainly why there is no list by program
+      : sm.total ? `<div class="bx-meters"><p>The box sent only its total, not what each program uses. A list by program needs the box to run aqeelOS under its own memory limit.</p>${meter('In use', gb(sm.used), 'of ' + gb(sm.total), sm.used / sm.total)}${Number.isFinite(sm.available) ? meter('Free', gb(sm.available), '', sm.available / sm.total, 'pos') : ''}</div>`
       : empty('The box did not send its memory parts.', 'Read the box again in a minute. aqeelOS reads them from the box\'s memory limit.', 'cpu'),
   { right: mem ? `<span class="card-note">${gb(mem.limit)} of its own</span>` : '' });
 

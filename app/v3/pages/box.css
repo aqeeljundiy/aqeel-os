@@ -208,3 +208,18 @@
 .bx-con-top .btn:hover { background: #ffffff24; }
 .bx-con-top .btn .chev { opacity: .7; }
 @media (max-width: 640px) { .bx-con-top .btn { min-height: 44px; } }
+
+/* Access, the SSH keys on a phone: each key is a block, its name and type on top, its fingerprint and buttons under it,
+   so no button is cut at the card's edge (the table ran 40 px past a 375 px screen) */
+@media (max-width: 640px) {
+  .tbl.bx-keys thead { display: none; }
+  .tbl.bx-keys, .tbl.bx-keys tbody { display: block; }
+  .tbl.bx-keys tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .tbl.bx-keys tr:first-child { border-top: 0; }
+  .tbl.bx-keys td, .tbl.bx-keys td:has(> .two) { display: block; padding: 0; border: 0; height: auto; width: auto; max-width: none; min-width: 0; white-space: normal; }
+  .tbl.bx-keys td:first-child { flex: 1 1 100%; }
+  .tbl.bx-keys td.mid { display: block; font-size: 12px; color: var(--ink3); flex: 1 1 100%; }
+  .tbl.bx-keys td.end { flex: 1 1 100%; text-align: left; }
+  .tbl.bx-keys .bx-end { justify-content: flex-start; flex-wrap: wrap; }
+  .tbl.bx-keys .btn { min-height: 44px; }
+}

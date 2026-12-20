@@ -19,9 +19,6 @@ const stTag = a => { const [l, t] = ST[a.status] || [a.status, 'grey']; return t
 const host = u => String(u || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
 const isPhone = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)) || matchMedia('(hover:none) and (pointer:coarse)').matches;
 const isMac = () => /Mac/i.test(navigator.platform || navigator.userAgent);
-// the Build / Live switch on top of the project list (boards Code Build and Code Browser)
-const sw = (A, on) => `<nav class="seg seg-nav cd-sw" aria-label="Code">${[['build', 'Build', A.href('code')], ['live', 'Live', A.href('code', 'live')]].map(([id, l, h]) => `<a href="${h}"${id === on ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
-const sideFoot = A => (A.isAdmin() ? `<div class="cd-side-foot"><a class="txtbtn" href="${A.href('code', 'apps')}">${icon('website')}<span>All apps</span></a></div>` : '');
 // a date for people: today 09:12, yesterday 18:40, 19 Dec
 const pubAt = t => { const w = String(when(t)); return w === clock(t) ? 'today ' + clock(t) : /^yesterday/i.test(w) ? 'yesterday ' + clock(t) : dm(t); };
 const seen = () => { try { return localStorage.getItem('aq-code-seen') === '1'; } catch { return false; } };
@@ -46,8 +43,8 @@ async function build({ A, r, el, tabs }, handoff) {
     const mineBox = `<div class="stack" id="cdMine">${card('Your live apps.', skLines(3), { flush: false })}</div>`;
     el.innerHTML = phone ? tabs + head('Code runs on a computer.') + '<p class="cd-explain">Code opens your project folders and runs commands, so it needs aqeelOS Code on a computer. Send yourself the link and open it there.</p>'
       + `<div class="stack"><button class="btn btn-dark cd-send" type="button" data-act="cd-send">${icon('up')}<span>Send the Link to My Computer</span></button>${mineBox}</div><p class="cd-foot">Apps open from here. Publishing and code changes happen on the computer.</p>`
-      : `<div class="cd-build cd-browse"><aside class="cd-side"><div class="cd-side-top">${sw(A, 'build')}</div><p class="cd-hint">Your projects and chats show here when Code runs in the aqeelOS app on this computer.</p>${sideFoot(A)}</aside>
-        <section class="cd-main cd-scroll">${head('Code opens only in the aqeelOS app.', 'This is a browser, and a browser cannot open the folders on your computer. Install the app once, then open Code from it. Your projects and chats are the same there.')}<div class="wide-l cd-grid"><div class="stack">${lockCard()}</div>${mineBox}</div></section></div>`;
+      // one tab set at every width (audit round 2): Build, Live, All apps on top; the two cards side by side, one height
+      : tabs + head('Code opens only in the aqeelOS app.', 'This is a browser, and a browser cannot open the folders on your computer. Install the app once, then open Code from it. Your projects and chats are the same there.') + `<div class="cd-pair">${lockCard()}${mineBox}</div>`;
     wireDownloads(A, el);
     el.querySelector('[data-act="cd-send"]')?.addEventListener('click', () => sendLink(A));
     try { const d = await A.ui('/apps'); if (!r.alive()) return; const box = el.querySelector('#cdMine'); const mine = (d.apps || []).filter(a => a.mine || !d.admin);
@@ -57,7 +54,7 @@ async function build({ A, r, el, tabs }, handoff) {
   }
   // in the aqeelOS app: Code from this computer in a frame, its projects and chats beside it
   let st = { projects: [], project: '', chat: '' }, state = 'wait', q = '', filter = 'All', open = {}, last = 0, timer = 0, beat = 0, old = [];
-  el.innerHTML = `<div class="cd-build"><aside class="cd-side" id="cdSide"></aside><section class="cd-main"><div class="cd-state" id="cdState"></div><iframe class="cd-frame" title="aqeelOS Code" allow="local-network-access; clipboard-read; clipboard-write; microphone" hidden></iframe></section></div>`;
+  el.innerHTML = tabs + `<div class="cd-build"><aside class="cd-side" id="cdSide"></aside><section class="cd-main"><div class="cd-state" id="cdState"></div><iframe class="cd-frame" title="aqeelOS Code" allow="local-network-access; clipboard-read; clipboard-write; microphone" hidden></iframe></section></div>`;
   const f = el.querySelector('iframe'), post = m => f.contentWindow?.postMessage(m, APP);
   const say = () => {
     const box = el.querySelector('#cdState'); if (!box) return;
@@ -73,17 +70,17 @@ async function build({ A, r, el, tabs }, handoff) {
     else if (s === 'prompt') { b.hidden = false; b.textContent = 'When the app runs, the browser asks whether aqeelOS may reach apps on this computer. Choose Allow.'; } };
   const side = () => {
     const box = el.querySelector('#cdSide'); if (!box) return;
-    if (state !== 'on') { box.innerHTML = `<div class="cd-side-top">${sw(A, 'build')}</div>` + (state === 'lock' ? '<p class="cd-hint">Your projects show here once Code runs on this computer.</p>' : skLines(5)) + sideFoot(A); return; }
+    if (state !== 'on') { box.innerHTML = state === 'lock' ? '<p class="cd-hint">Your projects show here once Code runs on this computer.</p>' : skLines(5); return; }
     const t = q.toLowerCase(), all = st.projects || [];
     const chats = p => (p.chats || []).filter(c => (!t || (c.title + ' ' + p.name).toLowerCase().includes(t)) && (filter !== 'Active' || c.busy) && (filter !== 'Unread' || c.unread)).sort((a, b) => (b.updated || 0) - (a.updated || 0));
     const cnt = k => all.reduce((s, p) => s + (p.chats || []).filter(c => k === 'All' || (k === 'Active' ? c.busy : c.unread)).length, 0);
-    box.innerHTML = `<div class="cd-side-top">${sw(A, 'build')}<button class="txtbtn" type="button" data-act="cd-new">${icon('plus')}<span>New Chat</span></button></div>
+    box.innerHTML = `<div class="cd-side-top"><button class="txtbtn" type="button" data-act="cd-new">${icon('plus')}<span>New Chat</span></button></div>
       <label class="search cd-q">${icon('search')}<input type="search" id="cdQ" placeholder="Find a chat" aria-label="Find a chat" value="${esc(q)}" autocomplete="off"></label>
       <div class="cd-flt" role="tablist">${['All', 'Active', 'Unread'].map(k => `<button type="button" role="tab" data-f="${k}" aria-selected="${filter === k}">${k} <span class="num">${cnt(k)}</span></button>`).join('')}</div>
       <div class="cd-tree">${all.map(p => { const o = open[p.id] ?? p.id === st.project, cs = chats(p); if (t && !cs.length && !p.name.toLowerCase().includes(t)) return '';
         return `<button class="cd-p" type="button" data-proj="${esc(p.id)}" aria-expanded="${o}">${icon(o ? 'down' : 'right', 'cd-chev')}${icon('folder')}<span>${esc(p.name)}</span><small class="num">${cs.length || ''}</small></button>
           ${o ? cs.map(c => `<button class="cd-c" type="button" data-p="${esc(p.id)}" data-c="${esc(c.id)}"${c.id === st.chat ? ' aria-current="true"' : ''}><span>${esc(String(c.title || '').trim() || 'New chat')}</span>${c.busy ? '<span class="wring" aria-label="Working"></span>' : c.unread ? `<span class="cd-unread num">${c.unread === true ? 1 : c.unread}</span>` : ''}</button>`).join('') || '<p class="cd-hint cd-in">No chats yet.</p>' : ''}`; }).join('') || empty('No projects yet.', 'Make a project, or open a folder on this computer.', 'folder', '', btn('New Project', { act: 'cd-newproj', cls: 'btn-sm' }))}</div>
-      <div class="cd-side-foot"><button class="txtbtn" type="button" data-act="cd-newproj">${icon('plus')}<span>New Project</span></button>${old.length ? `<button class="txtbtn" type="button" data-act="cd-old">${icon('key')}<span>Old Code sign-ins</span><small class="num">${old.length}</small></button>` : ''}${A.isAdmin() ? `<a class="txtbtn" href="${A.href('code', 'apps')}">${icon('website')}<span>All apps</span></a>` : ''}</div>`;
+      <div class="cd-side-foot"><button class="txtbtn" type="button" data-act="cd-newproj">${icon('plus')}<span>New Project</span></button>${old.length ? `<button class="txtbtn" type="button" data-act="cd-old">${icon('key')}<span>Old Code sign-ins</span><small class="num">${old.length}</small></button>` : ''}</div>`;
     box.querySelector('#cdQ').addEventListener('input', e => { q = e.target.value; const pos = e.target.selectionStart; side(); const n = el.querySelector('#cdQ'); n.focus(); n.setSelectionRange(pos, pos); });
   };
   const lock = () => { if (!r.alive()) return; state = 'lock'; say(); side(); clearTimeout(timer); timer = setTimeout(start, 6000); };

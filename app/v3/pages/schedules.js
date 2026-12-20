@@ -41,6 +41,8 @@ export function dayWord(v, withTime = true) {
 export const runTs = x => (x.t > 1e12 ? x.t / 1000 : x.t);
 export const monthStart = () => new Date(new Date().getFullYear(), new Date().getMonth(), 1) / 1000;
 export const monthRuns = (info, j) => (info.runs?.[key(j)]?.runs || []).filter(x => runTs(x) >= monthStart());
+// a cost rounded the way money() shows it (Rp to the rb, or jt to two places; dollars to the cent), in dollars again
+const shown = v => { const q = globalThis.AQ, r = q && q.currency === 'IDR' && q.fx && q.fx.IDR; if (!v) return 0; if (!r) return v < 100 ? Math.round(v * 100) / 100 : Math.round(v); const x = v * r, st = x >= 1e9 ? 1e8 : x >= 1e6 ? 1e4 : x >= 1e3 ? 1e3 : 1; return Math.round(x / st) * st / r; };
 export const folderOf = (j, info) => info.meta?.[key(j)]?.folder || bracketOf(j.name) || 'General';
 export const summaryOf = (j, info) => info.meta?.[key(j)]?.summary || '';
 
@@ -64,7 +66,10 @@ export async function render(A, r, el) {
   const agentModel = a => (A.profiles || []).find(p => p.name === a)?.model;
 
   const headline = () => {
-    const failed = jobs.filter(isFailed), off = jobs.filter(j => !isOn(j)), total = jobs.reduce((s, j) => s + cost(j), 0);
+    // the month total is the sum of the folder amounts as shown, rounded once per folder, so the folders always add up to it
+    // (21 Dec audit round 2: Rp 457 rb against folders that added up to Rp 458 rb)
+    const byF = {}; for (const j of jobs) byF[folderOf(j, info)] = (byF[folderOf(j, info)] || 0) + cost(j);
+    const failed = jobs.filter(isFailed), off = jobs.filter(j => !isOn(j)), total = Object.values(byF).reduce((s, c) => s + shown(c), 0);
     if (!jobs.length) return ['No schedules yet.', 'A schedule is a job an agent does at a set time, like a report every Monday at 06:00, and sends where you say.'];
     const fj = failed[0], when = fj && fj.last_run_at ? (day0(tms(fj.last_run_at)) === day0(Date.now()) ? (new Date(tms(fj.last_run_at)).getHours() < 12 ? 'this morning' : 'today') : 'last time') : 'last time';
     // the headline counts every row the table shows (21 Dec audit: "Ten schedules" sat next to 11 rows); paused ones are named in the line under it
@@ -119,9 +124,9 @@ export async function render(A, r, el) {
         const c = l.reduce((s, j) => s + cost(j), 0), tone = colors[f] || '';
         return `<tbody class="au-fold" data-f="${esc(f)}"${shut ? ' data-shut' : ''}><tr class="grp au-fr" data-f="${esc(f)}"><td colspan="8"><div class="au-fr-in">
           <button type="button" class="au-fr-b" aria-expanded="${!shut}" data-act="fold">${icon('down', 'chev')}<span class="au-fi" data-tone="${tone}">${icon('folder')}</span><span class="au-fn">${esc(f === 'General' ? 'Not in a folder' : f)}.</span><span class="count">${l.length}</span></button>
-          <span class="au-fc">${c ? money(c) + ' this month' : ''}</span>${admin && f !== 'General' ? `<button class="icbtn" type="button" data-act="fmenu" aria-label="Folder ${esc(f)}" aria-haspopup="menu">${icon('more')}</button>` : '<span class="au-fsp"></span>'}</div></td></tr>
+          <span class="au-fc">${c ? `<span class="num">${money(c)}</span><span class="au-ph-hide"> this month</span>` : ''}</span>${admin && f !== 'General' ? `<button class="icbtn" type="button" data-act="fmenu" aria-label="Folder ${esc(f)}" aria-haspopup="menu">${icon('more')}</button>` : '<span class="au-fsp"></span>'}</div></td></tr>
           ${l.map(row).join('')}${!l.length ? '<tr class="au-fe"><td colspan="8">Empty. Drag a schedule here, or pick Move to folder in its menu.</td></tr>' : ''}</tbody>`;
-      }).join('')}</table></div><div class="card-foot"><span>${admin && !A.phone() ? 'Drag a schedule onto a folder to move it. ' : ''}Folders show what their schedules cost this month.</span></div>`;
+      }).join('')}</table></div><div class="card-foot"><span>${admin && !A.phone() ? 'Drag a schedule onto a folder to move it. ' : ''}Each folder shows what its schedules cost this month.</span></div>`;
   };
   draw();
 

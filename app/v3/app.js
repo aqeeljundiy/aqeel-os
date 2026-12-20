@@ -18,7 +18,7 @@ const A = window.AQ = { me: null, ids: {}, agents: [], counts: {} };
 const SECTIONS = [
   { id: 'chat', label: 'Chat', ic: 'chat', tab: 1, mod: () => import('./pages/chat.js') },
   { id: 'agents', label: 'Agents', ic: 'users', tab: 2, pages: [
-    { id: 'profiles', label: 'Agents', mod: () => import('./pages/agents.js') },
+    { id: 'profiles', label: 'All agents', mod: () => import('./pages/agents.js') },
     { id: 'memory', label: 'Memory', mod: () => import('./pages/memory.js') },
     { id: 'files', label: 'Files', mod: () => import('./pages/files.js') }] },
   { id: 'code', label: 'Code', ic: 'website', mod: () => import('./pages/code.js') },
@@ -29,7 +29,7 @@ const SECTIONS = [
     { id: 'n8n', label: 'n8n', mod: () => import('./pages/n8n.js') },
     { id: 'kanban', label: 'Task board', mod: () => import('./pages/kanban.js') }] },
   { id: 'channels', label: 'Channels', ic: 'forward', pages: [
-    { id: 'channels', label: 'Channels', mod: () => import('./pages/channels.js') },
+    { id: 'channels', label: 'All channels', mod: () => import('./pages/channels.js') },
     { id: 'kirimdev', label: 'Kirimdev', mod: () => import('./pages/kirimdev.js') }] },
   { id: 'abilities', label: 'Abilities', ic: 'sparkle', pages: [
     { id: 'skills', label: 'Skills', mod: () => import('./pages/skills.js') },
@@ -189,9 +189,15 @@ function placePill() {
   // measured against the menu itself: a page row sits inside .nav-subs, whose own offsetTop made the pill land on the
   // row above (21 Dec 2026: Agents lit while Usage was open)
   const nav = $('#nav'), top = cur.getBoundingClientRect().top - nav.getBoundingClientRect().top - nav.clientTop;
+  // round 2 (shots showed Agents lit on Models, Health and the AI box): right after the app loads the pill jumps into
+  // place instead of sliding from the top, so it is never caught between rows; later moves still glide
+  const snap = !pillAt || performance.now() - pillAt < 600; if (!pillAt) pillAt = performance.now();
+  if (snap) pill.style.transition = 'none';
   pill.style.height = cur.offsetHeight + 'px';
   pill.style.transform = `translateY(${Math.round(top)}px)`; pill.style.opacity = 1;
+  if (snap) { void pill.offsetHeight; pill.style.transition = ''; }
 }
+let pillAt = 0;
 addEventListener('resize', () => requestAnimationFrame(() => { placePill(); placeTabPill(); }));
 
 // the phone tab bar (board Phone parts): the four things done away from a desk, then More. System's tab is Health.
@@ -202,9 +208,11 @@ const TABS = () => A.sections().filter(s => s.tab).sort((a, b) => a.tab - b.tab)
 });
 function drawTabs() {
   $('#tabs').innerHTML = '<span class="tab-pill" aria-hidden="true"></span>' + TABS().map(t => `<a class="tab" href="${t.href}" data-k="${t.k}" aria-label="${esc(t.label)}">${icon(t.ic)}<span class="tab-l" aria-hidden="true">${esc(t.label)}</span>${t.n ? `<span class="tab-n">${t.n.n}</span>` : ''}</a>`).join('') +
-    `<button class="tab" type="button" id="more" aria-label="More" aria-haspopup="dialog">${icon('more')}<span class="tab-l" aria-hidden="true">More</span></button>`;
+    `<button class="tab" type="button" id="more" aria-label="More" aria-haspopup="dialog">${icon('more')}<span class="tab-l" aria-hidden="true">More</span>${moreN() ? `<span class="tab-n">${moreN()}</span>` : ''}</button>`;
   $('#more').addEventListener('click', openMore);
 }
+// round 2: More carries the counts of the sections it holds (AI box), so a phone never hides something waiting
+const moreN = () => { const inTabs = new Set(TABS().map(t => t.k)); return A.sections().filter(x => !inTabs.has(x.id)).reduce((n, x) => n + (A.counts[x.id]?.n || 0), 0); };
 function placeTabPill() {
   const r = cur.r; if (!r) return;
   document.querySelectorAll('.tab[data-k]').forEach(a => (a.dataset.k === r.sec.id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
