@@ -107,4 +107,31 @@
   .ch-list .ch-ph { display: inline; }
   .ch-list small.ch-ph { display: block; }
   .ch-list .tbl td:first-child small:not(.ch-ph) { display: none; }
+  .ch-list .tbl td:first-child { white-space: normal; padding-top: 8px; padding-bottom: 8px; } /* round 5: a long "Support Desk on WhatsApp Business" wraps, never pushes the table sideways */
 }
+
+/* round 5: Add a channel, every kind grouped by who uses it (board "Apps9 aqeelOS R5 Channels") */
+.ch-groups { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.ch-kinds { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ch-kind { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 64px; padding: 12px 16px; border-radius: var(--r-btn); box-shadow: inset 0 0 0 1px var(--ring); color: var(--ink); transition: background-color .15s var(--ease), box-shadow .15s var(--ease), transform .15s var(--ease); }
+.ch-kind:hover { background: var(--sunk); box-shadow: inset 0 0 0 1px var(--ring2); }
+.ch-kind:active { transform: scale(.99); }
+.ch-kind .two { flex: 1; min-width: 0; }
+.ch-kind .two > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-kind small.pos { color: var(--pos); }
+.ch-kind-go { color: var(--ink3); }
+.ch-kinds-phone { display: none; }
+.ch-all { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; color: var(--blue); font-size: 13px; }
+@media (max-width: 1100px) { .ch-groups { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .ch-groups { display: none; }
+  .ch-kinds-phone { display: block; }
+  .ch-kinds-phone .ch-kinds { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ch-kinds-phone .ch-kind { flex-direction: column; justify-content: center; gap: 8px; padding: 12px 4px; min-height: 88px; text-align: center; }
+  .ch-kinds-phone .ch-kind small, .ch-kinds-phone .ch-kind-go { display: none; }
+  .ch-kinds-phone .ch-kind .two > span { font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+}
+.ch-sec { margin-top: 24px; }
+.ch-sec .two { display: flex; flex-direction: column; gap: 4px; }
+.ch-sec small { font-size: 13px; color: var(--ink2); }
+.ch-groups + .ch-kinds-phone + .card { margin-top: 16px; }

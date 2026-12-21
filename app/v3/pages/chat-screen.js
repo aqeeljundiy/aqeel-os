@@ -128,7 +128,7 @@ function screenPanel(A, o) {
   });
   grip.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); const w = Math.min(900, Math.max(320, el.getBoundingClientRect().width + (e.key === 'ArrowLeft' ? 24 : -24))); setW(w); W.set(w); });
   start();
-  return { el, src: () => src, setSrc(v) { if (v !== src) { src = v; start(); } }, destroy() { clearInterval(timer); el.remove(); } };
+  return { el, src: () => src, setSrc(v) { if (v !== src) { src = v; start(); } }, destroy() { clearInterval(timer); leave(el); } };
 }
 
 // ---------- from any page: openScreen(A, src, o), isOpen(), close(), onScreenChange(fn), screenContext(o) ----------
@@ -139,9 +139,15 @@ let open = null, ctx = null; const subs = new Set();
 const tell = () => subs.forEach(f => { try { f(open ? open.panel.src() : null); } catch (e) { /* a listener that left */ } });
 export const isOpen = () => (open ? open.panel.src() : null);
 export const onScreenChange = fn => { subs.add(fn); return () => subs.delete(fn); };
+// round 5 (owner: the side panel was not smooth): the panel slides out before it goes; with reduced motion it goes at once
+const leave = node => {
+  if (!node.isConnected || matchMedia('(prefers-reduced-motion: reduce)').matches) return node.remove();
+  node.classList.add('leaving'); let done = false; const end = () => { if (!done) { done = true; node.remove(); } };
+  node.addEventListener('animationend', end, { once: true }); setTimeout(end, 320);
+};
 export function close() {
   if (!open) return;
-  open.panel.destroy(); open.scrim?.remove(); removeEventListener('keydown', open.key, true);
+  open.panel.destroy(); if (open.scrim) leave(open.scrim); removeEventListener('keydown', open.key, true);
   document.documentElement.classList.remove('scr-open'); open = null; tell();
 }
 export async function openScreen(A, src = 'box', o = {}) {

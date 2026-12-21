@@ -286,13 +286,15 @@ function agentState(id) {
   if (!p) return null;
   return p.gateway_running === false ? STATE.stopped : STATE.online;
 }
+// round 5: an agent's state as the ring on its picture ('' online, run working, you needs you, off stopped, fail not starting)
+const F_agentRing = id => { const s = agentState(id); return s ? ({ pos: '', cau: 'you', neg: 'fail', grey: 'off', blue: 'run' })[s[1]] ?? '' : ''; };
 const modelName = m => String(m || '').replace(/^claude-/, '').replace(/^(opus|sonnet|haiku)-(\d+)-(\d+)$/, (x, a, b, c) => a[0].toUpperCase() + a.slice(1) + ' ' + b + '.' + c).replace(/^gpt-/i, 'GPT ');
 function paintAccount() {
   const id = A.curAgent(), st = agentState(id), btn = $('#account');
   if (!btn || !A.me) return;
-  btn.dataset.state = st ? st[1] : '';
-  let t = btn.querySelector('.acct-st');
-  if (st && st[0] !== 'Online') { if (!t) { t = document.createElement('span'); btn.querySelector('#me-name').after(t); } t.outerHTML = `<span class="acct-st">${tag(st[0], st[1])}</span>`; } else t?.remove();
+  // round 5 (owner: "Partly working" next to his own name read as if he was partly working): the account button shows only the
+  // person; the agent's state is the ring on its picture in the chat header and on Agents
+  delete btn.dataset.state; btn.querySelector('.acct-st')?.remove();
 }
 function openAccount(e) {
   const btn = e.currentTarget, id = A.curAgent(), st = agentState(id), p = (A.profiles || []).find(x => x.name === id), adm = A.isAdmin();
@@ -494,7 +496,7 @@ function watchBar() {
 // ---------------------------------------------------------------- start: wire the buttons, then keep the counts fresh
 export function initFrame(app) {
   A = app; $ = s => document.querySelector(s);
-  Object.assign(A, { setTheme: F_setTheme, agent: F_agent, setAgent: F_setAgent, curAgent: F_curAgent, prompt_: F_prompt_, takePrompt: F_takePrompt, personAv: F_personAv });
+  Object.assign(A, { setTheme: F_setTheme, agent: F_agent, setAgent: F_setAgent, curAgent: F_curAgent, prompt_: F_prompt_, takePrompt: F_takePrompt, personAv: F_personAv, agentRing: F_agentRing });
   $('#bar-tools').addEventListener('click', e => {
     const b = e.target.closest('[data-tb]'); if (!b) return;
     const v = b.dataset.tb; if (v === 'box' || v === 'mine') { scrMod().then(m => m.toggleScreen(A, v)); return; }

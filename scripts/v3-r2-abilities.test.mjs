@@ -19,10 +19,11 @@ test('channels: the channel shows whenever the Channel column is hidden, at any 
   assert.match(src('channels.css'), /@container tbl \(max-width: 720px\) \{\s*\.ch-list \.ch-ph \{ display: inline; \}/);
 });
 
-test('channels: six kinds to add, Web chat last', () => {
+// round 5 (owner, 21 Dec 2026: "it only shows 6 with Add channel on the right"): every kind the engine has, Web chat among them
+test('channels: every kind to add, Web chat among them', () => {
   const js = src('channels.js');
-  assert.match(js, /\['telegram', 'whatsapp', 'whatsapp_cloud', 'slack', 'email'\]\.map/);
-  assert.match(js, /ch-add"[^`]*href="\$\{A\.href\('chat'\)\}"[^`]*Web chat/);
+  assert.match(js, /\.filter\(p => !\['api_server', 'webhook'\]\.includes\(p\.id\)\)\.map\(p => \(\{ id: p\.id/);
+  assert.match(js, /\{ id: 'web', name: 'Web chat', href: A\.href\('chat'\)/);
 });
 
 test('connections: no zero chip, the address picks Logins, skills and plugins read On like their own pages', () => {

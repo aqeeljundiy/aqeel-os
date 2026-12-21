@@ -12,6 +12,7 @@ import { icon } from '../icons.js';
 import { esc, dmy, ago, plural, words, wordsLow, listWords } from '../fmt.js';
 import { head, card, btn, tag, table, empty, kv, note, skHead, skLines, field, steps, avatar } from '../ui.js';
 import { Count, each, bar, dot } from './lib.js';
+import { chLogo, KINDS, GROUPS, groupOf, kindName } from '../cues.js';
 import { linkTabs, agentPick, stateTag, copyBox, wireCopy, pickField, wireSelects, selVal, line, drawerOf, ctl, wireCtl } from './abilities-kit.js';
 
 const PF = {
@@ -22,8 +23,9 @@ const PF = {
   email: { n: 'Email', say: 'An inbox the agent reads and answers.' },
   discord: { n: 'Discord', say: 'A bot in your Discord server.' },
 };
-const pfName = (id, name) => PF[id]?.n || name || id;
-const pfIcon = id => icon(id === 'slack' ? 'slack' : id === 'email' ? 'mail' : id === 'telegram' ? 'chat' : String(id).startsWith('whatsapp') ? 'phone' : 'chat');
+const pfName = (id, name) => PF[id]?.n || KINDS[id]?.[0] || name || id;
+// round 5: every channel shows its app's logo in the one standard tile (cues.js chLogo), never a generic icon
+const pfIcon = (id, size = 32, name = '') => chLogo(id, size, name);
 // the engine's states, as the board says them
 const STATE = s => (['connected', 'running'].includes(s) ? 'on' : ['startup_failed', 'fatal', 'retrying'].includes(s) ? 'fail' : s === 'paused' ? 'paused' : ['starting', 'connecting', 'pending_restart'].includes(s) ? 'wait' : 'off');
 const RULE = { ask: 'People I approve', silent: 'People I approve', anyone: 'Anyone', ignored: 'Only people on its list' };
@@ -62,31 +64,51 @@ async function listView(A, r, el, tabs) {
   if (!r.alive()) return;
   const rows = (d.channels || []).filter(c => A.agents.includes(baseOf(c.agent)));
   const agentsWith = [...new Set(rows.map(c => baseOf(c.agent)))];
-  const [who, team, quiet] = await Promise.all([
+  const [who, team, quiet, plat, kd] = await Promise.all([
     each(agentsWith, a => A.ui('/channels/who', { q: { agent: a } })),
     A.isAdmin() ? A.ui('/team-group', { q: { agent: 'default' } }).catch(() => null) : null,
-    A.ui('/slack-quiet').catch(() => null)]);
+    A.ui('/slack-quiet').catch(() => null),
+    A.isAdmin() ? A.h('/messaging/platforms', A.agents[0] || 'default').then(j => j.platforms || j || []).catch(() => null) : null,
+    A.isAdmin() ? A.ui('/kirimdev').catch(() => null) : null]);
   if (!r.alive()) return;
   const ruleOf = c => { const w = (who[baseOf(c.agent)]?.channels || []).find(x => x.platform === c.id); return w ? (w.star ? 'Anyone' : RULE[w.newPeople] || '') : ''; };
   const down = rows.filter(c => !c.paused && STATE(c.state) === 'fail');
   const restart = rows.filter(c => c.state === 'pending_restart' || c.pending);
   const none = A.agents.filter(a => !rows.some(c => baseOf(c.agent) === a));
   const failed = (d.failed || []).filter(a => A.agents.includes(a));
-  const title = rows.length ? `${Count(rows.length, 'channel')} reach your agents${down.length ? `, and ${wordsLow(down.length)} ${down.length === 1 ? 'is' : 'are'} offline` : ''}.` : 'No channel reaches your agents yet.';
-  const phone = A.phone(), cut = phone && rows.length > 6 ? 5 : rows.length;
-  const tbl = rows.length ? table([{ l: 'Agent', sort: 'text' }, { l: 'Channel', sort: 'text', mid: 1 }, { l: 'State', end: phone }, { l: 'Who can send', mid: 1 }],
-    rows.map((c, i) => {
+  const title = rows.length + (kd?.lines || []).filter(l => !l.gone).length ? `${Count(rows.length + (kd?.lines || []).filter(l => !l.gone && A.agents.includes(baseOf(l.agent))).length, 'channel')} reach your agents${down.length ? `, and ${wordsLow(down.length)} ${down.length === 1 ? 'is' : 'are'} offline` : ''}.` : 'No channel reaches your agents yet.';
+  const phone = A.phone(), cut = phone && (rows.length + (kd?.lines || []).length) > 6 ? 5 : Infinity;
+  // Kirimdev lines (the team's WhatsApp CRM) are channels too: listed here, opened on their own page
+  const klines = (kd?.lines || []).filter(l => A.agents.includes(baseOf(l.agent)) && !l.gone);
+  const kState = l => l.paused ? 'paused' : (['off', 'failing', 'late'].includes(l.health?.webhook?.state) || (l.health?.api && !l.health.api.ok)) ? 'fail' : 'on';
+  const say = c => c.note || c.description || acct(c.account) || '';
+  const on = (a, id, name) => `${A.agentName(a)} ${id === 'email' ? 'by' : id === 'web' ? 'in' : 'on'} ${name}`;
+  const all = rows.length + klines.length;
+  // when the table is narrow (a phone) the hidden columns fold in: who can send shows under the name (.ch-ph)
+  const chCell = (id, name, a, sub, rule) => ({ h: `<span class="who">${pfIcon(id, 32, name)}<span class="two"><span>${esc(on(a, id, name))}</span><small>${esc(sub ? dot(sub) : '')}</small>${rule ? `<small class="ch-ph">${esc(rule)}</small>` : ''}</span></span>`, v: on(a, id, name) });
+  const agCell = a => ({ h: `<span class="who">${A.av(a, 24)}<span>${esc(A.agentName(a))}</span></span>`, v: A.agentName(a) });
+  const tbl = all ? table([{ l: 'Channel', sort: 'text' }, { l: 'Agent', sort: 'text', mid: 1 }, { l: 'Who can send', mid: 1 }, { l: 'State', end: phone }],
+    [...rows.map((c, i) => {
       const a = baseOf(c.agent), st = c.paused ? 'paused' : STATE(c.state);
-      return { a: `data-open="${i}" tabindex="0"${i >= cut ? ' hidden data-more' : ''}`, c: [
-        { h: `<span class="who">${A.av(a, 28)}<span class="two"><span>${esc(A.agentName(a))}<span class="ch-ph">, ${esc(pfName(c.id, c.name))}</span></span><small>${esc(A.agentTitle(a))}</small><small class="ch-ph">${esc(ruleOf(c) || acct(c.account))}</small></span></span>`, v: A.agentName(a) },
-        { h: `<span class="two"><span>${esc(pfName(c.id, c.name))}</span><small>${esc(acct(c.account) || '')}</small></span>`, v: pfName(c.id, c.name) },
-        c.state === 'pending_restart' ? tag('Restart needed', 'cau') : stateTag(st), esc(ruleOf(c))] };
-    })) : empty('No channel yet.', 'Connect Telegram, WhatsApp, Slack or email so people can message an agent.', 'forward', 'blue', A.isAdmin() ? btn('Add a Channel', { kind: 'dark', icon: 'plus', href: base + '/add' }) : '');
-  const more = rows.length > cut ? `<button class="ch-more" type="button" data-more-btn><span>${esc(`Show ${plural(rows.length - cut, 'more channel')}.`)}</span>${icon('down')}</button>` : '';
+      return { a: `data-open="${i}" tabindex="0"${i >= cut ? ' hidden data-more' : ''}`, c: [chCell(c.id, pfName(c.id, c.name), a, say(c), ruleOf(c)), agCell(a), esc(ruleOf(c)),
+        c.state === 'pending_restart' ? tag('Restart needed', 'cau') : stateTag(st)] };
+    }), ...klines.map((l, j) => {
+      const a = baseOf(l.agent), i = rows.length + j;
+      return { a: `data-kline="${esc(a)}" tabindex="0"${i >= cut ? ' hidden data-more' : ''}`, c: [chCell('kirimdev', 'Kirimdev WhatsApp', a, [l.business || l.persona, l.phone].filter(Boolean).join(', '), 'Anyone'), agCell(a), 'Anyone',
+        l.mode && l.mode !== 'live' && kState(l) === 'on' ? tag(l.mode === 'test' ? 'Testing' : 'Drafts only', 'blue') : stateTag(kState(l))] };
+    })]) : empty('No channel yet.', 'Connect Telegram, WhatsApp, Slack or email so people can message an agent.', 'forward', 'blue', A.isAdmin() ? btn('Add a Channel', { kind: 'dark', icon: 'plus', href: base + '/add' }) : '');
+  const more = all > cut ? `<button class="ch-more" type="button" data-more-btn><span>${esc(`Show ${plural(all - cut, 'more channel')}.`)}</span>${icon('down')}</button>` : '';
   const foot = none.length && rows.length ? `<span class="card-note">${esc(listWords(none.map(A.agentName)))} ${none.length === 1 ? 'has' : 'have'} no channel yet.</span>` : '';
   const counts = id => new Set(rows.filter(c => c.id === id).map(c => baseOf(c.agent))).size;
   // six kinds (audit round 2): the five the engine connects, then Web chat, which every agent has with nothing to set up
-  const addCards = A.isAdmin() ? `<div class="sec-row"><h3>Add a channel.</h3></div><div class="ch-add-grid">${['telegram', 'whatsapp', 'whatsapp_cloud', 'slack', 'email'].map(id => `<a class="card ch-add" href="${base}/add/${id}"><span class="ch-add-top"><span class="ch-ic">${pfIcon(id)}</span><span class="two"><span>${esc(PF[id].n)}</span><small>${esc(`${counts(id)} of ${A.agents.length} agents set up.`)}</small></span></span><span class="ch-add-say">${esc(PF[id].say)}</span><span class="ch-add-go">${icon('plus')}<span>${counts(id) ? 'Add Another' : 'Add'}</span></span></a>`).join('')}<a class="card ch-add" href="${A.href('chat')}"><span class="ch-add-top"><span class="ch-ic">${icon('chat')}</span><span class="two"><span>Web chat</span><small>${esc(`${A.agents.length} of ${A.agents.length} agents set up.`)}</small></span></span><span class="ch-add-say">The chat in aqeelOS. Always on, nothing to set up.</span><span class="ch-add-go">${icon('right')}<span>Open Chat</span></span></a></div>` : '';
+  // round 5 (owner: "it only shows 6 with Add channel on the right"): every kind is on the page, grouped by who uses it
+  const kinds = [...(plat || ['telegram', 'whatsapp', 'whatsapp_cloud', 'slack', 'email', 'discord'].map(id => ({ id })))
+    .filter(p => !['api_server', 'webhook'].includes(p.id)).map(p => ({ id: p.id, name: pfName(p.id, p.name), href: `${base}/add/${p.id}`, n: counts(p.id) })),
+    ...(kd ? [{ id: 'kirimdev', name: 'Kirimdev WhatsApp', href: A.href('channels', 'kirimdev'), n: klines.length, lines: 1 }] : []),
+    { id: 'web', name: 'Web chat', href: A.href('chat'), n: A.agents.length, always: 1 }];
+  const kindTile = k => `<a class="ch-kind" href="${k.href}">${pfIcon(k.id, 32, k.name)}<span class="two"><span>${esc(k.name)}</span><small class="${k.n ? 'pos' : ''}">${esc(k.always ? 'Always on' : k.n ? `${k.n} set up` : 'Not set up')}</small></span>${icon(k.always ? 'right' : 'plus', 'ch-kind-go')}</a>`;
+  const addCards = A.isAdmin() ? `<div class="sec-row ch-sec"><span class="two"><h3>Add a channel.</h3><small>Every kind is on the page, grouped by who uses it. Pick one to set it up.</small></span></div><div class="ch-groups">${GROUPS.map(([g, t]) => { const l = kinds.filter(k => (k.id === 'web' || k.id === 'kirimdev' ? 'most' : groupOf(k.id)) === g); return l.length ? card(t, `<div class="ch-kinds">${l.map(kindTile).join('')}</div>`) : ''; }).join('')}</div>`
+    + `<div class="ch-kinds-phone">${card(null, `<div class="ch-kinds">${kinds.slice(0, 8).map(kindTile).join('')}</div>`, { foot: kinds.length > 8 ? `<a class="ch-all" href="${base}/add">${esc(`See all ${kinds.length} kinds of channel.`)}${icon('right')}</a>` : '' })}</div>` : '';
   const g = team?.group;
   const teamCard = team ? card('Team group.', g ? kv([
     ['Group', esc(g.name || String(g.chatId || ''))],
@@ -102,6 +124,7 @@ async function listView(A, r, el, tabs) {
   A.wire(el);
   const open = i => openRow(A, r, el, rows[i], who, quiet);
   el.onclick = async e => {
+    const kl = e.target.closest('tr[data-kline]'); if (kl) return A.go(A.href('channels', 'kirimdev', 'line', kl.dataset.kline));
     const tr = e.target.closest('tr[data-open]'); if (tr) return open(+tr.dataset.open);
     const fx = e.target.closest('[data-fix]'); if (fx) return open(+fx.dataset.fix);
     const mb = e.target.closest('[data-more-btn]'); if (mb) { el.querySelectorAll('tr[data-more]').forEach(t => { t.hidden = false; }); mb.remove(); return; }
@@ -110,7 +133,7 @@ async function listView(A, r, el, tabs) {
     if (b.dataset.act === 'restart' && await A.act(b, () => Promise.all([...new Set(restart.map(c => c.agent))].map(a => A.ui('/agent/restart', { body: { agent: a } }))), 'Restarting. Replies pause for about a minute.') !== undefined) b.closest('.banner').remove();
     if (b.dataset.act === 'team') teamForm(A, r, el, team);
   };
-  el.onkeydown = e => { const tr = e.target.closest('tr[data-open]'); if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(+tr.dataset.open); } };
+  el.onkeydown = e => { const kl = e.target.closest('tr[data-kline]'); if (kl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); A.go(A.href('channels', 'kirimdev', 'line', kl.dataset.kline)); return; } const tr = e.target.closest('tr[data-open]'); if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(+tr.dataset.open); } };
 }
 
 async function teamForm(A, r, el, team) {
@@ -206,7 +229,7 @@ async function whoView(A, r, el, tabs) {
     { flush: true, right: ruleBtn(k),
       foot: PAIR_HELP[c.platform] ? `<button class="txtbtn" type="button" data-add="${k}">${icon('plus')}<span>Add a Person</span></button>` : '' }));
   // the channels with nobody approved yet share one card, a row each (audit 21 Dec: eight identical empty cards)
-  const bareCard = bare.length ? card(esc(`${bare.length === 1 ? 'One channel has' : words(bare.length) + ' channels have'} nobody approved yet.`), `<div class="ch-rows">${bare.map(c => { const k = chans.indexOf(c); return line(`<span class="ch-ic">${pfIcon(c.platform)}</span>`, esc(`${possessive(A.agentName(c.agent))} ${pfName(c.platform)}.`), esc(c.newPeople === 'ignored' ? 'Nobody can message it now.' : 'New people ask first.'), ruleBtn(k) + (PAIR_HELP[c.platform] ? `<button class="btn" type="button" data-add="${k}">${icon('plus')}<span>Add a Person</span></button>` : '')); }).join('')}</div>`, { flush: true, cls: 'ch-bare' }) : '';
+  const bareCard = bare.length ? card(esc(`${bare.length === 1 ? 'One channel has' : words(bare.length) + ' channels have'} nobody approved yet.`), `<div class="ch-rows">${bare.map(c => { const k = chans.indexOf(c); return line(`${pfIcon(c.platform)}`, esc(`${possessive(A.agentName(c.agent))} ${pfName(c.platform)}.`), esc(c.newPeople === 'ignored' ? 'Nobody can message it now.' : 'New people ask first.'), ruleBtn(k) + (PAIR_HELP[c.platform] ? `<button class="btn" type="button" data-add="${k}">${icon('plus')}<span>Add a Person</span></button>` : '')); }).join('')}</div>`, { flush: true, cls: 'ch-bare' }) : '';
   el.innerHTML = head(esc(head1), 'Approve someone before they write and the agent answers them from their first message. A rule per channel says what happens to people you have not approved.') + ctl(tabs(), pickHtml)
     + (failed.length ? note(esc(`${listWords(failed.map(A.agentName))} did not answer, so ${failed.length === 1 ? 'its' : 'their'} people are missing.`), 'warn', 'cau') : '')
     + waitCard + (chans.length ? (chCards.length ? `<div class="grid2 ch-who">${chCards.join('')}</div>` : '') + bareCard : card(null, empty('No channel yet.', 'Connect a channel first, then choose who may message it.', 'forward', 'blue', btn('Add a Channel', { kind: 'dark', href: A.href('channels', 'channels', 'add') }))));
@@ -269,7 +292,7 @@ async function addFlow(A, r, el, pf, agent) {
     // step 1: which agent, which channel
     el.innerHTML = head('Adding a channel takes a guided setup of about two minutes.', 'Pick the agent, then the channel people will use to message it. Each field is checked as you type, and Test sends one message before Save turns the channel on.')
       + card('Pick a channel.', `<div class="card-body"><div class="ch-form ch-narrow">${pickField({ name: 'agent', label: 'For which agent', value: ag, options: A.agents.map(a => [a, A.agentName(a)]) })}</div></div>
-        <div class="ch-pick-grid">${list.map(x => `<a class="ch-pick" href="${base}/add/${esc(x.id)}/${esc(ag)}"><span class="ch-ic">${pfIcon(x.id)}</span><span class="two"><span>${esc(pfName(x.id, x.name))}</span><small>${esc(x.configured ? 'Set up already. Open it to change it.' : PF[x.id]?.say || x.description || 'Connect it to this agent.')}</small></span></a>`).join('')}<a class="ch-pick" href="${A.href('chat', ag)}"><span class="ch-ic">${icon('chat')}</span><span class="two"><span>Web chat</span><small>The chat in aqeelOS. Always on, nothing to set up.</small></span></a></div>`,
+        <div class="ch-pick-grid">${list.map(x => `<a class="ch-pick" href="${base}/add/${esc(x.id)}/${esc(ag)}">${pfIcon(x.id)}<span class="two"><span>${esc(pfName(x.id, x.name))}</span><small>${esc(x.configured ? 'Set up already. Open it to change it.' : PF[x.id]?.say || x.description || 'Connect it to this agent.')}</small></span></a>`).join('')}<a class="ch-pick" href="${A.href('chat', ag)}">${pfIcon("web")}<span class="two"><span>Web chat</span><small>The chat in aqeelOS. Always on, nothing to set up.</small></span></a></div>`,
       { right: tag('Step 1 of 3', 'blue'), flush: true, cls: 'ch-narrow' });
     wireSelects(A, el, { agent: A.agents.map(a => [a, A.agentName(a)]) }, (k, v) => { sessionStorage.setItem('ch-add-agent', v); render(A, r, el); });
     return;

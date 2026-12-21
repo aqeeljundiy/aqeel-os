@@ -9,6 +9,7 @@
 import { icon } from '../icons.js';
 import { esc, when, sentence, n0, plural } from '../fmt.js';
 import { empty, sk } from '../ui.js';
+import { chLogo, kindOf, kindName } from '../cues.js';
 import { AUTO, srcName, listMenu, menu, row, ring, cssReady } from './chat-ui.js';
 import { openChat, LIVE } from './chat-thread.js';
 import { openScreen, screenContext } from './chat-screen.js';
@@ -17,7 +18,11 @@ import { renderManage } from './chat-manage.js';
 const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } } };
 const S = { rows: null, totals: 0, scope: ls.get('aq3-chat-scope', 'chats'), q: '', agent: ls.get('aq3-chat-agent', ''), err: null, at: 0 };
 const strip = s => String(s || '').replace(/^\[Use these tools for this:[^\]]*\]\s*/, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/\n?\[Attached file: [^\]]+\]/g, '').trim();
-const titleOf = s => sentence(s.title || s.preview || 'A chat with no title');
+const titleOf = s => s.kd ? (s.kd.name || (s.kd.phone ? '+' + s.kd.phone.replace(/^(\d{2})(\d{3})(\d{4})(\d+)$/, '$1 $2 $3 $4') : 'A Kirimdev customer')) : sentence(s.title || s.preview || 'A chat with no title');
+// round 5 (owner: chats were titled "kirimdev-<id>"): a Kirimdev chat is titled by the person, from the names aqeelOS saved per thread
+const KD = /^kirimdev-[a-f0-9]{64}$/;
+let NAMES = null, namesAt = 0;
+const kdNames = async A => { if (!A.isAdmin()) return {}; if (NAMES && Date.now() - namesAt < 120e3) return NAMES; NAMES = (await A.ui('/kirimdev', { q: { names: '1' } }).catch(() => null))?.names || NAMES || {}; namesAt = Date.now(); return NAMES; };
 const pinned = () => ls.get('aq3-pinned', []);
 const seen = () => ls.get('aq3-seen', {});
 
@@ -82,8 +87,23 @@ export async function render(A, r, el) {
       <div class="cx-rows" id="cx-rows"></div>
       <a class="cx-lf" href="#/chat/manage">${icon('archive')}<span>Manage chats</span><span class="cx-total num" id="cx-total"></span>${icon('right', 'chev')}</a>
     </aside>
+    <div class="cx-grip" role="separator" aria-orientation="vertical" aria-label="Width of the chat list" tabindex="0" title="Drag to widen the list. Double-click puts it back."></div>
     <div class="cx-main"><div class="cx-phead" hidden></div><div class="cx-body"><div class="cx-host"></div></div></div>
   </div>`;
+  // round 5 (owner: "the chat sidebar can't be resized"): drag the edge, 240 to 480 px, kept on this browser; double-click puts it back
+  const setW = w => { if (w) document.documentElement.style.setProperty('--cx-list', w + 'px'); else document.documentElement.style.removeProperty('--cx-list'); };
+  setW(ls.get('aq3-cx-list', 0));
+  { const g = el.querySelector('.cx-grip'), clamp = w => Math.max(240, Math.min(480, Math.round(w)));
+    g.addEventListener('pointerdown', e => {
+      if (e.button) return; e.preventDefault(); g.setPointerCapture(e.pointerId);
+      const x0 = e.clientX, w0 = el.querySelector('.cx-list').getBoundingClientRect().width; document.documentElement.classList.add('cx-drag');
+      const mv = ev => setW(clamp(w0 + ev.clientX - x0));
+      const up = () => { g.removeEventListener('pointermove', mv); document.documentElement.classList.remove('cx-drag'); ls.set('aq3-cx-list', clamp(el.querySelector('.cx-list').getBoundingClientRect().width)); };
+      g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up, { once: true }); g.addEventListener('pointercancel', up, { once: true });
+    });
+    g.addEventListener('dblclick', () => { setW(0); ls.set('aq3-cx-list', 0); });
+    g.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); const w = clamp(el.querySelector('.cx-list').getBoundingClientRect().width + (e.key === 'ArrowRight' ? 16 : -16)); setW(w); ls.set('aq3-cx-list', w); });
+  }
   const root = el.querySelector('.cx'), rowsEl = root.querySelector('#cx-rows'), body = root.querySelector('.cx-body'), host = root.querySelector('.cx-host'), phead = root.querySelector('.cx-phead');
   let chat = null, renaming = null, chatTitle = '';
 
@@ -99,10 +119,14 @@ export async function render(A, r, el) {
   const rowHtml = s => {
     const k = s.agent + '|' + s.id, st = stateOf(s), pin = pinned().includes(k), cur = s.agent === agent && s.id === sid;
     const sn = seen()[k], unread = sn != null && s.message_count > sn && !cur ? s.message_count - sn : 0;
-    const sub = s.person ? `${s.person}'s chat with ${A.agentName(s.agent)}` : `${A.agentName(s.agent)}${st === 'you' ? ', waiting for you' : AUTO.includes(s.source) ? (S.scope !== 'runs' ? ', scheduled run' : '') : WEB.includes(s.source || 'web') ? '' : ' on ' + srcName(s.source)}`;
+    const kind = kindOf(s.source || 'web');
+    const via = s.source === 'kirimdev' ? ' on Kirimdev WhatsApp' : WEB.includes(s.source || 'web') ? ' in this app' : kind && kind !== 'email' ? ' on ' + kindName(kind) : kind === 'email' ? ' by email' : ' on ' + srcName(s.source);
+    const sub = s.person ? `${s.person}'s chat with ${A.agentName(s.agent)}` : `${A.agentName(s.agent)}${st === 'you' ? ', waiting for you' : AUTO.includes(s.source) ? (S.scope !== 'runs' ? ', scheduled run' : '') : via}${s.kd && !s.kd.name && s.kd.phone ? '. No name saved yet' : ''}`;
+    // a chat in this app shows its agent's picture (a column of identical web tiles said nothing); another app's chat its logo
+    const logo = AUTO.includes(s.source) ? `<span class="cx-src">${icon('calendar')}</span>` : kind === 'web' ? A.av(s.agent, 32) : kind ? chLogo(kind, 32) : `<span class="cx-src">${icon('chat')}</span>`;
     const mark = st === 'run' ? ring(14) : st === 'you' ? `<span class="cx-mk cau">${icon('key')}</span>` : unread ? `<span class="cx-unread num">${unread}</span>` : pin ? `<span class="cx-mk">${icon('star')}</span>` : '';
     if (renaming === k) return `<div class="cx-ren" data-k="${esc(k)}"><input class="input" value="${esc(s.title || '')}" aria-label="New name for this chat" spellcheck="false"><small>Enter saves, Esc cancels.</small></div>`;
-    return `<div class="cx-row${cur ? ' on' : ''}" data-k="${esc(k)}"><a class="cx-ra" href="${A.href('chat', s.agent, s.id)}"${cur ? ' aria-current="page"' : ''}><span class="cx-rt"><span class="cx-r1"><span class="cx-title">${esc(titleOf(s))}</span><span class="cx-rm">${mark}</span></span><span class="cx-r2"><span>${esc(sub)}</span><span class="num${st === 'run' ? ' now' : ''}">${st === 'run' ? 'Now' : esc(when(s.last_active || s.started_at))}</span></span></span></a><button class="icbtn cx-rmore" type="button" data-more aria-label="More for ${esc(titleOf(s))}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></div>`;
+    return `<div class="cx-row${cur ? ' on' : ''}" data-k="${esc(k)}"><a class="cx-ra" href="${A.href('chat', s.agent, s.id)}"${cur ? ' aria-current="page"' : ''}>${logo}<span class="cx-rt"><span class="cx-r1"><span class="cx-title">${esc(titleOf(s))}</span><span class="cx-rm">${mark}</span></span><span class="cx-r2"><span>${esc(sub)}</span><span class="num${st === 'run' ? ' now' : ''}">${st === 'run' ? 'Now' : esc(when(s.last_active || s.started_at))}</span></span></span></a><button class="icbtn cx-rmore" type="button" data-more aria-label="More for ${esc(titleOf(s))}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></div>`;
   };
   const group = s => {
     if (pinned().includes(s.agent + '|' + s.id)) return 'Pinned.';
@@ -131,7 +155,8 @@ export async function render(A, r, el) {
   const loadList = async () => {
     const q = { limit: 60, offset: 0, order: 'recent', ...(S.scope === 'chats' ? { exclude_sources: AUTO.join(',') } : S.scope === 'runs' ? { sources: AUTO.join(',') } : {}) };
     let total = 0, errs = 0, err = null;
-    const got = await Promise.all(A.agents.map(a => A.h('/sessions', a, { q }).then(j => { total += j.total ?? (j.sessions || []).length; return (j.sessions || []).map(s => ({ ...s, agent: a, title: strip(s.title), preview: strip(s.preview) })); }).catch(e => { errs++; err = e; return []; })));
+    const [got, names] = await Promise.all([Promise.all(A.agents.map(a => A.h('/sessions', a, { q }).then(j => { total += j.total ?? (j.sessions || []).length; return (j.sessions || []).map(s => ({ ...s, agent: a, title: strip(s.title), preview: strip(s.preview) })); }).catch(e => { errs++; err = e; return []; }))), kdNames(A)]);
+    for (const s of got.flat()) if (KD.test(s.title || '')) { s.kd = names[s.agent]?.[s.title] || {}; s.source = 'kirimdev'; }
     if (!r.alive()) return;
     if (errs === A.agents.length && errs) { S.err = err.message || 'The AI box did not answer.'; drawList(); return; }
     S.err = null; S.totals = total; S.at = Date.now();
@@ -175,7 +200,7 @@ export async function render(A, r, el) {
   const setCrumb = () => { const s = sid && rowOf(agent, sid); A.crumb(s ? titleOf(s) : chatTitle || (sid ? 'Chat' : 'New chat')); drawPhoneHead(); };
   // the agent's screen and my browser sit in the frame's top bar on every page (frame.js, chat-screen.js)
   const drawBar = () => {
-    const bar = A.bar(`<button class="btn cx-agent" type="button" data-b="agent" aria-haspopup="menu" aria-expanded="false" aria-label="Agent: ${esc(A.agentName(agent))}">${icon('users')}<span>${esc(A.agentName(agent))}</span>${icon('down', 'chev')}</button>
+    const bar = A.bar(`<button class="btn cx-agent" type="button" data-b="agent" aria-haspopup="menu" aria-expanded="false" aria-label="Agent: ${esc(A.agentName(agent))}">${A.av(agent, 24, A.agentRing ? A.agentRing(agent) : '')}<span>${esc(A.agentName(agent))}</span>${icon('down', 'chev')}</button>
       <button class="icbtn" type="button" data-b="more" aria-haspopup="menu" aria-expanded="false" aria-label="More for this chat" title="More for this chat">${icon('more')}</button>`);
     bar.onclick = e => {
       const b = e.target.closest('[data-b]'); if (!b) return;

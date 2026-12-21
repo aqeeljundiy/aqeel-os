@@ -37,3 +37,18 @@
 .cx-scr-f:empty { display: none; }
 .cx-scr-f > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+
+/* round 5: the panel slides in from its edge and out again (chat-screen.js leave), and the page makes room smoothly */
+@media (prefers-reduced-motion: no-preference) {
+  .cx-scr { animation: scr-in .26s var(--ease) both; }
+  .cx-scr.leaving { animation: scr-out .2s var(--ease) both; }
+  .cx-scr-scrim { animation: scr-fade .2s var(--ease) both; }
+  .cx-scr-scrim.leaving { animation: scr-fade .2s var(--ease) reverse both; }
+  @media (min-width: 1024px) { .main { transition: margin-right .26s var(--ease); } }
+  @media (max-width: 640px) { .cx-scr { animation-name: scr-up; } .cx-scr.leaving { animation-name: scr-down; } }
+}
+@keyframes scr-in { from { transform: translateX(24px); opacity: 0; } }
+@keyframes scr-out { to { transform: translateX(24px); opacity: 0; } }
+@keyframes scr-up { from { transform: translateY(32px); opacity: 0; } }
+@keyframes scr-down { to { transform: translateY(32px); opacity: 0; } }
+@keyframes scr-fade { from { opacity: 0; } }

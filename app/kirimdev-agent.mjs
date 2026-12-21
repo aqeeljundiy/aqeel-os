@@ -4,6 +4,17 @@ import {mkdir,writeFile,unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {homeOf as agentHome,readConfig as agentConfig} from './agentops.mjs';
+import {readStore,updateStore} from './store.mjs';
+// who each engine thread is with (round 5, 21 Dec 2026; owner: chats showed "kirimdev-<id>" as their title): the customer's saved name and
+// number per agent and thread, so the chat list can title the chat by the person. The newest 2000 threads per agent are kept.
+export const CHAT_NAMES='kirimdev-chat-names.json';
+export const readChatNames=DATA=>readStore(path.join(DATA,CHAT_NAMES),{});
+export function noteChatName(DATA,agent,thread,who){const name=String(who?.name||'').trim().slice(0,80),phone=String(who?.phone||'').replace(/\D/g,'').slice(0,20);
+ if(!thread||(!name&&!phone))return Promise.resolve();
+ return updateStore(path.join(DATA,CHAT_NAMES),{},db=>{const m=db[agent]||={};const cur=m[thread];
+  if(cur&&cur.name===(name==='customer'?cur.name:name)&&cur.phone===phone)return db;
+  m[thread]={name:name==='customer'?(cur?.name||''):name,phone,at:Date.now()};
+  const k=Object.keys(m);if(k.length>2000)for(const x of k.sort((a,b)=>m[a].at-m[b].at).slice(0,k.length-2000))delete m[x];return db}).catch(()=>{})}
 export function conversationSession(agent,line,conversation,epoch=''){
  return 'kirimdev-'+createHash('sha256').update(JSON.stringify([agent,String(line),String(conversation),epoch])).digest('hex');
 }
@@ -59,7 +70,7 @@ export function createThreadRoute({homeOf=agentHome,readConfig=agentConfig,open=
   const cfg=await readConfig(agent).catch(()=>null);return {pinned,current:String(cfg?.model?.provider||'')}}}
 export const routedThread=(thread,r)=>r?.pinned&&r.current&&r.pinned!==r.current?'kirimdev-'+createHash('sha256').update(thread+'|route|'+r.current).digest('hex'):thread;
 export function createKirimdevAgent({DATA,home,live,execute=execFile,customer=null,retryMs=5000,routeOf=createThreadRoute()}){
- return async(agent,query,{session,run}={})=>{
+ return async(agent,query,{session,run,who}={})=>{
   if(!live)throw Error('not on the live box');
   if(!/^kirimdev-[a-f0-9]{64}$/.test(session||''))throw Error('Missing isolated Kirimdev session');
   await mkdir(DATA,{recursive:true});
@@ -71,10 +82,10 @@ export function createKirimdevAgent({DATA,home,live,execute=execFile,customer=nu
    // the engine refuses to reopen a thread under another tool set (exit 2, 7 Nov 2026): a sandboxed run has a thread of its own
    const base=token?'kirimdev-'+createHash('sha256').update(session+'|customer-tools').digest('hex'):session;
    const thread=routedThread(base,await routeOf?.(agent,base).catch(()=>null));
-   const go=t=>new Promise((resolve,reject)=>execute(path.join(home,'.local','bin','hermes'),
+   const go=t=>{noteChatName(DATA,agent,t,who);return new Promise((resolve,reject)=>execute(path.join(home,'.local','bin','hermes'),
     ['-p',agent,'chat','--oneshot','-Q','--source','tool',...(token?['-t',CUSTOMER_TOOLSET]:[]),'--continue',t,'--create-if-missing','--no-restore-cwd','--query-file',file],
     {cwd:path.join(home,'workspaces',agent),timeout:400e3,maxBuffer:4e6,...(token?{env:{...process.env,TERMINAL_AQEELOS_CUSTOMER_RUN:token}}:{})},
-    (error,out,err)=>error?reject(Error(stoppedWhy(error,out,err,token))):resolve(dropEngineNotes(token?String(out||'').split(token).join(''):out))));
+    (error,out,err)=>error?reject(Error(stoppedWhy(error,out,err,token))):resolve(dropEngineNotes(token?String(out||'').split(token).join(''):out))))};
    // the engine lost or would not make the chat's thread (KD-2, ic17c5666: "No session found matching", 17 Nov 2026): one more try
    // on a fresh thread, so the customer still gets an answer instead of the run failing
    // a thread made under another tool set ("Resume retains gateway session policy ... -t/--toolsets differs", ibd0323fa): the chat

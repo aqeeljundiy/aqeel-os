@@ -4,6 +4,7 @@
 import { icon } from '../icons.js';
 import { esc } from '../fmt.js';
 import { arr } from './lib.js';
+import { picOf, picTile, PALETTE, PIC_ICONS } from '../cues.js';
 const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : '');
 
 const slash = s => String(s || '').replace(/\\/g, '/').replace(/\/+$/, '');
@@ -42,16 +43,16 @@ export const modelName = (m, opts) => {
 export const providerName = (slug, opts) => arr(opts, 'providers').find(p => p.slug === slug)?.name || String(slug || '').replace(/-.*/, '').replace(/^./, c => c.toUpperCase());
 
 // one status per agent, from the engine (running or not), its health and its setup
-// tones: pos Online, cau Partly working, neg Could not start, grey Offline or Private
+// tones: pos Online, cau a part is down (which one: "1 channel down", "Has a problem", "Setup not finished"), neg Could not start, grey Offline or Private
 // eng is box-lib's agentState of the agent's engine: the same source and words as Health and Agents running
 export function statusOf(p, acc, health, setup, eng) {
   const bad = health && health.ok === false && (health.problems || []).length, half = setup && (setup.failed || []).length;
   if (eng && !eng.run && eng.needs) return [eng.label, eng.tone, cap(eng.why) + '.'];
   if (eng?.busy) return [eng.label, eng.tone];
   if (eng && !eng.run) return [acc?.private ? 'Private' : eng.label, 'grey'];
-  if (eng?.needs && !bad) return ['Partly working', 'cau', 'It ' + eng.why + '.'];
+  if (eng?.needs && !bad) return [eng.label, 'cau', 'It ' + eng.why + '.'];
   if (p.gateway_running === false && bad) return ['Could not start', 'neg', health.problems[0]?.title];
-  if (bad || half) return ['Partly working', 'cau', bad ? health.problems[0]?.title : 'Setup is not finished.'];
+  if (bad || half) return [bad ? 'Has a problem' : 'Setup not finished', 'cau', bad ? health.problems[0]?.title : 'Setup is not finished.'];
   if (acc?.private) return ['Private', 'grey'];
   if (p.gateway_running === false) return ['Stopped', 'grey'];
   return ['Online', 'pos'];
@@ -75,25 +76,7 @@ export function pickedAgent(A, list, key) {
 }
 export const rememberAgent = (key, id) => localStorage.setItem('aq3-' + key + '-agent', id);
 
-// ---------- pictures: an emoji from the box's own set, or a photo cropped to a 256 px square ----------
-let EMOJI = null;
-const emojiList = async () => (EMOJI = EMOJI || await fetch('/assets/emoji/list.json').then(r => (r.ok ? r.json() : [])).catch(() => []));
-export const emojiImg = (slug, size = 32) => `<img class="ag-emo" src="/assets/emoji/${encodeURIComponent(slug)}.png" alt="" width="${size}" height="${size}" loading="lazy">`;
-// a side panel with a search box and a grid of emoji; resolves with a slug, or null when closed
-export function pickEmoji(A, name) {
-  return new Promise(async done => {
-    let picked = null;
-    const d = A.drawer({ title: 'Find an emoji.', sub: `For ${esc(name)}. An emoji replaces the photo.`, body: `<label class="search ag-emo-q">${icon('search')}<input type="search" placeholder="Find an emoji" aria-label="Find an emoji" autocomplete="off"></label><div class="ag-emo-grid" role="listbox" aria-label="Emoji"></div>`, onClose: () => done(picked) });
-    const all = await emojiList(), grid = d.querySelector('.ag-emo-grid'), inp = d.querySelector('input');
-    const draw = q => {
-      const l = all.filter(x => !q || x.name.toLowerCase().includes(q) || (x.keywords || []).some(k => k.includes(q))).slice(0, 120);
-      grid.innerHTML = l.length ? l.map(x => `<button type="button" role="option" class="ag-emo-b" data-slug="${esc(x.slug)}" title="${esc(x.name)}" aria-label="${esc(x.name)}">${emojiImg(x.slug, 28)}</button>`).join('') : `<p class="card-note">No emoji is called ${esc(q)}.</p>`;
-    };
-    draw(''); inp.focus();
-    inp.addEventListener('input', () => draw(inp.value.trim().toLowerCase()));
-    grid.addEventListener('click', e => { const b = e.target.closest('[data-slug]'); if (b) { picked = b.dataset.slug; A.closeDrawer(); } });
-  });
-}
+// ---------- pictures: a photo cropped to a 256 px square, or a drawn picture (pickPicture, at the end) ----------
 // pick an image file, then drag it and zoom it inside a square; resolves with a 256 px JPEG blob, or null
 export function pickPhoto(A) {
   return new Promise(done => {
@@ -136,14 +119,37 @@ function cropPhoto(A, file) {
     });
   });
 }
-// the Emoji menu beside a picture: Auto, Find an emoji, and (with a photo) No emoji, photo only
-export function emojiMenu(A, btnEl, { name, hasPhoto, cur }, set) {
-  A.popover(btnEl, [
-    { label: 'Auto, picked from the name', icon: 'sparkle', on: !cur && !hasPhoto, run: () => set('') },
-    { label: 'Find an emoji', icon: 'search', run: async () => { const s = await pickEmoji(A, name); if (s) set(s); } },
-    ...(hasPhoto ? [{ label: 'No emoji, photo only', icon: 'image', on: !cur, run: () => set(null) }] : []),
-  ]);
-}
 // the agent's internal name from the name people see: "Sari's helper" reads "saris-helper"
 export const slugOf = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
 export const NAME_OK = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+// ---------- a drawn picture (round 5): a line icon on a colour, both picked here; resolves { pic }, { photo: true } or null ----------
+export function pickPicture(A, { name, pic, photo, id }) {
+  return new Promise(done => {
+    let cur = picOf(id || name, pic);
+    if (cur.auto) cur = { ...cur, auto: false };
+    const scrim = document.createElement('div'); scrim.className = 'scrim top';
+    const box = document.createElement('div'); box.className = 'dialog wide ag-pick'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', `Pick a picture for ${name}.`);
+    const icons = () => PIC_ICONS.map(i => `<button type="button" class="ag-pick-i" data-i="${i}" aria-pressed="${i === cur.icon}" aria-label="${esc(i.replace(/-\d$/, '').replace(/-/g, ' '))}">${picTile({ icon: i, color: i === cur.icon ? cur.color : 'slate' }, 32)}</button>`).join('');
+    const swatches = () => Object.entries(PALETTE).map(([k, [l, a, b]]) => `<button type="button" class="ag-pick-c" data-c="${k}" aria-pressed="${k === cur.color}" aria-label="${l}" title="${l}" style="--a:${a};--b:${b}">${k === cur.color ? icon('check') : ''}</button>`).join('');
+    const paint = () => {
+      box.innerHTML = `<div class="ag-pick-top">${picTile(cur, 64)}<span class="two"><h3>${esc(`Pick a picture for ${name}.`)}</h3><p>${esc(photo ? 'A picture replaces the photo.' : 'It shows next to its name everywhere in aqeelOS.')}</p></span></div>
+        <div class="ag-pick-l">Icon.</div><div class="ag-pick-grid" role="group" aria-label="Icon">${icons()}</div>
+        <div class="ag-pick-l">Colour.</div><div class="ag-pick-sw" role="group" aria-label="Colour">${swatches()}</div>
+        <div class="dialog-acts"><button class="btn" type="button" data-photo>${icon('upload')}<span>Upload a Photo</span></button><span class="grow"></span><button class="btn" type="button" data-no>Cancel</button><button class="btn btn-dark" type="button" data-yes>Save Picture</button></div>`;
+    };
+    const end = v => { scrim.remove(); box.remove(); removeEventListener('keydown', key, true); done(v); };
+    const key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(null); } };
+    addEventListener('keydown', key, true);
+    scrim.addEventListener('click', () => end(null));
+    box.addEventListener('click', e => {
+      const i = e.target.closest('[data-i]'), c = e.target.closest('[data-c]');
+      if (i) { cur = { ...cur, icon: i.dataset.i }; paint(); box.querySelector(`[data-i="${i.dataset.i}"]`).focus(); return; }
+      if (c) { cur = { ...cur, color: c.dataset.c }; paint(); box.querySelector(`[data-c="${c.dataset.c}"]`).focus(); return; }
+      if (e.target.closest('[data-photo]')) return end({ photo: true });
+      if (e.target.closest('[data-no]')) return end(null);
+      if (e.target.closest('[data-yes]')) return end({ pic: cur.icon + ':' + cur.color });
+    });
+    paint(); document.body.append(scrim, box); box.querySelector('[aria-pressed="true"]')?.focus();
+  });
+}
