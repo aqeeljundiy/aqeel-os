@@ -55,3 +55,7 @@ test('the rails never show a second count, and Settings keeps its Advanced switc
   assert.match(src('aqeelos.css'), /@media \(min-width: 641px\) and \(max-width: 1023px\) \{ \.nav-item > \.count, \.nav-item > \.count\.hot \{ display: none !important; \} \}/);
   assert.doesNotMatch(src('pages/system.css'), /\.sy-cats \.sy-adv \{ display: none; \}/);
 });
+
+test('the Health badge counts what Health lists under Needs you, aqeelOS\'s own problems included', () => {
+  assert.match(src('frame.js'), /\+ selfN; A\.setCount\('system', A\._healthN, true\)/);
+});

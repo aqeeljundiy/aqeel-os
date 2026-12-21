@@ -245,7 +245,10 @@ async function checkBanners() {
   if (build() && hz?.build && String(hz.build) !== build()) out.push({ key: 'build-' + hz.build, tone: 'blue', icon: 'sparkle', text: 'A new version of aqeelOS is ready.', action: { label: 'Reload', act: 'reload' }, action2: { label: 'Later', act: 'later' } });
   // health problems that need a person: the menu count on Health
   const iss = await A.ui('/health/issues').catch(() => null);
-  if (iss && Array.isArray(iss.items)) { A._healthN = iss.items.filter(i => i.state === 'needs_human' || (i.state === 'stuck' && i.need)).length; A.setCount('system', A._healthN, true); A.setCount('system/health', A._healthN, true); }
+  // round 2: the same number as Health's "Needs you": issues waiting on a person plus aqeelOS's own problems (a signed-out account)
+  const ha = await A.ui('/health/agents').catch(() => null);
+  const selfN = ((ha?.agents || []).find(x => !x.agent)?.problems || []).length;
+  if (iss && Array.isArray(iss.items)) { A._healthN = iss.items.filter(i => i.state === 'needs_human' || (i.state === 'stuck' && i.need)).length + selfN; A.setCount('system', A._healthN, true); A.setCount('system/health', A._healthN, true); }
   bans = out; paintBanner();
 }
 // the task board's count: cards that are blocked or wait for a review
