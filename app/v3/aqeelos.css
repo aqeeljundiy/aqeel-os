@@ -1472,3 +1472,6 @@ html.rail .nav-item > .count, html.rail .nav-item > .count.hot { display: none !
 }
 @media (max-width: 640px) { .tb-div { display: none; } }
 .bar:has(.bar-extra:empty) .tb-div { display: none; }
+/* 21 Dec 2026 (owner: the loading boxes stayed empty, then the page "suddenly just shows up"): the loading bars were dark
+   ink at 5 to 8% on the dark ground, so in dark mode they could not be seen. Light bars there. */
+html.dark .sk { background: linear-gradient(90deg, #ffffff0f 0%, #ffffff1f 50%, #ffffff0f 100%); background-size: 200% 100%; }

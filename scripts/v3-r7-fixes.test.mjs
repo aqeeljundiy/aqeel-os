@@ -46,7 +46,7 @@ test('channels: no tiles under the list; one last row and the bar button open on
 
 test('top bar: one main action, the rest in ⋯, one Watch button, then the bell', () => {
   const f = read('frame.js'), css = read('aqeelos.css');
-  assert.match(f, /const others = acts\.filter\(k => k !== wmain\);/);
+  assert.match(f, /const others = wmain \? plain\.filter\(k => k !== wmain\) : \[\];/);
   assert.match(f, /others\.forEach\(k => k\.classList\.add\('fit-hide'\)\)/);
   assert.doesNotMatch(f, /'Box screen'/);
   assert.match(f, /aria-label="Watch an agent work"/);
@@ -65,4 +65,12 @@ test('opening another chat keeps the list and its scroll, and does not replay th
 
 test('a count in the More sheet sits at the right edge of its row, not in the middle', () => {
   assert.match(read('aqeelos.css'), /\.more-sheet \.ms-n \{ flex: none; margin-left: auto;/);
+});
+
+test('the top bar never folds a picker or a menu: the chat keeps its agent picker and one ⋯ (owner, 21 Dec 2026)', () => {
+  assert.match(read('frame.js'), /const plain = acts\.filter\(k => !k\.matches\('\[aria-haspopup\], \.icbtn'\)\);/);
+});
+
+test('the loading bars show in dark mode', () => {
+  assert.match(read('aqeelos.css'), /html\.dark \.sk \{ background: linear-gradient\(90deg, #ffffff0f/);
 });

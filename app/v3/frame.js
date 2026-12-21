@@ -480,17 +480,24 @@ function foldBar() {
   // round 7 (board "R7 Top Bar"): on a tablet or computer too the bar shows one main action; every other button is in ⋯
   // (Schedules had New Folder, Run Rules and New Schedule side by side). The main one is data-main, else the dark button.
   kids.forEach(k => k.classList.remove('fit-hide'));
-  const wmain = main || acts.find(k => k.matches('.btn-dark, .primary')) || acts[acts.length - 1];
-  const others = acts.filter(k => k !== wmain);
+  // only plain buttons fold: a picker or a menu of its own (the chat's agent picker and its ⋯, anything with aria-haspopup)
+  // stays in the bar. Round 7 folded the chat's agent picker into a second ⋯ (owner, 21 Dec 2026: "the UI glitches").
+  const plain = acts.filter(k => !k.matches('[aria-haspopup], .icbtn'));
+  const wmain = plain.length > 1 ? (main && plain.includes(main) ? main : plain.find(k => k.matches('.btn-dark, .primary')) || plain[plain.length - 1]) : null;
+  const others = wmain ? plain.filter(k => k !== wmain) : [];
   if (others.length) { others.forEach(k => k.classList.add('fit-hide')); more.hidden = false; more.classList.add('fit-on'); more.onclick = sheet([...others]); }
   // round 2 (768 wide: "Automations /" with the name gone, "AI box / Ba"): on a computer or tablet the extra buttons
   // fold into ⋯ one by one, last first, only while they would cut the page title; the main action goes last
   const cr = $('#crumb');
   const cut = () => !!cr && (cr.scrollWidth > cr.clientWidth + 1 || [...cr.querySelectorAll('.cur, .cur *')].some(e => e.scrollWidth > e.clientWidth + 1));
-  if (!cut() || !wmain) return;
-  // still cut with only the main action left: it goes into ⋯ too, first in the list
-  wmain.classList.add('fit-hide'); more.hidden = false; more.classList.add('fit-on');
-  more.onclick = sheet([wmain, ...others]);
+  if (!cut()) return;
+  // still cut (a narrow tablet bar): the rest folds into ⋯ one by one, last first, until the title fits (round 2 rule)
+  const hid = [...others];
+  for (const k of [...acts.filter(k => !others.includes(k) && k !== wmain).reverse(), wmain].filter(Boolean)) {
+    k.classList.add('fit-hide'); hid.unshift(k); more.hidden = false; more.classList.add('fit-on');
+    if (!cut()) break;
+  }
+  more.onclick = sheet(hid);
 }
 let foldObs = null;
 function watchBar() {
