@@ -119,11 +119,9 @@ test('Code inside aqeelOS: a folded conversation is its 56px strip, without butt
  assert.match(c,/\.chat-folded \.panel-heading>#team-btn,\.chat-folded \.panel-heading>#publish-btn/)});
 
 test('/v3 is the new front end in app/v3/, its own page; every other address keeps the app page',async()=>{
- const {isV3,v3Page}=await import('../app/v2-page.mjs');
- for(const p of ['/v3','/v3/'])assert.equal(isV3(p),true,p);for(const p of ['/','/v2','/v1','/v3x','/app/v3/app.js','/V3'])assert.equal(isV3(p),false,p);
- assert.match(read('app/server.mjs'),/const html=await v3For\(p,BUILD\)\?\?appPage\(await readFile\(path\.join\(root,'app','index\.html'\),'utf8'\),p,BUILD\);/);
  const {v3For}=await import('../app/v2-page.mjs');
- assert.match(await v3For('/v3','B1'),/\/app\/v3\/app\.js\?v=B1"/);for(const q of ['/','/v2','/v1','/v3x'])assert.equal(await v3For(q,'B1'),null,q);
- const h=v3Page(read('app/v3/index.html'),'B1');
+ for(const p of ['/','/v2','/v1','/v3x','/app/v3/app.js','/V3'])assert.equal(await v3For(p,'B1'),null,p);
+ assert.match(read('app/server.mjs'),/const html=await v3For\(p,BUILD\)\?\?appPage\(await readFile\(path\.join\(root,'app','index\.html'\),'utf8'\),p,BUILD\);/);
+ const h=await v3For('/v3','B1');assert.equal(await v3For('/v3/','B1'),h);
  assert.ok(h.includes('/app/v3/app.js?v=B1')&&h.includes('/app/v3/aqeelos.css?v=B1')&&h.includes('<meta name="build" content="B1">'));
  assert.ok(!/\/app\/(core|chat|pages|boot)\.js/.test(h),'/v3 loads none of the first front end')});
