@@ -225,7 +225,8 @@ function placeTabPill() {
   const tk = $(`.tab[data-k="${r.sec.id}"]`), tab = tk && !(r.sec.id === 'system' && r.page && r.page.id !== 'health') ? tk : $('#more'), tp = $('.tab-pill');
   if (tk && tab !== tk) tk.removeAttribute('aria-current');
   // a page that lives under More (Settings, People, the AI box) lights More, also on a phone where the pill is hidden
-  $('#more')?.toggleAttribute('aria-current', tab === $('#more')); if (tab === $('#more')) $('#more').setAttribute('aria-current', 'page');
+  // (a frame without the More tab threw here on every chat-to-chat hop: null === null lit a More that is not there)
+  const more = $('#more'); if (more) { more.toggleAttribute('aria-current', tab === more); if (tab === more) more.setAttribute('aria-current', 'page'); }
   if (!tp || !tab) return;
   if (!tp.dataset.placed) { tp.style.transition = 'none'; requestAnimationFrame(() => requestAnimationFrame(() => { tp.style.transition = ''; })); tp.dataset.placed = 1; }
   tp.style.width = tab.offsetWidth + 'px'; tp.style.transform = `translateX(${tab.offsetLeft}px)`;
