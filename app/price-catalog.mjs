@@ -50,7 +50,7 @@ export function cleanCatalog(c){if(!c||typeof c!=='object'||!c.products||typeof 
  for(const [id,s] of Object.entries(c.shipping||{})){const price=int(s?.price);if(!ID.test(id)||!(price>=0))continue;out.shipping[id]={name:String(s.name||id).slice(0,80),price,...(s.default?{default:true}:{})}}
  for(const [code,d] of Object.entries(c.discounts||{})){const k=String(code).trim().toUpperCase(),pc=Number(d?.percent),am=int(d?.amount);if(!/^[A-Z0-9][A-Z0-9_-]{1,30}$/.test(k))continue;
   if(pc>0&&pc<=100)out.discounts[k]={percent:pc};else if(am>0)out.discounts[k]={amount:am};else continue;
-  if(d.on==='total')out.discounts[k].on='total';if(d.until&&!isNaN(Date.parse(d.until)))out.discounts[k].until=String(d.until);if(int(d.min)>0)out.discounts[k].min=int(d.min);
+  if(d.on==='total')out.discounts[k].on='total';if(d.until&&!isNaN(Date.parse(d.until)))out.discounts[k].until=String(d.until);if(int(d.min)>0)out.discounts[k].min=int(d.min);if(d.stack===true)out.discounts[k].stack=true;   // may stack on one other code (CHRISTMAS10)
   if(d.source==='store'&&!isNaN(Date.parse(d.checkedAt)))Object.assign(out.discounts[k],{source:'store',checkedAt:String(d.checkedAt)})}   // checked with the line's store (customer-tools.mjs storeCode), cached a day
  for(const [id,f] of Object.entries(c.free||{}))if(out.products[id]&&int(f?.over)>=0)out.free[id]={over:int(f.over),max:Math.max(1,int(f.max)||1)};
  if(Number(c.fees?.card?.percent)>0&&Number(c.fees.card.percent)<=20)out.fees.card={percent:Number(c.fees.card.percent)};
@@ -81,17 +81,26 @@ export function quote(cat,order={},{now=Date.now()}={}){const fail=why=>({ok:fal
  for(const l of lines.filter(x=>x.free)){const rule=cat.free[l.id];if(!rule)return fail(l.name+' is never free on the price list.');
   if(subtotal<rule.over)return fail(l.name+' is free only when the paid products reach '+money(rule.over,cat.currency)+'; this order has '+money(subtotal,cat.currency)+'.');
   if(lines.filter(x=>x.free&&x.id===l.id).reduce((s,x)=>s+x.qty,0)>rule.max)return fail('At most '+rule.max+' free '+l.name+' per order.')}
- let discount=null;const code=String(order.discount||'').trim().toUpperCase();
- if(code&&!/^(-|NONE|NO|TIDAK|TIDAK ADA|TANPA VOUCHER)$/.test(code)){const d=cat.discounts[code];
+ // several promo codes stack one after another (Amri 18 Dec 2026, ACC Aqeel: repeat 5% then CHRISTMAS10 = x0.95 then x0.90, not 15%):
+ // "REPEAT5 CHRISTMAS10" / "REPEAT5+CHRISTMAS10" / "REPEAT5,CHRISTMAS10", at most 2 codes; each percentage applies to what is left
+ let discount=null;const raw=String(order.discount||'').trim().toUpperCase(),codes=/^(-|NONE|NO|TIDAK|TIDAK ADA|TANPA VOUCHER)$/.test(raw)?[]:[...new Set(raw.split(/[\s,+&]+/).filter(Boolean))];
+ if(codes.length>2)return fail('Two promo codes at most per order.');
+ for(const code of codes){const d=cat.discounts[code];
   if(!d)return fail('"'+code+'" is not a promo code of the price list ('+(Object.keys(cat.discounts).join(', ')||'the list has none')+'). No discount may be given for it; tell the customer the code is not valid, or hand off.');
   if(d.until&&now>Date.parse(d.until)+86400e3)return fail('The promo code '+code+' ended on '+d.until+'.');
   if(d.min&&subtotal<d.min)return fail('The promo code '+code+' needs an order of at least '+money(d.min,cat.currency)+'.');
-  discount={code,...(d.percent?{percent:d.percent}:{}),on:d.on||'products',amount:0}}
+}
+ // only a code the team marked stack:true (CHRISTMAS10, Amri 19 Dec 2026) may be added on top of one other code; the smaller % goes first
+ if(codes.length>1&&!codes.some(c=>cat.discounts[c].stack))return fail('These promo codes cannot be combined: one code per order, unless one of them is a stacking promo (CHRISTMAS10).');
+ if(codes.length>1&&codes.filter(c=>cat.discounts[c].percent).length<codes.length)return fail('Only percentage codes can be combined.');
+ if(codes.length)discount={code:codes.join('+'),...(codes.length===1&&cat.discounts[codes[0]].percent?{percent:cat.discounts[codes[0]].percent}:{}),on:cat.discounts[codes[0]].on||'products',amount:0,...(codes.length>1?{steps:codes.sort((a,b)=>cat.discounts[a].percent-cat.discounts[b].percent).map(c=>({code:c,percent:cat.discounts[c].percent,amount:0}))}:{})};
  const ship=Object.keys(cat.shipping);let shipping=null;
  if(ship.length){const id=String(order.shipping||'')||ship.find(k=>cat.shipping[k].default)||(ship.length===1?ship[0]:'');
   if(!cat.shipping[id])return fail('Say which shipping applies: '+ship.map(k=>k+' ('+cat.shipping[k].name+', '+money(cat.shipping[k].price,cat.currency)+')').join(', ')+'.');
   shipping={id,name:cat.shipping[id].name,price:cat.shipping[id].price}}
- if(discount){const d=cat.discounts[discount.code],base=discount.on==='total'?subtotal+(shipping?.price||0):subtotal;discount.amount=Math.min(base,d.percent?Math.round(base*d.percent/100):d.amount)}
+ if(discount){const base=discount.on==='total'?subtotal+(shipping?.price||0):subtotal;
+  if(discount.steps){let left=base;for(const st of discount.steps){st.amount=Math.round(left*st.percent/100);left-=st.amount}discount.amount=base-left}
+  else{const d=cat.discounts[discount.code];discount.amount=Math.min(base,d.percent?Math.round(base*d.percent/100):d.amount)}}
  const total=subtotal-(discount?.amount||0)+(shipping?.price||0);if(!(total>0))return fail('The order comes to nothing to pay.');
  const pct=order.kind==='card'?cat.fees?.card?.percent||0:0,fee=pct?Math.round(total*pct/100):0;
  // sold: what the sales recap counts (payments.jsonl "lines"). Each product line less its share of the discount (a discount on the total shares
@@ -102,7 +111,7 @@ export function quote(cat,order={},{now=Date.now()}={}){const fail=why=>({ok:fal
  return {ok:true,lines,subtotal,discount,shipping,total,fee,feePercent:pct,charge:total+fee,labels:[...new Set(lines.map(l=>l.label).filter(Boolean))],sold}}
 export function quoteText(q,cur=''){if(!q.ok)return q.why;
  return [...q.lines.map(l=>l.qty+'x '+l.name+' ['+l.id+']: '+(l.free?'FREE':money(l.amount,cur))),'Subtotal: '+money(q.subtotal,cur),
-  ...(q.discount?['Discount '+q.discount.code+(q.discount.percent?' ('+q.discount.percent+'%)':'')+': -'+money(q.discount.amount,cur)]:[]),
+  ...(q.discount?q.discount.steps?q.discount.steps.map(st=>'Discount '+st.code+' ('+st.percent+'%): -'+money(st.amount,cur)):['Discount '+q.discount.code+(q.discount.percent?' ('+q.discount.percent+'%)':'')+': -'+money(q.discount.amount,cur)]:[]),
   ...(q.shipping?['Shipping ('+q.shipping.name+'): '+(q.shipping.price?money(q.shipping.price,cur):'free')]:[]),'TOTAL: '+money(q.total,cur),
   ...(q.fee?['Card fee '+q.feePercent+'%: '+money(q.fee,cur),'TOTAL PAID BY CARD: '+money(q.charge,cur)]:[])].join('\n')}
 export const listText=(cat,cur=cat?.currency||'')=>!cat?'This line has no price list in aqeelOS.':['PRODUCTS (id: name, price, usage estimate where the team gave one)',...Object.entries(cat.products).map(([id,p])=>id+': '+p.name+', '+money(p.price,cur)+(p.uses?', '+p.uses:'')),
