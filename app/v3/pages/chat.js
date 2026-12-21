@@ -63,6 +63,12 @@ export function chatActions(A, hooks = {}) {
   };
 }
 
+// board "R6 Chat List" (21 Dec 2026, owner: the big New Chat button, Refresh, a search box and three pills "is not the most
+// effective for making an app"): the list kind is a dropdown on its title, new chat a compose icon, as AI chat apps do it
+export const KINDS = [['chats', 'Chats', 'Talks with your agents, from any channel.'], ['runs', 'Scheduled runs', 'What the schedules ran by themselves.'], ['all', 'All', 'Both, newest first.']];
+const kindLabel = () => (KINDS.find(k => k[0] === S.scope) || KINDS[0])[1];
+const kindBtn = () => `<button class="cx-kind" type="button" data-l="kind" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(kindLabel())}, choose which chats show">${esc(kindLabel())}${icon('down', 'chev')}</button>`;
+
 export async function render(A, r, el) {
   await cssReady(A, 'chat');
   if (!r.alive()) return;
@@ -81,9 +87,8 @@ export async function render(A, r, el) {
   html.classList.add('cx-on'); html.classList.toggle('cx-thread', phone && !!a0);
   el.innerHTML = `<div class="cx${phone && showThread ? ' open' : ''}">
     <aside class="cx-list" aria-label="Chats">
-      <div class="cx-lh"><a class="btn btn-dark" href="${A.href('chat', agent, 'new')}">${icon('plus')}<span>New Chat</span></a><span class="grow"></span><button class="icbtn" type="button" data-l="refresh" aria-label="Load the list again" title="Load the list again">${icon('refresh')}</button></div>
-      <div class="cx-lt"><label class="search">${icon('search')}<input type="search" id="cx-q" placeholder="Search chats" aria-label="Search chats" autocomplete="off" value="${esc(S.q)}"></label>
-        <div class="scopes" role="tablist" aria-label="Which chats">${[['chats', 'Chats'], ['runs', 'Scheduled runs'], ['all', 'All']].map(([v, l]) => `<button type="button" role="tab" class="scope" data-scope="${v}" aria-selected="${S.scope === v}">${l}</button>`).join('')}</div></div>
+      <div class="cx-lh">${kindBtn()}<span class="grow"></span><button class="icbtn" type="button" data-l="refresh" aria-label="Load the list again" title="Load the list again">${icon('refresh')}</button><a class="icbtn cx-compose" href="${A.href('chat', agent, 'new')}" aria-label="New chat" title="New chat">${icon('compose')}</a></div>
+      <div class="cx-lt"><label class="search">${icon('search')}<input type="search" id="cx-q" placeholder="Search chats" aria-label="Search chats" autocomplete="off" value="${esc(S.q)}"></label></div>
       <div class="cx-rows" id="cx-rows"></div>
       <a class="cx-lf" href="#/chat/manage">${icon('archive')}<span>Manage chats</span><span class="cx-total num" id="cx-total"></span>${icon('right', 'chev')}</a>
     </aside>
@@ -180,10 +185,14 @@ export async function render(A, r, el) {
     { label: 'Export JSON', icon: 'upload', run: () => actions.exportJson(s) },
     '-', { label: 'Delete', icon: 'trash', danger: true, run: () => actions.del(s) },
   ], { width: 200, beside: true });
+  // the list kind: Chats, Scheduled runs or All, each with a line saying what it holds; Refresh at the foot for phones
+  const setKind = v => { S.scope = v; ls.set('aq3-chat-scope', v); document.querySelectorAll('[data-l="kind"]').forEach(b => { b.outerHTML = kindBtn(); }); S.rows = null; drawList(); loadList(); };
+  const kindMenu = b => menu(b, `<div class="cmd-group">Show.</div>${KINDS.map(([v, l, sub], i) => row({ label: l, sub, on: S.scope === v }, i)).join('')}<div class="pop-sep"></div>${row({ label: 'Refresh the list', icon: 'refresh', note: S.at ? 'Updated ' + new Date(S.at).toTimeString().slice(0, 5) : '' }, 'refresh')}`, (m, close) => {
+    m.addEventListener('click', e => { const x = e.target.closest('[data-i]'); if (!x) return; close(); if (x.dataset.i === 'refresh') { S.rows = null; drawList(); loadList(); } else setKind(KINDS[+x.dataset.i][0]); });
+  }, { role: 'menu', width: 300, alignLeft: true, label: 'Choose which chats show' });
   const rowFor = n => { const k = n.closest('[data-k]')?.dataset.k; if (!k) return null; const [a, ...id] = k.split('|'); return rowOf(a, id.join('|')); };
   root.querySelector('.cx-list').addEventListener('click', e => {
-    const sc = e.target.closest('[data-scope]');
-    if (sc) { S.scope = sc.dataset.scope; ls.set('aq3-chat-scope', S.scope); root.querySelectorAll('[data-scope]').forEach(x => x.setAttribute('aria-selected', x === sc)); S.rows = null; drawList(); loadList(); return; }
+    const kb = e.target.closest('[data-l="kind"]'); if (kb) { kindMenu(kb); return; }
     if (e.target.closest('[data-l="refresh"]')) { S.rows = null; drawList(); loadList(); return; }
     const m = e.target.closest('[data-more]'); if (m) { const s = rowFor(m); if (s) rowMenu(m, s); }
   });
@@ -257,7 +266,13 @@ export async function render(A, r, el) {
     // the chat's name in the header renames it
     const crumb = document.querySelector('#crumb');
     if (crumb && sid) { crumb.onclick = e => { const last = crumb.lastElementChild || crumb; if (e.target === last || last.contains(e.target)) { const s = rowOf(agent, sid) || { id: sid, agent, title: chatTitle }; actions.rename(s); } }; crumb.title = 'Click the name to rename this chat'; }
-  } else { A.crumb(); A.bar(''); drawPhoneHead(); }
+  } else {
+    // a phone's chat list: the list kind is the page title, new chat the one action in the top bar (board "R6 Chat List Phone")
+    A.crumb(); const cr = document.querySelector('#crumb');
+    if (cr) { cr.innerHTML = kindBtn(); cr.onclick = e => { const kb = e.target.closest('[data-l="kind"]'); if (kb) kindMenu(kb); }; }
+    A.bar(`<a class="icbtn ph-main cx-compose" href="${A.href('chat', agent, 'new')}" aria-label="New chat" title="New chat">${icon('compose')}</a>`);
+    drawPhoneHead();
+  }
   // the command bar's Use my browser opens your own browser beside the chat
   const useMine = { label: 'Use my browser', ic: 'globe', run: () => openScreen(A, 'mine', { agent }) };
   A.commands = (A.commands || []).filter(c => c.label !== useMine.label); A.commands.push(useMine);

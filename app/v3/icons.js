@@ -7,6 +7,8 @@ D.terminal = '<path d="M4.5 3 L13.5 3 C14.88 3 16 4.12 16 5.5 L16 12.5 C16 13.88
 D.stop = '<path d="M6.5 5.5 L11.5 5.5 C12.05 5.5 12.5 5.95 12.5 6.5 L12.5 11.5 C12.5 12.05 12.05 12.5 11.5 12.5 L6.5 12.5 C5.95 12.5 5.5 12.05 5.5 11.5 L5.5 6.5 C5.5 5.95 5.95 5.5 6.5 5.5 Z" fill="currentColor" stroke="none"/>';
 D.up = '<path d="M9 14 L9 4"/><path d="M5 8 L9 4 L13 8"/>';
 D.copy = '<path d="M6.5 6.5 L14 6.5 L14 15 L6.5 15 Z"/><path d="M4 11.5 L4 3 L11.5 3"/>';
+// new chat, as AI chat apps draw it: a pen on a square (lucide square-pen at 18 px; board "R6 Chat List", 21 Dec 2026)
+D.compose = '<path d="M9 2.25 H3.75 a1.5 1.5 0 0 0 -1.5 1.5 v10.5 a1.5 1.5 0 0 0 1.5 1.5 h10.5 a1.5 1.5 0 0 0 1.5 -1.5 V9"/><path d="M13.78 1.97 a1.06 1.06 0 0 1 2.25 2.25 l-6.76 6.76 a1.5 1.5 0 0 1 -.64 .38 l-2.15 .63 a.375 .375 0 0 1 -.47 -.47 l.63 -2.15 a1.5 1.5 0 0 1 .38 -.64 Z"/>';
 // the AI box, folders, locks, pause, refresh, the phone menu and send: apps10_aqeelos_parts.py IC (21 Dec 2026)
 D.back = "<path d=\"M11 4 L6 9 L11 14\"/>";
 D.cpu = "<path d=\"M5 5 H13 V13 H5 Z\"/><path d=\"M7 2.5 V5\"/><path d=\"M11 2.5 V5\"/><path d=\"M7 13 V15.5\"/><path d=\"M11 13 V15.5\"/><path d=\"M2.5 7 H5\"/><path d=\"M2.5 11 H5\"/><path d=\"M13 7 H15.5\"/><path d=\"M13 11 H15.5\"/>";

@@ -32,17 +32,17 @@ test('the phone tab bar is a pill off the edges, not a flat strip under the roun
 test('phone sheets float 8 px off the edges with the screen corner less 8', () => {
   const css = src('aqeelos.css');
   for (const sel of ['.side.sheet', '.pop.as-sheet', '.drawer']) {
-    assert.equal(last(css, sel, 'border-radius'), 'var(--r-sheet)', sel);
+    assert.equal(last(css, sel, 'border-radius'), '24px 24px var(--r-sheet) var(--r-sheet)', sel);   // only the bottom corners face the screen's
     assert.equal(last(css, sel, 'bottom'), '8px', sel);
   }
   assert.match(css, /--r-sheet: max\(var\(--r-panel\), calc\(env\(safe-area-inset-bottom\) \+ 13px\)\)/);
 });
 
-test('the chat composer on a phone takes the screen corner less its 12 px gap', () => {
+test('the chat composer on a phone keeps a 24 px corner, so its text is not squeezed into the curve', () => {
   const css = src('pages/chat.css');
   assert.equal(last(css, '.cx-comp', 'border-radius'), 'var(--r-dock)');
   assert.equal(last(css, '.cx-dock', 'padding'), '0 12px var(--tabs-b)');
-  assert.match(src('aqeelos.css'), /--r-dock: max\(24px, calc\(env\(safe-area-inset-bottom\) \+ 9px\)\)/);
+  assert.match(src('aqeelos.css'), /--r-dock: 24px;/);
 });
 
 test('every agent row is one line: a long job line ends in an ellipsis', () => {

@@ -128,6 +128,7 @@ export function composer(A, o) {
         ${pick(p[0], p[1], 'perm')}
         ${pick(mNote ? 'warn' : 'sparkle', mName, 'model', '', mNote)}
         ${pick('', EFFORT_LABEL[effort()] || 'Medium', 'effort', ' noic')}
+        ${memPill()}
         ${u ? `<button class="cx-pick cx-limit" type="button" data-c="limit" aria-label="${Math.round(u.used_percent)}% of the account limit used" aria-haspopup="dialog" aria-expanded="false">${fillRing(u.used_percent / 100)}<span class="num">${Math.round(u.used_percent)}%</span></button>` : ''}`;
       const c = o.conn();
       right = `${o.mode === 'start' ? '' : `<span class="cx-conn" data-tone="${c === 'Connected' ? 'pos' : c === 'Reconnecting' ? 'blue' : 'neg'}">${esc(c)}</span>`}<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="Send"${text ? '' : ' disabled'}>${icon('send')}</button>`;
@@ -301,6 +302,21 @@ export function composer(A, o) {
     menu(btn, `<div class="cx-mcard"><div class="cx-limit-top">${fillRing(top.used_percent / 100, 32)}<span class="two"><span>${Math.round(top.used_percent)}% of ${esc(/week/i.test(top.label || '') ? 'this week' : String(top.label || 'the limit').toLowerCase())} used.</span><small>${esc(sentence([u.label + ' account', resets && isFinite(resets) ? 'Resets ' + resets.toLocaleString('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : ''].filter(Boolean).join('. ')))}</small></span></div>
       ${(u.windows || []).filter(w => w.used_percent != null).map(w => meter(esc(sentence(/^\d/.test(w.label || '') ? 'This ' + w.label : w.label || 'Limit').replace(/\.$/, '')), Math.round(w.used_percent) + '%', '', w.used_percent / 100)).join('')}<p class="cx-mnote">Near 90% aqeelOS moves new chats to the next account in Models.</p></div>`, null, { width: 340, above: true, label: 'The account limit.' });
   }
+  // how much of the agent's memory this chat fills (board "R6 Thread Edit And Memory"): the server sums the chat the
+  // agent still sees, about 4 characters a token, against the size where the engine shortens it. Out of the way under
+  // 50%, amber from 80%. Its own word on the pill, so it is never read as the account limit beside it.
+  const memPct = () => { const f = o.fill && o.fill(); return f && f.limit ? Math.min(100, Math.round(f.tokens / f.limit * 100)) : null; };
+  const memPill = () => { const v = memPct(); if (v == null || v < 50) return ''; return `<button class="cx-pick cx-mem${v >= 80 ? ' hot' : ''}" type="button" data-c="mem" aria-label="This chat fills about ${v}% of ${esc(name)}'s memory" aria-haspopup="dialog" aria-expanded="false">${fillRing(v / 100)}<span>Memory</span><span class="num">${v}%</span></button>`; };
+  function memMenu(btn) {
+    const f = o.fill && o.fill(), v = memPct(); if (v == null) return;
+    const tp = Math.min(100, Math.round(f.tools / f.limit * 100)), mp = Math.max(0, v - tp);
+    menu(btn, `<div class="cx-mcard"><div class="cx-limit-top">${fillRing(v / 100, 32)}<span class="two"><span>This chat fills about ${v}% of ${esc(name)}'s memory.</span><small>An estimate from the chat's length.</small></span></div>
+      ${meter('Messages', mp + '%', '', mp / 100)}${meter('Tool results', tp + '%', '', tp / 100)}
+      <p class="cx-mnote">When it is full, ${esc(name)} sums up the oldest messages and keeps only the summary. Shorten it now, or start a new chat.</p>
+      <div class="cx-mem-acts"><button class="btn btn-sm" type="button" data-m="short">Shorten it now</button><button class="btn btn-sm btn-ghost" type="button" data-m="new">New chat</button></div></div>`,
+    (el, close) => el.addEventListener('click', e => { const m = e.target.closest('[data-m]'); if (!m) return; close(); if (m.dataset.m === 'short') o.onSlash && o.onSlash('/compress', ''); else o.onSlash && o.onSlash('/new', ''); }),
+    { width: 340, above: true, label: 'How full the chat is' });
+  }
   // a secret you send yourself (board "Send a secret"): what it is, its name in capitals, the value hidden
   function secret() {
     const kinds = ['API key', 'Password', 'Token', 'Other'];
@@ -374,6 +390,7 @@ export function composer(A, o) {
       else if (c === 'model') modelMenu(b);
       else if (c === 'effort') effortMenu(b);
       else if (c === 'limit') limitMenu(b);
+      else if (c === 'mem') memMenu(b);
       else if (c === 'browser-off') o.onBrowserOff && o.onBrowserOff();
       return;
     }

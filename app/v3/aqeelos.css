@@ -99,7 +99,7 @@ kbd { font: inherit; font-size: 11px; color: var(--ink3); padding: 0 4px; border
 .btn .ic { color: var(--ink2); }
 .btn .chev { margin-left: -2px; }
 @keyframes spin { to { transform: rotate(180deg); } }
-.page { flex: 1; container: page / inline-size; padding: 20px 20px 32px; outline: none; }
+.page { flex: 1; container: page / inline-size; padding: 20px 16px 32px; outline: none; }
 
 /* ---------- page head ---------- */
 .head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 20px; }
@@ -1228,7 +1228,7 @@ html.dark .bnr-x:hover { background: #ffffff14; }
   .more-sheet .cmd-group { padding: 12px 12px 4px; }
   .drawer { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 90dvh; border-radius: var(--r-panel) var(--r-panel) 0 0; }
   /* round 6 (board "R6 Phone Corner Rules"): sheets float 8 px off the edges with the screen's corner less 8 */
-  .side.sheet, .pop.as-sheet, .drawer { left: 8px !important; right: 8px; bottom: 8px; border-radius: var(--r-sheet); }
+  .side.sheet, .pop.as-sheet, .drawer { left: 8px !important; right: 8px; bottom: 8px; border-radius: 24px 24px var(--r-sheet) var(--r-sheet); }
   .side.sheet { padding-bottom: var(--sheet-pb); }
   .pop.as-sheet { padding-bottom: var(--sheet-pb) !important; }
   .st-acts .btn, .st-acts .txtbtn { height: 44px; }
@@ -1378,10 +1378,28 @@ html.rail .nav-item > .count, html.rail .nav-item > .count.hot { display: none !
 /* ---------- phones, round 6 (21 Dec 2026, owner: "the rounded corners of my iPhone versus the gaps ... not neat") ----------
    Boards "Apps9 aqeelOS R6 Phone ...". An iPhone screen's corners are about 55 px round and its home bar takes the
    bottom 34 px (env(safe-area-inset-bottom)). A part floating near those corners takes 55 less its gap as its corner.
-   On a phone with square corners and no home bar the inset is 0 and every value falls back to the plain one. */
+   On a phone with square corners and no home bar the inset is 0 and every value falls back to the plain one.
+   Only corners that sit next to the screen's own corners follow it: a sheet's bottom corners, never a top corner or a
+   box that holds text (owner, 21 Dec: the 43 px composer "is not the best curve"). */
 :root {
   --tabs-b: max(8px, calc(env(safe-area-inset-bottom) - 14px));            /* 20 px on an iPhone, 8 px elsewhere */
   --r-sheet: max(var(--r-panel), calc(env(safe-area-inset-bottom) + 13px)); /* 47 px = 55 less the 8 px gap */
-  --r-dock: max(24px, calc(env(safe-area-inset-bottom) + 9px));             /* 43 px = 55 less the 12 px gap */
+  --r-dock: 24px;   /* owner, 21 Dec: 43 px made the composer a capsule and squeezed its text; only corners next to the screen's follow it */
   --sheet-pb: max(16px, calc(env(safe-area-inset-bottom) - 16px));          /* the last row clears the home bar */
+}
+
+/* ---------- the UI audit of 21 Dec 2026 (impeccable audit, round 6) ---------- */
+/* a button in a card head is the small one, so sibling heads keep one height (audit 9) */
+.card-head .btn { height: 28px; }
+@media (max-width: 640px) {
+  /* the tab bar: each tab as wide as its word plus 12 px a side, so "Automations" clears the pill's round ends instead
+     of five equal tabs squeezing it; the count sits above the icon, clear of More's dots (audit 2) */
+  .tabs { gap: 0; }
+  .tab { flex: 1 1 auto; padding: 0 12px; }
+  .tab-n { top: 2px; left: calc(50% + 8px); }
+  /* taps of 44 px: links in card heads and switches keep their look, their hit area grows (audit 7) */
+  .card-head .lnk { display: inline-flex; align-items: center; min-height: 44px; }
+  .sw { position: relative; }
+  .sw::before { content: ""; position: absolute; inset: -8px 0; }
+  .seg button { min-height: 44px; }
 }

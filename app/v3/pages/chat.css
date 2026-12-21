@@ -26,9 +26,9 @@
 .btn.btn-sm .ic { width: 14px; height: 14px; }
 
 /* ---------- the chat list ---------- */
-.cx-lh { display: flex; align-items: center; gap: 8px; height: var(--bar-h); padding: 0 12px 0 16px; flex: none; }
+.cx-lh { display: flex; align-items: center; gap: 4px; height: var(--bar-h); padding: 0 12px 0 8px; flex: none; }
 .cx-lt { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 8px; flex: none; }
-.cx-lt .search { max-width: none; flex: none; }
+.cx-lt .search { max-width: none; flex: none; height: 40px; border: 0; box-shadow: none; background: var(--sunk); }
 .cx-lt .scopes { padding: 1px; }
 .cx-rows { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 8px; overscroll-behavior: contain; }
 .cx-day { font-size: 12px; color: var(--ink3); padding: 12px 8px 4px; }
@@ -222,9 +222,9 @@
 .cx-start h2 { margin: 12px 0 0; font-size: 20px; font-weight: 500; }
 .cx-start > p { margin: 0; max-width: 440px; font-size: 13px; color: var(--ink3); }
 .cx-sugs { width: min(480px, 100%); margin-top: 20px; display: flex; flex-direction: column; gap: 8px; }
-.cx-sug { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; box-shadow: 0 0 0 1px var(--ring); font-size: 13px; text-align: left; transition: background-color .15s; }
+.cx-sug { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; border-radius: var(--r-btn); box-shadow: 0 0 0 1px var(--ring); font-size: 13px; text-align: left; transition: background-color .15s; }
 .cx-sug:hover { background: var(--sunk); }
-.cx-sug > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-sug > span { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }   /* a long suggestion wraps instead of being cut (audit 11) */
 .cx-sug .ic { width: 16px; height: 16px; color: var(--ink3); flex: none; }
 
 /* the loading chat */
@@ -445,9 +445,8 @@
   .cx.open .cx-list { display: none; }
   .cx.open .cx-main { display: flex; }
   .cx-list { flex: 1; }
-  .cx-lh { height: 56px; padding: 0 12px 0 16px; }
-  .cx-lh .btn { height: 44px; padding: 0 16px; font-size: 15px; }
-  .cx-lh .icbtn { width: 44px; height: 44px; }
+  .cx-lh { display: none; }   /* the kind picker and new chat sit in the top bar on a phone */
+  .cx-lt { padding-top: 8px; }
   .cx-lt .search { height: 44px; }
   .cx-lt .search input, .cx-ren .input { font-size: 16px; }
   .cx-lt .scope { height: 40px; }
@@ -545,3 +544,39 @@
   .cx-grip:focus-visible { outline: none; }
   html.cx-drag, html.cx-drag * { cursor: col-resize !important; user-select: none; }
 }
+
+/* ---------- the list head (board "R6 Chat List", 21 Dec 2026): the kind as a quiet dropdown, Refresh, new chat as a dark square ---------- */
+.cx-kind { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 8px; border-radius: var(--r-btn); font-size: 15px; font-weight: 500; color: var(--ink); transition: background-color .15s; }
+.cx-kind:hover, .cx-kind[aria-expanded="true"] { background: var(--sunk); }
+.cx-kind .chev { width: 14px; height: 14px; color: var(--ink3); }
+.cx-lh .cx-compose { background: var(--ink); color: var(--card); box-shadow: none; }
+.cx-lh .cx-compose:hover { background: var(--ink2); }
+#crumb .cx-kind { height: 44px; font-size: 16px; padding: 0 4px; }
+
+/* ---------- a channel's group chat (board "R6 Thread Group Chat"): each person once per run, on the left like the agent ---------- */
+.cx-gs { display: flex; flex-direction: column; gap: 4px; }
+.cx-g { display: flex; gap: 12px; align-items: flex-start; }
+.cx-g.first:not(:first-child) { margin-top: 12px; }
+.cx-g > .av, .cx-g-sp { flex: none; width: 28px; }
+.cx-g .cx-ab { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.cx-gb { max-width: min(440px, 100%); padding: 8px 12px; border-radius: var(--r-card); background: var(--sunk); font-size: 14px; line-height: 1.5; }
+.cx-gb p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cx-gb s, .cx-bub s { color: var(--ink3); }
+.cx-gb code { font-size: 13px; padding: 0 4px; border-radius: 4px; background: var(--card); }
+.cx-g .cx-pics { justify-content: flex-start; }
+
+/* ---------- edit and send again (board "R6 Thread Edit And Memory") ---------- */
+.cx-uact { display: flex; gap: 4px; opacity: 0; transition: opacity .15s; }
+.cx-u:hover .cx-uact, .cx-uact:focus-within { opacity: 1; }
+.cx-uact .icbtn { width: 28px; height: 28px; color: var(--ink3); }
+.cx-u.editing .cx-bub { background: var(--tint); box-shadow: 0 0 0 1px var(--blue); }
+.cx-editing { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 8px 8px 8px 12px; border-radius: var(--r-card); background: var(--tint); color: var(--blue); font-size: 13px; line-height: 1.4; }
+.cx-editing > span { flex: 1; min-width: 0; }
+.cx-editing .icon { flex: none; }
+@media (max-width: 640px) { .cx-uact { display: none; } .cx-editing .btn { height: 44px; } }
+
+/* ---------- the memory pill and its panel (board "R6 Thread Edit And Memory"): amber from 80% ---------- */
+.cx-mem { flex: none; }
+.cx-mem.hot { color: var(--cau); background: var(--cau-t); }
+.cx-mem-acts { display: flex; gap: 8px; }
+@media (max-width: 640px) { .cx-mem > span:not(.num) { display: none; } }
