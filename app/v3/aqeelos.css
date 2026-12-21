@@ -1475,3 +1475,12 @@ html.rail .nav-item > .count, html.rail .nav-item > .count.hot { display: none !
 /* 21 Dec 2026 (owner: the loading boxes stayed empty, then the page "suddenly just shows up"): the loading bars were dark
    ink at 5 to 8% on the dark ground, so in dark mode they could not be seen. Light bars there. */
 html.dark .sk { background: linear-gradient(90deg, #ffffff0f 0%, #ffffff1f 50%, #ffffff0f 100%); background-size: 200% 100%; }
+
+/* 21 Dec 2026 (owner: the loading note pushed the page down, then pulled it back up): the note floats over the top of the
+   page, centred under the bar, and takes no room; the page fades in when it arrives */
+.main { position: relative; }
+.page-wait { position: absolute; z-index: 15; top: calc(var(--bar-h) + 12px); left: 50%; transform: translateX(-50%); margin: 0; width: max-content; max-width: calc(100% - 32px); box-shadow: 0 0 0 1px var(--ring), var(--sh-pop); background: var(--card); animation: page-in .2s var(--ease) both; }
+.page-wait[data-tone="cau"] { background: var(--card); }
+@media (max-width: 640px) { .page-wait { position: fixed; top: calc(var(--bar-h) + env(safe-area-inset-top) + 8px); } }
+@keyframes page-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) { .page.page-in { animation: page-in .2s var(--ease) both; } }

@@ -74,3 +74,10 @@ test('the top bar never folds a picker or a menu: the chat keeps its agent picke
 test('the loading bars show in dark mode', () => {
   assert.match(read('aqeelos.css'), /html\.dark \.sk \{ background: linear-gradient\(90deg, #ffffff0f/);
 });
+
+test('first loads: the loading note floats and takes no room, and the page fades in when it arrives (owner, 21 Dec 2026)', () => {
+  const css = read('aqeelos.css'), snap = read('snap.js');
+  assert.match(css, /\.page-wait \{ position: absolute; z-index: 15;/);
+  assert.match(snap, /page\.classList\.add\('page-in'\)/);
+  assert.match(css, /\.page\.page-in \{ animation: page-in \.2s/);
+});
