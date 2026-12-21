@@ -74,11 +74,11 @@ button.hub-card:hover { box-shadow: 0 0 0 1px var(--ring2); }
 .cx-need .cx-acts { display: flex; gap: 8px; margin-top: 12px; }
 .cx-need .cx-acts .btn { flex: 1; justify-content: center; }
 .cx-lvl { justify-content: space-between; min-width: 128px; }
-.cx-kinds { display: flex; flex-direction: column; }
-.cx-kind { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; text-align: left; width: 100%; }
-.cx-kind:first-child { border-top: 0; }
-.cx-kind:hover { background: var(--sunk); }
-.cx-kind > .ic:last-child { color: var(--ink3); }
+.cn-kinds { display: flex; flex-direction: column; }
+.cn-kind { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; text-align: left; width: 100%; }
+.cn-kind:first-child { border-top: 0; }
+.cn-kind:hover { background: var(--sunk); }
+.cn-kind > .ic:last-child { color: var(--ink3); }
 .ap-grid { display: grid; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ap-card { display: flex; flex-direction: column; gap: 8px; padding: 16px; min-width: 0; }
 .ap-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -145,17 +145,17 @@ button.hub-card:hover { box-shadow: 0 0 0 1px var(--ring2); }
 /* Connections, add page, achievements extras */
 .cx-scopes { margin-bottom: -4px; }
 .ab-cxlist tr.click { cursor: pointer; }
-.cx-add { display: grid; gap: 16px; grid-template-columns: 400px minmax(0, 1fr); align-items: start; }
-.cx-kinds .card-head { border-bottom: 0; }
-.cx-kind[aria-current="page"] { background: var(--tint); }
-.cx-kind .icbox { flex: none; }
+.cn-add { display: grid; gap: 16px; grid-template-columns: 400px minmax(0, 1fr); align-items: start; }
+.cn-kinds .card-head { border-bottom: 0; }
+.cn-kind[aria-current="page"] { background: var(--tint); }
+.cn-kind .icbox { flex: none; }
 .ac-badge { border: 0; font: inherit; color: inherit; cursor: pointer; }
 .ac-scan { display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
 .ac-share-pic { align-items: center; justify-content: center; text-align: center; }
 .ac-share-pic .ac-ring { background: transparent; }
 .ac-tier small { color: var(--ink3); font-size: 12px; }
 @media (max-width: 1100px) {
-  .cx-add, .ac-side { grid-template-columns: minmax(0, 1fr); }
+  .cn-add, .ac-side { grid-template-columns: minmax(0, 1fr); }
   .ac-recent { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
@@ -181,8 +181,8 @@ button.hub-card:hover { box-shadow: 0 0 0 1px var(--ring2); }
 .ts-list { padding: 0 16px 8px; }
 .ts-blk + .ts-blk { margin-top: 8px; }
 .ts-blk .ab-line { padding-left: 0; padding-right: 0; }
-.cx-note { margin: 0 0 16px; }
-.cx-cap { margin: 0 0 8px; font-size: 13px; color: var(--ink3); }
+.cn-note { margin: 0 0 16px; }
+.cn-cap { margin: 0 0 8px; font-size: 13px; color: var(--ink3); }
 @media (max-width: 640px) {
   .ab-cxlist .two > span, .ab-cxlist .two > small { white-space: normal; overflow-wrap: anywhere; }
   .ab-ctl > .scopes { flex: 1 1 100%; }
@@ -230,3 +230,5 @@ a.card.ap-extra { display: flex; flex-direction: row; align-items: center; text-
   .pl-tbl th:nth-child(3), .pl-tbl td:nth-child(3) { width: 1%; white-space: nowrap; padding-left: 8px; padding-right: 0; }
   .pl-tbl td .two > small { white-space: normal; overflow: hidden; text-overflow: clip; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 }
+/* round 9: where a plugin or skill comes from, with its logo */
+.ab-src { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }

@@ -9,6 +9,7 @@ import { icon } from '../icons.js';
 import { esc, n0, words } from '../fmt.js';
 import { tag, btn, empty, sk, skHead, failBox } from '../ui.js';
 import { arr, dot } from './lib.js';
+import { brandLogo } from '../cues.js';
 import { barBtns, kvCard, ring, visit } from './automations-ui.js';
 
 const V = visit(); // this page's listeners on el and document, dropped on leaving
@@ -31,7 +32,7 @@ export async function render(A, r, el) {
     const f = { url: st.base || '', email: '', err: '', busy: false };
     const draw = () => {
       el.innerHTML = `<div class="head"><h2>n8n is not connected yet.</h2><p>${admin ? 'n8n runs workflows that call your agents, and your agents can build them. Connect it once, and every agent gets its own space.' : 'n8n runs workflows that call your agents. An admin connects it once for everyone.'}</p></div>
-        <div class="au-grid"><div class="card">${admin ? `<div class="card-head"><h3>Connect n8n.</h3>${st.reach?.ok === false ? tag('Not reached', 'cau') : tag('Needs the n8n account', 'cau')}</div><form class="card-body au-form" id="n8-f" novalidate>
+        <div class="au-grid"><div class="card">${admin ? `<div class="card-head">${brandLogo('n8n', 24)}<h3>Connect n8n.</h3>${st.reach?.ok === false ? tag('Not reached', 'cau') : tag('Needs the n8n account', 'cau')}</div><form class="card-body au-form" id="n8-f" novalidate>
           ${st.reach?.ok === false ? `<p class="au-err" role="status">${esc(dot(`aqeelOS could not reach n8n${st.base ? ' at ' + st.base : ''}${st.reach.error || st.reach.why ? '. ' + String(st.reach.error || st.reach.why).replace(/^./, c => c.toUpperCase()) : '. Nothing answered'}`))}</p>` : ''}
           <label class="field${f.err && f.errAt === 'url' ? ' bad' : ''}"><span>n8n address</span><input class="input" name="url" value="${esc(f.url)}" placeholder="https://n8n.example.com" inputmode="url" autocomplete="off">${f.err && f.errAt === 'url' ? `<small class="au-err">${esc(f.err)}</small>` : ''}</label>
           <div class="row2"><label class="field"><span>n8n account email</span><input class="input" name="email" type="email" value="${esc(f.email)}" placeholder="The email you sign in to n8n with" autocomplete="off"></label>
@@ -80,7 +81,7 @@ export async function render(A, r, el) {
       ${gone ? `<div class="au-banner" data-tone="neg">${icon('warn')}<span>That n8n space is gone. Reload the page.</span><button class="btn btn-sm" type="button" data-act="reload">Reload</button></div>` : ''}
       ${sp.partial ? `<div class="au-banner">${icon('warn')}<span>Some spaces did not answer, so their counts are missing.</span></div>` : ''}
       <div class="au-grid"><div class="au-col">
-        <div class="card"><div class="card-head"><h3>The connection.</h3>${tag('Connected', 'pos')}</div>${kvCard([['Address', esc(st.base || '')], ['n8n account', esc(st.user ? `Signed in as ${st.user}.` : 'Signed in.'), admin ? btn('Change', { cls: 'btn-sm', act: 'owner' }) : '']])}</div>
+        <div class="card"><div class="card-head">${brandLogo('n8n', 24)}<h3>The connection.</h3>${tag('Connected', 'pos')}</div>${kvCard([['Address', esc(st.base || '')], ['n8n account', esc(st.user ? `Signed in as ${st.user}.` : 'Signed in.'), admin ? btn('Change', { cls: 'btn-sm', act: 'owner' }) : '']])}</div>
         <div class="card"><div class="card-head"><h3>Spaces.</h3>${spaces.length ? `<span class="card-note">${esc(`${n0(spaces.length)} ${spaces.length === 1 ? 'space' : 'spaces'}, ${n0(total)} ${total === 1 ? 'workflow' : 'workflows'}`)}</span>` : ''}</div>
           ${spaces.length ? `<div class="tbl-wrap"><table class="tbl au-stack"><thead><tr><th>Space</th><th class="au-ph-hide">Belongs to</th><th>Who can use</th><th class="end">Workflows</th></tr></thead><tbody>${spaces.map(s => `<tr data-space="${esc(s.agent)}" tabindex="0"${s.agent === pick ? ' class="on"' : ''}><td class="st-main">${esc(nm(s).replace(/\.?$/, '.'))}</td><td class="au-ph-hide">${esc(A.agentName(s.agent))}</td><td class="st-full st-sub st-below">${A.phone() ? 'Used by ' : ''}${esc(users(s).map(A.agentName).join(', '))}</td><td class="end">${s.workflows == null ? '<span class="muted">Not counted yet</span>' : n0(s.workflows) + (A.phone() ? (s.workflows === 1 ? ' workflow' : ' workflows') : '')}</td></tr>`).join('')}</tbody></table></div><div class="card-foot"><span class="card-note">A new agent gets its own space within a few minutes.</span></div>`
             : `<div class="card-body"><p class="au-txt muted">A new agent gets its own space within a few minutes.</p></div>`}</div>

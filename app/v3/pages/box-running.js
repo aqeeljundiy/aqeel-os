@@ -5,6 +5,7 @@
 // { agent } (whole: true when the main agent restarts the engine). Restart All: POST /ui/gateway/restart ({ waiting }).
 // Migrate: GET /hapi/gateway/migrate/plan, POST /hapi/gateway/migrate (an action). Every one of them asks first.
 import { esc, words } from '../fmt.js';
+import { brandLogo } from '../cues.js';
 import { head, card, btn, icbtn, avatar, two, table, empty } from '../ui.js';
 import { gb, settle, bad, statuses, agentState, stateTag, channels, needLine, needCount, banner, barBtn, cap, follow, job, skel, memberLock, listWords, ring } from './box-lib.js';
 
@@ -28,10 +29,12 @@ export async function render(A, r, el) {
     const sub = `Each agent's chats, channels and schedules run here. ${needLine(A, st)} Start, stop and restart ask first, because chats in progress stop.`.replace(/\s+/g, ' ');
     const rows = all.map(a => {
       const s = st[a], k = agentState(s), ch = channels(s);
+      // round 9: each channel's app logo before the names
+      const pl = Object.entries(s?.gateway_platforms || s?.platforms || {}), lg = on => pl.filter(([, v]) => ((v?.state || v) === 'connected') === on).map(([p]) => brandLogo(p, 16, false).replace('role="img"', 'aria-hidden="true"')).join('');
       const chan = !s ? '<span class="bx-bad">No answer</span>'
         : k.busy && k.label === 'Starting' ? 'Waiting to start'
           : !k.run ? (k.tone === 'neg' ? '<span class="bx-bad">Offline</span>' : 'Stopped')
-            : ch.off.length ? `<span class="bx-off">${esc(listWords(ch.off))} offline</span>` : ch.on.length ? esc(cap(listWords(ch.on))) : 'No channels';
+            : ch.off.length ? `<span class="bx-chs bx-off"><span class="bx-lgs">${lg(false)}</span><span>${esc(listWords(ch.off))} offline</span></span>` : ch.on.length ? `<span class="bx-chs"><span class="bx-lgs">${lg(true)}</span><span>${esc(cap(listWords(ch.on)))}</span></span>` : 'No channels';
       // two fixed slots, so every Stop and every Restart sits in the same place: [Stop or See Log] [Restart or Start]
       const log = btn('See Log', { kind: 'ghost', href: A.href('system', 'logs', a) });
       const stop = btn('Stop', { kind: 'ghost', attrs: `data-stop="${esc(a)}"` });

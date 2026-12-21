@@ -11,6 +11,7 @@
 import { icon } from '../icons.js';
 import { esc, words, wordsLow, n0, when, dm, clock, listWords } from '../fmt.js';
 import { head, card, tag, btn, icbtn, empty, skLines, skHead, failBox, avatar, table, two } from '../ui.js';
+import { brandLogo } from '../cues.js';
 
 const APP = 'http://127.0.0.1:4321';
 const ST = { live: ['Live', 'pos'], building: ['Publishing', 'blue'], failed: ['Didn’t start', 'neg'], offline: ['Offline', 'grey'] };
@@ -156,7 +157,7 @@ async function live({ A, r, el, tabs }) {
       ${a.status === 'building' ? '<p class="cd-why">Building the app. This takes a minute or two.</p><span class="cd-prog"><i></i></span>' : ''}
       ${a.status === 'failed' ? `<p class="cd-err">${icon('warn')}<span>${esc(a.error || 'It stopped while starting.')}</span></p>` : ''}
       <dl class="cd-kv"><div><dt>Address</dt><dd>${esc(host(a.url))}</dd></div><div><dt>${a.status === 'offline' ? 'Taken offline by' : 'Published by'}</dt><dd>${esc(by)}${t ? ', ' + esc(pubAt(t)) : ''}</dd></div>
-        ${d.stats ? `<div><dt>Visits</dt><dd>${a.visits30 ? esc(n0(a.visits30)) + ' in 30 days' : 'No visits in 30 days'}</dd></div>` : ''}${a.repo ? `<div><dt>Repository</dt><dd>${esc(a.repo.replace(/^https:\/\/github.com\//, ''))}</dd></div>` : ''}${a.db ? '<div><dt>Database</dt><dd>Yes</dd></div>' : ''}</dl>
+        ${d.stats ? `<div><dt>Visits</dt><dd>${a.visits30 ? esc(n0(a.visits30)) + ' in 30 days' : 'No visits in 30 days'}</dd></div>` : ''}${a.repo ? `<div><dt>Repository</dt><dd class="cd-lv">${brandLogo(a.repo, 16, 'link')}<span>${esc(a.repo.replace(/^https:\/\/github.com\//, ''))}</span></dd></div>` : ''}${a.db ? '<div><dt>Database</dt><dd>Yes</dd></div>' : ''}</dl>
       <div class="cd-acts">${a.status === 'failed' ? `${btn('See Log', { cls: 'btn-sm', attrs: `data-log="${esc(a.id)}"` })}${a.canManage ? btn('Start Again', { cls: 'btn-sm', attrs: `data-on="1" data-id="${esc(a.id)}"` }) : ''}` : a.status === 'offline' ? (a.canManage ? btn('Put Online', { cls: 'btn-sm', attrs: `data-on="1" data-id="${esc(a.id)}"` }) : '') : `<a class="btn btn-sm" href="${esc(a.url)}" target="_blank" rel="noopener">Open</a>`}
         ${a.canManage && a.status !== 'offline' ? `<button class="btn btn-sm" type="button" data-vis="${esc(a.id)}" aria-haspopup="menu">${icon(v[1])}<span>${esc(v[0] === 'Public, anyone' ? 'Public' : v[0])}</span>${icon('down', 'chev')}</button>` : a.canManage ? '' : `<span class="cd-vis">${icon(v[1])}<span>${esc(v[0])}</span></span>`}
         <span class="cd-grow"></span>${a.canManage ? `<button class="icbtn" type="button" data-amenu="${esc(a.id)}" aria-label="More for ${esc(a.name)}">${icon('more')}</button>` : ''}</div></section>`;

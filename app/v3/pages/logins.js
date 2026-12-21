@@ -56,7 +56,7 @@ export async function render(A, r, el) {
       + ctl(scopes('cx', TYPES.filter(([k]) => k === 'all' || cnt(k)).map(([k, l]) => [k, l, cnt(k)]), S.t), ctlSearch('Find a connection', S.q))
       + (need.length ? card('Needs you.', `<div class="ch-rows">${need.map(x => line(logo([x.service, nameOf(x)], 28, KIND_IC[x.type] || 'bolt'), esc(x.status === 'signin' ? `${nameOf(x)} needs a new sign-in.` : refused(x) ? `${nameOf(x)} is not working.` : `${nameOf(x)} waits for your OK.`), esc(dot(plainName(x.why || x.what || '')))
         , x.status === 'signin' ? btn('Sign In', { attrs: `data-signin="${esc(x.key)}"` }) : btn('Open', { attrs: `data-open="${esc(x.key)}"` }))).join('')}</div>`, { flush: true, right: `<span class="count">${need.length}</span>` }) : '')
-      + (d.partial ? `<div class="cx-note">${note('Some agents did not answer, so this list may miss a few of their connections.', 'warn', 'cau')}</div>` : '')
+      + (d.partial ? `<div class="cn-note">${note('Some agents did not answer, so this list may miss a few of their connections.', 'warn', 'cau')}</div>` : '')
       + card('Every connection.', tbl, { flush: true, right: `<span class="ch-meta">${pool.length} of ${rows.length}</span>`, cls: 'ab-cxlist' });
   };
   const paint0 = paint; paint = () => { paint0(); wireCtl(el, { onSearch: q => { S.q = q; paint(); } }); remark(el); };
@@ -162,7 +162,7 @@ async function addPage(A, r, el) {
   const kind = r.arg[1] || 'address';
   const go = k => ({ catalog: A.href('abilities', 'mcp'), skill: A.href('abilities', 'skills', 'find'), plugin: A.href('abilities', 'plugins', 'browse'), key: A.href('system', 'keys') })[k] || A.href('abilities', 'logins', 'add', k);
   el.innerHTML = head(esc(`Pick what ${A.agentName(agent)} should connect to.`), 'Each kind asks only for what it needs. The connection belongs to the agent, and you choose which agents may use it.')
-    + ctl(pick.html) + `<div class="cx-add"><section class="card cx-kinds"><div class="card-head"><h3>What do you want to connect?</h3></div>${KINDS.map(([k, ic, t, s]) => `<a class="cx-kind" href="${go(k)}"${k === kind ? ' aria-current="page"' : ''}>${['google', 'slack', 'microsoft'].includes(k) ? brandLogo(k, 32) : `<span class="icbox">${icon(ic)}</span>`}<span class="two ab-grow"><span>${t}</span><small>${s}</small></span>${icon('right', 'chev')}</a>`).join('')}</section>
+    + ctl(pick.html) + `<div class="cn-add"><section class="card cn-kinds"><div class="card-head"><h3>What do you want to connect?</h3></div>${KINDS.map(([k, ic, t, s]) => `<a class="cn-kind" href="${go(k)}"${k === kind ? ' aria-current="page"' : ''}>${['google', 'slack', 'microsoft'].includes(k) ? brandLogo(k, 32) : `<span class="icbox">${icon(ic)}</span>`}<span class="two ab-grow"><span>${t}</span><small>${s}</small></span>${icon('right', 'chev')}</a>`).join('')}</section>
       <div class="stack" id="cx-form">${`<div class="card">${skLines(5)}</div>`}</div></div>`;
   const box = el.querySelector('#cx-form');
   wireCtl(el, { pick });
@@ -235,7 +235,7 @@ async function accountKind(A, box, agent, kind) {
     const acc = kind === 'slack' ? (s.agents || []).filter(a => a.slack?.has).map(a => ({ agent: a.id, name: a.slack.name, email: a.slack.signedIn ? 'Signed in' : 'Not signed in yet', bad: !a.slack.signedIn })) : (s.accounts || []);
     // board Add a connection: each account with who may use it, Working or Reconnect, then Connect Another
     const users = a => { const l = a.users || a.agents || (a.agent ? [a.agent] : []); return l.length ? l.map(x => A.agentName(x.id || x)).join(', ') : 'Nobody yet'; };
-    box.innerHTML = `<p class="cx-cap">${esc(`${kind === 'google' ? 'A Google account' : NAME}, with who may use it.`)}</p>` + card(null, acc.length ? `<div class="ch-rows">${acc.map(a => line('', esc(a.email || a.name || NAME), esc(users(a)),
+    box.innerHTML = `<p class="cn-cap">${esc(`${kind === 'google' ? 'A Google account' : NAME}, with who may use it.`)}</p>` + card(null, acc.length ? `<div class="ch-rows">${acc.map(a => line('', esc(a.email || a.name || NAME), esc(users(a)),
       a.bad ? btn(kind === 'slack' ? 'Sign In' : 'Reconnect', { attrs: `data-conn="${esc(a.agent)}" data-n="${esc(a.name || '')}"` }) : tag('Working', 'pos'))).join('')}</div>`
       : `<div class="card-body">${empty(`No ${NAME} account yet.`, `Connect one and ${A.agentName(agent)} can use it.`, 'link')}</div>`,
     { flush: true, foot: `<button class="txtbtn" type="button" data-conn="${esc(agent)}" data-n="">${icon('plus')}<span>${esc(acc.length ? `Connect Another ${NAME} Account` : `Connect a ${NAME} Account`)}</span></button>` });

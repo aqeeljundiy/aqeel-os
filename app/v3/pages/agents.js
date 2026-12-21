@@ -6,7 +6,7 @@
 // /ui/health/agents and /ui/agent-setup (admins), /ui/agent-trash, /ui/install (agentUsers).
 import { icon } from '../icons.js';
 import { esc, plural, wordsLow } from '../fmt.js';
-import { head, tag, btn, icbtn, card, empty, sk, skHead, table, seg, scopes } from '../ui.js';
+import { head, tag, btn, icbtn, card, empty, table, seg, scopes } from '../ui.js';
 import { Count, arr, wirePick } from './lib.js';
 import { statusOf, splitNotes, agentHome, readText } from './agents-lib.js';
 import { statuses, agentState } from './box-lib.js';
@@ -36,6 +36,15 @@ export async function render(A, r, el) {
   return list(A, r, el);
 }
 
+// round 9 (the owner, 21 Dec: "suddenly it just shows up, which is kind of weird ... bugging the placements"): the page drew six
+// grey card shapes, waited for every agent (the slowest set the time), then swapped the whole page, so everything jumped.
+// Board "Apps9 aqeelOS R9 Agents Loading": every card is drawn at once, full size, from what is known (names, pictures, titles,
+// and the descriptions and owners kept from the last visit); only each state waits, saying Asking, and fills in as that agent
+// answers. A thin line moves at the top while anyone is asked. One with no answer in 8 s says so on its own card, with Try Again.
+const KEEP = 'aq3-agents-kept', LATE = 8e3;
+const ASK = ['Asking', 'ask'], NOANS = ['Not answering', 'neg', 'It does not answer.'];
+const kept = () => { try { return JSON.parse(localStorage.getItem(KEEP) || '{}') || {}; } catch (e) { return {}; } };
+
 async function list(A, r, el) {
   const admin = A.isAdmin(), canMake = admin || (A.me.caps || []).includes('create');
   let q = '', view = localStorage.getItem('aq3-agents-view') === 'list' ? 'list' : 'grid', scope = 'all';
@@ -43,27 +52,27 @@ async function list(A, r, el) {
   const ph = A.phone();
   let qRaw = '';
   A.bar(canMake ? (ph ? `<a class="icbtn" data-main href="${A.href('agents', 'profiles', 'new')}" aria-label="New agent" title="New agent">${icon('plus')}</a>` : btn('New Agent', { kind: 'dark', icon: 'plus', href: A.href('agents', 'profiles', 'new'), cls: 'ag-new', attrs: 'data-main' })) : '');
-  el.innerHTML = skHead() + `<p class="sk-note sk-top">Asking each agent for its state. The first time takes a few seconds.</p><div class="ag-grid">${('<div class="card ag-card">' + sk(40, 40) + sk(70) + sk(90) + sk(50) + '</div>').repeat(6)}</div>`;
 
-  const [profs, access, health, setup, trash, inst, eng] = await Promise.all([
-    A.h('/profiles').catch(e => ({ _err: e })),
-    A.ui('/agents', { q: { names: A.agents.join(',') } }).catch(() => ({})),
-    admin ? A.ui('/health/agents').catch(() => null) : null,
-    admin ? A.ui('/agent-setup').catch(() => null) : null,
-    canMake ? A.ui('/agent-trash').catch(() => null) : null,
-    admin ? A.ui('/install').catch(() => null) : null,
-    statuses(A).catch(() => null),
-  ]);
-  if (!r.alive()) return;
-  if (profs?._err && !A.agents.length) { el.innerHTML = A.fail('the agents', profs._err); return; }
-  const byName = Object.fromEntries(arr(profs, 'profiles').map(p => [p.name, p]));
-  const hBy = Object.fromEntries(arr(health, 'agents').filter(x => x.agent).map(x => [x.agent, x]));
-  const all = A.agents.map(id => {
-    const p = byName[id] || { name: id }, acc = access?.[id] || {}, st = statusOf(p, acc, hBy[id], setup?.agents?.[id], eng ? agentState(eng[id]) : null);
-    return { id, p, acc, st, mine: !acc.owner || acc.owner.id === A.me.id, shared: (acc.shared || []).length };
-  });
-  const need = all.filter(x => x.st[1] === 'neg' || x.st[1] === 'cau');
-  const nMine = all.filter(x => x.mine).length, nOther = all.length - nMine;
+  // what is known before anyone answers: the agents (names, pictures, titles) and the last visit's descriptions and owners
+  const k0 = kept();
+  let profs = k0.profs ? { profiles: k0.profs } : null, access = k0.access || {}, inst = k0.inst || null, health = null, setup = null, trash = null, dead = false;
+  const fresh = { profs: false, access: false };
+  const eng = {}, late = {}, timers = {};   // eng[id]: the agent's own /status answer (null: it failed); late[id]: none in 8 s
+  let all = [], need = [], nMine = 0, nOther = 0, waiting = true;
+  function build() {
+    const byName = Object.fromEntries(arr(profs, 'profiles').map(p => [p.name, p]));
+    const hBy = Object.fromEntries(arr(health, 'agents').filter(x => x.agent).map(x => [x.agent, x]));
+    all = A.agents.map(id => {
+      const p = byName[id] || { name: id }, acc = access?.[id] || {};
+      const st = !(id in eng) ? (late[id] ? NOANS : ASK) : eng[id] === null ? NOANS : statusOf(p, acc, hBy[id], setup?.agents?.[id], agentState(eng[id]));
+      return { id, p, acc, st, mine: !acc.owner || acc.owner.id === A.me.id, shared: (acc.shared || []).length };
+    });
+    waiting = all.some(x => x.st === ASK);
+    // the headline counts problems only once everyone has answered, so it never says "every agent is online" too early
+    need = waiting ? [] : all.filter(x => x.st[1] === 'neg' || x.st[1] === 'cau');
+    nMine = all.filter(x => x.mine).length; nOther = all.length - nMine;
+  }
+  build();
 
   function headHtml() {
     const n = all.length, title = ph ? (n === 1 ? 'One agent' : Count(n, 'agent')) : n === 1 ? 'One agent works for the team' : `${Count(n, 'agent')} work for the team`;
@@ -71,8 +80,8 @@ async function list(A, r, el) {
     // bell counted seven things. The headline counts agents with a problem, as Health's headline does; "needs you" is Health's
     // count only. Every agent that is not online is named under it, in its card's word.
     const off = all.filter(x => x.st[1] !== 'pos' && !need.includes(x));
-    const sub = need.length || off.length ? needWords([...need, ...off]) : 'Every agent is online.';
-    return head(esc(need.length ? `${title}, and ${need.length === 1 ? 'one has a problem' : wordsLow(need.length) + ' have a problem'}.` : title + (ph ? ' work for the team.' : '.')), esc(sub));
+    const sub = waiting ? 'Asking each agent how it is. Each card fills in as its agent answers.' : need.length || off.length ? needWords([...need, ...off]) : 'Every agent is online.';
+    return head(esc(need.length ? `${title}, and ${need.length === 1 ? 'one has a problem' : wordsLow(need.length) + ' have a problem'}.` : title + (ph ? ' work for the team.' : '.')), esc(sub)).replace('<div class="head">', '<div class="head ag-head">');
   }
   // "Finance Clerk could not start. Donna and Ads Bot have 1 channel down." (round 5: the tag names the part that is down)
   function needWords(list) {
@@ -87,22 +96,27 @@ async function list(A, r, el) {
   // round 2: no "Owner" label: the person's own agents say Yours, the rest say whose they are
   const ownerLine = x => (!x.acc.owner || x.acc.owner.id === A.me.id || x.acc.owner.name === A.me.name ? 'Yours' : `Belongs to ${ownerName(x)}`);
   const sharedLine = x => x.shared ? `Shared with ${plural(x.shared, 'person', 'people')}.` : '';
+  // the state's slot: Asking (a small turning ring, no grey bar) until the agent answers, then its tag
+  const stHtml = x => x.st === ASK ? '<span class="ag-ask" role="status"><span class="ag-spin" aria-hidden="true"></span><span>Asking</span></span>' : tag(x.st[0], x.st[1]);
+  const retry = (x, small) => x.st !== NOANS ? '' : small ? icbtn('refresh', 'Try again for ' + A.agentName(x.id), { ring: true, cls: 'ag-retry', attrs: `data-retry="${esc(x.id)}"` })
+    : btn('Try Again', { icon: 'refresh', cls: 'btn-sm ag-retry', attrs: `data-retry="${esc(x.id)}"` });
   // round 3: every card shows its role line, as the phone rows do
   const descHtml = x => {
     const d = (x.p.description || '').trim();
     if (!d) return A.mayEdit(x.id) ? `<button class="ag-add" type="button" data-desc="${esc(x.id)}">${icon('plus')}<span>Add a description</span></button>` : '<p class="ag-job quiet">No description yet.</p>';
     return `<p class="ag-job">${esc(d)}</p>${x.p.description_auto ? `<span class="ag-chip">${icon('sparkle')}<span>Written for you, check it.</span></span>` : ''}`;
   };
-  const cardHtml = x => `<article class="card ag-card" data-open="${esc(x.id)}">
-    <div class="ag-top">${A.av(x.id, 40, RING[x.st[1]] || "")}${tag(x.st[0], x.st[1])}<span class="grow"></span>${icbtn('more', 'More for ' + A.agentName(x.id), { attrs: `data-more="${esc(x.id)}" aria-haspopup="menu"` })}</div>
+  const cardHtml = x => `<article class="card ag-card" data-open="${esc(x.id)}" data-ag="${esc(x.id)}">
+    <div class="ag-top">${A.av(x.id, 40, RING[x.st[1]] || '')}<span class="ag-st">${stHtml(x)}</span><span class="grow"></span><span class="ag-rt">${retry(x)}</span>${icbtn('more', 'More for ' + A.agentName(x.id), { attrs: `data-more="${esc(x.id)}" aria-haspopup="menu"` })}</div>
     <div class="ag-name"><a href="${A.href('agents', 'profiles', x.id)}">${esc(A.agentName(x.id))}</a>${x.id === 'default' ? tag('Main agent', 'blue') : ''}</div>
     ${A.agentTitle(x.id) ? `<p class="ag-title">${esc(A.agentTitle(x.id))}</p>` : ''}
     <div class="ag-desc">${descHtml(x)}</div>
     <div class="ag-foot"><span class="two"><span>${esc(ownerLine(x))}</span>${x.shared ? `<small>${esc(sharedLine(x))}</small>` : ''}</span>${btn('Chat', { icon: 'chat', href: A.href('chat', x.id), cls: 'btn-sm' })}</div>
   </article>`;
-  const rows = l => table([{ l: 'Agent' }, { l: 'Belongs to' }, { l: 'Status', end: true }], l.map(x => ({ a: `data-open="${esc(x.id)}" tabindex="0"`, c: [
+  const rows = l => table([{ l: 'Agent' }, { l: 'Belongs to' }, { l: 'Status', end: true }], l.map(x => ({ a: `data-open="${esc(x.id)}" data-ag="${esc(x.id)}" tabindex="0"`, c: [
     `<span class="who">${A.av(x.id, 24, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}</span><small>${esc(A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''))}</small></span></span>`,
-    esc(ownerName(x)), tag(x.st[0], x.st[1])] })));
+    esc(ownerName(x)), `<span class="ag-stcell"><span class="ag-rt">${retry(x)}</span><span class="ag-st">${stHtml(x)}</span></span>`] })));
+  const chev = x => x.st === NOANS ? retry(x, true) : icon('right', 'ag-chev');
 
   function panels() {
     const out = [];
@@ -120,24 +134,71 @@ async function list(A, r, el) {
     return out.length ? `<div class="ag-below">${out.join('')}</div>` : '';
   }
 
+  let drawnSig = '';
+  // everything on the page but the states: a late answer that changes none of it redraws nothing
+  const sig = () => JSON.stringify([all.map(x => [x.p.description, x.p.description_auto, x.acc.owner, x.shared]), inst?.agentUsers, arr(trash, 'items'), setup?.agents, q, scope, view]);
   function draw() {
+    drawnSig = sig();
     const shown = all.filter(x => (scope === 'all' || (scope === 'mine' ? x.mine : !x.mine)) && (!q || [A.agentName(x.id), A.agentTitle(x.id), x.id, x.p.description].join(' ').toLowerCase().includes(q)));
     const sc = nMine && nOther ? scopes('agscope', [['all', 'All', all.length], ['mine', 'Mine', nMine], ['shared', 'Shared with me', nOther]], scope) : '';
-    const phRows = l => `<section class="card"><div class="rows">${l.map(x => `<a class="r ag-prow" href="${A.href('agents', 'profiles', x.id)}">${A.av(x.id, 40, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}</span><small>${esc([A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''), (ownerLine(x) === 'Yours' ? 'yours' : 'belongs to ' + ownerName(x))].filter(Boolean).join(', '))}</small></span>${tag(x.st[0], x.st[1])}${icon('right', 'ag-chev')}</a>`).join('')}</div></section>`;
+    const phRows = l => `<section class="card"><div class="rows">${l.map(x => `<a class="r ag-prow" data-ag="${esc(x.id)}" href="${A.href('agents', 'profiles', x.id)}">${A.av(x.id, 40, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}</span><small>${esc([A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''), (ownerLine(x) === 'Yours' ? 'yours' : 'belongs to ' + ownerName(x))].filter(Boolean).join(', '))}</small></span><span class="ag-st">${stHtml(x)}</span><span class="ag-rt">${chev(x)}</span></a>`).join('')}</div></section>`;
     const body = shown.length ? ph ? phRows(shown) : (view === 'grid' ? `<div class="ag-grid">${shown.map(cardHtml).join('')}</div>` : `<section class="card">${rows(shown)}</section>`)
       : `<section class="card">${empty(esc(`No agent is called ${qRaw}.`), canMake ? 'Check the spelling, or make a new agent.' : 'Check the spelling.', 'search', null, canMake ? `<div class="empty-act">${btn('New Agent', { icon: 'plus', href: A.href('agents', 'profiles', 'new') })}</div>` : '')}</section>`;
     const find = `<label class="search ag-psearch">${icon('search')}<input type="search" id="ag-q" placeholder="Find an agent" aria-label="Find an agent" value="${esc(qRaw)}" autocomplete="off"></label>`;
     const tools = `<div class="ag-tools">${find}${sc ? sc : ''}${ph ? '' : `<span class="grow"></span>${seg('agview', [['grid', 'Grid'], ['list', 'List']], view, 'Show as')}`}</div>`;
-    el.innerHTML = headHtml() + panels() + tools + body + (q ? '' : below());
+    const had = document.activeElement?.id === 'ag-q' ? el.querySelector('#ag-q').selectionStart : null;
+    el.innerHTML = `<div class="ag-line${waiting ? ' on' : ''}" aria-hidden="true"></div>` + headHtml() + panels() + tools + body + (q ? '' : below());
     const pq = el.querySelector('#ag-q');
+    if (had != null) { pq.focus(); pq.setSelectionRange(had, had); }
     if (pq) pq.oninput = () => { qRaw = pq.value.trim(); q = qRaw.toLowerCase(); const at = pq.selectionStart; draw(); const n2 = el.querySelector('#ag-q'); n2.focus(); n2.setSelectionRange(at, at); };
     wirePick(el, '[data-scope="agscope"]', v => { scope = v; draw(); });
     wirePick(el, '[data-seg="agview"]', v => { view = v; localStorage.setItem('aq3-agents-view', v); draw(); });
   }
+  // an answer changes only that agent's state slot, its ring and the heading: nothing else on the page is touched, so nothing moves
+  function patch() {
+    for (const x of all) el.querySelectorAll(`[data-ag="${CSS.escape(x.id)}"]`).forEach(n => {
+      const av = n.querySelector('.av'), ring = RING[x.st[1]] || '';
+      if (av) av.className = av.className.replace(/\s*\bst-\S+/g, '') + (ring ? ' st-' + ring : '');
+      const s = n.querySelector('.ag-st'), rt = n.querySelector('.ag-rt'), h = stHtml(x), h2 = n.classList.contains('ag-prow') ? chev(x) : retry(x);
+      if (s && s.innerHTML !== h) s.innerHTML = h;
+      if (rt && rt.innerHTML !== h2) rt.innerHTML = h2;
+    });
+    const hd = el.querySelector('.ag-head'), h = headHtml();
+    if (hd && hd.outerHTML !== h) hd.outerHTML = h;
+    el.querySelector('.ag-line')?.classList.toggle('on', waiting);
+  }
+  function refresh() {
+    if (dead || !r.alive()) return;
+    build();
+    if (sig() !== drawnSig) draw(); else patch();
+  }
   draw();
+
+  // the rest of what the page shows comes in on its own; each piece updates the page when it lands
+  const got = (p, f) => p.then(v => { if (!r.alive() || dead) return; f(v); refresh(); });
+  const keep = () => { if (fresh.profs && fresh.access) try { localStorage.setItem(KEEP, JSON.stringify({ profs: arr(profs, 'profiles').map(p => ({ name: p.name, description: p.description, description_auto: p.description_auto })), access, inst: inst ? { agentUsers: inst.agentUsers } : null })); } catch (e) { /* private mode or full */ } };
+  got(A.h('/profiles').catch(e => ({ _err: e })), v => { if (v?._err) { if (!A.agents.length) { dead = true; el.innerHTML = A.fail('the agents', v._err); } return; } profs = v; fresh.profs = true; keep(); });
+  got(A.ui('/agents', { q: { names: A.agents.join(',') } }).catch(() => null), v => { if (v) { access = v; fresh.access = true; keep(); } });
+  if (admin) got(A.ui('/health/agents').catch(() => null), v => { health = v; });
+  if (admin) got(A.ui('/agent-setup').catch(() => null), v => { setup = v; });
+  if (canMake) got(A.ui('/agent-trash').catch(() => null), v => { trash = v; });
+  if (admin) got(A.ui('/install').catch(() => null), v => { if (v) { inst = v; keep(); } });
+  // each agent's state: asked of each agent on its own, so each card fills in as its agent answers. The answer the frame's badge
+  // shares (box-lib statuses, 15 s) fills every card at once when it is already there.
+  const ask = id => {
+    clearTimeout(timers[id]); late[id] = false;
+    timers[id] = setTimeout(() => { if (!(id in eng)) { late[id] = true; refresh(); } }, LATE);
+    A.h('/status', id, { fresh: true }).then(v => v, () => null).then(v => { clearTimeout(timers[id]); if (!r.alive()) return; eng[id] = v; refresh(); });
+  };
+  let shared = false;
+  got(statuses(A).catch(() => null), m => { if (!m) return; shared = true; A.agents.forEach(id => { if (!(id in eng)) eng[id] = m[id] ?? null; }); });
+  setTimeout(() => { if (!shared && r.alive()) A.agents.forEach(id => { if (!(id in eng)) ask(id); }); }, 250);
+  const again = id => { delete eng[id]; late[id] = false; refresh(); ask(id); };
 
   el.onclick = async e => {
     const t = e.target;
+    const rt = t.closest('[data-retry]');
+    if (rt) { e.preventDefault(); e.stopPropagation(); return again(rt.dataset.retry); }
     const more = t.closest('[data-more]');
     if (more) { e.stopPropagation(); return menu(more, more.dataset.more); }
     const d = t.closest('[data-desc]'); if (d) return describe(d.dataset.desc);

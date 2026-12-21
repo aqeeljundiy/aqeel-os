@@ -317,6 +317,27 @@ const loader = (() => {
   return { done() { if (!finished) setTimeout(kill, 1500); finished = true; }, step(v) { goal = Math.max(goal, v); } };
 })();
 
+// ---------- the fade between pages never holds the page change ----------
+// the old page is cleared inside a view transition, which waits for a frame; a tab that gets none (in the background, or
+// a window the system holds back) kept the old page and never drew the new one (21 Dec 2026 audit: Chat after Channels
+// never drew in a background tab). So the old page goes once, from the transition or after 300 ms, whichever is first,
+// and a tab hidden mid-change drops the animation. In a visible tab the transition answers in a frame and looks the same.
+const SWAP_WAIT = 300;
+function swapPage(page, dir, still) {
+  let gone = false;
+  const clear = () => { if (gone) return; gone = true; page.innerHTML = ''; };
+  const h = document.documentElement; h.dataset.vt = dir;
+  const vt = document.startViewTransition(clear);
+  const skip = () => { try { vt.skipTransition(); } catch (e) { /* already over */ } };
+  const off = () => { if (document.visibilityState === 'hidden') skip(); };
+  document.addEventListener('visibilitychange', off);
+  vt.ready.catch(() => {});
+  vt.finished.catch(() => {}).finally(() => { document.removeEventListener('visibilitychange', off); if (still()) delete h.dataset.vt; });
+  let t;
+  const late = new Promise(ok => { t = setTimeout(ok, SWAP_WAIT); });
+  return Promise.race([vt.updateCallbackDone.catch(() => {}), late]).then(() => { clearTimeout(t); if (!gone) { skip(); clear(); } });
+}
+
 // ---------- render the current page ----------
 const cur = { r: null, leave: null, n: 0 };
 async function render() {
@@ -349,7 +370,7 @@ async function render() {
   };
   const soft = cur.soft && !(chatHop && !hopDir) && document.startViewTransition && document.visibilityState === 'visible' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   cur.soft = true;
-  if (soft) { document.documentElement.dataset.vt = hopDir; const vt = document.startViewTransition(() => { page.innerHTML = ''; }); vt.ready.catch(() => {}); vt.finished.catch(() => {}).finally(() => { if (cur.n === n) delete document.documentElement.dataset.vt; }); vt.updateCallbackDone.catch(() => {}); await vt.updateCallbackDone.catch(() => {}); }
+  if (soft) { await swapPage(page, hopDir, () => cur.n === n); if (!r.alive()) return; }
   scrollTo(0, 0);
   pageStart(A, location.hash || '#/', page);
   draw();

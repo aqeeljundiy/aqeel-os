@@ -8,6 +8,7 @@ import { icon } from '../icons.js';
 import { esc, words, wordsLow, ago, dm } from '../fmt.js';
 import { head, tag, btn, icbtn, toggle, empty, skHead, sk } from '../ui.js';
 import { lower, each, dot } from './lib.js';
+import { brandLogo } from '../cues.js';
 import { box, kvRows, pick, wireMenus, copy } from './system-lib.js';
 
 const GROUPS = [['provider', 'LLM providers.'], ['tool', 'Tools.'], ['custom', 'Your own keys.'], ['other', 'Other.']];
@@ -59,7 +60,7 @@ export async function render(A, r, el) {
       const id = idOf(k), st = stOf(id);
       const val = v.is_set ? `<span class="sy-val" data-red="${esc(k)}">${esc(v.redacted_value || '••••••••' + (id?.last4 || ''))}</span>` : `<span class="sy-val sy-dim">Not set.</span>`;
       const ub = v.is_set ? usedBy(k) : [];
-      return `<tr><td><span class="two"><span>${esc(v.provider_label || nice(k))}</span><small class="sy-raw">${esc(k)}</small></span></td>
+      return `<tr><td><span class="sy-lg">${brandLogo([v.provider_label, k, String(k).split('_')[0].toLowerCase()], 24, 'key')}<span class="two"><span>${esc(v.provider_label || nice(k))}</span><small class="sy-raw">${esc(k)}</small></span></span></td>
         <td>${val}${st && v.is_set ? ' ' + tag(st[0], st[1]) : ''}</td>
         <td class="wrap sy-dim">${v.is_set ? esc(ub.map(a => A.agentName(a)).join(', ')) : v.category === 'provider' ? 'Nobody. The agents use a signed-in account on Models.' : 'Nobody yet.'}</td>
         <td class="end"><span class="sy-keyacts">${v.is_set ? icbtn('eye', 'Show for 30 seconds', { attrs: `data-show="${esc(k)}"` }) + icbtn('more', 'More for ' + k, { attrs: `data-kmenu="${esc(k)}"` }) : btn('Add', { attrs: `data-addk="${esc(k)}"` })}</span></td></tr>`;

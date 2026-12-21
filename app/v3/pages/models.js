@@ -158,12 +158,14 @@ async function accountsTab({ A, r, el, tabs }) {
     const fbRows = (fb?.agents || []).filter(x => x.models?.length && !x.agent.includes('--') && A.agents.includes(x.agent));
     const keys = (pool?.providers || []).map(p => [p.provider || p.name, (p.entries || p.keys || []).length]).filter(x => x[1]);
     const chain = x => x.models.map(mname).join(', then ');
+    // round 9 (21 Dec 2026): each fallback model, failing provider and extra key carries its maker's logo
+    const chainHtml = x => x.models.map(m => `<span class="md-lm">${brandLogo(m, 16, false)}${esc(mname(m))}</span>`).join(', then ');
     const same = fbRows.length && fbRows.every(x => chain(x) === chain(fbRows[0]));
     const fbCard = card('When a model stops answering.', `<div class="md-rows">
       <div class="md-r"><span class="md-k">Fallbacks</span><div class="md-v">${fb == null ? '<span>The fallback models could not be read right now.</span>' : !fbRows.length ? '<span>No agent has a fallback yet. Add a second AI account, another provider works best, and the next check fills them in.</span>'
-        : same ? `<span>${esc(chain(fbRows[0]))}.</span><small>The same for every agent.</small>` : `<ul class="md-fb">${fbRows.map(x => `<li>${A.av(x.agent, 20)}<b>${esc(A.agentName(x.agent))}</b><span>${esc(chain(x))}.</span></li>`).join('')}</ul>`}</div></div>
-      <div class="md-r"><span class="md-k">Outages</span><div class="md-v"><span>${(fb?.outages || []).length ? fb.outages.map(o => `${esc(o.brand)} keeps failing${o.since ? ' since ' + esc(when(o.since)) : ''}, so ${esc(listWords(o.moved || []) || 'its agents')} use ${esc(listWords(o.to || []) || 'their fallback')} until it works again.`).join(' ') : 'No provider failed lately.'}</span></div></div>
-      <div class="md-r"><span class="md-k">Extra keys</span><div class="md-v md-inline"><span>${keys.length ? esc(listWords(keys.map(([p, c]) => plural(c, p + ' key')))) + ' the engine moves through when one hits its limit.' : 'No extra keys. Add one and the engine moves to it when a key hits its limit.'}</span><button class="btn btn-sm" type="button" data-act="md-xkey">${icon('plus')}<span>Add a Key</span></button></div></div>
+        : same ? `<span>${chainHtml(fbRows[0])}.</span><small>The same for every agent.</small>` : `<ul class="md-fb">${fbRows.map(x => `<li>${A.av(x.agent, 20)}<b>${esc(A.agentName(x.agent))}</b><span>${chainHtml(x)}.</span></li>`).join('')}</ul>`}</div></div>
+      <div class="md-r"><span class="md-k">Outages</span><div class="md-v"><span>${(fb?.outages || []).length ? fb.outages.map(o => `<span class="md-lm">${brandLogo(o.brand, 16, false)}${esc(o.brand)}</span> keeps failing${o.since ? ' since ' + esc(when(o.since)) : ''}, so ${esc(listWords(o.moved || []) || 'its agents')} use ${esc(listWords(o.to || []) || 'their fallback')} until it works again.`).join(' ') : 'No provider failed lately.'}</span></div></div>
+      <div class="md-r"><span class="md-k">Extra keys</span><div class="md-v md-inline"><span>${keys.length ? listWords(keys.map(([p, c]) => `<span class="md-lm">${brandLogo(p, 16, 'key')}${esc(plural(c, p + ' key'))}</span>`)) + ' the engine moves through when one hits its limit.' : 'No extra keys. Add one and the engine moves to it when a key hits its limit.'}</span><button class="btn btn-sm" type="button" data-act="md-xkey">${icon('plus')}<span>Add a Key</span></button></div></div>
     </div>`);
     // every account's limits, one card each
     const acctCard = s => {

@@ -8,6 +8,7 @@
 import { icon } from '../icons.js';
 import { esc, clock, whenLong, dm, words } from '../fmt.js';
 import { md } from '../md.js';
+import { brandLogo } from '../cues.js';
 import { head, card, tag, btn, empty, toggle, skLines, skHead, table, two, avatar, failBox, working } from '../ui.js';
 
 const HELP_AV = '<span class="av hp-av" style="--sz:28px">HP</span>';
@@ -198,7 +199,7 @@ async function admin(A, r, el) {
         `<span class="hp-acts">${t.later ? '' : `<button class="txtbtn" type="button" data-ha="later" data-id="${esc(t.id)}">Not Now</button>`}<button class="btn" type="button" data-ha="done" data-id="${esc(t.id)}">Resolve</button></span>`] })))
       : empty('No open tickets.', 'New tickets from Help show here and on the bell.', 'check', 'pos'), { flush: true, foot: items.length ? '<span>Not now hides a ticket until tomorrow.</span>' : '' });
     const setCard = set ? card('Help settings.', `<div class="hp-rows">
-        <div class="hp-row"><span class="hp-k">Help model</span><div class="hp-v"><button class="btn" type="button" id="hsModel" aria-haspopup="menu">${icon('sparkle')}<span>${esc(set.model ? modelName(set, set.provider, set.model) : 'The main agent’s model')}</span>${icon('down', 'chev')}</button>
+        <div class="hp-row"><span class="hp-k">Help model</span><div class="hp-v"><button class="btn" type="button" id="hsModel" aria-haspopup="menu">${(set.model && brandLogo([set.model, set.provider], 16, false)) || icon('sparkle')}<span>${esc(set.model ? modelName(set, set.provider, set.model) : 'The main agent’s model')}</span>${icon('down', 'chev')}</button>
           <small>${set.model ? 'Everyone uses this model, whatever their role.' : `${esc(A.agentName('default'))}’s model answers${set.fallback?.model ? ', now ' + esc(modelName(set, set.fallback.provider, set.fallback.model)) : ''}.`}</small></div></div>
         <div class="hp-row"><span class="hp-k">Messages a day</span><div class="hp-v"><button class="btn" type="button" id="hsLimit" aria-haspopup="menu"><span>${esc(set.limit)} per person</span>${icon('down', 'chev')}</button><small>Admins have no limit. The count starts again at midnight.</small></div></div>
         <div class="hp-row"><span class="hp-k">Tickets a day</span><div class="hp-v"><span>${esc(set.ticketsPerDay || 5)} per person.</span><small>Help sends at most this many tickets for one person a day.</small></div></div>
@@ -227,7 +228,7 @@ async function admin(A, r, el) {
     if (e.target.closest('#hsModel')) {
       const b = e.target.closest('#hsModel');
       A.popover(b, [{ head: 'Help model.' }, { label: 'The main agent’s model', on: !set.model, run: () => saveSet({ model: '', provider: '' }, 'Help uses the main agent’s model.') },
-        ...(set.providers || []).flatMap(p => ['-', { head: p.name + '.' }, ...(p.models || []).map(m => { const id = m.id || m; return { label: m.label || id, icon: 'sparkle', on: set.model === id && set.provider === p.slug, run: () => saveSet({ model: id, provider: p.slug }, 'Help uses ' + (m.label || id) + ' now.') }; })])], { alignLeft: true });
+        ...(set.providers || []).flatMap(p => ['-', { head: p.name + '.' }, ...(p.models || []).map(m => { const id = m.id || m; const lg = brandLogo([id, p.slug, p.name], 16, false); return { label: m.label || id, ...(lg ? { av: lg } : { icon: 'sparkle' }), on: set.model === id && set.provider === p.slug, run: () => saveSet({ model: id, provider: p.slug }, 'Help uses ' + (m.label || id) + ' now.') }; })])], { alignLeft: true });
       return;
     }
     if (e.target.closest('#hsLimit')) {

@@ -9,6 +9,7 @@ import { icon } from '../icons.js';
 import { esc, words, wordsLow, n0 } from '../fmt.js';
 import { head, btn, toggle, empty, skHead, sk, tag, seg } from '../ui.js';
 import { lower, dot } from './lib.js';
+import { brandLogo } from '../cues.js';
 import { box, pick, wireMenus, failRow } from './system-lib.js';
 
 const CAT = { agent: 'Chat', model: 'Model', memory: 'Memory', compression: 'Memory', tools: 'Tools', terminal: 'Tools', browser: 'Tools', platforms: 'Channels', gateway: 'Channels', cron: 'Schedules', security: 'Safety', approvals: 'Safety', display: 'Display', voice: 'Voice', tts: 'Voice', stt: 'Voice', logging: 'Logs' };
@@ -80,7 +81,7 @@ export async function render(A, r, el) {
     const id = 'f-' + f.k.replace(/\W/g, '-');
     let ctl;
     if (f.type === 'boolean') ctl = toggle(!!v, `data-k="${esc(f.k)}" data-t="bool"`, pretty(f.k));
-    else if (/(^|\.)model(\.default)?$|^model\.(default|fallback|summary)/.test(f.k) && MO.length) ctl = pick('model:' + f.k, (MO.find(m => m.id === (v ?? d))?.label || v || d || 'Not set') + (v === undefined && d !== undefined ? ', the default' : ''));
+    else if (/(^|\.)model(\.default)?$|^model\.(default|fallback|summary)/.test(f.k) && MO.length) { const cur = MO.find(m => m.id === (v ?? d)); ctl = pick('model:' + f.k, (cur?.label || v || d || 'Not set') + (v === undefined && d !== undefined ? ', the default' : '')).replace('aria-expanded="false">', 'aria-expanded="false">' + (v ?? d ? brandLogo([v ?? d, cur?.from], 16, false) : '')); }
     else if (f.type === 'select' || Array.isArray(f.options)) ctl = pick('opt:' + f.k, String(v != null ? word(f.k, v) : d !== undefined ? word(f.k, d) + ', the default' : 'Not set'));
     else if (f.type === 'number' || f.type === 'integer' || f.type === 'float') ctl = `<input class="input num" id="${id}" data-k="${esc(f.k)}" data-t="num" inputmode="decimal" value="${esc(v ?? '')}" placeholder="${esc(d ?? '')}">`;
     else if (f.type === 'list' || f.type === 'text' || (typeof v === 'string' && v.length > 60)) ctl = `<textarea class="input" id="${id}" rows="3" data-k="${esc(f.k)}" data-t="${f.type === 'list' ? 'list' : 'str'}">${esc(Array.isArray(v) ? v.join('\n') : v ?? '')}</textarea>`;
@@ -125,7 +126,7 @@ export async function render(A, r, el) {
     if (n === 'agent') return A.agents.map(a => ({ label: A.agentName(a), on: a === agent, run: () => { agent = a; sessionStorage.setItem('aq3-set-agent', a); load(); } }));
     if (n === 'cat') { const F = fields(), all = [...[...new Set(F.map(f => f.group))].map(g => [g, g]), ...OWN]; return all.map(([id, l]) => ({ label: l, on: id === cat && !q, run: () => { cat = id; sessionStorage.setItem('aq3-set-cat', cat); q = ''; draw(); } })); }
     if (n === 'more') return [...(A.phone() ? [{ label: 'Edit as YAML', icon: 'doc', run: () => yaml(A, agent, load) }] : []), { label: 'Import a YAML File', icon: 'upload', run: () => importYaml(A, agent, load) }, { label: 'Export as YAML', icon: 'down', run: () => exportYaml(A, agent) }];
-    if (n.startsWith('model:')) { const k = n.slice(6); return [...new Set(MO.map(m => m.from))].flatMap((g, i) => [...(i ? ['-'] : []), { head: g + '.' }, ...MO.filter(m => m.from === g).map(m => ({ label: m.label || m.id, on: get(C, k) === m.id, run: () => save(k, m.id, `New chats start with ${m.label || m.id}.`) }))]); }
+    if (n.startsWith('model:')) { const k = n.slice(6); return [...new Set(MO.map(m => m.from))].flatMap((g, i) => [...(i ? ['-'] : []), { head: g + '.' }, ...MO.filter(m => m.from === g).map(m => ({ label: m.label || m.id, av: brandLogo([m.id, m.from], 16, false), on: get(C, k) === m.id, run: () => save(k, m.id, `New chats start with ${m.label || m.id}.`) }))]); }
     if (n.startsWith('opt:')) { const k = n.slice(4), f = S.fields[k]; return (f.options || []).map(o => ({ label: String(word(k, o)), on: same(get(C, k), o), run: () => save(k, o) })); }
     if (n === 'tz') return TZ.filter(z => /^(Asia|Europe|America|Australia|Africa|Pacific)\//.test(z) || z === 'UTC').map(z => ({ label: z, on: z === (I.timezone.zone || I.timezone.box), run: () => A.act(null, () => A.ui('/install/timezone', { method: 'POST', body: { zone: z } }), `Times now show in ${z}.`).then(v => v !== undefined && load()) }));
     if (n === 'mode') return [['direct', 'From the server'], ['smtp', 'Through a mail account']].map(([v, l]) => ({ label: l, on: M.mode === v, run: () => { M.mode = v; draw(); } }));

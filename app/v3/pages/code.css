@@ -155,3 +155,7 @@
 }
 /* round 3: no lone last word ("here.", "in.") under Code's sentences */
 :has(> .cd-tabs) :is(p, h1, h2, small, li span) { text-wrap: pretty; }
+
+/* round 9 (21 Dec 2026, board "Apps9 aqeelOS R8 Lists Logos"): the repository row shows where the code lives, GitHub's
+   logo before its name */
+.cd-kv dd.cd-lv { display: inline-flex; align-items: center; gap: 8px; }

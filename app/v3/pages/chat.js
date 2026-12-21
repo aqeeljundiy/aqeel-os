@@ -18,7 +18,7 @@ import { openScreen, screenContext } from './chat-screen.js';
 import { renderManage } from './chat-manage.js';
 
 const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } } };
-const S = { rows: null, wait: null, totals: 0, scope: ls.get('aq3-chat-scope', 'chats'), q: '', agent: ls.get('aq3-chat-agent', ''), err: null, at: 0 };
+const S = { rows: null, wait: null, totals: 0, scope: ls.get('aq3-chat-scope', 'chats'), q: '', agent: ls.get('aq3-chat-agent', ''), err: null, at: 0, who: ls.get('aq3-chat-who', ''), per: {} };
 const strip = s => String(s || '').replace(/^\[Use these tools for this:[^\]]*\]\s*/, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/\n?\[Attached file: [^\]]+\]/g, '').trim();
 const titleOf = s => s.kd ? (s.kd.name || (s.kd.phone ? '+' + s.kd.phone.replace(/^(\d{2})(\d{3})(\d{4})(\d+)$/, '$1 $2 $3 $4') : 'A Kirimdev customer')) : sentence(plainTitle(s.title) || plainTitle(s.preview) || 'A chat with no title');
 // round 5 (owner: chats were titled "kirimdev-<id>"): a Kirimdev chat is titled by the person, from the names aqeelOS saved per thread
@@ -68,8 +68,14 @@ export function chatActions(A, hooks = {}) {
 // board "R6 Chat List" (21 Dec 2026, owner: the big New Chat button, Refresh, a search box and three pills "is not the most
 // effective for making an app"): the list kind is a dropdown on its title, new chat a compose icon, as AI chat apps do it
 export const KINDS = [['chats', 'Chats', 'Talks with your agents, from any channel.'], ['runs', 'Scheduled runs', 'What the schedules ran by themselves.'], ['all', 'All', 'Both, newest first.']];
-const kindLabel = () => (KINDS.find(k => k[0] === S.scope) || KINDS[0])[1];
-const kindBtn = () => `<button class="cx-kind" type="button" data-l="kind" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(kindLabel())}, choose which chats show">${esc(kindLabel())}${icon('down', 'chev')}</button>`;
+// round 9 (board "R9 Chat Agent Filter", owner: "why are we seeing all of the chats from all of the agents? ... Isn't this
+// harder to read?"): the same menu also picks whose chats show, kept on this browser in S.who ('' is every agent). The top
+// bar's agent picker stays apart from it: it picks who you talk to, never the list (owner: "keep them apart").
+const WHO = { chats: n => `${n}'s chats`, runs: n => `${n}'s scheduled runs`, all: n => `All of ${n}'s` };
+const kindLabel = A => S.who && A ? (WHO[S.scope] || WHO.chats)(A.agentName(S.who)) : (KINDS.find(k => k[0] === S.scope) || KINDS[0])[1];
+const kindBtn = A => `<button class="cx-kind" type="button" data-l="kind" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(kindLabel(A))}, choose which chats show">${esc(kindLabel(A))}${icon('down', 'chev')}</button>`;
+const searchWords = A => S.who ? `Search ${A.agentName(S.who)}'s ${S.scope === 'runs' ? 'scheduled runs' : 'chats'}` : 'Search chats';
+const kindWord = () => S.scope === 'runs' ? 'scheduled run' : 'chat';
 
 export async function render(A, r, el) {
   await cssReady(A, 'chat');
@@ -85,12 +91,14 @@ export async function render(A, r, el) {
   const phone = A.phone();
   if (!agent) agent = S.agent && A.agents.includes(S.agent) ? S.agent : A.agents[0];
   if (a0 && agent !== S.agent) { S.agent = agent; ls.set('aq3-chat-agent', agent); }
+  if (S.who && !A.agents.includes(S.who)) { S.who = ''; ls.set('aq3-chat-who', ''); }   // an agent that is gone filters nothing
   const showThread = !phone || !!a0;
   html.classList.add('cx-on'); html.classList.toggle('cx-thread', phone && !!a0);
   el.innerHTML = `<div class="cx${phone && showThread ? ' open' : ''}">
     <aside class="cx-list" aria-label="Chats">
-      <div class="cx-lh">${kindBtn()}<span class="grow"></span><button class="icbtn" type="button" data-l="refresh" aria-label="Load the list again" title="Load the list again">${icon('refresh')}</button><a class="icbtn cx-compose" href="${A.href('chat', agent, 'new')}" aria-label="New chat" title="New chat">${icon('compose')}</a></div>
-      <div class="cx-lt"><label class="search">${icon('search')}<input type="search" id="cx-q" placeholder="Search chats" aria-label="Search chats" autocomplete="off" value="${esc(S.q)}"></label></div>
+      <div class="cx-lh">${kindBtn(A)}<span class="grow"></span><button class="icbtn" type="button" data-l="refresh" aria-label="Load the list again" title="Load the list again">${icon('refresh')}</button><a class="icbtn cx-compose" href="${A.href('chat', S.who || agent, 'new')}" aria-label="New chat" title="New chat">${icon('compose')}</a></div>
+      <div class="cx-lt"><label class="search">${icon('search')}<input type="search" id="cx-q" placeholder="${esc(searchWords(A))}" aria-label="${esc(searchWords(A))}" autocomplete="off" value="${esc(S.q)}"></label></div>
+      <div class="cx-only" id="cx-only" hidden></div>
       <div class="cx-rows" id="cx-rows"></div>
       <a class="cx-lf" href="#/chat/manage">${icon('archive')}<span>Manage chats</span><span class="cx-total num" id="cx-total"></span>${icon('right', 'chev')}</a>
     </aside>
@@ -144,14 +152,28 @@ export async function render(A, r, el) {
     const days = Math.round((t0 - d) / 864e5);
     return days <= 0 ? 'Today.' : days === 1 ? 'Yesterday.' : days < 7 ? 'Previous 7 days.' : 'Older.';
   };
+  // filtered to one agent, a quiet line says so, with one tap back to every agent
+  const drawWho = () => {
+    const o = root.querySelector('#cx-only'); if (!o) return;
+    if (!S.who) { o.hidden = true; o.innerHTML = ''; return; }
+    const nm = A.agentName(S.who), n = S.per[S.who];
+    o.hidden = false;
+    o.innerHTML = `${A.av(S.who, 20)}<span class="cx-only-t">Only ${esc(nm)}'s ${n > 0 ? plural(n, kindWord()) : kindWord() + 's'}.</span><button class="cx-all" type="button" data-l="all">Show All Agents</button>`;
+  };
   const drawList = () => {
     root.querySelector('#cx-total').textContent = S.rows ? n0(S.totals) : '';
+    drawWho();
     if (S.err && !S.rows) { rowsEl.innerHTML = `<div class="cx-lempty">${empty('Could not load the chats.', esc(S.err), 'warn', 'cau', `<button class="btn" type="button" data-l="refresh">Try Again</button>`)}</div>`; return; }
     if (!S.rows) { rowsEl.innerHTML = waitLine() + `<div class="cx-lsk">${Array.from({ length: 6 }, () => `<div class="cx-sk-row"><span class="sk" style="width:28px;height:28px;border-radius:8px"></span><span class="cx-sk-l">${sk(70)}${sk(40)}</span></div>`).join('')}</div>`; return; }
     const q = S.q.trim().toLowerCase();
     const pins = pinned();
-    const rows = S.rows.filter(s => !q || (titleOf(s) + ' ' + A.agentName(s.agent)).toLowerCase().includes(q))
+    const rows = S.rows.filter(s => (!S.who || s.agent === S.who) && (!q || (titleOf(s) + ' ' + A.agentName(s.agent)).toLowerCase().includes(q)))
       .sort((a, b) => { const pa = pins.indexOf(a.agent + '|' + a.id), pb = pins.indexOf(b.agent + '|' + b.id); if (pa >= 0 || pb >= 0) return (pa < 0 ? 1e9 : pa) - (pb < 0 ? 1e9 : pb); return (b.last_active || b.started_at || 0) - (a.last_active || a.started_at || 0); });
+    if (!rows.length && S.who && !q) {
+      const nm = esc(A.agentName(S.who)), runs = S.scope === 'runs';
+      rowsEl.innerHTML = waitLine() + `<div class="cx-lempty">${empty(runs ? `${nm} has no scheduled runs yet.` : `${nm} has no chats yet.`, runs ? `Runs that ${nm}'s schedules open show here.` : 'Start one with New chat.', runs ? 'calendar' : 'chat', '', `<button class="btn" type="button" data-l="all">Show All Agents</button>`)}</div>`;
+      return;
+    }
     if (!rows.length) {
       rowsEl.innerHTML = `<div class="cx-lempty">${q ? empty(`No chat has ${esc(S.q.trim())} in its title.`, 'Search inside every chat on Manage chats.', 'search', '', `<a class="btn" href="#/chat/manage">Search Inside Chats</a>`)
         : empty(S.scope === 'runs' ? 'No scheduled runs yet.' : 'No chats yet.', S.scope === 'runs' ? 'Runs that schedules open show here.' : `Start one with New Chat, or message ${esc(A.agentName(agent))} on Telegram.`, S.scope === 'runs' ? 'calendar' : 'chat', '', S.scope === 'runs' ? '' : `<a class="btn" href="${A.href('chat', agent, 'new')}">New Chat</a>`)}</div>`;
@@ -174,8 +196,9 @@ export async function render(A, r, el) {
   const loadList = async (shown = !S.rows) => {
     const q = { limit: 60, offset: 0, order: 'recent', ...(S.scope === 'chats' ? { exclude_sources: AUTO.join(',') } : S.scope === 'runs' ? { sources: AUTO.join(',') } : {}) };
     const scope = S.scope, key = 'chats:' + scope;
+    if (!S.rows) S.per = {};
     let fromKept = !!S.rows;
-    if (!S.rows) { const k = kept.get(key); if (k?.v?.rows) { S.rows = k.v.rows; S.totals = k.v.totals || 0; S.at = k.at; fromKept = true; } }
+    if (!S.rows) { const k = kept.get(key); if (k?.v?.rows) { S.rows = k.v.rows; S.totals = k.v.totals || 0; S.per = kept.get('per:' + scope)?.v || {}; S.at = k.at; fromKept = true; } }
     const w = S.wait = { n: A.agents.length, done: 0, left: A.agents.length, failed: [], show: false, kept: fromKept };
     const t = shown && setTimeout(() => { if (S.wait === w && w.left) { w.show = true; if (!renaming) drawList(); } }, 600);
     if (shown) drawList();
@@ -192,6 +215,7 @@ export async function render(A, r, el) {
       w.done++; w.left--;
       if (!r.alive() || S.wait !== w || S.scope !== scope) return;
       S.totals = A.agents.reduce((n, x) => n + (totals[x] ?? 0), 0);
+      S.per = { ...S.per, ...totals };   // each agent's number in the menu: the same total Manage chats counts for it
       if (!renaming && (shown || !w.left)) drawList();
     })));
     clearTimeout(t);
@@ -200,7 +224,9 @@ export async function render(A, r, el) {
     S.err = null; S.at = Date.now(); S.rows = S.rows || [];
     // an agent that is gone keeps no chats in the list
     S.rows = S.rows.filter(s => A.agents.includes(s.agent));
+    for (const a of w.failed) delete S.per[a];   // no answer, no number
     if (!w.failed.length) kept.set(key, { rows: S.rows, totals: S.totals });
+    if (!w.failed.length) kept.set('per:' + scope, S.per);
     if (!renaming) drawList();
     A.setCount('chat', S.rows.filter(s => stateOf(s) === 'you').length, true);
     if (sid) { const s = rowOf(agent, sid); if (s) { const m = seen(); m[agent + '|' + sid] = s.message_count; ls.set('aq3-seen', m); setCrumb(); } }
@@ -221,13 +247,23 @@ export async function render(A, r, el) {
     '-', { label: 'Delete', icon: 'trash', danger: true, run: () => actions.del(s) },
   ], { width: 200, beside: true });
   // the list kind: Chats, Scheduled runs or All, each with a line saying what it holds; Refresh at the foot for phones
-  const setKind = v => { S.scope = v; ls.set('aq3-chat-scope', v); document.querySelectorAll('[data-l="kind"]').forEach(b => { b.outerHTML = kindBtn(); }); S.rows = null; drawList(); loadList(); };
-  const kindMenu = b => menu(b, `<div class="cmd-group">Show.</div>${KINDS.map(([v, l, sub], i) => row({ label: l, sub, on: S.scope === v }, i)).join('')}<div class="pop-sep"></div>${row({ label: 'Refresh the list', icon: 'refresh', note: S.at ? 'Updated ' + new Date(S.at).toTimeString().slice(0, 5) : '' }, 'refresh')}`, (m, close) => {
-    m.addEventListener('click', e => { const x = e.target.closest('[data-i]'); if (!x) return; close(); if (x.dataset.i === 'refresh') { S.rows = null; drawList(); loadList(); } else setKind(KINDS[+x.dataset.i][0]); });
-  }, { role: 'menu', width: 300, alignLeft: true, label: 'Choose which chats show' });
+  // the title, search and New chat follow the kind and the agent shown
+  const drawHead = () => {
+    document.querySelectorAll('[data-l="kind"]').forEach(b => { b.outerHTML = kindBtn(A); });
+    const q = root.querySelector('#cx-q'); if (q) { q.placeholder = searchWords(A); q.setAttribute('aria-label', searchWords(A)); }
+    document.querySelectorAll('.cx-compose').forEach(c => { c.href = A.href('chat', S.who || agent, 'new'); });
+  };
+  const setKind = v => { S.scope = v; ls.set('aq3-chat-scope', v); drawHead(); S.rows = null; drawList(); loadList(); };
+  const setWho = a => { S.who = a || ''; ls.set('aq3-chat-who', S.who); drawHead(); rowsEl.scrollTop = 0; drawList(); };
+  const whoRow = (a, i) => { const all = !a, on = (S.who || '') === (a || ''), n = all ? S.totals : S.per[a];
+    return `<button type="button" class="pop-item cx-mi cx-who" data-i="${i}"${on ? ' aria-selected="true"' : ''}>${all ? `<span class="cx-alltile">${icon('users')}</span>` : A.av(a, 24)}<span class="two"><span>${esc(all ? 'All agents' : A.agentName(a))}</span></span>${S.rows && n > 0 ? `<small class="note-r num">${n0(n)}</small>` : ''}${on ? icon('check', 'on') : ''}</button>`; };
+  const kindMenu = b => menu(b, `<div class="cmd-group">Show.</div>${KINDS.map(([v, l, sub], i) => row({ label: l, sub, on: S.scope === v }, i)).join('')}<div class="pop-sep"></div><div class="cmd-group">Agent.</div>${whoRow('', 'who:')}${A.agents.map(a => whoRow(a, 'who:' + a)).join('')}<div class="pop-sep"></div>${row({ label: 'Refresh the list', icon: 'refresh', note: S.at ? 'Updated ' + new Date(S.at).toTimeString().slice(0, 5) : '' }, 'refresh')}`, (m, close) => {
+    m.addEventListener('click', e => { const x = e.target.closest('[data-i]'); if (!x) return; close(); const i = x.dataset.i; if (i === 'refresh') { S.rows = null; drawList(); loadList(); } else if (i.startsWith('who:')) setWho(i.slice(4)); else setKind(KINDS[+i][0]); });
+  }, { role: 'menu', width: 300, alignLeft: true, label: 'Choose which chats show', cls: 'cx-kindmenu' });
   const rowFor = n => { const k = n.closest('[data-k]')?.dataset.k; if (!k) return null; const [a, ...id] = k.split('|'); return rowOf(a, id.join('|')); };
   root.querySelector('.cx-list').addEventListener('click', e => {
     const kb = e.target.closest('[data-l="kind"]'); if (kb) { kindMenu(kb); return; }
+    if (e.target.closest('[data-l="all"]')) { setWho(''); return; }
     if (e.target.closest('[data-l="refresh"]')) { S.rows = null; drawList(); loadList(); return; }
     const m = e.target.closest('[data-more]'); if (m) { const s = rowFor(m); if (s) rowMenu(m, s); }
   });
@@ -324,8 +360,8 @@ export async function render(A, r, el) {
   } else {
     // a phone's chat list: the list kind is the page title, new chat the one action in the top bar (board "R6 Chat List Phone")
     A.crumb(); const cr = document.querySelector('#crumb');
-    if (cr) { cr.innerHTML = kindBtn(); cr.onclick = e => { const kb = e.target.closest('[data-l="kind"]'); if (kb) kindMenu(kb); }; }
-    A.bar(`<a class="icbtn ph-main cx-compose" href="${A.href('chat', agent, 'new')}" aria-label="New chat" title="New chat">${icon('compose')}</a>`);
+    if (cr) { cr.innerHTML = kindBtn(A); cr.onclick = e => { const kb = e.target.closest('[data-l="kind"]'); if (kb) kindMenu(kb); }; }
+    A.bar(`<a class="icbtn ph-main cx-compose" href="${A.href('chat', S.who || agent, 'new')}" aria-label="New chat" title="New chat">${icon('compose')}</a>`);
     drawPhoneHead();
   }
   // the command bar's Use my browser opens your own browser beside the chat

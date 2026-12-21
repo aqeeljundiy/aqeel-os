@@ -10,6 +10,7 @@ import { esc, words, wordsLow } from '../fmt.js';
 import { btn, toggle, empty, tag, sk, skHead, failBox } from '../ui.js';
 import { each, arr, bar, wireSwitch, dot } from './lib.js';
 import { copyLine, swRow, wireCopy, barBtns, visit } from './automations-ui.js';
+import { whereLogo } from './schedules.js';
 
 const V = visit(); // this page's listeners on el and document, dropped on leaving
 
@@ -37,7 +38,7 @@ export async function render(A, r, el) {
   // a 44 px "⋯" at the end of the row shows that it opens (round 2: nothing said the row could be tapped)
   const table = () => rows.length ? `<div class="tbl-wrap"><table class="tbl au-stack"><thead><tr><th>Webhook</th><th>Events</th><th>Delivers to</th><th class="end" aria-label="On, copy, delete"></th></tr></thead><tbody>${rows.map((s, i) => `<tr${A.phone() ? ` data-wh="${i}" tabindex="0"` : ''}>
       <td class="st-full${A.phone() ? ' au-wh-main' : ''}"><span class="two"><span class="au-nm">${esc(nice(s))}${s.deliver_only ? tag('Direct', 'blue') : ''}${A.phone() && s.enabled === false ? tag('Off', 'grey') : ''}</span><small class="au-path">${esc(short(s))}</small></span>${A.phone() ? `<button class="icbtn au-wh-more" type="button" aria-label="${esc('Open ' + nice(s))}" aria-haspopup="dialog">${icon('more')}</button>` : ''}</td>
-      <td class="st-sub">${esc((s.events || []).join(', ') || 'Any event')}</td><td class="st-sub">${A.phone() ? 'to ' : ''}${esc(delivers(s))}</td>
+      <td class="st-sub">${esc((s.events || []).join(', ') || 'Any event')}</td><td class="st-sub"><span class="au-logo">${whereLogo(s.deliver)}<span>${A.phone() ? 'to ' : ''}${esc(delivers(s))}</span></span></td>
       <td class="end au-ph-hide"><span class="au-tbl-acts">${toggle(s.enabled !== false, `data-sw data-n="${esc(s.name)}" data-a="${esc(s.agent)}"`, nice(s) + ' on')}<button class="icbtn" type="button" data-copy="${esc(link(s))}" aria-label="Copy the address of ${esc(s.name)}" title="Copy the address">${icon('copy')}</button><button class="icbtn" type="button" data-del="${esc(s.name)}" data-a="${esc(s.agent)}" aria-label="Delete ${esc(s.name)}" title="Delete">${icon('trash')}</button></span></td></tr>`).join('')}</tbody></table></div>`
     : empty('No webhooks yet.', 'A webhook gives another app an address to call. Each call starts an agent.', 'link', '', agents.length ? btn('New Webhook', { act: 'new' }) : '');
   const newForm = () => `<div class="card-body au-form">
@@ -102,7 +103,7 @@ export async function render(A, r, el) {
     if (act === 'enable') { if (await A.act(a, () => Promise.all((off.length ? off : agents).map(x => A.h('/webhooks/enable', x, { body: {} }))), 'Turned on. The agents restart.') !== undefined) setTimeout(() => r.alive() && render(A, r, el), 3000); return; }
     const p = e.target.closest('[data-pick]');
     if (p) { keep(); const items = p.dataset.pick === 'agent' ? agents.map(x => ({ label: A.agentName(x), note: A.agentTitle(x), av: A.av(x, 18), on: x === nw.agent, run: () => { nw.agent = x; nw.deliver = 'log'; show(); if (!targets[x]) A.h('/cron/delivery-targets', x).then(t => { targets[x] = arr(t, 'targets'); }).catch(() => {}); } }))
-      : [{ label: `A new chat with ${A.agentName(nw.agent)}`, on: nw.deliver === 'log', run: () => { nw.deliver = 'log'; show(); } }, ...(targets[nw.agent] || []).map(t => ({ label: t.name, on: nw.deliver === t.id, run: () => { nw.deliver = t.id; show(); } }))];
+      : [{ label: `A new chat with ${A.agentName(nw.agent)}`, on: nw.deliver === 'log', run: () => { nw.deliver = 'log'; show(); } }, ...(targets[nw.agent] || []).map(t => ({ label: t.name, av: whereLogo(t.id, 18) || undefined, on: nw.deliver === t.id, run: () => { nw.deliver = t.id; show(); } }))];
       A.popover(p, items, { role: 'listbox', alignLeft: true }); return; }
     const wr = e.target.closest('tr[data-wh]'); if (wr && A.phone()) { const sh = dr = rowSheet(rows[+wr.dataset.wh]); wireSwitch(A, sh, setOn); wireCopy(A, sh, V.sig); return; }
     const d = e.target.closest('[data-del]');

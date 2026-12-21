@@ -14,6 +14,7 @@ import { tag, btn, icbtn, card, empty, sk, skLines, toggle, kv, note, seg, avata
 import { Count, arr } from './lib.js';
 import { agentState } from './box-lib.js';
 import { statusOf, modelName, providerName, agentHome, byteLen, pickPhoto, pickPicture } from './agents-lib.js';
+import { brandLogo } from '../cues.js';
 
 const TABS = [['identity', 'Identity'], ['personality', 'Personality'], ['history', 'History'], ['abilities', 'Abilities'], ['sharing', 'Sharing'], ['access', 'Access']];
 const BUDGET = 24 * 1024;   // the instructions budget the boards show: more costs more on every message and is followed less well
@@ -79,6 +80,7 @@ const saveFoot = (msg, dirty) => `<div class="ag-save"><span class="ag-save-t">$
 async function identity(c, box) {
   const { A, id, p } = c, may = A.mayEdit(id);
   box.innerHTML = card(null, skLines(6));
+  A.css('agents-logos');
   const [opts, cfg] = await Promise.all([A.g('/api/model/options').catch(() => null), A.h('/config', id).catch(() => null)]);
   if (!c.r.alive()) return;
   const x = () => A.ids[id] || {};
@@ -86,6 +88,7 @@ async function identity(c, box) {
   const keys = ['name', 'title', 'desc'], changed = () => keys.filter(k => cur[k].trim() !== start[k].trim()).length;
   const taken = () => { const n = cur.name.trim().toLowerCase(); return n && A.agents.some(a => a !== id && A.agentName(a).toLowerCase() === n) ? `${cur.name.trim()} is taken. Pick another name.` : !n ? 'Give it a name.' : ''; };
   const eff = cfg?.agent?.reasoning_effort, model = p.model || cfg?.model?.default || cfg?.model;
+  // round 9 (21 Dec 2026): the model line leads with its maker's logo, each sign-in app with its own (owner: "everything is text")
   const mline = model ? `Model: ${modelName(typeof model === 'string' ? model : '', opts)}${eff ? `, ${eff} effort` : ''}${p.provider ? `, on the ${providerName(p.provider, opts)} account` : ''}.` : 'Model: the same as the main agent.';
   const fld = (n, l, v, o = '') => `<label class="field"><span>${l}</span><input class="input" name="${n}" value="${esc(v)}" autocomplete="off" ${o}${may ? '' : ' readonly'}><small class="field-msg"></small></label>`;
   const draw = () => {
@@ -95,7 +98,7 @@ async function identity(c, box) {
       <div class="ag-pair">${fld('name', 'Name', cur.name, 'maxlength="60"')}${fld('title', 'Title', cur.title, 'maxlength="80" placeholder="Chief of staff"')}</div>
       <label class="field"><span>Description</span><textarea class="input" name="desc" rows="3"${may ? '' : ' readonly'} placeholder="What it is for, in one or two sentences.">${esc(cur.desc)}</textarea>
         <span class="ag-desc-row">${p.description_auto && cur.desc === start.desc ? `<span class="ag-chip">${icon('sparkle')}<span>Written for you, check it.</span></span>` : '<small class="field-msg">People see this on its card. The agent reads it too.</small>'}${may ? `<button class="btn btn-sm btn-soft ag-tint" type="button" data-auto>${icon('sparkle')}<span>Write It for Me</span></button>` : ''}</span></label>
-      <div class="ag-model">${icon('cpu')}<span>${esc(mline)}</span>${A.can('models') ? btn('Change', { cls: 'btn-sm', href: A.href('models') }) : ''}</div>
+      <div class="ag-model">${brandLogo(model ? [typeof model === 'string' ? model : '', p.provider] : '', 16, 'cpu')}<span>${esc(mline)}</span>${A.can('models') ? btn('Change', { cls: 'btn-sm', href: A.href('models') }) : ''}</div>
       </div>`)
       + `<details class="card ag-fold"><summary>${icon('right', 'chev')}<span>Advanced.</span></summary><div class="card-body">${kv([
         ['Internal name', `<span class="ag-code">${esc(id)}</span><small class="card-note">It never changes.</small>`],
@@ -289,7 +292,7 @@ async function abilities(c, box) {
   box.innerHTML = (admin ? '' : lock(`Only admins change what an agent may do. Ask an admin.`))
     + card(`What ${esc(c.name)} may do.`, can.length ? `<div class="rows">${can.map(([k, t, sub]) => swRow(t, sub, sets[k].enabled !== false, `data-ts="${k}"`)).join('')}</div>` : empty('The AI box did not list what it may do.', 'Try again in a minute.', 'sparkle'), { flush: true, right: '<span class="card-note">Admins change these.</span>' })
     + apCard()
-    + card('Sign-in apps.', apps.length ? `<div class="rows">${apps.map(x => `<div class="r"><span class="two"><span>${esc(sentence(x.name))}</span><small>${esc(used(x.used))}</small></span>${toggle(x.on, `data-app="${esc(x.name)}"` + (admin ? '' : ' disabled'), x.name)}</div>`).join('')}</div>` : empty('No sign-in app is set up.', 'Apps that sign in for it, such as Gmail, show here once they are connected on Connections.', 'key', null, A.can('abilities/logins') ? `<div class="empty-act">${btn('Open Connections', { href: A.href('abilities', 'logins') })}</div>` : ''), { flush: true });
+    + card('Sign-in apps.', apps.length ? `<div class="rows">${apps.map(x => `<div class="r">${brandLogo(x.name, 32, 'key')}<span class="two"><span>${esc(sentence(x.name))}</span><small>${esc(used(x.used))}</small></span>${toggle(x.on, `data-app="${esc(x.name)}"` + (admin ? '' : ' disabled'), x.name)}</div>`).join('')}</div>` : empty('No sign-in app is set up.', 'Apps that sign in for it, such as Gmail, show here once they are connected on Connections.', 'key', null, A.can('abilities/logins') ? `<div class="empty-act">${btn('Open Connections', { href: A.href('abilities', 'logins') })}</div>` : ''), { flush: true });
   box.onclick = async e => {
     if (e.target.closest('[data-apstart]')) { if (await A.act(e.target.closest('[data-apstart]'), () => A.ui(`/screens/${enc(id)}/adspower/start`, { body: {} }), 'AdsPower is starting.') !== undefined) abilities(c, box); return; }
     const sw = e.target.closest('.sw'); if (!sw || sw.disabled) return;

@@ -205,3 +205,11 @@ label.md-pick-r > span { flex: 1; }
 .md-nl > .two { flex: 1; min-width: 0; }
 .md-acct-h > .chl { margin-right: 4px; }
 .md-mbtn > .chl { margin-left: -2px; }
+
+/* round 9 (21 Dec 2026): logos inside a sentence (fallbacks, outages, extra keys) sit on the text line; the picture maker
+   and each team lead their row; a model chip starts with its maker */
+.md-lm { white-space: nowrap; }
+.md-lm > .chl { vertical-align: -3px; margin-right: 4px; }
+.md-v > span.chl, .md-inline > span.chl { flex: none; padding-top: 0; }
+.md-chip > .chl { margin-left: -4px; }
+@media (max-width: 640px) { .md-team > .chl ~ .md-team-a { padding-left: 48px; } }

@@ -9,12 +9,13 @@ import { esc, plural, sentence } from '../fmt.js';
 import { head, btn, card, sk, skHead, seg, kv, working } from '../ui.js';
 import { arr, wirePick } from './lib.js';
 import { modelName, slugOf, NAME_OK, pickPhoto, pickPicture } from './agents-lib.js';
-import { picOf, picTile } from '../cues.js';
+import { picOf, picTile, brandLogo } from '../cues.js';
 
 const STEPS = ['Basics', 'Model', 'Skills', 'Apps', 'Review'];
 
 export async function render(A, r, el) {
   A.crumb('New agent');
+  A.css('agents-logos');
   A.noTabs?.(true);   // the phone tab bar hides in the wizard (the frame resets it on the next page)
   A.bar(A.phone() ? '' : btn('Cancel', { kind: 'ghost', href: A.href('agents', 'profiles'), attrs: 'data-main' }));
   el.innerHTML = skHead() + `<div class="ag-wiz">${card(null, sk(60) + sk(90) + sk(40))}</div>`;
@@ -37,7 +38,13 @@ export async function render(A, r, el) {
   const choice = (v, t, s) => `<label class="ag-choice"><input type="radio" name="how" value="${v}"${S.how === v ? ' checked' : ''}><span class="ag-radio" aria-hidden="true"></span><span class="two"><span>${t}</span><small>${s}</small></span></label>`;
   const stepper = () => `<ol class="ag-steps" aria-label="Steps">${STEPS.map((s, i) => `${i ? '<li class="ag-step-line" aria-hidden="true"></li>' : ''}<li class="ag-step${i === S.at ? ' on' : i < S.at ? ' done' : ''}"${i === S.at ? ' aria-current="step"' : ''}><i>${i < S.at ? icon('check') : i + 1}</i><span>${s}</span></li>`).join('')}</ol>`;
   const pic = () => S.photo ? `<img src="${S.photoUrl}" alt="">` : picTile(picOf(S.name || 'new', S.pic), 64);
-  const modelOpts = () => `<option value="">Same as the main agent</option>${provs.map(p => `<optgroup label="${esc(p.name)}">${p.models.map(m => { const id = m.id || m; return `<option value="${esc(p.slug + '|' + id)}"${S.model === p.slug + '|' + id ? ' selected' : ''}>${esc(m.label || modelName(id, opts))}</option>`; }).join('')}</optgroup>`).join('')}`;
+  // round 9 (21 Dec 2026): the model is our own picker, not a native select, so each model shows its maker's logo
+  // (owner: no native <select>; round 8 boards: the maker's logo wherever a model is named)
+  const mOf = v => { const [slug, ...mm] = String(v || '').split('|'); return [slug, mm.join('|')]; };
+  const mLabel = v => { const [slug, id] = mOf(v), m = provs.find(p => p.slug === slug)?.models.find(x => (x.id || x) === id); return m?.label || modelName(id, opts); };
+  const modelBtn = () => `<button class="input ag-mpick" type="button" data-mpick aria-haspopup="listbox">${S.model ? brandLogo([mOf(S.model)[1], mOf(S.model)[0]], 16, false) : ''}<span>${esc(S.model ? mLabel(S.model) : 'Same as the main agent')}</span>${icon('down')}</button>`;
+  const modelItems = () => [{ label: 'Same as the main agent', on: !S.model, run: () => { S.model = ''; draw(); } },
+    ...provs.flatMap(p => ['-', { head: p.name + '.' }, ...p.models.map(m => { const id = m.id || m, v = p.slug + '|' + id; return { label: m.label || modelName(id, opts), av: brandLogo([id, p.slug, p.name], 16, false), on: S.model === v, run: () => { S.model = v; draw(); } }; })])];
 
   const panes = [
     () => card('How to start.', `<div class="ag-choices" role="radiogroup" aria-label="How to start">${choice('fresh', 'Start fresh.', 'An empty agent with the team\'s default model and safe tools.')}${choice('cfg', 'Copy settings.', 'Model, skills, apps and instructions from an agent. No memory.')}${choice('all', 'Full copy.', 'Everything, memory too. The copy knows what the first one knows.')}</div>
@@ -49,7 +56,7 @@ export async function render(A, r, el) {
         <label class="field"><span>What this agent is for</span><textarea class="input" name="desc" rows="3" placeholder="Writes captions for Continue and checks them against the brand rules.">${esc(S.desc)}</textarea><small class="field-msg">The agent reads this first in every chat. Two sentences are enough.</small></label>
         ${admin && people.length > 1 ? `<label class="field"><span>Owner</span><select class="input" name="owner">${people.map(p => `<option value="${esc(p.id)}"${p.id === S.owner ? ' selected' : ''}>${esc(p.name || p.username)}</option>`).join('')}</select><small class="field-msg">The owner can edit it and share it.</small></label>` : ''}
       </div>`),
-    () => card('Model.', `<div class="form"><label class="field"><span>Model</span><select class="input" name="model">${modelOpts()}</select><small class="field-msg">${provs.length ? 'You can change it any time on Models.' : 'No model account is signed in, so it uses the main agent\'s model.'}</small></label>
+    () => card('Model.', `<div class="form"><div class="field"><span>Model</span>${modelBtn()}<small class="field-msg">${provs.length ? 'You can change it any time on Models.' : 'No model account is signed in, so it uses the main agent\'s model.'}</small></div>
         <div class="field"><span>Effort</span>${seg('effort', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], S.effort, 'Effort')}<small class="field-msg">How hard it thinks before it answers. Higher is slower and costs more.</small></div></div>`),
     () => card('Skills.', S.how !== 'fresh' ? `<p class="card-note">A copy brings ${esc(A.agentName(S.from))}'s skills. Turn any off on its Skills page once it is made.</p>`
       : skl.length ? `<p class="card-note ag-gap">It gets the main agent's skills. Untick the ones it does not need.</p><div class="ag-checks">${skl.map(s => `<label class="ag-check"><input type="checkbox" name="sk" value="${esc(s.name)}"${S.off.has(s.name) ? '' : ' checked'}><span>${esc(sentence(s.description || s.name))}</span></label>`).join('')}</div>`
@@ -92,7 +99,6 @@ export async function render(A, r, el) {
     if (t.name === 'how') { S.how = t.value; el.querySelector('.ag-from').hidden = S.how === 'fresh'; }
     if (t.name === 'from') S.from = t.value;
     if (t.name === 'owner') S.owner = t.value;
-    if (t.name === 'model') S.model = t.value;
     if (t.name === 'sk') t.checked ? S.off.delete(t.value) : S.off.add(t.value);
     if (t.name === 'app') t.checked ? S.apps.add(t.value) : S.apps.delete(t.value);
   };
@@ -106,6 +112,8 @@ export async function render(A, r, el) {
       if (v?.pic) { S.pic = v.pic; S.photo = null; draw(); }
       return;
     }
+    const mp = t.closest('[data-mpick]');
+    if (mp) { A.popover(mp, modelItems(), { alignLeft: true, checks: true, role: 'listbox', title: 'Model.', search: provs.reduce((n, p) => n + p.models.length, 0) > 12 ? 'Find a model' : false }); return; }
     if (t.closest('[data-back]')) { S.at--; draw(); return; }
     if (t.closest('[data-next]')) { if (S.at < STEPS.length - 1) { if (S.at === 0 && !okBasics()) return; S.at++; draw(); el.querySelector('.ag-wiz')?.scrollIntoView({ block: 'start' }); } else create(); }
   };
