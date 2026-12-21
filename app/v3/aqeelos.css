@@ -1549,3 +1549,13 @@ select[hidden] { display: none !important; }
   .pre-mk .mark circle { animation: none; }
   .pre-mk .mark circle.on { fill: var(--blue); transform: none; }
 }
+
+/* ---------- round 13 (owner, 22 Dec 2026: the page fade "is kind of buggy"; the line "crosses the sidebar") ----------
+   The old page holds still (a copy, where it was on screen) until the new one is ready, at most 300 ms, then one 150 ms
+   crossfade. No blank page between them, no second fade, and nothing drawn over the sidebar. */
+.page-hold { position: absolute; z-index: 6; margin: 0; pointer-events: none; overflow: hidden; max-height: 100dvh; view-transition-name: none; }
+@keyframes xf-out { to { opacity: 0; } }
+@keyframes xf-in { from { opacity: 0; } }
+.page-hold.hold-out { animation: xf-out .15s ease both; }
+.xf-in { animation: xf-in .15s ease both; }
+@media (prefers-reduced-motion: reduce) { .page-hold { display: none; } .xf-in { animation: none; } }

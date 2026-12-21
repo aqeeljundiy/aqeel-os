@@ -55,7 +55,7 @@ test('top bar: one main action, the rest in ⋯, one Watch button, then the bell
 
 test('opening another chat keeps the list and its scroll, and does not replay the page (owner, 21 Dec 2026)', () => {
   const a = read('app.js'), js = read('pages/chat.js'), css = read('aqeelos.css');
-  assert.match(a, /const soft = cur\.soft && !\(chatHop && !hopDir\) && document\.startViewTransition/);
+  assert.match(a, /const soft = calm && hopDir && document\.startViewTransition;/);
   assert.match(a, /A\._cxKeep = chatHop \? \$\('#cx-rows'\)\?\.scrollTop \?\? null : null;/);
   assert.match(js, /if \(A\._cxKeep != null\) \{ rowsEl\.scrollTop = A\._cxKeep;/);
   // a page change fades with no rise from below; a phone pushes a chat in from the right

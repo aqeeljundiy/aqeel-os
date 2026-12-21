@@ -32,7 +32,7 @@ test('kept values belong to one person, stay small, and all go on sign out', asy
 test('every page opens on its kept copy, and sign out forgets them', () => {
   const app = src('app.js'), snap = src('snap.js'), frame = src('frame.js');
   assert.match(app, /pageLeave\(\);/);
-  assert.match(app, /pageStart\(A, location\.hash \|\| '#\/', page, def\.label\);\n  draw\(\);/);
+  assert.match(app, /pageStart\(A, location\.hash \|\| '#\/', page, def\.label, held\);\n  draw\(\);/);
   for (const f of ['function signedOut() { if (!A.me) return; forget();', "catch (e) { /* signed out anyway */ } forget();"]) assert.ok(app.includes(f), f);
   assert.match(frame, /forget\(\); location\.reload\(\);/);
   // still; round 12 (owner, 22 Dec 2026: "this loading line, I don't like it"): no line over it, the small mark by the page
