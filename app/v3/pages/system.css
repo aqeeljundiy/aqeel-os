@@ -141,6 +141,11 @@
   .sy-cats button[data-cat] { flex: none; }
   .sy-cats .sy-adv { flex: none; display: flex; align-items: center; gap: 8px; padding-right: 12px; margin-right: 4px; min-height: 44px; border-right: 1px solid var(--line); } /* round 2: the Advanced switch stays on tablet and phone, first in the row */
 }
+/* Settings on a phone: the agent picker fills the tool row; the groups are one picker beside the Advanced switch */
+.sy-catrow { display: flex; align-items: center; gap: 12px; }
+.sy-catrow .sy-adv { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; color: var(--ink2); flex: none; }
+.sy-pick.sy-fill { flex: 1; min-width: 0; justify-content: space-between; }
+.sy-pick.sy-fill > span { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 640px) {
   .sy-cats button[data-cat] { height: 44px; }
   .sy-set { grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -165,7 +170,8 @@
 .sy-fixgrid { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 12px 16px; align-items: center; font-size: 13px; }
 .sy-fixgrid .input { height: 32px; }
 .sy-fixgrid > span { color: var(--ink2); }
-@media (max-width: 640px) { .sy-fixgrid { grid-template-columns: minmax(0, 1fr) 128px; } }
+/* round 3: on the phone the number fields are as tall as the select beside them */
+@media (max-width: 640px) { .sy-fixgrid { grid-template-columns: minmax(0, 1fr) 128px; } .sy-fixgrid .input { height: 44px; } }
 
 /* inputs are 16 px on phones, so iOS never zooms */
 @media (max-width: 640px) { .page .input, .drawer .input, .dialog .input { font-size: 16px; } .rows > .r { flex-wrap: wrap; } .rows > .r > .two { flex: 1 1 200px; } }
@@ -209,6 +215,8 @@
 }
 .tbl td.wrap .two small { white-space: normal; }
 .sy-acts { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.sy-chev { display: inline-grid; place-items: center; width: 16px; color: var(--ink3); }
+.sy-chev svg { width: 16px; height: 16px; }
 /* the header bar of the System pages on a phone: the search takes the room that is left, pickers and switches keep
    only their icon (44 px), and Usage's toggles move into one Options menu */
 .sy-ph-only { display: none; }
@@ -297,3 +305,9 @@
   .sy-logfilters > [data-pick="level"], .sy-logfilters > [data-pick="part"] { flex: 1 1 calc(50% - 4px); justify-content: space-between; }
   .sy-logfilters > .sy-pick > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+
+/* Usage: the heading and its line break evenly, never one word alone on the last line (21 Dec audit round 3: "week." at 768) */
+.head:has(+ #u-tools) h2, .head:has(+ #u-tools) p { text-wrap: pretty; }
+/* Usage: token savings in the side column, one figure per row; the schedules card under both columns */
+.sy-split > .stack:last-child .sy-save { grid-template-columns: minmax(0, 1fr); }
+.sy-after { margin-top: 16px; }

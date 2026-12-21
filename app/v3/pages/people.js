@@ -63,7 +63,7 @@ export async function render(A, r, el) {
       return `<tr data-q="${esc(lower(u.name + ' ' + u.username + ' ' + (u.email || '')))}"${can ? ` data-open="${esc(u.id)}" tabindex="0"` : ''}>
         <td><span class="who">${face(u.name)}<span class="two"><span>${esc(u.name)}</span>${u.email ? `<small>${esc(u.email)}</small>` : ''}</span></span></td>
         <td>${roleTag(u)}</td><td class="mid wrap sy-dim">${esc(allowed(u))}</td><td class="end num">${esc(limitOf(u))}</td>
-        <td class="end">${can ? icbtn('more', 'More for ' + u.name, { attrs: `data-menu="${esc(u.id)}"` }) : ''}</td></tr>`;
+        <td class="end">${can ? `<span class="sy-acts">${icbtn('more', 'More for ' + u.name, { attrs: `data-menu="${esc(u.id)}"` })}${A.phone() ? `<span class="sy-chev" aria-hidden="true">${icon('right')}</span>` : ''}</span>` : ''}</td></tr>`;
     }).join('')}</tbody></table></div><p class="sy-empty-line" id="sy-none" hidden>Nobody matches the search.</p>`;
 
     const roleRows = [{ main: 'Admin.', sub: `Everything but ${A.me.role === 'owner' ? 'your' : esc((d.owner?.name || 'the main') + '’s')} own account and billing.`, right: '<span class="sy-acts sy-role-r"><span class="sy-dim sy-r">May own any agent</span></span>' },
@@ -125,7 +125,7 @@ function personMenu(A, d, b, again) {
       go('password', { password: v.password, twoStepOff: v.two === 'off' }, `New password set for ${u.name}.`);
     } },
     { label: u.email ? 'Change Sign-in Email' : 'Add Sign-in Email', icon: 'mail', run: async () => { const v = await A.form({ title: `${u.name}’s sign-in email`, fields: [{ name: 'email', label: 'Email', type: 'email', value: u.email || '', required: true }], yes: 'Save' }); if (v?.email?.trim()) go('email', { email: v.email.trim() }, `${u.name} signs in with ${v.email.trim().toLowerCase()}.`); } },
-    { label: 'Sign Out Everywhere', icon: 'left', run: async () => { if (await A.confirm({ title: `Sign ${u.name} out everywhere?`, body: 'Every browser and phone signed in as them is signed out. They can sign in again with their password.', yes: 'Sign Out', no: 'Keep', danger: false })) go('signout', {}, `${u.name} is signed out everywhere.`); } },
+    { label: 'Sign Out Everywhere', icon: 'logout', run: async () => { if (await A.confirm({ title: `Sign ${u.name} out everywhere?`, body: 'Every browser and phone signed in as them is signed out. They can sign in again with their password.', yes: 'Sign Out', no: 'Keep', danger: false })) go('signout', {}, `${u.name} is signed out everywhere.`); } },
     ...(u.twoStep ? [{ label: 'Turn Off Two-step', icon: 'lock', run: async () => { if (await A.confirm({ title: `Turn off two-step for ${u.name}?`, body: 'They sign in with their password only, until they turn it on again. Use it when they lost access to their email.', yes: 'Turn Off', no: 'Keep', danger: false })) go('two-step-off', {}, `Two-step is off for ${u.name}.`); } }] : []),
     '-',
     u.disabled ? { label: 'Let Them Sign In Again', icon: 'check', run: () => go('suspend', { on: false }, `${u.name} can sign in again.`) }

@@ -270,7 +270,7 @@ select.input { padding-right: 28px; }
   .ag-step.on span { display: inline; }
   .ag-pair, .ag-ba { grid-template-columns: minmax(0, 1fr); }
   .ag-prof-n h2 { font-size: 20px; }
-  .ag-tabs { gap: 20px; margin: 0 -16px 16px; padding: 0 16px; }
+  .ag-tabs { gap: 16px; margin: 0 -16px 16px; padding: 0 16px; }
   .ag-tabs > a { height: 44px; }
   .ag-add { height: 44px; }
   .ag-check { min-height: 44px; }
@@ -283,10 +283,15 @@ select.input { padding-right: 28px; }
   .ag-hide-s { display: none; }
   /* phones: the save bar sits after the fields, never over them (audit 21 Dec) */
   .ag-save { position: static; margin-top: 16px; box-shadow: 0 0 0 1px var(--ring); }
-  .ag-tabs { mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); }
+  /* round 3: a wider fade says more tabs wait to the right (Access was hidden at 375 with no cue) */
+  .ag-tabs { mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent); padding-right: 40px; }
   .ag-show > span { max-width: 120px; }
   .ag-show .ag-show-k { display: none; }
   .ag-emo-b { height: 48px; }
+  /* round 3: Upload Photo and Emoji stay on one line at 375 */
+  .ag-photo-row { gap: 8px; }
+  .ag-photo-acts { gap: 6px; }
+  .ag-photo-acts .btn.btn-sm { padding: 0 9px; }
   .ag-cmd { flex-wrap: wrap; }
 }
 /* the tools row under the heading: search, scopes and Grid or List (21 Dec: never in the top bar) */
@@ -299,6 +304,7 @@ select.input { padding-right: 28px; }
 .ag-prow { gap: 12px; }
 .ag-prow > .two { flex: 1; }
 .ag-prow > .two > span:first-child { font-weight: 500; }
+.ag-prow .ag-chev { flex: none; color: var(--ink3); }
 @media (max-width: 640px) {
   .ag-choice input, .ag-check input, .ag-soul, .ag-sort .input, .ag-lvl, .ag-ctx-sel, .ag-emo-q input, .ag-zoom { font-size: 16px; }
   .ag-soul { min-height: 280px; }

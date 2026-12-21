@@ -28,18 +28,22 @@ export async function render(A, r, el) {
   let ws = null, state = 'connecting', pending = null, hi = null, prompt = 'engine>', told = false, beat = 0, lostOnce = false;
   // the agent picker and Clear belong to the console card, not the top bar (the phone top bar rule)
   A.bar('');
+  // round 3: a touch screen has no Ctrl key, so it gets no Ctrl hints; the run button stops a running command there instead
+  const touch = matchMedia('(pointer: coarse)').matches;
   el.innerHTML = head('The console runs the engine\'s own commands.', 'Admins only. It talks to the engine of the agent you pick, never to the box\'s shell.')
     + `<section class="bx-con" aria-label="Engine console"><div class="bx-con-top"><button class="btn btn-sm bx-pick" type="button" data-act="pick" aria-haspopup="menu" title="Pick the agent"><span>${esc(A.agentName(agent))}</span>${icon('down', 'chev')}</button><span class="tag" id="bx-st"></span><span id="bx-for"></span>${btn('Reconnect', { act: 're', icon: 'refresh', attrs: 'hidden', cls: 'btn-sm' })}${btn('Clear', { kind: 'ghost', act: 'clear', cls: 'btn-sm' })}</div>
       <div class="bx-out" id="bx-out" role="log" aria-live="polite"></div><div id="bx-ask"></div>
       <div class="bx-in"><label for="bx-cmd" id="bx-pr">engine&gt;</label><input id="bx-cmd" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Command">${icbtn('send', 'Run the command', { act: 'send' })}</div></section>
-      <p class="bx-help">Enter runs a command. Up and down bring back earlier ones. Ctrl C stops one, Ctrl L clears the screen.</p>`;
+      <p class="bx-help">${touch ? 'The arrow runs a command. While one runs, it turns into Stop.' : 'Enter runs a command. Up and down bring back earlier ones. Ctrl C stops one, Ctrl L clears the screen.'}</p>`;
   const out = el.querySelector('#bx-out'), inp = el.querySelector('#bx-cmd'), pr = el.querySelector('#bx-pr'), stEl = el.querySelector('#bx-st'), re = el.querySelector('[data-act="re"]'), askEl = el.querySelector('#bx-ask');
   const forLine = () => { el.querySelector('#bx-for').textContent = `For ${A.agentName(agent)}${agent === 'default' ? ', the agent you chat with' : ''}.`; };
   const setSt = s => {
     state = s; const [tone, label] = ST[s];
     stEl.dataset.tone = tone; stEl.textContent = label; re.hidden = !(s === 'closed' || s === 'error');
-    inp.disabled = !(s === 'ready'); el.querySelector('[data-act="send"]').disabled = s !== 'ready';
-    inp.placeholder = s === 'running' ? 'Running. Ctrl C stops it.' : s === 'ready' ? (pending != null ? 'Type y to go ahead. Anything else cancels.' : 'Type a command, for example config show') : '';
+    const sb = el.querySelector('[data-act="send"]'), stop = touch && s === 'running';
+    inp.disabled = !(s === 'ready'); sb.disabled = s !== 'ready' && !stop;
+    sb.innerHTML = icon(stop ? 'stop' : 'send'); sb.setAttribute('aria-label', stop ? 'Stop the command' : 'Run the command'); sb.title = sb.getAttribute('aria-label');
+    inp.placeholder = s === 'running' ? (touch ? 'Running. Stop ends it.' : 'Running. Ctrl C stops it.') : s === 'ready' ? (pending != null ? 'Type y to go ahead. Anything else cancels.' : 'Type a command, for example config show') : '';
     if (s === 'ready' && !A.phone()) inp.focus({ preventScroll: true });
   };
   const write = (t, cls = '') => {
@@ -101,7 +105,7 @@ export async function render(A, r, el) {
   el.querySelector('.bx-con').addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     if (b.dataset.act === 're') connect();
-    if (b.dataset.act === 'send') run();
+    if (b.dataset.act === 'send') { if (state === 'running') { write(pr.textContent + ' ^C', 'dim'); send({ type: 'cancel' }); } else run(); }
     if (b.dataset.act === 'yes' || b.dataset.act === 'no') { inp.value = b.dataset.act === 'yes' ? 'y' : 'n'; run(); }
   });
   el.querySelector('[data-act="clear"]').addEventListener('click', () => { out.innerHTML = ''; inp.focus(); });

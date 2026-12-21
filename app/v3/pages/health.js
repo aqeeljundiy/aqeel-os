@@ -24,7 +24,7 @@ export async function render(A, r, el) {
   if (!A.isAdmin()) return mine(A, r, el);
   const hist = [].concat(r.arg || [])[0] === 'history';
   let D = {}, filt = 'all';
-  A.bar(`${btn('Engine Console', { icon: 'terminal', href: A.href('box', 'console'), cls: 'sy-barbtn' })}${btn('Report an Issue', { kind: 'dark', icon: 'plus', attrs: 'id="h-rep" data-main', cls: 'sy-barbtn' })}`).querySelector('#h-rep').addEventListener('click', () => report(A, D, load));
+  A.bar(`${btn('Engine Console', { icon: 'terminal', href: A.href('box', 'console'), cls: 'sy-barbtn' })}${btn('Report an Issue', { kind: 'dark', icon: 'warn', attrs: 'id="h-rep" data-main', cls: 'sy-barbtn' })}`).querySelector('#h-rep').addEventListener('click', () => report(A, D, load));
   el.innerHTML = skHead() + (hist ? '' : skStats(4)) + `<div class="sy-split"><div class="stack">${['Needs you.', 'Your agents.'].map(t => `<section class="card"><div class="card-head"><h3>${t}</h3></div><div class="card-body">${sk(70)}${sk(50)}${sk(60)}</div></section>`).join('')}</div><div></div></div><p class="sk-note">Checking every agent.</p>`;
   const load = async () => {
     const get = (p, o) => A.ui(p, o).catch(e => ({ _err: e }));
@@ -44,7 +44,7 @@ export async function render(A, r, el) {
     const A_ = ag.agents || [], items = is.items || [], fx = is.fixer || {};
     // an agent whose engine is down or partly working has a problem here too, in the same words as Agents running
     const agents = A_.filter(a => a.agent).map(a => { const k = eng && a.agent in eng ? agentState(eng[a.agent]) : null; return k && k.needs ? { ...a, ok: false, eng: k, problems: [{ kind: 'engine', title: `${a.name} ${k.why}` }, ...a.problems] } : { ...a, eng: k }; }), self = A_.find(a => !a.agent);
-    const bad = agents.filter(a => !a.ok), idle = agents.filter(a => a.ok && a.eng && a.eng.label !== 'Running').length, working = agents.length - bad.length - idle, need = items.filter(needsYou), open = items.filter(i => !END.includes(i.state));
+    const bad = agents.filter(a => !a.ok), idle = agents.filter(a => a.ok && a.eng && a.eng.label !== 'Online').length, working = agents.length - bad.length - idle, need = items.filter(needsYou), open = items.filter(i => !END.includes(i.state));
     const week = Date.now() - 7 * 864e5, fixedWeek = items.filter(i => i.state === 'fixed' && (i.updated || 0) > week).length;
     // the same number as the Problems column of Your agents; aqeelOS's own problems are counted under Needs you
     const errToday = agents.reduce((s, a) => s + a.problems.length, 0);
@@ -74,7 +74,7 @@ export async function render(A, r, el) {
     const agRows = agents.map(a => {
       const p = a.problems[0], m = memA[a.agent];
       return `<tr data-agent="${esc(a.agent)}"><td class="wrap"><span class="who">${A.av(a.agent, 24)}<span class="two"><span>${esc(a.name)}</span>${p ? `<small>${esc(dot(unbracket(p.title)))}</small>` : ''}</span></span></td>
-        <td>${a.ok ? (a.eng && a.eng.label !== 'Running' ? tag(a.eng.label, a.eng.tone) : tag('Working', 'pos')) : a.eng?.needs ? tag(a.eng.label, a.eng.tone) : tag(p?.kind === 'channel' ? 'Channel down' : p?.kind === 'schedule' ? 'A schedule failed' : 'Has a problem', 'cau')}</td>
+        <td>${a.ok ? (a.eng && a.eng.label !== 'Online' ? tag(a.eng.label, a.eng.tone) : tag('Online', 'pos')) : a.eng?.needs ? tag(a.eng.label, a.eng.tone) : tag(p?.kind === 'channel' ? 'Channel down' : p?.kind === 'schedule' ? 'A schedule failed' : 'Has a problem', 'cau')}</td>
         <td class="end num" data-l="Problems">${a.problems.length ? n0(a.problems.length) : '<span class="sy-dim">None</span>'}</td>
         ${hasSize ? `<td class="end num" data-l="Size">${sizeOf(a) != null ? esc(bytes(sizeOf(a))) : '<span class="sy-dim">—</span>'}</td>` : ''}
         ${hasMem ? `<td class="end num" data-l="Memory">${m?.used != null ? esc(bytes(m.used)) : '<span class="sy-dim">—</span>'}</td>` : ''}
@@ -172,6 +172,6 @@ async function mine(A, r, el) {
   if (!r.alive()) return;
   const l = d.agents || d.items || [];
   el.innerHTML = head(l.some(a => !a.ok) ? 'One of your agents has a problem.' : 'Your agents work.', 'An admin sees the whole of Health. Here are the agents shared with you.')
-    + box('Your agents.', l.length ? rows(l.map(a => ({ lead: A.av(a.agent || a.id, 24), main: esc(a.name || A.agentName(a.agent || a.id)), sub: esc(a.problems?.[0] ? dot(a.problems[0].title) : 'Working.'), right: a.ok === false ? tag('Has a problem', 'cau') : tag('Working', 'pos') }))) : '<p class="sy-empty-line">No agents are shared with you yet.</p>', { flush: true });
+    + box('Your agents.', l.length ? rows(l.map(a => ({ lead: A.av(a.agent || a.id, 24), main: esc(a.name || A.agentName(a.agent || a.id)), sub: esc(a.problems?.[0] ? dot(a.problems[0].title) : 'Working.'), right: a.ok === false ? tag('Has a problem', 'cau') : tag('Online', 'pos') }))) : '<p class="sy-empty-line">No agents are shared with you yet.</p>', { flush: true });
   A.crumb();
 }

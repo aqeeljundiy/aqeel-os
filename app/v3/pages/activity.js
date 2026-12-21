@@ -38,8 +38,8 @@ export async function render(A, r, el) {
     if (r.alive()) draw();
   };
   const draw = () => {
-    // this week starts on Monday at 00:00, so last Monday is not counted
-    const mon = new Date(); mon.setHours(0, 0, 0, 0); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+    // round 3: "this week" is the last seven days, as on Usage and Health (a Monday counted only today)
+    const mon = new Date(Date.now() - 7 * 864e5);
     const week = items.filter(x => x.t >= +mon), asks = items.filter(x => x.ask && !x.resolved).length;
     const title = !week.length ? 'Nothing happened by itself this week.' : `aqeelOS did ${week.length < 20 ? wordsLow(week.length) : week.length} ${week.length === 1 ? 'thing' : 'things'} by itself this week${asks ? `, and ${asks === 1 ? 'one fix asks' : wordsLow(asks) + ' fixes ask'} for your yes` : ''}.`;
     const sub = 'What ran and changed without you: agents’ own runs, quiet fixes, restarts, model switches and setting changes. What needs you is in the bell instead.';

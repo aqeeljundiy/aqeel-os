@@ -147,3 +147,11 @@
 .cd-pair > .stack > .card > :last-child:not(.card-head) { flex: 1; display: flex; flex-direction: column; justify-content: center; }
 @media (max-width: 900px) { .cd-tabs + .cd-build { height: auto; } }
 @media (max-width: 760px) { .cd-pair { grid-template-columns: minmax(0, 1fr); } .cd-pair .cd-lock { min-height: 0; } }
+/* round 3: on a phone Connect Live gets its own line and a full 44 px tap, not a 30 px button squeezed beside the text */
+@media (max-width: 639px) {
+  .cd-live-ban { flex-wrap: wrap; }
+  .cd-live-ban > span { flex: 1 1 calc(100% - 40px); }
+  .cd-live-ban > .btn { flex: 1 1 100%; min-height: 44px; justify-content: center; }
+}
+/* round 3: no lone last word ("here.", "in.") under Code's sentences */
+:has(> .cd-tabs) :is(p, h1, h2, small, li span) { text-wrap: pretty; }

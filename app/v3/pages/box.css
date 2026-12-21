@@ -181,6 +181,8 @@
 .tbl.bx-run { table-layout: fixed; }
 .tbl.bx-run th.bx-c-state { width: 160px; } .tbl.bx-run th.bx-c-ram { width: 96px; } .tbl.bx-run th.bx-c-acts { width: 232px; }
 .tbl.bx-run th.bx-c-agent { width: 32%; }
+.bx-run .bx-ch-t { display: none; }
+@container tbl (max-width: 720px) { .bx-run .bx-ch-t { display: block; margin-top: 4px; font-size: 12px; color: var(--ink3); } }
 .tbl.bx-run td { height: 64px; }
 .bx-slots { display: grid; grid-template-columns: 104px 104px; justify-content: end; gap: 8px; }
 .bx-slot { display: flex; justify-content: flex-end; }

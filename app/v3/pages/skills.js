@@ -7,8 +7,8 @@
 import { icon } from '../icons.js';
 import { esc, plural, wordsLow, words, dmy } from '../fmt.js';
 import { head, card, btn, tag, empty, note, skHead, skLines, table, toggle, scopes, seg, kv, field } from '../ui.js';
-import { bar, dot } from './lib.js';
-import { linkTabs, agentPick, abAgent, radios, wireFolds, line, drawerOf, ctl, ctlSearch, wireCtl, friendly, nameWithSlug, sharedWord } from './abilities-kit.js';
+import { bar, dot, Count } from './lib.js';
+import { linkTabs, agentPick, abAgent, radios, wireFolds, line, drawerOf, remark, ctl, ctlSearch, wireCtl, friendly, nameWithSlug, sharedWord } from './abilities-kit.js';
 import { md } from '../md.js';
 
 const pretty = s => { const t = String(s || 'other').replace(/[-_]+/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -68,7 +68,7 @@ export async function render(A, r, el) {
 function installed(A, r, el, agent, list, pol, tabsHtml) {
   const name = A.agentName(agent), own = list.filter(s => !builtIn(s)), ups = list.filter(s => s.update_available).length;
   const off = list.filter(s => s.enabled === false).length;
-  const title = !list.length ? `${name} has no skills yet.` : `${name} has ${plural(list.length, 'skill')}, and ${ups ? `${wordsLow(ups)} ${ups === 1 ? 'has' : 'have'} an update` : off ? `${wordsLow(off)} ${off === 1 ? 'is' : 'are'} off` : 'all are on'}.`;
+  const title = !list.length ? `${name} has no skills yet.` : `${name} has ${Count(list.length, 'skill').replace(/^./, c => c.toLowerCase())}, and ${ups ? `${wordsLow(ups)} ${ups === 1 ? 'has' : 'have'} an update` : off ? `${wordsLow(off)} ${off === 1 ? 'is' : 'are'} off` : 'all are on'}.`;
   const sub = `A skill is a set of instructions the agent reads when a task needs it. ${!own.length ? 'All came with the engine.' : own.length === list.length ? `All ${list.length === 1 ? 'was' : 'were'} added on this OS.` : `${words(list.length - own.length)} came with the engine and ${wordsLow(own.length)} ${own.length === 1 ? 'was' : 'were'} added on this OS.`} Learn a Skill turns a chat that went well into a new one.`;
   const pool = S.scope === 'own' ? own : S.scope === 'built' ? list.filter(builtIn) : list;
   const shown = pool.filter(s => !S.q || (s.name + ' ' + (s.description || '') + ' ' + (s.category || '')).toLowerCase().includes(S.q));
@@ -89,7 +89,7 @@ function installed(A, r, el, agent, list, pol, tabsHtml) {
     + (list.length ? `<div class="tools-row">${scopes('sk', [['all', 'All', list.length], ['own', 'Added on this OS', own.length], ['built', 'Built in', list.length - own.length]].filter(x => x[0] === 'all' || x[2]), S.scope)}<span class="grow"></span>${ups ? btn(`Update ${ups === 1 ? 'It' : 'All ' + ups}`, { icon: 'refresh', act: 'update-all' }) : ''}</div>`
       + card(null, tbl || `<div class="card-body">${empty('Nothing here.', S.scope === 'own' ? 'No skill was added on this OS yet.' : 'No built-in skill is installed.', 'sparkle')}</div>`, { flush: true, foot: '<span class="card-note">Turning a skill off for one agent is on that agent’s Abilities tab.</span>' })
       : card(null, empty(`${esc(name)} has no skills of its own yet.`, 'Built-in skills still work. Add one from the catalog.', 'sparkle', '', btn('Find More Skills', { href: A.href('abilities', 'skills', 'find') }))));
-  wireFolds(el); el._abWire?.();
+  wireFolds(el); el._abWire?.(); remark(el);
   el.onclick = async e => {
     const f = e.target.closest('tr.grp button[data-fold]'); if (f) { S.open[f.dataset.fold] = f.getAttribute('aria-expanded') === 'true'; return; }
     const sc = e.target.closest('[data-scope="sk"] [data-v]'); if (sc) { S.scope = sc.dataset.v; installed(A, r, el, agent, list, pol, tabsHtml); return; }
@@ -102,15 +102,21 @@ function installed(A, r, el, agent, list, pol, tabsHtml) {
 async function openSkill(A, r, el, agent, s, owner, users) {
   if (!s) return;
   let mode = 'preview', text = null;
-  const d = drawerOf(A, { title: esc(friendly(s.name) + '.'), sub: esc(dot(s.description || '')), label: friendly(s.name), body: skLines(5) });
+  // round 3: no subline that only repeats the title; the row behind stays highlighted; unknown values are left out
+  const same = (a, b) => String(a || '').replace(/\.$/, '').trim().toLowerCase() === String(b || '').replace(/\.$/, '').trim().toLowerCase();
+  const d = drawerOf(A, { title: esc(friendly(s.name) + '.'), sub: same(s.description, friendly(s.name)) ? '' : esc(dot(s.description || '')), label: friendly(s.name), body: skLines(5), mark: [el, 'data-open', s.name] });
+  const changed = s.updated_at || s.installed_at || s.modified_at;
+  // the instructions' own first heading is often the raw slug: show the friendly name instead
+  const prose = t => t.replace(/^---[\s\S]*?---\s*/, '').trim().replace(/^#\s+(.+)\n?/, (m, h) => '# ' + (h.trim() === s.name ? friendly(s.name) : h.trim()) + '\n');
   const body = d.querySelector('.drawer-body'), foot = d.querySelector('.drawer-foot');
   const paint = () => {
-    body.innerHTML = `<div class="ab-form">${kv([['Status', skillTag(s)], ['Belongs to', owner(s)], ['Who can use', users(s)], ['Came from', builtIn(s) ? 'Built in' : 'Added on this OS'], ['Folder', esc(pretty(s.category))], ['Version', esc(s.version ? s.version + (s.update_available ? ', an update is ready' : '') : 'Not given')], ['Changed', esc(s.updated_at || s.installed_at || s.modified_at ? dmy(s.updated_at || s.installed_at || s.modified_at) : 'Not known')]])}
+    body.innerHTML = `<div class="ab-form">${kv([['Status', skillTag(s)], ['Belongs to', owner(s)], ['Who can use', users(s)], ['Came from', builtIn(s) ? 'Built in' : 'Added on this OS'], ['Folder', esc(pretty(s.category))], s.version ? ['Version', esc(s.version + (s.update_available ? ', an update is ready' : ''))] : null, changed ? ['Changed', esc(dmy(changed))] : null])}
       <div class="km-sw"><span class="two"><span>On for ${esc(A.agentName(agent))}</span><small>Off keeps the skill, but the agent stops reading it.</small></span>${toggle(s.enabled !== false, 'data-sk-on', 'On')}</div>
       ${seg('skv', [['preview', 'Preview'], ['edit', 'Edit']], mode, 'Show')}
-      ${text == null ? skLines(4) : mode === 'preview' ? `<div class="md sk-md">${text.replace(/^---[\s\S]*?---\s*/, '').trim() ? md(text.replace(/^---[\s\S]*?---\s*/, '').trim()) : '<p>This skill has no instructions yet.</p>'}</div>` : `<label class="field"><span>Instructions</span><textarea class="input sk-edit" rows="14" spellcheck="false">${esc(text)}</textarea></label>`}</div>`;
+      ${text == null ? skLines(4) : mode === 'preview' ? `<div class="md sk-md">${prose(text) ? md(prose(text)) : '<p>This skill has no instructions yet.</p>'}</div>` : `<label class="field"><span>Instructions</span><textarea class="input sk-edit" rows="14" spellcheck="false">${esc(text)}</textarea></label>`}</div>`;
     foot.innerHTML = mode === 'edit' ? `<span class="grow"></span>${btn('Cancel', { act: 'cancel' })}${btn('Save', { kind: 'dark', act: 'save' })}`
-      : `${btn('Uninstall', { kind: 'danger-ghost', act: 'rm', attrs: builtIn(s) ? 'disabled title="Built-in skills stay. Turn it off instead."' : '' })}<span class="grow"></span>${btn(s.update_available ? 'Update' : 'Up to Date', { kind: s.update_available ? 'dark' : '', act: 'up', attrs: s.update_available ? '' : 'disabled' })}`;
+      // never a dead greyed button: Uninstall only for a skill added on this OS, Update only when one is waiting
+      : `${builtIn(s) ? '<span class="card-note">Built in. Turn it off to stop using it.</span>' : btn('Uninstall', { kind: 'danger-ghost', act: 'rm' })}<span class="grow"></span>${s.update_available ? btn('Update', { kind: 'dark', act: 'up' }) : '<span class="card-note">No update is waiting.</span>'}`;
   };
   paint();
   try { text = (await A.h('/skills/content', agent, { q: { name: s.name } })).content ?? ''; } catch (e) { body.innerHTML = A.fail('the instructions', e); return; }

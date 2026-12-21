@@ -31,7 +31,7 @@ export async function render(A, r, el) {
     const ready = !bad(chk) && chk.update_available, outside = ready && !chk.can_apply;
     const cur = !bad(chk) && v(chk.current_version), next = !bad(chk) && v(chk.latest_version);
     // the bar holds the one main action; Check Again sits on the card
-    const bar = A.bar(ready && !outside ? barBtn(A, 'Update Now', { kind: 'dark', icon: 'up', act: 'now', main: true }) : '');
+    const bar = A.bar(ready && !outside ? barBtn(A, 'Update Now', { kind: 'dark', icon: 'download', act: 'now', main: true }) /* round 3: download, not a bare up arrow */ : '');
     bar.querySelector('[data-act="now"]')?.addEventListener('click', () => updateNow());
 
     // one window for everything that restarts the engine: the maintenance window when it is set, else the quiet hours

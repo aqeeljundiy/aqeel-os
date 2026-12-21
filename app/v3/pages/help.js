@@ -39,7 +39,7 @@ async function conversation(A, r, el) {
   el.innerHTML = `<div class="hp">
     <section class="hp-main"><div class="hp-scroll" id="hpScroll"><div class="hp-in">${head('Ask Help about anything in aqeelOS.', 'Help knows every page and reads the last errors. When it cannot fix something, it sends a ticket to the admins, and you see the answer here.')}<div class="hp-thread" id="hpThread">${skLines(5)}</div></div></div>
       <div class="hp-comp-wrap"><div class="hp-tip" id="hpTip"></div>
-        <form class="hp-comp" id="hpComp"><textarea id="hpMsg" rows="1" placeholder="Ask Help a question" aria-label="Ask Help a question"></textarea>
+        <form class="hp-comp" id="hpComp"><textarea id="hpMsg" rows="1" placeholder="Message Help." aria-label="Message Help."></textarea>
           <div class="hp-comp-bar"><span id="hpAsk"></span><span class="hp-grow"></span><small class="hp-keys">Enter sends</small><button class="hp-send" type="submit" id="hpSend" aria-label="Send">${icon('up')}</button></div></form>
       </div></section>
     <aside class="hp-side" aria-label="Your tickets"><div class="hp-side-in" id="hpSide">${skLines(4)}</div></aside></div>`;
@@ -50,7 +50,7 @@ async function conversation(A, r, el) {
     // admins have no daily limit, so they see no count; New Conversation is the page's one action
     const left = !A.isAdmin() && st && st.left != null && st.limit ? `${st.left} of ${st.limit} left today` : '';
     const ready = st && st.ready !== false && !st.err;
-    A.bar(`${left ? `<span class="bar-note num">${esc(left)}</span>` : ''}${ready ? btn('New Conversation', { icon: 'plus', act: 'hp-new', attrs: `data-main${!turns.length || running ? ' disabled' : ''}` }) : ''}${A.isAdmin() ? `<a class="icbtn hp-tk-btn" href="#/help/admin" aria-label="Tickets and settings" title="Tickets and settings">${icon('mail')}</a>` : ''}`)
+    A.bar(`${left ? `<span class="bar-note num">${esc(left)}</span>` : ''}${ready ? btn('New Conversation', { icon: 'plus', act: 'hp-new', attrs: `data-main${!turns.length || running ? ' disabled' : ''}` }) : ''}${A.isAdmin() ? btn('Tickets', { icon: 'mail', href: '#/help/admin', cls: 'hp-tk-btn', attrs: 'aria-label="Tickets and settings"' }) : ''}`)
       .querySelector('[data-act="hp-new"]')?.addEventListener('click', fresh);
   };
   const drawSide = () => {

@@ -66,18 +66,22 @@ export async function agentsTab({ A, r, el, tabs }) {
 
   const draw = () => {
     const provs = (opts.providers || []).filter(usable);
+    const thinks = m => provs.some(p => (p.models || []).some(x => mid(x) === m && (typeof x !== 'object' || x.reasoning)));
     const main = acc?.priority || [], route = acc?.route || {}, src = acc ? sources(acc) : [];
     const modeTag = n => { const m = modeOf(main, acc?.orders?.[n]); return `<button class="md-mode" type="button" data-acc="${esc(n)}">${m === 'priority' ? tag('Important work', 'blue') : tag(m === 'routine' ? 'Routine work' : 'Custom', 'grey')}</button>`; };
     const rows = A.agents.map(n => { const i = infos[n] || {}, c = cfgs[n] || {}; return `<div class="md-ag">
       <span class="who">${A.av(n, 28)}<span class="two"><span>${esc(A.agentName(n))}</span><small>${esc(A.agentTitle?.(n) || (n === 'default' ? 'Main agent' : ''))}</small></span></span>
       <span class="md-c" data-l="Model">${i.model ? pickBtn(`data-am="${esc(n)}"`, mname(i.model)) : '<span class="md-muted">Could not be read.</span>'}</span>
-      <span class="md-c" data-l="Effort">${pickBtn(`data-ae="${esc(n)}"`, effName(c.agent?.reasoning_effort || 'medium'))}</span>
+      <span class="md-c" data-l="Effort">${i.model && !thinks(i.model) ? '<span>Off</span>' : pickBtn(`data-ae="${esc(n)}"`, effName((c.agent?.reasoning_overrides || {})[i.model] ? (o => typeof o === 'object' ? o.effort : o)(c.agent.reasoning_overrides[i.model]) : c.agent?.reasoning_effort || 'medium'))}</span>
       <span class="md-c" data-l="Accounts">${acc ? modeTag(n) : ''}</span></div>`; }).join('');
     const agCard = card('Each agent’s model.', `<div class="md-ags"><div class="md-ag md-ag-h"><span>Agent</span><span>Model</span><span>Effort</span><span>Accounts</span></div>${rows}</div>`, { flush: true, foot: '<span>Effort is how long it thinks before answering. More effort costs more.</span>' });
     // the default effort per model (the main agent's config): a model with none of its own uses the agent's effort
     const ov = cfg0.agent?.reasoning_overrides || {};
     const allModels = [...new Set(provs.flatMap(p => (p.models || []).map(mid)))];
-    const effCard = card('Default effort per model.', allModels.length ? `<div class="md-rows">${allModels.map(m => `<div class="md-r md-r2"><span class="md-k">${esc(mname(m))}</span><div class="md-v">${pickBtn(`data-me="${esc(m)}"`, ov[m] ? effName(typeof ov[m] === 'object' ? ov[m].effort : ov[m]) : 'The agent’s effort')}</div></div>`).join('')}</div>` : empty('No model yet.', 'Add an AI account first.', 'cpu'));
+    // one source with the chat's model menu (audit round 3): a model that cannot think says Off, never a picker; a model
+    // with no effort of its own names the agent's effort
+    const agentEff = effName(cfg0.agent?.reasoning_effort || 'medium');
+    const effCard = card('Default effort per model.', allModels.length ? `<div class="md-rows">${allModels.map(m => `<div class="md-r md-r2"><span class="md-k">${esc(mname(m))}</span><div class="md-v">${!thinks(m) ? '<span>Off. It answers without thinking first.</span>' : pickBtn(`data-me="${esc(m)}"`, ov[m] ? effName(typeof ov[m] === 'object' ? ov[m].effort : ov[m]) : agentEff + ', the agent’s effort')}</div></div>`).join('')}</div>` : empty('No model yet.', 'Add an AI account first.', 'cpu'));
     const tasks = aux.tasks || [], pinned = t => !!t.provider && t.provider !== 'auto';
     const one = !perJob && tasks.length > 1 && tasks.every(t => pinned(t) && t.model === tasks[0].model && t.provider === tasks[0].provider);
     const auxCard = card('Helper models.', tasks.length ? `<div class="md-rows">

@@ -6,7 +6,7 @@
 // (PUT {updates}), POST /hapi/cron/jobs, /hapi/cron/delivery-targets, /hapi/cron/blueprints, /hapi/skills,
 // /hapi/tools/toolsets, gateway /api/model/options; /ui/run-rules GET and PUT {agent, serial, rules}.
 import { icon } from '../icons.js';
-import { esc, dm, clock, t as tms, wordsLow } from '../fmt.js';
+import { esc, clock, t as tms, wordsLow } from '../fmt.js';
 import { tag, btn, toggle, empty, sk, skHead, failBox } from '../ui.js';
 import { arr, dot } from './lib.js';
 import { money, kvCard, swRow, copyLine, wireCopy, barBtns, tools, fltBtn, visit, nameCase } from './automations-ui.js';
@@ -24,8 +24,7 @@ const agentJobs = async (A, agent) => arr(await A.h('/cron/jobs', agent, { q: { 
 const loadJob = async (A, agent, id) => (await agentJobs(A, agent)).find(j => j.id === id);
 // "Mondays at 06:00" reads "on Mondays at 06:00" inside a sentence, "Daily at 07:00" reads "daily at 07:00"
 const whenIn = j => { const h = human(j); return /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.test(h) ? 'on ' + h : lowFirst(h); };
-const timeRange = x => { const s = runTs(x); return `${dm(s * 1000)}, ${clock(s * 1000)}${x.secs ? ' to ' + clock((s + x.secs) * 1000) : ''}`; };
-const dayName = v => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(tms(v)).getDay()];
+const timeRange = x => { const s = runTs(x); return `${dayWord(s * 1000, true)}${x.secs ? ' to ' + clock((s + x.secs) * 1000) : ''}`; };
 
 // ---------- one schedule ----------
 async function details(A, r, el, agent, id) {
@@ -60,7 +59,7 @@ async function details(A, r, el, agent, id) {
           info.meta?.[key(j)]?.suggest && may ? ['Suggested title', `<span class="muted">${esc(dot(info.meta[key(j)].suggest))}</span>`, btn('Use It', { act: 'suggest', cls: 'btn-sm' })] : null,
           ['When', esc(dot(human(j)))],
           ['Sends to', esc(dot([t1, t2].filter(Boolean).join(', ')))],
-          ['Next run', esc(!isOn(j) ? 'None while it is paused.' : j.next_run_at ? `${dayName(j.next_run_at)} ${dm(j.next_run_at)} at ${clock(j.next_run_at)}.` : 'Not set.')],
+          ['Next run', esc(!isOn(j) ? 'None while it is paused.' : j.next_run_at ? `${dayWord(j.next_run_at, true)}.` : 'Not set.')],
           ['This month', esc(mruns.length ? `${money(mcost)} in ${wordsLow(mruns.length)} ${mruns.length === 1 ? 'run' : 'runs'}.` : 'No runs yet this month.')],
           ['How it runs', esc(`${self ? 'It remembers the last run' : 'A fresh chat each time'}, with ${modelLabel(j.model || agentModel) || 'the agent\'s model'}.`)],
           ['Starts by', esc(j.no_agent ? 'Running the script only, without the agent.' : j.script ? 'Running the script first.' : 'Reading the instructions.')],
@@ -73,9 +72,9 @@ async function details(A, r, el, agent, id) {
       </div>
       <div class="au-col">
         <div class="card"><div class="card-head"><h3>Last result.</h3>${j.state === 'running' ? tag('Running', 'blue') : !j.last_run_at ? tag('Not run yet', 'grey') : failed ? tag('Failed', 'neg') : tag('Sent', 'pos')}</div>
-          <div class="card-body" id="sd-last">${j.last_run_at ? `<p class="au-txt">${esc(runs[0] ? timeRange(runs[0]) : dm(j.last_run_at) + ', ' + clock(j.last_run_at))}.${failed && j.last_error ? ' ' + esc(dot(j.last_error)) : ''}</p>${sk(70)}` : '<p class="au-txt muted">It has not run yet. The first run is ' + esc(j.next_run_at ? dayWord(j.next_run_at) : 'not set') + '.</p>'}</div></div>
+          <div class="card-body" id="sd-last">${j.last_run_at ? `<p class="au-txt">${esc(runs[0] ? timeRange(runs[0]) : dayWord(j.last_run_at, true))}.${failed && j.last_error ? ' ' + esc(dot(j.last_error)) : ''}</p>${sk(70)}` : '<p class="au-txt muted">It has not run yet. The first run is ' + esc(j.next_run_at ? dayWord(j.next_run_at) : 'not set') + '.</p>'}</div></div>
         <div class="card"><div class="card-head"><h3>Recent runs.</h3>${runs.length ? `<span class="card-note">${wordsLow(runs.length)} kept</span>` : ''}</div>
-          ${runs.length ? `<div>${runs.slice(0, 6).map(x => `<div class="au-row"><span class="two"><span>${esc(dm(runTs(x) * 1000) + ', ' + clock(runTs(x) * 1000))}</span></span><span class="num">${x.cost ? money(x.cost) : ''}</span>${x.active ? tag('Running', 'blue') : x.end === 'error' || x.end === 'failed' ? tag('Failed', 'neg') : tag('Sent', 'pos')}</div>`).join('')}</div>` : `<div class="card-body"><p class="au-txt muted">No runs kept yet.</p></div>`}</div>
+          ${runs.length ? `<div>${runs.slice(0, 6).map(x => `<div class="au-row"><span class="two"><span>${esc(dayWord(runTs(x) * 1000, true))}</span></span><span class="num">${x.cost ? money(x.cost) : ''}</span>${x.active ? tag('Running', 'blue') : x.end === 'error' || x.end === 'failed' ? tag('Failed', 'neg') : tag('Sent', 'pos')}</div>`).join('')}</div>` : `<div class="card-body"><p class="au-txt muted">No runs kept yet.</p></div>`}</div>
         <div class="card"><div class="card-head"><h3>The exact instructions.</h3><button class="icbtn" type="button" data-copy="${esc(j.prompt || '')}" aria-label="Copy the instructions" title="Copy">${icon('copy')}</button></div>
           <div class="card-body"><pre class="au-pre">${esc(j.prompt || 'No instructions: it runs its script only.')}</pre></div></div>
       </div>
@@ -88,7 +87,7 @@ async function details(A, r, el, agent, id) {
   A.ui('/schedules/detail', { q: { profile: agent, id } }).then(d => {
     det = d; const box = el.querySelector('#sd-last'); if (!box || !r.alive()) return;
     const last = d?.last;
-    box.innerHTML = `<p class="au-txt">${esc(runs[0] ? timeRange(runs[0]) : j.last_run_at ? dm(j.last_run_at) + ', ' + clock(j.last_run_at) : '')}.${failed && j.last_error ? ' ' + esc(dot(j.last_error)) : last?.text ? ' ' + esc(String(last.text).replace(/\s+/g, ' ').slice(0, 220)) + (last.text.length > 220 ? '…' : '') : ''}</p>
+    box.innerHTML = `<p class="au-txt">${esc(runs[0] ? timeRange(runs[0]) : j.last_run_at ? dayWord(j.last_run_at, true) : '')}.${failed && j.last_error ? ' ' + esc(dot(j.last_error)) : last?.text ? ' ' + esc(String(last.text).replace(/\s+/g, ' ').slice(0, 220)) + (last.text.length > 220 ? '…' : '') : ''}</p>
       <div class="au-acts">${last?.session ? btn('Open the Chat', { href: A.href('chat', agent, last.session), cls: 'btn-sm' }) : ''}${A.can('system/logs') ? btn('Open Logs', { kind: 'ghost', href: A.href('system', 'logs'), cls: 'btn-sm' }) : ''}</div>`;
   }).catch(() => { const box = el.querySelector('#sd-last .sk'); box?.remove(); });
   V.on(el, 'click', async e => {
@@ -202,7 +201,7 @@ async function form(A, r, el, ids) {
     </div></div>
     <div class="au-col">${s.more && !A.phone() ? `<p class="au-sub">More options.</p><div class="card"><div class="card-body">${more()}</div></div>` : ''}
       ${editing || s.mode === 'tpl' ? '' : `<p class="au-sub">From a template.</p><div class="card au-tpl">${tplList()}</div>`}
-      ${editing ? `<p class="au-sub">Runs so far.</p><div class="card"><div class="card-body"><p class="au-txt">${esc(j.last_run_at ? `Last run ${dayWord(j.last_run_at)}, ${isFailed(j) ? 'failed' : 'sent'}.` : 'It has not run yet.')} ${esc(j.next_run_at ? `Next ${dayWord(j.next_run_at)}.` : '')}</p></div></div>` : ''}
+      ${editing ? `<p class="au-sub">Runs so far.</p><div class="card"><div class="card-body"><p class="au-txt">${esc(j.last_run_at ? `${isFailed(j) ? 'Failed' : 'Sent'} ${dayWord(j.last_run_at)}.` : 'It has not run yet.')} ${esc(j.next_run_at ? `Next run ${dayWord(j.next_run_at)}.` : '')}</p></div></div>` : ''}
     </div></div>`;
   };
   const keep = () => { // what was typed, before a redraw
@@ -272,7 +271,7 @@ async function rules(A, r, el) {
   A.crumb('Run rules');
   if (!A.isAdmin()) { A.bar(''); el.innerHTML = `<div class="card">${empty('Only admins set run rules.', 'Ask an admin if an agent posts too much or too little.', 'lock')}</div>`; return; }
   let agent = A.agents.includes('default') ? 'default' : A.agents[0];
-  A.bar(btn('Save Rules', { kind: 'dark', icon: 'check', act: 'save', attrs: 'data-main' })); // the agent picker sits in the page (frame contract)
+  A.bar(btn('Save Rules', { kind: 'dark', icon: 'save', act: 'save', attrs: 'data-main' })); // the agent picker sits in the page (frame contract)
   const phT = () => `<div class="au-ph-tools au-tools">${fltBtn('agent', 'users', 'Agent', A.agentName(agent))}</div>`;
   let v, s, targets = [];
   const load = async () => {
@@ -297,6 +296,8 @@ async function rules(A, r, el) {
     // the headline says what the table shows: the limits always have numbers (the engine's defaults until saved), so the
     // question is only whether posting checks hold posts to them (21 Dec audit round 2: "no posting limits yet" sat next
     // to limits of 3, 20 and 1)
+    // the limits table sits under Recent posts, so the two columns end near the same height (21 Dec audit round 3: the right
+    // column was half empty)
     const nm = A.agentName(agent);
     el.innerHTML = `<div class="head"><h2>${esc(R.on ? `${nm} posts only inside these limits.` : `${nm} has limits, but posting checks are off.`)}</h2><p>Admins only. These rules apply to every schedule ${esc(nm)} runs and every post it sends on its own.${R.on ? '' : ' Turn on Posting checks and save to hold posts to them.'}${v.set ? ` Today ${wordsLow(today.length)} ${today.length === 1 ? 'post' : 'posts'} went out${held.length ? ` and ${wordsLow(held.length)} ${held.length === 1 ? 'was' : 'were'} held` : ''}.` : ''}</p></div>${phT()}
     ${v.stopped ? `<div class="au-banner" data-tone="neg">${icon('pause')}<span>The pause file is on. Nothing posts until it is removed from the box: <code>rm ${esc(R.stopFile)}</code></span></div>` : ''}
@@ -310,16 +311,16 @@ async function rules(A, r, el) {
           ['Pause file', pauseHtml(R)],
           ['Public page', `<label class="field"><span>Page to check after posting</span><input class="input" data-r="checkUrl" value="${esc(R.checkUrl || '')}" placeholder="https://threads.net/@yourpage" inputmode="url"></label>`],
           ['Alerts', `<label class="field"><span>Tell someone when a post is missing</span><button class="input au-pick" type="button" data-act="alert" aria-haspopup="listbox"><span>${esc(alertName(R.alert))}</span>${icon('down')}</button></label>`]])}</div>
-        <div class="card"><div class="card-head"><h3>Limits by hour, day, night and kind.</h3></div>
-          <div class="tbl-wrap"><table class="tbl au-rule-tbl"><thead><tr><th>Kind</th><th class="num">Per hour</th><th class="num">Per day</th><th class="num">At night</th></tr></thead><tbody>
-            ${kinds.map(k => { const x = k ? R.subjects[k] : R; return `<tr><td>${esc(k ? KIND[k] : kinds.length > 1 ? 'Everything else' : 'Every post')}</td><td class="num">${num('perHour', k, x.perHour ?? R.perHour)}</td><td class="num">${num('perDay', k, x.perDay ?? R.perDay)}</td><td class="num">${num('quietPerHour', k, x.quietPerHour ?? R.quietPerHour)}</td></tr>`; }).join('')}
-          </tbody></table></div>
-          <div class="card-foot"><span class="card-note">${esc(night)} A post over a limit waits for the next hour.</span>${Object.keys(KIND).some(k => !R.subjects[k]) ? `<button class="btn btn-ghost btn-sm" type="button" data-act="kind">${icon('plus')}<span>Add a Kind</span></button>` : ''}</div></div>
       </div>
       <div class="au-col">
         <div class="card"><div class="card-head"><h3>Recent posts.</h3>${today.length ? `<span class="card-note">${today.length} today</span>` : ''}</div>
           ${(v.recent || []).length ? `<div>${v.recent.slice(0, 6).map(x => `<div class="au-row"><span class="two"><span>${esc(dot((KIND[x.kind] || 'Post').replace(/s$/, '')))}</span><small>${esc(String(x.text || x.post || '').slice(0, 60))} ${esc(clock(x.at))}</small></span>${x.status === 'missing' ? tag('Missing', 'neg') : x.over ? tag('Held', 'cau') : x.rechecked || x.status === 'ok' ? tag('Checked', 'pos') : tag('Sent', 'grey')}</div>`).join('')}</div>` : `<div class="card-body"><p class="au-txt muted">${R.on ? 'No posts recorded yet.' : 'Posts are counted once posting checks are on.'}</p></div>`}</div>
         ${v.unrecorded ? `<div class="au-banner">${icon('warn')}<span>${wordsLow(v.unrecorded).replace(/^./, c => c.toUpperCase())} ${v.unrecorded === 1 ? 'run' : 'runs'} posted without saying what. They count against the limits.</span></div>` : ''}
+        <div class="card"><div class="card-head"><h3>Limits by hour, day, night and kind.</h3></div>
+          <div class="tbl-wrap"><table class="tbl au-rule-tbl"><thead><tr><th>Kind</th><th class="num">Per hour</th><th class="num">Per day</th><th class="num">At night</th></tr></thead><tbody>
+            ${kinds.map(k => { const x = k ? R.subjects[k] : R; return `<tr><td>${esc(k ? KIND[k] : kinds.length > 1 ? 'Everything else' : 'Every post')}</td><td class="num">${num('perHour', k, x.perHour ?? R.perHour)}</td><td class="num">${num('perDay', k, x.perDay ?? R.perDay)}</td><td class="num">${num('quietPerHour', k, x.quietPerHour ?? R.quietPerHour)}</td></tr>`; }).join('')}
+          </tbody></table></div>
+          <div class="card-foot"><span class="card-note">${esc(night)} A post over a limit waits for the next hour.</span>${Object.keys(KIND).some(k => !R.subjects[k]) ? `<button class="btn btn-ghost btn-sm" type="button" data-act="kind">${icon('plus')}<span>Add a Kind</span></button>` : ''}</div></div>
       </div>
     </div>`;
   };

@@ -31,7 +31,9 @@ export async function render(A, r, el) {
   // search, the agent and YAML are the page's own controls: a row under the heading (the phone top bar rule).
   // The agent picker and YAML show only on an agent's groups; install-wide pages are not one agent's.
   A.bar('');
-  const tools = own => `<div class="sy-toolrow"><label class="search sy-search">${icon('search')}<input type="search" id="s-q" placeholder="Search settings" aria-label="Search settings" value="${esc(q)}" autocomplete="off"></label>${own ? '' : `${pick('agent', 'Showing ' + A.agentName(agent), { icon: 'users' })}<span class="grow"></span>${btn('Edit as YAML', { icon: 'doc', attrs: 'id="s-yaml"' })}${pick('more', 'More', { icon: 'more', attrs: 'aria-label="Import or export"' })}`}</div>`;
+  // on a phone the agent picker takes the row and Edit as YAML moves into More, so the row never wraps (21 Dec audit round 3:
+  // "Showing Donna", "Edit as YAML" and "More" wrapped two and one)
+  const tools = own => `<div class="sy-toolrow"><label class="search sy-search">${icon('search')}<input type="search" id="s-q" placeholder="Search settings" aria-label="Search settings" value="${esc(q)}" autocomplete="off"></label>${own ? '' : A.phone() ? `${pick('agent', 'Showing ' + A.agentName(agent), { icon: 'users', cls: 'sy-fill' })}${pick('more', 'More', { icon: 'more', attrs: 'aria-label="Edit as YAML, import or export"' })}` : `${pick('agent', 'Showing ' + A.agentName(agent), { icon: 'users' })}<span class="grow"></span>${btn('Edit as YAML', { icon: 'doc', attrs: 'id="s-yaml"' })}${pick('more', 'More', { icon: 'more', attrs: 'aria-label="Import or export"' })}`}</div>`;
   el.addEventListener('input', e => { if (e.target.id !== 's-q') return; q = lower(e.target.value.trim()); clearTimeout(qt); qt = setTimeout(() => { draw(); const i = el.querySelector('#s-q'); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); }, 200); });
   el.innerHTML = skHead() + `<div class="sy-cfg"><div class="sy-cats">${sk(80)}${sk(70)}${sk(75)}${sk(60)}</div><section class="card"><div class="card-body">${sk(70)}${sk(55)}${sk(62)}${sk(48)}</div></section></div>`;
   const load = async () => {
@@ -51,7 +53,11 @@ export async function render(A, r, el) {
     const mailOk = M && !M._err && (M.mode === 'smtp' ? !!(M.host && M.user) : true);
     const title = own ? (cat === 'install' ? installTitle(I) : cat === 'mail' ? (M && !M._err ? (M.mode === 'smtp' ? `Email goes out through ${esc(M.user || 'a mail account')}.` : 'Email goes out from the server itself, and may land in spam.') : 'Email sending.') : 'The evening summary.') : `${cat} settings for ${esc(A.agentName(agent))}.`;
     const sub = own ? (cat === 'install' ? 'Settings for the whole install, not one agent. Some take effect after aqeelOS restarts; it says so when they do.' : '') : 'Each agent has its own settings. Changes save as you make them; the engine picks them up on the next message.';
-    const nav = `<nav class="sy-cats" aria-label="Setting groups"><label class="sy-adv"><span>Advanced</span>${toggle(adv, 'id="s-adv"', 'Show advanced settings')}</label>${all.map(([id, l, n]) => `<button type="button" data-cat="${esc(id)}" aria-current="${id === cat && !q}"><span>${esc(l)}</span>${n != null ? `<span class="count">${n}</span>` : ''}</button>`).join('')}</nav>`;
+    // on a phone the ten groups are one picker that names the open group, beside the Advanced switch (round 3: the sideways
+    // row showed three of ten with nothing saying there were more)
+    const curL = (all.find(x => x[0] === cat) || [])[1] || '';
+    const nav = A.phone() ? `<div class="sy-catrow">${pick('cat', q ? 'Pick a group' : curL, { cls: 'sy-fill', attrs: 'aria-label="Setting group"' })}<label class="sy-adv"><span>Advanced</span>${toggle(adv, 'id="s-adv"', 'Show advanced settings')}</label></div>`
+      : `<nav class="sy-cats" aria-label="Setting groups"><label class="sy-adv"><span>Advanced</span>${toggle(adv, 'id="s-adv"', 'Show advanced settings')}</label>${all.map(([id, l, n]) => `<button type="button" data-cat="${esc(id)}" aria-current="${id === cat && !q}"><span>${esc(l)}</span>${n != null ? `<span class="count">${n}</span>` : ''}</button>`).join('')}</nav>`;
     let main;
     if (q) {
       const hit = F.filter(f => lower(f.k + ' ' + (f.description || '') + ' ' + f.group).includes(q));
@@ -117,7 +123,8 @@ export async function render(A, r, el) {
   });
   wireMenus(A, el, (n, b) => {
     if (n === 'agent') return A.agents.map(a => ({ label: A.agentName(a), on: a === agent, run: () => { agent = a; sessionStorage.setItem('aq3-set-agent', a); load(); } }));
-    if (n === 'more') return [{ label: 'Import a YAML File', icon: 'upload', run: () => importYaml(A, agent, load) }, { label: 'Export as YAML', icon: 'down', run: () => exportYaml(A, agent) }];
+    if (n === 'cat') { const F = fields(), all = [...[...new Set(F.map(f => f.group))].map(g => [g, g]), ...OWN]; return all.map(([id, l]) => ({ label: l, on: id === cat && !q, run: () => { cat = id; sessionStorage.setItem('aq3-set-cat', cat); q = ''; draw(); } })); }
+    if (n === 'more') return [...(A.phone() ? [{ label: 'Edit as YAML', icon: 'doc', run: () => yaml(A, agent, load) }] : []), { label: 'Import a YAML File', icon: 'upload', run: () => importYaml(A, agent, load) }, { label: 'Export as YAML', icon: 'down', run: () => exportYaml(A, agent) }];
     if (n.startsWith('model:')) { const k = n.slice(6); return [...new Set(MO.map(m => m.from))].flatMap((g, i) => [...(i ? ['-'] : []), { head: g + '.' }, ...MO.filter(m => m.from === g).map(m => ({ label: m.label || m.id, on: get(C, k) === m.id, run: () => save(k, m.id, `New chats start with ${m.label || m.id}.`) }))]); }
     if (n.startsWith('opt:')) { const k = n.slice(4), f = S.fields[k]; return (f.options || []).map(o => ({ label: String(word(k, o)), on: same(get(C, k), o), run: () => save(k, o) })); }
     if (n === 'tz') return TZ.filter(z => /^(Asia|Europe|America|Australia|Africa|Pacific)\//.test(z) || z === 'UTC').map(z => ({ label: z, on: z === (I.timezone.zone || I.timezone.box), run: () => A.act(null, () => A.ui('/install/timezone', { method: 'POST', body: { zone: z } }), `Times now show in ${z}.`).then(v => v !== undefined && load()) }));

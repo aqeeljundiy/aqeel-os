@@ -86,7 +86,7 @@ export async function render(A, r, el) {
   const mnt = waiting ? [`${words(waiting)} shell hook${waiting > 1 ? 's wait' : ' waits'} for approval.`, tag(`${waiting} to approve`, 'cau')] : ['Jobs and helpers that keep the box tidy.', ''];
   const keys = !bad(ssh) && Array.isArray(ssh.keys) ? ssh.keys.length : null;
   const acc = keys == null ? [ssh.err?.status === 403 ? 'Only the owner sees the SSH keys.' : 'Could not read the SSH keys.', tag('Owner', 'grey')]
-    : [keys ? `${words(keys)} key${keys > 1 ? 's' : ''} can sign in.` : 'No key can sign in.', tag(`${keys} key${keys === 1 ? '' : 's'}`, 'grey')];
+    : [keys ? `${words(keys)} key${keys > 1 ? 's' : ''} can sign in.` : 'No key can sign in.', keys ? tag(`${keys} key${keys === 1 ? '' : 's'}`, 'grey') : '']; // round 3: no 0 chip, the sentence says it
   const PARTS = [
     ['running', 'users', 'Agents running', [`${words(on)} of ${words(A.agents.length).toLowerCase()} ${on === 1 ? 'is' : 'are'} on.`, n ? tag(`${n} need${n > 1 ? '' : 's'} you`, 'cau') : tag('All fine', 'pos')]],
     ['updates', 'refresh', 'Updates', upd],
@@ -111,6 +111,8 @@ export async function render(A, r, el) {
       typeof tz === 'string' && tz && ['Time zone', esc(tz)]])}</div>`, { flush: true, right: icbtn('refresh', 'Read the box again', { act: 'again' }) });
 
   el.innerHTML = head(esc(title), esc(subBits.filter(Boolean).join(' ')))
-    + strp + `<div class="grid2">${ramCard}${agentCard}</div><div class="grid2">${partsCard}${aboutCard}</div>`;
+    // round 3: About this box (five short facts) sat half-empty beside the six parts; it now pairs with What uses RAM, and
+    // RAM per agent (a list or a centred empty state) sits beside the parts
+    + strp + `<div class="grid2">${ramCard}${aboutCard}</div><div class="grid2">${partsCard}${agentCard}</div>`;
   el.querySelector('[data-act="again"]')?.addEventListener('click', () => r.alive() && render(A, r, el));
 }

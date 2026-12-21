@@ -73,23 +73,33 @@ export async function render(A, r, el) {
       return;
     }
     el.innerHTML = head() + `<div class="au-kb-flt">${boardBtn()}<label class="search au-bsearch">${icon('search')}<input type="search" placeholder="Find a task" aria-label="Find a task" autocomplete="off" data-q value="${esc(F.q)}"></label>${filtersHtml()}<span class="grow"></span>
-        <label class="au-sw-l">By agent ${toggle(F.lanes, 'data-f="lanes"', 'Group cards by agent')}</label><label class="au-sw-l">Show archived ${toggle(F.archived, 'data-f="archived"', 'Show archived tasks')}</label></div>
-      ${banner()}<div class="au-board-w"><div class="au-board${sel.size ? ' selecting' : ''}">${visible().map(column).join('')}</div><button class="icbtn au-kb-nav l" type="button" data-kbnav="-1" aria-label="Show the columns before" title="Show the columns before">${icon('left')}</button><button class="icbtn au-kb-nav r" type="button" data-kbnav="1" aria-label="Show more columns" title="Show more columns">${icon('right')}</button></div>
+        <label class="au-sw-l">By agent ${toggle(F.lanes, 'data-f="lanes"', 'Group cards by agent')}</label><label class="au-sw-l">Show archived ${toggle(F.archived, 'data-f="archived"', 'Show archived tasks')}</label><span class="au-kb-navs"><button class="icbtn au-kb-nav l" type="button" data-kbnav="-1" aria-label="Show the columns before" title="Show the columns before" hidden>${icon('left')}</button><button class="icbtn au-kb-nav r" type="button" data-kbnav="1" aria-label="Show more columns" title="Show more columns" hidden>${icon('right')}</button></span></div>
+      ${banner()}<div class="au-board-w"><div class="au-board${sel.size ? ' selecting' : ''}">${visible().map(column).join('')}</div></div>
       <div class="au-trash" aria-hidden="true">${icon('trash')}<span>Drop here to delete the task.</span></div>
       ${sel.size ? `<div class="au-selbar" role="toolbar" aria-label="Selected tasks"><b>${esc(`${words(sel.size)} ${sel.size === 1 ? 'task' : 'tasks'} selected.`)}</b><span class="sep"></span><button class="btn btn-sm" type="button" data-bulk="status">Move To${icon('down')}</button><button class="btn btn-sm" type="button" data-bulk="priority">Priority${icon('down')}</button><button class="btn btn-sm" type="button" data-bulk="assignee">Give To${icon('down')}</button><span class="sep"></span><button class="btn btn-sm" type="button" data-bulk="all">Select All</button><button class="btn btn-sm" type="button" data-bulk="clear">Clear</button></div>` : ''}`;
     wireSearch(v => { F.q = v; draw(); const i = el.querySelector('[data-q]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
-    // nine columns do not fit: a fade and a round arrow button on the side that has more. The board opens at its first
-    // column, Triage (21 Dec audit round 2: it opened scrolled to Blocked, with Ready cut on the left at 1440 and gone at
-    // 768); the banner above already names the blocked task with an Open button.
+    // nine columns do not fit: a fade and a round arrow button on the side that has more. The board opens with the columns
+    // that need you in full view: it ends at the last of Blocked and Review that has a task, and starts at a whole column, so
+    // 1440 shows Ready, Running, Blocked and Review, and 768 Running, Blocked and Review (21 Dec audit round 2: Ready cut on
+    // the left; round 3: opening at Triage cut Running and hid Blocked and Review). With nothing to do it opens at Triage.
     const bd = el.querySelector('.au-board'), w = bd?.parentElement;
     if (bd) {
-      const cue = () => { w.classList.toggle('more-r', bd.scrollLeft + bd.clientWidth < bd.scrollWidth - 4); w.classList.toggle('more-l', bd.scrollLeft > 4); };
-      bd.scrollLeft = sx ?? 0;
+      // the arrows sit at the end of the filter row, shown only toward the side that has more (round 3: over the board they
+      // covered the Running title at 768 and Review's + at 1440)
+      const cue = () => { const r_ = bd.scrollLeft + bd.clientWidth < bd.scrollWidth - 4, l_ = bd.scrollLeft > 4; w.classList.toggle('more-r', r_); w.classList.toggle('more-l', l_); const nv = el.querySelectorAll('[data-kbnav]'); if (nv.length === 2) { nv[0].hidden = !l_; nv[1].hidden = !r_; } };
+      bd.scrollLeft = sx ?? openAt(bd);
       bd.addEventListener('scroll', () => { sx = bd.scrollLeft; cue(); }, { passive: true }); cue();
-      w.querySelectorAll('[data-kbnav]').forEach(b => b.addEventListener('click', () => bd.scrollBy({ left: +b.dataset.kbnav * Math.max(252, bd.clientWidth - 252), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })));
+      el.querySelectorAll('[data-kbnav]').forEach(b => b.addEventListener('click', () => bd.scrollBy({ left: +b.dataset.kbnav * Math.max(252, bd.clientWidth - 252), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })));
     }
   };
   let sx = null; // the board's sideways scroll, kept between draws
+  const openAt = bd => {
+    const cs = [...bd.querySelectorAll('.board-col[data-col]')], x0 = bd.getBoundingClientRect().left - bd.scrollLeft;
+    const need = cs.filter(c => (c.dataset.col === 'blocked' || c.dataset.col === 'review') && of(c.dataset.col).length).pop();
+    if (!need) return 0;
+    const right = need.getBoundingClientRect().right - x0, first = cs.find(c => c.getBoundingClientRect().left - x0 >= right - bd.clientWidth - 1);
+    return first ? Math.max(0, first.getBoundingClientRect().left - x0 - cs[0].getBoundingClientRect().left + x0) : 0;
+  };
   draw();
   const reload = async () => { await load().catch(() => {}); if (r.alive()) draw(); };
   const patch = (id, body, msg) => A.act(null, () => KB(A, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body }), msg);

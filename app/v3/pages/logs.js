@@ -8,6 +8,9 @@ import { head, scopes, toggle, icbtn, btn, skHead, sk } from '../ui.js';
 import { each } from './lib.js';
 import { box, rows, pick, wireMenus, logLine, copy, lead } from './system-lib.js';
 
+// friendly words on screen, the raw line kept for Copy (21 Dec audit round 3: "Chat 4f2a" and "(400)" in the log):
+// a chat's short id says nothing to a person, and an error's web code is already said in words next to it
+const friendly = l => String(l).replace(/\bChat [0-9a-f]{4,12}\b/g, 'A chat').replace(/\bchat [0-9a-f]{4,12}\b/g, 'a chat').replace(/ \((?:[1-5]\d\d)\)(?=[.,:;]|$)/g, '');
 const FILES = [['agent', 'Agent'], ['gateway', 'Channels'], ['errors', 'Errors']];
 const LEVELS = [['ALL', 'Every level'], ['DEBUG', 'Debug and up'], ['INFO', 'Info and up'], ['WARNING', 'Warnings and errors'], ['ERROR', 'Errors only']];
 const PARTS = [['all', 'Every part'], ['gateway', 'Gateway'], ['agent', 'Agent'], ['tools', 'Tools'], ['cli', 'Command line'], ['cron', 'Schedules']];
@@ -50,7 +53,7 @@ export async function render(A, r, el) {
     if (lines.err) { b.innerHTML = engineDown(A, lines.err); return; }
     const filtered = o.level !== 'ALL' || o.component !== 'all';
     const head_ = `<div class="sy-loghead"><span>${o.live ? (held ? 'Live is paused while you read.' : 'Live.') : 'Not live.'} ${lines.length ? `${n0(lines.length)} of ${n0(o.lines)} lines shown.` : ''}</span><span class="grow"></span>${held ? `<button class="btn" type="button" id="lg-new">${n0(held)} new ${held === 1 ? 'line' : 'lines'}. Jump to Newest</button>` : ''}${icbtn('copy', 'Copy the lines', { attrs: 'id="lg-copy"' })}</div>`;
-    const body = lines.length ? lines.map(logLine).join('') : `<div class="sy-ll"><span class="sy-lm ok">${o.file === 'errors' && !filtered ? `${esc(A.agentName(o.agent))} wrote no errors. Nothing failed in the last ${n0(o.lines)} lines.` : filtered ? 'Nothing matches these filters yet.' : 'Nothing is written to this log yet.'}</span></div>`;
+    const body = lines.length ? lines.map(l => logLine(friendly(l))).join('') : `<div class="sy-ll"><span class="sy-lm ok">${o.file === 'errors' && !filtered ? `${esc(A.agentName(o.agent))} wrote no errors. Nothing failed in the last ${n0(o.lines)} lines.` : filtered ? 'Nothing matches these filters yet.' : 'Nothing is written to this log yet.'}</span></div>`;
     const pre = b.querySelector('.sy-log'), atEnd = !pre || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40, top = pre?.scrollTop;
     b.innerHTML = `<div class="sy-log" tabindex="0" aria-label="Log lines">${head_}${body}</div>`;
     const np = b.querySelector('.sy-log'); np.scrollTop = atEnd ? np.scrollHeight : top;

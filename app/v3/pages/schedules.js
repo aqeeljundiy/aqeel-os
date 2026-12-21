@@ -31,12 +31,13 @@ export function whereTo(d, names) {
   return [PLATFORM[pf] || pf.charAt(0).toUpperCase() + pf.slice(1), names?.[d] ? 'to ' + names[d] : to ? (to.startsWith('#') ? to : 'to ' + nameCase(to)) : ''];
 }
 const day0 = v => { const d = new Date(v); d.setHours(0, 0, 0, 0); return d.getTime(); };
-// "today 07:00", "tomorrow 07:00", "Mon 28 Dec", "14 Dec"
-export function dayWord(v, withTime = true) {
+// one date format for every run time on Schedules and a schedule's pages (21 Dec audit round 3): "Thu 24 Dec, 07:00", and
+// "today, 07:00", "tomorrow, 07:00" or "yesterday, 07:00" close by; cap = true starts it with a capital, for a line of its own
+export function dayWord(v, cap = false) {
   const d = tms(v); if (!isFinite(d)) return '';
   const k = Math.round((day0(d) - day0(Date.now())) / 864e5);
-  const w = k === 0 ? 'today' : k === 1 ? 'tomorrow' : k === -1 ? 'yesterday' : k > 1 && k < 7 ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(d).getDay()] + ' ' + dm(d) : dm(d);
-  return withTime && Math.abs(k) <= 1 ? w + ' ' + clock(d) : w;
+  const w = k === 0 ? 'today' : k === 1 ? 'tomorrow' : k === -1 ? 'yesterday' : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(d).getDay()] + ' ' + dm(d);
+  return (cap ? w.charAt(0).toUpperCase() + w.slice(1) : w) + ', ' + clock(d);
 }
 export const runTs = x => (x.t > 1e12 ? x.t / 1000 : x.t);
 export const monthStart = () => new Date(new Date().getFullYear(), new Date().getMonth(), 1) / 1000;
@@ -94,11 +95,11 @@ export async function render(A, r, el) {
     const [t1, t2] = whereTo(j.deliver, info.names);
     const desc = summaryOf(j, info) || String(j.prompt || '').split('\n')[0];
     const may = A.mayEdit(prof(j), 'schedules');
-    const last = j.last_run_at ? `Last ${dayWord(j.last_run_at, false)}, ${isFailed(j) ? 'failed' : 'sent'}` : 'Not run yet';
-    const next = !isOn(j) ? 'Paused' : j.state === 'running' ? 'Running now' : j.next_run_at ? 'Next ' + dayWord(j.next_run_at) : 'No next run';
+    const last = j.last_run_at ? `${isFailed(j) ? 'Failed' : 'Sent'} ${dayWord(j.last_run_at)}` : 'Not run yet';
+    const next = !isOn(j) ? 'Paused' : j.state === 'running' ? 'Running now' : j.next_run_at ? dayWord(j.next_run_at, true) : 'No next run';
     return `<tr class="au-sr" data-k="${esc(key(j))}" tabindex="0"${may && !A.phone() ? ' draggable="true"' : ''}>
       <td class="c-sw">${toggle(isOn(j), `data-sw data-k="${esc(key(j))}"${may ? '' : ' disabled'}`, 'Runs on its timetable: ' + stripB(j.name))}</td>
-      <td class="c-name"><span class="two"><span class="au-nm">${esc(dot(stripB(j.name) || 'Untitled schedule'))}${isFailed(j) ? ' ' + tag('Failed', 'neg') : j.state === 'running' ? ' ' + tag('Running', 'blue') : ''}</span>${desc ? `<small>${esc(desc)}</small>` : admin ? '<small><button class="lnk-btn au-add" type="button" data-act="desc">Add a description</button></small>' : ''}<small class="au-ph${isFailed(j) ? ' neg' : ''}">${esc(next + (isFailed(j) ? ', last run failed' : ''))}</small></span></td>
+      <td class="c-name"><span class="two"><span class="au-nm">${esc(dot(stripB(j.name) || 'Untitled schedule'))}${isFailed(j) ? ' ' + tag('Failed', 'neg') : j.state === 'running' ? ' ' + tag('Running', 'blue') : ''}</span>${desc ? `<small>${esc(desc)}</small>` : admin ? '<small><button class="lnk-btn au-add" type="button" data-act="desc">Add a description</button></small>' : ''}<small class="au-ph${isFailed(j) ? ' neg' : ''}">${esc((j.next_run_at && isOn(j) && j.state !== 'running' ? 'Next run ' + dayWord(j.next_run_at) : next) + (isFailed(j) ? '. The last run failed' : ''))}</small></span></td>
       <td class="c-when"><span class="two"><span>${esc(w1)}</span><small>${esc(w2)}</small></span></td>
       <td class="c-to"><span class="two"><span>${esc(t1)}</span><small>${esc(t2)}</small></span></td>
       <td class="c-next"><span class="two"><span>${esc(next)}</span><small${isFailed(j) ? ' class="neg"' : ''}>${esc(last)}</small></span></td>

@@ -9,6 +9,7 @@ import { esc, plural, wordsLow } from '../fmt.js';
 import { head, tag, btn, icbtn, card, empty, sk, skHead, table, seg, scopes } from '../ui.js';
 import { Count, arr, wirePick } from './lib.js';
 import { statusOf, splitNotes, agentHome, readText } from './agents-lib.js';
+import { statuses, agentState } from './box-lib.js';
 
 // kept for pages that read an agent's notes (MEMORY.md or USER.md) as a list
 export async function readNotes(A, id, file) {
@@ -33,20 +34,21 @@ async function list(A, r, el) {
   A.bar(canMake ? (ph ? `<a class="icbtn" data-main href="${A.href('agents', 'profiles', 'new')}" aria-label="New agent" title="New agent">${icon('plus')}</a>` : btn('New Agent', { kind: 'dark', icon: 'plus', href: A.href('agents', 'profiles', 'new'), cls: 'ag-new', attrs: 'data-main' })) : '');
   el.innerHTML = skHead() + `<div class="ag-grid">${('<div class="card ag-card">' + sk(40, 40) + sk(70) + sk(90) + sk(50) + '</div>').repeat(6)}</div>`;
 
-  const [profs, access, health, setup, trash, inst] = await Promise.all([
+  const [profs, access, health, setup, trash, inst, eng] = await Promise.all([
     A.h('/profiles').catch(e => ({ _err: e })),
     A.ui('/agents', { q: { names: A.agents.join(',') } }).catch(() => ({})),
     admin ? A.ui('/health/agents').catch(() => null) : null,
     admin ? A.ui('/agent-setup').catch(() => null) : null,
     canMake ? A.ui('/agent-trash').catch(() => null) : null,
     admin ? A.ui('/install').catch(() => null) : null,
+    statuses(A).catch(() => null),
   ]);
   if (!r.alive()) return;
   if (profs?._err && !A.agents.length) { el.innerHTML = A.fail('the agents', profs._err); return; }
   const byName = Object.fromEntries(arr(profs, 'profiles').map(p => [p.name, p]));
   const hBy = Object.fromEntries(arr(health, 'agents').filter(x => x.agent).map(x => [x.agent, x]));
   const all = A.agents.map(id => {
-    const p = byName[id] || { name: id }, acc = access?.[id] || {}, st = statusOf(p, acc, hBy[id], setup?.agents?.[id]);
+    const p = byName[id] || { name: id }, acc = access?.[id] || {}, st = statusOf(p, acc, hBy[id], setup?.agents?.[id], eng ? agentState(eng[id]) : null);
     return { id, p, acc, st, mine: !acc.owner || acc.owner.id === A.me.id, shared: (acc.shared || []).length };
   });
   const need = all.filter(x => x.st[1] === 'neg' || x.st[1] === 'cau');
@@ -54,15 +56,21 @@ async function list(A, r, el) {
 
   function headHtml() {
     const n = all.length, title = ph ? (n === 1 ? 'One agent' : Count(n, 'agent')) : n === 1 ? 'One agent works for the team' : `${Count(n, 'agent')} work for the team`;
-    const sub = need.length ? need.map(x => `${A.agentName(x.id)} ${x.st[1] === 'neg' ? 'could not start' : 'is partly working'}`).join(', ').replace(/, ([^,]*)$/, ', and $1') + '.' : `Every agent is ${all.some(x => x.st[0] === 'Offline') ? 'set up' : 'online'}.`;
+    const sub = need.length ? needWords(need) : `Every agent is ${all.some(x => x.st[0] === 'Stopped') ? 'set up' : 'online'}.`;
     return head(esc(need.length ? `${title}, and ${need.length === 1 ? 'one needs' : wordsLow(need.length) + ' need'} you.` : title + (ph ? ' work for the team.' : '.')), esc(sub));
+  }
+  // "Finance Clerk could not start. Donna and Ads Bot are partly working."
+  function needWords(list) {
+    const g = {};
+    list.forEach(x => (g[x.st[0]] ||= []).push(A.agentName(x.id)));
+    const and = n => n.length < 2 ? n.join('') : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
+    return Object.entries(g).map(([l, n]) => `${and(n)} ${/^could/i.test(l) ? '' : n.length > 1 ? 'are ' : 'is '}${l.toLowerCase()}.`).join(' ');
   }
   const ownerName = x => x.acc.owner?.name || A.me.name || 'you';
   // round 2: no "Owner" label: the person's own agents say Yours, the rest say whose they are
   const ownerLine = x => (!x.acc.owner || x.acc.owner.id === A.me.id || x.acc.owner.name === A.me.name ? 'Yours' : `Belongs to ${ownerName(x)}`);
   const sharedLine = x => x.shared ? `Shared with ${plural(x.shared, 'person', 'people')}.` : '';
-  // the description repeats the title on many agents ("Chief of staff" and "Chief of staff for Aqeel."): show it once
-  const same = (a, b) => a && b && b.toLowerCase().replace(/[.\s]+$/, '').startsWith(a.toLowerCase().replace(/[.\s]+$/, ''));
+  // round 3: every card shows its role line, as the phone rows do
   const descHtml = x => {
     const d = (x.p.description || '').trim();
     if (!d) return A.mayEdit(x.id) ? `<button class="ag-add" type="button" data-desc="${esc(x.id)}">${icon('plus')}<span>Add a description</span></button>` : '<p class="ag-job quiet">No description yet.</p>';
@@ -71,11 +79,11 @@ async function list(A, r, el) {
   const cardHtml = x => `<article class="card ag-card" data-open="${esc(x.id)}">
     <div class="ag-top">${A.av(x.id, 40)}${tag(x.st[0], x.st[1])}<span class="grow"></span>${icbtn('more', 'More for ' + A.agentName(x.id), { attrs: `data-more="${esc(x.id)}" aria-haspopup="menu"` })}</div>
     <div class="ag-name"><a href="${A.href('agents', 'profiles', x.id)}">${esc(A.agentName(x.id))}</a>${x.id === 'default' ? tag('Main agent', 'blue') : ''}</div>
-    ${A.agentTitle(x.id) && !same(A.agentTitle(x.id), x.p.description) ? `<p class="ag-title">${esc(A.agentTitle(x.id))}</p>` : ''}
+    ${A.agentTitle(x.id) ? `<p class="ag-title">${esc(A.agentTitle(x.id))}</p>` : ''}
     <div class="ag-desc">${descHtml(x)}</div>
     <div class="ag-foot"><span class="two"><span>${esc(ownerLine(x))}</span>${x.shared ? `<small>${esc(sharedLine(x))}</small>` : ''}</span>${btn('Chat', { icon: 'chat', href: A.href('chat', x.id), cls: 'btn-sm' })}</div>
   </article>`;
-  const rows = l => table([{ l: 'Agent' }, { l: 'Owner' }, { l: 'Status', end: true }], l.map(x => ({ a: `data-open="${esc(x.id)}" tabindex="0"`, c: [
+  const rows = l => table([{ l: 'Agent' }, { l: 'Belongs to' }, { l: 'Status', end: true }], l.map(x => ({ a: `data-open="${esc(x.id)}" tabindex="0"`, c: [
     `<span class="who">${A.av(x.id, 24)}<span class="two"><span>${esc(A.agentName(x.id))}</span><small>${esc(A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''))}</small></span></span>`,
     esc(ownerName(x)), tag(x.st[0], x.st[1])] })));
 
@@ -98,7 +106,7 @@ async function list(A, r, el) {
   function draw() {
     const shown = all.filter(x => (scope === 'all' || (scope === 'mine' ? x.mine : !x.mine)) && (!q || [A.agentName(x.id), A.agentTitle(x.id), x.id, x.p.description].join(' ').toLowerCase().includes(q)));
     const sc = nMine && nOther ? scopes('agscope', [['all', 'All', all.length], ['mine', 'Mine', nMine], ['shared', 'Shared with me', nOther]], scope) : '';
-    const phRows = l => `<section class="card"><div class="rows">${l.map(x => `<a class="r ag-prow" href="${A.href('agents', 'profiles', x.id)}">${A.av(x.id, 40)}<span class="two"><span>${esc(A.agentName(x.id))}</span><small>${esc([A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''), (ownerLine(x) === 'Yours' ? 'yours' : 'belongs to ' + ownerName(x))].filter(Boolean).join(', '))}</small></span>${tag(x.st[0], x.st[1])}</a>`).join('')}</div></section>`;
+    const phRows = l => `<section class="card"><div class="rows">${l.map(x => `<a class="r ag-prow" href="${A.href('agents', 'profiles', x.id)}">${A.av(x.id, 40)}<span class="two"><span>${esc(A.agentName(x.id))}</span><small>${esc([A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''), (ownerLine(x) === 'Yours' ? 'yours' : 'belongs to ' + ownerName(x))].filter(Boolean).join(', '))}</small></span>${tag(x.st[0], x.st[1])}${icon('right', 'ag-chev')}</a>`).join('')}</div></section>`;
     const body = shown.length ? ph ? phRows(shown) : (view === 'grid' ? `<div class="ag-grid">${shown.map(cardHtml).join('')}</div>` : `<section class="card">${rows(shown)}</section>`)
       : `<section class="card">${empty(esc(`No agent is called ${qRaw}.`), canMake ? 'Check the spelling, or make a new agent.' : 'Check the spelling.', 'search', null, canMake ? `<div class="empty-act">${btn('New Agent', { icon: 'plus', href: A.href('agents', 'profiles', 'new') })}</div>` : '')}</section>`;
     const find = `<label class="search ag-psearch">${icon('search')}<input type="search" id="ag-q" placeholder="Find an agent" aria-label="Find an agent" value="${esc(qRaw)}" autocomplete="off"></label>`;
@@ -134,8 +142,8 @@ async function list(A, r, el) {
 
   function menu(b, id) {
     A.popover(b, [
-      { label: 'Edit agent', icon: 'settings', href: A.href('agents', 'profiles', id) },
-      { label: 'Chat with it', icon: 'chat', href: A.href('chat', id) },
+      { label: 'Edit agent', icon: 'pen', href: A.href('agents', 'profiles', id) },
+      { label: `Chat With ${A.agentName(id)}`, icon: 'chat', href: A.href('chat', id) },
       ...(id !== 'default' && (admin || A.level(id) === 'owner') ? ['-', { label: 'Delete', icon: 'trash', danger: true, run: () => remove(id) }] : []),
     ]);
   }

@@ -55,7 +55,17 @@ export async function render(A, r, el) {
       <div class="au-form-foot">${btn('Done', { kind: 'dark', act: 'done' })}</div></div>`;
   const draw = () => {
     const allOff = agents.length && off.length === agents.length;
-    el.innerHTML = `<div class="head"><h2>${allOff ? 'Webhooks are off on this box.' : rows.length ? `${words(rows.length)} ${rows.length === 1 ? 'webhook lets' : 'webhooks let'} other apps start the agents.` : 'No other app can start the agents yet.'}</h2><p>Another app calls the address, and the agent you chose gets the event. Direct ones skip the agent and deliver the event as it is.</p></div>
+    // the heading says what the webhooks really do: a Direct one passes the event on without an agent (21 Dec audit round 3:
+    // "lets other apps start the agents" over a single Direct webhook)
+    const direct = rows.filter(s => s.deliver_only).length, starts = rows.length - direct;
+    const h = allOff ? 'Webhooks are off on this box.' : !rows.length ? 'No other app can start the agents yet.'
+      : !starts ? `${words(rows.length)} ${rows.length === 1 ? 'webhook passes' : 'webhooks pass'} events from other apps straight on.`
+      : direct ? `${words(rows.length)} webhooks take events from other apps.` : `${words(rows.length)} ${rows.length === 1 ? 'webhook lets' : 'webhooks let'} other apps start the agents.`;
+    const sub = !rows.length || allOff ? 'Another app calls the address, and the agent you chose gets the event. Direct ones skip the agent and deliver the event as it is.'
+      : !starts ? `Another app calls the address, and the event goes on as it is, without an agent. A webhook that is not Direct starts an agent instead.`
+      : direct ? `${words(starts)} ${starts === 1 ? 'starts an agent' : 'start an agent'}, and ${wordsLow(direct)} ${direct === 1 ? 'is' : 'are'} Direct: ${direct === 1 ? 'it skips' : 'they skip'} the agent and ${direct === 1 ? 'delivers' : 'deliver'} the event as it is.`
+      : 'Another app calls the address, and the agent you chose gets the event.';
+    el.innerHTML = `<div class="head"><h2>${esc(h)}</h2><p>${esc(sub)}</p></div>
       ${restartFor ? `<div class="au-banner" data-tone="blue">${icon('refresh')}<span>${esc(`Restart ${A.agentName(restartFor.agent)} so the new ${restartFor.name} webhook starts working.`)}</span><button class="btn btn-sm" type="button" data-act="restart">Restart Agents</button></div>` : ''}
       ${off.length && !allOff ? `<div class="au-banner">${icon('warn')}<span>${esc(`Webhooks are off for ${off.map(A.agentName).join(', ')}.`)}</span><button class="btn btn-sm" type="button" data-act="enable">Turn On Webhooks</button></div>` : ''}
       <div class="au-grid"><div class="au-col">
@@ -68,7 +78,7 @@ export async function render(A, r, el) {
   let dr = null;
   // a phone's sheet for one webhook: its address to copy, the switch and delete
   const rowSheet = s => A.drawer({ title: nice(s), sub: s.deliver_only ? 'Direct: it skips the agent.' : `${A.agentName(s.agent)} gets each call.`, body: `<div class="au-form">
-      <div class="field"><span>Address</span>${copyLine(link(s), short(s))}</div>
+      <div class="field"><span>Address</span>${copyLine(link(s))}</div>
       ${swRow('On.', 'While it is off, calls to its address do nothing.', s.enabled !== false, `data-sw data-n="${esc(s.name)}" data-a="${esc(s.agent)}"`)}
       <div class="au-form-foot">${btn('Delete Webhook', { kind: 'danger-ghost', attrs: `data-del="${esc(s.name)}" data-a="${esc(s.agent)}"` })}</div></div>` });
   const show = () => { // on a computer in the right column, on a phone in a sheet

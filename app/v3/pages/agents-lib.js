@@ -4,6 +4,7 @@
 import { icon } from '../icons.js';
 import { esc } from '../fmt.js';
 import { arr } from './lib.js';
+const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : '');
 
 const slash = s => String(s || '').replace(/\\/g, '/').replace(/\/+$/, '');
 // the agent's own folder on the AI box: the main agent's is the engine's home, the others sit under profiles/
@@ -42,12 +43,17 @@ export const providerName = (slug, opts) => arr(opts, 'providers').find(p => p.s
 
 // one status per agent, from the engine (running or not), its health and its setup
 // tones: pos Online, cau Partly working, neg Could not start, grey Offline or Private
-export function statusOf(p, acc, health, setup) {
+// eng is box-lib's agentState of the agent's engine: the same source and words as Health and Agents running
+export function statusOf(p, acc, health, setup, eng) {
   const bad = health && health.ok === false && (health.problems || []).length, half = setup && (setup.failed || []).length;
+  if (eng && !eng.run && eng.needs) return [eng.label, eng.tone, cap(eng.why) + '.'];
+  if (eng?.busy) return [eng.label, eng.tone];
+  if (eng && !eng.run) return [acc?.private ? 'Private' : eng.label, 'grey'];
+  if (eng?.needs && !bad) return ['Partly working', 'cau', 'It ' + eng.why + '.'];
   if (p.gateway_running === false && bad) return ['Could not start', 'neg', health.problems[0]?.title];
   if (bad || half) return ['Partly working', 'cau', bad ? health.problems[0]?.title : 'Setup is not finished.'];
   if (acc?.private) return ['Private', 'grey'];
-  if (p.gateway_running === false) return ['Offline', 'grey'];
+  if (p.gateway_running === false) return ['Stopped', 'grey'];
   return ['Online', 'pos'];
 }
 

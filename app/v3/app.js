@@ -37,7 +37,7 @@ const SECTIONS = [
     { id: 'mcp', label: 'Apps', mod: () => import('./pages/apps.js') },
     { id: 'plugins', label: 'Plugins', mod: () => import('./pages/plugins.js') },
     { id: 'achievements', label: 'Achievements', mod: () => import('./pages/achievements.js') }] },
-  { id: 'models', label: 'Models', ic: 'pulse', mod: () => import('./pages/models.js') },
+  { id: 'models', label: 'Models', ic: 'cpu', mod: () => import('./pages/models.js') },
   // the AI box: the computer the agents run on (its own section since 21 Dec 2026; it was a card on Health)
   { id: 'box', label: 'AI box', ic: 'server', pages: [
     { id: 'overview', label: 'Overview', mod: () => import('./pages/box-overview.js') },
@@ -182,23 +182,26 @@ A.helpNew = on => { $('#help-new').hidden = !on; };
   edge.addEventListener('dblclick', () => { set(0); try { localStorage.removeItem('aq3-side-w'); } catch (e) { /* private mode */ } });
 })();
 const navPill = Object.assign(document.createElement('span'), { className: 'nav-pill' }); navPill.setAttribute('aria-hidden', 'true');
-function placePill() {
+function placePill(jump) {
   const pill = $('.nav-pill'); if (!pill) return;
-  const cur = $('#nav [aria-current="page"]');
+  let cur = $('#nav [aria-current="page"]');
+  // round 3: on the 768 rail a section's pages are hidden, so the section's own row carries the pill
+  if (cur && !cur.offsetHeight) cur = $(`#nav .nav-item[data-k="${cur.dataset.k.split('/')[0]}"]`);
   if (!cur) { pill.style.opacity = 0; return; }
   // measured against the menu itself: a page row sits inside .nav-subs, whose own offsetTop made the pill land on the
   // row above (21 Dec 2026: Agents lit while Usage was open)
   const nav = $('#nav'), top = cur.getBoundingClientRect().top - nav.getBoundingClientRect().top - nav.clientTop;
   // round 2 (shots showed Agents lit on Models, Health and the AI box): right after the app loads the pill jumps into
   // place instead of sliding from the top, so it is never caught between rows; later moves still glide
-  const snap = !pillAt || performance.now() - pillAt < 600; if (!pillAt) pillAt = performance.now();
+  const snap = jump === true || !pillAt || performance.now() - pillAt < 600; if (!pillAt) pillAt = performance.now();
   if (snap) pill.style.transition = 'none';
   pill.style.height = cur.offsetHeight + 'px';
   pill.style.transform = `translateY(${Math.round(top)}px)`; pill.style.opacity = 1;
   if (snap) { void pill.offsetHeight; pill.style.transition = ''; }
 }
 let pillAt = 0;
-addEventListener('resize', () => requestAnimationFrame(() => { placePill(); placeTabPill(); }));
+// round 3: a resize (a window drag, a full-page screenshot) jumps the pill into place; a glide there caught it on the wrong row
+addEventListener('resize', () => requestAnimationFrame(() => { placePill(true); placeTabPill(); }));
 
 // the phone tab bar (board Phone parts): the four things done away from a desk, then More. System's tab is Health.
 const TABS = () => A.sections().filter(s => s.tab).sort((a, b) => a.tab - b.tab).slice(0, 4).map(s => {
@@ -373,7 +376,8 @@ A.drawer = ({ title, sub = '', body = '', foot = '', onClose, label }) => {
   el.querySelector('h3').innerHTML = title; el.querySelector('.drawer-head p').innerHTML = sub; el.querySelector('.drawer-head p').hidden = !sub;
   el.querySelector('.drawer-body').innerHTML = body;
   wireSort(el);
-  el.querySelector('.drawer-foot').innerHTML = foot; el.querySelector('.drawer-foot').hidden = !foot;
+  // round 3: an empty foot hides by CSS (:empty), so buttons a page adds after loading still show
+  el.querySelector('.drawer-foot').innerHTML = foot; el.querySelector('.drawer-foot').hidden = false;
   el.querySelector('.drawer-body').scrollTop = 0;
   document.documentElement.classList.add('drawer-open');
   if (!el.contains(document.activeElement)) el.focus({ preventScroll: true });
@@ -531,21 +535,23 @@ function openCmd() {
   closeSheets(); closeCmd();
   const scrim = document.createElement('div'); scrim.className = 'scrim'; scrim.addEventListener('click', closeCmd);
   const box = document.createElement('div'); box.className = 'cmd'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Search');
-  box.innerHTML = `${icon('search', 'lead')}<input type="text" placeholder="${matchMedia('(max-width: 640px)').matches ? 'Search aqeelOS.' : 'Search pages, chats, skills and commands.'}" aria-label="Search" autocomplete="off"><kbd class="cmd-esc">Esc</kbd><div class="cmd-list" role="listbox"></div><div class="cmd-foot" aria-hidden="true"><span><kbd>Up Down</kbd> to move</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span></div>`;
+  box.innerHTML = `${icon('search', 'lead')}<input type="text" placeholder="${matchMedia('(max-width: 640px)').matches ? 'Search aqeelOS' : 'Search pages, chats, skills and commands'}" aria-label="Search" autocomplete="off"><kbd class="cmd-esc">Esc</kbd><button class="cmd-cancel" type="button">Cancel</button><div class="cmd-list" role="listbox"></div><div class="cmd-foot" aria-hidden="true"><span><kbd>Up Down</kbd> to move</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span></div>`;
   document.body.append(scrim, box);
   const input = box.querySelector('input'), list = box.querySelector('.cmd-list');
+  box.querySelector('.cmd-cancel').addEventListener('click', closeCmd);
   const adm = A.isAdmin(), dark = document.documentElement.classList.contains('dark');
   const COMMANDS = [
     { g: 'Commands', label: 'New chat', ic: 'plus', kbd: '', run: () => A.go(A.href('chat', A.curAgent ? A.curAgent() : A.agents[0], 'new')) },
     ...(adm ? [{ g: 'Commands', label: 'Restart agents', ic: 'refresh', run: restartAll }] : []),
     { g: 'Commands', label: dark ? 'Switch to light' : 'Switch to dark', ic: 'star', run: () => A.setTheme && A.setTheme(!dark) },
     ...(adm ? [{ g: 'Commands', label: 'Check for updates', ic: 'refresh', run: () => A.go('#/box/updates') }] : []),
-    ...(A.can('models') ? [{ g: 'Commands', label: 'Switch model', ic: 'pulse', run: () => A.go('#/models') }] : []),
+    ...(A.can('models') ? [{ g: 'Commands', label: 'Switch model', ic: 'cpu', run: () => A.go('#/models') }] : []),
     { g: 'Commands', label: 'Your profile', ic: 'applicants', run: () => A.openProfile && A.openProfile() },
-    { g: 'Commands', label: 'Keyboard shortcuts', ic: 'key', kbd: 'Ctrl /', run: () => A.shortcuts() },
+    // a phone has no keyboard shortcuts to show
+    ...(A.phone() ? [] : [{ g: 'Commands', label: 'Keyboard shortcuts', ic: 'key', kbd: 'Ctrl /', run: () => A.shortcuts() }]),
     ...A.commands.map(c => ({ g: 'Commands', ...c })),
     ...(A.install ? [{ g: 'Commands', label: 'Add aqeelOS to this device', ic: 'plus', run: () => A.install() }] : []),
-    { g: 'Commands', label: 'Sign out', ic: 'left', run: signOut },
+    { g: 'Commands', label: 'Sign out', ic: 'logout', run: signOut },
     { g: 'Commands', label: 'Sign out everywhere', ic: 'lock', run: signOutAll },
   ];
   const base = [

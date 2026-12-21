@@ -309,6 +309,9 @@ a.card:hover { box-shadow: 0 0 0 1px var(--ring2), var(--sh-pop); transform: tra
   .side.sheet .account { height: 48px; }
   .pop.as-sheet { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto !important; max-height: 70dvh; border-radius: var(--r-panel) var(--r-panel) 0 0; padding: 8px 8px calc(16px + env(safe-area-inset-bottom)); animation: sheet .28s var(--ease) both; }
   .pop.as-sheet .pop-item { height: 44px; font-size: 15px; padding: 0 12px; }
+  /* round 3: every phone sheet gets the grab handle the drawers have, and its last row keeps a gap above the screen edge */
+  .pop.as-sheet::before { content: ""; display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--ring2); margin: 0 auto 8px; }
+  .pop.as-sheet { padding-bottom: calc(24px + env(safe-area-inset-bottom)) !important; }
 
 }
 @keyframes sheet { from { transform: translateY(100%); } }
@@ -492,6 +495,7 @@ html.drawer-open .drawer { transform: none; visibility: visible; transition: tra
 .drawer-body .tbl tbody tr:last-child td { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .drawer-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
 .drawer-foot > :only-child { margin-left: auto; }
+.drawer-foot:empty { display: none; }
 .pager { display: flex; gap: 8px; }
 .scrim.for-drawer { display: none; z-index: 41; }
 html.drawer-open .scrim.for-drawer { display: block; }
@@ -1113,6 +1117,7 @@ html.dark .bnr-x:hover { background: #ffffff14; }
 /* ---------- search and commands; keyboard shortcuts ---------- */
 .cmd { display: flex; flex-direction: column; }
 .cmd .cmd-esc { position: absolute; right: 16px; top: 16px; }
+.cmd .cmd-cancel { display: none; }
 .cmd input { padding-right: 64px; }
 .cmd-group { font-weight: 500; }
 .cmd-l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1265,7 +1270,8 @@ html.dark .bnr-x:hover { background: #ffffff14; }
   .cmd-list { flex: 1; max-height: none; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
   .cmd kbd, .cmd-enter { display: none; }
   .cmd .cmd-esc { display: none; }
-  .cmd input { padding-right: 16px; }
+  .cmd .cmd-cancel { display: inline-flex; align-items: center; position: absolute; right: 8px; top: 8px; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 500; cursor: pointer; }
+  .cmd input { padding-right: 88px; }
 }
 /* the folded icon rail: the mark only, never the wordmark (21 Dec 2026 audit, 900 px) */
 html.rail .brand-n, html.rail .brand > .ic-slot { display: none; }

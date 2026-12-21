@@ -12,8 +12,10 @@ import { box, kvRows, pick, wireMenus, copy } from './system-lib.js';
 
 const GROUPS = [['provider', 'LLM providers.'], ['tool', 'Tools.'], ['custom', 'Your own keys.'], ['other', 'Other.']];
 const ST = { works: ['Works', 'pos'], rejected: ['Rejected', 'neg'], unknown: ['Not checked', 'grey'], unchecked: ['Checking soon', 'grey'] };
+// a key the service refused because it ran out says Expired, the word Activity and Schedules use for it
+const stOf = x => x && (x.status === 'rejected' && /expired/i.test(x.detail || '') ? ['Expired', 'neg'] : ST[x.status]);
 // the friendly name leads; the raw env name stays small under it, for whoever needs to type it
-const BRAND = { OPENAI: 'OpenAI', OPENROUTER: 'OpenRouter', ELEVENLABS: 'ElevenLabs', FIRECRAWL: 'Firecrawl', BROWSERBASE: 'Browserbase', GITHUB: 'GitHub', HUBSPOT: 'HubSpot', META: 'Meta', ADS: 'ads', API: 'API', AWS: 'AWS', GOOGLE: 'Google' };
+const BRAND = { OPENAI: 'OpenAI', OPENROUTER: 'OpenRouter', ELEVENLABS: 'ElevenLabs', FIRECRAWL: 'Firecrawl', BROWSERBASE: 'Browserbase', GITHUB: 'GitHub', HUBSPOT: 'HubSpot', META: 'Meta', ADS: 'ads', API: 'API', AWS: 'AWS', GOOGLE: 'Google', SHEETS: 'Sheets' };
 const nice = k => { const w = k.replace(/_(API_)?(KEY|TOKEN|SECRET)$/, '').split('_').filter(Boolean).map((x, i) => BRAND[x] || (i ? x.toLowerCase() : x[0] + x.slice(1).toLowerCase())).join(' ');
   return w + (/TOKEN$/.test(k) ? ' token' : ' key'); };
 const withKey = l => (/ (key|token)$/i.test(l) ? l : l + ' key');
@@ -54,7 +56,7 @@ export async function render(A, r, el) {
     const usedBy = k => [agent, ...Object.entries(others).filter(([, e]) => e?.[k]?.is_set).map(([a]) => a)];
     const idOf = k => ids.find(x => (x.key || String(x.id).split('@')[0]) === k && (!String(x.id).includes('@') || String(x.id).split('@')[1] === agent)) || ids.find(x => (x.key || String(x.id).split('@')[0]) === k);
     const row = ([k, v]) => {
-      const id = idOf(k), st = id && ST[id.status];
+      const id = idOf(k), st = stOf(id);
       const val = v.is_set ? `<span class="sy-val" data-red="${esc(k)}">${esc(v.redacted_value || '••••••••' + (id?.last4 || ''))}</span>` : `<span class="sy-val sy-dim">Not set.</span>`;
       const ub = v.is_set ? usedBy(k) : [];
       return `<tr><td><span class="two"><span>${esc(v.provider_label || nice(k))}</span><small class="sy-raw">${esc(k)}</small></span></td>
@@ -107,7 +109,7 @@ async function edit(A, agent, key, again, v) {
 
 function account(A, k, x, all, again) {
   const same = (x.sameAs || []).map(id => all.find(y => y.id === id)?.name).filter(Boolean);
-  const st = ST[x.status] || ST.unknown;
+  const st = stOf(x) || ST.unknown;
   const d = A.drawer({ title: esc(x.name || k) + '.', sub: esc(x.account ? `The account is ${x.account}.` : 'The account is not known.'),
     body: kvRows([['State', tag(st[0], st[1])], ['Last 4', x.last4 ? `<span class="mono">…${esc(x.last4)}</span>` : 'Not known.'], ['Scopes', esc(x.scopes || 'Not given by the service.')],
       ['Used by', esc(x.usedBy == null ? 'Still looking.' : x.usedBy.length ? x.usedBy.map(u => u.name || u).join(', ') : 'Nothing uses it.')], ['Same account as', esc(same.join(', ') || 'No other key.')], ['Checked', x.checkedAt ? `${esc(ago(x.checkedAt))}.` : 'Not yet.']]) + (x.detail ? `<p class="card-note">${esc(dot(x.detail))}</p>` : ''),

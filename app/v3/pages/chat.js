@@ -9,7 +9,7 @@
 import { icon } from '../icons.js';
 import { esc, when, sentence, n0, plural } from '../fmt.js';
 import { empty, sk } from '../ui.js';
-import { AUTO, srcTile, listMenu, menu, row, ring, cssReady } from './chat-ui.js';
+import { AUTO, srcName, listMenu, menu, row, ring, cssReady } from './chat-ui.js';
 import { openChat, LIVE } from './chat-thread.js';
 import { openScreen, screenContext } from './chat-screen.js';
 import { renderManage } from './chat-manage.js';
@@ -94,13 +94,15 @@ export async function render(A, r, el) {
     if (C?.run && !C.run.done) return C.run.ai?.approval && !C.run.ai.approval.resolved ? 'you' : 'run';
     return s.is_active && Date.now() / 1000 - (s.last_active || 0) < 180 ? 'run' : '';
   };
+  // round 3: no source tile (it was the same globe on every row); a chat from another channel says so in its subline
+  const WEB = ['web', 'api_server'];
   const rowHtml = s => {
     const k = s.agent + '|' + s.id, st = stateOf(s), pin = pinned().includes(k), cur = s.agent === agent && s.id === sid;
     const sn = seen()[k], unread = sn != null && s.message_count > sn && !cur ? s.message_count - sn : 0;
-    const sub = s.person ? `${s.person}'s chat with ${A.agentName(s.agent)}` : `${A.agentName(s.agent)}${st === 'you' ? ', waiting for you' : AUTO.includes(s.source) && S.scope !== 'runs' ? ', scheduled run' : ''}`;
+    const sub = s.person ? `${s.person}'s chat with ${A.agentName(s.agent)}` : `${A.agentName(s.agent)}${st === 'you' ? ', waiting for you' : AUTO.includes(s.source) ? (S.scope !== 'runs' ? ', scheduled run' : '') : WEB.includes(s.source || 'web') ? '' : ' on ' + srcName(s.source)}`;
     const mark = st === 'run' ? ring(14) : st === 'you' ? `<span class="cx-mk cau">${icon('key')}</span>` : unread ? `<span class="cx-unread num">${unread}</span>` : pin ? `<span class="cx-mk">${icon('star')}</span>` : '';
     if (renaming === k) return `<div class="cx-ren" data-k="${esc(k)}"><input class="input" value="${esc(s.title || '')}" aria-label="New name for this chat" spellcheck="false"><small>Enter saves, Esc cancels.</small></div>`;
-    return `<div class="cx-row${cur ? ' on' : ''}" data-k="${esc(k)}"><a class="cx-ra" href="${A.href('chat', s.agent, s.id)}"${cur ? ' aria-current="page"' : ''}>${srcTile(s.source)}<span class="cx-rt"><span class="cx-r1"><span class="cx-title">${esc(titleOf(s))}</span><span class="cx-rm">${mark}</span></span><span class="cx-r2"><span>${esc(sub)}</span><span class="num${st === 'run' ? ' now' : ''}">${st === 'run' ? 'Now' : esc(when(s.last_active || s.started_at))}</span></span></span></a><button class="icbtn cx-rmore" type="button" data-more aria-label="More for ${esc(titleOf(s))}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></div>`;
+    return `<div class="cx-row${cur ? ' on' : ''}" data-k="${esc(k)}"><a class="cx-ra" href="${A.href('chat', s.agent, s.id)}"${cur ? ' aria-current="page"' : ''}><span class="cx-rt"><span class="cx-r1"><span class="cx-title">${esc(titleOf(s))}</span><span class="cx-rm">${mark}</span></span><span class="cx-r2"><span>${esc(sub)}</span><span class="num${st === 'run' ? ' now' : ''}">${st === 'run' ? 'Now' : esc(when(s.last_active || s.started_at))}</span></span></span></a><button class="icbtn cx-rmore" type="button" data-more aria-label="More for ${esc(titleOf(s))}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></div>`;
   };
   const group = s => {
     if (pinned().includes(s.agent + '|' + s.id)) return 'Pinned.';
@@ -208,7 +210,7 @@ export async function render(A, r, el) {
     if (!(phone && a0)) { phead.hidden = true; return; }
     phead.hidden = false;
     const s = sid && rowOf(agent, sid);
-    phead.innerHTML = `<a class="icbtn" href="#/chat" aria-label="All chats">${icon('back')}</a><b>${esc(s ? titleOf(s) : chatTitle || (sid ? 'Chat' : 'New chat'))}</b><button class="icbtn" type="button" data-b="more" aria-label="More for this chat" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button><button class="icbtn" type="button" data-b="bell" aria-label="Notifications">${icon('bell')}</button>`;
+    phead.innerHTML = `<a class="icbtn" href="#/chat" aria-label="All chats">${icon('back')}</a><b>${esc(s ? titleOf(s) : chatTitle || (sid ? 'Chat' : 'New chat'))}</b><button class="icbtn" type="button" data-b="more" aria-label="More for this chat" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button>${A.bellHtml ? A.bellHtml('data-b="bell"') : ''}`;
     phead.querySelector('[data-b=more]').onclick = e => chatMenu(e.currentTarget);
     // round 2: the open chat on a phone had no bell, unlike every other page
     phead.querySelector('[data-b=bell]').onclick = () => A.openBell?.();

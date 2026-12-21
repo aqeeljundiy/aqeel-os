@@ -56,7 +56,7 @@ export function agentState(st) {
   if (!st) return { label: 'Not reachable', tone: 'neg', needs: true, run: false, why: 'does not answer' };
   const s = st.gateway_state || (st.gateway_running ? 'running' : 'stopped'), ch = channels(st);
   if (s === 'running' && ch.off.length) return { label: 'Partly working', tone: 'cau', needs: true, run: true, why: `has ${ch.off.length === 1 ? 'a channel' : 'channels'} offline` };
-  if (s === 'running') return { label: 'Running', tone: 'pos', run: true };
+  if (s === 'running') return { label: 'Online', tone: 'pos', run: true };
   if (s === 'degraded') return st.gateway_running === false ? { label: 'Not responding', tone: 'cau', needs: true, run: false, why: 'stopped responding' } : { label: 'Partly working', tone: 'cau', needs: true, run: true, why: ch.off.length ? `has ${ch.off.length === 1 ? 'a channel' : 'channels'} offline` : 'is partly working' };
   if (s === 'starting') return { label: 'Starting', tone: 'blue', busy: true, run: true };
   if (s === 'draining') return { label: 'Stopping', tone: 'grey', busy: true, run: true };

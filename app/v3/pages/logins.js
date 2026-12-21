@@ -9,7 +9,7 @@ import { icon } from '../icons.js';
 import { esc, plural, wordsLow, words, ago, dm } from '../fmt.js';
 import { head, card, btn, tag, empty, note, skHead, skLines, table, scopes, seg, kv, field } from '../ui.js';
 import { bar, dot, Count } from './lib.js';
-import { logo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord } from './abilities-kit.js';
+import { logo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, remark, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord } from './abilities-kit.js';
 
 const TYPES = [['need', 'Needs you'], ['all', 'All'], ['app', 'Apps'], ['account', 'Logins'], ['skill', 'Skills'], ['plugin', 'Plugins'], ['key', 'Keys']];
 const KIND = { app: 'App', account: 'Login', skill: 'Skill', plugin: 'Plugin', key: 'Key' };
@@ -52,12 +52,12 @@ export async function render(A, r, el) {
       + (d.partial ? `<div class="cx-note">${note('Some agents did not answer, so this list may miss a few of their connections.', 'warn', 'cau')}</div>` : '')
       + card('Every connection.', tbl, { flush: true, right: `<span class="ch-meta">${pool.length} of ${rows.length}</span>`, cls: 'ab-cxlist' });
   };
-  const paint0 = paint; paint = () => { paint0(); wireCtl(el, { onSearch: q => { S.q = q; paint(); } }); };
+  const paint0 = paint; paint = () => { paint0(); wireCtl(el, { onSearch: q => { S.q = q; paint(); } }); remark(el); };
   paint();
   el.onclick = async e => {
     const sc = e.target.closest('[data-scope="cx"] [data-v]'); if (sc) { S.t = sc.dataset.v; history.replaceState(null, '', A.href('abilities', 'logins', T_URL[S.t])); paint(); return; }
     const si = e.target.closest('[data-signin]'); if (si) return signIn(A, si, d.rows.find(x => x.key === si.dataset.signin));
-    const o = e.target.closest('[data-open]'); if (o) panel(A, o.dataset.open, async () => { await load({ fresh: 1 }).catch(() => {}); if (r.alive()) paint(); });
+    const o = e.target.closest('[data-open]'); if (o) panel(A, o.dataset.open, async () => { await load({ fresh: 1 }).catch(() => {}); if (r.alive()) paint(); }, el);
   };
   el.onkeydown = e => { if (e.key === 'Enter' && e.target.matches('tr[data-open]')) e.target.click(); };
 }
@@ -68,8 +68,8 @@ async function signIn(A, b, x) {
   if (j?.url) window.open(j.url, '_blank', 'noopener'); else if (j) A.toast('Sign in on the AI box’s screen. The agent never sees the password.');
 }
 
-async function panel(A, key, done) {
-  const dr = drawerOf(A, { title: 'Connection.', body: skLines(6) });
+async function panel(A, key, done, root) {
+  const dr = drawerOf(A, { title: 'Connection.', body: skLines(6), mark: root && [root, 'data-open', key] });
   const body = dr.querySelector('.drawer-body'), foot = dr.querySelector('.drawer-foot');
   let x;
   try { x = await A.ui('/connections/detail', { q: { key } }); } catch (e) { body.innerHTML = A.fail('this connection', e); return; }
@@ -77,18 +77,25 @@ async function panel(A, key, done) {
   const lv = x.levels === 'onoff' ? ['on', 'off'] : x.kind === 'google' ? ['read', 'edit', 'draft', 'full'] : ['read', 'draft', 'full'];
   const paint = () => {
     const may = x.may || {};
-    body.innerHTML = `<div class="ab-form">${kv([['State', stTag(x)], ['Kind', KIND[x.type] || esc(x.type)], ['Belongs to', esc(x.owner ? A.agentName(x.owner) : x.ownerName || 'Nobody')], x.account ? ['Account', esc(x.account)] : null, x.lastUsed ? ['Last used', esc(ago(x.lastUsed))] : null])}
+    // round 3: Shared with on every connection; Code on people's computers says what it really is, with its computers
+    const code = x.kind === 'code', devs = x.code?.devices || [];
+    const sharedWith = code ? 'Each person, on their own computer' : sharedWord(A, x.users, A.agents.length);
+    body.innerHTML = `<div class="ab-form">${kv([['State', stTag(x)], ['Kind', KIND[x.type] || esc(x.type)], ['Belongs to', esc(x.owner ? A.agentName(x.owner) : x.ownerName || 'Nobody')], ['Shared with', esc(sharedWith)], x.account ? ['Account', esc(x.account)] : null, x.lastUsed ? ['Last used', esc(ago(x.lastUsed))] : null])}
+      ${code ? `<h4 class="ch-sub">Computers.</h4>${devs.length ? `<div class="ch-rows">${devs.map(v => line('', esc(plainName(v.name || v.label || v.id || 'A computer')), esc(v.person || v.owner ? 'Used by ' + (v.person || v.owner) + '.' : ''))).join('')}</div>` : '<p class="ch-quiet">No computer is connected to Code yet. Each person connects apps inside Code on their own computer, and they show here.</p>'}
+        <p class="ch-quiet">${x.code?.live?.connected ? 'Code Live is connected.' : 'Code Live is not connected.'}</p>` : ''}
       ${x.levels !== 'none' ? `<h4 class="ch-sub">Who can use it.</h4><div class="ch-rows">${(x.users || []).map(u => line(A.av(u.id, 24), esc(A.agentName(u.id)), '', may.level ? `<button class="btn ab-pick" type="button" data-lv="${esc(u.id)}" aria-haspopup="menu"><span>${esc(LV[u.level] || u.level)}</span>${icon('down', 'chev')}</button>` : esc(LV[u.level] || u.level))).join('') || '<p class="ch-quiet">No agent uses it yet.</p>'}</div>
         ${may.add ? `<div>${btn('Give It to an Agent', { kind: 'ghost', icon: 'plus', act: 'add' })}</div>` : ''}` : ''}
-      ${x.what ? `<p class="ch-quiet">${esc(dot(x.what))}</p>` : ''}
+      ${x.what && !code ? `<p class="ch-quiet">${esc(dot(x.what))}</p>` : ''}
       ${(x.recent || []).length ? `<h4 class="ch-sub">Recent actions.</h4><div class="ch-rows">${x.recent.slice(0, 8).map(a => line(A.av(a.agent, 20), esc(dot(a.text)), esc(`${A.agentName(a.agent)}, ${ago(a.at)}.`))).join('')}</div>` : ''}</div>`;
     // the board's actions: Test, Edit, Pause or Resume, Reconnect, Disconnect; each only where the server has a way to do it
     const ca = x.caId || (String(x.key).startsWith('ca:') ? String(x.key).slice(3) : '');
     const oauth = x.kind === 'mcp' || x.auth === 'oauth';
-    foot.innerHTML = `${may.owner || A.isAdmin() ? btn('Disconnect', { kind: 'danger-ghost', act: 'disc' }) : ''}<span class="grow"></span>`
-      + (x.type === 'skill' ? btn('Edit', { href: A.href('abilities', 'skills') }) : x.type === 'key' ? btn('Edit', { href: A.href('system', 'keys') }) : '')
+    // Disconnect only where the server can (an app added by address, not one that lives in its own place): never a dead button
+    const canDisc = A.isAdmin() && x.type === 'app' && x.kind === 'mcp' && !x.own;
+    foot.innerHTML = `${canDisc ? btn('Disconnect', { kind: 'danger-ghost', act: 'disc' }) : ''}<span class="grow"></span>`
+      + (x.type === 'skill' ? btn('Edit', { href: A.href('abilities', 'skills') }) : x.type === 'key' ? btn('Edit', { href: A.href('system', 'keys') }) : code ? btn('Open Code', { href: A.href('code') }) : '')
       + (ca && A.isAdmin() ? btn(x.status === 'paused' ? 'Resume' : 'Pause', { act: 'pause' }) : '')
-      + (x.type !== 'skill' ? btn('Test', { act: 'test' }) : '')
+      + (x.type !== 'skill' && !code ? btn('Test', { act: 'test' }) : '')
       + (x.status === 'signin' ? btn('Sign In', { kind: 'dark', act: 'signin' }) : oauth ? btn('Reconnect', { act: 'signin' }) : '');
   };
   paint();

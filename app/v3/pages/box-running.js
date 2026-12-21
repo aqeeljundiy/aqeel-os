@@ -47,7 +47,8 @@ export async function render(A, r, el) {
       const acts = `<span class="bx-slot">${left}</span><span class="bx-slot">${right}</span>`;
       return { c: [
         { h: `<span class="bx-agent">${avatar(a, A.agentName(a), 28)}${two(esc(A.agentName(a)), esc(A.agentTitle(a)))}</span>`, v: A.agentName(a) },
-        { h: stateTag(k), v: k.label },
+        // round 3: where the table hides its Channels column (768), the channels show under the state instead
+        { h: `${stateTag(k)}<small class="bx-ch-t">${chan}</small>`, v: k.label },
         { h: chan },
         ...(hasRam ? [{ h: a in ram ? gb(ram[a]) : '—', v: ram[a] || 0 }] : []),
         { h: `<span class="bx-end bx-slots">${acts}</span>` }] };

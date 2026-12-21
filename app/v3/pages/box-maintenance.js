@@ -31,7 +31,7 @@ export async function render(A, r, el) {
   A.bar('');
   el.innerHTML = skel(1);
   const draw = async () => {
-    const [cur, ck, hk, au] = await Promise.all([settle(A.h('/curator')), settle(A.h('/ops/checkpoints')), settle(A.h('/ops/hooks')), settle(A.ui('/automations'))]);
+    const [cur, ck, hk, au, cron] = await Promise.all([settle(A.h('/curator')), settle(A.h('/ops/checkpoints')), settle(A.h('/ops/hooks')), settle(A.ui('/automations')), A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null)]);
     if (!r.alive()) return;
     hooksNow = hk;
     const hooks = bad(hk) ? [] : hk.hooks || [], wait = hooks.filter(h => (h.allowed ?? h.approved) === false).length;
@@ -49,6 +49,10 @@ export async function render(A, r, el) {
         }
         for (const j of a.jobs || []) fix.push([`The schedule ${esc(j.name)} failed${j.at ? ' ' + esc(dayAt(j.at)) : ''} because a tool was missing${j.reason ? ': ' + esc(String(j.reason).replace(/\.$/, '')) : ''}.`, j.offer ? btn('Run Now', { attrs: `data-run="${esc(j.id)}" data-a="${esc(j.agent || a.agent)}"` }) : '']);
       }
+      // a schedule whose last run failed, as Schedules shows it, unless the tool check already named it
+      const named = new Set((au.agents || []).flatMap(a => (a.jobs || []).map(j => j.name)));
+      for (const j of (cron?.jobs || cron || []).filter?.(j => (j.last_status === 'error' || j.last_error || j.state === 'error') && !named.has(j.name)) || [])
+        fix.push([`The schedule ${esc(String(j.name || 'Untitled').replace(/^\s*\[[^\]]*\]\s*/, '').replace(/\.$/, ''))} failed its last run${j.last_error ? ': ' + esc(String(j.last_error).replace(/\.$/, '')) : ''}.`, btn('Open', { href: A.href('automations', 'schedules', j.id) })]);
       for (const v of au.venvs || []) if (v.state !== 'ok') fix.push([`The Python folder ${esc(v.dir.split('/').slice(-2).join('/'))} ${v.state === 'repaired' ? 'was fixed' : 'is broken'}${v.why ? ': ' + esc(String(v.why).replace(/\.$/, '')) : ''}.`, v.state === 'broken' ? btn('Fix Now', { attrs: `data-fix="${esc(v.dir)}" data-a="default"` }) : tag('Fixed', 'pos')]);
     }
 

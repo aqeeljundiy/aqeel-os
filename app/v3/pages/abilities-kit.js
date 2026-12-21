@@ -72,9 +72,17 @@ export const abAgent = (A, set) => {
 };
 
 // A.drawer reuses one element, so handlers set with on... by an earlier drawer are cleared first
+// o.mark = [root, attr, value]: the row behind the drawer stays highlighted while it is open (audit round 3); remark(root)
+// puts the highlight back after the list draws itself again
+export const remark = root => { const m = root?._mark; if (!m) return; root.querySelectorAll('tr.on, .on[data-open]').forEach(x => x.classList.remove('on')); root.querySelectorAll(`[${m[0]}]`).forEach(x => { if (x.getAttribute(m[0]) === m[1]) x.classList.add('on'); }); };
 export function drawerOf(A, o) {
+  const mk = o.mark; if (mk) { const [root, attr, v] = mk; root._mark = [attr, v]; remark(root); const was = o.onClose; o = { ...o, onClose: () => { root._mark = null; root.querySelectorAll('.on[' + attr + ']').forEach(x => x.classList.remove('on')); was && was(); } }; }
   const d = A.drawer(o);
   for (const x of [d, d.querySelector('.drawer-body'), d.querySelector('.drawer-foot')]) if (x) { x.onclick = null; x.onchange = null; x.oninput = null; x.onkeydown = null; }
+  // A.drawer hides a foot that was empty when it opened, so a foot painted after loading never showed (audit round 3,
+  // "the drawers are thin"): show it whenever it has buttons
+  const f = d.querySelector('.drawer-foot');
+  if (f) { f._abObs?.disconnect(); f.hidden = !f.innerHTML.trim(); (f._abObs = new MutationObserver(() => { f.hidden = !f.innerHTML.trim(); })).observe(f, { childList: true }); }
   return d;
 }
 

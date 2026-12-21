@@ -170,12 +170,25 @@ async function accountsTab({ A, r, el, tabs }) {
           : `<p class="md-why">${esc(s.note || (s.kind === 'key' ? 'This provider does not report limits, so the key is used in your order.' : 'Its limits show after its first check.'))}</p>`;
       return `<section class="card md-acct"><div class="md-acct-h"><span class="two"><span>${esc(sentenceName(s.name))}.</span><small>${esc(who(s))}</small></span>${s.ok && !(s.used >= 80) ? '' : stateTag(s)}<button class="icbtn" type="button" data-menu="${esc(s.key)}" aria-label="More for ${esc(s.name)}">${icon('more')}</button></div>${body}${(s.details || []).map(x => `<p class="md-why">${esc(x)}</p>`).join('')}</section>`;
     };
-    const signedClaude = src.some(s => s.kind === 'claude' && s.ok);
+    const signedClaude = src.some(s => s.kind === 'claude'); // a signed-out Claude account has its own Sign In Again, so no second sign-in card
     const claudeCard = signedClaude ? '' : card('Sign in with a Claude account.', `<p class="md-why">A Claude Pro or Max account gives your agents Opus and Sonnet. aqeelOS opens claude.ai and you paste back the code it shows.</p><div>${btn('Sign In with Claude', { act: 'md-claude', cls: 'btn-sm' })}</div>`, { cls: 'md-claude' });
     const readAt = (d.accounts || []).map(a => a.usageAt).filter(Boolean).sort().pop();
-    el.innerHTML = tabs + head(src.length ? `${words(src.length)} AI ${src.length === 1 ? 'account works' : 'accounts work'} for your agents${nOut ? `, and ${wordsLow(nOut)} ${nOut === 1 ? 'is' : 'are'} signed out` : ''}.` : 'No AI account yet.',
-      'Agents use the accounts from the top of Priority down. When one runs low they move to the next, and they go back up when it has room again.')
-      + outs.map(x => `<div class="banner md-out" data-tone="neg">${icon('warn')}<span>${esc(sentenceName(byKey[x.key]?.name || x.name))} is signed out. Agents use their next account until an admin signs it in again.</span>${btn('Sign In Again', { act: 'md-re', attrs: `data-key="${esc(x.key)}"`, cls: 'btn-sm' })}</div>`).join('')
+    // what really happens to a signed-out account's agents (audit round 3): they move only when Switch automatically is on
+    // and another account in Priority works; otherwise they cannot answer until it is signed in again
+    const pri = d.priority || [], nextOk = k => auto.on ? pri.map(e => byKey[e.key]).find(x => x && x.key !== k && x.ok) : null;
+    const agentWords = u => { const all = A.agents.filter(n => !n.includes('--')).length; return u.length > 2 && u.length >= all ? 'all ' + wordsLow(u.length) + ' agents' : u.length > 3 ? A.agentName(u[0]) + ', ' + A.agentName(u[1]) + ' and ' + wordsLow(u.length - 2) + ' more agents' : listWords(u.map(n => A.agentName(n))); };
+    const outWhy = x => {
+      const name = sentenceName(byKey[x.key]?.name || x.name), u = usedBy(x.key), nx = nextOk(x.key);
+      if (!u.length) return name + ' is signed out. No agent is on it now.';
+      if (nx) return name + ' is signed out. ' + agentWords(u).replace(/^a/, 'A') + (u.length === 1 ? ' uses ' : ' use ') + sentenceName(nx.name) + ' until an admin signs it in again.';
+      const aw = agentWords(u);
+      return name + ' is signed out, so ' + (aw.startsWith('all ') ? 'none of the ' + aw.slice(4) + ' can answer' : aw + ' cannot answer') + ' until an admin signs it in again. ' + (auto.on ? 'No other account in Priority works.' : 'Switch automatically is off, so ' + (u.length === 1 ? 'it stays' : 'they stay') + ' on this account.');
+    };
+    const lead = !pri.length ? 'Each agent stays on the account it was given. Add the accounts to Priority to set an order.'
+      : auto.on ? 'Agents use the accounts from the top of Priority down. When one runs low they move to the next' + (auto.backHome !== false ? ', and they go back up when it has room again.' : '.')
+      : 'Agents use the accounts from the top of Priority down. Switch automatically is off, so an agent stays on its account when it runs low.';
+    el.innerHTML = tabs + head(src.length ? (nOut ? `${words(src.length)} AI ${src.length === 1 ? 'account is' : 'accounts are'} set up, and ${wordsLow(nOut)} ${nOut === 1 ? 'is' : 'are'} signed out.` : `${words(src.length)} AI ${src.length === 1 ? 'account works' : 'accounts work'} for your agents.`) : 'No AI account yet.', lead)
+      + outs.map(x => `<div class="banner md-out" data-tone="neg">${icon('warn')}<span>${esc(outWhy(x))}</span>${btn('Sign In Again', { act: 'md-re', attrs: `data-key="${esc(x.key)}"`, cls: 'btn-sm' })}</div>`).join('')
       + (src.length ? `<div class="wide-l md-grid"><div class="stack">${priCard}${lowCard}${fbCard}</div><div class="stack"><div class="md-cap md-cap-r"><span>Every account’s limits${readAt ? ', read ' + esc(String(when(readAt)).replace(/^[A-Z]/, c => c.toLowerCase())) : ''}.</span><button class="txtbtn" type="button" data-act="md-refresh">${icon('refresh')}<span>Read Again</span></button></div>${src.map(acctCard).join('')}${claudeCard}</div></div>`
         : `<div class="card">${empty('No AI account yet.', 'Agents need one account to answer. Sign in or paste a key.', 'key', '', btn('Add Account', { act: 'md-add2' }))}</div>`);
     wire();

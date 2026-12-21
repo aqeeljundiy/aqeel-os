@@ -22,7 +22,7 @@ test('on wider screens buttons fold into ⋯ while they would cut the title, and
 });
 
 test('the menu pill jumps into place right after load instead of sliding', () => {
-  assert.match(src('app.js'), /const snap = !pillAt \|\| performance\.now\(\) - pillAt < 600/);
+  assert.match(src('app.js'), /const snap = jump === true \|\| !pillAt \|\| performance\.now\(\) - pillAt < 600/);
 });
 
 test('the body has no tabular digits, which widened every hyphen', () => {
@@ -32,7 +32,7 @@ test('the body has no tabular digits, which widened every hyphen', () => {
 test('one badge look, More carries the counts it holds, and the AI box badge uses the box pages\' rule', () => {
   assert.match(src('aqeelos.css'), /\.tabs \.tab-n \{ background: var\(--ink\);/);
   assert.match(src('app.js'), /const moreN = \(\) =>/);
-  assert.match(src('frame.js'), /m\.needCount\(await m\.statuses\(A\)\)/);
+  assert.match(src('frame.js'), /const all = await m\.statuses\(A\), n = m\.needCount\(all\)/);
 });
 
 test('no "Owner" label on agents, and the chat heading counts the table\'s list', () => {

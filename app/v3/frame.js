@@ -152,6 +152,8 @@ async function loadBell() {
   return d;
 }
 const bellCount = () => bell.needs.length + bell.items.filter(x => !x.read).length;
+// a thing stuck that the bell already lists under Needs you (same id, like a signed-out account) is counted once, in the bell
+const stuckOnly = () => stuck.items.filter(x => !bell.needs.some(n => String(n.id) === String(x.id)));
 function openBell() {
   const draw = () => {
     const nn = bell.needs.length, l = bell.items;
@@ -160,8 +162,8 @@ function openBell() {
     else if (!nn && !l.length) body = empty('Nothing needs you.', 'What needs a yes, a sign-in or an answer shows up here.', 'bell');
     else body = (nn ? `<div class="nt-group nt-needs"><div class="nt-h">Needs you.</div>${bell.needs.map((x, i) => itemHtml(x, i, hhmm(x.at || x.t))).join('')}</div>` : '')
       + (l.length ? `<div class="nt-group"><div class="nt-h"><span>You started it.</span><button class="txtbtn" type="button" data-clear>Clear</button></div>${l.map(x => `<div class="st-item nt-mine${x.read ? '' : ' unread'}" data-id="${esc(x.id)}"><span class="icbox" data-tone="${x.kind === 'warn' || x.kind === 'neg' ? 'cau' : 'pos'}">${icon(x.kind === 'warn' || x.kind === 'neg' ? 'warn' : 'check')}</span><div class="st-body"><div class="st-top"><b>${esc(dotEnd(x.title))}</b><small class="num">${esc(hhmm(x.t || x.at))}</small></div>${x.text ? `<p>${esc(dotEnd(x.text))}</p>` : ''}${x.go ? `<div class="st-acts"><button class="btn btn-sm" type="button" data-go>${esc(x.label || 'Open')}</button></div>` : ''}</div><button class="icbtn nt-x" type="button" data-x aria-label="Clear">${icon('x')}</button></div>`).join('')}</div>` : '');
-    const un = l.filter(x => !x.read).length, sn = phone() ? stuck.items.length : 0;
-    if (sn) body = `<button class="st-item nt-stuck" type="button" data-stuck><span class="icbox" data-tone="cau">${icon('warn')}</span><span class="st-body"><b>${plural(sn, 'thing is', 'things are')} stuck.</b><small>Open them to answer or fix them.</small></span>${icon('right')}</button>` + body;
+    const un = l.filter(x => !x.read).length, sn = phone() ? stuckOnly().length : 0;
+    if (sn) body = `<button class="st-item nt-stuck" type="button" data-stuck><span class="icbox" data-tone="cau">${icon('warn')}</span><span class="st-body"><b>${plural(sn, 'thing is', 'things are')} stuck.</b><small>${sn === 1 ? 'Open it to answer or fix it.' : 'Open them to answer or fix them.'}</small></span>${icon('right')}</button>` + body;
     const el = A.drawer({ title: 'Notifications.', sub: bell.loaded ? [nn ? `${plural(nn, 'thing needs', 'things need')} you.` : sn ? '' : 'Nothing needs you.', sn ? `${plural(sn, 'thing is', 'things are')} stuck.` : '', un ? `${plural(un, 'new update')}.` : ''].filter(Boolean).join(' ') : 'Loading.', label: 'Notifications', body,
       foot: `<a class="txtbtn" href="#/system/activity">${icon('right')}<span>Open Activity</span></a>` });
     el.querySelector('[data-stuck]')?.addEventListener('click', () => { A.closeDrawer(); openStuck(); });
@@ -189,16 +191,23 @@ const phone = () => matchMedia('(max-width: 640px)').matches;
 // and the search icon hides on pages with their own search. The two screen buttons are the old app's (core.js topbar),
 // on every page, so the agent's screen can be watched from anywhere.
 let scr = null; const scrMod = () => (scr ||= import('./pages/chat-screen.js'));
+// the bell with its one number; Chat's phone header shows the same button (A.bellHtml), repainted here
+function bellHtml(attr) {
+  const s = stuckOnly().length, ph = phone(), n = (ph ? s : 0) + bellCount();
+  return `<button class="tb-btn tb-bell${n ? '' : ' none'}" type="button" ${attr} aria-label="${n ? plural(n, 'notification') : 'Notifications'}" title="Notifications">${icon('bell')}${n ? `<span class="tb-n${ph && s ? '' : ' blue'}">${nfmt(n)}</span>` : ''}</button>`;
+}
 function paintTools() {
+  document.querySelectorAll('#page [data-b="bell"]').forEach(x => { x.outerHTML = bellHtml('data-b="bell"'); });
   const box = $('#bar-tools'); if (!box || !A.me) return;
-  const s = stuck.items.length, b = bellCount(), ph = phone(), n = ph ? s + b : b, own = !!document.querySelector('#bar-extra .search, #page .search');
+  const s = stuckOnly().length, b = bellCount(), ph = phone(), n = ph ? s + b : b;
   scrMod().then(m => { box.querySelectorAll('[data-tb=box],[data-tb=mine]').forEach(x => x.setAttribute('aria-pressed', String(m.isOpen() === x.dataset.tb))); });
   // round 2: the two icons said nothing without a hover, so on a wide screen each carries a short word
   const sb = (v, ic, label, word) => `<button class="icbtn tb-wide tb-scr" type="button" data-tb="${v}" aria-label="${label}" title="${label}" aria-pressed="false">${icon(ic)}<span class="tb-l" aria-hidden="true">${word}</span></button>`;
   box.innerHTML = (A.can('chat') ? sb('box', 'image', "The agent's screen on the AI box", 'Box screen') + sb('mine', 'globe', 'My browser, where agents work in your own Chrome', 'My browser') : '')
     + (s && !ph ? `<button class="tb-btn tb-stuck" type="button" data-tb="stuck" aria-label="${plural(s, 'thing', 'things')} stuck" title="Things stuck">${icon('warn')}<span class="tb-n">${nfmt(s)}</span></button>` : '')
-    + `<button class="tb-btn tb-bell${n ? '' : ' none'}" type="button" data-tb="bell" aria-label="${n ? plural(n, 'notification') : 'Notifications'}" title="Notifications">${icon('bell')}${n ? `<span class="tb-n${ph && s ? '' : ' blue'}">${nfmt(n)}</span>` : ''}</button>`
-    + (own ? '' : `<button class="icbtn tb-wide" type="button" data-tb="search" aria-label="Search" title="Search, Ctrl K">${icon('search')}</button>`);
+    + bellHtml('data-tb="bell"')
+    // round 3: no search icon in the bar; the sidebar and the rail always have Search (Ctrl K), the phone has it in the menu
+    + '';
 }
 const F_setTheme = dark => {
   document.documentElement.classList.toggle('dark', dark);
@@ -233,7 +242,7 @@ async function checkBanners() {
     A._boxN = off.length; A.setCount('box', off.length, true); A.setCount('box/running', off.length, true);
     // round 2: the badge counts what the AI box pages call "needs you" (a channel offline, could not start), so the menu
     // says 2 when Overview says "two agents need you"
-    import('./pages/box-lib.js').then(async m => { if (!A.agents?.length) return; const n = m.needCount(await m.statuses(A)); A._boxN = n; A.setCount('box', n, true); A.setCount('box/running', n, true); }).catch(() => {});
+    import('./pages/box-lib.js').then(async m => { if (!A.agents?.length) return; const all = await m.statuses(A), n = m.needCount(all); A._boxN = n; A._eng = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, m.agentState(v)])); paintAccount(); A.setCount('box', n, true); A.setCount('box/running', n, true); }).catch(() => {});
     if (off.length) out.push({ key: 'agents-off', level: off.length, tone: 'neg', icon: 'warn', text: on.length ? `Only ${listWords(on.slice(0, 3).map(p => A.agentName(p.name)))}${on.length > 3 ? ' and others are' : on.length > 1 ? ' are' : ' is'} answering. ${listWords(off.slice(0, 3).map(p => A.agentName(p.name)))}${off.length > 3 ? ' and others' : ''} stopped.` : 'No agent is answering. They all stopped.', action: { label: 'Fix on Health', href: '#/system/health' } });
   }
   // the AI box running out of memory (box-routes.mjs /ui/box)
@@ -269,7 +278,10 @@ const F_curAgent = () => (A.agent && A.agents.includes(A.agent) ? A.agent : A.ag
 // a chat that should open with words already typed (Custom Prompt, Ask to Retry): Chat takes them with A.takePrompt(agent)
 const F_prompt_ = (agent, text) => { A.closeDrawer(); try { sessionStorage.setItem('aq3-prompt', JSON.stringify({ agent: agent || 'default', text })); } catch (e) { /* private mode */ } A.go(A.href('chat', agent || 'default', 'new')); };
 const F_takePrompt = agent => { try { const p = JSON.parse(sessionStorage.getItem('aq3-prompt') || 'null'); if (p && (!agent || p.agent === agent)) { sessionStorage.removeItem('aq3-prompt'); return p.text; } } catch (e) { /* none */ } return ''; };
+// the engine's own state (box-lib's agentState, as on Health, Agents and Agents running); the profile is the fallback
 function agentState(id) {
+  const k = A._eng?.[id];
+  if (k) return [k.label, k.tone];
   const p = (A.profiles || []).find(x => x.name === id);
   if (!p) return null;
   return p.gateway_running === false ? STATE.stopped : STATE.online;
@@ -280,7 +292,7 @@ function paintAccount() {
   if (!btn || !A.me) return;
   btn.dataset.state = st ? st[1] : '';
   let t = btn.querySelector('.acct-st');
-  if (st && st !== STATE.online) { if (!t) { t = document.createElement('span'); btn.querySelector('#me-name').after(t); } t.outerHTML = `<span class="acct-st">${tag(st[0], st[1])}</span>`; } else t?.remove();
+  if (st && st[0] !== 'Online') { if (!t) { t = document.createElement('span'); btn.querySelector('#me-name').after(t); } t.outerHTML = `<span class="acct-st">${tag(st[0], st[1])}</span>`; } else t?.remove();
 }
 function openAccount(e) {
   const btn = e.currentTarget, id = A.curAgent(), st = agentState(id), p = (A.profiles || []).find(x => x.name === id), adm = A.isAdmin();
@@ -291,8 +303,8 @@ function openAccount(e) {
     { label: 'Your profile', icon: 'applicants', run: openProfile },
     { label: 'Switch agent', icon: 'forward', sub: true, run: () => setTimeout(() => openSwitch(btn)) },
     { label: 'Preferences', icon: 'settings', sub: true, run: () => setTimeout(() => openPrefs(btn)) },
-    ...(adm ? [{ label: 'Agents: ' + (st ? st[0].toLowerCase() : 'status'), icon: 'pulse', href: '#/system/health' }] : []),
-    '-', { label: 'Sign out', icon: 'left', run: () => A.signOut() },
+    ...(adm ? [{ label: 'Agent health', icon: 'pulse', note: A._healthN ? (A._healthN === 1 ? 'One thing needs you' : A._healthN + ' things need you') : '', href: '#/system/health' }] : []),
+    '-', { label: 'Sign out', icon: 'logout', run: () => A.signOut() },
   ], { alignLeft: true });
 }
 function openSwitch(btn) {
@@ -490,7 +502,7 @@ export function initFrame(app) {
   $('#account').addEventListener('click', openAccount);
   // Rupiah unless the person picked dollars (21 Dec 2026: the boards are in Rp, and US dollars was ticked while pages showed Rp)
   A.currency = (() => { try { return localStorage.getItem('hui-currency') || ''; } catch (e) { return ''; } })() || 'IDR';
-  A.openProfile = openProfile; A.openStuck = openStuck; A.openBell = openBell; A.foldBar = () => { foldBar(); setTimeout(foldBar, 250); setTimeout(foldBar, 900); }; document.fonts?.ready.then(() => foldBar());
+  A.openProfile = openProfile; A.openStuck = openStuck; A.openBell = openBell; A.bellHtml = bellHtml; A.foldBar = () => { foldBar(); setTimeout(foldBar, 250); setTimeout(foldBar, 900); }; document.fonts?.ready.then(() => foldBar());
   // aqeelOS installs as an app (board Phone Install): the browser offers it once; More and search then list Add to Home Screen
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); A.install = async () => { e.prompt(); await e.userChoice.catch(() => {}); A.install = null; }; });
   addEventListener('appinstalled', () => { A.install = null; });

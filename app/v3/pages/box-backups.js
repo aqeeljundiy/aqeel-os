@@ -16,8 +16,12 @@ export async function render(A, r, el) {
   if (!A.isAdmin()) { A.bar(''); el.innerHTML = head('Only admins see the backups.', '') + memberLock(); return; }
   const ac = new AbortController(), sig = { signal: ac.signal };
   let d = null, again = 0;
-  // Back Up Now is the main action; Settings and Restore fold into the frame's ⋯ on a phone. Restore stays off until a backup exists.
-  const bar = A.bar(barBtn(A, 'Settings', { icon: 'settings', act: 'settings' }) + barBtn(A, 'Restore', { icon: 'archive', act: 'restore', attrs: 'disabled title="No backup to restore yet"' }) + barBtn(A, 'Back Up Now', { kind: 'dark', icon: 'upload', act: 'run', main: true }));
+  // Back Up Now is the main action; Settings and Restore fold into the frame's ⋯ on a phone. Round 3: Restore is in the bar
+  // only once a backup exists. A disabled Restore went into the ⋯ sheet under its "none yet" title and did nothing when
+  // tapped. Back Up Now has the archive icon (the upload arrow read as Share); Restore has download, as it fetches one back.
+  let hasRestore = null;
+  const setBar = any => { if (any !== hasRestore) { hasRestore = any; A.bar(barBtn(A, 'Settings', { icon: 'settings', act: 'settings' }) + (any ? barBtn(A, 'Restore', { icon: 'download', act: 'restore' }) : '') + barBtn(A, 'Back Up Now', { kind: 'dark', icon: 'archive', act: 'run', main: true })); } return document.querySelector('#bar-extra'); };
+  const bar = setBar(false);
   bar.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) act(b.dataset.act, b); }, sig);
   el.innerHTML = skel(1);
 
@@ -26,8 +30,7 @@ export async function render(A, r, el) {
     if (!r.alive()) return;
     if (bad(got)) { el.innerHTML = head('The backups did not load.', '') + A.fail('the backups', got.err); return; }
     d = got;
-    const rb = bar.querySelector('[data-act="restore"]');
-    if (rb) { const any = !!(d.last && d.last.ok) || !!d.prepared; rb.disabled = !any; rb.title = any ? '' : 'No backup to restore yet'; }
+    setBar(!!(d.last && d.last.ok) || !!d.prepared);
     const g = d.google || {}, s = d.settings || {}, last = d.last, busy = d.running || d.testing || d.preparing || d.restoring;
     const where = g.connected ? 'Google Drive' : 'this box';
     const title = d.restoring ? 'A restore is running.' : !last || !last.at ? 'No backup yet.' : !last.ok ? 'The last backup did not finish.'

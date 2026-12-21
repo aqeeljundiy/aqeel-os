@@ -7,7 +7,7 @@
 // (Smart or Ask me), /ui/secrets/give (a secret you send), /hapi /audio/transcribe (dictation), uploads to
 // /hapi /files/upload-stream.
 import { icon } from '../icons.js';
-import { esc, sentence } from '../fmt.js';
+import { esc, sentence, listWords } from '../fmt.js';
 import { meter, tag } from '../ui.js';
 import { ring, fillRing, menu, listMenu, closeMenu, dialog, upload, kindWord, clockDur, dur } from './chat-ui.js';
 
@@ -28,17 +28,23 @@ function agentInfo(A, agent) {
     A.g('/api/model/options', agent).catch(() => null),
     A.h('/config', agent).catch(() => null),
     A.ui('/agent-approvals', { q: { agent } }).catch(() => null),
-  ]).then(([acc, opt, cfg, ap]) => {
+    A.ui('/accounts').catch(() => null),
+  ]).then(([acc, opt, cfg, ap, ai]) => {
     const list = [];
     if (acc && Array.isArray(acc.providers) && acc.providers.some(p => (p.models || []).length)) {
       for (const p of acc.providers) for (const m of p.models || []) list.push({ provider: p.provider || p.slug, group: sentence([p.name, p.account].filter(Boolean).join(' account, ') || 'Models'), id: m.id, name: m.name || m.label || m.id, efforts: m.efforts, effortIds: m.effortIds, defaultEffort: m.defaultEffort, current: !!m.current });
     } else if (opt) {
       for (const p of opt.providers || []) if (p.authenticated !== false) for (const m of p.models || []) { const id = typeof m === 'string' ? m : m.id; list.push({ provider: p.slug, group: sentence((p.name || p.slug) + ' account'), id, name: (typeof m === 'object' && (m.label || m.name)) || id, efforts: m.reasoning ? EFFORT_SHOWN : null, current: (opt.current?.model || opt.model) === id }); }
     }
+    // a signed-out account keeps its group in the menu with a note, never as working picks (audit round 3)
+    const st = ai?.states || {}, outKey = k => (ai?.signedOut || []).some(x => x.key === k) || ['needs-signin', 'dead'].includes(st[k]);
+    const isOut = pv => !ai ? false : /^claude/.test(pv) ? (ai.accounts || []).length > 0 && !(ai.accounts || []).some(a => a.signedIn && !outKey('claude:' + a.id)) : outKey('p:' + pv);
+    for (const m of list) m.out = isOut(m.provider);
     c.models = list;
     const prov = opt && (opt.providers || []).find(p => (p.usage?.windows || []).length && (p.slug === (opt.current?.provider || opt.provider) || true));
     c.usage = prov ? { label: prov.name || prov.slug, windows: prov.usage.windows } : null;
     c.effortDefault = cfg?.agent?.reasoning_effort || cfg?.reasoning_effort || null;
+    c.effortOf = cfg?.agent?.reasoning_overrides || {}; // the per-model effort Agents' models sets: the same source
     c.approvals = ap?.mode || null;
   });
   return c;
@@ -86,7 +92,8 @@ export function composer(A, o) {
     return l.find(m => model && m.id === model.model && m.provider === model.provider) || l.find(m => m.current) || null;
   };
   const effortKey = () => 'effort:' + agent + ':' + (curModel()?.id || '');
-  const effort = () => store.get(effortKey(), null) || store.get('effort:' + agent, null) || curModel()?.defaultEffort || info.effortDefault || 'medium';
+  const ovr = m => { const o = m && info.effortOf?.[m.id]; return o && typeof o === 'object' ? o.effort : o || null; };
+  const effort = () => store.get(effortKey(), null) || store.get('effort:' + agent, null) || ovr(curModel()) || curModel()?.defaultEffort || info.effortDefault || 'medium';
   const effortsOf = m => { const e = m?.efforts; return Array.isArray(e) && e.length ? e.filter(x => EFFORTS.includes(x)) : EFFORT_SHOWN; };
   const permission = () => (store.get('allowAll:' + (o.sid() || 'new:' + agent), false) ? 'all' : info.approvals === 'smart' ? 'smart' : 'ask');
   const PERM = { ask: ['lock', 'Ask me', 'Asks before anything that changes files or sends.'], smart: ['sparkle', 'Smart', 'Asks only for risky commands.'], all: ['bolt', 'Allow all', 'Never asks. Use it only in a test folder.'] };
@@ -109,11 +116,12 @@ export function composer(A, o) {
         <button class="cx-send dark" type="button" data-c="send" aria-label="${text ? (mode === 'queue' ? 'Queue it' : 'Steer') : 'Stop'}">${icon(text ? 'send' : 'stop')}</button>`;
     } else {
       const m = curModel(), u = usageTop(), p = PERM[permission()];
-      const mName = m ? m.name : model?.model || 'Model';
+      // round 3: the button says so when the model's account is signed out, as its menu does
+      const mName = m ? (m.out ? m.name + ', signed out' : m.name) : model?.model || 'Model';
       if (o.mode === 'start') left = `${plus}${pick('sparkle', mName, 'model')}${pick('', EFFORT_LABEL[effort()] === 'Off' ? 'No extra thinking' : 'Thinks ' + (EFFORT_LABEL[effort()] || 'Medium').toLowerCase(), 'effort', ' noic')}`;
       else left = `${plus}
         <button class="icbtn" type="button" data-c="secret" aria-label="Send a secret" title="Send a secret">${icon('key')}</button>
-        ${navigator.mediaDevices?.getUserMedia && window.MediaRecorder ? `<button class="icbtn" type="button" data-c="dict" aria-label="Dictate" title="Dictate">${icon('pulse')}</button>` : ''}
+        ${navigator.mediaDevices?.getUserMedia && window.MediaRecorder ? `<button class="icbtn" type="button" data-c="dict" aria-label="Dictate" title="Dictate">${icon('mic')}</button>` : ''}
         ${pick('bolt', 'Tools', 'tools')}
         ${pick('folder', cwd()?.name || 'Home', 'folder')}
         ${pick(p[0], p[1], 'perm')}
@@ -211,8 +219,9 @@ export function composer(A, o) {
       { label: 'Permission', icon: PERM[permission()][0], note: PERM[permission()][1], run: () => permMenu(el.querySelector('.cx-plus-ph')) },
       { label: 'Model', icon: 'sparkle', note: curModel()?.name || '', run: () => modelMenu(el.querySelector('.cx-plus-ph')) },
       { label: 'How hard it thinks', icon: 'pulse', note: EFFORT_LABEL[effort()] || '', run: () => effortMenu(el.querySelector('.cx-plus-ph')) },
-      ...(navigator.mediaDevices?.getUserMedia && window.MediaRecorder ? [{ label: 'Dictate', icon: 'pulse', run: dictate }] : [])] : []),
-    '-', { label: 'Paste or drop files here too', icon: 'doc', disabled: true },
+      ...(navigator.mediaDevices?.getUserMedia && window.MediaRecorder ? [{ label: 'Dictate', icon: 'mic', run: dictate }] : [])] : []),
+    // round 3: a hint for a mouse and keyboard; a touch screen has nothing to drop, so it is left out there
+    ...(matchMedia('(pointer: fine)').matches ? ['-', { label: 'Paste or drop files here too', icon: 'doc', disabled: true }] : []),
   ];
   async function toolsMenu(btn) {
     let sets = info.tools;
@@ -269,7 +278,7 @@ export function composer(A, o) {
       if (!info.models) return `<p class="cx-mnote">${ring()} Loading the models.</p>`;
       if (!l.length) return `<p class="cx-mnote">${q ? 'No model has that name.' : 'No model is signed in on this AI box.'}</p>`;
       let g = '', cur = curModel();
-      return l.map(m => (m.group !== g ? `<div class="cmd-group">${esc((g = m.group))}</div>` : '') + `<button type="button" class="pop-item cx-mi" data-m="${esc(m.provider + '|' + m.id)}"${cur && cur.id === m.id && cur.provider === m.provider ? ' aria-selected="true"' : ''}><span>${esc(m.name)}</span><small class="note-r">${esc(EFFORT_LABEL[store.get('effort:' + agent + ':' + m.id, null) || m.defaultEffort || (m.efforts ? info.effortDefault || 'medium' : 'none')] || '')}</small>${cur && cur.id === m.id && cur.provider === m.provider ? icon('check', 'on') : ''}</button>`).join('');
+      return l.map(m => m.out ? (m.group !== g ? `<div class="cmd-group">${esc((g = m.group))}</div><a class="pop-item cx-mout" href="#/models">${icon('warn')}<span class="two"><span>Signed out. Sign in on AI accounts.</span><small>${esc(listWords(l.filter(x => x.group === m.group).map(x => x.name)))} come back after that.</small></span></a>` : '') : (m.group !== g ? `<div class="cmd-group">${esc((g = m.group))}</div>` : '') + `<button type="button" class="pop-item cx-mi" data-m="${esc(m.provider + '|' + m.id)}"${cur && cur.id === m.id && cur.provider === m.provider ? ' aria-selected="true"' : ''}><span>${esc(m.name)}</span><small class="note-r">${esc(EFFORT_LABEL[store.get('effort:' + agent + ':' + m.id, null) || (m.efforts ? ovr(m) || m.defaultEffort || info.effortDefault || 'medium' : 'none')] || '')}</small>${cur && cur.id === m.id && cur.provider === m.provider ? icon('check', 'on') : ''}</button>`).join('');
     };
     menu(btn, `<div class="cx-msearch"><label class="search">${icon('search')}<input type="search" placeholder="Find a model" aria-label="Find a model" autofocus></label></div><div class="cx-mlist">${draw('')}</div><div class="pop-sep"></div><button type="button" class="pop-item" data-x="refresh">${icon('refresh')}<span>Refresh models</span></button><a class="pop-item" href="#/models">${icon('plus')}<span>Sign in to more accounts</span></a>`, (m, close) => {
       m.querySelector('input[type=search]').addEventListener('input', e => { m.querySelector('.cx-mlist').innerHTML = draw(e.target.value.trim().toLowerCase()); });

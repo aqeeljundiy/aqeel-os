@@ -14,7 +14,7 @@ test('Access never shows the PC aqeelOS runs on as the box', () => {
   assert.match(s, /linuxUser = u => \/\^\[a-z_\]/, 'only a Linux user name counts as the box user');
   assert.doesNotMatch(s, /d\.user \|\| 'root'/, 'no made-up root user');
   assert.doesNotMatch(s, /'the-box'/, 'no made-up host');
-  assert.match(s, /The box did not say which user people sign in as\./);
+  assert.match(s, /The box did not send its sign-in user\./); // round 3 wording (no lone "as." on a phone)
   // the server sends the process user only on the box itself
   assert.match(src('system-routes.mjs'), /env\.SSH_USER\|\|\(LIVE_APP\?/);
 });
@@ -46,10 +46,11 @@ test('Keys: the heading counts the listed keys, Used by shows at every width, ra
   assert.match(s, /<small class="sy-raw">/);
 });
 
-test('Activity counts this week from Monday', () => {
+// round 3 changed this on purpose: on a Monday "from Monday" counted only today, while Usage's week is seven days
+test('Activity counts this week as the last seven days, as Usage does', () => {
   const s = page('activity.js');
-  assert.match(s, /mon\.setDate\(mon\.getDate\(\) - \(\(mon\.getDay\(\) \+ 6\) % 7\)\)/);
-  assert.doesNotMatch(s, /const week = items\.filter\(x => x\.t > Date\.now\(\) - 7 \* 864e5\)/);
+  assert.match(s, /const mon = new Date\(Date\.now\(\) - 7 \* 864e5\);/);
+  assert.doesNotMatch(s, /mon\.setDate\(mon\.getDate\(\) - \(\(mon\.getDay\(\) \+ 6\) % 7\)\)/);
 });
 
 test('Logs: one error count, over the lines the picker shows', () => {

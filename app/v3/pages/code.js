@@ -27,7 +27,9 @@ export async function render(A, r, el) {
   await A.css('code');
   const tab = r.arg[0] === 'live' ? 'live' : r.arg[0] === 'apps' && A.isAdmin() ? 'apps' : 'build';
   const tabs = `<nav class="seg seg-nav md-tabs cd-tabs" aria-label="Code">${[['build', 'Build', A.href('code')], ['live', 'Live', A.href('code', 'live')], ...(A.isAdmin() ? [['apps', 'All apps', A.href('code', 'apps')]] : [])].map(([id, l, h]) => `<a href="${h}"${id === tab ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
-  A.crumb(tab === 'live' ? 'Live' : tab === 'apps' ? 'All apps' : '');
+  // Build, Live and All apps are sibling tabs, so all three keep the same bar (audit round 3: Build had the menu while Live
+  // and All apps had a back arrow, because a crumb part makes the frame draw Back). The tab row names the open tab.
+  A.crumb();
   const P = { A, r, el, tabs };
   if (tab === 'live') return live(P);
   if (tab === 'apps') return allApps(P);
@@ -167,7 +169,7 @@ async function live({ A, r, el, tabs }) {
       : `${words(nl)} of ${wordsLow(apps.length)} apps ${nl === 1 ? 'is' : 'are'} live${nb ? `, and ${wordsLow(nb)} ${nb === 1 ? 'is' : 'are'} publishing` : ''}.`;
     el.innerHTML = tabs + head(title,
       `Code publishes apps from your projects. Each has its own address${d.domain && !/localhost/.test(d.domain) ? ' on ' + esc(d.domain) : ''}${d.stats ? ', a lock for who can open it, and visits counted from the server’s request log' : ' and a lock for who can open it'}.`)
-      + (!d.connected && d.admin ? `<div class="banner" data-tone="blue">${icon('website')}<span>Live is not connected to the server yet, so nobody can publish.</span><a class="btn btn-sm" href="${A.href('code', 'apps')}">Connect Live</a></div>` : '')
+      + (!d.connected && d.admin ? `<div class="banner cd-live-ban" data-tone="blue">${icon('website')}<span>Live is not connected to the server yet, so nobody can publish.</span><a class="btn btn-sm" href="${A.href('code', 'apps')}">Connect Live</a></div>` : '')
       + (apps.length ? `<label class="search cd-find">${icon('search')}<input type="search" id="cdFind" placeholder="Find an app" aria-label="Find an app" value="${esc(q)}" autocomplete="off"></label>` : '')
       + (shown.length ? `<div class="grid2 cd-apps">${shown.map(appCard).join('')}</div>` : `<div class="card">${q ? empty('No app matches.', 'Try other words.', 'search') : empty('Nothing is published yet.', 'Ask Code to publish a project, and its app shows here.', 'website')}</div>`)
       + (tf ? teamCard(A, tf) : '');
@@ -225,7 +227,7 @@ async function allApps({ A, r, el, tabs }) {
     return r.alive();
   };
   if (!(await load())) return;
-  const drawBar = () => { const b = A.bar(d.stats ? '' : btn('Count Visits', { icon: 'pulse', act: 'cd-visits', attrs: 'data-main' })); b.querySelector('[data-act="cd-visits"]')?.addEventListener('click', countVisits); };
+  const drawBar = () => { const b = A.bar(d.stats ? '' : btn('Count Visits', { icon: 'visits', act: 'cd-visits', attrs: 'data-main' })); b.querySelector('[data-act="cd-visits"]')?.addEventListener('click', countVisits); };
   const STATES = { '': 'Every state', live: 'Live', building: 'Publishing', failed: 'Didn’t start', offline: 'Offline', unused: 'Unused' };
   function draw() {
     drawBar();

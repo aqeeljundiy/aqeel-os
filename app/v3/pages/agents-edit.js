@@ -12,6 +12,7 @@ import { esc, plural, ago as ago0, dm, whenLong, sentence } from '../fmt.js';
 const ago = v => ago0(v).replace(/^1 days ago$/, '1 day ago');   // fmt.ago says "1 days ago"
 import { tag, btn, icbtn, card, empty, sk, skLines, toggle, kv, note, seg, avatar } from '../ui.js';
 import { Count, arr } from './lib.js';
+import { agentState } from './box-lib.js';
 import { statusOf, modelName, providerName, agentHome, byteLen, pickPhoto, emojiMenu } from './agents-lib.js';
 
 const TABS = [['identity', 'Identity'], ['personality', 'Personality'], ['history', 'History'], ['abilities', 'Abilities'], ['sharing', 'Sharing'], ['access', 'Access']];
@@ -35,15 +36,15 @@ export async function render(A, r, el, id) {
   // the bar: Chat is the main action; on a phone one ⋯ holds Chat and the rest (21 Dec: one action in the phone bar)
   const bb = A.bar((A.phone() ? '' : btn('Chat With ' + esc(name), { icon: 'chat', href: A.href('chat', id), attrs: 'data-main' })) + icbtn('more', 'More for ' + name, { ring: !A.phone(), attrs: 'id="ag-more" aria-haspopup="menu"' }));
   el.innerHTML = `<div class="ag-prof">${sk(48, 48)}<div class="sk-lines" style="flex:1">${sk(30, 20)}${sk(60)}</div></div><nav class="ag-tabs">${TABS.map(([, l]) => `<span>${l}</span>`).join('')}</nav><div class="ag-tab">${card(null, skLines(5))}</div>`;
-  const [profs, accAll, health, setup] = await Promise.all([A.h('/profiles').catch(() => null), A.ui('/agents', { q: { names: id } }).catch(() => ({})),
-    A.isAdmin() ? A.ui('/health/agents').catch(() => null) : null, A.isAdmin() ? A.ui('/agent-setup').catch(() => null) : null]);
+  const [profs, accAll, health, setup, eng] = await Promise.all([A.h('/profiles').catch(() => null), A.ui('/agents', { q: { names: id } }).catch(() => ({})),
+    A.isAdmin() ? A.ui('/health/agents').catch(() => null) : null, A.isAdmin() ? A.ui('/agent-setup').catch(() => null) : null, A.h('/status', id, { fresh: true }).catch(() => undefined)]);
   if (!r.alive()) return;
   const p = arr(profs, 'profiles').find(x => x.name === id) || A.profiles?.find(x => x.name === id) || { name: id };
   const c = { A, r, id, p, acc: accAll?.[id] || {}, admin: A.isAdmin(), get name() { return A.agentName(id); } };
   c.owner = c.admin || c.acc.access === 'owner' || A.level(id) === 'owner';
 
   const headHtml = () => {
-    const st = statusOf(p, c.acc, arr(health, 'agents').find(x => x.agent === id), setup?.agents?.[id]), sh = (c.acc.shared || []).length, ttl = A.agentTitle(id);
+    const st = statusOf(p, c.acc, arr(health, 'agents').find(x => x.agent === id), setup?.agents?.[id], eng === undefined ? null : agentState(eng)), sh = (c.acc.shared || []).length, ttl = A.agentTitle(id);
     const line = ttl || '';
     const mine = !c.acc.owner || c.acc.owner.id === A.me.id || c.acc.owner.name === A.me.name;
     const who = `${mine ? 'Yours' : `Belongs to ${c.acc.owner.name}`}${sh ? `, shared with ${plural(sh, 'person', 'people')}` : ''}.`;

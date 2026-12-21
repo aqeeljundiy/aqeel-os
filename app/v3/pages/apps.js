@@ -6,7 +6,7 @@ import { icon } from '../icons.js';
 import { esc, plural, wordsLow } from '../fmt.js';
 import { head, card, btn, tag, empty, skHead, skLines, scopes, field } from '../ui.js';
 import { bar, dot } from './lib.js';
-import { logo, agentPick, abAgent, drawerOf, ctl, ctlSearch, wireCtl, radios } from './abilities-kit.js';
+import { logo, agentPick, abAgent, drawerOf, ctl, ctlSearch, wireCtl, radios, plainName } from './abilities-kit.js';
 
 const S = { q: '', cat: 'all' };
 const CATS = { crm: 'Sales', sales: 'Sales', hubspot: 'Sales', notion: 'Work', linear: 'Work', slack: 'Work', github: 'Code', stripe: 'Money', shopify: 'Money', airtable: 'Work', canva: 'Design' };
@@ -16,10 +16,11 @@ export async function render(A, r, el) {
   await A.css('abilities');
   const agent = abAgent(A);
   const pick = agentPick(A, agent, a => { abAgent(A, a); render(A, r, el); });
-  bar(A, { buttons: btn('Add by Address', { href: A.href('abilities', 'logins', 'add', 'address'), icon: 'link', attrs: 'data-main' }) });
+  bar(A, { buttons: btn('Add by Address', { href: A.href('abilities', 'logins', 'add', 'address'), icon: 'plus', attrs: 'data-main aria-label="Add an app by its address"' }) }); // round 3: on a phone the icon is all that shows, and + says Add; the link icon said nothing
   el.innerHTML = skHead() + `<div class="ap-grid">${`<div class="card ap-card">${skLines(3)}</div>`.repeat(6)}</div>`;
   let cat, have;
-  try { [cat, have] = await Promise.all([A.h('/mcp/catalog', agent), A.h('/mcp/servers', agent).catch(() => ({ servers: [] }))]); } catch (e) { if (r.alive()) el.innerHTML = A.fail('the app catalog', e); return; }
+  let cx = null;
+  try { [cat, have, cx] = await Promise.all([A.h('/mcp/catalog', agent), A.h('/mcp/servers', agent).catch(() => ({ servers: [] })), A.ui('/connections').catch(() => null)]); } catch (e) { if (r.alive()) el.innerHTML = A.fail('the app catalog', e); return; }
   if (!r.alive()) return;
   const mine0 = new Set((Array.isArray(have) ? have : have.servers || []).map(s => s.name));
   // one card per app: the catalog can list the same app twice (audit 21 Dec: two Tebar cards); the one in use wins
@@ -34,7 +35,11 @@ export async function render(A, r, el) {
     const shown = list.filter(e => (S.cat === 'all' || catOf(e) === S.cat) && (!S.q || (e.title + ' ' + e.name + ' ' + e.description).toLowerCase().includes(S.q)));
     const used = e => (e.ways || [e]).map(w => mine.get(w.name)).find(Boolean);
     const n = list.filter(used).length;
+    // apps Connections counts that are not in this catalog (audit round 3: "uses none of the 10 apps" next to Connections'
+    // Apps 1, which was Code on people's computers): name them here so both pages agree
+    const extra = (cx?.rows || []).filter(x => x.type === 'app' && !list.some(e => (e.ways || [e]).some(w => w.name === (x.id || x.name))));
     el.innerHTML = head(esc(n ? `${A.agentName(agent)} uses ${wordsLow(n)} of the ${plural(list.length, 'app')} in the catalog.` : `${A.agentName(agent)} uses none of the ${plural(list.length, 'app')} in the catalog yet.`), 'An app gives the agent tools inside another service, like reading a CRM or posting in Slack. Connect asks only for what the app needs.')
+      + (extra.length ? `<a class="card ap-extra" href="${A.href('abilities', 'logins', 'apps')}">${icon('link')}<span class="two ab-grow"><span>${esc(extra.length === 1 ? `Also on Connections: ${plainName(extra[0].name)}.` : `Also on Connections: ${wordsLow(extra.length)} apps from outside the catalog.`)}</span><small>${esc(extra.length === 1 && extra[0].kind === 'code' ? 'Each person connects these apps inside Code on their own computer.' : 'They were added outside the catalog.')}</small></span>${icon('right', 'chev')}</a>` : '')
       + ctl(pick.html, cats.length > 1 ? scopes('apc', [['all', 'All', list.length], ...cats.map(c => [c, c, list.filter(e => catOf(e) === c).length])], S.cat) : '', ctlSearch('Find an app', S.q))
       + (shown.length ? `<div class="ap-grid">${shown.map(e => { const s = used(e); const st = s ? (s.enabled === false ? tag('Off', 'grey') : s.auth === 'oauth' && s.signed_in === false ? tag('Needs sign-in', 'cau') : tag('Connected', 'pos')) : '';
         return `<section class="card ap-card"><div class="ap-top">${logo(e.title || e.name, 32)}<span class="two ab-grow"><span>${esc(e.title || e.name)}</span><small>${esc(catOf(e))}</small></span>${st}</div><p>${esc(dot(e.description || ''))}</p>

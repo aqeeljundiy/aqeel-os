@@ -49,7 +49,9 @@ export async function render(A, r, el) {
     const T = L.total || {}, prev = (P.days || []).slice(0, Math.max(0, (P.days || []).length - (L.days || []).length)).reduce((s, d) => s + (d.usd || 0), 0);
     const ch = prev > 0 ? (T.usd - prev) / prev : null;
     const chats = U ? Object.values(U.byAgent || {}).reduce((s, a) => s + (a.chats || 0), 0) : null;
-    const read = (T.read || 0) + (T.cached || 0), reuse = read ? (T.cached || 0) / read : 0;
+    // reuse is the cached share of every token sent, the same split the table's "Where tokens go" shows, so it is the two
+    // numbers under it divided (21 Dec audit round 3: 79% over 71,3 jt of 92,9 jt, which is 77%)
+    const sent = (T.read || 0) + (T.cached || 0) + (T.written || 0), reuse = sent ? (T.cached || 0) / sent : 0;
     const span = days === 7 ? 'this week' : `in the last ${days} days`;
     const title = !T.calls ? `Your agents made no AI calls ${span}.`
       : `Your agents cost ${money(T.usd)} ${span}${ch == null ? '' : Math.abs(ch) < 0.005 ? ', the same as before' : `, ${pct(Math.abs(ch))} ${ch > 0 ? 'more' : 'less'} than ${days === 7 ? 'last week' : 'the days before'}`}.`;
@@ -60,7 +62,7 @@ export async function render(A, r, el) {
       // the change sits on the line under the figure, so every figure in the row starts at the same height
       { k: 'Cost', v: money(T.usd), sub: ch == null ? (T.est ? `${plural(T.est, 'call')} estimated` : 'At list prices') : `${chg((ch > 0 ? '+' : '−') + pct(Math.abs(ch)), Math.abs(ch) < 0.1 ? '' : ch > 0 ? 'neg' : 'pos')} than ${days === 7 ? 'last week' : 'before'}` },
       { k: 'Chats', v: chats == null ? '—' : n0(chats), sub: `${n0(T.calls)} AI calls` },
-      { k: 'Saved by reuse', v: pct(reuse), sub: `${big(T.cached || 0)} tokens read again from the cache` },
+      { k: 'Saved by reuse', v: pct(reuse), sub: `${big(T.cached || 0)} of ${big(sent)} tokens came from the cache` },
       { k: 'Text handled', v: big(T.tokens || 0), sub: 'Tokens in and out' },
     ]);
 
@@ -89,7 +91,9 @@ export async function render(A, r, el) {
       box('You today.', meToday(), {}),
       box('By person.', (L.person || []).length ? hbars((L.person || []).slice().sort((a, b) => b.usd - a.usd).slice(0, 6).map(p => [esc(p.key === '_work' ? 'Schedules and background work' : p.name), p.usd, plural(p.calls, 'call')]), money) : '<p class="sy-empty-line">No calls.</p>'),
     ];
-    el.innerHTML = head(title, sub) + tools() + `<div class="sy-stats">${st}</div>` + `<div class="sy-split"><div class="stack">${chart}${tbl}${sv}${schedCard}</div><div class="stack">${side.join('')}</div></div>`;
+    // the two columns end near the same height at 1440: token savings sits under the side cards, and spending by schedule
+    // takes the full width under both (21 Dec audit round 3: the right column ended halfway down the page)
+    el.innerHTML = head(title, sub) + tools() + `<div class="sy-stats">${st}</div>` + `<div class="sy-split"><div class="stack">${chart}${tbl}</div><div class="stack">${side.join('')}${sv}</div></div><div class="stack sy-after">${schedCard}</div>`;
     wireChart(el, cols, series, v => money(v));
     wireSort(el);
     A.crumb();
