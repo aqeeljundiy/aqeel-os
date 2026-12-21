@@ -6,7 +6,7 @@
 // A page is a module in ./pages exporting render(A, r, el): it draws into el (grey lines first, then the data) and may
 // return a function that runs when the page is left. r = { sec, page, arg, alive() }.
 import { picOf, picTile } from './cues.js';
-import { pageStart, pageLeave, forget } from './snap.js';
+import { pageStart, holdPage, pageLeave, forget } from './snap.js';
 import { icon, mark } from './icons.js';
 import { esc, initials, toneOf } from './fmt.js';
 import { wireSort, avatar, empty } from './ui.js';
@@ -379,12 +379,19 @@ async function render() {
     catch (e) { if (r.alive() && e.status !== 401) { console.error(e); page.innerHTML = failHtml(def.label.toLowerCase(), e); } }
     finally { loader.done(); }
   };
-  const soft = cur.soft && !(chatHop && !hopDir) && document.startViewTransition && document.visibilityState === 'visible' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const calm = cur.soft && document.visibilityState === 'visible' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const soft = calm && hopDir && document.startViewTransition;
+  // round 13 (owner, 22 Dec 2026: the fade between pages "is kind of buggy"; the line "crosses the sidebar"): the old page
+  // faded out to a blank page, then the new one faded in a second time, and the browser's page transition drew over the
+  // sidebar. Now the old page holds still until the new one is ready (at most 300 ms), then one 150 ms crossfade. Only the
+  // phone's push into and out of a chat keeps its slide. Full-screen pages (chat, help) change layout, so they swap at once.
+  const full = p => p && (p.sec.id === 'chat' || p.sec.id === 'help');
+  const held = calm && !chatHop && !full(prev) && !full(r) ? holdPage(page) : null;
   cur.soft = true;
   if (soft) { await swapPage(page, hopDir, () => cur.n === n, swapNow); if (!r.alive()) return; }
-  else swapNow();
+  else { page.innerHTML = ''; swapNow(); }
   scrollTo(0, 0);
-  pageStart(A, location.hash || '#/', page, def.label);
+  pageStart(A, location.hash || '#/', page, def.label, held);
   draw();
 }
 const noAgentHtml = () => {

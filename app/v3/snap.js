@@ -45,12 +45,36 @@ export function waitCards(root) {
   });
 }
 export const pageLeave = () => { if (live) live.stop(); };
-export function pageStart(A, key, page, label = 'this page') {
+// round 13: a still copy of the page you leave, kept on screen where it was until the next page is ready
+export function holdPage(page) {
+  if (!page.childElementCount) return null;
+  const main = page.parentElement, r = page.getBoundingClientRect();
+  const hold = document.createElement('div');
+  hold.className = 'page page-hold'; hold.inert = true; hold.setAttribute('aria-hidden', 'true');
+  hold.innerHTML = page.innerHTML;
+  hold.style.background = getComputedStyle(main).backgroundColor;
+  hold.style.left = (r.left - main.getBoundingClientRect().left) + 'px'; hold.style.width = r.width + 'px';
+  hold.dataset.y = r.top;   // its place on screen, kept after the window scrolls to the top
+  main.append(hold);
+  return hold;
+}
+const XF = 150;   // the crossfade, ms
+const HOLD = 300; // the longest the old page holds
+export function pageStart(A, key, page, label = 'this page', hold = null) {
   if (live) live.stop();
+  document.querySelectorAll('.page-hold').forEach(h => { if (h !== hold) h.remove(); });
+  if (hold) hold.style.top = (+hold.dataset.y - page.parentElement.getBoundingClientRect().top) + 'px';
+  // the old page goes in one crossfade with what is now on screen (the live page, its kept copy, or the preloader)
+  const letGo = () => {
+    if (!hold) return; const h = hold; hold = null;
+    const inn = snap || (pre ? null : page);
+    if (inn) { inn.classList.remove('xf-in'); void inn.offsetWidth; inn.classList.add('xf-in'); setTimeout(() => inn.classList.remove('xf-in'), XF + 50); }
+    h.classList.add('hold-out'); setTimeout(() => h.remove(), XF + 50);
+  };
   // the chat keeps its own list (pages/chat.js) and a chat changes while you look at it: no kept copy there
-  if (/^#\/?chat(\/|$)/.test(key)) return null;
+  if (/^#\/?chat(\/|$)/.test(key)) { hold?.remove(); return null; }
   const k = keep(A), t0 = Date.now();
-  let snap = null, pre = null, timers = [], obs = null, over = false, late = false;
+  let snap = null, pre = null, timers = [], obs = null, over = false, late = false, wasPre = false;
   const tick = document.querySelector('#bar-pre');
   // round 12 (board "Apps9 aqeelOS R12 Preloader"): no line over the page. A page with nothing to show has the mark in its
   // middle (it fades in after 300 ms, so a fast page never shows it); a kept page has a small mark by its name.
@@ -59,7 +83,7 @@ export function pageStart(A, key, page, label = 'this page') {
     pre.innerHTML = `<div class="pg-pre-in">${preMark(56)}${late
       ? `<span class="pg-pre-t">The AI box is slow to answer.</span><span class="pg-pre-s">Still trying after ${SLOW / 1e3} s.</span><button class="btn" type="button" data-retry>Try Again</button>`
       : `<span class="pg-pre-t">Loading ${esc(label)}.</span>`}</div>`;
-    page.classList.add('pg-wait');
+    page.classList.add('pg-wait'); wasPre = true;
   };
   const hidePre = () => { pre?.remove(); pre = null; page.classList.remove('pg-wait'); };
   // what the page shows while it loads: the whole page waits until it has words of its own; then each card that only has
@@ -80,9 +104,13 @@ export function pageStart(A, key, page, label = 'this page') {
   const finish = () => {
     if (over) return; over = true;
     timers.forEach(clearTimeout); obs?.disconnect();
+    const fromSnap = !!snap;
     snap?.remove(); snap = null; hidePre(); page.classList.remove('under-snap');
     if (tick) { tick.hidden = true; tick.innerHTML = ''; tick.removeAttribute('title'); }
-    // the live page fades in over 0.2 s (owner, 21 Dec 2026)
+    // round 13: one fade only. Ready while the old page holds: the crossfade. Over its own kept copy, which looks the same:
+    // no fade. After the preloader: the page fades in over 0.2 s (owner, 21 Dec 2026)
+    if (hold) { letGo(); return; }
+    if (fromSnap && !wasPre) return;
     page.classList.remove('page-in'); void page.offsetWidth; page.classList.add('page-in'); setTimeout(() => page.classList.remove('page-in'), 300);
   };
   const kept = k.get('page:' + key);
@@ -93,9 +121,11 @@ export function pageStart(A, key, page, label = 'this page') {
     snap.className = 'page page-snap'; snap.inert = true; snap.setAttribute('aria-hidden', 'true');
     snap.innerHTML = kept.v.html;
     page.before(snap); page.classList.add('under-snap');
+    letGo();   // the kept copy is ready at once: it takes over from the old page in the crossfade
     if (tick) { tick.innerHTML = preMark(20); tick.title = `Showing this page from ${hhmm(kept.at)}. Updating it now.`; tick.setAttribute('aria-label', tick.title); tick.hidden = false; }
   }
   look();
+  timers.push(setTimeout(letGo, HOLD));
   timers.push(setTimeout(() => {
     if (drawn(page)) return;
     late = true;

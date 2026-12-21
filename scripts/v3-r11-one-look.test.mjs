@@ -18,7 +18,7 @@ test('leaving Chat keeps its layout, top bar and title until the next page clear
   const head = app.slice(app.indexOf('async function render() {'), app.indexOf('const swapNow = () => {'));
   assert.doesNotMatch(head, /A\.bar\(''\)|classList\.toggle\('full'/, 'the old page loses its bar or layout before it is cleared');
   assert.match(app, /page\.innerHTML = ''; if \(onClear\) onClear\(\); \};/);
-  assert.match(app, /else swapNow\(\);\n  scrollTo\(0, 0\);/);
+  assert.match(app, /else \{ page\.innerHTML = ''; swapNow\(\); \}\n  scrollTo\(0, 0\);/);
 });
 
 test('swapPage runs the clear step once, at the moment the old page goes', async () => {
