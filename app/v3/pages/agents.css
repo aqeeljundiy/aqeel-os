@@ -343,3 +343,10 @@ select.input { padding-right: 28px; }
 }
 .ag-mem .card-head h3 { flex: 1 1 200px; min-width: 0; }
 .ag-note-ed textarea { field-sizing: content; min-height: 44px; }   /* each note shows whole, at any width */
+
+/* round 6 (board "R6 Phone Edges"): every agent is one row of the same height; a long job line ends in "…" instead of
+   making its row taller than the others */
+.rows > .r.ag-prow { min-height: 64px; }
+.rows > .r.ag-prow > .two { min-width: 0; }
+.rows > .r.ag-prow > .two > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rows > .r.ag-prow > .tag, .rows > .r.ag-prow > .ag-chev { flex: none; }

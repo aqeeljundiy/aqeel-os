@@ -451,7 +451,7 @@
   .cx-lt .search { height: 44px; }
   .cx-lt .search input, .cx-ren .input { font-size: 16px; }
   .cx-lt .scope { height: 40px; }
-  .cx-rows { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .cx-rows { padding-bottom: calc(var(--tabs-b) + 80px); }
   .cx-ra, .cx-row .cx-ra { min-height: 56px; padding-right: 52px; } /* round 3: the row ⋯ has its own 44 px column; .cx-row .cx-ra used to win and put it on the title and time */
   .cx-title { font-size: 15px; }
   .cx-r2 { font-size: 13px; }
@@ -462,7 +462,7 @@
   .cx-phead b { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; } /* round 2: left, like every other page title */
   .cx-phead .icbtn { width: 44px; height: 44px; }
   .cx-tin { padding: 16px 16px 12px; gap: 20px; }
-  .cx-dock { padding: 0 12px calc(12px + env(safe-area-inset-bottom)); }
+  .cx-dock { padding: 0 12px var(--tabs-b); }   /* round 6: 12 px from the sides, 20 above the bottom, like the tab bar */
   .cx-bub { max-width: 88%; font-size: 15px; }
   .cx-md { font-size: 15px; }
   .cx-a { gap: 10px; }
@@ -482,7 +482,7 @@
   .cx-rb-r [data-rb=stop] { display: none; }
   .cx-rb-r .btn:not([data-rb=stop]) { width: auto; padding: 0 14px; white-space: nowrap; }
   .cx-rb-x { width: 44px; height: 44px; }
-  .cx-comp { padding: 4px; border-radius: 24px; }
+  .cx-comp { padding: 4px; border-radius: var(--r-dock); }
   .cx-inrow .cx-plus-ph, .cx-inrow .cx-send-ph { display: grid; width: 44px; height: 44px; border-radius: 50%; }
   .cx-send-ph { background: var(--ink); color: #fff; }
   .cx-inrow { align-items: flex-end; gap: 4px; }

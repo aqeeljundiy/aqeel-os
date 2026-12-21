@@ -1214,19 +1214,23 @@ html.dark .bnr-x:hover { background: #ffffff14; }
   .bnr-t { flex: 1 1 calc(100% - 64px); }
   .bnr .btn { height: 36px; }
   .bnr-x { width: 44px; height: 44px; margin: -6px 0; }
-  .tabs { left: 0; right: 0; bottom: 0; transform: none; width: auto; height: calc(64px + env(safe-area-inset-bottom)); padding: 0 0 env(safe-area-inset-bottom); gap: 0; border-radius: 0; background: var(--card); backdrop-filter: none; box-shadow: 0 -1px 0 var(--line); }
+  /* round 6 (board "R6 Phone Edges"): a pill 16 px from the sides, its ends beside the screen's round corners, the home bar clear under it */
+  .tabs { left: 16px; right: 16px; bottom: var(--tabs-b); transform: none; width: auto; height: 64px; padding: 6px; gap: 4px; border-radius: 999px; background: #fffffff2; backdrop-filter: blur(12px); box-shadow: 0 0 0 1px var(--ring), var(--sh-pop); }
   html.dark .tabs { background: var(--card); }
-  .tab { border-radius: 0; color: var(--ink3); }
+  .tab { border-radius: 999px; color: var(--ink3); }
   .tab[aria-current="page"] { color: var(--ink); }
-  .tab-pill { display: none; }
-  .page { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
-  .toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .page { padding-bottom: calc(var(--tabs-b) + 80px); }
+  .toasts { bottom: calc(var(--tabs-b) + 76px); }
   .pop.as-sheet { max-height: 80dvh; }
   .pop.as-sheet .pop-item.tall { min-height: 52px; }
   .pop.as-sheet .pop-search { height: 44px; margin: 4px 4px 8px; }
   .pop.as-sheet .sheet-t { font-size: 13px; padding: 8px 12px 4px; }
   .more-sheet .cmd-group { padding: 12px 12px 4px; }
   .drawer { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 90dvh; border-radius: var(--r-panel) var(--r-panel) 0 0; }
+  /* round 6 (board "R6 Phone Corner Rules"): sheets float 8 px off the edges with the screen's corner less 8 */
+  .side.sheet, .pop.as-sheet, .drawer { left: 8px !important; right: 8px; bottom: 8px; border-radius: var(--r-sheet); }
+  .side.sheet { padding-bottom: var(--sheet-pb); }
+  .pop.as-sheet { padding-bottom: var(--sheet-pb) !important; }
   .st-acts .btn, .st-acts .txtbtn { height: 44px; }
   .st-opt { min-height: 44px; }
   .nt-x { opacity: 1; width: 44px; height: 44px; top: 4px; right: -12px; }
@@ -1239,7 +1243,7 @@ html.dark .bnr-x:hover { background: #ffffff14; }
   .si-links .txtbtn { height: 44px; }
   .code-box { height: 48px; font-size: 20px; }
   .no-agent { min-height: calc(100dvh - var(--bar-h) - 120px); padding: 0 16px; }
-  .offline { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .offline { padding-bottom: calc(var(--tabs-b) + 80px); }
 }
 @media (max-width: 640px) {
   input, select, textarea, .pop-search input, .cmd input { font-size: 16px; }
@@ -1370,3 +1374,14 @@ html.rail .nav-item > .count, html.rail .nav-item > .count.hot { display: none !
 }
 @keyframes fold-in { from { opacity: 0; transform: translateY(-4px); } }
 .sk-note.sk-top { padding: 0 0 12px; }
+
+/* ---------- phones, round 6 (21 Dec 2026, owner: "the rounded corners of my iPhone versus the gaps ... not neat") ----------
+   Boards "Apps9 aqeelOS R6 Phone ...". An iPhone screen's corners are about 55 px round and its home bar takes the
+   bottom 34 px (env(safe-area-inset-bottom)). A part floating near those corners takes 55 less its gap as its corner.
+   On a phone with square corners and no home bar the inset is 0 and every value falls back to the plain one. */
+:root {
+  --tabs-b: max(8px, calc(env(safe-area-inset-bottom) - 14px));            /* 20 px on an iPhone, 8 px elsewhere */
+  --r-sheet: max(var(--r-panel), calc(env(safe-area-inset-bottom) + 13px)); /* 47 px = 55 less the 8 px gap */
+  --r-dock: max(24px, calc(env(safe-area-inset-bottom) + 9px));             /* 43 px = 55 less the 12 px gap */
+  --sheet-pb: max(16px, calc(env(safe-area-inset-bottom) - 16px));          /* the last row clears the home bar */
+}
