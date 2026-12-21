@@ -160,8 +160,9 @@ async function knownApps(a){const own=appNames(await readConfig(a).catch(()=>nul
      if(!Array.isArray(prot)){prot=[];await writeJsonAtomic(pf,prot).catch(()=>{})}
      const pset=new Set([...prot,...String(process.env.SSH_PROTECTED_FP||'').split(',').map(x=>x.trim()).filter(Boolean)]);
      return {lines,keys,list:keys.map(k=>({type:k.type,name:k.name,fp:k.fp,protected:pset.has(k.fp)}))}};
-    // the user people sign in as (shown in "How to connect"): set here, else SSH_USER, else the user aqeelOS runs as
-    const sf=path.join(DATA,'ssh-settings.json'),sshUser=async()=>(await readFile(sf,'utf8').then(JSON.parse).catch(()=>({}))).user||env.SSH_USER||(()=>{try{return userInfo().username}catch{return 'root'}})();
+    // the user people sign in as (shown in "How to connect"): set here, else SSH_USER, else the user aqeelOS runs as on the
+    // box. Off the box (a dev PC) that last one is the PC's own account, never the box's: then none is sent and the page says so.
+    const sf=path.join(DATA,'ssh-settings.json'),sshUser=async()=>(await readFile(sf,'utf8').then(JSON.parse).catch(()=>({}))).user||env.SSH_USER||(LIVE_APP?(()=>{try{return userInfo().username}catch{return 'root'}})():'');
     if(req.method==='GET')return send(res,200,{keys:(await read()).list,host:SSH_HOST,port:SSH_PORT,user:await sshUser()}),true;
     let b={};try{b=JSON.parse(await readBody(req,16384))}catch{}
     if(req.method==='PUT'&&'user' in b){const un=String(b.user||'').trim();if(un&&!/^[a-z_][a-z0-9_-]{0,31}$/.test(un))return send(res,400,{error:'Use a Linux user name: small letters, numbers, dashes or underscores.'}),true;await writeJsonAtomic(sf,{user:un});return send(res,200,{user:await sshUser()}),true}

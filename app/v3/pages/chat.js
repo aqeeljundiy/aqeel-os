@@ -1,0 +1,248 @@
+// Chat (boards "Apps10 aqeelOS Chat": Thread, Chat list, Replies, Formatting, Composer, Run, Secrets, Start, Manage
+// chats, Phone; frame boards "Live Screen" and "Browser Side Panel"). The chat list runs the full height on the left
+// (New Chat, search, Chats / Scheduled runs / All, pinned and day groups, Manage chats at the foot); the open chat fills
+// the rest under the header bar, which carries the agent's screen, my browser, the agent picker and the chat's menu.
+// Addresses: #/chat (a new chat with the last agent; the list on a phone), #/chat/<agent>/<chat id>, #/chat/<agent>/new,
+// #/chat/manage. The parts live in chat-thread.js (one chat), chat-composer.js, chat-md.js, chat-screen.js,
+// chat-manage.js and chat-ui.js. Chats come from each agent's engine (/hapi /sessions); rename PATCH /hapi /sessions/<id>,
+// delete DELETE /gapi /api/sessions/<id> (else /hapi), fork POST /gapi /api/sessions/<id>/fork, export /hapi /sessions/<id>/export.
+import { icon } from '../icons.js';
+import { esc, when, sentence, n0, plural } from '../fmt.js';
+import { empty, sk } from '../ui.js';
+import { AUTO, srcName, listMenu, menu, row, ring, cssReady } from './chat-ui.js';
+import { openChat, LIVE } from './chat-thread.js';
+import { openScreen, screenContext } from './chat-screen.js';
+import { renderManage } from './chat-manage.js';
+
+const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } } };
+const S = { rows: null, totals: 0, scope: ls.get('aq3-chat-scope', 'chats'), q: '', agent: ls.get('aq3-chat-agent', ''), err: null, at: 0 };
+const strip = s => String(s || '').replace(/^\[Use these tools for this:[^\]]*\]\s*/, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/\n?\[Attached file: [^\]]+\]/g, '').trim();
+const titleOf = s => sentence(s.title || s.preview || 'A chat with no title');
+const pinned = () => ls.get('aq3-pinned', []);
+const seen = () => ls.get('aq3-seen', {});
+
+// what you can do to a chat, from its row, its menu or Manage chats
+export function chatActions(A, hooks = {}) {
+  const ref = s => encodeURIComponent(s.id);
+  return {
+    async rename(s, title) {
+      if (title === undefined && hooks.renameInPlace && hooks.renameInPlace(s)) return false;
+      const v = title ?? await A.prompt({ title: 'Rename this chat.', label: 'Name', value: s.title || '' });
+      if (!v) return false;
+      const ok = await A.act(null, () => A.h(`/sessions/${ref(s)}`, s.agent, { method: 'PATCH', body: { title: v } }), 'Renamed.');
+      if (ok === undefined) return false;
+      s.title = v; hooks.changed && hooks.changed(s); return true;
+    },
+    pin(s) { const l = pinned(), k = s.agent + '|' + s.id, on = l.includes(k); ls.set('aq3-pinned', on ? l.filter(x => x !== k) : [k, ...l]); A.toast(on ? 'Unpinned.' : 'Pinned to the top of the list.'); hooks.changed && hooks.changed(s); },
+    async fork(s) {
+      const j = await A.act(null, () => A.g(`/api/sessions/${ref(s)}/fork`, s.agent, { body: {} }));
+      const id = j && (j.session?.id || j.id);
+      if (id) { A.toast('Copied into a new chat.'); S.rows = null; A.go(A.href('chat', s.agent, id)); }
+    },
+    async exportJson(s) {
+      await A.act(null, async () => {
+        const r = await A.h(`/sessions/${ref(s)}/export`, s.agent, { raw: true });
+        const b = await r.blob(), u = URL.createObjectURL(b), a = document.createElement('a');
+        a.href = u; a.download = (s.title || s.id).replace(/[^\w.-]+/g, '-').slice(0, 60) + '.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000);
+      }, 'Exported.');
+    },
+    async del(s) {
+      const n = s.message_count;
+      if (!await A.confirm({ title: 'Delete this chat?', body: `${titleOf(s).replace(/\.$/, '')}${n != null ? ', ' + plural(n, 'message') : ''}. ${A.agentName(s.agent)} keeps what it learned.`, yes: 'Delete Chat', no: 'Cancel', danger: false })) return false;
+      const ok = await A.act(null, async () => { try { await A.g(`/api/sessions/${ref(s)}`, s.agent, { method: 'DELETE' }); } catch (x) { if (x.status !== 404 && !/not.?found/i.test(x.message)) throw x; await A.h(`/sessions/${ref(s)}`, s.agent, { method: 'DELETE' }); } return true; }, 'Chat deleted.');
+      if (!ok) return false;
+      LIVE.delete(s.agent + '|' + s.id);
+      if (S.rows) S.rows = S.rows.filter(x => !(x.id === s.id && x.agent === s.agent));
+      hooks.deleted && hooks.deleted(s); return true;
+    },
+  };
+}
+
+export async function render(A, r, el) {
+  await cssReady(A, 'chat');
+  if (!r.alive()) return;
+  const html = document.documentElement;
+  const [a0, a1] = r.arg;
+  if (a0 === 'manage' && !A.agents.includes('manage')) {
+    html.classList.remove('cx-on', 'cx-thread');
+    return renderManage(A, r, el, chatActions(A));
+  }
+  let agent = a0 && A.agents.includes(a0) ? a0 : null;
+  const sid = agent && a1 && a1 !== 'new' ? a1 : null;
+  const phone = A.phone();
+  if (!agent) agent = S.agent && A.agents.includes(S.agent) ? S.agent : A.agents[0];
+  if (a0 && agent !== S.agent) { S.agent = agent; ls.set('aq3-chat-agent', agent); }
+  const showThread = !phone || !!a0;
+  html.classList.add('cx-on'); html.classList.toggle('cx-thread', phone && !!a0);
+  el.innerHTML = `<div class="cx${phone && showThread ? ' open' : ''}">
+    <aside class="cx-list" aria-label="Chats">
+      <div class="cx-lh"><a class="btn btn-dark" href="${A.href('chat', agent, 'new')}">${icon('plus')}<span>New Chat</span></a><span class="grow"></span><button class="icbtn" type="button" data-l="refresh" aria-label="Load the list again" title="Load the list again">${icon('refresh')}</button></div>
+      <div class="cx-lt"><label class="search">${icon('search')}<input type="search" id="cx-q" placeholder="Search chats" aria-label="Search chats" autocomplete="off" value="${esc(S.q)}"></label>
+        <div class="scopes" role="tablist" aria-label="Which chats">${[['chats', 'Chats'], ['runs', 'Scheduled runs'], ['all', 'All']].map(([v, l]) => `<button type="button" role="tab" class="scope" data-scope="${v}" aria-selected="${S.scope === v}">${l}</button>`).join('')}</div></div>
+      <div class="cx-rows" id="cx-rows"></div>
+      <a class="cx-lf" href="#/chat/manage">${icon('archive')}<span>Manage chats</span><span class="cx-total num" id="cx-total"></span>${icon('right', 'chev')}</a>
+    </aside>
+    <div class="cx-main"><div class="cx-phead" hidden></div><div class="cx-body"><div class="cx-host"></div></div></div>
+  </div>`;
+  const root = el.querySelector('.cx'), rowsEl = root.querySelector('#cx-rows'), body = root.querySelector('.cx-body'), host = root.querySelector('.cx-host'), phead = root.querySelector('.cx-phead');
+  let chat = null, renaming = null, chatTitle = '';
+
+  // ---------- the list ----------
+  const rowOf = (ag, id) => (S.rows || []).find(x => x.agent === ag && x.id === id);
+  const stateOf = s => {
+    const C = LIVE.get(s.agent + '|' + s.id);
+    if (C?.run && !C.run.done) return C.run.ai?.approval && !C.run.ai.approval.resolved ? 'you' : 'run';
+    return s.is_active && Date.now() / 1000 - (s.last_active || 0) < 180 ? 'run' : '';
+  };
+  // round 3: no source tile (it was the same globe on every row); a chat from another channel says so in its subline
+  const WEB = ['web', 'api_server'];
+  const rowHtml = s => {
+    const k = s.agent + '|' + s.id, st = stateOf(s), pin = pinned().includes(k), cur = s.agent === agent && s.id === sid;
+    const sn = seen()[k], unread = sn != null && s.message_count > sn && !cur ? s.message_count - sn : 0;
+    const sub = s.person ? `${s.person}'s chat with ${A.agentName(s.agent)}` : `${A.agentName(s.agent)}${st === 'you' ? ', waiting for you' : AUTO.includes(s.source) ? (S.scope !== 'runs' ? ', scheduled run' : '') : WEB.includes(s.source || 'web') ? '' : ' on ' + srcName(s.source)}`;
+    const mark = st === 'run' ? ring(14) : st === 'you' ? `<span class="cx-mk cau">${icon('key')}</span>` : unread ? `<span class="cx-unread num">${unread}</span>` : pin ? `<span class="cx-mk">${icon('star')}</span>` : '';
+    if (renaming === k) return `<div class="cx-ren" data-k="${esc(k)}"><input class="input" value="${esc(s.title || '')}" aria-label="New name for this chat" spellcheck="false"><small>Enter saves, Esc cancels.</small></div>`;
+    return `<div class="cx-row${cur ? ' on' : ''}" data-k="${esc(k)}"><a class="cx-ra" href="${A.href('chat', s.agent, s.id)}"${cur ? ' aria-current="page"' : ''}><span class="cx-rt"><span class="cx-r1"><span class="cx-title">${esc(titleOf(s))}</span><span class="cx-rm">${mark}</span></span><span class="cx-r2"><span>${esc(sub)}</span><span class="num${st === 'run' ? ' now' : ''}">${st === 'run' ? 'Now' : esc(when(s.last_active || s.started_at))}</span></span></span></a><button class="icbtn cx-rmore" type="button" data-more aria-label="More for ${esc(titleOf(s))}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></div>`;
+  };
+  const group = s => {
+    if (pinned().includes(s.agent + '|' + s.id)) return 'Pinned.';
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    const d = new Date((s.last_active || s.started_at || 0) * 1000); d.setHours(0, 0, 0, 0);
+    const days = Math.round((t0 - d) / 864e5);
+    return days <= 0 ? 'Today.' : days === 1 ? 'Yesterday.' : days < 7 ? 'Previous 7 days.' : 'Older.';
+  };
+  const drawList = () => {
+    root.querySelector('#cx-total').textContent = S.rows ? n0(S.totals) : '';
+    if (S.err && !S.rows) { rowsEl.innerHTML = `<div class="cx-lempty">${empty('Could not load the chats.', esc(S.err), 'warn', 'cau', `<button class="btn" type="button" data-l="refresh">Try Again</button>`)}</div>`; return; }
+    if (!S.rows) { rowsEl.innerHTML = `<div class="cx-lsk">${Array.from({ length: 6 }, () => `<div class="cx-sk-row"><span class="sk" style="width:28px;height:28px;border-radius:8px"></span><span class="cx-sk-l">${sk(70)}${sk(40)}</span></div>`).join('')}</div>`; return; }
+    const q = S.q.trim().toLowerCase();
+    const pins = pinned();
+    const rows = S.rows.filter(s => !q || (titleOf(s) + ' ' + A.agentName(s.agent)).toLowerCase().includes(q))
+      .sort((a, b) => { const pa = pins.indexOf(a.agent + '|' + a.id), pb = pins.indexOf(b.agent + '|' + b.id); if (pa >= 0 || pb >= 0) return (pa < 0 ? 1e9 : pa) - (pb < 0 ? 1e9 : pb); return (b.last_active || b.started_at || 0) - (a.last_active || a.started_at || 0); });
+    if (!rows.length) {
+      rowsEl.innerHTML = `<div class="cx-lempty">${q ? empty(`No chat has ${esc(S.q.trim())} in its title.`, 'Search inside every chat on Manage chats.', 'search', '', `<a class="btn" href="#/chat/manage">Search Inside Chats</a>`)
+        : empty(S.scope === 'runs' ? 'No scheduled runs yet.' : 'No chats yet.', S.scope === 'runs' ? 'Runs that schedules open show here.' : `Start one with New Chat, or message ${esc(A.agentName(agent))} on Telegram.`, S.scope === 'runs' ? 'calendar' : 'chat', '', S.scope === 'runs' ? '' : `<a class="btn" href="${A.href('chat', agent, 'new')}">New Chat</a>`)}</div>`;
+      return;
+    }
+    let g = '';
+    rowsEl.innerHTML = rows.slice(0, 300).map(s => { const gg = group(s); return (gg !== g ? `<div class="cx-day">${(g = gg)}</div>` : '') + rowHtml(s); }).join('');
+    const ren = rowsEl.querySelector('.cx-ren input'); if (ren) { ren.focus(); ren.select(); }
+  };
+  const loadList = async () => {
+    const q = { limit: 60, offset: 0, order: 'recent', ...(S.scope === 'chats' ? { exclude_sources: AUTO.join(',') } : S.scope === 'runs' ? { sources: AUTO.join(',') } : {}) };
+    let total = 0, errs = 0, err = null;
+    const got = await Promise.all(A.agents.map(a => A.h('/sessions', a, { q }).then(j => { total += j.total ?? (j.sessions || []).length; return (j.sessions || []).map(s => ({ ...s, agent: a, title: strip(s.title), preview: strip(s.preview) })); }).catch(e => { errs++; err = e; return []; })));
+    if (!r.alive()) return;
+    if (errs === A.agents.length && errs) { S.err = err.message || 'The AI box did not answer.'; drawList(); return; }
+    S.err = null; S.totals = total; S.at = Date.now();
+    S.rows = got.flat();
+    if (!renaming) drawList();
+    A.setCount('chat', S.rows.filter(s => stateOf(s) === 'you').length, true);
+    if (sid) { const s = rowOf(agent, sid); if (s) { const m = seen(); m[agent + '|' + sid] = s.message_count; ls.set('aq3-seen', m); setCrumb(); } }
+  };
+  const tick = setInterval(() => { if (document.visibilityState === 'visible') loadList(); }, 20000);
+
+  // ---------- list clicks: scopes, refresh, row menus, renaming in place ----------
+  const actions = chatActions(A, {
+    renameInPlace: s => { if (phone || !rowsEl.querySelector(`[data-k="${CSS.escape(s.agent + '|' + s.id)}"]`)) return false; renaming = s.agent + '|' + s.id; drawList(); return true; },
+    changed: s => { drawList(); if (s.agent === agent && s.id === sid) setCrumb(); },
+    deleted: s => { if (s.agent === agent && s.id === sid) A.go(A.href('chat', agent, 'new')); else drawList(); },
+  });
+  const rowMenu = (btn, s) => listMenu(btn, [
+    { label: 'Rename', icon: 'note', run: () => actions.rename(s) },
+    { label: pinned().includes(s.agent + '|' + s.id) ? 'Unpin' : 'Pin', icon: 'star', run: () => actions.pin(s) },
+    { label: 'Fork', icon: 'forward', run: () => actions.fork(s) },
+    { label: 'Export JSON', icon: 'upload', run: () => actions.exportJson(s) },
+    '-', { label: 'Delete', icon: 'trash', danger: true, run: () => actions.del(s) },
+  ], { width: 200, beside: true });
+  const rowFor = n => { const k = n.closest('[data-k]')?.dataset.k; if (!k) return null; const [a, ...id] = k.split('|'); return rowOf(a, id.join('|')); };
+  root.querySelector('.cx-list').addEventListener('click', e => {
+    const sc = e.target.closest('[data-scope]');
+    if (sc) { S.scope = sc.dataset.scope; ls.set('aq3-chat-scope', S.scope); root.querySelectorAll('[data-scope]').forEach(x => x.setAttribute('aria-selected', x === sc)); S.rows = null; drawList(); loadList(); return; }
+    if (e.target.closest('[data-l="refresh"]')) { S.rows = null; drawList(); loadList(); return; }
+    const m = e.target.closest('[data-more]'); if (m) { const s = rowFor(m); if (s) rowMenu(m, s); }
+  });
+  rowsEl.addEventListener('contextmenu', e => { const s = rowFor(e.target); if (!s || renaming) return; e.preventDefault(); rowMenu(e.target.closest('.cx-row').querySelector('[data-more]'), s); });
+  rowsEl.addEventListener('keydown', async e => {
+    const i = e.target.closest('.cx-ren input'); if (!i) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); renaming = null; drawList(); }
+    if (e.key === 'Enter') { e.preventDefault(); const s = rowFor(i), v = i.value.trim(); renaming = null; if (s && v && v !== s.title) await actions.rename(s, v); drawList(); }
+  });
+  rowsEl.addEventListener('focusout', e => { if (e.target.closest('.cx-ren') && renaming) { renaming = null; setTimeout(drawList, 0); } });
+  root.querySelector('#cx-q').addEventListener('input', e => { S.q = e.target.value; drawList(); });
+
+  // ---------- the header bar: the agent's screen, my browser, the agent picker, the chat's menu ----------
+  const setCrumb = () => { const s = sid && rowOf(agent, sid); A.crumb(s ? titleOf(s) : chatTitle || (sid ? 'Chat' : 'New chat')); drawPhoneHead(); };
+  // the agent's screen and my browser sit in the frame's top bar on every page (frame.js, chat-screen.js)
+  const drawBar = () => {
+    const bar = A.bar(`<button class="btn cx-agent" type="button" data-b="agent" aria-haspopup="menu" aria-expanded="false" aria-label="Agent: ${esc(A.agentName(agent))}">${icon('users')}<span>${esc(A.agentName(agent))}</span>${icon('down', 'chev')}</button>
+      <button class="icbtn" type="button" data-b="more" aria-haspopup="menu" aria-expanded="false" aria-label="More for this chat" title="More for this chat">${icon('more')}</button>`);
+    bar.onclick = e => {
+      const b = e.target.closest('[data-b]'); if (!b) return;
+      if (b.dataset.b === 'agent') agentMenu(b);
+      else if (b.dataset.b === 'more') chatMenu(b);
+    };
+  };
+  // the agent menu: find an agent, the agents, then Manage agents
+  const agentMenu = b => {
+    const pick = a => { S.agent = a; ls.set('aq3-chat-agent', a); A.go(A.href('chat', a, 'new')); };
+    const rows = q => A.agents.filter(a => !q || (A.agentName(a) + ' ' + (A.agentTitle(a) || '')).toLowerCase().includes(q)).map(a => row({ label: A.agentName(a), sub: A.agentTitle(a) || '', on: a === agent }, A.agents.indexOf(a))).join('') || '<p class="cx-menu-none">No agent has that name.</p>';
+    menu(b, `<label class="search cx-menu-find">${icon('search')}<input type="search" placeholder="Find an agent" aria-label="Find an agent" autocomplete="off"></label><div class="cmd-group">Chat with.</div><div class="cx-menu-rows">${rows('')}</div><div class="pop-sep"></div>${row({ label: 'Manage agents', icon: 'settings' }, 'manage')}`, (el, close) => {
+      const list = el.querySelector('.cx-menu-rows'), q = el.querySelector('input');
+      q.addEventListener('input', () => { list.innerHTML = rows(q.value.trim().toLowerCase()); });
+      q.addEventListener('keydown', e => { if (e.key === 'Enter') { const f = list.querySelector('[data-i]'); if (f) { close(); pick(A.agents[+f.dataset.i]); } } });
+      el.addEventListener('click', e => { const x = e.target.closest('[data-i]'); if (!x) return; close(); if (x.dataset.i === 'manage') A.go('#/agents'); else pick(A.agents[+x.dataset.i]); });
+      if (!A.phone()) setTimeout(() => q.focus(), 0);
+    }, { role: 'menu', width: 280, alignLeft: false, label: 'Choose an agent' });
+  };
+  const chatMenu = b => {
+    const s = sid && (rowOf(agent, sid) || { id: sid, agent, title: chatTitle });
+    listMenu(b, s ? [
+      { label: 'Rename', icon: 'note', run: () => actions.rename(s) },
+      { label: pinned().includes(agent + '|' + sid) ? 'Unpin' : 'Pin', icon: 'star', run: () => actions.pin(s) },
+      { label: 'Fork', icon: 'forward', run: () => actions.fork(s) },
+      { label: 'Export JSON', icon: 'upload', run: () => actions.exportJson(s) },
+      { label: 'Manage chats', icon: 'archive', run: () => A.go('#/chat/manage') },
+      '-', { label: 'Delete', icon: 'trash', danger: true, run: () => actions.del(s) },
+    ] : [{ label: 'Manage chats', icon: 'archive', run: () => A.go('#/chat/manage') }], { width: 200, alignLeft: false });
+  };
+  const drawPhoneHead = () => {
+    if (!(phone && a0)) { phead.hidden = true; return; }
+    phead.hidden = false;
+    const s = sid && rowOf(agent, sid);
+    phead.innerHTML = `<a class="icbtn" href="#/chat" aria-label="All chats">${icon('back')}</a><b>${esc(s ? titleOf(s) : chatTitle || (sid ? 'Chat' : 'New chat'))}</b><button class="icbtn" type="button" data-b="more" aria-label="More for this chat" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button>${A.bellHtml ? A.bellHtml('data-b="bell"') : ''}`;
+    phead.querySelector('[data-b=more]').onclick = e => chatMenu(e.currentTarget);
+    // round 2: the open chat on a phone had no bell, unlike every other page
+    phead.querySelector('[data-b=bell]').onclick = () => A.openBell?.();
+  };
+
+  // ---------- the open chat ----------
+  drawList();
+  if (showThread) {
+    drawBar(); setCrumb();
+    chat = openChat(A, r, host, {
+      agent, sid, row: sid ? rowOf(agent, sid) : null, actions,
+      title: () => chatTitle || (sid && rowOf(agent, sid)?.title) || '',
+      onCreated: (id, text) => { chatTitle = sentence(String(text || '').replace(/\s+/g, ' ').slice(0, 80)); A.crumb(chatTitle || 'Chat'); drawPhoneHead(); if (S.rows) S.rows.unshift({ id, agent, title: '', preview: text, source: 'api_server', started_at: Date.now() / 1000, last_active: Date.now() / 1000, message_count: 1 }); drawList(); setTimeout(loadList, 1500); },
+      onChanged: () => { drawList(); clearTimeout(S.lt); S.lt = setTimeout(() => r.alive() && loadList(), 1200); },
+    });
+    screenContext({ A, agent, sid: () => (chat ? chat.sid() : sid) || '', title: () => chatTitle || (sid && rowOf(agent, sid)?.title) || '' });
+    // words sent here from another page (Custom Prompt, Ask to Retry) wait in the composer of a new chat
+    if (!sid && A.takePrompt) { const t = A.takePrompt(agent); if (t) chat.setText(t); }
+    // the chat's name in the header renames it
+    const crumb = document.querySelector('#crumb');
+    if (crumb && sid) { crumb.onclick = e => { const last = crumb.lastElementChild || crumb; if (e.target === last || last.contains(e.target)) { const s = rowOf(agent, sid) || { id: sid, agent, title: chatTitle }; actions.rename(s); } }; crumb.title = 'Click the name to rename this chat'; }
+  } else { A.crumb(); A.bar(''); drawPhoneHead(); }
+  // the command bar's Use my browser opens your own browser beside the chat
+  const useMine = { label: 'Use my browser', ic: 'globe', run: () => openScreen(A, 'mine', { agent }) };
+  A.commands = (A.commands || []).filter(c => c.label !== useMine.label); A.commands.push(useMine);
+  if (!S.rows || Date.now() - S.at > 5000) loadList(); else setTimeout(loadList, 400);
+
+  return () => {
+    clearInterval(tick); clearTimeout(S.lt); chat && chat.leave(); screenContext(null);
+    A.commands = (A.commands || []).filter(c => c !== useMine);
+    const cr = document.querySelector('#crumb'); if (cr) { cr.onclick = null; cr.removeAttribute('title'); }
+    html.classList.remove('cx-on', 'cx-thread');
+    const bar = document.querySelector('#bar-extra'); if (bar) bar.onclick = null;
+  };
+}

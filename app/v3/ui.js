@@ -1,0 +1,112 @@
+// The parts every aqeelOS page is built from, drawn from the ElkiyaCraft boards "Apps9 aqeelOS": the page head, the row of
+// figures, cards, scopes, tables (two-line rows, sorting, columns that step back on narrow cards), tags, avatars, switches,
+// meters, key-value lists for side panels, empty states and grey loading lines.
+import { icon } from './icons.js';
+import { esc, initials, toneOf } from './fmt.js';
+
+export const head = (title, sub) => `<div class="head"><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div>`;
+
+// The row of figures: [{ k, v, chg, tone, href, sub }]
+export const stats = cells => `<div class="card stats" style="--n:${cells.length}">${cells.map(c => {
+  const tag = c.href ? 'a' : 'div';
+  return `<${tag} class="stat"${c.href ? ` href="${esc(c.href)}"` : ''}><span class="k">${c.k}</span><span class="fig"><span class="num${c.tone ? ' ' + c.tone : ''}">${c.v}</span>${c.chg || ''}</span>${c.sub ? `<span class="sub">${c.sub}</span>` : ''}</${tag}>`;
+}).join('')}</div>`;
+// a change chip: tone pos (green), neg (red) or plain grey
+export const chg = (text, tone) => (text ? `<span class="chg"${tone ? ` data-tone="${tone}"` : ''}>${text}</span>` : '');
+
+export function card(title, content, o = {}) {
+  return `<section class="card${o.cls ? ' ' + o.cls : ''}"${o.id ? ` id="${o.id}"` : ''}>${title != null ? `<div class="card-head"><h3>${title}</h3>${o.right || ''}</div>` : ''}${o.flush ? content : `<div class="card-body">${content}</div>`}${o.foot ? `<div class="card-foot">${o.foot}</div>` : ''}</section>`;
+}
+export const tag = (text, tone) => `<span class="tag"${tone ? ` data-tone="${tone}"` : ''}>${esc(text)}</span>`;
+export const count = (n, hot) => `<span class="count${hot ? ' hot' : ''}">${n}</span>`;
+// scopes: a row of chips that pick what a list shows, each with its count: [[value, label, n]]
+export const scopes = (name, items, on) => `<div class="scopes" role="tablist" data-scope="${name}">${items.map(([v, l, n]) => `<button type="button" role="tab" class="scope" data-v="${esc(v)}" aria-selected="${v === on}">${esc(l)}${n ? `<span class="cnt">${n}</span>` : ''}</button>`).join('')}</div>`;
+export const seg = (name, items, on, label) => `<div class="seg" role="tablist" aria-label="${esc(label || name)}" data-seg="${name}">${items.map(([v, l]) => `<button type="button" role="tab" data-v="${esc(v)}" aria-selected="${v === on}">${l}</button>`).join('')}</div>`;
+export const btn = (label, o = {}) => `<${o.href ? 'a' : 'button'} class="btn${o.kind ? ' btn-' + o.kind : ''}${o.cls ? ' ' + o.cls : ''}"${o.href ? ` href="${esc(o.href)}"${o.blank ? ' target="_blank" rel="noopener"' : ''}` : ' type="button"'}${o.act ? ` data-act="${o.act}"` : ''}${o.attrs ? ' ' + o.attrs : ''}${o.title ? ` title="${esc(o.title)}"` : ''}>${o.icon ? icon(o.icon) : ''}<span>${label}</span></${o.href ? 'a' : 'button'}>`;
+export const icbtn = (ic, label, o = {}) => `<button class="icbtn${o.ring ? ' bd' : ''}${o.cls ? ' ' + o.cls : ''}" type="button" aria-label="${esc(label)}" title="${esc(label)}"${o.act ? ` data-act="${o.act}"` : ''}${o.attrs ? ' ' + o.attrs : ''}>${icon(ic)}</button>`;
+export const searchBox = (placeholder, value = '', id = 'q') => `<label class="search bar-search">${icon('search')}<input type="search" id="${id}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" value="${esc(value)}" autocomplete="off"></label>`;
+// an on or off switch; disabled when the person may not change it
+export const toggle = (on, attrs = '', label = '') => `<button type="button" role="switch" class="sw" aria-checked="${!!on}"${label ? ` aria-label="${esc(label)}"` : ''} ${attrs}><i></i></button>`;
+
+// An agent's face: their picture, else two letters on their colour
+export function avatar(id, name, size = 24, src) {
+  const s = `--sz:${size}px`;
+  if (src) return `<span class="av" style="${s}"><img src="${esc(src)}" alt="" loading="lazy"></span>`;
+  return `<span class="av" data-tone="${toneOf(id)}" style="${s}">${esc(initials(name || id))}</span>`;
+}
+export const who = (id, name, sub, src) => `<span class="who">${avatar(id, name, 24, src)}<span class="two"><span>${esc(name)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</span></span>`;
+
+// Tables. cols: [{ l, end, mid, sort: 'num' | 'text', w }]; rows: [{ c: [cell...], a: 'attributes', cls }]
+export function table(cols, rows, o = {}) {
+  const cls = c => [c.end && 'end', c.mid && 'mid', c.cls].filter(Boolean).join(' ');
+  const th = cols.map((c, i) => `<th class="${cls(c)}"${c.w ? ` style="width:${c.w}px"` : ''}${c.sort ? ` data-sort="${c.sort}" data-i="${i}" tabindex="0" aria-sort="none"` : ''}>${c.sort ? `<span>${c.l}</span>${icon('sort', 'srt')}` : c.l}</th>`).join('');
+  if (!rows.length && o.empty) return o.empty;
+  const body = rows.map(r => `<tr${r.cls ? ` class="${r.cls}"` : ''}${r.a ? ' ' + r.a : ''}>${r.c.map((x, i) => {
+    const cell = x && typeof x === 'object' ? x : { h: x };
+    return `<td class="${cls(cols[i] || {})}"${cell.v != null ? ` data-v="${esc(cell.v)}"` : ''}>${cell.h ?? ''}</td>`;
+  }).join('')}</tr>`).join('');
+  return `<div class="tbl-wrap"${o.id ? ` id="${o.id}"` : ''}><table class="tbl${o.cls ? ' ' + o.cls : ''}"><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+export const two = (a, b) => `<span class="two"><span>${a}</span>${b ? `<small>${b}</small>` : ''}</span>`;
+export function wireSort(root) {
+  root.querySelectorAll('th[data-sort]').forEach(th => {
+    if (th.dataset.wired) return; th.dataset.wired = 1;
+    const go = () => {
+      const tb = th.closest('table').tBodies[0], i = +th.dataset.i, num = th.dataset.sort === 'num';
+      const dir = th.getAttribute('aria-sort') === 'descending' ? 1 : -1;
+      th.closest('tr').querySelectorAll('th[data-sort]').forEach(x => x.setAttribute('aria-sort', 'none'));
+      th.setAttribute('aria-sort', dir === 1 ? 'ascending' : 'descending');
+      const key = r => { const td = r.cells[i]; const v = td?.dataset.v ?? td?.textContent ?? ''; return num ? (v === '' ? -Infinity : +v) : String(v).toLowerCase(); };
+      [...tb.rows].sort((a, b) => (key(a) > key(b) ? 1 : key(a) < key(b) ? -1 : 0) * dir).forEach(r => tb.append(r));
+    };
+    th.addEventListener('click', go);
+    th.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  });
+}
+
+// A limit meter: label, the amount used, "of what", and how full (0..1)
+export function meter(label, used, of, f, tone) {
+  const lvl = tone || (f > 0.9 ? 'neg' : f > 0.8 ? 'cau' : 'blue');
+  return `<div class="meter"><div class="meter-top"><span>${label}</span><span class="num"><b>${used}</b>${of ? ` <small>${of}</small>` : ''}</span></div><span class="meter-bar" data-tone="${lvl}"><i style="--f:${Math.min(1, Math.max(f || 0, 0.01)).toFixed(4)}"></i></span></div>`;
+}
+export const kv = rows => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
+export const note = (text, ic = 'key', tone = 'blue') => `<p class="note" data-tone="${tone}">${icon(ic)}<span>${text}</span></p>`;
+export const empty = (title, text, ic = 'archive', tone, action = '') => `<div class="empty"><span class="icbox"${tone ? ` data-tone="${tone}"` : ''}>${icon(ic)}</span><b>${title}</b>${text ? `<small>${text}</small>` : ''}${action}</div>`;
+export const failBox = (what, err) => `<div class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('warn')}</span><b>Could not load ${what}.</b><small>${esc(err?.message || err || 'The server did not answer.')} Check the connection, then try again.</small><button class="btn" type="button" data-retry>Try again</button></div></div>`;
+export const sk = (w, h) => `<span class="sk" style="width:${w}${typeof w === 'number' ? '%' : ''}${h ? `;height:${h}px` : ''}"></span>`;
+export const skLines = (n, note) => `<div class="sk-lines">${Array.from({ length: n }, (_, i) => sk([70, 55, 82, 64, 48][i % 5])).join('')}</div>${note ? `<p class="sk-note">${note}</p>` : ''}`;
+export const skHead = () => `<div class="head">${sk('min(440px,80%)', 24)}${sk('min(560px,90%)')}</div>`;
+export const skStats = n => `<div class="card stats" style="--n:${n}">${'<div class="stat"><span class="sk" style="width:60%"></span><span class="sk" style="width:40%;height:20px;margin-top:8px"></span></div>'.repeat(n)}</div>`;
+
+// ---------- shared parts from the part sheets (apps10_aqeelos_parts.py, 21 Dec 2026) ----------
+// the working ring: a faint circle and a quarter that turns (reduced motion: still)
+export const working = (size = 16, cls = '') => `<span class="wring${cls ? ' ' + cls : ''}" style="--sz:${size}px" role="status" aria-label="Working"></span>`;
+// a banner: tone neg | cau | blue | pos, an icon, one sentence, up to two buttons ({ label, act | href }) and a close cross
+export function banner(text, o = {}) {
+  const b = x => x ? (x.href ? `<a class="btn btn-sm" href="${esc(x.href)}">${esc(x.label)}</a>` : `<button class="btn btn-sm${x.ghost ? ' btn-ghost' : ''}" type="button" data-act="${esc(x.act || '')}">${esc(x.label)}</button>`) : '';
+  return `<div class="bnr" data-tone="${o.tone || 'cau'}"${o.key ? ` data-key="${esc(o.key)}"` : ''} role="status">${icon(o.icon || 'warn')}<span class="bnr-t">${esc(text)}</span>${b(o.action)}${b(o.action2 && { ...o.action2, ghost: true })}${o.close === false ? '' : `<button class="icbtn bnr-x" type="button" data-close aria-label="Dismiss">${icon('x')}</button>`}</div>`;
+}
+// a labelled field with a hint or an error under it: { name, label, value, type, hint, err, placeholder, attrs, rows }
+export function field(x) {
+  const id = x.id || 'f-' + x.name, v = esc(x.value ?? ''), bad = x.err ? ' aria-invalid="true"' : '';
+  const ctl = x.type === 'textarea' ? `<textarea class="input" id="${id}" name="${x.name}" rows="${x.rows || 3}"${bad} placeholder="${esc(x.placeholder || '')}" ${x.attrs || ''}>${v}</textarea>`
+    : `<input class="input" id="${id}" name="${x.name}" type="${x.type || 'text'}" value="${v}"${bad} placeholder="${esc(x.placeholder || '')}" autocomplete="${x.auto || 'off'}" ${x.attrs || ''}>`;
+  return `<label class="field${x.err ? ' bad' : ''}" for="${id}"><span>${esc(x.label)}</span>${ctl}<small class="field-msg">${esc(x.err || x.hint || '')}</small></label>`;
+}
+// six boxes for a sign-in or email code; wireCode joins them into one value and moves along as you type or paste
+export const codeBoxes = (name = 'code', n = 6) => `<div class="code-boxes" data-code="${name}">${Array.from({ length: n }, (_, i) => `<input class="input code-box" inputmode="numeric" maxlength="1" autocomplete="${i ? 'off' : 'one-time-code'}" aria-label="Digit ${i + 1}">`).join('')}<input type="hidden" name="${name}"></div>`;
+export function wireCode(root, done) {
+  root.querySelectorAll('.code-boxes').forEach(box => {
+    const ins = [...box.querySelectorAll('.code-box')], hid = box.querySelector('input[type=hidden]');
+    const sync = () => { hid.value = ins.map(i => i.value).join(''); if (hid.value.length === ins.length && done) done(hid.value); };
+    ins.forEach((inp, i) => {
+      inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(-1); if (inp.value && ins[i + 1]) ins[i + 1].focus(); sync(); });
+      inp.addEventListener('keydown', e => { if (e.key === 'Backspace' && !inp.value && ins[i - 1]) ins[i - 1].focus(); });
+      inp.addEventListener('paste', e => { const t = (e.clipboardData?.getData('text') || '').replace(/\D/g, ''); if (!t) return; e.preventDefault(); t.slice(0, ins.length - i).split('').forEach((c, k) => { ins[i + k].value = c; }); (ins[Math.min(i + t.length, ins.length - 1)]).focus(); sync(); });
+    });
+  });
+}
+// a numbered step list: [{ say, done }]
+export const steps = list => `<ol class="nsteps">${list.map((s, i) => `<li${s.done ? ' class="done"' : ''}><i>${s.done ? icon('check') : i + 1}</i><span>${s.say}</span></li>`).join('')}</ol>`;
+// a key hint: "Ctrl K"
+export const keys = k => `<kbd>${esc(k)}</kbd>`;

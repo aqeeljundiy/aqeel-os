@@ -1,0 +1,110 @@
+/* Channels and Kirimdev (boards apps10_aqeelos_channels_*). Loaded after abilities.css, whose kit parts it uses. */
+.ch-ph { display: none; }
+.ch-list .tbl td:nth-child(3) { width: 1%; }
+.ch-more { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--line); color: var(--blue); font-size: 13px; }
+.ch-more .ic { width: 14px; height: 14px; }
+.banner[data-tone="neg"] { background: var(--neg-t); color: var(--neg); }
+.banner .btn-dark { color: #fff; }
+.ch-add-grid { display: grid; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ch-add { display: flex; flex-direction: column; gap: 12px; padding: 16px; min-width: 0; }
+.ch-add-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ch-add-say { font-size: 13px; color: var(--ink2); flex: 1; }
+.ch-add-go { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--blue); }
+.ch-add-go .ic { width: 14px; height: 14px; }
+.ch-ic { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--r-btn); background: var(--tint); color: var(--blue); }
+.ch-quiet { font-size: 13px; color: var(--ink3); }
+.ch-pad { padding: 16px; }
+.ch-meta { font-size: 12px; color: var(--ink3); margin-left: 4px; }
+.ch-rows { display: flex; flex-direction: column; }
+.ch-rule { gap: 6px; }
+.ch-rule-k { color: var(--ink3); }
+.ch-err { display: flex; align-items: center; gap: 12px; padding: 12px; margin-bottom: 16px; border-radius: var(--r-btn); background: var(--neg-t); color: var(--neg); font-size: 13px; }
+.ch-err .two small { color: var(--neg); opacity: .8; }
+.ch-err .two { flex: 1; min-width: 0; }
+.ch-err .btn { color: var(--ink); flex: none; }
+.ch-form { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+.card-body > .ch-form:first-child { margin-top: 0; }
+.ch-narrow { max-width: 680px; }
+.ch-save { display: flex; justify-content: flex-end; }
+.ch-row-btn { display: flex; }
+.ch-check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: -8px; }
+.ch-check[data-tone="pos"] { color: var(--pos); }
+.ch-check[data-tone="neg"] { color: var(--neg); }
+.ch-check .ic { width: 14px; height: 14px; }
+.ch-foot { display: flex; align-items: center; gap: 8px; width: 100%; }
+.ch-pick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.ch-pick { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 12px 16px; min-width: 0; border-bottom: 1px solid var(--line); transition: background-color .15s; }
+.ch-pick:nth-child(odd) { border-right: 1px solid var(--line); }
+.ch-pick:nth-last-child(-n+2):nth-child(odd), .ch-pick:last-child { border-bottom: 0; }
+.ch-pick:hover { background: var(--sunk); }
+.ch-pick .ch-ic { background: none; width: 20px; }
+.ch-qr { display: flex; gap: 24px; align-items: flex-start; }
+.ch-qr-img { width: 192px; height: 192px; flex: none; display: grid; place-items: center; padding: 8px; border-radius: var(--r-btn); box-shadow: 0 0 0 1px var(--ring); }
+.ch-qr-img img { width: 176px; height: 176px; display: block; image-rendering: pixelated; }
+.ch-qr-img .sk-lines { width: 100%; }
+.ch-qr-img .ch-err { margin: 0; flex-direction: column; text-align: center; }
+.ch-linked { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--pos); font-size: 13px; }
+.ch-done { max-width: 560px; }
+
+/* ---- Kirimdev ---- */
+.km-key { display: flex; flex-direction: column; }
+.km-lines { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.km-line .card-head { flex-wrap: nowrap; }
+.km-line .card-head .two { flex: 1; min-width: 0; }
+.km-line .card-head h3 { font-size: 13px; }
+.km-facts { display: flex; flex-direction: column; }
+.km-fact { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; border-top: 1px solid var(--line); font-size: 13px; }
+.km-fact:first-child { border-top: 0; }
+.km-fact > span:first-child { color: var(--ink3); flex: none; }
+.km-fact > span:last-child { display: flex; align-items: center; gap: 8px; min-width: 0; text-align: right; overflow-wrap: anywhere; justify-content: flex-end; }
+.km-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.km-draft p { font-size: 13px; color: var(--ink2); white-space: pre-wrap; }
+.km-set { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.km-set .card-body { display: flex; flex-direction: column; gap: 16px; }
+.km-2 { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.km-sw { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; font-size: 13px; }
+.km-sw .two { flex: 1; min-width: 0; }
+.km-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.km-chip { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 10px; border-radius: var(--r-btn); background: var(--sunk); font-size: 12px; }
+.km-chip button { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 4px; color: var(--ink3); }
+.km-chip button .ic { width: 12px; height: 12px; }
+.km-tester { display: flex; gap: 8px; align-items: center; }
+.km-tester .input { flex: 1; }
+.km-price { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+.km-price .input { height: 32px; }
+.km-price .tbl td { height: 48px; }
+
+@media (max-width: 1100px) {
+  .ch-add-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .km-lines, .km-set, .km-price { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .ch-ph { display: inline; }
+  small.ch-ph { display: block; }
+  .ch-list .tbl td:first-child small:not(.ch-ph) { display: none; }
+  .ch-add-grid, .ch-pick-grid, .km-2 { grid-template-columns: minmax(0, 1fr); }
+  .ch-pick:nth-child(odd) { border-right: 0; }
+  .ch-pick:nth-last-child(-n+2):nth-child(odd) { border-bottom: 1px solid var(--line); }
+  .ch-qr { flex-direction: column; align-items: stretch; }
+  .ch-qr-img { align-self: center; }
+  .ch-rule .ch-rule-k { display: none; }
+  .ch-err { flex-wrap: wrap; }
+  .ch-foot .btn, .ab-foot .btn { flex: 1; justify-content: center; }
+  .ch-foot .grow { display: none; }
+  .km-fact { flex-wrap: wrap; padding: 8px 0; }
+}
+.ch-sub { font-size: 14px; font-weight: 500; }
+
+/* the QR with its timer under it (audit 21 Dec) */
+.ch-qr-box { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: none; }
+.ch-qr-t { min-height: 18px; font-size: 12px; color: var(--ink3); text-align: center; max-width: 192px; }
+.ch-qr-img:has(.ch-err) { height: auto; min-height: 192px; }
+@media (max-width: 640px) { .ch-qr-box { align-self: center; } }
+
+/* the Channel column folds into the agent cell whenever the table is too narrow to show it (audit round 2: at 768
+   the column was hidden and the rows read "Donna, Chief of staff" three times) */
+@container tbl (max-width: 720px) {
+  .ch-list .ch-ph { display: inline; }
+  .ch-list small.ch-ph { display: block; }
+  .ch-list .tbl td:first-child small:not(.ch-ph) { display: none; }
+}

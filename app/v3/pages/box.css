@@ -1,0 +1,227 @@
+/* The AI box section (boards "Apps9 aqeelOS Box *", 21 Dec 2026): setting rows, fact lists, the parts list, a job's live log,
+   a command box, the console. Built on aqeelos.css tokens; 4 px steps; Inter, with the system mono font for commands only. */
+
+/* a working ring, the same blue as the board */
+.bx-ring { display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--tint); border-top-color: var(--blue); animation: bx-spin .9s linear infinite; }
+@keyframes bx-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .bx-ring { animation-duration: 2.4s; } }
+.bx-busy { display: inline-flex; align-items: center; gap: 8px; color: var(--blue); font-size: 13px; white-space: nowrap; }
+
+/* setting rows: the name on the left, what it is and its buttons on the right */
+.bx-rows { display: flex; flex-direction: column; }
+.bx-row { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 16px; padding: 12px 16px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.55; }
+.bx-row:first-child { border-top: 0; }
+.bx-k { color: var(--ink2); padding-top: 2px; }
+.bx-v { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; overflow-wrap: anywhere; }
+.bx-v > small { font-size: 12px; color: var(--ink3); }
+.bx-v .bx-acts { margin-top: 4px; }
+.bx-line { display: flex; align-items: center; gap: 12px; width: 100%; }
+.bx-line > span:first-child { flex: 1; min-width: 0; }
+.bx-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bx-acts .btn-ghost { box-shadow: none; }
+
+/* facts: name left, value right */
+.bx-facts { margin: 0; display: flex; flex-direction: column; }
+.bx-facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; min-height: 36px; }
+.bx-facts > div:first-child { border-top: 0; }
+.bx-facts dt { color: var(--ink2); flex: none; }
+.bx-facts dd { margin: 0; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.bx-pad { padding: 8px 0; }
+
+/* the parts of the box: icon, name, its state, a tag, a chevron */
+.bx-parts { display: flex; flex-direction: column; }
+.bx-part { display: grid; grid-template-columns: 20px 140px minmax(0, 1fr) auto 16px; align-items: center; gap: 12px; min-height: 48px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; transition: background-color .15s; }
+.bx-part:first-child { border-top: 0; }
+.bx-part:last-child { border-radius: 0 0 var(--r-card) var(--r-card); }
+.bx-part:hover { background: var(--sunk); }
+.bx-part > .ic { color: var(--ink2); }
+.bx-part > .ic:last-child { color: var(--ink3); width: 16px; height: 16px; }
+.bx-part .bx-say { color: var(--ink2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* meters inside a card */
+.bx-meters { display: flex; flex-direction: column; }
+.bx-meters > p { font-size: 13px; color: var(--ink2); margin-bottom: 12px; line-height: 1.55; }
+.bx-meters .meter { padding: 8px 0; }
+.bx-meters .meter + .meter { border-top: 0; }
+.bx-track { margin-top: 8px; }
+
+/* every agent's engine */
+.bx-agent { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.bx-agent .two { min-width: 0; }
+.bx-end { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.bx-end .btn-ghost { box-shadow: none; }
+.bx-off { color: var(--cau); }
+.bx-bad { color: var(--neg); }
+
+/* a job's live log */
+.bx-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.bx-side:empty { display: none; }
+.bx-job { padding: 16px; gap: 12px; }
+.bx-job-top { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+.bx-job-top b { font-weight: 400; flex: 1; min-width: 0; }
+.bx-job-top .bx-secs { color: var(--ink3); font-size: 12px; }
+.bx-job-top.ok .bx-done { color: var(--pos); }
+.bx-job-top.bad .bx-done { color: var(--neg); }
+.bx-done { display: grid; place-items: center; width: 16px; height: 16px; flex: none; }
+.bx-done .ic { width: 16px; height: 16px; }
+.bx-log { margin: 0; padding: 12px 16px; border-radius: var(--r-btn); background: #0b1633; color: #e8ecf5; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow-y: auto; }
+.bx-progress { display: flex; flex-direction: column; gap: 8px; padding: 16px; font-size: 13px; }
+.bx-progress small { color: var(--ink2); font-size: 13px; }
+
+/* a command to copy */
+.bx-cmd { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 4px 4px 12px; border-radius: var(--r-btn); background: #0b1633; color: #e8ecf5; width: 100%; }
+.bx-cmd code { flex: 1; min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: 13px; overflow-wrap: anywhere; }
+.bx-cmd .icbtn { color: #c4cde0; }
+.bx-cmd .icbtn:hover { background: #ffffff1a; color: #fff; }
+
+/* the board's dialog with three answers */
+.bx-dialog { width: min(440px, calc(100vw - 32px)); }
+.bx-dialog .bx-facts > div { padding: 8px 0; }
+.bx-dialog .dialog-acts { flex-wrap: wrap; }
+
+/* a banner inside the page flow */
+.bx-banner { margin-bottom: 0; }
+.bx-banner .ic { flex: none; }
+
+/* the console */
+.bx-con { background: #0b1633; color: #e8ecf5; border-radius: var(--r-card); display: flex; flex-direction: column; min-height: 420px; overflow: hidden; }
+.bx-con-top { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid #ffffff1a; font-size: 13px; }
+.bx-con-top #bx-for { flex: 1; min-width: 0; color: #c4cde0; }
+.bx-con .btn { color: var(--ink); }
+.bx-con-top .tag[data-tone="pos"] { background: #19a06a33; color: #7fe0b4; }
+.bx-con-top .tag[data-tone="grey"] { background: #ffffff1a; color: #c4cde0; }
+.bx-con-top .tag[data-tone="cau"] { background: #e0a13a33; color: #f5c97a; }
+.bx-out { flex: 1; margin: 0; padding: 12px 16px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; max-height: 56dvh; min-height: 280px; }
+.bx-out .me { color: #8fb6ff; }
+.bx-out .e { color: #ff9b9b; }
+.bx-out .w { color: #f5c97a; }
+.bx-out .dim { color: #8d98b3; }
+.bx-in { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-top: 1px solid #ffffff1a; }
+.bx-in label { font-family: ui-monospace, Consolas, monospace; font-size: 13px; color: #8fb6ff; flex: none; }
+.bx-in input { flex: 1; min-width: 0; height: 36px; background: transparent; border: 0; outline: 0; color: #fff; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.bx-in input:disabled { opacity: .5; }
+.bx-in .icbtn { color: #c4cde0; }
+.bx-in .icbtn:hover { background: #ffffff1a; color: #fff; }
+.bx-con .bx-ask { margin: 0 16px 12px; padding: 12px; border-radius: var(--r-btn); background: #e0a13a26; color: #f5c97a; font-size: 13px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.bx-con .bx-ask span { flex: 1 1 200px; }
+.bx-con .bx-ask .btn { color: var(--ink); }
+.bx-help { font-size: 12px; color: var(--ink3); margin-top: 12px; }
+.bx-pick { display: inline-flex; align-items: center; gap: 8px; }
+
+/* hooks drawer */
+.bx-hook { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.bx-hook:first-child { border-top: 0; }
+.bx-hook .two { flex: 1; min-width: 0; }
+.bx-hook .two small { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+.bx-form { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.bx-form h4 { font-size: 13px; font-weight: 500; }
+.bx-form .field { margin: 0; }
+.bx-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.bx-drawer-stack { display: flex; flex-direction: column; gap: 12px; }
+
+/* tablets and phones */
+@container page (max-width: 720px) {
+  .bx-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .bx-part { grid-template-columns: 20px minmax(0, 1fr) auto 16px; }
+  .bx-part .bx-say { display: none; }
+}
+@media (max-width: 640px) {
+  .bx-row { padding: 12px 16px; }
+  .bx-part { min-height: 56px; }
+  .bx-facts > div { min-height: 44px; align-items: center; }
+  .bx-in input { height: 44px; font-size: 16px; }
+  .bx-out { min-height: 240px; max-height: 50dvh; }
+  .bx-con { min-height: 360px; }
+  .bx-two { grid-template-columns: minmax(0, 1fr); }
+  .bx-end .btn-ghost { padding: 0 8px; }
+  .bx-dialog .dialog-acts .btn { flex: 1 1 auto; justify-content: center; }
+}
+
+/* the numbers strip: four across, two by two on phones */
+.bx-stats .stats { margin-bottom: 0; }
+@media (max-width: 640px) {
+  .bx-stats .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bx-stats .stat { border-radius: 0; }
+  .bx-stats .stat + .stat { border-left: 0; }
+  .bx-stats .stat:nth-child(even) { border-left: 1px solid var(--line); }
+  .bx-stats .stat:nth-child(n+3) { border-top: 1px solid var(--line); }
+}
+.bx-text { font-size: 13px; color: var(--ink2); line-height: 1.55; }
+.bx-gap { margin-top: 12px; }
+.bx-row.bx-job-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.bx-row.bx-fix { grid-template-columns: minmax(0, 1fr); }
+.bx-row.bx-fix .bx-line, .bx-row.bx-try .bx-line { align-items: flex-start; }
+.bx-row.bx-fix .bx-line > :last-child, .bx-row.bx-try .bx-line > :last-child { flex: none; }
+@container page (max-width: 720px) { .bx-row.bx-job-row { grid-template-columns: minmax(0, 1fr) auto; } }
+.bx-v .btn { max-width: 100%; }
+.bx-v .btn > span { overflow: hidden; text-overflow: ellipsis; }
+.bx-ic-dark { background: var(--ink); color: #fff; box-shadow: none; }
+.bx-ic-dark:hover { background: #1c2a4f; color: #fff; }
+.stat .num { overflow-wrap: anywhere; }
+.tbl td:has(> .bx-agent) { padding-top: 8px; padding-bottom: 8px; width: 100%; max-width: 0; min-width: 200px; }
+/* phones: each agent's engine as a short row, its buttons under it */
+.bx-alist { display: flex; flex-direction: column; }
+.bx-arow { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.bx-arow:first-child { border-top: 0; }
+.bx-arow .bx-agent { flex: 1; min-width: 0; }
+.bx-arow .two small { white-space: normal; }
+.bx-arow .bx-end:empty { display: none; }
+.bx-arow .bx-end { justify-content: flex-start; padding-left: 40px; }
+.bx-arow .bx-end .btn-ghost { box-shadow: 0 0 0 1px var(--ring2); }
+@media (max-width: 640px) {
+  .bx-con-top { flex-wrap: wrap; }
+  .bx-con-top #bx-for { order: 3; flex-basis: 100%; }
+  .bx-con-top [data-act="re"] { margin-left: auto; }
+  .bx-con-top #bx-st { order: 3; }
+  .bx-con-top #bx-for { order: 4; flex: 1 1 160px; }
+}
+
+/* Agents running (audit 21 Dec): fixed columns so a dialog never shifts them, taller rows, two fixed action slots so every
+   Stop and Restart line up; on a phone one action per card plus a 44 px ⋯ */
+.tbl.bx-run { table-layout: fixed; }
+.tbl.bx-run th.bx-c-state { width: 160px; } .tbl.bx-run th.bx-c-ram { width: 96px; } .tbl.bx-run th.bx-c-acts { width: 232px; }
+.tbl.bx-run th.bx-c-agent { width: 32%; }
+.bx-run .bx-ch-t { display: none; }
+@container tbl (max-width: 720px) { .bx-run .bx-ch-t { display: block; margin-top: 4px; font-size: 12px; color: var(--ink3); } }
+.tbl.bx-run td { height: 64px; }
+.bx-slots { display: grid; grid-template-columns: 104px 104px; justify-content: end; gap: 8px; }
+.bx-slot { display: flex; justify-content: flex-end; }
+.bx-slot .btn { width: 100%; justify-content: center; }
+.bx-arow .bx-end .icbtn { width: 44px; height: 44px; }
+.bx-arow .bx-end .btn { min-height: 44px; }
+
+/* Maintenance: a last-result column on the jobs; on a phone the curator and other helper rows put their actions on a line of their own */
+.bx-jobhead { display: grid; grid-template-columns: minmax(0, 1fr) 160px 80px; gap: 16px; padding: 8px 16px; font-size: 12px; color: var(--ink3); border-bottom: 1px solid var(--line); }
+.bx-row.bx-job-row { display: grid; grid-template-columns: minmax(0, 1fr) 160px 80px; gap: 16px; align-items: center; }
+.bx-last { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.bx-last small { color: var(--ink3); font-size: 12px; }
+.bx-row.bx-job-row .bx-acts { justify-content: flex-end; }
+@media (max-width: 640px) {
+  .bx-jobhead { display: none; }
+  .bx-row.bx-job-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .bx-row.bx-job-row .bx-last { grid-column: 1; grid-row: 2; flex-direction: row; align-items: center; gap: 8px; }
+  .bx-row.bx-job-row .bx-acts { grid-column: 2; grid-row: 1 / span 2; }
+  .bx-v > .bx-line { flex-wrap: wrap; }
+  .bx-v > .bx-line > span:first-child { flex: 1 1 100%; }
+}
+
+/* Console: the agent picker and Clear live in the dark card's top row */
+.bx-con-top .btn { background: #ffffff14; color: #e7ecf6; box-shadow: none; }
+.bx-con-top .btn:hover { background: #ffffff24; }
+.bx-con-top .btn .chev { opacity: .7; }
+@media (max-width: 640px) { .bx-con-top .btn { min-height: 44px; } }
+
+/* Access, the SSH keys on a phone: each key is a block, its name and type on top, its fingerprint and buttons under it,
+   so no button is cut at the card's edge (the table ran 40 px past a 375 px screen) */
+@media (max-width: 640px) {
+  .tbl.bx-keys thead { display: none; }
+  .tbl.bx-keys, .tbl.bx-keys tbody { display: block; }
+  .tbl.bx-keys tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .tbl.bx-keys tr:first-child { border-top: 0; }
+  .tbl.bx-keys td, .tbl.bx-keys td:has(> .two) { display: block; padding: 0; border: 0; height: auto; width: auto; max-width: none; min-width: 0; white-space: normal; }
+  .tbl.bx-keys td:first-child { flex: 1 1 100%; }
+  .tbl.bx-keys td.mid { display: block; font-size: 12px; color: var(--ink3); flex: 1 1 100%; }
+  .tbl.bx-keys td.end { flex: 1 1 100%; text-align: left; }
+  .tbl.bx-keys .bx-end { justify-content: flex-start; flex-wrap: wrap; }
+  .tbl.bx-keys .btn { min-height: 44px; }
+}

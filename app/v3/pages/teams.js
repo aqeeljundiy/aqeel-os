@@ -1,0 +1,136 @@
+// System › Teams (board "Apps9 aqeelOS System Teams"): who the owner is on each channel, which team looks after which
+// agents and who among them hears about problems, where alerts for the owner go (with a test and a pause), the fixer
+// (which agent runs it, how many runs a day, minutes per run) and test agents nobody is alerted about.
+// Data (old front end teams-page.js; server health-routes.mjs): /ui/teams, PUT /ui/teams {teams, owner},
+// PUT /ui/teams/fixer, PUT /ui/teams/test {agent, on}, PUT /ui/alerts {channel}, POST /ui/alerts/test, PUT /ui/alerts/pause.
+import { icon } from '../icons.js';
+import { esc, words, wordsLow, listWords, n0, dm, clock } from '../fmt.js';
+import { head, tag, btn, toggle, empty, skHead, sk } from '../ui.js';
+import { box, rows, kvRows, pick, wireMenus, lead } from './system-lib.js';
+
+const ids = p => [...(p.telegram_names || []).map(n => '@' + n), ...(p.telegram || []).map(n => 'Telegram ' + n), ...(p.whatsapp || [])];
+const list = v => String(v || '').split(',').map(x => x.trim()).filter(Boolean);
+// the person alerts reach by default, never "the owner": "you" when they are the one reading, else their name
+const youOf = (A, D) => { const nm = D?.owner?.name, me = A.me?.role === 'owner' || !nm; return { you: me ? 'you' : nm, Your: me ? 'Your' : nm + '’s', your: me ? 'your' : nm + '’s' }; };
+
+export async function render(A, r, el) {
+  await A.css('system');
+  const admin = A.isAdmin();
+  let D;
+  if (admin) A.bar(btn('New Team', { kind: 'dark', icon: 'plus', attrs: 'id="t-new" data-main', cls: 'sy-barbtn' })).querySelector('#t-new').addEventListener('click', () => team(A, D, null, load));
+  el.innerHTML = skHead() + `<div class="sy-split"><div class="stack">${['Contact for alerts.', 'Teams.'].map(t => `<section class="card"><div class="card-head"><h3>${t}</h3></div><div class="card-body">${sk(60)}${sk(45)}</div></section>`).join('')}</div><div></div></div>`;
+  const load = async () => {
+    try { D = await A.ui('/teams', { fresh: true }); } catch (e) { if (r.alive()) el.innerHTML = A.fail('teams', e); return; }
+    if (r.alive()) draw();
+  };
+  const name = a => D.agents.find(x => x.id === a)?.name || A.agentName(a);
+  const draw = () => {
+    const T = D.teams || [], o = D.owner || {}, al = D.alerts || {}, ch = D.channels.find(c => c.id === al.channel);
+    const Y = youOf(A, D);
+    const covered = new Set(T.flatMap(t => t.agents || [])), all = D.agents.length;
+    const title = !T.length ? `No teams yet, so every alert about the ${wordsLow(all)} agents reaches ${Y.you}.`
+      : `${words(T.length)} ${T.length === 1 ? 'team shares' : 'teams share'} ${covered.size === all ? 'the ' + wordsLow(all) : wordsLow(covered.size) + ' of the ' + wordsLow(all)} agents${al.channel ? `, and alerts reach ${Y.you} on ${(ch?.name || al.channel).replace(/ \(main\)$/, '')}` : ''}.`;
+    const sub = `A team looks after some agents. When a fix for one of them needs a person, the team’s contact hears it; everything else reaches ${Y.you}.`;
+    const ownerCard = box(`${Y.Your} contact.`, o.name ? kvRows([['Name', esc(o.name)], ['Known as', esc(ids(o).join(', ') || 'No ids yet.')]]) : `<p class="sy-empty-line" style="padding:0">aqeelOS does not know ${Y.your} Telegram or WhatsApp ids yet. Add them so alerts reach ${Y.you}.</p>`, { right: admin ? btn(o.name ? 'Edit' : 'Add', { attrs: 'id="t-owner"' }) : '' });
+    const teamCards = T.length ? T.map((t, i) => box(esc(t.name) + '.', kvRows([
+      ['Members', esc(listWords((t.members || []).map(m => m.name)) || 'Nobody yet.')],
+      ['Agents', esc(listWords((t.agents || []).map(name)) || 'None yet.')],
+      ...(Object.values(t.aliases || {}).flat().length ? [['Other names', esc(Object.entries(t.aliases).filter(([, v]) => v.length).map(([a, v]) => `${name(a)}: ${v.join(', ')}`).join('. '))]] : []),
+      ['Problems go to', esc(t.contact || (o.name || 'You'))]]), { right: admin ? btn('Edit', { attrs: `data-team="${i}"` }) : '' })).join('')
+      : box('Teams.', `<p class="sy-empty-line" style="padding:0">No teams yet. Make one when other people look after some agents.</p>`, {});
+    const pause = D.pause?.until > Date.now() ? D.pause : null;
+    // one control in the header (Change); Send Test sits under the facts, so the header stays readable
+    const where = ch ? ch.name.replace(/ \(main\)$/, '') : 'The main agent’s own chat';
+    const rep = D.info?.channel ? (D.channels.find(c => c.id === D.info.channel)?.name || D.info.channel).replace(/ \(main\)$/, '') : `${where}, with the alerts`;
+    const alertCard = box(`Alerts for ${Y.you}.`, kvRows([
+      ['Where', esc(where)],
+      ['Reports', esc(rep)],
+      ['Pause until', pause ? `${dm(pause.until)} at ${clock(pause.until)}.` : 'Not paused.'],
+    ]), { right: admin ? pick('alerts', 'Change') : '', foot: admin ? `<span>A test shows where alerts land.</span><span class="grow"></span>${btn('Send Test', { attrs: 'id="t-test"', cls: 'btn-sm sy-tap' })}` : '' });
+    const fx = D.fixer || {};
+    const fixerCard = box('The fixer.', `<div class="sy-fixgrid">
+      <span>On</span><span style="justify-self:end">${toggle(fx.on, `id="fx-on"${admin ? '' : ' disabled'}`, 'The fixer is on')}</span>
+      <span>Runs as</span>${pick('fx-agent', name(fx.agent || 'default'), { disabled: !admin })}
+      <span>Runs a day, at most</span><input class="input num" id="fx-cap" inputmode="numeric" value="${esc(String(fx.cap ?? 20))}"${admin ? '' : ' disabled'}>
+      <span>Minutes per run</span><input class="input num" id="fx-min" inputmode="numeric" value="${esc(String(fx.minutes ?? 25))}"${admin ? '' : ' disabled'}>
+      <span>Minutes per proof run</span><input class="input num" id="fx-proof" inputmode="numeric" value="${esc(String(fx.proof_minutes ?? 15))}"${admin ? '' : ' disabled'}></div>`, { foot: '<span>Runs a day go from 1 to 100; minutes from 5 to 60. Saved when you leave a field.</span>' });
+    const tests = new Set(D.tests || []);
+    const testCard = box('Test agents.', `<p class="card-note" style="margin:0 0 8px">Nobody is alerted about a test agent, and Health leaves it out.</p><div class="sy-caps">${D.agents.map(a => `<label class="sy-cap"><span class="who">${A.av(a.id, 24)}${esc(a.name)}</span>${toggle(tests.has(a.id), `data-test="${esc(a.id)}"${admin ? '' : ' disabled'}`, 'Test agent')}</label>`).join('')}</div>`);
+    el.innerHTML = head(title, sub) + (admin ? '' : `<p class="note" data-tone="blue">Only admins can change teams.</p>`)
+      + `<div class="sy-split sy-wide"><div class="stack">${ownerCard}${teamCards}${testCard}</div><div class="stack">${alertCard}${fixerCard}</div></div>`;
+    A.crumb();
+  };
+  const saveFixer = async (ch, x) => { const v = await A.act(x, () => A.ui('/teams/fixer', { method: 'PUT', body: ch }), ch.on === true ? 'The fixer is on.' : ch.on === false ? 'The fixer is off. Issues wait on Health.' : 'Saved.'); if (v) { D.fixer = v.fixer || { ...D.fixer, ...ch }; draw(); } };
+  el.addEventListener('click', async e => {
+    if (!admin) return;
+    const t = e.target;
+    if (t.closest('#t-owner')) return person(A, D.owner || {}, `${youOf(A, D).Your} contact.`, 'aqeelOS knows it is you by these ids, on any channel. Separate several with commas.', async p => { await A.ui('/teams', { method: 'PUT', body: { teams: D.teams, owner: { ...D.owner, ...p } } }); load(); });
+    const tb = t.closest('[data-team]'); if (tb) return team(A, D, +tb.dataset.team, load);
+    const tt = t.closest('#t-test'); if (tt) { const v = await A.act(tt, () => A.ui('/alerts/test', { method: 'POST', body: {} })); if (v) A.toast(v.bell ? 'No channel to you yet, so the test is in the bell.' : `Test sent on ${v.sent}.`); return; }
+    const on = t.closest('#fx-on'); if (on) return saveFixer({ on: on.getAttribute('aria-checked') !== 'true' }, on);
+    const ts = t.closest('[data-test]'); if (ts) { const now = ts.getAttribute('aria-checked') !== 'true'; const v = await A.act(ts, () => A.ui('/teams/test', { method: 'PUT', body: { agent: ts.dataset.test, on: now } }), now ? `${name(ts.dataset.test)} is a test agent. Nobody is alerted about it.` : `${name(ts.dataset.test)} is a normal agent again.`); if (v) { D.tests = v.tests || D.tests; ts.setAttribute('aria-checked', now); } }
+  });
+  el.addEventListener('change', e => {
+    const m = { 'fx-cap': ['cap', 1, 100], 'fx-min': ['minutes', 5, 60], 'fx-proof': ['proof_minutes', 5, 60] }[e.target.id]; if (!m) return;
+    const v = Math.round(+e.target.value); if (!(v >= m[1] && v <= m[2])) { A.toast(`Use a number from ${m[1]} to ${m[2]}.`, 'neg'); e.target.value = D.fixer[m[0]]; return; }
+    saveFixer({ [m[0]]: v }, e.target);
+  });
+  wireMenus(A, el, (n, b) => {
+    if (n === 'fx-agent') return D.agents.map(a => ({ label: a.name, on: a.id === D.fixer.agent, run: () => a.id !== D.fixer.agent && saveFixer({ agent: a.id }, b) }));
+    if (n === 'alerts') {
+      const p = D.pause?.until > Date.now();
+      const set = async (channel) => { if (await A.act(null, () => A.ui('/alerts', { method: 'PUT', body: { kind: '', channel, chat: '' } }), 'Saved. Send a test to check it arrives.') !== undefined) load(); };
+      const pz = async ms => { const v = await A.act(null, () => A.ui('/alerts/pause', { method: 'PUT', body: { until: ms ? Date.now() + ms : 0, why: '' } })); if (v !== undefined) { A.toast(ms ? `Alerts are paused until ${dm(Date.now() + ms)} at ${clock(Date.now() + ms)}.` : 'Alerts are on again.'); load(); } };
+      return [{ head: 'Where alerts go.' }, { label: 'The main agent’s own chat', on: !D.alerts?.channel, run: () => set('') }, ...D.channels.map(c => ({ label: c.name, on: c.id === D.alerts?.channel, run: () => set(c.id) })), '-', { head: 'Pause alerts.' },
+        ...(p ? [{ label: 'Turn Alerts On Again', run: () => pz(0) }] : [{ label: 'For one hour', run: () => pz(36e5) }, { label: 'Until tomorrow', run: () => pz(864e5) }, { label: 'For a week', run: () => pz(7 * 864e5) }])];
+    }
+  });
+  await load();
+}
+
+const personFields = (p, named = true) => `${named ? `<label class="field"><span>Name</span><input class="input" data-f="name" maxlength="60" value="${esc(p.name || '')}" placeholder="Ari"></label>` : ''}
+  <label class="field"><span>Telegram user ID</span><input class="input" data-f="telegram" inputmode="numeric" value="${esc((p.telegram || []).join(', '))}" placeholder="1000000002"></label>
+  <label class="field"><span>Telegram name</span><input class="input" data-f="telegram_names" value="${esc((p.telegram_names || []).join(', '))}" placeholder="ari"></label>
+  <label class="field"><span>WhatsApp number</span><input class="input" data-f="whatsapp" inputmode="tel" value="${esc((p.whatsapp || []).join(', '))}" placeholder="+62 812 3456 7890"></label>`;
+const readPerson = b => { const v = f => b.querySelector(`[data-f="${f}"]`)?.value || ''; return { name: v('name').trim(), telegram: list(v('telegram')), telegram_names: list(v('telegram_names')).map(x => x.replace(/^@/, '')), whatsapp: list(v('whatsapp')) }; };
+
+function person(A, p, title, sub, save) {
+  const d = A.drawer({ title, sub, body: `<div class="form">${personFields(p)}</div>`, foot: `<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn('Save', { kind: 'dark', attrs: 'id="tp-save"' })}` });
+  d.querySelector('#tp-save').onclick = async e => { const x = readPerson(d); if (!x.name) return A.toast('Add a name.', 'neg'); if (await A.act(e.currentTarget, () => save(x), 'Saved.') !== undefined) A.closeDrawer(); };
+}
+
+// a team: name, agents (an agent in another team moves here), members, its contact
+function team(A, D, i, again) {
+  const Y = youOf(A, D), nobody = `Nobody, so ${Y.you} ${Y.you === 'you' ? 'hear' : 'hears'}`;
+  const isNew = i == null, t = isNew ? { name: '', agents: [], members: [], aliases: {} } : structuredClone(D.teams[i]);
+  const sel = new Set(t.agents || []); let members = structuredClone(t.members || []);
+  const other = a => D.teams.find((x, k) => k !== i && (x.agents || []).includes(a));
+  const memberHtml = (m, k) => `<div class="sy-member" data-m="${k}"><div class="sy-mhead"><b>${esc(m.name || 'New member')}</b><button class="icbtn" type="button" data-rm="${k}" aria-label="Remove ${esc(m.name || 'this member')}">${icon('x')}</button></div>${personFields(m)}</div>`;
+  const body = () => `<div class="form"><label class="field"><span>Team name</span><input class="input" id="tm-n" maxlength="40" value="${esc(t.name)}" placeholder="Support"></label>
+    <div class="field"><span>Agents</span><div class="sy-caps">${D.agents.map(a => `<label class="sy-cap"><span class="two"><span>${esc(a.name)}</span>${other(a.id) && !sel.has(a.id) ? `<small>In ${esc(other(a.id).name)}. Picking it moves it here.</small>` : ''}</span>${toggle(sel.has(a.id), `data-ag="${esc(a.id)}"`, a.name)}</label>`).join('')}</div></div>
+    <div class="field"><span>Members</span><div class="stack" id="tm-ms">${members.map(memberHtml).join('')}</div>${btn('Add a Member', { icon: 'plus', attrs: 'id="tm-add"' })}</div>
+    <div class="field"><span>Problems go to</span>${pick('contact', t.contact || nobody)}<small class="card-note">Hears when a fix for one of these agents needs a person.</small></div></div>`;
+  const d = A.drawer({ title: isNew ? 'A new team.' : `Edit ${esc(t.name)}.`, body: body(),
+    foot: `${isNew ? '' : btn('Remove Team', { kind: 'danger', attrs: 'id="tm-del"' })}<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn('Save', { kind: 'dark', attrs: 'id="tm-save"' })}` });
+  const grab = () => { d.querySelectorAll('.sy-member').forEach(x => { const k = +x.dataset.m; members[k] = { ...members[k], ...readPerson(x) }; }); t.name = d.querySelector('#tm-n').value; };
+  const redraw = () => { d.querySelector('.drawer-body').innerHTML = body(); };
+  d.querySelector('.drawer-body').onclick = e => {
+    const s = e.target.closest('[data-ag]'); if (s) { const a = s.dataset.ag; sel.has(a) ? sel.delete(a) : sel.add(a); s.setAttribute('aria-checked', sel.has(a)); return; }
+    if (e.target.closest('#tm-add')) { grab(); members.push({ name: '' }); redraw(); d.querySelector('.sy-member:last-child [data-f="name"]')?.focus(); return; }
+    const rm = e.target.closest('[data-rm]'); if (rm) { grab(); members.splice(+rm.dataset.rm, 1); redraw(); }
+  };
+  wireMenus(A, d.querySelector('.drawer-body'), (n, b) => { grab(); return [{ label: nobody, on: !t.contact, run: () => { t.contact = ''; b.querySelector('span').textContent = nobody; } }, ...members.filter(m => m.name).map(m => ({ label: m.name, on: m.name === t.contact, run: () => { t.contact = m.name; b.querySelector('span').textContent = m.name; } }))]; });
+  d.querySelector('#tm-del')?.addEventListener('click', async e => {
+    if (!await A.confirm({ title: `Remove ${t.name}?`, body: `Its agents will have no team, so ${Y.you} ${Y.you === 'you' ? 'hear' : 'hears'} about them. Its members are removed with it.`, yes: 'Remove Team', no: 'Keep' })) return;
+    if (await A.act(e.currentTarget, () => A.ui('/teams', { method: 'PUT', body: { teams: D.teams.filter((x, k) => k !== i), owner: D.owner } }), `${t.name} is removed.`) !== undefined) { A.closeDrawer(); again(); }
+  });
+  d.querySelector('#tm-save').onclick = async e => {
+    grab(); const name = t.name.trim();
+    if (!name) return A.toast('Give the team a name.', 'neg');
+    if (members.some(m => !m.name)) return A.toast('Every member needs a name.', 'neg');
+    const next = { ...t, name, agents: [...sel], members, contact: t.contact || '', aliases: Object.fromEntries(Object.entries(t.aliases || {}).filter(([a]) => sel.has(a))) };
+    const teams = (isNew ? D.teams : D.teams.filter((x, k) => k !== i)).map(x => ({ ...x, agents: (x.agents || []).filter(a => !sel.has(a)) }));
+    if (isNew) teams.push(next); else teams.splice(i, 0, next);
+    if (await A.act(e.currentTarget, () => A.ui('/teams', { method: 'PUT', body: { teams, owner: D.owner } }), isNew ? `${name} is made.` : 'Saved.') !== undefined) { A.closeDrawer(); again(); }
+  };
+}

@@ -1,0 +1,679 @@
+// aqeelOS v3, the Elkiya front end (20 Dec 2026): the frame every page shares. No kit and no outside library.
+// The frame: sign-in, the sidebar (sections whose pages open under them; an icon rail on mid widths, a sheet on phones),
+// the 48 px header bar with the crumb, the phone tab bar, the first-visit loader, page changes without a reload
+// (hash routes #/section/page/rest, the same addresses as the old front end), the side panel, menus, the yes-or-no
+// question, the search window (Ctrl K) and toasts.
+// A page is a module in ./pages exporting render(A, r, el): it draws into el (grey lines first, then the data) and may
+// return a function that runs when the page is left. r = { sec, page, arg, alive() }.
+import { icon, mark } from './icons.js';
+import { esc, initials, toneOf } from './fmt.js';
+import { wireSort, avatar, empty } from './ui.js';
+import { initFrame, startFrame } from './frame.js';
+import { signinScreens } from './signin.js';
+
+const $ = s => document.querySelector(s);
+const A = window.AQ = { me: null, ids: {}, agents: [], counts: {} };
+
+// ---------- the menu: the old front end's sections and pages (core.js SECTIONS), drawn as the boards draw them ----------
+const SECTIONS = [
+  { id: 'chat', label: 'Chat', ic: 'chat', tab: 1, mod: () => import('./pages/chat.js') },
+  { id: 'agents', label: 'Agents', ic: 'users', tab: 2, pages: [
+    { id: 'profiles', label: 'All agents', mod: () => import('./pages/agents.js') },
+    { id: 'memory', label: 'Memory', mod: () => import('./pages/memory.js') },
+    { id: 'files', label: 'Files', mod: () => import('./pages/files.js') }] },
+  { id: 'code', label: 'Code', ic: 'website', mod: () => import('./pages/code.js') },
+  { id: 'automations', label: 'Automations', ic: 'bolt', tab: 3, pages: [
+    { id: 'schedules', label: 'Schedules', mod: () => import('./pages/schedules.js') },
+    { id: 'webhooks', label: 'Webhooks', mod: () => import('./pages/webhooks.js') },
+    { id: 'selfruns', label: 'Runs itself', mod: () => import('./pages/selfruns.js') },
+    { id: 'n8n', label: 'n8n', mod: () => import('./pages/n8n.js') },
+    { id: 'kanban', label: 'Task board', mod: () => import('./pages/kanban.js') }] },
+  { id: 'channels', label: 'Channels', ic: 'forward', pages: [
+    { id: 'channels', label: 'All channels', mod: () => import('./pages/channels.js') },
+    { id: 'kirimdev', label: 'Kirimdev', mod: () => import('./pages/kirimdev.js') }] },
+  { id: 'abilities', label: 'Abilities', ic: 'sparkle', pages: [
+    { id: 'skills', label: 'Skills', mod: () => import('./pages/skills.js') },
+    { id: 'logins', label: 'Connections', mod: () => import('./pages/logins.js') },
+    { id: 'mcp', label: 'Apps', mod: () => import('./pages/apps.js') },
+    { id: 'plugins', label: 'Plugins', mod: () => import('./pages/plugins.js') },
+    { id: 'achievements', label: 'Achievements', mod: () => import('./pages/achievements.js') }] },
+  { id: 'models', label: 'Models', ic: 'cpu', mod: () => import('./pages/models.js') },
+  // the AI box: the computer the agents run on (its own section since 21 Dec 2026; it was a card on Health)
+  { id: 'box', label: 'AI box', ic: 'server', pages: [
+    { id: 'overview', label: 'Overview', mod: () => import('./pages/box-overview.js') },
+    { id: 'running', label: 'Agents running', mod: () => import('./pages/box-running.js') },
+    { id: 'updates', label: 'Updates', mod: () => import('./pages/box-updates.js') },
+    { id: 'backups', label: 'Backups', mod: () => import('./pages/box-backups.js') },
+    { id: 'maintenance', label: 'Maintenance', mod: () => import('./pages/box-maintenance.js') },
+    { id: 'access', label: 'Access', mod: () => import('./pages/box-access.js') },
+    { id: 'console', label: 'Console', mod: () => import('./pages/box-console.js') }] },
+  { id: 'system', label: 'System', ic: 'settings', tab: 4, pages: [
+    { id: 'people', label: 'People', mod: () => import('./pages/people.js') },
+    { id: 'usage', label: 'Usage', mod: () => import('./pages/usage.js') },
+    { id: 'health', label: 'Health', mod: () => import('./pages/health.js') },
+    { id: 'activity', label: 'Activity', mod: () => import('./pages/activity.js') },
+    { id: 'teams', label: 'Teams', mod: () => import('./pages/teams.js') },
+    { id: 'logs', label: 'Logs', mod: () => import('./pages/logs.js') },
+    { id: 'keys', label: 'Keys and secrets', mod: () => import('./pages/keys.js') },
+    { id: 'settings', label: 'Settings', mod: () => import('./pages/settings.js') }] },
+];
+const HELP = { id: 'help', label: 'Help', ic: 'note', mod: () => import('./pages/help.js') };
+const ALL_SECS = [...SECTIONS, HELP];
+// pages that moved keep their old addresses (core.js ROUTE_MOVED)
+const MOVED = { 'automations/channels': 'channels/channels', 'automations/pairing': 'channels/channels', 'system/status': 'system/health', 'system/host': 'box/overview', 'abilities/memory': 'agents/memory', 'abilities/files': 'agents/files', 'models/keys': 'system/keys', 'system/guide': 'help', 'abilities/accounts': 'abilities/logins', 'models/models': 'models' };
+
+A.sections = () => SECTIONS.map(s => ({ ...s, pages: s.pages ? s.pages.filter(p => A.can(s.id + '/' + p.id)) : null })).filter(s => (s.pages ? s.pages.length : A.can(s.id)));
+// what a person may open (people.js applyRole): admins everything; a member by their level on each agent
+// (/ui/me agents {id: 'chat'|'edit'|'owner'}) and their caps (create, skills, mcp, schedules, models, tools, usage, unsafe)
+A.isAdmin = () => !!A.me && A.me.admin !== false;
+A.level = id => (A.isAdmin() ? 'owner' : (A.me?.agents || {})[id] || null);
+A.mayEdit = (id, cap) => { const l = A.level(id); return A.isAdmin() || l === 'owner' || (l === 'edit' && (!cap || (A.me.caps || []).includes(cap))); };
+A.can = key => {
+  const m = A.me; if (!m) return false; if (A.isAdmin()) return true;
+  const caps = m.caps || [], lv = Object.values(m.agents || {}), edits = lv.some(l => l === 'edit' || l === 'owner'), owns = lv.includes('owner');
+  const has = c => caps.includes(c) || owns && ['schedules', 'skills', 'mcp'].includes(c);
+  const rule = {
+    chat: true, code: true, help: true,
+    'agents/profiles': has('create') || edits, 'agents/memory': owns, 'agents/files': true,
+    'automations/schedules': has('schedules'), 'automations/webhooks': edits,
+    'channels/channels': edits,
+    'abilities/skills': has('skills'), 'abilities/mcp': has('mcp'), 'abilities/plugins': owns, 'abilities/logins': has('mcp'),
+    'system/usage': has('usage'), 'system/health': edits, 'system/activity': edits, 'system/keys': edits,
+  };
+  return !!rule[key];
+};
+
+function route() {
+  let p = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean).map(decodeURIComponent);
+  const mv = MOVED[p.slice(0, 2).join('/')];
+  if (mv) { p = [...mv.split('/'), ...p.slice(2)]; history.replaceState(null, '', '#/' + p.map(encodeURIComponent).join('/')); }
+  const sec = ALL_SECS.find(s => s.id === p[0]) || SECTIONS[0];
+  if (!sec.pages) return { sec, page: null, arg: sec.id === p[0] ? p.slice(1) : [], key: sec.id };
+  const page = sec.pages.find(x => x.id === p[1]) || sec.pages[0];
+  return { sec, page, arg: p.slice(page.id === p[1] ? 2 : 1), key: sec.id + '/' + page.id };
+}
+A.href = (...parts) => '#/' + parts.filter(x => x != null && x !== '').map(encodeURIComponent).join('/');
+A.go = h => { if (location.hash === h) render(); else location.hash = h; };
+
+// ---------- talking to the server: /ui (aqeelOS), /hapi (the engine's dashboard, per agent), /gapi (the gateway) ----------
+class HttpError extends Error { constructor(status, msg, body) { super(msg); this.status = status; this.body = body; } }
+A.HttpError = HttpError;
+A.api = async (path, o = {}) => {
+  // every call says it comes from this app (x-hui); fresh asks the server to read again instead of its last read
+  const init = { method: o.method || (o.body !== undefined ? 'POST' : 'GET'), headers: { 'x-hui': '1', ...(o.fresh ? { 'x-fresh': '1' } : {}), ...(o.headers || {}) }, credentials: 'same-origin', signal: o.signal };
+  if (o.body !== undefined) {
+    if (o.body instanceof FormData || o.body instanceof Blob) init.body = o.body;
+    else { init.body = JSON.stringify(o.body); init.headers['content-type'] = 'application/json'; }
+  }
+  const r = await fetch(path, init);
+  if (r.status === 401 && r.headers.get('x-hui-auth') === 'required') { signedOut(); throw new HttpError(401, 'Signed out.'); }
+  if (o.raw) { if (!r.ok) throw new HttpError(r.status, await r.text().catch(() => '') || 'status ' + r.status); return r; }
+  const text = await r.text();
+  let j = null; try { j = text ? JSON.parse(text) : null; } catch (e) { j = text; }
+  if (!r.ok) {
+    const d = j && typeof j === 'object' ? j : {};
+    const det = Array.isArray(d.detail) ? d.detail.map(x => (x.loc ? x.loc.join('.') + ': ' : '') + x.msg).join('; ') : d.detail?.message || d.detail;
+    throw new HttpError(r.status, det || d.error?.message || d.error || d.message || (typeof j === 'string' && j && j.length < 200 ? j : 'The server answered ' + r.status + '.'), j);
+  }
+  return j;
+};
+const qs = (path, q) => { const s = new URLSearchParams(Object.entries(q || {}).filter(([, v]) => v != null && v !== '')).toString(); return s ? path + (path.includes('?') ? '&' : '?') + s : path; };
+A.qs = qs;
+// the engine's dashboard API for one agent (/hapi/X is the engine's /api/X): every call names its agent, default included
+A.h = (path, agent = 'default', o = {}) => A.api(qs('/hapi' + path, { profile: agent || 'default', ...(o.q || {}) }), o);
+// the gateway: per agent under /gapi/p/<agent>
+A.g = (path, agent = 'default', o = {}) => A.api(qs((agent && agent !== 'default' ? '/gapi/p/' + encodeURIComponent(agent) : '/gapi') + path, o.q), o);
+A.ui = (path, o = {}) => A.api(qs('/ui' + path, o.q), o);
+
+// ---------- agents: names, titles and pictures from /ui/identities ----------
+A.agentName = id => A.ids[id]?.name || (id === 'default' ? 'Main agent' : String(id || '').replace(/[-_]+/g, ' ').replace(/^./, c => c.toUpperCase()));
+A.agentTitle = id => A.ids[id]?.title || '';
+A.avatarSrc = id => { const x = A.ids[id]; return x && x.avatar ? `/ui/avatar/${encodeURIComponent(id)}?v=${encodeURIComponent(x.avatarV || x.avatar)}` : ''; };
+A.av = (id, size = 24) => {
+  const x = A.ids[id];
+  if (x?.avatar) return avatar(id, A.agentName(id), size, A.avatarSrc(id));
+  if (x?.emoji) return `<span class="av emo" style="--sz:${size}px"><img src="/assets/emoji/${encodeURIComponent(x.emoji)}.png" alt="" loading="lazy"></span>`;
+  return avatar(id, A.agentName(id), size);
+};
+
+// ---------- icons and marks in the static frame ----------
+document.querySelectorAll('[data-icon]').forEach(s => { s.outerHTML = icon(s.dataset.icon); });
+$('#brand-mark').innerHTML = mark();
+
+// ---------- sidebar and tab bar ----------
+function drawNav(r) {
+  const secs = A.sections();
+  $('#nav').innerHTML = secs.map(s => {
+    const open = r.sec.id === s.id, c = A.counts[s.id];
+    const cnt = c ? `<span class="count${c.hot ? ' hot' : ''}">${c.n}</span>` : '';
+    const first = s.pages && s.pages[0], lone = s.pages && s.pages.length === 1, label = lone ? first.label : s.label;
+    const href = s.pages ? A.href(s.id, first.id) : A.href(s.id);
+    const cur = open && (!s.pages || lone);
+    const row = `<a class="nav-item${s.pages && !lone ? ' nav-sec' : ''}" href="${href}" data-k="${s.id}" title="${esc(label)}" aria-label="${esc(label)}"${s.pages && !lone ? ` aria-expanded="${open}"` : ''}${cur ? ' aria-current="page"' : ''}${c ? ` data-count="${c.n}"` : ''}>${icon(s.ic)}<span>${esc(label)}</span>${cnt}</a>`;
+    const list = open && A.navList[s.id] ? `<div class="nav-list">${A.navList[s.id]}</div>` : '';
+    if (!open || !s.pages || s.pages.length < 2) return row + list;
+    return row + list + `<div class="nav-subs">${s.pages.map(p => { const pc = A.counts[s.id + '/' + p.id]; return `<a class="nav-sub" href="${A.href(s.id, p.id)}" data-k="${s.id}/${p.id}"${r.page && r.page.id === p.id ? ' aria-current="page"' : ''}>${esc(p.label)}${pc ? `<span class="count${pc.hot ? ' hot' : ''}">${pc.n}</span>` : ''}</a>`; }).join('')}</div>`;
+  }).join('');
+  // one pill for the life of the page: a count that changes redraws the menu, and the pill stays where it is
+  $('#nav').append(navPill);
+  $('.side-foot [data-k="help"]').toggleAttribute('aria-current', r.sec.id === 'help');
+  if (r.sec.id === 'help') $('.side-foot [data-k="help"]').setAttribute('aria-current', 'page');
+  placePill(); setTimeout(placePill, 320); // again once a section's pages have slid open
+}
+// a section's own list under it in the menu while it is open (board Sidebar: Chat lists its chats, Code its projects,
+// Help its tickets). The page that owns the list sets it: A.setNavList('chat', html); A.setNavList('chat') clears it.
+A.navList = {};
+A.setNavList = (sec, html) => { if (html) A.navList[sec] = html; else delete A.navList[sec]; if (cur.r) drawNav(cur.r); };
+// Help shows New until the latest news is read (the Help page calls it)
+A.helpNew = on => { $('#help-new').hidden = !on; };
+// the menu's right edge drags it 220 to 420 px wide; a double click resets it; the width is kept for next time
+(() => {
+  const side = $('.side'), edge = document.createElement('div'); edge.className = 'side-edge'; edge.setAttribute('aria-hidden', 'true');
+  side.after(edge);
+  const set = w => { if (w) document.documentElement.style.setProperty('--side-user', w + 'px'); else document.documentElement.style.removeProperty('--side-user'); };
+  try { set(+localStorage.getItem('aq3-side-w') || 0); } catch (e) { /* private mode */ }
+  edge.addEventListener('pointerdown', e => {
+    if (document.documentElement.classList.contains('rail')) return;
+    edge.setPointerCapture(e.pointerId); edge.classList.add('on');
+    const mv = ev => set(Math.round(Math.min(420, Math.max(220, ev.clientX))));
+    const up = () => { edge.classList.remove('on'); edge.removeEventListener('pointermove', mv); edge.removeEventListener('pointerup', up); try { localStorage.setItem('aq3-side-w', parseInt(getComputedStyle(document.documentElement).getPropertyValue('--side-user')) || ''); } catch (x) { /* private mode */ } placePill(); };
+    edge.addEventListener('pointermove', mv); edge.addEventListener('pointerup', up);
+  });
+  edge.addEventListener('dblclick', () => { set(0); try { localStorage.removeItem('aq3-side-w'); } catch (e) { /* private mode */ } });
+})();
+const navPill = Object.assign(document.createElement('span'), { className: 'nav-pill' }); navPill.setAttribute('aria-hidden', 'true');
+function placePill(jump) {
+  const pill = $('.nav-pill'); if (!pill) return;
+  let cur = $('#nav [aria-current="page"]');
+  // round 3: on the 768 rail a section's pages are hidden, so the section's own row carries the pill
+  if (cur && !cur.offsetHeight) cur = $(`#nav .nav-item[data-k="${cur.dataset.k.split('/')[0]}"]`);
+  if (!cur) { pill.style.opacity = 0; return; }
+  // measured against the menu itself: a page row sits inside .nav-subs, whose own offsetTop made the pill land on the
+  // row above (21 Dec 2026: Agents lit while Usage was open)
+  const nav = $('#nav'), top = cur.getBoundingClientRect().top - nav.getBoundingClientRect().top - nav.clientTop;
+  // round 2 (shots showed Agents lit on Models, Health and the AI box): right after the app loads the pill jumps into
+  // place instead of sliding from the top, so it is never caught between rows; later moves still glide
+  const snap = jump === true || !pillAt || performance.now() - pillAt < 600; if (!pillAt) pillAt = performance.now();
+  if (snap) pill.style.transition = 'none';
+  pill.style.height = cur.offsetHeight + 'px';
+  pill.style.transform = `translateY(${Math.round(top)}px)`; pill.style.opacity = 1;
+  if (snap) { void pill.offsetHeight; pill.style.transition = ''; }
+}
+let pillAt = 0;
+// round 3: a resize (a window drag, a full-page screenshot) jumps the pill into place; a glide there caught it on the wrong row
+addEventListener('resize', () => requestAnimationFrame(() => { placePill(true); placeTabPill(); }));
+
+// the phone tab bar (board Phone parts): the four things done away from a desk, then More. System's tab is Health.
+const TABS = () => A.sections().filter(s => s.tab).sort((a, b) => a.tab - b.tab).slice(0, 4).map(s => {
+  if (s.id !== 'system') return { k: s.id, label: s.label, ic: s.ic, href: s.pages ? A.href(s.id, s.pages[0].id) : A.href(s.id), n: A.counts[s.id] };
+  const hp = s.pages.find(p => p.id === 'health') || s.pages[0];
+  return { k: s.id, label: hp.label, ic: 'pulse', href: A.href(s.id, hp.id), n: A.counts[s.id + '/' + hp.id] };
+});
+function drawTabs() {
+  $('#tabs').innerHTML = '<span class="tab-pill" aria-hidden="true"></span>' + TABS().map(t => `<a class="tab" href="${t.href}" data-k="${t.k}" aria-label="${esc(t.label)}">${icon(t.ic)}<span class="tab-l" aria-hidden="true">${esc(t.label)}</span>${t.n ? `<span class="tab-n">${t.n.n}</span>` : ''}</a>`).join('') +
+    `<button class="tab" type="button" id="more" aria-label="More" aria-haspopup="dialog">${icon('more')}<span class="tab-l" aria-hidden="true">More</span>${moreN() ? `<span class="tab-n">${moreN()}</span>` : ''}</button>`;
+  $('#more').addEventListener('click', openMore);
+}
+// round 2: More carries the counts of the sections it holds (AI box), so a phone never hides something waiting
+const moreN = () => { const inTabs = new Set(TABS().map(t => t.k)); return A.sections().filter(x => !inTabs.has(x.id)).reduce((n, x) => n + (A.counts[x.id]?.n || 0), 0); };
+function placeTabPill() {
+  const r = cur.r; if (!r) return;
+  document.querySelectorAll('.tab[data-k]').forEach(a => (a.dataset.k === r.sec.id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  const tk = $(`.tab[data-k="${r.sec.id}"]`), tab = tk && !(r.sec.id === 'system' && r.page && r.page.id !== 'health') ? tk : $('#more'), tp = $('.tab-pill');
+  if (tk && tab !== tk) tk.removeAttribute('aria-current');
+  // a page that lives under More (Settings, People, the AI box) lights More, also on a phone where the pill is hidden
+  $('#more')?.toggleAttribute('aria-current', tab === $('#more')); if (tab === $('#more')) $('#more').setAttribute('aria-current', 'page');
+  if (!tp || !tab) return;
+  if (!tp.dataset.placed) { tp.style.transition = 'none'; requestAnimationFrame(() => requestAnimationFrame(() => { tp.style.transition = ''; })); tp.dataset.placed = 1; }
+  tp.style.width = tab.offsetWidth + 'px'; tp.style.transform = `translateX(${tab.offsetLeft}px)`;
+}
+A.setCount = (key, n, hot) => { if (n) A.counts[key] = { n, hot }; else delete A.counts[key]; if (cur.r) { drawNav(cur.r); drawTabs(); placeTabPill(); } };
+
+// ---------- the crumb: section / page / what is open; under 1024 px the page name opens its sibling pages ----------
+A.crumb = (...extra) => {
+  const r = cur.r; if (!r) return;
+  // a section that shows one page to this person (a member's System is Usage) is named by that page alone
+  const mine = r.sec.pages ? A.sections().find(s => s.id === r.sec.id)?.pages || [] : [];
+  const parts = mine.length === 1 && r.page ? [r.page.label] : [r.sec.label];
+  if (r.page && r.page.label !== parts[0]) parts.push(r.page.label);
+  const all = [...parts, ...extra.filter(Boolean)];
+  const links = [r.sec.pages ? A.href(r.sec.id, r.sec.pages[0].id) : A.href(r.sec.id), r.page ? A.href(r.sec.id, r.page.id) : null];
+  // 21 Dec 2026 (board parts, header bar): the page name is written once. It was text and a picker side by side
+  // ("Agents / AgentsAgents"); now the picker stands in for the page name under 1024 px only.
+  const pick = r.sec.pages && A.sections().find(s => s.id === r.sec.id)?.pages.length > 1, pi = parts.length - 1;
+  // a detail page (something open under the page): on a phone the bar shows a back arrow and that thing's name only,
+  // with no dropdown (21 Dec 2026, "only one dropdown; section dropdowns go away on detail pages")
+  const deep = extra.filter(Boolean).length > 0, back = links[1] || links[0];
+  $('#crumb').classList.toggle('deep', deep);
+  $('#crumb').innerHTML = (deep ? `<a class="icbtn crumb-back" href="${back}" aria-label="Back to ${esc(parts[parts.length - 1])}">${icon('back')}</a>` : '') + all.map((t, i) => {
+    const last = i === all.length - 1, pg = pick && i === pi && !!r.page;
+    const el = last ? `<span class="cur${pg ? ' pg-text' : ''}">${esc(t)}</span>` : links[i] ? `<a class="up${pg ? ' pg-text' : ''}" href="${links[i]}">${esc(t)}</a>` : `<span class="up">${esc(t)}</span>`;
+    const pk = pg ? `<button class="crumb-pick${last ? ' last' : ''}" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(r.page.label)}, other pages of ${esc(r.sec.label)}">${esc(r.page.label)}${icon('down')}</button>` : '';
+    return (i ? `<span class="sl${pg ? ' pg-sl' : ''}" aria-hidden="true">/</span>` : '') + el + pk;
+  }).join('');
+  document.title = all[all.length - 1] + ' · aqeelOS';
+  $('#crumb .crumb-pick')?.addEventListener('click', e => A.popover(e.currentTarget, r.sec.pages.filter(p => A.can(r.sec.id + '/' + p.id)).map(p => ({ label: p.label, on: p.id === r.page.id, href: A.href(r.sec.id, p.id) })), { alignLeft: true }));
+};
+// a page's own stylesheet, pages/<name>.css, loaded once (each section keeps its look in its own file)
+// one promise per sheet: a second caller waits for the same load (it resolved at once while the link was still loading,
+// so Chat could paint unstyled, 21 Dec 2026 audit)
+const cssWait = {};
+A.css = name => cssWait[name] ||= new Promise(done => {
+  const href = new URL(`./pages/${name}.css`, import.meta.url).href;
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.dataset.css = name; l.onload = l.onerror = () => done();
+  document.head.append(l);
+});
+// a page that needs the whole phone screen (the new-agent wizard) hides the tab bar; the next page brings it back
+A.noTabs = on => document.documentElement.classList.toggle('no-tabs', !!on);
+A.bar = html => { $('#bar-extra').innerHTML = html || ''; A.foldBar?.(); return $('#bar-extra'); };
+
+// ---------- the brand mark fills its dots while a page loads ----------
+A.busy = on => {
+  document.querySelectorAll('.brand-mark').forEach(b => {
+    const dots = [...b.querySelectorAll('circle')];
+    if (!on) { b.classList.remove('loading'); dots.forEach(d => d.classList.remove('on')); return; }
+    b.classList.add('loading');
+    const t0 = performance.now();
+    const tick = now => {
+      if (!b.classList.contains('loading')) return;
+      const n = Math.min(dots.length - 1, Math.round((1 - Math.exp(-(now - t0) / 180)) * dots.length));
+      dots.forEach((d, i) => d.classList.toggle('on', i < n));
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+};
+
+// ---------- first visit: the loader's dots fill with the real progress (page, fonts, sign-in check, first page) ----------
+const loader = (() => {
+  const h = document.documentElement, el = $('.ldr');
+  if (!h.classList.contains('ld')) { el.remove(); return { done() {}, step() {} }; }
+  $('#ldr-mark').innerHTML = mark();
+  const pct = el.querySelector('.ldr-pct'), dots = [...el.querySelectorAll('circle')];
+  const t0 = performance.now(), MIN = 800;
+  let p = 0, goal = 20, finished = false, end = 0, last = t0;
+  document.fonts?.ready.then(() => { goal = Math.max(goal, 35); });
+  const creep = setInterval(() => { if (!finished) goal = Math.min(90, goal + (90 - goal) * 0.08); }, 120);
+  const step = now => {
+    const k = 1 - Math.exp(-(now - last) / 120); last = now;
+    p = Math.min(p + Math.max(0, (finished ? 100 : goal) - p) * k, (now - t0) / MIN * 100, 100);
+    if (finished && p > 99.5 && !end) { p = 100; end = now; }
+    const v = Math.round(p), n = Math.round((p / 100) * dots.length);
+    dots.forEach((d, i) => d.classList.toggle('on', i < n));
+    pct.textContent = v + '%'; el.setAttribute('aria-valuenow', v);
+    if (end && now - end > 250) { h.classList.add('ld-out'); clearInterval(creep); setTimeout(() => { h.classList.remove('ld', 'ld-out'); el.remove(); }, 500); return; }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  // the dots run on animation frames, which a hidden or busy tab may hold back; once the page is ready the loader goes
+  // within 1.5 s whatever the frames do (21 Dec 2026 audit: the mark with "100%" stayed over the chat)
+  const kill = () => { clearInterval(creep); h.classList.remove('ld', 'ld-out'); el.remove(); };
+  setTimeout(() => { finished = true; setTimeout(kill, 1500); }, 6000);
+  return { done() { if (!finished) setTimeout(kill, 1500); finished = true; }, step(v) { goal = Math.max(goal, v); } };
+})();
+
+// ---------- render the current page ----------
+const cur = { r: null, leave: null, n: 0 };
+async function render() {
+  if (!A.me) return;
+  const r = route(), n = ++cur.n;
+  closeSheets(false); A.closeDrawer();
+  if (cur.leave) { try { cur.leave(); } catch (e) { /* the old page is gone */ } cur.leave = null; }
+  cur.r = r; r.alive = () => cur.n === n;
+  drawNav(r); placeTabPill();
+  A.bar(''); A.crumb(); A.noTabs(false);
+  const page = $('#page');
+  document.documentElement.classList.toggle('full', r.sec.id === 'chat' || (r.sec.id === 'help'));
+  const def = r.page || r.sec;
+  if (A.noAgent && !['code', 'help', 'system'].includes(r.sec.id) && !(r.key === 'agents/profiles' && A.me.canMake)) { page.innerHTML = noAgentHtml(); loader.done(); return; }
+  if (!A.can(r.key)) { page.innerHTML = `<div class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('key')}</span><b>This page is not open to you.</b><small>Ask an admin of this aqeelOS for access.</small></div></div>`; loader.done(); return; }
+  let mod;
+  try { mod = await def.mod(); } catch (e) { page.innerHTML = failHtml('this page', e); return; }
+  if (!r.alive()) return;
+  const draw = async () => {
+    try { const leave = await mod.render(A, r, page); if (r.alive()) cur.leave = typeof leave === 'function' ? leave : null; }
+    catch (e) { if (r.alive() && e.status !== 401) { console.error(e); page.innerHTML = failHtml(def.label.toLowerCase(), e); } }
+    finally { loader.done(); }
+  };
+  const soft = cur.soft && document.startViewTransition && document.visibilityState === 'visible' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  cur.soft = true;
+  if (soft) { const vt = document.startViewTransition(() => { page.innerHTML = ''; }); vt.ready.catch(() => {}); vt.finished.catch(() => {}); vt.updateCallbackDone.catch(() => {}); await vt.updateCallbackDone.catch(() => {}); }
+  scrollTo(0, 0);
+  draw();
+}
+const noAgentHtml = () => {
+  const m = A.me || {}, first = String(m.name || m.username || '').split(/\s+/)[0], hi = first ? first + ', n' : 'N';
+  const note = `<p class="no-agent-note">${m.canMake ? 'Or ask an admin to share one with you. ' : ''}Usage and Code work without an agent.</p>`;
+  return `<div class="no-agent">${empty(m.canMake ? 'Create your agent.' : 'No agent is shared with you yet.', esc(hi + 'obody has shared an agent with you yet. ' + (m.canMake ? 'Make your own: give it a name and pick a model. It takes a minute.' : 'Ask an admin to share one. This page updates by itself.')), 'sparkle', null,
+    (m.canMake ? `<a class="btn btn-dark" href="${A.href('agents', 'profiles', 'new')}">${icon('plus')}<span>Create Your Agent</span></a>` : '') + note)}</div>`;
+};
+const failHtml = (what, e) => `<div class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('warn')}</span><b>Could not load ${esc(what)}.</b><small>${esc(e?.message || 'The server did not answer.')} Check the connection, then try again.</small><button class="btn" type="button" data-retry>Try again</button></div></div>`;
+A.fail = failHtml;
+A.wire = el => { wireSort(el); };
+addEventListener('hashchange', render);
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-retry]')) { render(); return; }
+  const a = e.target.closest('a[href^="#/"]');
+  if (a && $('.side.sheet')) closeSheets(false);
+});
+
+// ---------- the side panel: beside the page on wide screens, over it on narrow ones, a sheet from the bottom on phones ----------
+let drawer = null;
+A.drawer = ({ title, sub = '', body = '', foot = '', onClose, label }) => {
+  closeSheets(false);
+  if (!drawer) {
+    const el = document.createElement('aside');
+    el.className = 'drawer'; el.setAttribute('role', 'dialog'); el.tabIndex = -1;
+    el.innerHTML = `<div class="drawer-head"><div><h3></h3><p></p></div><button class="icbtn" type="button" data-close aria-label="Close">${icon('x')}</button></div><div class="drawer-body"></div><div class="drawer-foot"></div>`;
+    el.addEventListener('click', e => { if (e.target.closest('[data-close]')) A.closeDrawer(); });
+    const scrim = document.createElement('div'); scrim.className = 'scrim for-drawer'; scrim.addEventListener('click', () => A.closeDrawer());
+    document.body.append(scrim, el);
+    drawer = { el, scrim };
+  }
+  const { el } = drawer;
+  drawer.onClose = onClose;
+  el.setAttribute('aria-label', label || String(title).replace(/<[^>]+>/g, ''));
+  el.querySelector('h3').innerHTML = title; el.querySelector('.drawer-head p').innerHTML = sub; el.querySelector('.drawer-head p').hidden = !sub;
+  el.querySelector('.drawer-body').innerHTML = body;
+  wireSort(el);
+  // round 3: an empty foot hides by CSS (:empty), so buttons a page adds after loading still show
+  el.querySelector('.drawer-foot').innerHTML = foot; el.querySelector('.drawer-foot').hidden = false;
+  el.querySelector('.drawer-body').scrollTop = 0;
+  document.documentElement.classList.add('drawer-open');
+  if (!el.contains(document.activeElement)) el.focus({ preventScroll: true });
+  return el;
+};
+A.closeDrawer = () => {
+  if (!drawer || !document.documentElement.classList.contains('drawer-open')) return;
+  document.documentElement.classList.remove('drawer-open');
+  const f = drawer.onClose; drawer.onClose = null; f && f();
+};
+
+// ---------- a yes-or-no question before something that cannot be undone; one-line and form prompts ----------
+A.confirm = ({ title, body = '', yes = 'Delete', no = 'Keep', danger = true }) => new Promise(done => {
+  const scrim = document.createElement('div'); scrim.className = 'scrim top';
+  const box = document.createElement('div'); box.className = 'dialog'; box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-label', title);
+  box.innerHTML = `<h3>${esc(title)}</h3>${body ? `<p>${esc(body)}</p>` : ''}<div class="dialog-acts"><button class="btn" type="button" data-no>${esc(no)}</button><button class="btn ${danger ? 'btn-danger' : 'btn-dark'}" type="button" data-yes>${esc(yes)}</button></div>`;
+  const end = v => { scrim.remove(); box.remove(); removeEventListener('keydown', key, true); done(v); };
+  const key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(false); } };
+  addEventListener('keydown', key, true);
+  scrim.addEventListener('click', () => end(false));
+  box.addEventListener('click', e => { if (e.target.closest('[data-yes]')) end(true); else if (e.target.closest('[data-no]')) end(false); });
+  document.body.append(scrim, box); box.querySelector('[data-no]').focus();
+});
+// fields: [{ name, label, value, type: 'text'|'textarea'|'select'|'password'|'number', options: [[v, l]], required, hint }]
+A.form = ({ title, sub = '', fields, yes = 'Save', no = 'Cancel', wide }) => new Promise(done => {
+  const scrim = document.createElement('div'); scrim.className = 'scrim top';
+  const box = document.createElement('form'); box.className = 'dialog' + (wide ? ' wide' : ''); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', title); box.noValidate = false;
+  const f = x => {
+    const id = 'f-' + x.name, req = x.required ? ' required' : '', v = esc(x.value ?? '');
+    const ctl = x.type === 'textarea' ? `<textarea class="input" id="${id}" name="${x.name}" rows="${x.rows || 5}"${req} placeholder="${esc(x.placeholder || '')}">${v}</textarea>`
+      : x.type === 'select' ? `<select class="input" id="${id}" name="${x.name}"${req}>${x.options.map(([ov, ol]) => `<option value="${esc(ov)}"${String(ov) === String(x.value ?? '') ? ' selected' : ''}>${esc(ol)}</option>`).join('')}</select>`
+        : `<input class="input" id="${id}" name="${x.name}" type="${x.type || 'text'}" value="${v}"${req} autocomplete="off" placeholder="${esc(x.placeholder || '')}">`;
+    return `<label class="field" for="${id}"><span>${esc(x.label)}</span>${ctl}${x.hint ? `<small class="card-note">${esc(x.hint)}</small>` : ''}</label>`;
+  };
+  box.innerHTML = `<h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ''}<div class="form">${fields.map(f).join('')}</div><p class="signin-err" role="alert"></p><div class="dialog-acts"><button class="btn" type="button" data-no>${esc(no)}</button><button class="btn btn-dark" type="submit">${esc(yes)}</button></div>`;
+  const end = v => { scrim.remove(); box.remove(); removeEventListener('keydown', key, true); done(v); };
+  const key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(null); } };
+  addEventListener('keydown', key, true);
+  scrim.addEventListener('click', () => end(null));
+  box.addEventListener('click', e => { if (e.target.closest('[data-no]')) end(null); });
+  box.addEventListener('submit', e => { e.preventDefault(); end(Object.fromEntries(new FormData(box))); });
+  document.body.append(scrim, box); box.querySelector('.input')?.focus();
+});
+A.prompt = ({ title, label = '', value = '', yes = 'Save', no = 'Cancel' }) => A.form({ title, fields: [{ name: 'v', label, value, required: true }], yes, no }).then(v => (v ? v.v.trim() || null : null));
+
+// ---------- menus: attached to their button, a sheet from the bottom on a phone ----------
+const phone = () => matchMedia('(max-width: 640px)').matches;
+A.phone = phone;
+let openPop = null;
+function closeSheets(focus = true) {
+  if (openPop) { openPop.el.remove(); openPop.scrim?.remove(); openPop.btn?.setAttribute('aria-expanded', 'false'); if (focus) openPop.btn?.focus({ preventScroll: true }); openPop = null; }
+  const side = $('.side'); if (side.classList.contains('sheet')) { side.classList.remove('sheet'); $('.scrim.for-side')?.remove(); }
+}
+function popover(btn, items, o = {}) {
+  closeSheets();
+  const el = document.createElement('div');
+  el.className = 'pop' + (o.cls ? ' ' + o.cls : ''); el.setAttribute('role', o.role || 'menu');
+  // an item: icon or av, label (and a second line, it.two), then on the right a note, a key (it.kbd), a check when on
+  // (o.checks) or a chevron for a submenu (it.sub). o.search puts a filter box on top.
+  const tail = it => `${it.note ? `<small>${esc(it.note)}</small>` : ''}${it.kbd ? `<kbd>${esc(it.kbd)}</kbd>` : ''}${it.on ? icon('check', 'pop-check') : ''}${it.sub ? icon('right', 'pop-chev') : ''}`;
+  const lab = it => it.two ? `<span class="two"><span>${esc(it.label)}</span><small>${esc(it.two)}</small></span>` : `<span>${esc(it.label)}</span>`;
+  el.innerHTML = (o.search ? `<label class="search pop-search">${icon('search')}<input type="search" placeholder="${esc(o.search === true ? 'Filter' : o.search)}" aria-label="${esc(o.search === true ? 'Filter' : o.search)}" autocomplete="off"></label>` : '') + items.map((it, i) => it === '-' ? '<div class="pop-sep"></div>' : it.head ? `<div class="cmd-group">${esc(it.head)}</div>` : it.href
+    ? `<a class="pop-item${it.two ? ' tall' : ''}" role="menuitem" href="${esc(it.href)}"${it.on ? ' aria-selected="true"' : ''}${it.blank ? ' target="_blank" rel="noopener"' : ''}>${it.icon ? icon(it.icon) : ''}${it.av || ''}${lab(it)}${tail(it)}</a>`
+    : `<button class="pop-item${it.danger ? ' neg' : ''}${it.two ? ' tall' : ''}" type="button" role="${o.role === 'listbox' ? 'option' : 'menuitem'}" data-i="${i}"${it.on ? ' aria-selected="true"' : ''}${it.disabled ? ' disabled' : ''}>${it.icon ? icon(it.icon) : ''}${it.av || ''}${lab(it)}${tail(it)}</button>`).join('');
+  if (phone() && o.title && items[0]?.head !== o.title) el.insertAdjacentHTML('afterbegin', `<div class="cmd-group sheet-t">${esc(o.title)}</div>`);
+  document.body.append(el);
+  if (o.search) {
+    const f = el.querySelector('.pop-search input');
+    f.addEventListener('input', () => { const q = f.value.trim().toLowerCase(); el.querySelectorAll('.pop-item').forEach(b => { b.hidden = !!q && !b.textContent.toLowerCase().includes(q); }); });
+    f.addEventListener('keydown', e => { if (e.key === 'ArrowDown') { e.preventDefault(); el.querySelector('.pop-item:not([hidden])')?.focus(); } if (e.key === 'Enter') { e.preventDefault(); el.querySelector('.pop-item:not([hidden])')?.click(); } });
+  }
+  let scrim = null;
+  if (phone()) { el.classList.add('as-sheet'); scrim = document.createElement('div'); scrim.className = 'scrim'; document.body.insertBefore(scrim, el); scrim.addEventListener('click', () => closeSheets()); }
+  else {
+    const r = btn.getBoundingClientRect(), w = Math.max(r.width, el.offsetWidth);
+    el.style.width = w + 'px';
+    el.style.left = Math.min(Math.max(8, o.alignLeft ? r.left : r.right - w), innerWidth - w - 8) + 'px';
+    const below = r.bottom + 4, h = el.offsetHeight;
+    el.style.top = (below + h > innerHeight - 8 ? Math.max(8, r.top - h - 4) : below) + 'px';
+  }
+  btn.setAttribute('aria-expanded', 'true');
+  openPop = { el, scrim, btn };
+  el.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { const it = items[+b.dataset.i]; closeSheets(); it.run && it.run(); } else if (e.target.closest('a')) closeSheets(false); });
+  el.addEventListener('keydown', e => {
+    const all = [...el.querySelectorAll('.pop-item:not([hidden])')], i = all.indexOf(document.activeElement);
+    if (!all.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus(); }
+  });
+  if (o.search && !phone()) el.querySelector('.pop-search input').focus();
+  else (el.querySelector('[aria-selected="true"]') || el.querySelector('.pop-item'))?.focus({ preventScroll: true });
+  return el;
+}
+A.popover = (btn, items, o) => { if (openPop && openPop.btn === btn && !(o && o.again)) { closeSheets(); return; } return popover(btn, items, o); };
+function openMenuSheet() {
+  closeSheets();
+  const side = $('.side'), scrim = document.createElement('div');
+  scrim.className = 'scrim for-side'; scrim.addEventListener('click', () => closeSheets());
+  document.body.append(scrim); side.classList.add('sheet');
+  requestAnimationFrame(placePill);
+}
+document.addEventListener('pointerdown', e => { if (openPop && !openPop.el.contains(e.target) && !openPop.btn.contains(e.target) && !openPop.scrim) closeSheets(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (openPop || cmd) { closeSheets(); closeCmd(); } else A.closeDrawer(); } });
+
+// More on the phone tab bar: every page, grouped like the menu, 44 px rows (board parts, phone)
+const PAGE_IC = { profiles: 'users', memory: 'journal', files: 'folder', schedules: 'calendar', webhooks: 'link', selfruns: 'refresh', n8n: 'bolt', kanban: 'today', channels: 'forward', kirimdev: 'phone', skills: 'sparkle', logins: 'key', mcp: 'link', plugins: 'archive', achievements: 'star', overview: 'server', running: 'users', updates: 'refresh', backups: 'archive', maintenance: 'settings', access: 'lock', console: 'terminal', people: 'applicants', usage: 'pulse', health: 'pulse', activity: 'journal', teams: 'users', logs: 'doc', keys: 'key', settings: 'settings' };
+A.pageIcon = (sec, page) => PAGE_IC[page] || ALL_SECS.find(s => s.id === sec)?.ic || 'doc';
+function openMore() {
+  const secs = A.sections(), cur = cur_r(), items = [], lone = [];
+  for (const s of secs) {
+    if (s.id === 'chat') continue;
+    if (!s.pages || s.pages.length === 1) { lone.push({ label: s.pages ? s.pages[0].label : s.label, icon: s.pages ? A.pageIcon(s.id, s.pages[0].id) : s.ic, sub: true, on: cur && cur.sec.id === s.id, href: s.pages ? A.href(s.id, s.pages[0].id) : A.href(s.id) }); continue; }
+    items.push({ head: s.label + '.' }, ...s.pages.map(pg => ({ label: pg.label, icon: A.pageIcon(s.id, pg.id), sub: true, on: cur && cur.key === s.id + '/' + pg.id, href: A.href(s.id, pg.id) })));
+  }
+  items.push({ head: 'Other pages.' }, ...lone, { label: 'Help', icon: 'note', sub: true, href: '#/help' }, { label: 'Search', icon: 'search', sub: true, run: () => openCmd() });
+  if (A.install) items.push({ label: 'Add to Home Screen', icon: 'plus', run: () => A.install() });
+  A.popover($('#more'), items, { cls: 'more-sheet' });
+}
+const cur_r = () => cur.r;
+$('#menu-btn').addEventListener('click', openMenuSheet);
+
+// keys: Ctrl K search, Ctrl B folds the menu to a rail, Ctrl 1 to 9 opens a section, Ctrl / lists them (board Search and Commands)
+const SHORTCUTS = [['Search and commands', 'Ctrl K'], ['Fold the menu', 'Ctrl B'], ['Open a section', 'Ctrl 1 to 9'], ['Send', 'Enter'], ['New line', 'Shift Enter'], ['Close or stop', 'Esc'], ['Slash commands', '/'], ['This list', 'Ctrl /']];
+A.shortcuts = () => {
+  const scrim = document.createElement('div'); scrim.className = 'scrim top';
+  const box = document.createElement('div'); box.className = 'dialog'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Keyboard shortcuts');
+  box.innerHTML = `<div class="dialog-top"><h3>Keyboard shortcuts.</h3><button class="icbtn" type="button" data-no aria-label="Close">${icon('x')}</button></div><div class="keylist">${SHORTCUTS.map(([l, k]) => `<div><span>${esc(l)}</span><kbd>${esc(k)}</kbd></div>`).join('')}</div>`;
+  const end = () => { scrim.remove(); box.remove(); removeEventListener('keydown', key, true); };
+  const key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(); } };
+  addEventListener('keydown', key, true); scrim.addEventListener('click', end);
+  box.addEventListener('click', e => { if (e.target.closest('[data-no]')) end(); });
+  document.body.append(scrim, box); box.querySelector('[data-no]').focus();
+};
+const setRail = on => { document.documentElement.classList.toggle('rail', on); try { localStorage.setItem('aq3-rail', on ? '1' : ''); } catch (e) { /* private mode */ } requestAnimationFrame(placePill); };
+try { if (localStorage.getItem('aq3-rail')) document.documentElement.classList.add('rail'); } catch (e) { /* private mode */ }
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || !A.me) return;
+  if (e.key === '/') { e.preventDefault(); A.shortcuts(); }
+  else if (e.key.toLowerCase() === 'b' && !e.shiftKey) { e.preventDefault(); setRail(!document.documentElement.classList.contains('rail')); }
+  else if (/^[1-9]$/.test(e.key)) { const s = A.sections()[+e.key - 1]; if (s) { e.preventDefault(); A.go(s.pages ? A.href(s.id, s.pages[0].id) : A.href(s.id)); } }
+});
+
+// the workspace row: the other Elkiya apps and the old front end
+$('#brand').addEventListener('click', e => A.popover(e.currentTarget, [
+  { head: 'Apps.' }, { label: 'aqeelOS', icon: 'check', on: true, run: () => A.go('#/chat') },
+  { label: 'Open the classic aqeelOS', icon: 'external', href: '/' + location.hash },
+], { alignLeft: true, checks: true, title: 'Apps.' }));
+
+// ---------- search window (Ctrl K): pages, agents, chats and actions ----------
+let cmd = null;
+function closeCmd() { if (cmd) { cmd.box.remove(); cmd.scrim.remove(); cmd = null; } }
+A.searchSources = [];
+A.commands = []; // pages may add commands shown before you type: { label, ic, run } (Chat adds Use my browser) // pages may add more: fn(q) => Promise<[{ g, label, ic, run }]>
+function openCmd() {
+  if (!A.me) return;
+  closeSheets(); closeCmd();
+  const scrim = document.createElement('div'); scrim.className = 'scrim'; scrim.addEventListener('click', closeCmd);
+  const box = document.createElement('div'); box.className = 'cmd'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Search');
+  box.innerHTML = `${icon('search', 'lead')}<input type="text" placeholder="${matchMedia('(max-width: 640px)').matches ? 'Search aqeelOS' : 'Search pages, chats, skills and commands'}" aria-label="Search" autocomplete="off"><kbd class="cmd-esc">Esc</kbd><button class="cmd-cancel" type="button">Cancel</button><div class="cmd-list" role="listbox"></div><div class="cmd-foot" aria-hidden="true"><span><kbd>Up Down</kbd> to move</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span></div>`;
+  document.body.append(scrim, box);
+  const input = box.querySelector('input'), list = box.querySelector('.cmd-list');
+  box.querySelector('.cmd-cancel').addEventListener('click', closeCmd);
+  const adm = A.isAdmin(), dark = document.documentElement.classList.contains('dark');
+  const COMMANDS = [
+    { g: 'Commands', label: 'New chat', ic: 'plus', kbd: '', run: () => A.go(A.href('chat', A.curAgent ? A.curAgent() : A.agents[0], 'new')) },
+    ...(adm ? [{ g: 'Commands', label: 'Restart agents', ic: 'refresh', run: restartAll }] : []),
+    { g: 'Commands', label: dark ? 'Switch to light' : 'Switch to dark', ic: 'star', run: () => A.setTheme && A.setTheme(!dark) },
+    ...(adm ? [{ g: 'Commands', label: 'Check for updates', ic: 'refresh', run: () => A.go('#/box/updates') }] : []),
+    ...(A.can('models') ? [{ g: 'Commands', label: 'Switch model', ic: 'cpu', run: () => A.go('#/models') }] : []),
+    { g: 'Commands', label: 'Your profile', ic: 'applicants', run: () => A.openProfile && A.openProfile() },
+    // a phone has no keyboard shortcuts to show
+    ...(A.phone() ? [] : [{ g: 'Commands', label: 'Keyboard shortcuts', ic: 'key', kbd: 'Ctrl /', run: () => A.shortcuts() }]),
+    ...A.commands.map(c => ({ g: 'Commands', ...c })),
+    ...(A.install ? [{ g: 'Commands', label: 'Add aqeelOS to this device', ic: 'plus', run: () => A.install() }] : []),
+    { g: 'Commands', label: 'Sign out', ic: 'logout', run: signOut },
+    { g: 'Commands', label: 'Sign out everywhere', ic: 'lock', run: signOutAll },
+  ];
+  const base = [
+    ...COMMANDS,
+    ...A.sections().flatMap(s => s.pages && s.pages.length ? s.pages.map(p => ({ g: 'Pages', label: p.label === s.label ? p.label : `${s.label}, ${p.label}`, ic: A.pageIcon(s.id, p.id), run: () => A.go(A.href(s.id, p.id)) })) : [{ g: 'Pages', label: s.label, ic: s.ic, run: () => A.go(A.href(s.id)) }]),
+    { g: 'Pages', label: 'Help', ic: 'note', run: () => A.go('#/help') },
+    ...A.agents.map(a => ({ g: 'Agents', label: A.agentName(a), av: A.av(a, 18), run: () => A.go(A.href('agents', 'profiles', a)) })),
+    ...A.agents.map(a => ({ g: 'Actions', label: `New chat with ${A.agentName(a)}`, ic: 'plus', run: () => A.go(A.href('chat', a, 'new')) })),
+  ];
+  let shown = [], act = 0, extra = [], tk = 0;
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    shown = (q ? base.filter(x => x.label.toLowerCase().includes(q)) : COMMANDS).concat(extra).slice(0, 50);
+    act = Math.min(act, Math.max(0, shown.length - 1));
+    let g = '';
+    list.innerHTML = shown.length ? shown.map((x, i) => (x.g !== g ? `<div class="cmd-group">${esc((g = x.g).replace(/\.?$/, '.'))}</div>` : '') + `<button class="pop-item${i === act ? ' act' : ''}" type="button" role="option" data-i="${i}" aria-selected="${i === act}">${x.av || icon(x.ic || 'doc')}<span class="cmd-l">${esc(x.label)}</span>${x.note ? `<small>${esc(x.note)}</small>` : ''}${i === act ? '<kbd class="cmd-enter">Enter</kbd>' : x.kbd ? `<kbd class="cmd-enter">${esc(x.kbd)}</kbd>` : ''}</button>`).join('')
+      : `<div class="cmd-empty">${empty(`Nothing matches ${esc(input.value.trim())}.`, 'Try fewer letters, or a page, an agent or words from a chat.', 'search')}</div>`;
+    list.querySelector('.act')?.scrollIntoView({ block: 'nearest' });
+  };
+  input.addEventListener('input', () => {
+    act = 0; extra = []; draw();
+    const q = input.value.trim(), t = ++tk;
+    if (q.length < 3) return;
+    setTimeout(async () => {
+      if (t !== tk || !cmd) return;
+      const got = await Promise.all(A.searchSources.map(f => f(q).catch(() => []))).catch(() => []);
+      if (t !== tk || !cmd) return;
+      extra = got.flat(); draw();
+    }, 250);
+  });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); act = (act + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % Math.max(1, shown.length); draw(); }
+    if (e.key === 'Enter' && shown[act]) { const x = shown[act]; closeCmd(); x.run(); }
+  });
+  list.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { const x = shown[+b.dataset.i]; closeCmd(); x.run(); } });
+  cmd = { box, scrim };
+  draw(); input.focus();
+}
+A.openSearch = openCmd;
+document.querySelector('[data-cmd]').addEventListener('click', openCmd);
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); cmd ? closeCmd() : openCmd(); } });
+
+// ---------- toasts ----------
+// A.toast(text, tone, action): tone 'neg' for a failure; action { label, run } adds one button (Undo, Open, Try Again)
+A.toast = (text, tone, action) => {
+  const t = document.createElement('div'); t.className = 'toast' + (tone === 'neg' ? ' bad' : ''); t.setAttribute('role', tone === 'neg' ? 'alert' : 'status');
+  t.innerHTML = icon(tone === 'neg' ? 'warn' : 'check') + `<span>${esc(text)}</span>` + (action ? `<button class="toast-act" type="button">${esc(action.label)}</button>` : '');
+  const bye = () => { t.classList.add('out'); setTimeout(() => t.remove(), 250); };
+  if (action) t.querySelector('.toast-act').addEventListener('click', () => { bye(); action.run && action.run(); });
+  $('#toasts').append(t);
+  let left = action ? 6000 : tone === 'neg' ? 5200 : 4000, t0 = Date.now(), tm = setTimeout(bye, left);
+  t.addEventListener('pointerenter', () => { clearTimeout(tm); left -= Date.now() - t0; });
+  t.addEventListener('pointerleave', () => { t0 = Date.now(); tm = setTimeout(bye, Math.max(1500, left)); });
+  return t;
+};
+// run a change with its button busy, a toast on the way out, and the error said plainly
+A.act = async (btn, fn, done) => {
+  if (btn) { btn.disabled = true; btn.classList.add('busy'); }
+  try { const v = await fn(); if (done) A.toast(done); return v; }
+  catch (e) { if (e.status !== 401) A.toast(e.message || 'That did not work.', 'neg'); return undefined; }
+  finally { if (btn && btn.isConnected) { btn.disabled = false; btn.classList.remove('busy'); } }
+};
+
+// ---------- sign-in (the screens are in signin.js) ----------
+function showApp(on) { $('#app').hidden = !on; $('#tabs').hidden = !on; $('#signin').hidden = on; }
+function signedOut() { if (!A.me) return; A.me = null; showApp(false); drawSignin(); }
+async function signOut() { try { await A.api('/auth/logout', { method: 'POST' }); } catch (e) { /* signed out anyway */ } A.me = null; showApp(false); drawSignin(); }
+A.signOut = signOut;
+async function signOutAll() {
+  if (!await A.confirm({ title: 'Sign out everywhere?', body: 'Every browser and phone signed in as you is signed out, this one too.', yes: 'Sign Out Everywhere', no: 'Cancel', danger: false })) return;
+  await fetch('/auth/logout-all', { method: 'POST', headers: { 'x-hui': '1' } }).catch(() => {}); A.me = null; showApp(false); drawSignin();
+}
+A.signOutAll = signOutAll;
+// restart every agent (old core.js restartGateway): the engine is shared, so all of them stop for about 25 seconds
+async function restartAll() {
+  const s = await A.h('/status', 'default', { fresh: true }).catch(() => null);
+  const busy = s?.active_agents > 0 ? ` ${s.active_agents === 1 ? 'One agent is' : s.active_agents + ' agents are'} working; they finish first.` : '';
+  if (s?.gateway_running && !await A.confirm({ title: 'Restart all agents?', body: 'They share one engine, so each stops for about 25 seconds and its channels reconnect. Replies in progress finish first.' + busy, yes: 'Restart All', no: 'Cancel', danger: false })) return;
+  const r = await A.act(null, () => A.ui('/gateway/restart', { body: {} })); if (r === undefined) return;
+  const n = r?.waiting || 0;
+  A.toast(n ? `Restarting as soon as ${n === 1 ? 'the reply in progress finishes' : n + ' replies in progress finish'}.` : 'Restarting the agents. They are back in about 25 seconds.');
+}
+let SI = null;
+const siScreens = () => SI || (SI = signinScreens(A, $('#signin'), () => start(), () => loader.done()));
+function drawSignin() {
+  const S = siScreens(), h = location.hash;
+  const inv = /^#\/?invite\/([^/?]+)/.exec(h), rs = /^#\/?reset\/([^/?]+)/.exec(h);
+  if (inv) return S.invite(decodeURIComponent(inv[1]));
+  if (rs) return S.reset(decodeURIComponent(rs[1]));
+  S.password();
+  fetch('/auth/setup', { cache: 'no-store' }).then(r => r.json()).then(d => { if (d.needed && !A.me) S.setup(); }).catch(() => {});
+}
+// ---------- start: who is signed in, the agents and their faces, then the page ----------
+let framed = false;
+A.paintMe = () => {
+  const me = A.me || {}, name = me.name || me.username || 'You';
+  $('#me-name').textContent = name;
+  $('#me-av').outerHTML = A.personAv ? A.personAv(me, 24).replace('<span class="av', '<span id="me-av" class="av') : `<span class="av" id="me-av" data-tone="${toneOf(name)}" style="--sz:24px">${esc(initials(name))}</span>`;
+};
+async function start() {
+  if (/^#\/?(invite|reset)\//.test(location.hash)) { showApp(false); drawSignin(); return; }
+  let me;
+  try {
+    const r = await fetch('/auth/me', { credentials: 'same-origin', headers: { 'x-hui': '1' } });
+    if (!r.ok) { showApp(false); drawSignin(); return; }
+    me = await A.api('/ui/me');
+  } catch (e) { if (e.status === 401) { showApp(false); drawSignin(); return; } $('#signin').innerHTML = `<div class="signin-card">${failHtml('aqeelOS', e)}</div>`; showApp(false); loader.done(); return; }
+  loader.step(60);
+  A.me = me || {};
+  const admin = me.admin !== false;
+  const [ids, profs] = await Promise.all([A.ui('/identities').catch(() => ({})), admin ? A.h('/profiles').catch(() => null) : null]);
+  A.ids = ids || {};
+  const fromEngine = profs && Array.isArray(profs.profiles) ? profs.profiles.map(p => p.name) : null;
+  A.profiles = profs?.profiles || [];
+  A.agents = [...new Set(admin ? fromEngine || Object.keys(A.ids) : Object.keys(me.agents || {}))];
+  if (!A.agents.length) A.agents = ['default'];
+  A.agents.sort((a, b) => (a === 'default' ? -1 : b === 'default' ? 1 : A.agentName(a).localeCompare(A.agentName(b))));
+  A.noAgent = !admin && !Object.keys(me.agents || {}).length;
+  if (!framed) { framed = true; initFrame(A); }
+  A.paintMe();
+  showApp(true); drawTabs();
+  startFrame();
+  render();
+}
+start();

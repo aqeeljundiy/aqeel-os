@@ -1,0 +1,146 @@
+// AI box, Agents running (board "Apps9 aqeelOS Box Running"): every agent's engine with its state, channels and RAM, and
+// Stop, Restart, Start and See Log for each; Stop All and Restart All in the bar; the one-engine migration when it is offered.
+// Data: each agent's /hapi/status (gateway_state, gateway_platforms, gateway_shared_with); /ui/box for RAM per agent.
+// Stop: POST /hapi/gateway/stop?profile=<agent> (may return an action to follow). Restart or Start: POST /ui/agent/restart
+// { agent } (whole: true when the main agent restarts the engine). Restart All: POST /ui/gateway/restart ({ waiting }).
+// Migrate: GET /hapi/gateway/migrate/plan, POST /hapi/gateway/migrate (an action). Every one of them asks first.
+import { esc, words } from '../fmt.js';
+import { head, card, btn, icbtn, avatar, two, table, empty } from '../ui.js';
+import { gb, settle, bad, statuses, agentState, stateTag, channels, needLine, needCount, banner, barBtn, cap, follow, job, skel, memberLock, listWords, ring } from './box-lib.js';
+
+export async function render(A, r, el) {
+  await A.css('box');
+  if (!A.isAdmin()) { A.bar(''); el.innerHTML = head('Only admins start and stop agents.', '') + memberLock(); return; }
+  // Stop All and Restart All stop chats, so they sit on the card, not in the top bar (the phone top bar rule)
+  A.bar('');
+  el.innerHTML = skel(1);
+  let stopFollow = null, watch = 0;
+  const ac = new AbortController(), sig = { signal: ac.signal };
+  const draw = async () => {
+    const [st, box, plan] = await Promise.all([statuses(A), settle(A.ui('/box')), settle(A.h('/gateway/migrate/plan'))]);
+    if (!r.alive()) return;
+    const all = A.agents, n = needCount(st);
+    if (all.every(a => !st[a])) { el.innerHTML = head('The engines did not answer.', '') + A.fail('the agents\' engines', new Error('No agent sent its state.')); return; }
+    const ram = Object.fromEntries((!bad(box) && box.agents || []).map(x => [x.agent, x.bytes]));
+    const hasRam = Object.keys(ram).length > 0;
+    const shared = [...new Set(all.flatMap(a => st[a]?.gateway_shared_with || []).map(String))].filter(a => all.includes(a));
+    const title = n ? `${words(n)} of ${words(all.length).toLowerCase()} agents need${n === 1 ? 's' : ''} you.` : `All ${words(all.length).toLowerCase()} agents are running.`;
+    const sub = `Each agent's chats, channels and schedules run here. ${needLine(A, st)} Start, stop and restart ask first, because chats in progress stop.`.replace(/\s+/g, ' ');
+    const rows = all.map(a => {
+      const s = st[a], k = agentState(s), ch = channels(s);
+      const chan = !s ? '<span class="bx-bad">No answer</span>'
+        : k.busy && k.label === 'Starting' ? 'Waiting to start'
+          : !k.run ? (k.tone === 'neg' ? '<span class="bx-bad">Offline</span>' : 'Stopped')
+            : ch.off.length ? `<span class="bx-off">${esc(listWords(ch.off))} offline</span>` : ch.on.length ? esc(cap(listWords(ch.on))) : 'No channels';
+      // two fixed slots, so every Stop and every Restart sits in the same place: [Stop or See Log] [Restart or Start]
+      const log = btn('See Log', { kind: 'ghost', href: A.href('system', 'logs', a) });
+      const stop = btn('Stop', { kind: 'ghost', attrs: `data-stop="${esc(a)}"` });
+      const [left, right] = !s ? [log, '']
+        : k.label === 'Starting' ? [stop, '']
+          : k.run ? [k.needs ? log : stop, btn('Restart', { attrs: `data-restart="${esc(a)}"` })]
+            : [k.tone === 'neg' ? log : '', btn('Start', { attrs: `data-start="${esc(a)}"` })];
+      if (A.phone()) {
+        // one action per card: the main one, the rest in its ⋯ menu
+        const main = right || left, more = right && left ? [left] : [];
+        return `<div class="bx-arow"><div class="bx-line"><span class="bx-agent">${avatar(a, A.agentName(a), 28)}${two(esc(A.agentName(a)), chan + (a in ram ? ', ' + gb(ram[a]) : ''))}</span>${stateTag(k)}</div><span class="bx-end">${main}${more.length ? icbtn('more', 'More for ' + A.agentName(a), { attrs: `data-rowmore="${esc(a)}"` }) : ''}<span hidden data-rest="${esc(a)}">${more.join('')}</span></span></div>`;
+      }
+      const acts = `<span class="bx-slot">${left}</span><span class="bx-slot">${right}</span>`;
+      return { c: [
+        { h: `<span class="bx-agent">${avatar(a, A.agentName(a), 28)}${two(esc(A.agentName(a)), esc(A.agentTitle(a)))}</span>`, v: A.agentName(a) },
+        // round 3: where the table hides its Channels column (768), the channels show under the state instead
+        { h: `${stateTag(k)}<small class="bx-ch-t">${chan}</small>`, v: k.label },
+        { h: chan },
+        ...(hasRam ? [{ h: a in ram ? gb(ram[a]) : '—', v: ram[a] || 0 }] : []),
+        { h: `<span class="bx-end bx-slots">${acts}</span>` }] };
+    });
+    const offer = !bad(plan) && !plan.already_multiplexed && (plan.profiles || []).length > 1 && (plan.eligible || (plan.blockers || []).length);
+    const migrate = offer ? card('Run every agent from one engine.', `<p class="bx-text">Each agent runs its own engine now. One engine for all of them uses less RAM. Chats stop for about a minute while the agents move.</p>${(plan.blockers || []).length ? `<div class="bx-gap">${banner('cau', 'warn', esc((plan.blockers || []).map(b => String(b.message || b).replace(/\.?$/, '.')).join(' ')))}</div>` : ''}`,
+      { right: btn('Migrate', { act: 'migrate', attrs: plan.eligible ? '' : 'disabled title="Fix what is listed first"' }) }) : '';
+    const sharedNote = shared.length > 1 ? banner('blue', 'note', `One engine runs ${esc(listWords(shared.map(A.agentName)))}. Stopping it stops all ${words(shared.length).toLowerCase()}.`) : '';
+    el.innerHTML = head(esc(title), esc(sub)) + `<div class="bx-side" id="bx-job"></div>` + sharedNote
+      + card('Every agent\'s engine.', A.phone() ? `<div class="bx-alist">${rows.join('')}</div>` : table([{ l: 'Agent', sort: 'text', cls: 'bx-c-agent' }, { l: 'State', sort: 'text', cls: 'bx-c-state' }, { l: 'Channels', mid: 1 }, ...(hasRam ? [{ l: 'RAM', end: 1, sort: 'num', cls: 'bx-c-ram' }] : []), { l: '', end: 1, cls: 'bx-c-acts' }], rows, { cls: 'bx-run' }),
+        { flush: true, right: `<span class="bx-acts">${btn('Restart All', { icon: 'refresh', act: 'restart-all', cls: 'btn-sm' })}${icbtn('more', 'Stop every agent', { act: 'all-more' })}</span>`, foot: `<span>Schedules wait while an agent is stopped and run when it starts again.${hasRam ? '' : ' The box did not send how much RAM each agent uses.'}</span>` }) + migrate;
+    A.wire(el);
+    // while an agent starts or stops, read again every 4 seconds
+    clearTimeout(watch);
+    if (all.some(a => agentState(st[a]).busy)) watch = setTimeout(() => r.alive() && draw(), 4000);
+  };
+
+  // a restart's progress: the agents' real states, read every 3 seconds until they run again
+  const progress = (label, who) => {
+    const slot = el.querySelector('#bx-job'); if (!slot) return;
+    const t0 = Date.now(), lines = [];
+    slot.innerHTML = `<section class="card bx-job"><div class="bx-job-top">${ring()}<b>${esc(label)}</b><span class="bx-secs num">0 s</span></div><pre class="bx-log" role="log" aria-live="polite">Asked the engine to restart.</pre></section>`;
+    const log = slot.querySelector('.bx-log'), secs = slot.querySelector('.bx-secs');
+    let seen = false;
+    const tick = async () => {
+      if (!slot.isConnected || !r.alive()) return;
+      secs.textContent = Math.round((Date.now() - t0) / 1000) + ' s';
+      const st = await statuses(A);
+      const say = who.map(a => { const k = agentState(st[a]); return `${A.agentName(a)}: ${k.label.toLowerCase()}${k.run && channels(st[a]).on.length ? ', ' + listWords(channels(st[a]).on) + ' online' : ''}.`; }).join('\n');
+      if (say !== lines.at(-1)) { lines.push(say); log.textContent = 'Asked the engine to restart.\n' + lines.join('\n'); log.scrollTop = log.scrollHeight; }
+      const down = who.some(a => !agentState(st[a]).run || agentState(st[a]).busy);
+      if (down) seen = true;
+      if ((seen || Date.now() - t0 > 20000) && !down) { slot.querySelector('.bx-ring').outerHTML = '<span class="bx-done"></span>'; slot.querySelector('b').textContent = label.replace(/\.$/, '') + ', done.'; slot.querySelector('.bx-job-top').classList.add('ok'); draw(); return; }
+      if (Date.now() - t0 > 300000) { slot.querySelector('b').textContent = 'Still not back after 5 minutes. See the log.'; return; }
+      setTimeout(tick, 3000);
+    };
+    setTimeout(tick, 3000);
+  };
+
+  el.addEventListener('click', async e => {
+    const rm = e.target.closest('[data-rowmore]');
+    if (rm) { const rest = [...el.querySelectorAll(`[data-rest="${CSS.escape(rm.dataset.rowmore)}"] > *`)]; A.popover(rm, rest.map(x => ({ label: x.textContent.trim(), danger: !!x.dataset.stop, run: () => x.click() }))); return; }
+    const all = e.target.closest('[data-act="restart-all"],[data-act="all-more"]');
+    if (all) { if (all.dataset.act === 'all-more') A.popover(all, [{ label: 'Stop All', icon: 'pause', danger: true, run: () => onBar('stop-all', null) }]); else onBar('restart-all', all); return; }
+    const b = e.target.closest('[data-stop],[data-restart],[data-start],[data-act="migrate"]'); if (!b) return;
+    if (b.dataset.stop) {
+      const a = b.dataset.stop, name = A.agentName(a), st = await A.h('/status', a).catch(() => null);
+      const sh = (st?.gateway_shared_with || []).map(String).filter(x => A.agents.includes(x));
+      const many = sh.length > 1;
+      if (!await A.confirm({ title: many ? 'Stop the shared engine?' : `Stop ${name}?`, body: many ? `One engine runs ${listWords(sh.map(A.agentName))}. Their channels, schedules and chats stop until you start them again.` : 'Its channels, schedules and chats stop until you start it again. A reply in progress ends where it is.', yes: many ? 'Stop all ' + words(sh.length).toLowerCase() : `Stop ${name}`, no: 'Cancel' })) return;
+      const j = await A.act(b, () => A.h('/gateway/stop', a, { method: 'POST', body: {} }));
+      if (j === undefined) return;
+      if (j && j.name) { stopFollow?.(); stopFollow = follow(A, el.querySelector('#bx-job'), `Stopping ${name}.`, j.name, () => draw()); }
+      else { A.toast(`${name} is stopping.`); setTimeout(() => r.alive() && draw(), 2500); }
+      return;
+    }
+    if (b.dataset.restart || b.dataset.start) {
+      const a = b.dataset.restart || b.dataset.start, name = A.agentName(a), start = !!b.dataset.start;
+      const main = a === 'default';
+      const ok = await A.confirm({ title: start ? `Start ${name}?` : `Restart ${name}?`,
+        body: main ? `${name} is the main agent and runs the engine, so every agent stops for one to three minutes and reconnects. Replies in progress finish first.`
+          : start ? `${name} starts and connects its channels. Its schedules run again.` : `Only ${name} stops for a few seconds and reconnects its channels. The other agents keep answering.`,
+        yes: start ? `Start ${name}` : main ? 'Restart All' : `Restart ${name}`, no: 'Cancel', danger: false });
+      if (!ok) return;
+      const j = await A.act(b, () => A.ui('/agent/restart', { body: { agent: a } }));
+      if (j === undefined) return;
+      progress(`${start ? 'Starting' : 'Restarting'} ${j?.whole ? 'every agent' : name}.`, j?.whole ? A.agents : [a]);
+      return;
+    }
+    if (b.dataset.act === 'migrate') {
+      if (!await A.confirm({ title: 'Run every agent from one engine?', body: 'All agents move to one engine. Chats stop for about a minute while they move, and channels reconnect by themselves.', yes: 'Migrate', no: 'Cancel', danger: false })) return;
+      stopFollow?.(); stopFollow = await job(A, el.querySelector('#bx-job'), 'Moving the agents to one engine.', '/gateway/migrate', {}, () => draw());
+    }
+  }, sig);
+  const onBar = async (act, b) => {
+    if (act === 'restart-all') {
+      if (!await A.confirm({ title: 'Restart every agent?', body: 'Every engine stops and starts again. Chats and channels stop for about 25 seconds and reconnect by themselves. Replies in progress finish first.', yes: 'Restart All', no: 'Cancel', danger: false })) return;
+      const j = await A.act(b, () => A.ui('/gateway/restart', { body: {} }));
+      if (j === undefined) return;
+      if (j?.waiting) A.toast(`The engine restarts as soon as ${j.waiting === 1 ? 'the reply in progress finishes' : j.waiting + ' replies in progress finish'}.`);
+      progress('Restarting every agent.', A.agents);
+    }
+    if (act === 'stop-all') {
+      if (!await A.confirm({ title: 'Stop every agent?', body: 'Channels, schedules and chats stop for every agent until you start them again. Replies in progress end where they are.', yes: 'Stop All', no: 'Cancel' })) return;
+      const st = await statuses(A);
+      const on = A.agents.filter(a => agentState(st[a]).run);
+      const res = await A.act(b, () => Promise.all(on.map(a => A.h('/gateway/stop', a, { method: 'POST', body: {} }))));
+      if (res === undefined) return;
+      A.toast(on.length ? `Stopping ${words(on.length).toLowerCase()} agent${on.length > 1 ? 's' : ''}.` : 'Every agent was already stopped.');
+      setTimeout(() => r.alive() && draw(), 2500);
+    }
+  };
+  await draw();
+  return () => { ac.abort(); clearTimeout(watch); stopFollow?.(); };
+}

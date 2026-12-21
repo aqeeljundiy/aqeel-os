@@ -1,0 +1,127 @@
+/* Help (boards "Help Chat", "Help Tickets", "Help Phone"): the conversation fills the work panel, the thread scrolls
+   and the composer stays at the bottom; your tickets sit in a column on the right. */
+.hp { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
+.hp-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.hp-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.hp-in { max-width: 760px; padding: 32px 24px 16px; margin: 0 auto; }
+.hp-in .head { margin-bottom: 24px; }
+.hp-thread { display: flex; flex-direction: column; gap: 24px; }
+.hp-start { font-size: 13px; color: var(--ink3); }
+.hp-empty .card { box-shadow: none; }
+.hp-msg.me { display: flex; justify-content: flex-end; }
+.hp-bub { max-width: min(560px, 85%); padding: 12px 16px; border-radius: var(--r-card); background: var(--sunk); font-size: 14px; overflow-wrap: anywhere; }
+.hp-msg.ai { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; align-items: start; }
+.hp-av { background: var(--sunk); color: var(--ink2); }
+.hp-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hp-who { display: flex; align-items: baseline; gap: 8px; height: 28px; align-items: center; }
+.hp-who b { font-weight: 500; font-size: 13px; }
+.hp-who small { font-size: 12px; color: var(--ink3); }
+.hp-text { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.hp-text > * + * { margin-top: 8px; }
+.hp-text p { margin: 0; }
+.hp-text ul, .hp-text ol { margin: 0; padding-left: 20px; }
+.hp-text code { font-size: 13px; padding: 0 4px; border-radius: 4px; background: var(--sunk); }
+.hp-text pre { margin: 0; padding: 12px; border-radius: var(--r-btn); background: var(--sunk); overflow-x: auto; font-size: 12px; }
+.hp-text .hp-go { margin: 0 4px 0 0; vertical-align: middle; }
+.hp-go { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: var(--r-btn); box-shadow: 0 0 0 1px var(--ring2); font-size: 12px; background: var(--card); transition: background-color .15s; }
+.hp-go:hover { background: var(--sunk); }
+.hp-go .ic { width: 14px; height: 14px; color: var(--ink2); }
+.hp-working { display: flex; align-items: center; gap: 12px; min-height: 32px; font-size: 13px; color: var(--ink2); }
+.hp-working > span:nth-child(2) { flex: 1; }
+.hp-working .wring { --sz: 16px; width: var(--sz); height: var(--sz); border-radius: 50%; flex: none; border: 2px solid var(--line); border-top-color: var(--blue); animation: hp-spin .9s linear infinite; }
+@keyframes hp-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .hp-working .wring { animation: none; } }
+.btn.btn-sm { height: 28px; padding: 0 8px; font-size: 12px; gap: 6px; }
+.btn.btn-sm .ic { width: 14px; height: 14px; }
+.hp-err { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: var(--r-btn); background: var(--neg-t); color: var(--neg); font-size: 13px; }
+.hp-err > span { flex: 1; }
+.hp-err .btn { color: var(--ink); }
+.hp-ticket { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 16px; border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--ring), var(--sh-card); background: var(--card); }
+.hp-ticket > .ic { margin-top: 2px; color: var(--blue); }
+.hp-ticket.ok > .ic { color: var(--pos); }
+.hp-ticket.bad { background: var(--cau-t); box-shadow: none; color: var(--cau); grid-template-columns: 16px minmax(0, 1fr); }
+.hp-ticket.bad > .ic { color: var(--cau); }
+.hp-ticket div { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hp-ticket b { font-weight: 400; font-size: 14px; }
+.hp-ticket small { font-size: 13px; color: var(--ink2); }
+.hp-ticket.bad small { color: var(--cau); }
+.hp-notice { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-radius: var(--r-btn); background: var(--pos-t); color: var(--pos); font-size: 13px; }
+.hp-notice > span { flex: 1; }
+.hp-notice small { color: var(--ink3); font-size: 12px; }
+
+/* the composer: the text on top, the suggested question, "Enter sends" and the send button under it */
+.hp-comp-wrap { padding: 0 24px 24px; max-width: 760px; width: 100%; margin: 0 auto; }
+.hp-tip .note { margin: 0 0 12px; display: flex; gap: 8px; align-items: flex-start; background: var(--cau-t); color: var(--cau); font-size: 13px; }
+.hp-tip .note .ic { margin-top: 2px; }
+.hp-comp { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-card); background: var(--card); box-shadow: 0 0 0 1px var(--ring2), var(--sh-card); transition: box-shadow .15s; }
+.hp-comp:focus-within { box-shadow: 0 0 0 1px var(--blue), var(--sh-card); }
+.hp-comp textarea { border: 0; outline: none; resize: none; font: inherit; font-size: 14px; line-height: 1.45; color: var(--ink); background: none; padding: 0; min-height: 20px; max-height: 200px; }
+.hp-comp textarea::placeholder { color: var(--ink3); }
+.hp-comp textarea:disabled { opacity: .6; }
+.hp-comp-bar { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.hp-grow { flex: 1; }
+.hp-keys { font-size: 12px; color: var(--ink3); white-space: nowrap; }
+.hp-chip { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: var(--r-btn); box-shadow: 0 0 0 1px var(--ring2); font-size: 12px; white-space: nowrap; transition: background-color .15s; }
+.hp-chip:hover { background: var(--sunk); }
+.hp-chip .ic { width: 14px; height: 14px; color: var(--ink2); }
+.hp-send { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--r-btn); background: var(--ink); color: #fff; transition: opacity .15s; }
+.hp-send:disabled { opacity: .35; cursor: default; }
+.hp-send .ic { width: 14px; height: 14px; }
+
+/* your tickets, beside the conversation */
+.hp-side { min-height: 0; overflow-y: auto; border-left: 1px solid var(--line); }
+.hp-side-in { padding: 32px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+.hp-label { font-size: 12px; color: var(--ink3); padding: 0 8px; }
+.hp-tks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.hp-tks li { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; border-radius: var(--r-btn); font-size: 13px; }
+.hp-tks li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hp-none { font-size: 13px; color: var(--ink3); padding: 0 8px; }
+
+/* admins: tickets and settings */
+.hp-acts { display: inline-flex; align-items: center; gap: 12px; justify-content: flex-end; }
+.tbl tr.hp-later td { color: var(--ink3); }
+.hp-rows { display: flex; flex-direction: column; margin: -16px; }
+.hp-row { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 16px; padding: 16px; border-top: 1px solid var(--line); align-items: start; }
+.hp-row:first-child { border-top: 0; }
+.hp-k { font-size: 13px; color: var(--ink2); line-height: 32px; }
+.hp-v { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; font-size: 13px; line-height: 1.5; }
+.hp-v > span { padding-top: 6px; }
+.hp-v small { font-size: 12px; color: var(--ink3); }
+.hp-v .btn { max-width: 100%; }
+.hp-v .btn span { overflow: hidden; text-overflow: ellipsis; }
+.hp-inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; }
+.hp-inline > span { padding-top: 0; }
+.hp-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px 8px 8px 12px; border-radius: var(--r-btn); background: var(--ink); color: #fff; }
+.hp-link + .hp-link { margin-top: 8px; }
+.hp-link .hp-k { display: none; }
+.hp-link code { font: inherit; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hp-link .icbtn { color: #fff; }
+.hp-link .icbtn:hover { background: #ffffff1f; }
+
+@media (max-width: 1100px) { .hp { grid-template-columns: minmax(0, 1fr); } .hp-side { display: none; } }
+@media (max-width: 640px) {
+  .hp-in { padding: 16px 16px 12px; }
+  .hp.has-turns .hp-in .head { display: none; }
+  .hp-comp-wrap { padding: 0 16px calc(96px + env(safe-area-inset-bottom)); }
+  .hp-comp textarea { font-size: 16px; }
+  .hp-comp-bar .hp-keys { display: none; }
+  .hp-send { width: 40px; height: 40px; }
+  .hp-chip, .hp-go { height: 44px; padding: 0 12px; font-size: 14px; }
+  .hp-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .hp-k { line-height: 1.4; }
+  .hp-acts .btn, .hp-acts .txtbtn { min-height: 44px; }
+}
+
+/* 21 Dec audit: a label sits on the same baseline as the first line of its value, whether that is a button or text */
+.hp-row { align-items: baseline; }
+.hp-k { line-height: 1.5; }
+.hp-v > span { padding-top: 0; }
+.hp-inline { align-self: center; }
+.hp-v .btn[disabled] { opacity: 1; color: var(--ink3); cursor: not-allowed; }
+@media (max-width: 640px) { .hp-v .btn { height: 44px; } }
+/* round 2 audit: a label beside a button sits on the button's middle line (the icon in Help model pulled the baseline
+   4 px down); labels beside text keep the text's first line */
+@media (min-width: 641px) {
+  .hp-row:has(> .hp-v > .btn:first-child) { align-items: start; }
+  .hp-row:has(> .hp-v > .btn:first-child) > .hp-k { line-height: 32px; }
+}

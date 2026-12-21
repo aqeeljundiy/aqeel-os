@@ -1,0 +1,222 @@
+// Manage chats (board "Manage chats", address #/chat/manage): every chat with every agent, from every channel. Search
+// reads inside the messages, Shift selects a range, a row opens a peek without leaving the list; import, clear the
+// empty chats and prune old ones. Server calls (old front end pages.js manageChats), asked of each agent's engine:
+//   /hapi /sessions/stats, /sessions?limit&offset&order&sources|exclude_sources, /sessions/search?q, /sessions/empty/count,
+//   DELETE /sessions/empty, POST /sessions/prune {older_than_days}, POST /sessions/bulk-delete {ids}, /sessions/<id>/export,
+//   POST /sessions/import {sessions}, /sessions/<id>/messages (the peek)
+import { icon } from '../icons.js';
+import { esc, n0, when, sentence, plural } from '../fmt.js';
+import { head, stats, scopes, sk, skHead, skStats, empty, tag } from '../ui.js';
+import { AUTO, srcName, listMenu, dialog } from './chat-ui.js';
+import { toItems } from './chat-thread.js';
+import { reply } from './chat-md.js';
+
+const M = { scope: 'chats', q: '', sources: [], order: 'recent', shown: 50, peek: null, picked: new Set(), last: null };
+const strip = s => String(s || '').replace(/^\[Use these tools for this:[^\]]*\]\s*/, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim();
+
+export async function renderManage(A, r, el, actions) {
+  document.documentElement.classList.remove('full');
+  A.crumb('Manage chats');
+  // on a phone the three actions sit in one menu, so the bar keeps its title
+  const bar = A.bar(A.phone() ? `<button class="icbtn" type="button" data-m="import" data-main aria-label="Import chats" title="Import chats">${icon('upload')}</button>` : `<button class="btn" type="button" data-m="import" data-main>${icon('upload')}<span>Import</span></button>`);
+  el.innerHTML = `<div class="cx-mg">${skHead()}${skStats(4)}<div class="card">${'<div class="cx-mg-sk">' + sk(60) + sk(30) + '</div>'.repeat(1)}${Array.from({ length: 6 }, () => `<div class="cx-mg-sk">${sk(4)}${sk(40)}${sk(14)}${sk(12)}</div>`).join('')}</div></div>`;
+  let data = { stats: null, rows: [], total: 0, empty: 0, perAgent: {} };
+  const root = () => el.querySelector('.cx-mg');
+
+  const filt = () => {
+    const pick = M.sources, auto = s => AUTO.includes(s);
+    if (pick.length) { const l = pick.filter(s => M.scope === 'all' || (M.scope === 'chats') !== auto(s)); return { sources: l.length ? l.join(',') : '-none-' }; }
+    return M.scope === 'chats' ? { exclude_sources: AUTO.join(',') } : M.scope === 'runs' ? { sources: AUTO.join(',') } : {};
+  };
+  async function load(soft) {
+    const f = filt();
+    const per = await Promise.all(A.agents.map(async a => {
+      const [st, list, em] = await Promise.all([
+        A.h('/sessions/stats', a).catch(() => null),
+        M.q ? A.h('/sessions/search', a, { q: { q: M.q, ...f } }).catch(e => ({ error: e })) : A.h('/sessions', a, { q: { limit: 100, offset: 0, order: M.order === 'created' ? 'created' : 'recent', ...f } }).catch(e => ({ error: e })),
+        A.h('/sessions/empty/count', a).catch(() => null),
+      ]);
+      return { a, st, list, em };
+    }));
+    if (!r.alive()) return;
+    const errs = per.filter(p => p.list?.error);
+    if (errs.length === per.length && per.length) { root().innerHTML = A.fail('the chats', errs[0].list.error); return; }
+    const S = { total: 0, messages: 0, archived: 0, by: {}, known: false };
+    for (const p of per) {
+      if (!p.st) continue; S.known = true;
+      S.total += p.st.total || 0; S.messages += p.st.messages || 0; S.archived += p.st.archived || 0;
+      for (const [k, v] of Object.entries(p.st.by_source || {})) S.by[k] = (S.by[k] || 0) + v;
+    }
+    const rows = [];
+    for (const p of per) {
+      if (!p.list || p.list.error) continue;
+      const l = M.q ? (p.list.results || p.list.sessions || []).map(x => ({ id: x.session_id || x.id, title: x.title || x.session_title, preview: strip(x.preview), snippet: x.snippet, source: x.source, last_active: x.last_active || x.timestamp, started_at: x.started_at, message_count: x.message_count, is_active: x.is_active })) : p.list.sessions || [];
+      data.perAgent[p.a] = { total: M.q ? l.length : p.list.total ?? l.length, got: l.length };
+      for (const s of l) rows.push({ ...s, agent: p.a, title: strip(s.title), preview: strip(s.preview) });
+    }
+    rows.sort((x, y) => (M.order === 'created' ? (y.started_at || 0) - (x.started_at || 0) : (y.last_active || y.started_at || 0) - (x.last_active || x.started_at || 0)));
+    data.stats = S; data.rows = rows; data.total = Object.values(data.perAgent).reduce((s, x) => s + (x.total || 0), 0);
+    // round 2: "12 chats." over "11 of 11 chats.": the heading counts the same list the table does
+    if (!M.q && Object.keys(data.perAgent).length) S.total = Math.max(data.total, rows.length);
+    data.empty = per.reduce((s, p) => s + (p.em?.count || 0), 0);
+    draw(soft);
+  }
+
+  const counts = () => {
+    const by = data.stats?.by || {}, all = Object.values(by).reduce((s, v) => s + v, 0), runs = Object.entries(by).filter(([k]) => AUTO.includes(k)).reduce((s, [, v]) => s + v, 0);
+    const c = data.stats?.known ? { chats: all - runs, runs, all } : {};
+    if (!M.q && data.rows) c[M.scope] = data.total;
+    return c;
+  };
+  function draw(soft) {
+    const S = data.stats, c = counts(), src = Object.entries(S?.by || {}).sort((x, y) => y[1] - x[1]);
+    const shown = data.rows.slice(0, M.shown);
+    const typed = document.activeElement?.id === 'mg-q';
+    root().innerHTML = `${head(S?.known ? `${n0(S.total)} ${S.total === 1 ? 'chat' : 'chats'}${S.archived ? `, ${n0(S.archived)} of them archived` : ''}.` : 'Every chat in one place.', 'Every chat with every agent, from every channel. Search reads inside the messages, not only the titles. Select with Shift to take a range.')}
+      ${S?.known ? stats([
+        { k: 'Conversations', v: n0(S.total), sub: S.archived ? `${n0(S.total - S.archived)} open, ${n0(S.archived)} archived` : 'All of them open' },
+        { k: 'Messages', v: n0(S.messages), sub: 'Across every chat' },
+        { k: 'Archived', v: n0(S.archived), sub: 'Kept, out of the list' },
+        { k: 'Sources', v: n0(src.length), sub: src.map(([k]) => srcName(k)).filter((x, i, l) => l.indexOf(x) === i).join(', ') || 'None yet' },
+      ]) : ''}
+      <div class="cx-mg-tools">${scopes('mg', [['chats', 'Chats', c.chats != null ? n0(c.chats) : null], ['runs', 'Scheduled runs', c.runs != null ? n0(c.runs) : null], ['all', 'All', c.all != null ? n0(c.all) : null]], M.scope)}<span class="grow"></span>
+        <label class="search">${icon('search')}<input type="search" id="mg-q" placeholder="Search inside every chat" aria-label="Search inside every chat" value="${esc(M.q)}" autocomplete="off"></label>
+        <button class="btn" type="button" data-m="src" aria-haspopup="menu" aria-expanded="false"><span>Channels</span><b class="cx-mg-v">${esc(!M.sources.length ? 'All' : M.sources.length <= 2 ? M.sources.map(srcName).join(', ') : M.sources.length + ' picked')}</b>${icon('down', 'chev')}</button>
+        <button class="btn" type="button" data-m="order" aria-haspopup="menu" aria-expanded="false"${M.q ? ' disabled' : ''}>${icon('sort')}<span>${M.order === 'created' ? 'Started first' : 'Newest first'}</span>${icon('down', 'chev')}</button>
+        <button class="icbtn" type="button" data-m="tidy" aria-label="Clear empty chats or delete old ones" title="Clear empty chats or delete old ones" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></div>
+      <div class="cx-mg-grid${M.peek ? ' peek' : ''}"><section class="card cx-mg-list">${rowsHtml(shown)}</section>${M.peek ? `<aside class="cx-mg-side"></aside>` : ''}</div>`;
+    if (typed) { const q = root().querySelector('#mg-q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+    if (soft) root().querySelectorAll('.stat, tr').forEach(x => { x.style.animation = 'none'; });
+    if (M.peek) drawPeek();
+  }
+  const rowsHtml = shown => {
+    if (!shown.length) return M.q ? empty(`No chat has ${esc(M.q)} in it.`, M.sources.length ? 'Try other words, or every channel.' : 'Try other words.', 'search') : empty('No chats here.', 'Chats you start, schedules and channels all show here.', 'chat');
+    const n = M.picked.size, all = shown.length && shown.every(s => M.picked.has(s.agent + '|' + s.id));
+    return `${n ? `<div class="cx-mg-bulk"><span>${n} selected.</span><span class="grow"></span><button class="btn btn-ghost btn-sm" type="button" data-m="clear">Clear</button><button class="btn btn-sm" type="button" data-m="bulk">${icon('trash')}<span>Delete Selected</span></button></div>` : ''}
+      <div class="tbl-wrap"><table class="tbl cx-mg-tbl"><thead><tr><th class="cx-cbc"><input type="checkbox" class="cx-cbx" data-m="all" aria-label="Select every chat shown"${all ? ' checked' : ''}></th><th>Chat</th><th class="hide-s">Agent</th><th class="hide-m">Source</th><th class="end hide-m">Messages</th><th class="end">Last</th><th class="cx-mc"></th></tr></thead><tbody>
+      ${shown.map((s, i) => { const k = s.agent + '|' + s.id, on = M.picked.has(k), title = s.title || s.preview || String(s.snippet || '').replace(/>>>|<<</g, '') || 'A chat with no title'; return `<tr data-k="${esc(k)}" data-i="${i}" class="${on ? 'on' : ''}${M.peek === k ? ' peeked' : ''}" tabindex="0"><td class="cx-cbc"><input type="checkbox" class="cx-cbx" data-pick="${i}" aria-label="Select ${esc(title)}"${on ? ' checked' : ''}></td><td class="cx-mg-t"><span class="two"><span>${esc(sentence(title))}${s.is_active ? ' ' + tag('Live', 'blue') : ''}</span>${M.q && s.snippet ? `<small class="cx-snip">${A.agentName(s.agent)}: ${snip(s.snippet)}</small>` : `<small class="show-s">${esc(A.agentName(s.agent))}, ${esc(srcName(s.source))}</small>`}</span></td><td class="hide-s">${esc(A.agentName(s.agent))}</td><td class="hide-m">${esc(srcName(s.source))}</td><td class="end num hide-m">${s.message_count != null ? n0(s.message_count) : ''}</td><td class="end num">${s.is_active ? 'Now' : esc(when(s.last_active || s.started_at))}</td><td class="cx-mc"><button class="icbtn" type="button" data-more="${i}" aria-label="More for ${esc(title)}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></td></tr>`; }).join('')}</tbody></table></div>
+      <div class="card-foot"><span>${n0(shown.length)} of ${plural(M.q ? data.rows.length : Math.max(data.total, data.rows.length), 'chat')}.</span>${!M.q && (data.rows.length > M.shown || data.total > data.rows.length) ? `<button class="btn btn-sm" type="button" data-m="more">Load More</button>` : ''}</div>`;
+  };
+  const words = t => { t = String(t || ''); const a = t.indexOf('>>>'); let i = 0; if (a > 0 && /\S/.test(t[0])) { const sp = t.slice(0, a).search(/\s\S/); i = sp >= 0 ? sp + 1 : a; } let o = (i > 0 ? '...' : '') + t.slice(i); const z = o.lastIndexOf('<<<'); const tail = o.slice(z + 3), cut = tail.search(/\s\S*$/); if (z >= 0 && cut > 0 && tail.length > 30) o = o.slice(0, z + 3) + tail.slice(0, cut) + '...'; return o; };
+  const snip = s => esc(words(s)).replace(/&gt;&gt;&gt;/g, '<mark>').replace(/&lt;&lt;&lt;/g, '</mark>').replace(/(<mark>(?:(?!<\/mark>).)*)$/, '$1</mark>');
+
+  // ---------- the peek ----------
+  async function drawPeek() {
+    const side = root().querySelector('.cx-mg-side'), wide = matchMedia('(min-width: 1280px)').matches;
+    const s = data.rows.find(x => x.agent + '|' + x.id === M.peek); if (!s) return;
+    const title = sentence(s.title || s.preview || 'A chat with no title');
+    const shell = body => `<div class="card cx-peek"><div class="card-head"><h3>${esc(title)}</h3><button class="icbtn" type="button" data-m="unpeek" aria-label="Close the peek">${icon('x')}</button></div><div class="cx-peek-b"><p class="cx-peek-sub">${esc([A.agentName(s.agent), srcName(s.source), s.message_count != null ? plural(s.message_count, 'message') : ''].filter(Boolean).join(', '))}.</p>${body}</div><div class="cx-peek-a"><a class="btn" href="${A.href('chat', s.agent, s.id)}">Open</a><button class="btn btn-ghost" type="button" data-m="p-rename">Rename</button><button class="btn btn-ghost" type="button" data-m="p-export">Export</button><span class="grow"></span><button class="btn btn-danger-ghost" type="button" data-m="p-delete">Delete</button></div></div>`;
+    const put = h => { if (wide && side) side.innerHTML = h; else A.drawer({ title: esc(title), body: h.replace(/<div class="card-head">[\s\S]*?<\/div><div class="cx-peek-b">/, '<div class="cx-peek-b">').replace(/^<div class="card cx-peek">/, '<div class="cx-peek flat">'), onClose: () => { if (!matchMedia('(min-width: 1280px)').matches) { M.peek = null; root().querySelector('.peeked')?.classList.remove('peeked'); } } }); };
+    put(shell(`<div class="cx-peek-l">${sk(70)}${sk(90)}${sk(50)}</div>`));
+    try {
+      const j = await A.h(`/sessions/${encodeURIComponent(s.id)}/messages`, s.agent, { q: { limit: 40, order: 'latest' } });
+      if (M.peek !== s.agent + '|' + s.id || !r.alive()) return;
+      const items = toItems(j.messages || [], s).filter(x => x.k === 'u' ? x.text : x.k === 'a' ? x.text : false).slice(-6);
+      put(shell(`<div class="cx-peek-l">${items.map(it => it.k === 'u' ? `<div class="cx-u"><div class="cx-bub"><p>${esc(it.text.slice(0, 600))}</p></div></div>` : `<div class="cx-a">${A.av(s.agent, 24)}<div class="cx-ab"><div class="cx-who"><b>${esc(A.agentName(s.agent))}</b><span class="num">${esc(when(it.end || it.at))}</span></div><div class="md cx-md">${reply(it.text.slice(0, 1500))}</div></div></div>`).join('') || '<p class="card-note">No messages in this chat.</p>'}</div>`));
+      const l = (wide ? side : document.querySelector('.drawer'))?.querySelector('.cx-peek-l'); if (l) l.scrollTop = l.scrollHeight;
+    } catch (e) { put(shell(`<p class="note" data-tone="neg">${icon('warn')}<span>${esc(e.message)}</span></p>`)); }
+  }
+
+  // ---------- clicks ----------
+  const rowOf = i => data.rows[+i];
+  const changed = () => { M.picked.clear(); load(true); };
+  const onClick = async e => {
+    const sc = e.target.closest('[data-scope="mg"] [data-v]');
+    if (sc) { M.scope = sc.dataset.v; M.shown = 50; M.picked.clear(); load(true); return; }
+    const pk = e.target.closest('[data-pick]');
+    if (pk) {
+      const i = +pk.dataset.pick, rows = data.rows.slice(0, M.shown);
+      const set = (k, on) => (on ? M.picked.add(k) : M.picked.delete(k));
+      if (e.shiftKey && M.last != null && M.last !== i) { const [a, b] = [Math.min(i, M.last), Math.max(i, M.last)]; for (let k = a; k <= b; k++) set(rows[k].agent + '|' + rows[k].id, pk.checked); }
+      else set(rows[i].agent + '|' + rows[i].id, pk.checked);
+      M.last = i; draw(true); return;
+    }
+    const mo = e.target.closest('[data-more]');
+    if (mo) { const s = rowOf(mo.dataset.more); listMenu(mo, [{ label: 'Open', icon: 'chat', run: () => A.go(A.href('chat', s.agent, s.id)) }, { label: 'Rename', icon: 'note', run: async () => { if (await actions.rename(s)) changed(); } }, { label: 'Export JSON', icon: 'upload', run: () => actions.exportJson(s) }, '-', { label: 'Delete', icon: 'trash', danger: true, run: async () => { if (await actions.del(s)) changed(); } }], { width: 200, alignLeft: false }); return; }
+    const cbc = e.target.closest('.cx-cbc'); if (cbc && e.target.tagName !== 'INPUT') { cbc.querySelector('input')?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: e.shiftKey })); return; }
+    const tr = e.target.closest('tbody tr');
+    if (tr && !e.target.closest('button, input, a')) { const k = tr.dataset.k; M.peek = M.peek === k ? null : k; root().querySelectorAll('tbody tr').forEach(x => x.classList.toggle('peeked', x.dataset.k === M.peek)); const g = root().querySelector('.cx-mg-grid'); g.classList.toggle('peek', !!M.peek); let side = g.querySelector('.cx-mg-side'); if (M.peek && !side) { side = document.createElement('aside'); side.className = 'cx-mg-side'; g.append(side); } if (!M.peek) { side?.remove(); A.closeDrawer(); } else drawPeek(); return; }
+    const b = e.target.closest('[data-m]'); if (!b) return;
+    const s = M.peek && data.rows.find(x => x.agent + '|' + x.id === M.peek);
+    switch (b.dataset.m) {
+      case 'all': { const rows = data.rows.slice(0, M.shown); rows.forEach(x => (b.checked ? M.picked.add(x.agent + '|' + x.id) : M.picked.delete(x.agent + '|' + x.id))); draw(true); break; }
+      case 'clear': M.picked.clear(); draw(true); break;
+      case 'bulk': {
+        const ks = [...M.picked]; if (!await A.confirm({ title: `Delete ${plural(ks.length, 'chat')}?`, body: 'They and all their messages are removed. Chats running now are kept. This cannot be undone.', yes: 'Delete Chats', no: 'Cancel', danger: false })) return;
+        const by = {}; ks.forEach(k => { const [a, ...id] = k.split('|'); (by[a] = by[a] || []).push(id.join('|')); });
+        const res = await A.act(b, () => Promise.all(Object.entries(by).map(([a, ids]) => A.h('/sessions/bulk-delete', a, { body: { ids, profile: a } }))));
+        if (res) { const n = res.reduce((x, y) => x + (y?.deleted ?? 0), 0) || ks.length, kept = res.reduce((x, y) => x + (y?.skipped_active?.length || 0), 0); A.toast(`Deleted ${plural(n, 'chat')}.${kept ? ` ${plural(kept, 'running chat')} kept.` : ''}`); changed(); }
+        break;
+      }
+      case 'more': { M.shown += 50; if (M.shown > data.rows.length) await loadMore(); draw(true); break; }
+      case 'src': {
+        const src = Object.entries(data.stats?.by || {}).sort((x, y) => y[1] - x[1]);
+        listMenu(b, [{ label: 'Every channel', icon: 'globe', on: !M.sources.length, run: () => { M.sources = []; changed(); } }, '-', ...src.map(([k, v]) => ({ label: srcName(k), note: n0(v), on: M.sources.includes(k), run: () => { M.sources = M.sources.includes(k) ? M.sources.filter(x => x !== k) : [...M.sources, k]; changed(); } }))], { width: 240, alignLeft: false });
+        break;
+      }
+      case 'order': listMenu(b, [{ label: 'Newest first', sub: 'The last message decides.', on: M.order !== 'created', run: () => { M.order = 'recent'; changed(); } }, { label: 'Started first', sub: 'When the chat began decides.', on: M.order === 'created', run: () => { M.order = 'created'; changed(); } }], { width: 240, alignLeft: false }); break;
+      case 'unpeek': M.peek = null; draw(true); break;
+      case 'tidy': listMenu(b, [...(data.empty ? [{ label: `Clear ${plural(data.empty, 'empty chat')}`, icon: 'archive', run: () => act('empty', null) }] : []), { label: 'Delete old chats', icon: 'trash', danger: true, run: () => act('prune', null) }], { width: 240, alignLeft: false }); break;
+      case 'p-rename': if (s && await actions.rename(s)) changed(); break;
+      case 'p-export': if (s) actions.exportJson(s); break;
+      case 'p-delete': if (s && await actions.del(s)) { M.peek = null; changed(); } break;
+    }
+  };
+  const loadMore = async () => {
+    const f = filt();
+    const more = await Promise.all(Object.entries(data.perAgent).filter(([, x]) => x.total > x.got).map(([a, x]) => A.h('/sessions', a, { q: { limit: 100, offset: x.got, order: M.order === 'created' ? 'created' : 'recent', ...f } }).then(j => { x.got += (j.sessions || []).length; return (j.sessions || []).map(s2 => ({ ...s2, agent: a, title: strip(s2.title), preview: strip(s2.preview) })); }).catch(() => [])));
+    const seen = new Set(data.rows.map(x => x.agent + '|' + x.id));
+    data.rows.push(...more.flat().filter(x => !seen.has(x.agent + '|' + x.id)));
+  };
+  let qt = 0;
+  const onInput = e => { if (e.target.id !== 'mg-q') return; clearTimeout(qt); qt = setTimeout(() => { M.q = e.target.value.trim(); M.shown = 50; M.picked.clear(); load(true); }, 350); };
+  const onKey = e => { const tr = e.target.closest?.('tbody tr'); if (tr && e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tr.click(); } };
+  el.addEventListener('click', onClick); el.addEventListener('input', onInput); el.addEventListener('keydown', onKey);
+
+  // ---------- the bar: import, clear empty, prune ----------
+  const onBar = async e => {
+    const b0 = e.target.closest('[data-m]'); if (!b0) return;
+    act(b0.dataset.m, b0);
+  };
+  const act = async (what, b) => {
+    if (what === 'import') {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,.jsonl,application/json';
+      inp.onchange = async () => {
+        const f = inp.files[0]; if (!f) return;
+        let sessions;
+        try { const txt = await f.text(); try { const d = JSON.parse(txt); sessions = Array.isArray(d) ? d : d.sessions || [d]; } catch (x) { sessions = txt.split(/\r?\n/).filter(l => l.trim()).map((l, i) => { try { return JSON.parse(l); } catch (y) { throw new Error(`Line ${i + 1} of ${f.name} is not JSON.`); } }); } }
+        catch (x) { A.toast(x.message, 'neg'); return; }
+        const agent = A.agents[0];
+        const r2 = await A.act(b, () => A.h('/sessions/import', agent, { body: { sessions, profile: agent } }));
+        if (r2) { A.toast(`Imported ${plural(r2.imported ?? sessions.length, 'chat')} into ${A.agentName(agent)}.`); changed(); }
+      };
+      inp.click();
+    } else if (what === 'empty') {
+      if (!await A.confirm({ title: `Clear ${plural(data.empty, 'empty chat')}?`, body: 'Chats with no messages are removed. Nothing else changes.', yes: 'Clear Them', no: 'Cancel', danger: false })) return;
+      const res = await A.act(b, () => Promise.all(A.agents.map(a => A.h('/sessions/empty', a, { method: 'DELETE' }).catch(() => null))));
+      if (res) { A.toast(`Cleared ${plural(res.reduce((s, x) => s + (x?.deleted || 0), 0) || data.empty, 'empty chat')}.`); changed(); }
+    } else if (what === 'prune') prune();
+  };
+  bar.addEventListener('click', onBar);
+  function prune() {
+    let days = 90;
+    const partial = data.total > data.rows.length;
+    const old = d => data.rows.filter(x => !x.is_active && (x.last_active || x.started_at || 0) < Date.now() / 1000 - d * 86400).length;
+    const say = box => { const n = old(days); box.querySelector('[data-d]').textContent = opts.find(o => o[0] === days)[1]; box.querySelector('[data-n]').textContent = n ? `${partial ? 'At least ' : ''}${plural(n, 'chat')} ${n === 1 ? 'goes' : 'go'}.` : partial ? 'None of the chats loaded here is that old. Older ones may still go.' : 'No chat is that old, so nothing goes.'; const go = box.querySelector('[data-go]'); go.disabled = !n && !partial; go.textContent = n ? `Delete ${plural(n, 'Chat')}` : 'Delete Old Chats'; };
+    const opts = [[30, '30 days'], [90, '90 days'], [180, '180 days'], [365, '1 year']];
+    dialog(`<h3>Delete chats with no message in <span data-d>90 days</span>?</h3><p><span data-n></span> Chats running now are kept. Agents keep what they learned.</p>
+      <div class="seg cx-prune" role="tablist" aria-label="How old">${opts.map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${v === days}">${l}</button>`).join('')}</div>
+      <p class="card-note">This cannot be undone.</p>
+      <div class="dialog-acts"><button class="btn btn-ghost" type="button" data-no>Cancel</button><button class="btn btn-dark" type="button" data-go>Delete Old Chats</button></div>`, (box, end) => {
+      say(box);
+      box.addEventListener('click', async e => {
+        const s = e.target.closest('[data-v]'); if (s) { days = +s.dataset.v; box.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-selected', x === s)); say(box); return; }
+        const go = e.target.closest('[data-go]'); if (!go) return;
+        const res = await A.act(go, () => Promise.all(A.agents.map(a => A.h('/sessions/prune', a, { body: { older_than_days: days, profile: a } }))));
+        if (res) { end(); A.toast(`Removed ${plural(res.reduce((s2, x) => s2 + (x?.removed || 0), 0), 'chat')}.`); changed(); }
+      });
+    }, { label: 'Delete old chats.' });
+  }
+  await load(false);
+  return () => { el.removeEventListener('click', onClick); el.removeEventListener('input', onInput); el.removeEventListener('keydown', onKey); bar.removeEventListener('click', onBar); A.closeDrawer(); };
+}

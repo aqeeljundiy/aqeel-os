@@ -1,0 +1,210 @@
+// Files (boards "Apps9 aqeelOS Agents Files Browse" and "Files Preview", 21 Dec 2026): one agent's folders on the AI
+// box. Places (its workspace, memory and skills, then the box's shared folders), the path, Grid or List, find in this
+// folder, sort, hidden files, a menu per file, drop to upload; #/agents/files/view/<path> previews a file (pictures,
+// video, audio, PDF, Markdown, code) with Prev, Next, Download and Delete.
+// Data (old front end files.js): /hapi/files?path=, /hapi/files/read, /hapi/files/download, /hapi/files/stream,
+// /hapi/files/mkdir, /hapi/files/upload-stream, DELETE /hapi/files {path, recursive}.
+import { icon } from '../icons.js';
+import { esc, ago as ago0, bytes, plural, n0, whenLong } from '../fmt.js';
+const ago = v => ago0(v).replace(/^1 days ago$/, '1 day ago');   // fmt.ago says "1 days ago"
+import { head, btn, icbtn, card, empty, seg, sk, skHead, skLines, toggle } from '../ui.js';
+import { arr, wirePick } from './lib.js';
+import { md } from '../md.js';
+import { agentHome, workspace, boxHome, readText, showingBtn, pickedAgent, rememberAgent } from './agents-lib.js';
+
+const FT = {
+  image: /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i, video: /\.(mp4|webm|mov|m4v|mkv)$/i, audio: /\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i,
+  pdf: /\.pdf$/i, md: /\.(md|markdown)$/i, code: /\.(js|mjs|cjs|ts|tsx|jsx|py|sh|bash|json|ya?ml|toml|ini|css|html?|xml|sql|go|rs|rb|php|java|c|h|cpp|env|txt|log|csv|conf|cfg|lock|gitignore|dockerfile)$/i,
+  archive: /\.(zip|tar|gz|tgz|bz2|xz|7z|rar)$/i,
+};
+const kindOf = f => (f.is_directory ? 'folder' : Object.keys(FT).find(k => FT[k].test(f.name)) || 'file');
+const KIC = { folder: 'folder', image: 'image', video: 'play', audio: 'play', pdf: 'doc', md: 'note', code: 'terminal', archive: 'archive', file: 'doc' };
+const KLABEL = { folder: 'Folder', image: 'Picture', video: 'Video', audio: 'Sound', pdf: 'PDF', md: 'Markdown', code: 'Text', archive: 'Archive', file: 'File' };
+const SORTS = [['mtime', 'Changed'], ['name', 'Name'], ['size', 'Size'], ['kind', 'Type']];
+const V = { view: localStorage.getItem('aq3-files-view') === 'grid' ? 'grid' : 'list', sort: localStorage.getItem('aq3-files-sort') || 'mtime', hidden: localStorage.getItem('aq3-files-hidden') === '1', q: '', path: {} };
+const url = (A, id, p, kind = 'download') => A.qs('/hapi/files/' + kind, { path: p, profile: id });
+// a download arrow (icons.js has only the upload one): the same tray, the arrow pointing down
+const dlIcon = () => icon('upload').replace(/<path[\s\S]*<\/svg>$/, '<path d="M9 3 L9 12"/><path d="M5.5 8.5 L9 12 L12.5 8.5"/><path d="M3 11.5 L3 15 L15 15 L15 11.5"/></svg>');
+const dlBtn = (href, small, iconOnly) => iconOnly ? `<a class="icbtn" href="${esc(href)}" aria-label="Download" title="Download">${dlIcon()}</a>` : `<a class="btn${small ? ' btn-sm' : ''}" href="${esc(href)}">${dlIcon()}<span>Download</span></a>`;
+const COUNT = new Map();   // folder path -> how many items it holds, for the Size column
+const fwhen = s => (s ? new Date(s * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+
+export async function render(A, r, el) {
+  await A.css('agents');
+  const admin = A.isAdmin();
+  const list = A.agents;
+  let id = pickedAgent(A, list, 'files');
+  if (r.arg[0] === 'view' && r.arg[1]) return preview(A, r, el, id, r.arg[1]);
+  const places = () => admin
+    ? [['Workspace', workspace(A, id), 'folder'], ['Memory', agentHome(A, id) + '/memories', 'journal'], ['Skills', agentHome(A, id) + '/skills', 'sparkle'], '-', ['Home', boxHome(A), 'folder'], ['Apps', boxHome(A) + '/apps', 'website'], ['Code projects', boxHome(A) + '/code-projects', 'terminal']]
+    : [['My files', boxHome(A), 'folder'], ...list.filter(a => a !== 'default' && ['owner', 'edit'].includes(A.level(a))).map(a => [`${A.agentName(a)}'s workspace`, workspace(A, a), 'folder'])];
+  const go = a => { id = a; rememberAgent('files', a); page(); };
+
+  async function page(keepQ) {
+    const name = A.agentName(id), path = V.path[id] || places()[0][1];
+    if (!keepQ) V.q = '';
+    // the bar holds only Upload; the Showing picker and the folder actions sit on the page under the heading (21 Dec)
+    const ph = A.phone();
+    const bb = A.bar(ph ? `<button class="icbtn" type="button" data-main data-upload aria-label="Upload" title="Upload">${icon('upload')}</button>` : btn('Upload', { kind: 'dark', icon: 'upload', attrs: 'data-main data-upload' }));
+    bb.onclick = e => { if (e.target.closest('[data-upload]')) pick(); };
+    const toolsRow = () => `<div class="ag-tools">${showingBtn(A, id)}<span class="grow"></span>${ph ? icbtn('more', 'Folder actions', { attrs: 'data-fmore aria-haspopup="menu"' })
+      : icbtn('refresh', 'Refresh this folder', { attrs: 'data-refresh' }) + btn('Go to Folder', { icon: 'search', attrs: 'data-goto' }) + btn('New Folder', { icon: 'folder', attrs: 'data-mkdir' })}</div>`;
+    el.innerHTML = skHead() + `<div class="ag-files"><nav class="card ag-places">${skLines(5)}</nav><div class="stack">${card(null, skLines(6))}</div></div>`;
+    let d;
+    try { d = await A.h('/files', id, { q: { path } }); }
+    catch (e) {
+      if (!r.alive()) return;
+      d = { path, entries: null, err: e };
+    }
+    if (!r.alive()) return;
+    const cur = String(d.path || path).replace(/\\/g, '/');
+    V.path[id] = cur;
+    const pl = places(), on = pl.filter(x => x !== '-').reduce((b, x) => (cur === x[1] || cur.startsWith(x[1] + '/')) && (!b || x[1].length > b[1].length) ? x : b, null);
+    const root = on ? on[1] : '';
+    const crumbs = on ? [[on[0], on[1]], ...cur.slice(root.length).split('/').filter(Boolean).map((s, i, a) => [s, root + '/' + a.slice(0, i + 1).join('/')])] : cur.split('/').filter(Boolean).map((s, i, a) => [s, (cur.startsWith('/') ? '/' : '') + a.slice(0, i + 1).join('/')]);
+    const all = arr(d, 'entries');
+    const cmp = { name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }), mtime: (a, b) => (b.mtime || 0) - (a.mtime || 0), size: (a, b) => (b.size || 0) - (a.size || 0), kind: (a, b) => kindOf(a).localeCompare(kindOf(b)) || a.name.localeCompare(b.name) }[V.sort] || ((a, b) => 0);
+    const items = () => all.filter(f => (V.hidden || !f.name.startsWith('.')) && (!V.q || f.name.toLowerCase().includes(V.q))).sort((a, b) => (b.is_directory - a.is_directory) || cmp(a, b));
+    const placeLabel = on ? (on[0] === 'Workspace' ? `${name}'s workspace` : on[0] === 'Memory' ? `${name}'s memory` : on[0] === 'Skills' ? `${name}'s skills folder` : on[0]) : cur.split('/').pop() || 'The top of the box';
+    const here = cur === root ? placeLabel : `${placeLabel.replace(/^./, c => c.toUpperCase())}, ${cur.split('/').pop()},`;
+
+    const nameCell = (f, i) => `<span class="ag-fname"><span class="ag-fk" data-k="${kindOf(f)}">${icon(KIC[kindOf(f)])}</span><button class="lnk-btn" type="button" data-open="${i}">${esc(f.name)}</button></span>`;
+    const tableHtml = l => `<div class="tbl-wrap"><table class="tbl ag-ftbl"><thead><tr><th>Name</th><th class="end ag-col-s">Size</th><th class="ag-col-s">Changed</th><th class="end" style="width:48px" aria-label="More"></th></tr></thead><tbody>
+      ${l.map((f, i) => `<tr data-row="${i}"><td>${nameCell(f, i)}</td><td class="end ag-col-s"${f.is_directory ? ` data-cnt="${esc(f.path)}"` : ''}>${f.is_directory ? (COUNT.has(f.path) ? esc(plural(COUNT.get(f.path), 'item')) : '') : esc(bytes(f.size))}</td><td class="ag-col-s" title="${esc(fwhen(f.mtime))}">${f.mtime ? esc(ago(f.mtime)) : ''}</td><td class="end">${icbtn('more', 'More for ' + f.name, { attrs: `data-menu="${i}" aria-haspopup="menu"` })}</td></tr>`).join('')}</tbody></table></div>`;
+    const gridHtml = l => `<div class="ag-fgrid">${l.map((f, i) => `<div class="ag-tile" data-row="${i}"><button class="ag-thumb" type="button" data-open="${i}" aria-label="Open ${esc(f.name)}">${kindOf(f) === 'image' && (f.size || 0) < 6e6 ? `<img src="${esc(url(A, id, f.path))}" alt="" loading="lazy">` : `<span class="ag-fk big" data-k="${kindOf(f)}">${icon(KIC[kindOf(f)])}</span>`}</button><div class="ag-tile-t"><span class="two"><span>${esc(f.name)}</span><small${f.is_directory ? ` data-cnt="${esc(f.path)}"` : ''}>${f.is_directory ? (COUNT.has(f.path) ? esc(plural(COUNT.get(f.path), 'item')) : 'Folder') : esc(bytes(f.size))}${f.mtime ? ', ' + esc(ago(f.mtime)) : ''}</small></span>${icbtn('more', 'More for ' + f.name, { attrs: `data-menu="${i}" aria-haspopup="menu"` })}</div></div>`).join('')}</div>`;
+    function draw() {
+      const l = items(), tot = l.reduce((s, f) => s + (f.is_directory ? 0 : f.size || 0), 0);
+      const body = d.err ? empty(esc(d.err.status === 403 ? `${name}'s user cannot open this folder.` : d.err.status === 404 ? 'This folder does not exist.' : `Could not open this folder.`), esc(d.err.status === 403 ? 'It belongs to another user on the AI box.' : d.err.status === 404 ? 'It may have been moved or deleted.' : 'The AI box did not answer. Try again in a minute.'), 'warn', 'cau', `<div class="empty-act">${btn('Try Again', { attrs: 'data-again' })}${on && cur !== on[1] ? btn('Back to ' + esc(on[0]), { kind: 'ghost', attrs: `data-cd="${esc(on[1])}"` }) : ''}</div>`)
+        : !l.length ? (V.q ? empty(esc(`Nothing here is called ${V.q}.`), 'This looks only in this folder. Open a folder to look inside it.', 'search') : empty('This folder is empty.', 'Drop files here, or upload them.', 'folder', null, `<div class="empty-act">${btn('Upload', { icon: 'upload', attrs: 'data-upload' })}</div>`))
+          : V.view === 'grid' ? gridHtml(l) : tableHtml(l);
+      el.innerHTML = head(esc(d.err ? `Could not open ${here.replace(/,$/, '')}.` : `${here.replace(/^./, c => c.toUpperCase())} holds ${plural(all.filter(f => V.hidden || !f.name.startsWith('.')).length, 'item')}.`), esc(admin ? 'Every agent shares Home, Apps and Code projects. Workspace, Memory and Skills are the chosen agent\'s own.' : 'You see your own folder and the workspaces of agents you own or edit.'))
+        + toolsRow() + `<div class="ag-files"><nav class="card ag-places" aria-label="Places">${pl.map(x => x === '-' ? '<span class="ag-pl-sep">Shared by every agent.</span>' : `<button class="ag-pl" type="button" data-cd="${esc(x[1])}"${on === x ? ' aria-current="true"' : ''}>${icon(x[2])}<span>${esc(x[0])}</span></button>`).join('')}${admin ? '' : ''}</nav>
+          <section class="card ag-fmain" id="ag-drop">
+            <div class="ag-ftop"><nav class="ag-path" aria-label="Folder path">${crumbs.map(([t, pth], i) => `${i ? '<span class="sl" aria-hidden="true">/</span>' : ''}${i === crumbs.length - 1 ? `<span aria-current="page">${esc(t)}</span>` : `<button class="lnk-btn" type="button" data-cd="${esc(pth)}">${esc(t)}</button>`}`).join('') || '<span>/</span>'}</nav></div>
+            <div class="ag-ftools">${seg('fview', [['list', 'List'], ['grid', 'Grid']], V.view, 'Show as')}<label class="search">${icon('search')}<input type="search" id="ag-fq" placeholder="Find in this folder" aria-label="Find in this folder" value="${esc(V.q)}" autocomplete="off"></label>
+              <label class="ag-sort"><span>Sort</span><select class="input" id="ag-sort" aria-label="Sort by">${SORTS.map(([v, l2]) => `<option value="${v}"${V.sort === v ? ' selected' : ''}>${l2}</option>`).join('')}</select></label>
+              <span class="ag-hid"><span id="ag-hid-l">Show hidden files</span>${toggle(V.hidden, 'data-hidden aria-labelledby="ag-hid-l"')}</span></div>
+            <div class="ag-fbody">${body}</div>
+            ${!d.err && l.length ? `<div class="card-foot"><span>${plural(l.length, 'item')}${tot ? ', ' + esc(bytes(tot)) : ''}.</span></div>` : ''}
+            <div class="ag-dropzone" aria-hidden="true">${icon('upload')}<b>Drop to upload.</b><span>Into ${esc(crumbs.map(x => x[0]).join(' / '))}.</span></div>
+          </section></div>`;
+      wirePick(el, '[data-seg="fview"]', v => { V.view = v; localStorage.setItem('aq3-files-view', v); draw(); });
+      const q = el.querySelector('#ag-fq');
+      q.oninput = () => { V.q = q.value.trim().toLowerCase(); const p0 = q.selectionStart; draw(); const n = el.querySelector('#ag-fq'); n.focus(); n.setSelectionRange(p0, p0); };
+      el.querySelector('#ag-sort').onchange = e => { V.sort = e.target.value; localStorage.setItem('aq3-files-sort', V.sort); draw(); };
+      const dz = el.querySelector('#ag-drop'); let depth = 0;
+      dz.ondragenter = e => { if (e.dataTransfer?.types?.includes('Files')) { depth++; dz.classList.add('dropping'); } };
+      dz.ondragleave = () => { if (--depth <= 0) { depth = 0; dz.classList.remove('dropping'); } };
+      dz.ondragover = e => e.preventDefault();
+      dz.ondrop = e => { e.preventDefault(); depth = 0; dz.classList.remove('dropping'); if (e.dataTransfer.files.length) upload([...e.dataTransfer.files]); };
+      counts(l);
+    }
+    // the Size column of a folder: how many items it holds (one listing per folder on screen, kept for the visit)
+    function counts(l) {
+      l.filter(f => f.is_directory && !COUNT.has(f.path)).slice(0, 40).forEach(f => A.h('/files', id, { q: { path: f.path } }).then(x => {
+        const n = arr(x, 'entries').filter(e => V.hidden || !e.name.startsWith('.')).length; COUNT.set(f.path, n);
+        el.querySelectorAll(`[data-cnt="${CSS.escape(f.path)}"]`).forEach(c => { c.textContent = plural(n, 'item'); });
+      }).catch(() => {}));
+    }
+    draw();
+
+    const cd = p => { V.path[id] = p; V.q = ''; page(true); };
+    el.onclick = e => {
+      const t = e.target;
+      const c = t.closest('[data-cd]'); if (c) return cd(c.dataset.cd);
+      if (t.closest('[data-again]')) return page(true);
+      if (t.closest('[data-upload]')) return pick();
+      if (t.closest('[data-refresh]')) { COUNT.clear(); return page(true); }
+      if (t.closest('[data-goto]')) return goto();
+      if (t.closest('[data-mkdir]')) return mkdir();
+      const fm = t.closest('[data-fmore]'); if (fm) return A.popover(fm, [{ label: 'Refresh this folder', icon: 'refresh', run: () => { COUNT.clear(); page(true); } }, { label: 'Go to a folder', icon: 'search', run: goto }, { label: 'New folder', icon: 'folder', run: mkdir }]);
+      const shw = t.closest('#ag-show'); if (shw) return A.popover(shw, [{ head: 'Agents' }, ...list.map(a => ({ label: A.agentName(a), av: A.av(a, 20), note: a === 'default' ? 'Main agent' : A.agentTitle(a), on: a === id, run: () => go(a) }))], { role: 'listbox' });
+      const sw = t.closest('[data-hidden]'); if (sw) { V.hidden = !V.hidden; localStorage.setItem('aq3-files-hidden', V.hidden ? '1' : ''); draw(); return; }
+      const mn = t.closest('[data-menu]'); if (mn) return menu(mn, items()[+mn.dataset.menu]);
+      const o = t.closest('[data-open]') || (!t.closest('button, a, input, select') && t.closest('[data-row]'));
+      if (o) open(items()[+(o.dataset.open ?? o.dataset.row)]);
+    };
+    const open = f => { if (!f) return; if (f.is_directory) cd(f.path); else A.go(A.href('agents', 'files', 'view', f.path)); };
+    function menu(b, f) {
+      A.popover(b, [
+        { label: 'Open', icon: f.is_directory ? 'folder' : 'eye', run: () => open(f) },
+        ...(f.is_directory ? [] : [{ label: 'Download', av: dlIcon(), href: url(A, id, f.path) }]),
+        { label: 'Copy path', icon: 'copy', run: () => { navigator.clipboard?.writeText(f.path); A.toast('Path copied.'); } },
+        { label: `Ask ${A.agentName(id)} about it`, icon: 'chat', run: () => { localStorage.setItem(`draft:${id}:new`, `Look at ${f.path} and tell me what is in it.`); A.go(A.href('chat', id)); } },
+        '-', { label: 'Delete', icon: 'trash', danger: true, run: () => remove(f) },
+      ]);
+    }
+    async function remove(f) {
+      if (!await A.confirm({ title: `Delete ${f.name}?`, body: f.is_directory ? 'The folder and everything in it are deleted from the AI box. This cannot be undone.' : 'It is deleted from the AI box. This cannot be undone.' })) return;
+      if (await A.act(null, () => A.h('/files', id, { method: 'DELETE', body: { path: f.path, recursive: !!f.is_directory } }), `${f.name} deleted.`) !== undefined) page(true);
+    }
+    async function goto() {
+      const v = await A.prompt({ title: 'Go to a folder.', label: 'Folder path, like ~/apps or /tmp', value: cur.replace(boxHome(A), '~'), yes: 'Go' });
+      if (!v) return;
+      let p = v.trim(); if (p === '~' || p.startsWith('~/')) p = boxHome(A) + p.slice(1); else if (!/^([a-zA-Z]:)?\//.test(p)) p = cur + '/' + p;
+      cd(p.replace(/\/+$/, '') || '/');
+    }
+    async function mkdir() {
+      const v = await A.prompt({ title: 'New folder.', label: `Name, in ${crumbs.map(x => x[0]).join(' / ')}`, yes: 'Make Folder' });
+      if (!v) return;
+      if (/[\\/]/.test(v)) { A.toast('A folder name cannot have a slash.', 'neg'); return; }
+      if (await A.act(null, () => A.h('/files/mkdir', id, { body: { path: cur + '/' + v.trim() } }), 'Folder made.') !== undefined) page(true);
+    }
+    function pick() { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.onchange = () => i.files.length && upload([...i.files]); i.click(); }
+    async function upload(files) {
+      const have = new Set(all.map(f => f.name)), clash = files.filter(f => have.has(f.name));
+      if (clash.length && !await A.confirm({ title: clash.length === 1 ? `Replace ${clash[0].name}?` : `Replace ${clash.length} files?`, body: 'A file with that name is already in this folder. The old one is replaced.', yes: 'Replace', no: 'Cancel' })) return;
+      const fb = el.querySelector('.ag-fbody');
+      const bar = document.createElement('div'); bar.className = 'ag-up'; fb.prepend(bar);
+      let ok = 0;
+      for (const [i, f] of files.entries()) {
+        bar.innerHTML = `<span class="two"><span>${esc(`Uploading ${f.name}.`)}</span><small>${i + 1} of ${files.length}, ${esc(bytes(f.size))}.</small></span><span class="ag-up-bar"><i style="width:${Math.round(i / files.length * 100)}%"></i></span>`;
+        const fd = new FormData(); fd.append('path', cur + '/' + f.name); fd.append('overwrite', have.has(f.name) ? 'true' : 'false'); fd.append('file', f, f.name);
+        try { await A.h('/files/upload-stream', id, { body: fd }); ok++; } catch (e) { A.toast(`${f.name}: ${e.message}`, 'neg'); }
+      }
+      if (ok) A.toast(ok === 1 ? `${files[0].name} uploaded.` : `${n0(ok)} files uploaded.`);
+      page(true);
+    }
+  }
+  page();
+}
+
+// ---------------------------------------------------------------- the preview
+async function preview(A, r, el, id, path) {
+  const fname = path.split('/').pop(), dir = path.slice(0, -fname.length - 1), ph = A.phone();
+  A.crumb(fname);
+  // one way back: Back to the Folder in the bar on a computer, the frame's back arrow on a phone (no second close)
+  A.bar(A.phone() ? '' : btn('Back to the Folder', { kind: 'ghost', icon: 'left', href: A.href('agents', 'files'), attrs: 'data-main' }));
+  el.innerHTML = `<section class="card ag-pv">${skLines(3)}<div class="ag-stage">${sk(60, 200)}</div></section>`;
+  const d = await A.h('/files', id, { q: { path: dir } }).catch(() => null);
+  if (!r.alive()) return;
+  const files = arr(d, 'entries').filter(f => !f.is_directory && (V.hidden || !f.name.startsWith('.'))).sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+  const i = files.findIndex(f => f.path.replace(/\\/g, '/') === path || f.name === fname), f = files[i] || { name: fname, path };
+  const k = kindOf(f), to = n => files[n] && A.href('agents', 'files', 'view', files[n].path);
+  const meta = [f.size != null && bytes(f.size), f.mtime && `changed ${whenLong(f.mtime).replace(/^./, c => c.toLowerCase())}`].filter(Boolean).join(', ');
+  el.innerHTML = `<section class="card ag-pv"><div class="ag-pv-head"><span class="ag-fk" data-k="${k}">${icon(KIC[k])}</span><span class="two"><span>${esc(f.name)}</span><small>${esc(meta ? meta + '.' : KLABEL[k] + '.')}${i >= 0 ? ` ${i + 1} of ${files.length}.` : ''}</small></span><span class="grow"></span>
+      <span class="ag-pv-acts">${files.length > 1 ? (ph ? `${to(i - 1) ? `<a class="icbtn" href="${to(i - 1)}" aria-label="Previous file" title="Previous file">${icon('left')}</a>` : `<button class="icbtn" type="button" disabled aria-label="Previous file">${icon('left')}</button>`}${to(i + 1) ? `<a class="icbtn" href="${to(i + 1)}" aria-label="Next file" title="Next file">${icon('right')}</a>` : `<button class="icbtn" type="button" disabled aria-label="Next file">${icon('right')}</button>`}`
+        : (to(i - 1) ? `<a class="btn btn-sm" href="${to(i - 1)}" data-prev>${icon('left')}<span>Prev</span></a>` : `<button class="btn btn-sm" type="button" disabled>${icon('left')}<span>Prev</span></button>`) + (to(i + 1) ? `<a class="btn btn-sm" href="${to(i + 1)}" data-next><span>Next</span>${icon('right')}</a>` : `<button class="btn btn-sm" type="button" disabled><span>Next</span>${icon('right')}</button>`)) : ''}
+      ${dlBtn(url(A, id, f.path), true, ph)}${icbtn('trash', 'Delete ' + f.name, { attrs: 'data-del' })}</span></div>
+    <div class="ag-stage" data-k="${k}">${sk(60, 200)}</div></section>`;
+  const stage = el.querySelector('.ag-stage');
+  const cant = why => `<div class="empty"><span class="icbox">${icon(KIC[k])}</span><b>${esc(`This file cannot be shown here.`)}</b><small>${esc(why)}</small><div class="empty-act">${dlBtn(url(A, id, f.path))}</div></div>`;
+  try {
+    if (k === 'image') stage.innerHTML = `<img class="ag-pv-img" src="${esc(url(A, id, f.path))}" alt="${esc(f.name)}">`;
+    else if (k === 'video') stage.innerHTML = `<video class="ag-pv-media" src="${esc(url(A, id, f.path, 'stream'))}" controls playsinline></video>`;
+    else if (k === 'audio') stage.innerHTML = `<div class="ag-pv-audio"><span class="ag-fk big" data-k="audio">${icon('play')}</span><b>${esc(f.name)}</b><audio src="${esc(url(A, id, f.path, 'stream'))}" controls></audio></div>`;
+    else if (k === 'pdf') { const res = await A.api(url(A, id, f.path), { raw: true }); const b = await res.blob(); if (!r.alive()) return; const u = URL.createObjectURL(new Blob([b], { type: 'application/pdf' })); stage.innerHTML = `<iframe class="ag-pv-pdf" src="${u}" title="${esc(f.name)}"></iframe>`; }
+    else if (k === 'md' || k === 'code' || (f.size || 0) < 512e3) {
+      const t = await readText(A, id, f.path); if (!r.alive()) return;
+      if (k !== 'md' && k !== 'code' && /\uFFFD/.test(t.slice(0, 2000))) stage.innerHTML = cant('It is not text, and this browser cannot open its kind of file.');
+      else stage.innerHTML = k === 'md' ? `<article class="md ag-pv-doc">${md(t)}</article>` : `<pre class="ag-pv-code">${esc(t.length > 400000 ? t.slice(0, 400000) + '\n' : t)}</pre>`;
+    } else stage.innerHTML = cant(`It is ${bytes(f.size)}, too big to show. Download it to open it.`);
+  } catch (e) { if (r.alive()) stage.innerHTML = cant(e.message || 'The AI box did not answer.'); }
+  const keys = e => { if (e.target.closest('input, textarea')) return; if (e.key === 'ArrowLeft' && to(i - 1)) A.go(to(i - 1)); if (e.key === 'ArrowRight' && to(i + 1)) A.go(to(i + 1)); };
+  addEventListener('keydown', keys);
+  el.querySelector('[data-del]').onclick = async () => {
+    if (!await A.confirm({ title: `Delete ${f.name}?`, body: 'It is deleted from the AI box. This cannot be undone.' })) return;
+    if (await A.act(null, () => A.h('/files', id, { method: 'DELETE', body: { path: f.path, recursive: false } }), `${f.name} deleted.`) !== undefined) A.go(to(i + 1) || to(i - 1) || A.href('agents', 'files'));
+  };
+  return () => removeEventListener('keydown', keys);
+}

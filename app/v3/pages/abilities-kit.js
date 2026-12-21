@@ -1,0 +1,119 @@
+// Parts the Channels and Abilities pages share (helper 6, 21 Dec 2026). Candidates for ui.js once the boards settle:
+// the "Showing <agent>" picker, a logo tile from a name, tabs that are links, a dark copy box, a select drawn as a
+// button (opens a menu, never a native select on a computer), a radio list, and a status tag for a connection state.
+import { icon } from '../icons.js';
+import { esc, toneOf } from '../fmt.js';
+import { tag } from '../ui.js';
+
+// tabs that are addresses: [[href, label, n]]; the current one has aria-current
+export const linkTabs = (items, on, label = 'Views', cls = '') => `<nav class="seg seg-nav${cls ? ' ' + cls : ''}" aria-label="${esc(label)}">${items.map(([h, l, n]) => `<a href="${esc(h)}"${h === on ? ' aria-current="page"' : ''}>${esc(l)}${n != null ? `<span class="cnt">${n}</span>` : ''}</a>`).join('')}</nav>`;
+
+// the bar button "Showing Donna" with the agent list; fn(agent) runs on a pick
+export function agentPick(A, cur, fn, o = {}) {
+  const html = `<button class="btn ab-pick" type="button" data-pick-agent aria-haspopup="menu">${A.av(cur, 18)}<span>${esc((o.prefix ?? 'Showing ') + A.agentName(cur))}</span>${icon('down', 'chev')}</button>`;
+  const wire = root => root.querySelector('[data-pick-agent]')?.addEventListener('click', e => A.popover(e.currentTarget, [
+    ...(o.all ? [{ label: o.all, on: cur === '*', run: () => fn('*') }, '-'] : []),
+    ...A.agents.map(a => ({ label: A.agentName(a), av: A.av(a, 18), on: a === cur, run: () => fn(a) }))]));
+  return { html, wire };
+}
+
+// a logo: the first letter on a soft tile in a colour picked from the name
+export const logo = (name, size = 32) => `<span class="ab-logo" data-tone="${toneOf(name)}" style="--sz:${size}px" aria-hidden="true">${esc(String(name || '?').trim().charAt(0).toUpperCase())}</span>`;
+
+// a dark box with something to copy (an address, a command)
+export const copyBox = (text, label = 'Copy') => `<div class="ab-copy"><code>${esc(text)}</code><button class="btn btn-sm" type="button" data-abcopy="${esc(text)}">${icon('copy')}<span>${esc(label)}</span></button></div>`;
+export function wireCopy(A, root) {
+  if (root._copyWired) return; root._copyWired = true;
+  root.addEventListener('click', async e => {
+    const c = e.target.closest("[data-abcopy]"); if (!c) return;
+    try { await navigator.clipboard.writeText(c.dataset.abcopy); A.toast('Copied.'); } catch (err) { A.toast('Your browser would not copy it. Select the text and copy it yourself.', 'neg'); }
+  });
+}
+
+// a field whose value is picked from a menu: { name, label, value, options: [[v, l, note]], hint }
+export const pickField = x => `<div class="field ab-pickf"><span id="lb-${esc(x.name)}">${esc(x.label)}</span><button type="button" class="input ab-sel" data-sel="${esc(x.name)}" data-v="${esc(x.value ?? '')}" aria-haspopup="listbox" aria-labelledby="lb-${esc(x.name)}"><span>${esc((x.options.find(o => String(o[0]) === String(x.value ?? '')) || x.options[0] || ['', ''])[1])}</span>${icon('down', 'chev')}</button>${x.hint ? `<small class="field-msg">${esc(x.hint)}</small>` : ''}</div>`;
+// one listener per root, whatever how often a page draws itself again: the last opts and onPick win
+export function wireSelects(A, root, opts, onPick) {
+  root._sel = { opts, onPick };
+  if (root._selWired) return; root._selWired = true;
+  root.addEventListener('click', e => {
+    const b = e.target.closest('[data-sel]'); if (!b || !root.contains(b)) return;
+    const { opts: o, onPick: f } = root._sel, list = o[b.dataset.sel] || [];
+    A.popover(b, list.map(([v, l, note]) => ({ label: l, note, on: String(v) === b.dataset.v, run: () => { b.dataset.v = v; b.querySelector('span').textContent = l; f && f(b.dataset.sel, v, b); } })), { role: 'listbox', alignLeft: true });
+  });
+}
+export const selVal = (root, name) => root.querySelector(`[data-sel="${name}"]`)?.dataset.v ?? '';
+
+// radio rows: [[v, title, sub]]
+export const radios = (name, items, on) => `<div class="ab-radios" role="radiogroup">${items.map(([v, t, s]) => `<label class="ab-radio"><input type="radio" name="${esc(name)}" value="${esc(v)}"${v === on ? ' checked' : ''}><span class="two"><span>${esc(t)}</span>${s ? `<small>${esc(s)}</small>` : ''}</span></label>`).join('')}</div>`;
+
+// a connection's state as a tag: on, off, failing, waiting
+export const stateTag = s => ({ on: tag('Online', 'pos'), working: tag('Working', 'pos'), connected: tag('Connected', 'pos'), off: tag('Off', 'grey'), paused: tag('Paused', 'grey'), wait: tag('Starting', 'blue'), signin: tag('Signed out', 'cau'), fail: tag('Not answering', 'neg'), update: tag('Update ready', 'blue'), broken: tag('Broken', 'neg') }[s] || tag(s, 'grey'));
+
+// a row inside a card body: lead (icon or avatar), a two-line text, and things at the end
+export const line = (lead, title, sub, end = '', a = '') => `<div class="ab-line"${a ? ' ' + a : ''}>${lead || ''}<span class="two ab-grow"><span>${title}</span>${sub ? `<small>${sub}</small>` : ''}</span>${end ? `<span class="ab-end">${end}</span>` : ''}</div>`;
+
+// the board's group rows that fold: <tr class="grp"> with a chevron button
+export function wireFolds(root) {
+  if (root._folds) return; root._folds = 1;
+  root.addEventListener('click', e => {
+    const b = e.target.closest('tr.grp button[data-fold]'); if (!b) return;
+    const open = b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', open);
+    root.querySelectorAll(`tr[data-in="${CSS.escape(b.dataset.fold)}"]`).forEach(tr => { tr.hidden = !open; });
+  });
+}
+
+// the agent an Abilities page shows, kept between pages and visits
+export const abAgent = (A, set) => {
+  if (set) { try { localStorage.setItem('aq3-ab-agent', set); } catch (e) { /* private mode */ } return set; }
+  let a = null; try { a = localStorage.getItem('aq3-ab-agent'); } catch (e) { /* private mode */ }
+  return A.agents.includes(a) ? a : A.agents[0];
+};
+
+// A.drawer reuses one element, so handlers set with on... by an earlier drawer are cleared first
+// o.mark = [root, attr, value]: the row behind the drawer stays highlighted while it is open (audit round 3); remark(root)
+// puts the highlight back after the list draws itself again
+export const remark = root => { const m = root?._mark; if (!m) return; root.querySelectorAll('tr.on, .on[data-open]').forEach(x => x.classList.remove('on')); root.querySelectorAll(`[${m[0]}]`).forEach(x => { if (x.getAttribute(m[0]) === m[1]) x.classList.add('on'); }); };
+export function drawerOf(A, o) {
+  const mk = o.mark; if (mk) { const [root, attr, v] = mk; root._mark = [attr, v]; remark(root); const was = o.onClose; o = { ...o, onClose: () => { root._mark = null; root.querySelectorAll('.on[' + attr + ']').forEach(x => x.classList.remove('on')); was && was(); } }; }
+  const d = A.drawer(o);
+  for (const x of [d, d.querySelector('.drawer-body'), d.querySelector('.drawer-foot')]) if (x) { x.onclick = null; x.onchange = null; x.oninput = null; x.onkeydown = null; }
+  // A.drawer hides a foot that was empty when it opened, so a foot painted after loading never showed (audit round 3,
+  // "the drawers are thin"): show it whenever it has buttons
+  const f = d.querySelector('.drawer-foot');
+  if (f) { f._abObs?.disconnect(); f.hidden = !f.innerHTML.trim(); (f._abObs = new MutationObserver(() => { f.hidden = !f.innerHTML.trim(); })).observe(f, { childList: true }); }
+  return d;
+}
+
+// 21 Dec 2026, the frame's phone contract: the top bar holds actions only (one marked data-main); pickers, search and
+// filters sit in the page as the first row under the heading. ctl() draws that row, ctlSearch() its search field,
+// wireCtl() wires both after every paint and keeps the caret in the search field when the page draws itself again.
+export const ctl = (...parts) => { const p = parts.filter(Boolean).join(''); return p ? `<div class="ab-ctl">${p}</div>` : ''; };
+export const ctlSearch = (ph, v = '') => `<label class="search ab-q">${icon('search')}<input type="search" data-abq placeholder="${esc(ph)}" aria-label="${esc(ph)}" value="${esc(v)}" autocomplete="off"></label>`;
+export function wireCtl(root, { pick, onSearch } = {}) {
+  pick?.wire(root);
+  root._abq = onSearch || null;
+  if (root._abqWired) return; root._abqWired = true;
+  root.addEventListener('input', e => {
+    const i = e.target.closest('[data-abq]'); if (!i || !root._abq) return;
+    const pos = i.selectionStart; root._abq(i.value.trim().toLowerCase());
+    const n = root.querySelector('[data-abq]');
+    if (n && n !== document.activeElement) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (err) { /* not a text field */ } }
+  });
+}
+// a name from the engine, written for people: no "hermes-plugin-" prefix, no middle dots
+export const plainName = s => String(s || '').replace(/^hermes[-_]plugin[-_]/i, '').replace(/\s*·\s*/g, ', ');
+// a slug written for people (audit round 2): google-ads-reports reads "Google Ads reports"; brands and short forms keep
+// their own spelling. Show the slug small and second where a person needs it (slugNote).
+const WORDS = { google: 'Google', meta: 'Meta', instagram: 'Instagram', facebook: 'Facebook', gmail: 'Gmail', shopify: 'Shopify', shopee: 'Shopee', slack: 'Slack', notion: 'Notion', hubspot: 'HubSpot', github: 'GitHub', telegram: 'Telegram', whatsapp: 'WhatsApp', tiktok: 'TikTok', youtube: 'YouTube', linkedin: 'LinkedIn', excel: 'Excel', aqeelos: 'aqeelOS', langfuse: 'Langfuse', ai: 'AI', api: 'API', pdf: 'PDF', seo: 'SEO', url: 'URL', crm: 'CRM', pii: 'PII', mcp: 'MCP', csv: 'CSV', ui: 'UI' };
+export const friendly = s => {
+  const raw = plainName(s); if (!/^[a-z0-9]+([-_][a-z0-9]+)*$/.test(raw)) return raw;
+  const w = raw.split(/[-_]+/).map(x => WORDS[x] || x);
+  if (w[0] === w[0].toLowerCase() && !/^aqeelOS$/.test(w[0])) w[0] = w[0].charAt(0).toUpperCase() + w[0].slice(1);
+  return w.join(' ').replace(/\bGoogle ads\b/, 'Google Ads').replace(/\bMeta ads\b/, 'Meta Ads');
+};
+// the friendly name with the slug after it, small, only when they differ
+export const nameWithSlug = s => { const f = friendly(s), p = plainName(s); return esc(f) + (f !== p ? ` <small class="ab-slug">${esc(p)}</small>` : ''); };
+// who has it, said one way on every Abilities page: users = [{id, level}] (level "off" means not using it)
+export const sharedWord = (A, users, total) => { const u = (users || []).filter(y => y.level !== 'off'); return !u.length ? 'Nobody' : u.length === total && u.length > 1 ? 'Everyone' : u.length === 1 ? `Only ${A.agentName(u[0].id)}` : u.length > 2 ? `${u.length} agents` : u.map(y => A.agentName(y.id)).join(', '); };

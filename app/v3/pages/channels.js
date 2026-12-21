@@ -1,0 +1,366 @@
+// Channels › Channels (boards apps10_aqeelos_channels: connections, setup, who can message; phone). Every agent's
+// channels in one table, adding a channel step by step, and who may message each one.
+// Addresses: #/channels/channels (Connections), .../who (Who can message), .../add[/<platform>[/<agent>]] (Add a channel).
+// Data (old front end people.js ChX, pages.js 287-500, connect flows): GET /ui/channels (every agent's connections),
+// /ui/channels/who?agent= (the people per channel and the rule for new people), /hapi/pairing (people waiting),
+// /hapi/messaging/platforms (the platforms and the settings each needs), /ui/team-group, /ui/slack-quiet.
+// Changes: POST /ui/channels/check|pause|remove, PUT /ui/channels/note, POST /ui/agent/restart,
+// PUT /hapi/messaging/platforms/<id> {enabled, env}, POST /hapi/messaging/platforms/<id>/test, the guided WhatsApp
+// link (/hapi/messaging/whatsapp/onboarding/*), POST /hapi/pairing/approve, /hapi/pairing/clear-pending,
+// POST /ui/channels/approve-person and /ui/channels/remove-person.
+import { icon } from '../icons.js';
+import { esc, dmy, ago, plural, words, wordsLow, listWords } from '../fmt.js';
+import { head, card, btn, tag, table, empty, kv, note, skHead, skLines, field, steps, avatar } from '../ui.js';
+import { Count, each, bar, dot } from './lib.js';
+import { linkTabs, agentPick, stateTag, copyBox, wireCopy, pickField, wireSelects, selVal, line, drawerOf, ctl, wireCtl } from './abilities-kit.js';
+
+const PF = {
+  telegram: { n: 'Telegram', say: 'A bot people message in Telegram.' },
+  whatsapp: { n: 'WhatsApp', say: 'A WhatsApp number, linked with a QR code.' },
+  whatsapp_cloud: { n: 'WhatsApp Business', say: 'A number on the WhatsApp Business platform.' },
+  slack: { n: 'Slack', say: 'A bot in your Slack workspace.' },
+  email: { n: 'Email', say: 'An inbox the agent reads and answers.' },
+  discord: { n: 'Discord', say: 'A bot in your Discord server.' },
+};
+const pfName = (id, name) => PF[id]?.n || name || id;
+const pfIcon = id => icon(id === 'slack' ? 'slack' : id === 'email' ? 'mail' : id === 'telegram' ? 'chat' : String(id).startsWith('whatsapp') ? 'phone' : 'chat');
+// the engine's states, as the board says them
+const STATE = s => (['connected', 'running'].includes(s) ? 'on' : ['startup_failed', 'fatal', 'retrying'].includes(s) ? 'fail' : s === 'paused' ? 'paused' : ['starting', 'connecting', 'pending_restart'].includes(s) ? 'wait' : 'off');
+const RULE = { ask: 'People I approve', silent: 'People I approve', anyone: 'Anyone', ignored: 'Only people on its list' };
+const RULES = [['ask', 'People I approve', 'New people wait for your OK.'], ['anyone', 'Anyone', 'Everyone who finds it.'], ['ignored', 'Nobody new', 'Only the people on its list.']];
+const RULE_OF = { ask: 'People I approve', anyone: 'Anyone', ignored: 'Nobody new' };
+const PAIR_HELP = {
+  whatsapp: ['Phone number', '6281234567890', 'Their WhatsApp number with the country code.'],
+  whatsapp_cloud: ['Phone number', '6281234567890', 'Their WhatsApp number with the country code.'],
+  telegram: ['Telegram user id', '123456789', 'Ask them to message @userinfobot in Telegram; it replies with their id.'],
+  slack: ['Slack member id', 'U0123ABCD', 'In Slack, open their profile and choose Copy member ID.'],
+  discord: ['Discord user id', '123456789012345678', 'In Discord, turn on Developer Mode, then Copy User ID.'],
+  email: ['Email address', 'name@example.com', 'The address they write from.'],
+};
+const acct = a => !a ? '' : a.phone || a.name || '';
+const possessive = n => n + (/s$/.test(n) ? '’' : '’s');
+const baseOf = a => String(a).split('--')[0];
+
+export async function render(A, r, el) {
+  await A.css('abilities'); await A.css('channels');
+  const view = r.arg[0] === 'who' ? 'who' : r.arg[0] === 'add' ? 'add' : 'list';
+  const base = A.href('channels', 'channels');
+  const tabs = (cls = '') => linkTabs([[base, 'Connections'], [base + '/who', 'Who can message']], view === 'who' ? base + '/who' : base, 'Channel views', cls);
+  wireCopy(A, el);
+  if (view === 'add') return addFlow(A, r, el, r.arg[1], r.arg[2]);
+  if (view === 'who') return whoView(A, r, el, tabs);
+  return listView(A, r, el, tabs);
+}
+
+// ---------------------------------------------------------------- Connections
+async function listView(A, r, el, tabs) {
+  const base = A.href('channels', 'channels');
+  bar(A, { buttons: A.isAdmin() ? btn('Add a Channel', { kind: 'dark', icon: 'plus', href: base + '/add', attrs: 'data-main' }) : '' });
+  el.innerHTML = skHead() + `<div class="card">${skLines(6, 'Asking every agent for its channels.')}</div>`;
+  let d;
+  try { d = await A.ui('/channels'); } catch (e) { if (r.alive()) el.innerHTML = A.fail('the channels', e); return; }
+  if (!r.alive()) return;
+  const rows = (d.channels || []).filter(c => A.agents.includes(baseOf(c.agent)));
+  const agentsWith = [...new Set(rows.map(c => baseOf(c.agent)))];
+  const [who, team, quiet] = await Promise.all([
+    each(agentsWith, a => A.ui('/channels/who', { q: { agent: a } })),
+    A.isAdmin() ? A.ui('/team-group', { q: { agent: 'default' } }).catch(() => null) : null,
+    A.ui('/slack-quiet').catch(() => null)]);
+  if (!r.alive()) return;
+  const ruleOf = c => { const w = (who[baseOf(c.agent)]?.channels || []).find(x => x.platform === c.id); return w ? (w.star ? 'Anyone' : RULE[w.newPeople] || '') : ''; };
+  const down = rows.filter(c => !c.paused && STATE(c.state) === 'fail');
+  const restart = rows.filter(c => c.state === 'pending_restart' || c.pending);
+  const none = A.agents.filter(a => !rows.some(c => baseOf(c.agent) === a));
+  const failed = (d.failed || []).filter(a => A.agents.includes(a));
+  const title = rows.length ? `${Count(rows.length, 'channel')} reach your agents${down.length ? `, and ${wordsLow(down.length)} ${down.length === 1 ? 'is' : 'are'} offline` : ''}.` : 'No channel reaches your agents yet.';
+  const phone = A.phone(), cut = phone && rows.length > 6 ? 5 : rows.length;
+  const tbl = rows.length ? table([{ l: 'Agent', sort: 'text' }, { l: 'Channel', sort: 'text', mid: 1 }, { l: 'State', end: phone }, { l: 'Who can send', mid: 1 }],
+    rows.map((c, i) => {
+      const a = baseOf(c.agent), st = c.paused ? 'paused' : STATE(c.state);
+      return { a: `data-open="${i}" tabindex="0"${i >= cut ? ' hidden data-more' : ''}`, c: [
+        { h: `<span class="who">${A.av(a, 28)}<span class="two"><span>${esc(A.agentName(a))}<span class="ch-ph">, ${esc(pfName(c.id, c.name))}</span></span><small>${esc(A.agentTitle(a))}</small><small class="ch-ph">${esc(ruleOf(c) || acct(c.account))}</small></span></span>`, v: A.agentName(a) },
+        { h: `<span class="two"><span>${esc(pfName(c.id, c.name))}</span><small>${esc(acct(c.account) || '')}</small></span>`, v: pfName(c.id, c.name) },
+        c.state === 'pending_restart' ? tag('Restart needed', 'cau') : stateTag(st), esc(ruleOf(c))] };
+    })) : empty('No channel yet.', 'Connect Telegram, WhatsApp, Slack or email so people can message an agent.', 'forward', 'blue', A.isAdmin() ? btn('Add a Channel', { kind: 'dark', icon: 'plus', href: base + '/add' }) : '');
+  const more = rows.length > cut ? `<button class="ch-more" type="button" data-more-btn><span>${esc(`Show ${plural(rows.length - cut, 'more channel')}.`)}</span>${icon('down')}</button>` : '';
+  const foot = none.length && rows.length ? `<span class="card-note">${esc(listWords(none.map(A.agentName)))} ${none.length === 1 ? 'has' : 'have'} no channel yet.</span>` : '';
+  const counts = id => new Set(rows.filter(c => c.id === id).map(c => baseOf(c.agent))).size;
+  // six kinds (audit round 2): the five the engine connects, then Web chat, which every agent has with nothing to set up
+  const addCards = A.isAdmin() ? `<div class="sec-row"><h3>Add a channel.</h3></div><div class="ch-add-grid">${['telegram', 'whatsapp', 'whatsapp_cloud', 'slack', 'email'].map(id => `<a class="card ch-add" href="${base}/add/${id}"><span class="ch-add-top"><span class="ch-ic">${pfIcon(id)}</span><span class="two"><span>${esc(PF[id].n)}</span><small>${esc(`${counts(id)} of ${A.agents.length} agents set up.`)}</small></span></span><span class="ch-add-say">${esc(PF[id].say)}</span><span class="ch-add-go">${icon('plus')}<span>${counts(id) ? 'Add Another' : 'Add'}</span></span></a>`).join('')}<a class="card ch-add" href="${A.href('chat')}"><span class="ch-add-top"><span class="ch-ic">${icon('chat')}</span><span class="two"><span>Web chat</span><small>${esc(`${A.agents.length} of ${A.agents.length} agents set up.`)}</small></span></span><span class="ch-add-say">The chat in aqeelOS. Always on, nothing to set up.</span><span class="ch-add-go">${icon('right')}<span>Open Chat</span></span></a></div>` : '';
+  const g = team?.group;
+  const teamCard = team ? card('Team group.', g ? kv([
+    ['Group', esc(g.name || String(g.chatId || ''))],
+    ['Topics per role', esc((team.roles || []).filter(x => g.topics?.[x.key] != null).map(x => x.label).join(', ') || 'The main chat for every role')],
+    ['Who to mention', esc(g.mention || 'Nobody')]]) : `<p class="ch-quiet">No team group yet. Handoffs, orders and the log go to a Telegram group once one is set.</p>`,
+  { right: btn(g ? 'Edit' : 'Set Up', { act: 'team' }) }) : '';
+  el.innerHTML = head(esc(title), 'Each channel belongs to one agent. Open a row to see its account, who can send to it and what to do when it stops.') + ctl(tabs())
+    + (restart.length ? `<div class="banner" data-tone="cau">${icon('warn')}<span>${esc(`${listWords([...new Set(restart.map(c => possessive(A.agentName(baseOf(c.agent))) + ' ' + pfName(c.id, c.name)))])} ${restart.length === 1 ? 'waits' : 'wait'} for a restart to use the new settings.`)}</span><button class="btn btn-ghost" type="button" data-act="later">Later</button><button class="btn btn-dark" type="button" data-act="restart">Restart Now</button></div>` : '')
+    + down.map(c => `<div class="banner" data-tone="neg">${icon('warn')}<span>${esc(`${possessive(A.agentName(baseOf(c.agent)))} ${pfName(c.id, c.name)} is not answering.`)}</span><button class="btn" type="button" data-fix="${rows.indexOf(c)}">Reconnect</button></div>`).join('')
+    + (failed.length ? note(esc(`${listWords(failed.map(A.agentName))} did not answer, so ${failed.length === 1 ? 'its' : 'their'} channels are missing here. Check Health.`), 'warn', 'cau') : '')
+    + card('Every agent’s channels.', tbl + more, { flush: true, cls: 'ch-list', foot })
+    + addCards + teamCard;
+  A.wire(el);
+  const open = i => openRow(A, r, el, rows[i], who, quiet);
+  el.onclick = async e => {
+    const tr = e.target.closest('tr[data-open]'); if (tr) return open(+tr.dataset.open);
+    const fx = e.target.closest('[data-fix]'); if (fx) return open(+fx.dataset.fix);
+    const mb = e.target.closest('[data-more-btn]'); if (mb) { el.querySelectorAll('tr[data-more]').forEach(t => { t.hidden = false; }); mb.remove(); return; }
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    if (b.dataset.act === 'later') b.closest('.banner').remove();
+    if (b.dataset.act === 'restart' && await A.act(b, () => Promise.all([...new Set(restart.map(c => c.agent))].map(a => A.ui('/agent/restart', { body: { agent: a } }))), 'Restarting. Replies pause for about a minute.') !== undefined) b.closest('.banner').remove();
+    if (b.dataset.act === 'team') teamForm(A, r, el, team);
+  };
+  el.onkeydown = e => { const tr = e.target.closest('tr[data-open]'); if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(+tr.dataset.open); } };
+}
+
+async function teamForm(A, r, el, team) {
+  const g = team?.group || {};
+  const v = await A.form({ title: 'Team group.', sub: 'The Telegram group where agents post handoffs, orders and their log. The agent’s bot must be in it.', yes: 'Save', fields: [
+    { name: 'name', label: 'Group name', value: g.name || '' },
+    { name: 'chatId', label: 'Group id', value: g.chatId ?? '', placeholder: '-1001234567890', hint: 'A number. Add @userinfobot to the group to see it.' },
+    ...(team.roles || []).map(x => ({ name: 't_' + x.key, label: `Topic for ${x.label.toLowerCase()}`, value: g.topics?.[x.key] ?? '', placeholder: 'The main chat', hint: dot(x.what.charAt(0).toUpperCase() + x.what.slice(1)) })),
+    { name: 'mention', label: 'Who to mention', value: g.mention || '', placeholder: '@aqeel' }] });
+  if (!v) return;
+  const topics = Object.fromEntries((team.roles || []).map(x => [x.key, v['t_' + x.key]]));
+  if (await A.act(null, () => A.ui('/team-group', { body: { agent: 'default', name: v.name, chatId: v.chatId, mention: v.mention, topics } }), 'Team group saved.') !== undefined) render(A, r, el);
+}
+
+function openRow(A, r, el, c, who, quiet) {
+  const a = baseOf(c.agent), nm = pfName(c.id, c.name), st = c.paused ? 'paused' : STATE(c.state);
+  const w = (who[a]?.channels || []).find(x => x.platform === c.id);
+  const rule = w ? (w.star ? 'anyone' : w.newPeople === 'silent' ? 'ask' : w.newPeople) : 'ask';
+  const bot = (quiet?.bots || []).find(b => b.agent === a);
+  const base = A.href('channels', 'channels');
+  const body = (st === 'fail' ? `<div class="ch-err">${icon('warn')}<span class="two"><span>${esc(dot(c.error || `${nm} stopped answering`))}</span><small>Messages sent to it now are not read.</small></span><a class="btn" href="${base}/add/${esc(c.id)}/${esc(a)}">Reconnect</a></div>` : '')
+    + kv([['Name', esc(c.account?.name || c.label || nm)], ['Description', esc(dot(c.description || c.note || PF[c.id]?.say || 'None yet'))], ['Belongs to', `<span class="who">${A.av(a, 20)}<span>${esc(A.agentName(a))}</span></span>`], ['Account', esc(acct(c.account) || 'Not given')], ['Added', esc(c.added_at || c.created_at ? dmy(c.added_at || c.created_at) : 'Not known')], ['Last message', esc(c.last_message_at || c.lastMessageAt ? ago(c.last_message_at || c.lastMessageAt) : 'Not known')], ['State', c.paused ? tag('Paused', 'grey') : stateTag(st)]])
+    + `<div class="ch-form">${w ? pickField({ name: 'rule', label: 'Who can send through it', value: rule, options: RULES }) : ''}
+      ${c.id === 'whatsapp' ? line(`<span class="icbox">${icon('phone')}</span>`, 'Linked phone.', esc(acct(c.account) || 'Not linked'), `<a class="btn" href="${base}/add/whatsapp/${esc(a)}">Link a Different Phone</a>`) : ''}
+      ${c.id === 'slack' && bot ? field({ name: 'quiet', label: 'Slack quiet prefix', value: quiet.teams?.[bot.team]?.prefix || '', hint: 'Messages that start with it are left for people.' }) : ''}
+      ${field({ name: 'note', label: 'Note for the team', type: 'textarea', rows: 3, value: c.note || '', placeholder: 'What this channel is for.' })}
+      <div class="ch-save">${btn('Save Note', { act: 'save' })}</div></div>`;
+  const foot = `${btn('Remove', { kind: 'danger-ghost', act: 'rm', icon: 'trash' })}<span class="grow"></span>${btn(c.paused ? 'Resume' : 'Pause', { act: 'pause', icon: c.paused ? 'play' : 'pause' })}${btn('Check Connection', { kind: 'dark', act: 'check' })}`;
+  const d = drawerOf(A, { title: esc(`${possessive(A.agentName(a))} ${nm}.`), sub: esc(acct(c.account)), body, foot });
+  wireSelects(A, d.querySelector('.drawer-body'), { rule: RULES }, async (k, v) => { if (await setRule(A, a, c.id, v, w)) render(A, r, el); });
+  const ps = { agent: c.agent, platform: c.id };
+  d.querySelector('.drawer-foot').onclick = async e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    if (b.dataset.act === 'check') { const j = await A.act(b, () => A.ui('/channels/check', { body: ps })); if (j) A.toast(j.ok === false ? (j.message || `${nm} did not answer.`) : (j.message || `${nm} answers.`), j.ok === false ? 'neg' : undefined); }
+    if (b.dataset.act === 'pause' && await A.act(b, () => A.ui('/channels/pause', { body: { ...ps, on: !c.paused } }), c.paused ? 'Resumed.' : 'Paused. Messages wait until you resume it.') !== undefined) { A.closeDrawer(); render(A, r, el); }
+    if (b.dataset.act === 'rm' && await A.confirm({ title: `Remove ${possessive(A.agentName(a))} ${nm}?`, body: 'The agent stops reading it. Its settings are cleared; set it up again to use it.', yes: 'Remove' })
+      && await A.act(b, () => A.ui(c.id === 'whatsapp' ? '/channels/whatsapp/remove' : '/channels/remove', { body: ps }), 'Removed.') !== undefined) { A.closeDrawer(); render(A, r, el); }
+  };
+  d.querySelector('[data-act="save"]').onclick = async e => {
+    const nt = d.querySelector('[name="note"]').value.trim(), q = d.querySelector('[name="quiet"]');
+    const ok = await A.act(e.currentTarget, async () => {
+      await A.ui('/channels/note', { method: 'PUT', body: { agent: c.agent, platform: c.id, note: nt } });
+      if (q && bot) await A.ui('/slack-quiet', { method: 'PUT', body: { team: bot.team, prefix: q.value.trim(), name: bot.name } });
+      return true;
+    }, 'Saved.');
+    if (ok) c.note = nt;
+  };
+}
+
+// the rule for new people lives in the channel's settings in the engine (allowlist.mjs newPeople)
+async function setRule(A, agent, pf, v, w) {
+  const P = pf.toUpperCase(), env = {};
+  if (v === 'anyone') { if (!await A.confirm({ title: 'Let anyone message it?', body: 'Everyone who finds this channel can talk to the agent and use its tools.', yes: 'Let Anyone' })) return false; env[P + '_ALLOW_ALL_USERS'] = 'true'; }
+  if (v === 'ask') { env[P + '_ALLOW_ALL_USERS'] = 'false'; if (pf.startsWith('whatsapp')) env[P + '_DM_POLICY'] = 'pairing'; }
+  if (v === 'ignored') { env[P + '_ALLOW_ALL_USERS'] = 'false'; env[P + '_DM_POLICY'] = 'allowlist'; }
+  return await A.act(null, async () => {
+    if (v !== 'anyone' && w?.star) await A.ui('/channels/remove-person', { body: { agent, platform: pf, id: '*' } });
+    return A.h('/messaging/platforms/' + pf, agent, { method: 'PUT', body: { enabled: true, env } });
+  }, 'Saved. It applies once the agent restarts.') !== undefined;
+}
+
+// ---------------------------------------------------------------- Who can message
+async function whoView(A, r, el, tabs) {
+  const pick = sessionStorage.getItem('ch-who') || '*';
+  const cur = pick === '*' || A.agents.includes(pick) ? pick : '*';
+  const ap = agentPick(A, cur === '*' ? 'default' : cur, a => { sessionStorage.setItem('ch-who', a); render(A, r, el); }, { all: 'All agents', prefix: '' });
+  const pickHtml = cur === '*' ? ap.html.replace(/<span class="av"[\s\S]*?<\/span>(?=<span>)/, icon('users')).replace(/<span>[^<]*<\/span>(?=<svg)/, '<span>All agents</span>') : ap.html;
+  A.bar('');
+  el.innerHTML = skHead() + `<div class="card">${skLines(4)}</div><div class="card">${skLines(5)}</div>`;
+  const ags = (cur === '*' ? A.agents : [cur]).filter(a => A.mayEdit(a));
+  const [pend, who] = await Promise.all([each(ags, a => A.h('/pairing', a)), each(ags, a => A.ui('/channels/who', { q: { agent: a } }))]);
+  if (!r.alive()) return;
+  const waiting = ags.flatMap(a => (pend[a]?.pending || []).map(p => ({ ...p, agent: a })));
+  const chans = ags.flatMap(a => (who[a]?.channels || []).map(c => ({ ...c, agent: a })));
+  const failed = ags.filter(a => !who[a]);
+  A.crumb('Who can message');
+  const head1 = waiting.length ? `${Count(waiting.length, 'person', 'people')} ${waiting.length === 1 ? 'waits' : 'wait'} for you to let them message an agent.` : 'Nobody waits for your OK.';
+  const since = m => (m < 60 ? Math.max(1, Math.round(m)) + ' min ago' : ago(Date.now() - m * 60000));
+  const waitCard = card('People waiting.', waiting.length ? `<div class="ch-rows">${waiting.map((p, i) => line(avatar(p.user_id, p.user_name || p.user_id, 32),
+    `${esc(p.user_name || 'Someone')} <span class="ch-meta">${esc(p.user_id)}</span>`,
+    esc(`Wants to message ${A.agentName(p.agent)} on ${pfName(p.platform)}, ${since(p.age_minutes)}.`),
+    btn('Approve', { act: 'approve', attrs: `data-i="${i}"` }))).join('')}</div>`
+    : empty('Nobody is waiting.', 'When someone new messages a channel that asks first, they show up here.', 'check', 'pos'),
+  { flush: true, right: waiting.length ? btn('Decline All', { kind: 'ghost', act: 'decline-all' }) : '' });
+  const person = (c, p) => line(avatar(p.id, p.name || p.id, 28), esc(p.name || p.id), esc([p.name && p.id !== p.name ? p.id : '', ...(p.aliases || []).filter(x => x !== p.id)].filter(Boolean).join(', ') || (p.blocked ? 'Blocked' : 'Approved')),
+    `<button class="txtbtn neg" type="button" data-rm="${esc(p.id)}" data-a="${esc(c.agent)}" data-p="${esc(c.platform)}">Remove Access</button>`);
+  const ruleLbl = c => c.star ? 'Anyone' : c.newPeople === 'ignored' ? 'Nobody new' : 'People I approve';
+  const ruleBtn = k => `<button class="btn ch-rule" type="button" data-rule="${k}" aria-haspopup="menu"><span class="ch-rule-k">Rule</span><span>${esc(ruleLbl(chans[k]))}</span>${icon('down', 'chev')}</button>`;
+  const bare = chans.filter(c => !c.star && !(c.rows || []).length), full = chans.filter(c => !bare.includes(c));
+  const chCards = full.map(c => [c, chans.indexOf(c)]).map(([c, k]) => card(esc(`${possessive(A.agentName(c.agent))} ${pfName(c.platform)}.`),
+    `<div class="ch-rows">${c.star ? line(`<span class="icbox" data-tone="cau">${icon('globe')}</span>`, esc(`Anyone can message ${A.agentName(c.agent)} here.`), esc(c.starAfter || 'Strangers can use the agent and its tools.'), `<button class="btn" type="button" data-unstar="${k}">Approve People First</button>`) : ''}
+      ${(c.rows || []).map(p => person(c, p)).join('') || (c.star ? '' : `<p class="ch-quiet ch-pad">${esc(c.newPeople === 'ignored' ? 'Nobody can message it now.' : 'Nobody is approved yet.')}</p>`)}</div>`,
+    { flush: true, right: ruleBtn(k),
+      foot: PAIR_HELP[c.platform] ? `<button class="txtbtn" type="button" data-add="${k}">${icon('plus')}<span>Add a Person</span></button>` : '' }));
+  // the channels with nobody approved yet share one card, a row each (audit 21 Dec: eight identical empty cards)
+  const bareCard = bare.length ? card(esc(`${bare.length === 1 ? 'One channel has' : words(bare.length) + ' channels have'} nobody approved yet.`), `<div class="ch-rows">${bare.map(c => { const k = chans.indexOf(c); return line(`<span class="ch-ic">${pfIcon(c.platform)}</span>`, esc(`${possessive(A.agentName(c.agent))} ${pfName(c.platform)}.`), esc(c.newPeople === 'ignored' ? 'Nobody can message it now.' : 'New people ask first.'), ruleBtn(k) + (PAIR_HELP[c.platform] ? `<button class="btn" type="button" data-add="${k}">${icon('plus')}<span>Add a Person</span></button>` : '')); }).join('')}</div>`, { flush: true, cls: 'ch-bare' }) : '';
+  el.innerHTML = head(esc(head1), 'Approve someone before they write and the agent answers them from their first message. A rule per channel says what happens to people you have not approved.') + ctl(tabs(), pickHtml)
+    + (failed.length ? note(esc(`${listWords(failed.map(A.agentName))} did not answer, so ${failed.length === 1 ? 'its' : 'their'} people are missing.`), 'warn', 'cau') : '')
+    + waitCard + (chans.length ? (chCards.length ? `<div class="grid2 ch-who">${chCards.join('')}</div>` : '') + bareCard : card(null, empty('No channel yet.', 'Connect a channel first, then choose who may message it.', 'forward', 'blue', btn('Add a Channel', { kind: 'dark', href: A.href('channels', 'channels', 'add') }))));
+  wireCtl(el, { pick: ap });
+  el.onkeydown = null;
+  el.onclick = async e => {
+    const b = e.target.closest('[data-act],[data-rm],[data-unstar],[data-rule],[data-add]'); if (!b) return;
+    if (b.dataset.act === 'approve') { const p = waiting[+b.dataset.i]; if (await A.act(b, () => A.h('/pairing/approve', p.agent, { body: { platform: p.platform, request_id: p.request_id, profile: p.agent } }), `${p.user_name || 'They'} can message ${A.agentName(p.agent)} now.`) !== undefined) render(A, r, el); }
+    if (b.dataset.act === 'decline-all' && await A.confirm({ title: `Decline ${plural(waiting.length, 'request')}?`, body: 'They are not told. If they write again, they ask again.', yes: 'Decline All' })
+      && await A.act(b, () => Promise.all([...new Set(waiting.map(p => p.agent))].map(a => A.h('/pairing/clear-pending', a, { body: {} }))), 'Declined.') !== undefined) render(A, r, el);
+    if (b.dataset.rm && await A.confirm({ title: 'Remove their access?', body: 'They can no longer message this agent here. They can ask again.', yes: 'Remove Access' })) {
+      const j = await A.act(b, () => A.ui('/channels/remove-person', { body: { agent: b.dataset.a, platform: b.dataset.p, id: b.dataset.rm } }));
+      if (j) { A.toast(j.restart ? 'Removed. It applies once the agent restarts.' : 'Removed.'); render(A, r, el); }
+    }
+    if (b.dataset.unstar) { const c = chans[+b.dataset.unstar]; if (await A.act(b, () => A.ui('/channels/remove-person', { body: { agent: c.agent, platform: c.platform, id: '*' } }), 'Saved. New people now ask first.') !== undefined) render(A, r, el); }
+    if (b.dataset.rule) {
+      const c = chans[+b.dataset.rule], now = c.star ? 'anyone' : c.newPeople === 'ignored' ? 'ignored' : 'ask';
+      A.popover(b, RULES.map(([v, l, n]) => ({ label: l, note: n, on: v === now, run: async () => { if (v !== now && await setRule(A, c.agent, c.platform, v, c)) render(A, r, el); } })), { role: 'listbox' });
+    }
+    if (b.dataset.add) addPerson(A, r, el, chans, chans[+b.dataset.add]);
+  };
+}
+
+function addPerson(A, r, el, chans, c) {
+  const opts = chans.map((x, i) => [String(i), `${possessive(A.agentName(x.agent))} ${pfName(x.platform)}`]).filter(([i]) => PAIR_HELP[chans[+i].platform]);
+  const help = x => PAIR_HELP[x.platform];
+  const body = `<p class="ch-quiet">Approve someone before they message, so the agent answers them from their first message.</p><div class="ch-form">
+    ${pickField({ name: 'ch', label: 'Channel', value: String(chans.indexOf(c)), options: opts })}
+    ${field({ name: 'id', label: help(c)[0], placeholder: help(c)[1], hint: help(c)[2] })}
+    ${field({ name: 'name', label: 'Name', placeholder: 'Rina Putri' })}
+    ${field({ name: 'note', label: 'Note', placeholder: 'Sales team, Jakarta.' })}</div>`;
+  const d = drawerOf(A, { title: 'Add a person.', body, foot: `<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn('Add Person', { kind: 'dark', act: 'add' })}` });
+  const bd = d.querySelector('.drawer-body');
+  wireSelects(A, bd, { ch: opts }, (k, v) => { const h = help(chans[+v]), f = bd.querySelector('[name="id"]').closest('.field'); f.querySelector('span').textContent = h[0]; f.querySelector('input').placeholder = h[1]; f.querySelector('.field-msg').textContent = h[2]; });
+  d.querySelector('[data-act="add"]').onclick = async e => {
+    const x = chans[+selVal(bd, 'ch')], id = bd.querySelector('[name="id"]'), nm = bd.querySelector('[name="name"]');
+    const bad = (inp, m) => { const f = inp.closest('.field'); f.classList.add('bad'); inp.setAttribute('aria-invalid', 'true'); f.querySelector('.field-msg').textContent = m; inp.focus(); };
+    bd.querySelectorAll('.field.bad').forEach(f => { f.classList.remove('bad'); f.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid'); });
+    if (!id.value.trim()) return bad(id, `Type their ${help(x)[0].toLowerCase()}.`);
+    if (!nm.value.trim()) return bad(nm, 'Give their name, so everyone knows who it is.');
+    if (await A.act(e.currentTarget, () => A.ui('/channels/approve-person', { body: { agent: x.agent, platform: x.platform, id: id.value.trim(), name: nm.value.trim(), note: bd.querySelector('[name="note"]').value.trim() } }), `${nm.value.trim()} can message ${A.agentName(x.agent)} now.`) !== undefined) { A.closeDrawer(); render(A, r, el); }
+  };
+}
+
+// ---------------------------------------------------------------- Add a channel
+async function addFlow(A, r, el, pf, agent) {
+  const base = A.href('channels', 'channels');
+  A.crumb('Add a channel');
+  bar(A, { buttons: btn('Cancel', { href: base }) });
+  if (!A.isAdmin()) { el.innerHTML = card(null, empty('Only admins add channels.', 'Ask an admin of this aqeelOS to connect one.', 'key', 'cau')); return; }
+  const saved = sessionStorage.getItem('ch-add-agent');
+  const ag = A.agents.includes(agent) ? agent : A.agents.includes(saved) ? saved : A.agents[0];
+  el.innerHTML = skHead() + `<div class="card">${skLines(6)}</div>`;
+  let list;
+  try { const j = await A.h('/messaging/platforms', ag); list = (j.platforms || j || []).filter(p => !['api_server', 'webhook'].includes(p.id)); }
+  catch (e) { if (r.alive()) el.innerHTML = A.fail('the channels this agent can use', e); return; }
+  if (!r.alive()) return;
+  const p = list.find(x => x.id === pf);
+  if (!p) {
+    // step 1: which agent, which channel
+    el.innerHTML = head('Adding a channel takes a guided setup of about two minutes.', 'Pick the agent, then the channel people will use to message it. Each field is checked as you type, and Test sends one message before Save turns the channel on.')
+      + card('Pick a channel.', `<div class="card-body"><div class="ch-form ch-narrow">${pickField({ name: 'agent', label: 'For which agent', value: ag, options: A.agents.map(a => [a, A.agentName(a)]) })}</div></div>
+        <div class="ch-pick-grid">${list.map(x => `<a class="ch-pick" href="${base}/add/${esc(x.id)}/${esc(ag)}"><span class="ch-ic">${pfIcon(x.id)}</span><span class="two"><span>${esc(pfName(x.id, x.name))}</span><small>${esc(x.configured ? 'Set up already. Open it to change it.' : PF[x.id]?.say || x.description || 'Connect it to this agent.')}</small></span></a>`).join('')}<a class="ch-pick" href="${A.href('chat', ag)}"><span class="ch-ic">${icon('chat')}</span><span class="two"><span>Web chat</span><small>The chat in aqeelOS. Always on, nothing to set up.</small></span></a></div>`,
+      { right: tag('Step 1 of 3', 'blue'), flush: true, cls: 'ch-narrow' });
+    wireSelects(A, el, { agent: A.agents.map(a => [a, A.agentName(a)]) }, (k, v) => { sessionStorage.setItem('ch-add-agent', v); render(A, r, el); });
+    return;
+  }
+  const name = pfName(p.id, p.name), title = `${name} for ${A.agentName(ag)}.`;
+  const envs = p.env_vars || [];
+  const fld = (e, o = {}) => field({ name: e.key, label: o.label || e.prompt || e.key, type: e.is_password ? 'password' : 'text', placeholder: e.is_set ? (e.redacted_value || 'Saved. Leave empty to keep it.') : o.ph || '', hint: o.hint || e.description || '', attrs: e.is_password ? 'autocomplete="new-password"' : '' });
+  const env = k => envs.find(e => e.key === k) || { key: k, prompt: k };
+  const rulePick = pickField({ name: 'rule', label: 'Who can send', value: 'ask', options: RULES });
+  let bodyHtml = '', wa = false;
+  if (p.id === 'telegram') bodyHtml = '<h4 class="ch-sub">Make the bot in BotFather.</h4>' + steps([{ say: 'Open BotFather in Telegram and send /newbot.' }, { say: 'Give the bot a name people see, then a username that ends in bot.' }, { say: 'BotFather answers with a token. Copy it and paste it below.' }, { say: 'Send /setprivacy and choose Disable, so the bot reads group messages.' }])
+    + `<div class="ch-row-btn">${btn('Open BotFather', { href: 'https://t.me/BotFather', blank: 1, icon: 'external' })}</div>`
+    + fld(env('TELEGRAM_BOT_TOKEN'), { label: 'Bot token', ph: '123456789:AAE…', hint: 'BotFather sends it after /newbot.' }) + `<p class="ch-check" hidden></p>` + rulePick
+    + fld(env('TELEGRAM_ALLOWED_USERS'), { label: 'People who may message it now', ph: '123456789, 987654321', hint: 'Telegram user ids, comma separated. Anyone else asks first.' })
+    + `<div class="field"><span>Webhook address</span>${p.ingress_url || p.webhook_url ? copyBox(p.ingress_url || p.webhook_url) : '<p class="ch-quiet">None needed. The agent asks Telegram for new messages itself, so nothing points at this box.</p>'}<small class="field-msg">${p.ingress_url || p.webhook_url ? 'Telegram sends new messages to it. Save sets it for you.' : ''}</small></div>`;
+  else if (p.id === 'whatsapp') {
+    bodyHtml = `<div class="seg" role="tablist" aria-label="Which number" data-seg="wamode"><button type="button" data-v="bot" aria-selected="true">A number for the agent</button><button type="button" data-v="self-chat" aria-selected="false">My own number</button></div>
+      <div class="ch-qr"><div class="ch-qr-box"><div class="ch-qr-img" id="wa-qr">${skLines(3)}</div><p class="ch-qr-t" id="wa-t" aria-live="polite"></p></div>${steps([{ say: 'Open WhatsApp on the phone with the number.' }, { say: 'Go to Linked devices and tap Link a device.' }, { say: 'Point the phone at this code.' }])}</div>`
+      + fld(env('WHATSAPP_ALLOWED_USERS'), { label: 'Allowed numbers', ph: '6281234567890', hint: 'With the country code, comma separated. Anyone else asks first.' });
+    wa = true;
+  } else if (p.id === 'slack') bodyHtml = steps([{ say: 'Create a Slack app at api.slack.com/apps and install it to your workspace.' }, { say: 'Turn on Socket Mode and make an app token with connections:write.' }, { say: 'Copy the bot token and the app token below.' }])
+    + `<div class="ch-row-btn">${btn('Open Slack Apps', { href: 'https://api.slack.com/apps', blank: 1, icon: 'external' })}</div>`
+    + fld(env('SLACK_BOT_TOKEN'), { label: 'Bot token', ph: 'xoxb-…', hint: 'Under OAuth and Permissions.' }) + fld(env('SLACK_APP_TOKEN'), { label: 'App token', ph: 'xapp-…', hint: 'Under Basic Information, App-Level Tokens.' }) + `<p class="ch-check" hidden></p>` + rulePick
+    + fld(env('SLACK_ALLOWED_USERS'), { label: 'Member ids who may message it now', ph: 'U0123ABCD', hint: 'In Slack, open a profile and choose Copy member ID.' });
+  else bodyHtml = envs.map(e => fld(e)).join('') + (p.ingress_url ? `<div class="field"><span>Callback address</span>${copyBox(p.ingress_url)}<small class="field-msg">Paste it in the provider’s webhook settings.</small></div>` : '') + `<p class="ch-check" hidden></p>` + (PAIR_HELP[p.id] ? rulePick : '');
+  el.innerHTML = head(esc(title), esc(p.configured ? `${name} is set up for ${A.agentName(ag)} already. Saving replaces its settings.` : `Connect ${name} so people can message ${A.agentName(ag)} there.`))
+    + card(wa ? 'Link the phone.' : 'Fill in the settings.', `<div class="ch-form">${bodyHtml}</div>`, { cls: 'ch-narrow', right: tag('Step 2 of 3', 'blue'), foot: `<div class="ch-foot">${btn('Back', { href: base + '/add', kind: 'ghost', icon: 'back' })}<span class="grow"></span>${btn('Test', { act: 'test', attrs: wa ? 'disabled title="Link the phone first."' : '' })}${btn(wa ? 'Done' : 'Save', { kind: 'dark', act: 'save' })}</div>` });
+  wireSelects(A, el, { rule: RULES });
+  const val = k => el.querySelector(`[name="${k}"]`)?.value.trim() || '';
+  const bad = (k, m) => { const i = el.querySelector(`[name="${k}"]`), f = i.closest('.field'); f.classList.add('bad'); i.setAttribute('aria-invalid', 'true'); f.querySelector('.field-msg').textContent = m; i.focus(); return false; };
+  const clear = () => el.querySelectorAll('.field.bad').forEach(f => { f.classList.remove('bad'); f.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid'); });
+  const check = () => {
+    clear();
+    if (p.id === 'telegram') { const t = val('TELEGRAM_BOT_TOKEN'); if (!t && !env('TELEGRAM_BOT_TOKEN').is_set) return bad('TELEGRAM_BOT_TOKEN', 'Paste the token from BotFather.'); if (t && !/^\d+:[A-Za-z0-9_-]{30,}$/.test(t)) return bad('TELEGRAM_BOT_TOKEN', 'That is not a bot token. It looks like 123456789:AAE and 35 more letters.'); const u = val('TELEGRAM_ALLOWED_USERS'); if (u && !u.split(/[\s,]+/).filter(Boolean).every(x => /^\d+$/.test(x))) return bad('TELEGRAM_ALLOWED_USERS', 'Telegram user ids are numbers, not @names.'); }
+    if (p.id === 'slack') { const t = val('SLACK_BOT_TOKEN'), a = val('SLACK_APP_TOKEN'); if (t && !t.startsWith('xoxb-')) return bad('SLACK_BOT_TOKEN', 'The bot token starts with xoxb-.'); if (a && !a.startsWith('xapp-')) return bad('SLACK_APP_TOKEN', 'The app token starts with xapp-.'); if (!t && !env('SLACK_BOT_TOKEN').is_set) return bad('SLACK_BOT_TOKEN', 'Paste the bot token.'); if (!a && !env('SLACK_APP_TOKEN').is_set) return bad('SLACK_APP_TOKEN', 'Paste the app token.'); const u = val('SLACK_ALLOWED_USERS'); if (u && !u.split(/[\s,]+/).filter(Boolean).every(x => /^[UW][A-Z0-9]{2,}$/.test(x))) return bad('SLACK_ALLOWED_USERS', 'Member ids look like U0123ABCD.'); }
+    for (const e of envs) if (e.required && !e.is_set && el.querySelector(`[name="${e.key}"]`) && !val(e.key)) return bad(e.key, `Fill in ${String(e.prompt || e.key).toLowerCase()}.`);
+    return true;
+  };
+  const envOut = () => Object.fromEntries(envs.map(e => [e.key, val(e.key)]).filter(([k, v]) => v && el.querySelector(`[name="${k}"]`)));
+  const finish = j => {
+    el.innerHTML = head(esc(`${name} is connected to ${A.agentName(ag)}.`), esc(j?.hot_served === false ? 'It starts working once the agent restarts.' : 'It works now. Send it a message to try it.'))
+      + card('Done.', `<div class="ch-done">${steps([{ say: `${name} is saved for ${A.agentName(ag)}.`, done: 1 }, { say: 'Choose who may message it.' }, { say: 'Send it a message to try it.' }])}</div>`, { right: tag('Step 3 of 3', 'blue'), foot: `<div class="ch-foot"><span class="grow"></span>${btn('Who Can Message', { href: base + '/who' })}${btn('Back to Channels', { kind: 'dark', href: base })}</div>` });
+  };
+  const ck = el.querySelector('.ch-check');
+  let ob = null, waMode = 'bot', timer = null;
+  el.querySelector('.card-foot').addEventListener('click', async e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    if (b.dataset.act === 'test') {
+      if (!check()) return;
+      const j = await A.act(b, async () => { if (Object.keys(envOut()).length) await A.h('/messaging/platforms/' + p.id, ag, { method: 'PUT', body: { enabled: true, env: envOut() } }); return A.h(`/messaging/platforms/${p.id}/test`, ag, { body: {} }); });
+      if (j && !ck) A.toast(dot(j.message || (j.ok === false ? 'It did not answer' : 'Checked. It answers')), j.ok === false ? 'neg' : undefined);
+      if (j && ck) { ck.hidden = false; ck.dataset.tone = j.ok === false ? 'neg' : 'pos'; ck.innerHTML = icon(j.ok === false ? 'warn' : 'check') + `<span>${esc(dot(j.message || (j.ok === false ? 'It did not answer' : 'Checked. It answers')))}</span>`; }
+    }
+    if (b.dataset.act === 'save') {
+      if (wa) { const j = await A.act(b, async () => { if (val('WHATSAPP_ALLOWED_USERS')) await A.h('/messaging/platforms/whatsapp', ag, { method: 'PUT', body: { enabled: true, env: { WHATSAPP_ALLOWED_USERS: val('WHATSAPP_ALLOWED_USERS') } } }); return ob ? A.h(`/messaging/whatsapp/onboarding/${ob}/apply`, ag, { body: { mode: waMode } }) : { ok: true }; }); if (j) { clearTimeout(timer); ob = null; finish(j); } return; }
+      if (!check()) return;
+      const rule = selVal(el, 'rule'), P = p.id.toUpperCase(), e2 = envOut();
+      if (rule === 'anyone') e2[P + '_ALLOW_ALL_USERS'] = 'true'; else if (rule === 'ignored') e2[P + '_DM_POLICY'] = 'allowlist';
+      const j = await A.act(b, () => A.h('/messaging/platforms/' + p.id, ag, { method: 'PUT', body: { enabled: true, env: e2 } }));
+      if (j) finish(j);
+    }
+  });
+  if (!wa) return;
+  // WhatsApp: the guided link (a QR from the engine, looked at again every 2 s until the phone links)
+  const qr = el.querySelector('#wa-qr'), tl = el.querySelector('#wa-t');
+  let shown = 0, left = 0, tt = null;
+  const tline = t => { if (tl) tl.textContent = t; };
+  // the QR timer: seconds until the code changes when the engine says, else how long it has been up
+  const tick = () => { clearTimeout(tt); if (!shown || !qr.isConnected || !qr.querySelector('img')) return; const s = Math.round((Date.now() - shown) / 1000);
+    tline(left > 0 ? (left - s > 0 ? `The code changes in ${left - s} s.` : 'A new code is on its way.') : `Shown ${s} s ago. It changes on its own.`); tt = setTimeout(tick, 1000); };
+  const stop = () => { clearTimeout(timer); clearTimeout(tt); if (ob) { A.h(`/messaging/whatsapp/onboarding/${ob}`, ag, { method: 'DELETE' }).catch(() => {}); ob = null; } };
+  const poll = j => {
+    if (!r.alive() || !qr.isConnected) return;
+    if (j.status === 'linked' || j.status === 'done') { qr.innerHTML = `<div class="ch-linked">${icon('check')}<span>Linked. Press Test, then Done.</span></div>`; tline(''); const tb = el.querySelector('[data-act="test"]'); if (tb) { tb.disabled = false; tb.removeAttribute('title'); } return; }
+    const src = j.qr_data_url || (j.qr_payload ? '/ui/qr?d=' + encodeURIComponent(j.qr_payload) : '');
+    if (src && qr.dataset.src !== src) {
+      qr.dataset.src = src; qr.innerHTML = `<img src="${esc(src)}" alt="QR code to link WhatsApp" width="176" height="176">`;
+      // a code that does not draw says so, never a broken picture (audit 21 Dec)
+      qr.querySelector('img').onerror = () => { qr.innerHTML = `<div class="ch-err">${icon('warn')}<span class="two"><span>The code did not load.</span><small>The AI box could not draw it. Try again in a moment.</small></span><button class="btn" type="button" data-again>Try Again</button></div>`; tline(''); };
+      shown = Date.now(); left = Number(j.expires_in) || (j.expires_at ? Math.round((Date.parse(j.expires_at) - Date.now()) / 1000) : 0);
+    }
+    tick();
+    timer = setTimeout(async () => { try { poll(await A.h(`/messaging/whatsapp/onboarding/${ob}`, ag)); } catch (e) { timer = setTimeout(() => poll(j), 4000); } }, 2000);
+  };
+  const startWa = async () => {
+    stop(); qr.innerHTML = skLines(3); delete qr.dataset.src;
+    try { const j = await A.h('/messaging/whatsapp/onboarding/start', ag, { body: { mode: waMode } }); ob = j.id; poll(j); }
+    catch (e) { qr.innerHTML = `<div class="ch-err">${icon('warn')}<span class="two"><span>${esc(dot(e.message || 'The link did not start'))}</span><small>Try again in a moment.</small></span><button class="btn" type="button" data-again>Try Again</button></div>`; }
+  };
+  el.querySelector('[data-seg="wamode"]').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; el.querySelectorAll('[data-seg="wamode"] [data-v]').forEach(x => x.setAttribute('aria-selected', x === b)); waMode = b.dataset.v; startWa(); });
+  qr.addEventListener('click', e => { if (e.target.closest('[data-again]')) startWa(); });
+  startWa();
+  return stop;
+}
