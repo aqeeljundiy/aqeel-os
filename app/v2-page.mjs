@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 // /v2 (owner, 13 Nov 2026: "Make a /v2 for aqeelOS now"): the same app page as /, with the v2 layer on top. / is never
 // changed by this; /v2 only adds app/v2-boot.js (before first paint, instead of theme-boot.js), the admin kit's two files
 // (app/vendor/admin-kit/, locked copies of aqeel-admin-kit, 14 Nov 2026) with aqeelOS's theme for it (app/v2-theme.css), app/v2.css
@@ -21,4 +22,7 @@ export const appPage=(page,p,BUILD)=>(isV1(p)?page:v2Html(page)).replace(/(\.(?:
 // its own page and files in app/v3/ (plain modules, no kit). It only reads and calls the same /ui, /hapi and /gapi routes as
 // the app at /, so / and /v1 stay exactly as they are until the owner moves people over.
 export const isV3=p=>p==='/v3'||p==='/v3/';
+// the /v3 page (app/v3/index.html) for /v3, or null for every other address, which gets appPage. In both, Cloudflare makes
+// browsers keep .js/.css for hours, so every start gets fresh file addresses (?v=BUILD).
+export const v3For=async(p,BUILD,file=new URL('./v3/index.html',import.meta.url))=>isV3(p)?v3Page(await readFile(file,'utf8'),BUILD):null;
 export const v3Page=(page,BUILD)=>page.replace(/(\/app\/v3\/[\w./-]+\.(?:js|css))"/g,`$1?v=${BUILD}"`).replace('<meta charset="utf-8">',`<meta charset="utf-8"><meta name="build" content="${BUILD}">`);

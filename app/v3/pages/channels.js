@@ -34,7 +34,7 @@ const PAIR_HELP = {
   whatsapp_cloud: ['Phone number', '6281234567890', 'Their WhatsApp number with the country code.'],
   telegram: ['Telegram user id', '123456789', 'Ask them to message @userinfobot in Telegram; it replies with their id.'],
   slack: ['Slack member id', 'U0123ABCD', 'In Slack, open their profile and choose Copy member ID.'],
-  discord: ['Discord user id', '123456789012345678', 'In Discord, turn on Developer Mode, then Copy User ID.'], // gitleaks:allow (an example id shown as a placeholder)
+  discord: ['Discord user id', '123456789012345678', 'In Discord, turn on Developer Mode, then Copy User ID.'],
   email: ['Email address', 'name@example.com', 'The address they write from.'],
 };
 const acct = a => !a ? '' : a.phone || a.name || '';

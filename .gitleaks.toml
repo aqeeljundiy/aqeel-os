@@ -39,7 +39,7 @@ regexes = ['''^family-pass-123$''']
 [[allowlists]]
 description = "Placeholder Discord id shown in an input field"
 condition = "AND"
-paths = ['''^app/pages\.js$''']
+paths = ['''^app/(pages|v3/pages/channels)\.js$''']
 regexes = ['''^123456789012345678$''']
 
 [[allowlists]]
