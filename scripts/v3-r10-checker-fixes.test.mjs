@@ -8,7 +8,7 @@ const phone = css.slice(css.indexOf('/* round 10 (21 Dec 2026, checker lane E)')
 
 test('phone taps: tabs, chips, small buttons, pickers and group rows reach 44 px', () => {
   assert.match(phone, /\.seg button, \.seg-nav a, \.scope \{ height: 44px; min-height: 44px; min-width: 44px; \}/);
-  assert.match(phone, /\.btn-sm::after, \.txtbtn::after \{ content: ""; position: absolute; inset: -8px -2px; \}/);
+  assert.match(phone, /\.btn-sm::after, \.txtbtn::after, \.card-head \.btn::after \{ content: ""; position: absolute; inset: -8px -2px; \}/);
   assert.match(phone, /\.ab-sel, \.sy-pick, \.input, select\.input \{ min-height: 44px; \}/);
   assert.match(phone, /\.sy-act \.r \.two a::after \{ content: ""; position: absolute; inset: 0; \}/);
   assert.match(phone, /\.tbl tr\.grp button \{ height: 44px;/);
