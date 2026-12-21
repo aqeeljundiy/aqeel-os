@@ -13,7 +13,7 @@ const ago = v => ago0(v).replace(/^1 days ago$/, '1 day ago');   // fmt.ago says
 import { tag, btn, icbtn, card, empty, sk, skLines, toggle, kv, note, seg, avatar } from '../ui.js';
 import { Count, arr } from './lib.js';
 import { agentState } from './box-lib.js';
-import { statusOf, modelName, providerName, agentHome, byteLen, pickPhoto, emojiMenu } from './agents-lib.js';
+import { statusOf, modelName, providerName, agentHome, byteLen, pickPhoto, pickPicture } from './agents-lib.js';
 
 const TABS = [['identity', 'Identity'], ['personality', 'Personality'], ['history', 'History'], ['abilities', 'Abilities'], ['sharing', 'Sharing'], ['access', 'Access']];
 const BUDGET = 24 * 1024;   // the instructions budget the boards show: more costs more on every message and is followed less well
@@ -91,7 +91,7 @@ async function identity(c, box) {
   const draw = () => {
     const xx = x();
     box.innerHTML = card(`Who ${esc(c.name)} is.`, `<div class="form">
-      <div class="ag-photo-row"><span class="ag-photo big">${A.av(id, 64)}</span><span class="two"><span>Photo or emoji.</span>${may ? `<span class="ag-photo-acts">${btn(xx.avatar ? 'Change Photo' : 'Upload Photo', { icon: 'upload', cls: 'btn-sm', attrs: 'data-photo' })}${xx.avatar ? btn('Remove Photo', { kind: 'ghost', cls: 'btn-sm', attrs: 'data-unphoto' }) : ''}<button class="btn btn-sm" type="button" data-emoji aria-haspopup="menu"><span>Emoji</span><span class="ag-k">${xx.emoji ? 'Picked' : xx.avatar ? 'None' : 'Auto'}</span>${icon('down', 'chev')}</button></span>` : '<small>Only people who can edit it change the picture.</small>'}</span></div>
+      <div class="ag-photo-row"><span class="ag-photo big">${A.av(id, 64)}</span><span class="two"><span>Picture.</span>${may ? `<span class="ag-photo-acts">${btn(xx.avatar ? 'Pick a Picture' : 'Change Picture', { icon: 'image', cls: 'btn-sm', attrs: 'data-picture aria-haspopup="dialog"' })}${btn(xx.avatar ? 'Change Photo' : 'Upload Photo', { icon: 'upload', cls: 'btn-sm', attrs: 'data-photo' })}${xx.avatar ? btn('Remove Photo', { kind: 'ghost', cls: 'btn-sm', attrs: 'data-unphoto' }) : ''}</span>` : '<small>Only people who can edit it change the picture.</small>'}</span></div>
       <div class="ag-pair">${fld('name', 'Name', cur.name, 'maxlength="60"')}${fld('title', 'Title', cur.title, 'maxlength="80" placeholder="Chief of staff"')}</div>
       <label class="field"><span>Description</span><textarea class="input" name="desc" rows="3"${may ? '' : ' readonly'} placeholder="What it is for, in one or two sentences.">${esc(cur.desc)}</textarea>
         <span class="ag-desc-row">${p.description_auto && cur.desc === start.desc ? `<span class="ag-chip">${icon('sparkle')}<span>Written for you, check it.</span></span>` : '<small class="field-msg">People see this on its card. The agent reads it too.</small>'}${may ? `<button class="btn btn-sm btn-soft ag-tint" type="button" data-auto>${icon('sparkle')}<span>Write It for Me</span></button>` : ''}</span></label>
@@ -116,9 +116,13 @@ async function identity(c, box) {
   box.onclick = async e => {
     const t = e.target;
     if (t.closest('[data-photo]')) { const b = await pickPhoto(A); if (b) pic(() => A.ui('/avatar/' + enc(id), { method: 'PUT', body: b })); return; }
-    if (t.closest('[data-unphoto]')) { if (await A.confirm({ title: 'Remove the photo?', body: `${c.name} gets an emoji instead.`, yes: 'Remove Photo' })) pic(() => A.ui('/avatar/' + enc(id), { method: 'DELETE' })); return; }
-    const em = t.closest('[data-emoji]');
-    if (em) return emojiMenu(A, em, { name: c.name, hasPhoto: !!x().avatar, cur: x().emoji }, v => { if (v !== null) pic(() => A.ui('/identities/' + enc(id), { method: 'PUT', body: { emoji: v } })); });
+    if (t.closest('[data-unphoto]')) { if (await A.confirm({ title: 'Remove the photo?', body: `${c.name} shows its picture instead.`, yes: 'Remove Photo' })) pic(() => A.ui('/avatar/' + enc(id), { method: 'DELETE' })); return; }
+    if (t.closest('[data-picture]')) {
+      const v = await pickPicture(A, { name: c.name, pic: x().pic, photo: !!x().avatar, id });
+      if (v?.photo) { const b = await pickPhoto(A); if (b) pic(() => A.ui('/avatar/' + enc(id), { method: 'PUT', body: b })); }
+      else if (v?.pic) pic(() => A.ui('/identities/' + enc(id), { method: 'PUT', body: { pic: v.pic } }));
+      return;
+    }
     const au = t.closest('[data-auto]');
     if (au) {
       const j = await A.act(au, () => A.h(`/profiles/${enc(id)}/describe-auto`, id, { body: { overwrite: true } }));

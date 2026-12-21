@@ -5,6 +5,7 @@
 // question, the search window (Ctrl K) and toasts.
 // A page is a module in ./pages exporting render(A, r, el): it draws into el (grey lines first, then the data) and may
 // return a function that runs when the page is left. r = { sec, page, arg, alive() }.
+import { picOf, picTile } from './cues.js';
 import { icon, mark } from './icons.js';
 import { esc, initials, toneOf } from './fmt.js';
 import { wireSort, avatar, empty } from './ui.js';
@@ -129,11 +130,12 @@ A.ui = (path, o = {}) => A.api(qs('/ui' + path, o.q), o);
 A.agentName = id => A.ids[id]?.name || (id === 'default' ? 'Main agent' : String(id || '').replace(/[-_]+/g, ' ').replace(/^./, c => c.toUpperCase()));
 A.agentTitle = id => A.ids[id]?.title || '';
 A.avatarSrc = id => { const x = A.ids[id]; return x && x.avatar ? `/ui/avatar/${encodeURIComponent(id)}?v=${encodeURIComponent(x.avatarV || x.avatar)}` : ''; };
-A.av = (id, size = 24) => {
+// an agent's face (round 5): its photo, else the line icon and colour picked for it, else one drawn from its id. The 3D emoji
+// are gone from v3 ("too dead, it doesn't fit the UI"); state draws a ring: run, you, off, fail (cues.js picTile)
+A.av = (id, size = 24, state = '') => {
   const x = A.ids[id];
-  if (x?.avatar) return avatar(id, A.agentName(id), size, A.avatarSrc(id));
-  if (x?.emoji) return `<span class="av emo" style="--sz:${size}px"><img src="/assets/emoji/${encodeURIComponent(x.emoji)}.png" alt="" loading="lazy"></span>`;
-  return avatar(id, A.agentName(id), size);
+  if (x?.avatar) return avatar(id, A.agentName(id), size, A.avatarSrc(id), state);
+  return picTile(picOf(id, x?.pic), size, state);
 };
 
 // ---------- icons and marks in the static frame ----------

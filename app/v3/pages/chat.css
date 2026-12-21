@@ -525,3 +525,15 @@
 }
 
 .cx-phead .icbtn { width: 44px; height: 44px; flex: none; }
+
+/* round 5: each chat shows where it happens, its app's logo (cues.js chLogo); scheduled runs a calendar */
+.cx-src { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--r-btn); background: var(--sunk); color: var(--ink2); }
+.cx-grip { display: none; }
+@media (min-width: 641px) {
+  .cx { position: relative; }
+  .cx-grip { display: block; position: absolute; z-index: 6; top: 0; bottom: 0; left: calc(var(--cx-list) - 4px); width: 9px; cursor: col-resize; touch-action: none; }
+  .cx-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background-color .15s var(--ease); }
+  .cx-grip:hover::after, .cx-grip:focus-visible::after, html.cx-drag .cx-grip::after { background: var(--blue); width: 2px; left: 3.5px; }
+  .cx-grip:focus-visible { outline: none; }
+  html.cx-drag, html.cx-drag * { cursor: col-resize !important; user-select: none; }
+}

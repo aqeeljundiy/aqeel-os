@@ -76,7 +76,7 @@ export async function render(A, r, el) {
     const tick = async () => {
       if (!slot.isConnected || !r.alive()) return;
       secs.textContent = Math.round((Date.now() - t0) / 1000) + ' s';
-      const st = await statuses(A);
+      const st = await statuses(A, true);
       const say = who.map(a => { const k = agentState(st[a]); return `${A.agentName(a)}: ${k.label.toLowerCase()}${k.run && channels(st[a]).on.length ? ', ' + listWords(channels(st[a]).on) + ' online' : ''}.`; }).join('\n');
       if (say !== lines.at(-1)) { lines.push(say); log.textContent = 'Asked the engine to restart.\n' + lines.join('\n'); log.scrollTop = log.scrollHeight; }
       const down = who.some(a => !agentState(st[a]).run || agentState(st[a]).busy);
@@ -133,7 +133,7 @@ export async function render(A, r, el) {
     }
     if (act === 'stop-all') {
       if (!await A.confirm({ title: 'Stop every agent?', body: 'Channels, schedules and chats stop for every agent until you start them again. Replies in progress end where they are.', yes: 'Stop All', no: 'Cancel' })) return;
-      const st = await statuses(A);
+      const st = await statuses(A, true);
       const on = A.agents.filter(a => agentState(st[a]).run);
       const res = await A.act(b, () => Promise.all(on.map(a => A.h('/gateway/stop', a, { method: 'POST', body: {} }))));
       if (res === undefined) return;

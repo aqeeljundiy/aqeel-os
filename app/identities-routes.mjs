@@ -8,6 +8,7 @@
 import {unlink,readFile,mkdir,writeFile,rename,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {emojiSlugs,emojiAuto,AVATAR_TYPES,readPicture} from './avatar-file.mjs';
+import {okPic} from './agent-pic.mjs';
 import {randomBytes} from 'node:crypto';
 import {channelsPause} from './route-handlers.mjs';
 import {HELP_AGENT} from './agentops.mjs';
@@ -23,10 +24,12 @@ async function identities(req,res,p,u){
  const fail=e=>send(res,e.status||500,{error:e.message});
  if(m[1]==='identities'&&req.method==='PUT'){let b={};try{b=JSON.parse(await readBody(req,8192))}catch{return send(res,400,{error:'Bad JSON'})}
   if('emoji' in b){const e=String(b.emoji||'');if(e&&!(await emojiSlugs()).includes(e))return send(res,400,{error:'Pick one of the listed emoji.'})}
+  if('pic' in b&&!okPic(b.pic))return send(res,400,{error:'Pick one of the listed pictures and colours.'})
   return withIds(async ids=>{const cur=ids[profile]||{};
    const name='name' in b?String(b.name||'').trim().slice(0,60):cur.name||'',title='title' in b?String(b.title||'').trim().slice(0,80):cur.title||'';   // a body with only the emoji keeps the name
    const next={...cur,name,title,updated:Date.now()};
-   if('emoji' in b){const e=String(b.emoji||'');if(!e)delete next.emoji;else{next.emoji=e;await dropPhoto(cur,next)}}   // an emoji replaces the photo
+   if('emoji' in b){const e=String(b.emoji||'');if(!e)delete next.emoji;else{next.emoji=e;delete next.pic;await dropPhoto(cur,next)}}   // an emoji replaces the photo
+   if('pic' in b){const v=String(b.pic||'');if(!v)delete next.pic;else{next.pic=v;delete next.emoji;await dropPhoto(cur,next)}}   // a drawn picture (v3, round 5) replaces the photo and the emoji
    ids[profile]=next;await writeIds(ids);await setDisplayName(profile,name);if(!String(profile).includes('--'))NAMES[profile]=name||await displayName(profile);return send(res,200,ids[profile])}).catch(fail)}
  // no photo: send the agent's emoji (chosen or automatic) so anything outside the app that asks for the picture still gets one.
  // A private agent the person may not open shows only its automatic emoji, never its photo or chosen picture.
@@ -38,7 +41,7 @@ async function identities(req,res,p,u){
   return withIds(async ids=>{const cur=ids[profile]||{};
    const dir=path.join(DATA,'avatars'),file=profile+'.'+r.ext,tmp=path.join(dir,file+'.'+randomBytes(4).toString('hex')+'.tmp');await mkdir(dir,{recursive:true});await writeFile(tmp,r.buf);await rename(tmp,path.join(dir,file));
    if(cur.avatar&&cur.avatar!==file)await unlink(path.join(dir,cur.avatar)).catch(()=>{});   // one file per agent
-   const {emoji:_e,...rest}=cur;ids[profile]={...rest,avatar:file,avatarV:Date.now()};await writeIds(ids);return send(res,200,ids[profile])}).catch(fail)}   // a photo replaces the emoji
+   const {emoji:_e,pic:_p,...rest}=cur;ids[profile]={...rest,avatar:file,avatarV:Date.now()};await writeIds(ids);return send(res,200,ids[profile])}).catch(fail)}   // a photo replaces the emoji and the drawn picture
  if(m[1]==='avatar'&&req.method==='DELETE')return withIds(async ids=>{const cur=ids[profile]||{};await dropPhoto(cur,cur);ids[profile]=cur;await writeIds(ids);return send(res,200,cur)}).catch(fail);   // back to its emoji, or the automatic one
  send(res,405,{error:'Method not allowed'});
 }

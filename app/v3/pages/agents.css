@@ -11,7 +11,7 @@
 .ag-grid { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
 .ag-card { padding: 16px; gap: 0; cursor: pointer; transition: box-shadow .2s; }
 .ag-card:hover { box-shadow: 0 0 0 1px var(--ring2), var(--sh-pop); }
-.ag-card .ag-top { align-items: flex-start; gap: 8px; }
+.ag-card .ag-top { align-items: flex-start; gap: 12px; } /* round 5: room for the state ring, 4 px out of the picture */
 .ag-card .ag-top .tag { margin-top: 2px; }
 .ag-card .ag-top .icbtn { margin: -4px -8px 0 0; }
 .ag-name { display: flex; align-items: center; gap: 8px; margin-top: 12px; min-width: 0; }
@@ -72,6 +72,7 @@
 .ag-photo { width: 64px; height: 64px; flex: none; border-radius: 50%; background: var(--sunk); display: grid; place-items: center; color: var(--ink3); overflow: hidden; }
 .ag-photo img:not(.ag-emo) { width: 100%; height: 100%; object-fit: cover; }
 .ag-photo .ic { width: 20px; height: 20px; }
+.ag-photo:has(> .av.pic) { border-radius: var(--r-card); background: none; } /* round 5: a drawn picture keeps its rounded square */
 .ag-photo-row > .two > span:first-child { font-size: 13px; font-weight: 500; }
 .ag-photo-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; overflow: visible !important; }
 .ag-k { color: var(--ink3); }

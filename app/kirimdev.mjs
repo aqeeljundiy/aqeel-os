@@ -179,7 +179,7 @@ export function parseApproval(raw){const full=String(raw||''),cut=full.length>=5
  if(/^(no|tidak|nggak|jangan|drop|batal|discard|skip|hapus|❌|👎)$/.test(w))return {action:'discard',id};
  return null}
 
-import {conversationSession} from './kirimdev-agent.mjs';
+import {conversationSession,readChatNames} from './kirimdev-agent.mjs';
 import {providerUnavailable,retryAt} from './provider-limits.mjs';
 
 const RESET=/^(reset|\/reset|mulai baru)$/i;
@@ -608,7 +608,7 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
    '\n\nNew inbound messages (authoritative even if provider history is delayed):\n'+(p.messages||[]).map(t=>'CUSTOMER: '+(t||'(a photo or file, shown in the conversation above)')).join('\n')+(p.protocol&&line.protocolPdf?PROTOCOL_NOTE:'')+
    '\n\nWrite ONLY the WhatsApp reply text to send next ('+(line.language?'in '+line.language+', or in the customer\'s own language when they write another':'in the customer\'s own language')+', WhatsApp formatting with *bold*, short paragraphs). Do NOT send anything yourself. Output only the message addressed to the customer, never an operator preface, draft commentary, or a statement that you have not sent it. Never only ask the customer to wait: nothing brings you back to this chat later, so answer now or hand off. '+
    'If several messages are needed, separate them with a line containing only ---. If this must go to a human (handoff rules), reply exactly: HANDOFF: <reason, and what you already checked (sheet, past chats) and found>. If the customer only acknowledged (ok, siap, makasih, a thumbs-up) and nothing is open, so nothing should be sent, reply exactly: NO_REPLY';
-  const ctxRun={session:conversationSession(agent,line.phoneNumberId,p.conversationId||p.from,epoch),run:{since:epoch,line:line.phoneNumberId,conversation:p.conversationId||'',phone:p.from,mode,tester:testerNow(agent,line,p.from,p.conversationId||'')}};
+  const ctxRun={session:conversationSession(agent,line.phoneNumberId,p.conversationId||p.from,epoch),run:{since:epoch,line:line.phoneNumberId,conversation:p.conversationId||'',phone:p.from,mode,tester:testerNow(agent,line,p.from,p.conversationId||'')},who:{name:p.name||'',phone:p.from||''}};
   // the first reply of a chat (nothing from the line in it since the last reset) gets the team's greeting template in its run and is
   // checked for it (TS-7); a customer who writes English gets no Indonesian template (their rules). What they already got is named (TS-5).
   // The line's own answer to a tester's reset is not a reply (9 Dec 2026: "✅ Test reset" counted as the first one, so a test chat never got
@@ -1357,4 +1357,12 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
   await fixQuiet().catch(e=>log('kirimdev quiet time: '+e.message));
   if(!civ){civ=setInterval(()=>check().catch(e=>log('kirimdev check: '+e.message)),checkEvery);civ.unref?.();setTimer(()=>check().catch(e=>log('kirimdev check: '+e.message)),60e3)?.unref?.()}
   for(const a of Object.keys(await lines()))await ensureEvents(a).catch(e=>log('kirimdev '+a+': could not add message.sent to the webhook: '+e.message))}
- return {msgText,teamPost:telegram,receive,reply,sendResi,teamMessage,paidProtocol,external,alertTeam,sweepQueries,release:async(agent,num,by='')=>{await state();const r=release(agent,String(num||'').replace(/\D/g,''),'released by '+(by||'an admin'));if(r){for(const [k,p] of Object.entries(st.pending))if(p.agent===agent&&p.from===String(num).replace(/\D/g,''))schedule(k,{debounceSec:5});await saveState()}return r},releaseRef:async(agent,ref,by='')=>{await state();const h=Object.values(st.holds).find(x=>x.agent===agent&&x.until>now()&&holdRef(x.from)===String(ref||''));if(!h)return false;const num=String(h.from);const r=release(agent,num,'released by '+(by||'an admin'));if(r){for(const [k,p] of Object.entries(st.pending))if(p.agent===agent&&p.from===num)schedule(k,{debounceSec:5});await saveState()}return r},sendDocument,deliveryCheck,draft,labelContact,clearTesterLabels,labelList,connect,webhook,ensureEvents,status,check,health,setKey,numbers,saveLine,connectWebhook,disconnect,renewSecret,testSend,poll,fixQuiet,account:async()=>{await state();return health().account},setMode,setPause,resume,lines,_api:api,_tick:tick,_state:state}}
+ // who each chat is with: the names saved as runs start, plus the customers met before that (their threads worked out the way
+ // answer() names them, with and without the customer tool set), so chats from before 21 Dec 2026 get a name too
+ async function chatNames(){const saved=await readChatNames(DATA),L=await lines().catch(()=>({}));await state();const out={};
+  for(const [rk,k] of Object.entries(st.known||{})){const [agent,num]=rk.split('|'),pid=L[agent]?.phoneNumberId;if(!pid||!num)continue;
+   const conv=k.conv||'',epoch=st.cut[agent+'|'+pid+'|'+(conv||num)]||'',base=conversationSession(agent,pid,conv||num,epoch),m=out[agent]||={};
+   for(const t of [base,'kirimdev-'+createHash('sha256').update(base+'|customer-tools').digest('hex')])m[t]={name:k.name||'',phone:num}}
+  for(const [a,m] of Object.entries(saved||{}))Object.assign(out[a]||={},m);
+  return out}
+ return {chatNames,msgText,teamPost:telegram,receive,reply,sendResi,teamMessage,paidProtocol,external,alertTeam,sweepQueries,release:async(agent,num,by='')=>{await state();const r=release(agent,String(num||'').replace(/\D/g,''),'released by '+(by||'an admin'));if(r){for(const [k,p] of Object.entries(st.pending))if(p.agent===agent&&p.from===String(num).replace(/\D/g,''))schedule(k,{debounceSec:5});await saveState()}return r},releaseRef:async(agent,ref,by='')=>{await state();const h=Object.values(st.holds).find(x=>x.agent===agent&&x.until>now()&&holdRef(x.from)===String(ref||''));if(!h)return false;const num=String(h.from);const r=release(agent,num,'released by '+(by||'an admin'));if(r){for(const [k,p] of Object.entries(st.pending))if(p.agent===agent&&p.from===num)schedule(k,{debounceSec:5});await saveState()}return r},sendDocument,deliveryCheck,draft,labelContact,clearTesterLabels,labelList,connect,webhook,ensureEvents,status,check,health,setKey,numbers,saveLine,connectWebhook,disconnect,renewSecret,testSend,poll,fixQuiet,account:async()=>{await state();return health().account},setMode,setPause,resume,lines,_api:api,_tick:tick,_state:state}}

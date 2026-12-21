@@ -60,7 +60,8 @@ export function wireFolds(root) {
     const b = e.target.closest('tr.grp button[data-fold]'); if (!b) return;
     const open = b.getAttribute('aria-expanded') !== 'true';
     b.setAttribute('aria-expanded', open);
-    root.querySelectorAll(`tr[data-in="${CSS.escape(b.dataset.fold)}"]`).forEach(tr => { tr.hidden = !open; });
+    // round 5: opened rows ease in one after another (owner: folders had no motion); closing is instant, as a folder is
+    root.querySelectorAll(`tr[data-in="${CSS.escape(b.dataset.fold)}"]`).forEach((tr, i) => { tr.hidden = !open; if (open) { tr.style.setProperty('--i', Math.min(i, 8)); tr.classList.remove('fold-in'); void tr.offsetWidth; tr.classList.add('fold-in'); } });
   });
 }
 

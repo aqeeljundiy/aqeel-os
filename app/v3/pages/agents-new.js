@@ -8,7 +8,8 @@ import { icon } from '../icons.js';
 import { esc, plural, sentence } from '../fmt.js';
 import { head, btn, card, sk, skHead, seg, kv, working } from '../ui.js';
 import { arr, wirePick } from './lib.js';
-import { modelName, slugOf, NAME_OK, pickPhoto, emojiMenu, emojiImg } from './agents-lib.js';
+import { modelName, slugOf, NAME_OK, pickPhoto, pickPicture } from './agents-lib.js';
+import { picOf, picTile } from '../cues.js';
 
 const STEPS = ['Basics', 'Model', 'Skills', 'Apps', 'Review'];
 
@@ -28,21 +29,21 @@ export async function render(A, r, el) {
   const provs = arr(opts, 'providers').filter(p => p.authenticated !== false && (p.models || []).length);
   const skl = arr(skills, 'skills').filter(s => s.enabled !== false);
   const appl = arr(apps, 'servers').filter(s => s.enabled !== false);
-  const S = { at: 0, how: 'fresh', from: 'default', name: '', title: '', desc: '', owner: A.me.id, model: '', effort: 'medium', off: new Set(), apps: new Set(appl.map(a => a.name)), photo: null, emoji: '' };
+  const S = { at: 0, how: 'fresh', from: 'default', name: '', title: '', desc: '', owner: A.me.id, model: '', effort: 'medium', off: new Set(), apps: new Set(appl.map(a => a.name)), photo: null, pic: '' };
   const taken = n => A.agents.includes(n);
   const nameErr = () => { const id = slugOf(S.name); return !S.name.trim() ? '' : !NAME_OK.test(id) ? 'Use letters or numbers in the name.' : taken(id) ? `${S.name.trim()} is taken. Pick another name.` : ''; };
   const okBasics = () => S.name.trim() && !nameErr() && S.desc.trim().split(/\s+/).length >= 3;
 
   const choice = (v, t, s) => `<label class="ag-choice"><input type="radio" name="how" value="${v}"${S.how === v ? ' checked' : ''}><span class="ag-radio" aria-hidden="true"></span><span class="two"><span>${t}</span><small>${s}</small></span></label>`;
   const stepper = () => `<ol class="ag-steps" aria-label="Steps">${STEPS.map((s, i) => `${i ? '<li class="ag-step-line" aria-hidden="true"></li>' : ''}<li class="ag-step${i === S.at ? ' on' : i < S.at ? ' done' : ''}"${i === S.at ? ' aria-current="step"' : ''}><i>${i < S.at ? icon('check') : i + 1}</i><span>${s}</span></li>`).join('')}</ol>`;
-  const pic = () => S.photo ? `<img src="${S.photoUrl}" alt="">` : S.emoji ? emojiImg(S.emoji, 36) : icon('image');
+  const pic = () => S.photo ? `<img src="${S.photoUrl}" alt="">` : picTile(picOf(S.name || 'new', S.pic), 64);
   const modelOpts = () => `<option value="">Same as the main agent</option>${provs.map(p => `<optgroup label="${esc(p.name)}">${p.models.map(m => { const id = m.id || m; return `<option value="${esc(p.slug + '|' + id)}"${S.model === p.slug + '|' + id ? ' selected' : ''}>${esc(m.label || modelName(id, opts))}</option>`; }).join('')}</optgroup>`).join('')}`;
 
   const panes = [
     () => card('How to start.', `<div class="ag-choices" role="radiogroup" aria-label="How to start">${choice('fresh', 'Start fresh.', 'An empty agent with the team\'s default model and safe tools.')}${choice('cfg', 'Copy settings.', 'Model, skills, apps and instructions from an agent. No memory.')}${choice('all', 'Full copy.', 'Everything, memory too. The copy knows what the first one knows.')}</div>
         <label class="field ag-from"${S.how === 'fresh' ? ' hidden' : ''}><span>Copy from</span><select class="input" name="from">${A.agents.map(a => `<option value="${esc(a)}"${a === S.from ? ' selected' : ''}>${esc(A.agentName(a))}</option>`).join('')}</select></label>`)
       + card('Basics.', `<div class="form">
-        <div class="ag-photo-row"><span class="ag-photo">${pic()}</span><span class="two"><span>Photo or emoji.</span><span class="ag-photo-acts">${btn('Upload Photo', { icon: 'upload', cls: 'btn-sm', attrs: 'data-photo' })}<button class="btn btn-sm" type="button" data-emoji aria-haspopup="menu"><span>Emoji</span><span class="ag-k">${S.emoji ? 'Picked' : 'Auto'}</span>${icon('down', 'chev')}</button></span></span></div>
+        <div class="ag-photo-row"><span class="ag-photo">${pic()}</span><span class="two"><span>Picture.</span><span class="ag-photo-acts">${btn('Pick a Picture', { icon: 'image', cls: 'btn-sm', attrs: 'data-picture aria-haspopup="dialog"' })}${btn('Upload Photo', { icon: 'upload', cls: 'btn-sm', attrs: 'data-photo' })}</span></span></div>
         <div class="ag-pair"><label class="field${nameErr() ? ' bad' : ''}"><span>Name</span><input class="input" name="name" value="${esc(S.name)}" autocomplete="off" maxlength="60" placeholder="Sari's helper"><small class="field-msg">${esc(nameErr() || (S.name.trim() ? `Its internal name is ${slugOf(S.name)}.` : ''))}</small></label>
         <label class="field"><span>Title</span><input class="input" name="title" value="${esc(S.title)}" autocomplete="off" maxlength="80" placeholder="Marketing assistant"></label></div>
         <label class="field"><span>What this agent is for</span><textarea class="input" name="desc" rows="3" placeholder="Writes captions for Continue and checks them against the brand rules.">${esc(S.desc)}</textarea><small class="field-msg">The agent reads this first in every chat. Two sentences are enough.</small></label>
@@ -97,9 +98,14 @@ export async function render(A, r, el) {
   };
   el.onclick = async e => {
     const t = e.target;
-    if (t.closest('[data-photo]')) { const b = await pickPhoto(A); if (b) { S.photo = b; S.photoUrl = URL.createObjectURL(b); S.emoji = ''; draw(); } return; }
-    const em = t.closest('[data-emoji]');
-    if (em) return emojiMenu(A, em, { name: S.name || 'the new agent', hasPhoto: !!S.photo, cur: S.emoji }, v => { if (v === null) { S.emoji = ''; } else { S.emoji = v; if (v) S.photo = null; } draw(); });
+    const photo = async () => { const b = await pickPhoto(A); if (b) { S.photo = b; S.photoUrl = URL.createObjectURL(b); S.pic = ''; draw(); } };
+    if (t.closest('[data-photo]')) return photo();
+    if (t.closest('[data-picture]')) {
+      const v = await pickPicture(A, { name: S.name.trim() || 'the new agent', pic: S.pic || picOf(S.name || 'new').icon + ':' + picOf(S.name || 'new').color, photo: !!S.photo });
+      if (v?.photo) return photo();
+      if (v?.pic) { S.pic = v.pic; S.photo = null; draw(); }
+      return;
+    }
     if (t.closest('[data-back]')) { S.at--; draw(); return; }
     if (t.closest('[data-next]')) { if (S.at < STEPS.length - 1) { if (S.at === 0 && !okBasics()) return; S.at++; draw(); el.querySelector('.ag-wiz')?.scrollIntoView({ block: 'start' }); } else create(); }
   };
@@ -124,7 +130,7 @@ export async function render(A, r, el) {
     catch (e) { st[0] = 'bad'; msg[0] = e.message || 'The agent was not made.'; paint(false); el.querySelector('.ag-wiz-foot').innerHTML = `<span class="grow"></span>${btn('Back to Review', { kind: 'dark', attrs: 'data-retry-wiz' })}`; el.querySelector('[data-retry-wiz]').onclick = draw; return; }
     await step(1, async () => { const s = await A.ui('/accounts/setup-agent', { body: { name: id } }); if (s?.ok === false) throw new Error((s.failed || []).join(' ') || 'A step did not finish. Finish it on Agents.'); });
     await step(2, async () => {
-      await A.ui('/identities/' + encodeURIComponent(id), { method: 'PUT', body: { name: S.name.trim(), title: S.title.trim(), ...(S.emoji ? { emoji: S.emoji } : {}) } });
+      await A.ui('/identities/' + encodeURIComponent(id), { method: 'PUT', body: { name: S.name.trim(), title: S.title.trim(), ...(S.pic ? { pic: S.pic } : {}) } });
       if (S.photo) await A.ui('/avatar/' + encodeURIComponent(id), { method: 'PUT', body: S.photo });
       if (admin && S.owner && S.owner !== A.me.id) await A.ui(`/agents/${encodeURIComponent(id)}/owner`, { method: 'PUT', body: { user: S.owner } });
     });

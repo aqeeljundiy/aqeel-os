@@ -45,6 +45,8 @@ export const memberLock = (title = 'Only admins can open this page.', text = 'As
 // ---------- an agent's engine in plain words (the engine's /status: gateway_state, gateway_platforms) ----------
 const PL = { telegram: 'Telegram', whatsapp: 'WhatsApp', slack: 'Slack', discord: 'Discord', signal: 'Signal', email: 'Email', api_server: 'web', webhook: 'webhooks', matrix: 'Matrix', sms: 'SMS', homeassistant: 'Home Assistant', 'wa-cloud': 'WhatsApp Business' };
 export const platformName = k => PL[k] || cap(String(k).replace(/[_-]+/g, ' '));
+// "its Telegram", "its Telegram and Slack"
+const listOff = l => 'its ' + (l.length < 2 ? l[0] : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]);
 export function channels(st) {
   const p = Object.entries(st?.gateway_platforms || st?.platforms || {});
   const on = p.filter(([, v]) => (v?.state || v) === 'connected').map(([k]) => platformName(k));
@@ -55,9 +57,11 @@ export function channels(st) {
 export function agentState(st) {
   if (!st) return { label: 'Not reachable', tone: 'neg', needs: true, run: false, why: 'does not answer' };
   const s = st.gateway_state || (st.gateway_running ? 'running' : 'stopped'), ch = channels(st);
-  if (s === 'running' && ch.off.length) return { label: 'Partly working', tone: 'cau', needs: true, run: true, why: `has ${ch.off.length === 1 ? 'a channel' : 'channels'} offline` };
+  // round 5 (board Status Words): the tag says which part is down, never "Partly working"
+  const down = n => `${n} channel${n === 1 ? '' : 's'} down`, offWhy = () => `answers, but ${listOff(ch.off)} ${ch.off.length === 1 ? 'is' : 'are'} not answering`;
+  if (s === 'running' && ch.off.length) return { label: down(ch.off.length), tone: 'cau', needs: true, run: true, why: offWhy() };
   if (s === 'running') return { label: 'Online', tone: 'pos', run: true };
-  if (s === 'degraded') return st.gateway_running === false ? { label: 'Not responding', tone: 'cau', needs: true, run: false, why: 'stopped responding' } : { label: 'Partly working', tone: 'cau', needs: true, run: true, why: ch.off.length ? `has ${ch.off.length === 1 ? 'a channel' : 'channels'} offline` : 'is partly working' };
+  if (s === 'degraded') return st.gateway_running === false ? { label: 'Not responding', tone: 'cau', needs: true, run: false, why: 'stopped responding' } : ch.off.length ? { label: down(ch.off.length), tone: 'cau', needs: true, run: true, why: offWhy() } : { label: 'Slow to answer', tone: 'cau', needs: true, run: true, why: 'runs, but its engine reports trouble. Health shows what' };
   if (s === 'starting') return { label: 'Starting', tone: 'blue', busy: true, run: true };
   if (s === 'draining') return { label: 'Stopping', tone: 'grey', busy: true, run: true };
   if (s === 'startup_failed') return { label: 'Could not start', tone: 'neg', needs: true, run: false, why: 'could not start' };
@@ -65,7 +69,16 @@ export function agentState(st) {
 }
 export const stateTag = s => (s.busy ? `<span class="bx-busy">${ring()}<span>${esc(s.label)}</span></span>` : tag(s.label, s.tone));
 // every agent's /status at once; an agent that does not answer gives null
-export const statuses = A => Promise.all(A.agents.map(a => A.h('/status', a, { fresh: true }).then(v => [a, v], () => [a, null]))).then(Object.fromEntries);
+// every agent's engine state, asked of all agents at once. Round 5 (task test: each page asked again, 2.7 to 5.4 s on first open):
+// one answer is shared for 15 seconds by the frame's badge, Agents, AI box and Health; force asks again (after a start or a stop)
+let SHARED = null;
+export const statuses = (A, force = false) => {
+  if (!force && SHARED && SHARED.agents === A.agents.join() && Date.now() - SHARED.at < 15e3) return SHARED.p;
+  const p = Promise.all(A.agents.map(a => A.h('/status', a, { fresh: true }).then(v => [a, v], () => [a, null]))).then(Object.fromEntries);
+  const me = SHARED = { at: Date.now(), agents: A.agents.join(), p };
+  p.catch(() => { if (SHARED === me) SHARED = null; });
+  return p;
+};
 // "Rafi has a channel offline and Kirana could not start."
 export const needLine = (A, st) => { const l = A.agents.map(a => [a, agentState(st[a])]).filter(([, s]) => s.needs).map(([a, s]) => A.agentName(a) + ' ' + s.why); return l.length ? cap(listWords(l)) + '.' : ''; };
 export const needCount = st => Object.values(st).filter(s => agentState(s).needs).length;

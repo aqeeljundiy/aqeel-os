@@ -29,9 +29,9 @@ export const searchBox = (placeholder, value = '', id = 'q') => `<label class="s
 export const toggle = (on, attrs = '', label = '') => `<button type="button" role="switch" class="sw" aria-checked="${!!on}"${label ? ` aria-label="${esc(label)}"` : ''} ${attrs}><i></i></button>`;
 
 // An agent's face: their picture, else two letters on their colour
-export function avatar(id, name, size = 24, src) {
+export function avatar(id, name, size = 24, src, state = '') {
   const s = `--sz:${size}px`;
-  if (src) return `<span class="av" style="${s}"><img src="${esc(src)}" alt="" loading="lazy"></span>`;
+  if (src) return `<span class="av${state ? ' st-' + state : ''}" style="${s}"><img src="${esc(src)}" alt="" loading="lazy"></span>`;
   return `<span class="av" data-tone="${toneOf(id)}" style="${s}">${esc(initials(name || id))}</span>`;
 }
 export const who = (id, name, sub, src) => `<span class="who">${avatar(id, name, 24, src)}<span class="two"><span>${esc(name)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</span></span>`;
