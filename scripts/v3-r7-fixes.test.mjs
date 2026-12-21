@@ -71,13 +71,18 @@ test('the top bar never folds a picker or a menu: the chat keeps its agent picke
   assert.match(read('frame.js'), /const plain = acts\.filter\(k => !k\.matches\('\[aria-haspopup\], \.icbtn'\)\);/);
 });
 
-test('the loading bars show in dark mode', () => {
-  assert.match(read('aqeelos.css'), /html\.dark \.sk \{ background: linear-gradient\(90deg, #ffffff0f/);
+// round 12 (owner, 22 Dec 2026: "I think a preloader is better"): there are no grey bars to show in dark mode any more;
+// the preloader's pale dots take the dark ground's own colour
+test('the loader shows in dark mode: its waiting dots use the dark theme\'s pale dot colour', () => {
+  const css = read('aqeelos.css');
+  assert.match(css, /\.pre-mk \.mark circle \{ fill: var\(--dot-pale\);/);
+  assert.match(css, /--dot-pale: #24304a;/);
 });
 
-test('first loads: the loading note floats and takes no room, and the page fades in when it arrives (owner, 21 Dec 2026)', () => {
+test('first loads: the preloader floats and takes no room, and the page fades in when it arrives (owner, 21 Dec 2026)', () => {
   const css = read('aqeelos.css'), snap = read('snap.js');
-  assert.match(css, /\.page-wait \{ position: absolute; z-index: 15;/);
+  // round 12: the line is gone; the page preloader sits over the work area instead
+  assert.match(css, /\.pg-pre \{ position: absolute; z-index: 5; top: var\(--bar-h\); left: 0; right: 0; bottom: 0;/);
   assert.match(snap, /page\.classList\.add\('page-in'\)/);
   assert.match(css, /\.page\.page-in \{ animation: page-in \.2s/);
 });

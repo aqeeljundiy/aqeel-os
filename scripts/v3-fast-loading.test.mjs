@@ -32,17 +32,18 @@ test('kept values belong to one person, stay small, and all go on sign out', asy
 test('every page opens on its kept copy, and sign out forgets them', () => {
   const app = src('app.js'), snap = src('snap.js'), frame = src('frame.js');
   assert.match(app, /pageLeave\(\);/);
-  assert.match(app, /pageStart\(A, location\.hash \|\| '#\/', page\);\n  draw\(\);/);
+  assert.match(app, /pageStart\(A, location\.hash \|\| '#\/', page, def\.label\);\n  draw\(\);/);
   for (const f of ['function signedOut() { if (!A.me) return; forget();', "catch (e) { /* signed out anyway */ } forget();"]) assert.ok(app.includes(f), f);
   assert.match(frame, /forget\(\); location\.reload\(\);/);
-  // still, under a line saying when it is from; a failure card is never kept; the chat keeps its own list
+  // still; round 12 (owner, 22 Dec 2026: "this loading line, I don't like it"): no line over it, the small mark by the page
+  // name says when it is from; a failure card is never kept; the chat keeps its own list
   assert.match(snap, /snap\.inert = true/);
-  assert.match(snap, /Showing this page from \$\{hhmm\(kept\.at\)\}\. Updating it now\./);
+  assert.match(snap, /tick\.title = `Showing this page from \$\{hhmm\(kept\.at\)\}\. Updating it now\.`/);
   assert.match(snap, /!page\.querySelector\('\[data-retry\]'\)/);
   assert.match(snap, /\^#\\\/\?chat/);
-  // a page with nothing kept says so after 1.5 s, and offers Try again after 12 s
-  assert.match(snap, /SHOW_WAIT = 1500, SLOW = 12e3/);
-  assert.match(snap, /Still loading after \$\{SLOW \/ 1e3\} s\. The AI box is slow to answer\.`\}<\/span><button class="btn btn-sm" type="button" data-retry>Try again/);
+  // a page with nothing kept shows the preloader (after 300 ms, in CSS), and offers Try Again after 12 s (round 12)
+  assert.match(snap, /SLOW = 12e3, GIVE_UP = 15e3/);
+  assert.match(snap, /<span class="pg-pre-t">The AI box is slow to answer\.<\/span><span class="pg-pre-s">Still trying after \$\{SLOW \/ 1e3\} s\.<\/span><button class="btn" type="button" data-retry>Try Again<\/button>/);
   const css = src('aqeelos.css');
   assert.match(css, /\.page\.under-snap \{ display: none !important; \}/);
 });

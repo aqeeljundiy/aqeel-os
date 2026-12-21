@@ -1,7 +1,7 @@
 // The parts every aqeelOS page is built from, drawn from the ElkiyaCraft boards "Apps9 aqeelOS": the page head, the row of
 // figures, cards, scopes, tables (two-line rows, sorting, columns that step back on narrow cards), tags, avatars, switches,
 // meters, key-value lists for side panels, empty states and grey loading lines.
-import { icon } from './icons.js';
+import { icon, MARK } from './icons.js';
 import { esc, initials, toneOf } from './fmt.js';
 
 export const head = (title, sub) => `<div class="head"><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div>`;
@@ -74,7 +74,12 @@ export const note = (text, ic = 'key', tone = 'blue') => `<p class="note" data-t
 export const empty = (title, text, ic = 'archive', tone, action = '') => `<div class="empty"><span class="icbox"${tone ? ` data-tone="${tone}"` : ''}>${icon(ic)}</span><b>${title}</b>${text ? `<small>${text}</small>` : ''}${action}</div>`;
 export const failBox = (what, err) => `<div class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('warn')}</span><b>Could not load ${what}.</b><small>${esc(err?.message || err || 'The server did not answer.')} Check the connection, then try again.</small><button class="btn" type="button" data-retry>Try again</button></div></div>`;
 export const sk = (w, h) => `<span class="sk" style="width:${w}${typeof w === 'number' ? '%' : ''}${h ? `;height:${h}px` : ''}"></span>`;
-export const skLines = (n, note) => `<div class="sk-lines">${Array.from({ length: n }, (_, i) => sk([70, 55, 82, 64, 48][i % 5])).join('')}</div>${note ? `<p class="sk-note">${note}</p>` : ''}`;
+// round 12 (board "Apps9 aqeelOS R12 Preloader", owner 22 Dec 2026: "I think a preloader is better"): no grey bars. The aqeelOS
+// mark is the loader: its dots light up in turn, column by column, as on the app's opening screen. A waiting card shows a
+// small mark and one sentence; a hidden .sk inside it tells snap.js the page is still loading.
+export const preMark = (size = 56) => `<span class="pre-mk" style="--sz:${size}px" aria-hidden="true"><svg class="mark" viewBox="0 0 100 100"><path d="${MARK.chevron}"/>${MARK.dots.map(([x, y, r], i) => `<circle cx="${x}" cy="${y}" r="${r}" style="--i:${i}"${i < 9 ? ' class="on"' : ''}/>`).join('')}</svg></span>`;
+export const preCard = (words = 'Loading.') => `<div class="pre-card" data-loading role="status">${preMark(24)}<span>${words}</span><span class="sk" style="display:none"></span></div>`;
+export const skLines = (n, note) => preCard(note || 'Loading.');
 export const skHead = () => `<div class="head">${sk('min(440px,80%)', 24)}${sk('min(560px,90%)')}</div>`;
 export const skStats = n => `<div class="card stats" style="--n:${n}">${'<div class="stat"><span class="sk" style="width:60%"></span><span class="sk" style="width:40%;height:20px;margin-top:8px"></span></div>'.repeat(n)}</div>`;
 

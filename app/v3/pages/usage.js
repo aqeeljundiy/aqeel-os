@@ -30,7 +30,7 @@ export async function render(A, r, el) {
       b.closest('.seg').querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-selected', x === b)); load(); }
     if (e.target.closest('#u-re')) load();
   });
-  const loading = () => { el.innerHTML = skHead() + tools() + skStats(4) + `<div class="sy-split"><div class="stack"><section class="card"><div class="card-head"><h3>Cost per day, by agent.</h3></div><div class="card-body">${sk(100, 200)}</div></section></div><div class="stack"><section class="card"><div class="card-head"><h3>By model.</h3></div><div class="card-body">${sk(80)}${sk(60)}${sk(70)}</div></section></div></div><p class="sk-note">Reading the usage ledger.</p>`; };
+  const loading = () => { el.innerHTML = skHead() + tools() + skStats(4) + `<div class="sy-split"><div class="stack"><section class="card"><div class="card-head"><h3>Cost per day, by agent.</h3></div><div class="card-body">${sk(100, 200)}</div></section></div><div class="stack"><section class="card"><div class="card-head"><h3>By model.</h3></div><div class="card-body">${sk(80)}${sk(60)}${sk(70)}</div></section></div></div><p class="sk-note" data-loading>Reading the usage ledger.</p>`; };
   let L, P, U, S, M, J = [], top = [], per = {};
   const load = async () => {
     loading();
