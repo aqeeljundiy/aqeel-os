@@ -1,5 +1,5 @@
 // Group chats from a channel, as people talking (board "R6 Thread Group Chat", 21 Dec 2026). The engine hands a group
-// chat's turns over as raw lines: "[rina|5561203397]" before each person's words, "[image 'x.jpg' saved at: /home/...]"
+// chat's turns over as raw lines: "[rina|1000000001]" before each person's words, "[image 'x.jpg' saved at: /home/...]"
 // for each picture, and WhatsApp / Telegram's *bold*, _italic_ and ~struck~ marks as plain symbols. This splits one
 // user turn into who said what, takes the pictures out, and draws the marks the way the chat app did.
 import { esc } from '../fmt.js';

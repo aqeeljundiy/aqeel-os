@@ -21,7 +21,7 @@ c=sqlite3.connect(sys.argv[1])
 c.executescript("create table sessions(id text,source text);create table messages(id integer primary key,session_id text,role text,content text,tool_calls text,active int)")
 c.executemany("insert into sessions values(?,?)",[('g1','telegram'),('a1','api_server')])
 c.executemany("insert into messages(session_id,role,content,tool_calls,active) values(?,?,?,?,?)",[
- ('g1','user',"[rina|5561203397]\\n[image 'file_1593.jpg' saved at: /home/claude/.hermes/cache/images/img_4db4b6686514d.jpg]",None,1),
+ ('g1','user',"[rina|1000000001]\\n[image 'file_1593.jpg' saved at: /home/claude/.hermes/cache/images/img_4db4b6686514d.jpg]",None,1),
  ('a1','user','x'*4000,None,1),('a1','assistant','',"y"*400,1),('a1','tool','z'*3600,None,1),('a1','user','gone'*1000,None,0)])
 c.commit()`, path.join(H, 'state.db')]);
 // a stand-in hermes_state: the turns a chat has, and what rewind was asked for
@@ -39,7 +39,7 @@ const users = {isAdmin: u => u.admin, gate: (u, p, m, q, a) => (u.admin || (a ==
 const call = async (u, method, p, body) => {
   const out = {};
   const routes = createChatExtras({engineDir: WS, users, python: async () => PY, readConfig: async () => ({c: {compression: {threshold_tokens: 4000}}}), pick: (c, k) => c.c.compression.threshold_tokens,
-    dashApi: async () => ({approved: [{user_id: 5561203397, user_name: 'Rina Sari'}, {user_id: 1, user_name: ''}]}),
+    dashApi: async () => ({approved: [{user_id: 1000000001, user_name: 'Rina Sari'}, {user_id: 1, user_name: ''}]}),
     send: (res, status, b, headers) => Object.assign(out, {status, body: b, headers}), readBody: async () => JSON.stringify(body || {}), log: () => {}});
   const url = new URL('http://x' + p);
   const handled = await routes({method}, {}, url.pathname, url, u);
@@ -59,7 +59,7 @@ test('a channel picture is served from the agent\'s own image folder, and only o
 
 test('group senders get the names Pairing has; a person without one is left out', async () => {
   const r = await call(admin, 'GET', '/ui/chat/people?agent=default');
-  assert.deepEqual(r.body, {names: {'5561203397': 'Rina Sari'}});
+  assert.deepEqual(r.body, {names: {'1000000001': 'Rina Sari'}});
 });
 
 test('the memory fill counts only what the agent still sees, against the agent\'s shortening size', {skip}, async () => {
@@ -80,9 +80,9 @@ test('taking a message back runs the engine\'s rewind only for this app\'s chats
 });
 
 test('a group chat turn becomes people, pictures and the chat app\'s marks', () => {
-  const t = "[rina|5561203397]\n*Order Form*\n1x Kit ~Rp500.000~ Rp400.000\n\n[rina|5561203397]\n[image 'f.jpg' saved at: /home/claude/.hermes/cache/images/img_4db4b6.jpg]\n\n[budi|7720419862]\n@donna is it in?";
+  const t = "[rina|1000000001]\n*Order Form*\n1x Kit ~Rp500.000~ Rp400.000\n\n[rina|1000000001]\n[image 'f.jpg' saved at: /home/claude/.hermes/cache/images/img_4db4b6.jpg]\n\n[budi|1000000002]\n@donna is it in?";
   const p = people(t);
-  assert.deepEqual(p.map(x => [x.user, x.id, x.pics.length]), [['rina', '5561203397', 0], ['rina', '5561203397', 1], ['budi', '7720419862', 0]]);
+  assert.deepEqual(p.map(x => [x.user, x.id, x.pics.length]), [['rina', '1000000001', 0], ['rina', '1000000001', 1], ['budi', '1000000002', 0]]);
   assert.equal(p[1].pics[0].path, '/home/claude/.hermes/cache/images/img_4db4b6.jpg');
   assert.ok(isGroup(t)); assert.ok(!isGroup('hello [a|b] there'));
   assert.equal(marks('*Total* and 2 * 3, ~Rp500~ _hi_ snake_case <b>'), '<b>Total</b> and 2 * 3, <s>Rp500</s> <i>hi</i> snake_case &lt;b&gt;');
