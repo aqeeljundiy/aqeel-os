@@ -1028,7 +1028,7 @@ html.dark .bnr-x:hover { background: #ffffff14; }
 .pop-item .two { flex: 1; }
 .pop-item .two small { margin: 0; }
 .pop-item.tall { height: auto; min-height: 40px; padding-top: 4px; padding-bottom: 4px; }
-.pop-item > span:not(.two):not(.av) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop-item > span:not(.two):not(.av):not(.chl) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pop-item kbd { margin-left: auto; }
 .pop-check { color: var(--blue); margin-left: auto; }
 .pop-chev { color: var(--ink3); margin-left: auto; width: 14px; height: 14px; }

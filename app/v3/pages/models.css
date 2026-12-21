@@ -213,6 +213,3 @@ label.md-pick-r > span { flex: 1; }
 .md-v > span.chl, .md-inline > span.chl { flex: none; padding-top: 0; }
 .md-chip > .chl { margin-left: -4px; }
 @media (max-width: 640px) { .md-team > .chl ~ .md-team-a { padding-left: 48px; } }
-/* a logo in a menu keeps its size (aqeelos.css makes every span in a menu item grow, so round 8's menu logos stretched
-   into bars; the shared fix belongs in aqeelos.css .pop-item, which is outside this lane) */
-.pop-item > span.chl:not(.two):not(.av) { flex: none; }

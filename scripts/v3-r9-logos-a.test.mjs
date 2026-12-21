@@ -68,5 +68,6 @@ test('Models: who makes pictures and each team of models lead with a logo', () =
 });
 
 test('a logo inside a menu keeps its size instead of stretching into a bar', () => {
-  for (const f of ['pages/models.css', 'pages/agents-logos.css']) assert.match(src(f), /\.pop-item > span\.chl:not\(\.two\):not\(\.av\) \{ flex: none; \}/, f);
+  // merge, 21 Dec 2026: the lanes' local copies moved into one shared rule in aqeelos.css, as both lanes asked
+  assert.match(src('aqeelos.css'), /\.pop-item > span:not\(\.two\):not\(\.av\):not\(\.chl\) \{ flex: 1;/);
 });

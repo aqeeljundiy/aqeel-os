@@ -23,7 +23,8 @@ test('automations: webhooks deliver with the app logo, Runs itself shows chat ap
   assert.match(n8, IMP);
   assert.equal(n8.split("${brandLogo('n8n', 24)}").length - 1, 2);                                 // connect card and connection card
   assert.match(css, /\.seg \.au-segl \{ display: inline-flex;/);
-  assert.match(css, /\.pop-item > span\.chl\.chl:not\(\.two\) \{ flex: none;/);
+  // merge, 21 Dec 2026: the lanes' local copies moved into one shared rule in aqeelos.css, as both lanes asked
+  assert.match(read('aqeelos.css'), /\.pop-item > span:not\(\.two\):not\(\.av\):not\(\.chl\) \{ flex: 1;/);
 });
 
 test('AI box: the channels cell shows each connected app as its logo, and web gets none', () => {
@@ -53,8 +54,8 @@ test('system: keys, health, model pickers, memory providers and Teams ids carry 
   assert.match(teams, /\['Known as', `<span class="sy-ids">\$\{idsHtml\(o\)\}<\/span>`\]/);
   assert.doesNotMatch(teams, /'Telegram ' \+ n/);
   assert.match(read('pages/system.css'), /\.sy-ids \{ display: inline-flex; flex-wrap: wrap;/);
-  assert.match(read('pages/system.css'), /\.pop-item > span\.chl\.chl:not\(\.two\) \{ flex: none;/);
-  assert.match(read('pages/help.css'), /\.pop-item > span\.chl\.chl:not\(\.two\) \{ flex: none;/);
+  // merge, 21 Dec 2026: the lanes' local copies moved into one shared rule in aqeelos.css, as both lanes asked
+  assert.match(read('aqeelos.css'), /\.pop-item > span:not\(\.two\):not\(\.av\):not\(\.chl\) \{ flex: 1;/);
 });
 
 test('abilities: a plugin from GitHub and a hub skill show where they come from as a logo', () => {

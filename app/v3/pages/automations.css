@@ -340,5 +340,3 @@
 /* round 9: the chat app's logo in the Runs itself tabs and on trusted people */
 .seg .au-segl { display: inline-flex; align-items: center; gap: 6px; }
 .au-plat { flex: none; font-size: 12px; color: var(--ink3); }
-/* round 9: a chat app's logo in the Delivers to menu keeps its size */
-.pop-item > span.chl.chl:not(.two) { flex: none; overflow: visible; }
