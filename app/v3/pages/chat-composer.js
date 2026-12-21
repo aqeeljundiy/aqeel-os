@@ -99,7 +99,8 @@ export function composer(A, o) {
   const PERM = { ask: ['lock', 'Ask me', 'Asks before anything that changes files or sends.'], smart: ['sparkle', 'Smart', 'Asks only for risky commands.'], all: ['bolt', 'Allow all', 'Never asks. Use it only in a test folder.'] };
   const cwd = () => store.get('cwd:' + agent, null);
   const usageTop = () => { const w = (info.usage?.windows || []).filter(x => x.used_percent != null); if (!w.length) return null; return w.find(x => /week/i.test(x.label || x.scope || '')) || w.reduce((a, b) => (b.used_percent > a.used_percent ? b : a)); };
-  const pick = (ic, label, c, cls = '') => `<button class="cx-pick${cls}" type="button" data-c="${c}" aria-haspopup="dialog" aria-expanded="false">${icon(ic)}<span>${esc(label)}</span>${icon('down', 'chev')}</button>`;
+  // round 4: a note after the name ("signed out") is its own part, so it is never the part that gets cut off
+  const pick = (ic, label, c, cls = '', note = '') => `<button class="cx-pick${cls}${note ? ' has-note' : ''}" type="button" data-c="${c}" aria-haspopup="dialog" aria-expanded="false"${note ? ` aria-label="${esc(label + ', ' + note)}"` : ''}>${icon(ic)}<span>${esc(label)}</span>${note ? `<em class="cx-note">${esc(note)}</em>` : ''}${icon('down', 'chev')}</button>`;
   const drawRow = () => {
     const running = o.running();
     const text = !!ta.value.trim() || atts.some(a => a.ok);
@@ -117,15 +118,15 @@ export function composer(A, o) {
     } else {
       const m = curModel(), u = usageTop(), p = PERM[permission()];
       // round 3: the button says so when the model's account is signed out, as its menu does
-      const mName = m ? (m.out ? m.name + ', signed out' : m.name) : model?.model || 'Model';
-      if (o.mode === 'start') left = `${plus}${pick('sparkle', mName, 'model')}${pick('', EFFORT_LABEL[effort()] === 'Off' ? 'No extra thinking' : 'Thinks ' + (EFFORT_LABEL[effort()] || 'Medium').toLowerCase(), 'effort', ' noic')}`;
+      const mName = m ? m.name : model?.model || 'Model', mNote = m?.out ? 'Signed out' : '';
+      if (o.mode === 'start') left = `${plus}${pick(mNote ? 'warn' : 'sparkle', mName, 'model', '', mNote)}${pick('', EFFORT_LABEL[effort()] === 'Off' ? 'No extra thinking' : 'Thinks ' + (EFFORT_LABEL[effort()] || 'Medium').toLowerCase(), 'effort', ' noic')}`;
       else left = `${plus}
         <button class="icbtn" type="button" data-c="secret" aria-label="Send a secret" title="Send a secret">${icon('key')}</button>
         ${navigator.mediaDevices?.getUserMedia && window.MediaRecorder ? `<button class="icbtn" type="button" data-c="dict" aria-label="Dictate" title="Dictate">${icon('mic')}</button>` : ''}
         ${pick('bolt', 'Tools', 'tools')}
         ${pick('folder', cwd()?.name || 'Home', 'folder')}
         ${pick(p[0], p[1], 'perm')}
-        ${pick('sparkle', mName, 'model')}
+        ${pick(mNote ? 'warn' : 'sparkle', mName, 'model', '', mNote)}
         ${pick('', EFFORT_LABEL[effort()] || 'Medium', 'effort', ' noic')}
         ${u ? `<button class="cx-pick cx-limit" type="button" data-c="limit" aria-label="${Math.round(u.used_percent)}% of the account limit used" aria-haspopup="dialog" aria-expanded="false">${fillRing(u.used_percent / 100)}<span class="num">${Math.round(u.used_percent)}%</span></button>` : ''}`;
       const c = o.conn();

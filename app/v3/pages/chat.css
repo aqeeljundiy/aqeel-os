@@ -292,9 +292,10 @@
    the green Connected word goes (a problem still shows) and the effort and limit move into their own row */
 .cx-comp { container: cxc / inline-size; }
 @container cxc (max-width: 720px) { .cx-pick:is([data-c=tools], [data-c=folder], [data-c=perm]) > span { display: none; } .cx-pick:is([data-c=tools], [data-c=folder], [data-c=perm]) { gap: 2px; } }
-@container cxc (max-width: 520px) { .cx-conn[data-tone="pos"] { display: none; } .cx-pick[data-c=model] { max-width: 120px; } }
+@container cxc (max-width: 520px) { .cx-conn[data-tone="pos"] { display: none; } .cx-pick[data-c=model] { max-width: 120px; } .cx-pick.has-note[data-c=model] { max-width: 184px; } }
 @container cxc (max-width: 480px) { .cx-pick .chev { display: none; } .cx-pick[data-c=model] { max-width: 104px; } }
-@container cxc (max-width: 420px) { .cx-pick[data-c=effort] { display: none; } }
+/* round 4: "Thinks high" disappeared at 768 (the composer is 392 px there) although both fit */
+@container cxc (max-width: 340px) { .cx-pick[data-c=effort] { display: none; } }
 /* narrow: Send a secret and Dictate stay in the + menu, so the model keeps its name */
 @container cxc (max-width: 440px) { .cx-ctl > .icbtn:is([data-c=secret], [data-c=dict]) { display: none; } }
 .cx-pick:is([data-c=tools], [data-c=folder], [data-c=perm], [data-c=effort]) { flex: none; }
@@ -302,6 +303,10 @@
 .cx-pick { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 6px; border-radius: var(--r-btn); font-size: 13px; color: var(--ink2); max-width: 168px; min-width: 0; transition: background-color .15s, color .15s; }
 .cx-pick:hover, .cx-pick[aria-expanded="true"] { background: var(--sunk); color: var(--ink); }
 .cx-pick > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* round 4: "Opus 5.5, signed ..." was cut at 1440 and 768. The note is a tag of its own that never shrinks; the name gives way */
+.cx-pick.has-note { max-width: none; }
+.cx-pick.has-note > .ic:first-child { color: var(--cau); }
+.cx-note { flex: none; font-style: normal; font-size: 12px; font-weight: 500; color: var(--cau); background: var(--cau-t); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
 .cx-pick .ic { width: 14px; height: 14px; flex: none; }
 .cx-pick .chev { width: 12px; height: 12px; color: var(--ink3); }
 .cx-limit .num { font-size: 12px; }
@@ -420,6 +425,9 @@
 .cx-peek-l .cx-bub { font-size: 13px; max-width: 90%; }
 .cx-peek-l .cx-md { font-size: 13px; }
 .cx-peek-l .cx-a { gap: 8px; }
+/* round 4: a table in the peek was cut on the right; it scrolls inside its own box */
+.cx-peek-l .cx-ab { min-width: 0; }
+.cx-peek-l .cx-md table { display: block; max-width: 100%; overflow-x: auto; }
 .cx-peek-a { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
 .cx-peek-a .grow { flex: 1; }
 .cx-peek.flat .cx-peek-b { padding: 0 0 12px; }

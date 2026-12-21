@@ -67,7 +67,8 @@ export async function render(A, r, el) {
     const st4 = stats([
       // the same states as Agents running: a stopped or starting engine is not working, and not a problem either
       { k: 'Agents working', v: `${working} of ${agents.length}`, tone: bad.length ? 'cau' : '', sub: [bad.length ? plural(bad.length, 'agent') + ' with a problem' : '', idle ? `${idle} stopped or starting` : ''].filter(Boolean).join(', ') || 'All answer' },
-      { k: 'Problems now', v: n0(errToday), tone: errToday ? 'neg' : '', sub: open.length ? plural(open.length, 'issue') + ' with the fixer' : 'None with the fixer' },
+      // round 4: "Problems now 4" with "none with the fixer" and one in Needs you did not add up; the line says where they are
+      { k: 'Problems now', v: n0(errToday), tone: errToday ? 'neg' : '', sub: [asks ? `${n0(asks)} need you` : '', open.length ? `${n0(open.length)} with the fixer` : ''].filter(Boolean).join(', ') || 'None with the fixer' },
       { k: 'Fixes this week', v: n0(fixedWeek), sub: 'Each one proven' },
       { k: 'Cost this week', v: cost._err ? '—' : money(costTot), sub: 'At list prices', href: A.href('system', 'usage') },
     ]);

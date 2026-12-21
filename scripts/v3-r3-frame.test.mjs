@@ -91,5 +91,6 @@ test('Teams number fields are 44 px on the phone; Health\'s report button has th
 });
 
 test('the composer\'s model button says when its account is signed out', () => {
-  assert.match(src('pages/chat-composer.js'), /m\.out \? m\.name \+ ', signed out' : m\.name/);
+  // round 4: still says so, as its own tag after the name (so it is never cut off)
+  assert.match(src('pages/chat-composer.js'), /mNote = m\?\.out \? 'Signed out' : ''/);
 });

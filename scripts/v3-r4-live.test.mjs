@@ -53,3 +53,23 @@ test('the new-version banner waits for the same new build on two checks in a row
 test('Models Priority: the state column fits its tag so names get the room', () => {
   assert.match(src('pages/models.css'), /\.md-row \{ display: grid; grid-template-columns: 16px 16px minmax\(0, 1fr\) auto 112px auto 32px;/);
 });
+
+test('round 4 audit: composer note, account menu, counts, peek, Maintenance, Connections, Health tile', () => {
+  const comp = src('pages/chat-composer.js'), css = src('pages/chat.css');
+  assert.match(comp, /mNote = m\?\.out \? 'Signed out' : ''/, 'the signed-out note is its own tag');
+  assert.match(css, /\.cx-note \{ flex: none;/, 'the note never shrinks');
+  assert.match(css, /@container cxc \(max-width: 340px\) \{ \.cx-pick\[data-c=effort\] \{ display: none; \} \}/, '"Thinks high" stays at 768');
+  assert.match(src('frame.js'), /\{ label: 'Health', icon: 'pulse', note: A\._healthN \? \(A\._healthN === 1 \? 'One needs you'/);
+  assert.match(src('app.js'), /sessionStorage\.getItem\('aq3-counts'\)/, 'menu counts paint on the first paint');
+  assert.match(src('frame.js'), /poll\('board', checkBoard, 300000, 400\);/);
+  assert.match(css, /\.cx-peek-l \.cx-md table \{ display: block; max-width: 100%; overflow-x: auto; \}/);
+  const mt = src('pages/box-maintenance.js');
+  assert.match(mt, /scheduler_heartbeat_age_s > 200\);\n\s+if \(late\) fix\.unshift/, 'the late clock is on Maintenance, first');
+  assert.match(mt, /const title = open \? /, 'broken things lead the heading, hooks follow');
+  const lg = src('pages/logins.js');
+  const refused = new Function(lg.match(/export const refused = (r => [^\n]+);/)[1].replace(/^/, 'return ') )();
+  assert.equal(refused({ why: 'Rejected by Google.' }), true);
+  assert.equal(refused({ what: 'A key or token, kept hidden on the AI box' }), false);
+  assert.match(lg, /x\.kind === 'code' \? 'Each person, on their own computer' : sharedWord/);
+  assert.match(src('pages/health.js'), /`\$\{n0\(asks\)\} need you`/);
+});

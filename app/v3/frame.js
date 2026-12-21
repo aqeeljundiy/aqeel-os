@@ -310,7 +310,7 @@ function openAccount(e) {
     { label: 'Your profile', icon: 'applicants', run: openProfile },
     { label: 'Switch agent', icon: 'forward', sub: true, run: () => setTimeout(() => openSwitch(btn)) },
     { label: 'Preferences', icon: 'settings', sub: true, run: () => setTimeout(() => openPrefs(btn)) },
-    ...(adm ? [{ label: 'Agent health', icon: 'pulse', note: A._healthN ? (A._healthN === 1 ? 'One thing needs you' : A._healthN + ' things need you') : '', href: '#/system/health' }] : []),
+    ...(adm ? [/* round 4: "Agent heal..." was cut against its note */ { label: 'Health', icon: 'pulse', note: A._healthN ? (A._healthN === 1 ? 'One needs you' : A._healthN + ' need you') : '', href: '#/system/health' }] : []),
     '-', { label: 'Sign out', icon: 'logout', run: () => A.signOut() },
   ], { alignLeft: true });
 }
@@ -532,5 +532,5 @@ export async function startFrame() {
   poll('stuck', loadStuck, 120000, 600);
   poll('bell', loadBell, 60000, 900);
   poll('banners', async () => { await checkBanners(); paintAccount(); }, 120000, 1200);
-  poll('board', checkBoard, 300000, 2500);
+  poll('board', checkBoard, 300000, 400);
 }
