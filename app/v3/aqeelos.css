@@ -1500,3 +1500,29 @@ html.dark .sk { background: linear-gradient(90deg, #ffffff0f 0%, #ffffff1f 50%, 
 .chl.br { background: linear-gradient(var(--c), var(--c2)); }
 .chl.sm { border-radius: var(--r-check, 5px); }
 .chl.gen { background: var(--sunk); color: var(--ink2); box-shadow: inset 0 0 0 1px var(--ring); }
+
+/* round 10 (21 Dec 2026, checker lane E): on a phone every tap is at least 44 px. Tabs and chips grow; small buttons
+   and switches keep their look and get a bigger hit area; a whole Activity row opens its link. */
+@media (max-width: 640px) {
+  .seg button, .seg-nav a, .scope { height: 44px; min-height: 44px; min-width: 44px; }
+  .btn-sm, .txtbtn, .st-acts .txtbtn, .card-head .btn { position: relative; }
+  .btn-sm::after, .txtbtn::after, .card-head .btn::after { content: ""; position: absolute; inset: -8px -2px; }
+  .ab-sel, .sy-pick, .input, select.input { min-height: 44px; }
+  .sy-act .r { position: relative; }
+  .sy-act .r .two a { position: static; }
+  .sy-act .r .two a::after { content: ""; position: absolute; inset: 0; }
+  .sy-act .r .sy-fold { position: relative; z-index: 1; }
+  .tbl tr.grp td { height: 44px; }
+  .tbl tr.grp button { height: 44px; width: 100%; }
+  /* chip rows on Abilities pages wrap onto a second line instead of running past the screen edge */
+  .ab-ctl > .scopes { flex-wrap: wrap; overflow: visible; }
+  .drawer-foot { flex-wrap: wrap; }
+  .drawer-foot .btn { min-width: 0; }
+}
+
+/* round 10: the picker that stands in for every native select */
+.pk-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; cursor: pointer; }
+.pk-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-btn .chev { flex: none; width: 14px; height: 14px; color: var(--ink3); }
+.pk-btn:disabled { opacity: .5; cursor: default; }
+select[hidden] { display: none !important; }

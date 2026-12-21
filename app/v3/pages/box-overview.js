@@ -85,7 +85,7 @@ export async function render(A, r, el) {
   const waiting = hk.filter(h => (h.allowed ?? h.approved) === false).length;
   const mnt = waiting ? [`${words(waiting)} shell hook${waiting > 1 ? 's wait' : ' waits'} for approval.`, tag(`${waiting} to approve`, 'cau')] : ['Jobs and helpers that keep the box tidy.', ''];
   const keys = !bad(ssh) && Array.isArray(ssh.keys) ? ssh.keys.length : null;
-  const acc = keys == null ? [ssh.err?.status === 403 ? 'Only the owner sees the SSH keys.' : 'Could not read the SSH keys.', tag('Owner', 'grey')]
+  const acc = keys == null ? [ssh.err?.status === 403 ? 'Only the owner sees the SSH keys.' : 'Could not read the SSH keys.', tag('Main admin only', 'grey')]
     : [keys ? `${words(keys)} key${keys > 1 ? 's' : ''} can sign in.` : 'No key can sign in.', keys ? tag(`${keys} key${keys === 1 ? '' : 's'}`, 'grey') : '']; // round 3: no 0 chip, the sentence says it
   const PARTS = [
     ['running', 'users', 'Agents running', [`${words(on)} of ${words(A.agents.length).toLowerCase()} ${on === 1 ? 'is' : 'are'} on.`, n ? tag(`${n} need${n > 1 ? '' : 's'} you`, 'cau') : tag('All fine', 'pos')]],

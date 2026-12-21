@@ -367,7 +367,7 @@ function openProfile() {
       </form>
       <div class="rows pf-rows">
         <div class="r"><span class="two"><span>Two-step sign-in.</span><small>${me.emailVerified ? 'After your password, a 6-digit code goes to your email.' : 'Confirm your email first. Then a code goes to it after your password.'}</small></span>${toggle(!!me.twoStep, `id="pf-2s"${me.emailVerified ? '' : ' disabled'}`, 'Two-step sign-in')}</div>
-        ${owner ? `<div class="r"><span class="two"><span>Owner recovery code.</span><small>${me.recovery ? 'You have one. It opens aqeelOS once if your email is lost. A new one replaces it.' : 'Opens aqeelOS once if your email is lost. Keep it in your password manager.'}</small></span><button class="btn btn-sm" type="button" id="pf-rec">${me.recovery ? 'Make a New Code' : 'Make a Code'}</button></div>` : ''}
+        ${owner ? `<div class="r"><span class="two"><span>Your recovery code.</span><small>${me.recovery ? 'You have one. It opens aqeelOS once if your email is lost. A new one replaces it.' : 'Opens aqeelOS once if your email is lost. Keep it in your password manager.'}</small></span><button class="btn btn-sm" type="button" id="pf-rec">${me.recovery ? 'Make a New Code' : 'Make a Code'}</button></div>` : ''}
       </div>
       <div class="pf-more"><button class="btn btn-sm" type="button" id="pf-pw">${icon('lock')}<span>Change Password</span></button><button class="txtbtn" type="button" id="pf-all">Sign Out on Every Device</button></div>`,
   });

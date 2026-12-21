@@ -505,6 +505,28 @@ function popover(btn, items, o = {}) {
   return el;
 }
 A.popover = (btn, items, o) => { if (openPop && openPop.btn === btn && !(o && o.again)) { closeSheets(); return; } return popover(btn, items, o); };
+
+// round 10 (21 Dec 2026, house rule: no native <select>): every <select> a page draws is shown as the app's own picker, a
+// button that opens the menu (a sheet on a phone). The select stays, hidden, so forms, values and change events work as
+// before; setting its value from code updates the button too.
+const VALUE = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+function asPicker(sel) {
+  if (sel.dataset.pk || sel.multiple) return; sel.dataset.pk = '1';
+  const b = document.createElement('button'); b.type = 'button'; b.className = (sel.className || 'input') + ' pk-btn';
+  const name = sel.getAttribute('aria-label') || sel.closest('label')?.querySelector(':scope > span')?.textContent || '';
+  if (name) b.setAttribute('aria-label', name);
+  b.setAttribute('aria-haspopup', 'listbox');
+  const draw = () => { b.innerHTML = `<span>${esc(sel.selectedOptions[0]?.textContent || '')}</span>${icon('down', 'chev')}`; b.disabled = sel.disabled; };
+  Object.defineProperty(sel, 'value', { configurable: true, get() { return VALUE.get.call(this); }, set(v) { VALUE.set.call(this, v); draw(); } });
+  sel.addEventListener('change', draw);
+  b.addEventListener('click', e => { e.preventDefault(); A.popover(b, [...sel.options].filter(o => !o.hidden).map(o => ({ label: o.textContent, on: o.selected, run: () => {
+    if (sel.value === o.value) return; VALUE.set.call(sel, o.value); draw();
+    sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true }));
+  } })), { role: 'listbox', title: name, alignLeft: true }); });
+  sel.hidden = true; sel.after(b); draw();
+}
+const pickAll = root => (root.matches?.('select') ? [root] : [...(root.querySelectorAll?.('select') || [])]).forEach(asPicker);
+new MutationObserver(l => l.forEach(m => m.addedNodes.forEach(n => n.nodeType === 1 && pickAll(n)))).observe(document.documentElement, { childList: true, subtree: true });
 function openMenuSheet() {
   closeSheets();
   const side = $('.side'), scrim = document.createElement('div');

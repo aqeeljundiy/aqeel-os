@@ -12,7 +12,7 @@ import { lower } from './lib.js';
 import { brandLogo } from '../cues.js';
 import { box, rows, pick, wireMenus, copy } from './system-lib.js';
 
-const LEVEL = { chat: 'Can chat', edit: 'Can edit', owner: 'Owner' };
+const LEVEL = { chat: 'Can chat', edit: 'Can edit', owner: 'Full control' };
 const face = (name, size = 24) => `<span class="av" data-tone="${toneOf(name)}" style="--sz:${size}px">${esc(initials(name))}</span>`;
 const lowFirst = s => String(s).charAt(0).toLowerCase() + String(s).slice(1);
 const days = ms => Math.max(0, Math.ceil((ms - Date.now()) / 864e5));
@@ -45,7 +45,7 @@ export async function render(A, r, el) {
     const inv = d.invites || [], exp = d.expired || [];
     const shared = id => Object.entries(d.shares || {}).filter(([, m]) => m[id]).map(([a, m]) => [a, m[id]]);
     // a person with no saved role has their own rights: Custom, the same word Edit Access uses
-    const roleOf = u => u.role === 'owner' ? 'Owner' : u.role === 'admin' ? 'Admin' : d.roles[u.roleId]?.name || 'Custom';
+    const roleOf = u => u.role === 'owner' ? 'Main admin' : u.role === 'admin' ? 'Admin' : d.roles[u.roleId]?.name || 'Custom';
     const capsOf = u => (u.roleId && d.roles[u.roleId] ? d.roles[u.roleId].caps : u.caps) || [];
     const allowed = u => {
       if (u.role === 'owner') return 'Everything';
@@ -82,7 +82,7 @@ export async function render(A, r, el) {
       + box('Roles.', rows(roleRows), { flush: true, right: btn('New Role', { attrs: 'data-role="new"' }) })
       + (invRows.length ? box('Waiting to join.', rows(invRows), { flush: true }) : box('Waiting to join.', `<p class="sy-empty-line">Nobody is waiting. Invite someone to give them a link that works once, for 7 days.</p>`))
       + `</div><div class="stack">`
-      + box('How sharing works.', `<div class="sy-kv">${[['Can chat.', 'Talks to the agent. Sees only their own chats.'], ['Can edit.', 'Also changes its instructions, skills and schedules.'], ['Owner.', 'Also shares it with others and deletes it.']].map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('')}</div>`)
+      + box('How sharing works.', `<div class="sy-kv">${[['Can chat.', 'Talks to the agent. Sees only their own chats.'], ['Can edit.', 'Also changes its instructions, skills and schedules.'], ['Full control.', 'Also shares it with others and deletes it.']].map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('')}</div>`)
       + (all.some(u => u.disabled) ? box('Suspended.', rows(all.filter(u => u.disabled).map(u => ({ lead: face(u.name), main: esc(u.name), sub: 'Cannot sign in. Their chats and agents are kept.', right: tag('Suspended', 'neg') }))), { flush: true }) : '')
       + `</div></div>`;
     A.crumb(); filter();
