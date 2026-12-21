@@ -321,7 +321,13 @@ const loader = (() => {
 const cur = { r: null, leave: null, n: 0 };
 async function render() {
   if (!A.me) return;
-  const r = route(), n = ++cur.n;
+  const r = route(), n = ++cur.n, prev = cur.r;
+  // round 7 (owner, 21 Dec 2026: pressing a chat replayed the whole page from the bottom): moving from one chat to another
+  // keeps the list where it was and does not animate the page; on a phone, opening a chat pushes in from the right and
+  // going back slides the other way. Other page changes fade.
+  const chatHop = !!prev && prev.sec.id === 'chat' && r.sec.id === 'chat' && prev.arg[0] !== 'manage' && r.arg[0] !== 'manage';
+  const hopDir = chatHop && phone() ? (!prev.arg[0] && r.arg[0] ? 'fwd' : prev.arg[0] && !r.arg[0] ? 'back' : '') : '';
+  A._cxKeep = chatHop ? $('#cx-rows')?.scrollTop ?? null : null;
   closeSheets(false); A.closeDrawer();
   pageLeave();   // keeps how the page you leave looked (snap.js)
   if (cur.leave) { try { cur.leave(); } catch (e) { /* the old page is gone */ } cur.leave = null; }
@@ -341,9 +347,9 @@ async function render() {
     catch (e) { if (r.alive() && e.status !== 401) { console.error(e); page.innerHTML = failHtml(def.label.toLowerCase(), e); } }
     finally { loader.done(); }
   };
-  const soft = cur.soft && document.startViewTransition && document.visibilityState === 'visible' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const soft = cur.soft && !(chatHop && !hopDir) && document.startViewTransition && document.visibilityState === 'visible' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   cur.soft = true;
-  if (soft) { const vt = document.startViewTransition(() => { page.innerHTML = ''; }); vt.ready.catch(() => {}); vt.finished.catch(() => {}); vt.updateCallbackDone.catch(() => {}); await vt.updateCallbackDone.catch(() => {}); }
+  if (soft) { document.documentElement.dataset.vt = hopDir; const vt = document.startViewTransition(() => { page.innerHTML = ''; }); vt.ready.catch(() => {}); vt.finished.catch(() => {}).finally(() => { if (cur.n === n) delete document.documentElement.dataset.vt; }); vt.updateCallbackDone.catch(() => {}); await vt.updateCallbackDone.catch(() => {}); }
   scrollTo(0, 0);
   pageStart(A, location.hash || '#/', page);
   draw();

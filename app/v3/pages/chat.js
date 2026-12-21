@@ -297,6 +297,8 @@ export async function render(A, r, el) {
 
   // ---------- the open chat ----------
   drawList();
+  // round 7: opening another chat keeps the list where you had scrolled it (app.js keeps the place in A._cxKeep)
+  if (A._cxKeep != null) { rowsEl.scrollTop = A._cxKeep; A._cxKeep = null; }
   if (showThread) {
     drawBar(); setCrumb();
     chat = openChat(A, r, host, {

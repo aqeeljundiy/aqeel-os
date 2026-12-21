@@ -254,8 +254,21 @@ a.card:hover { box-shadow: 0 0 0 1px var(--ring2), var(--sh-pop); transform: tra
   ::view-transition-group(page) { z-index: 1; }
   .page-snap { view-transition-name: none; }
 }
-@keyframes vt-out { to { opacity: 0; transform: translateY(-6px); } }
-@keyframes vt-in { from { opacity: 0; transform: translateY(10px); } }
+/* round 7 (owner, 21 Dec 2026: "all of the transitions go from bottom to up"): a page change is a short fade with no
+   movement; on a phone, opening a chat pushes in from the right and going back to the list slides in from the left */
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; } }
+@keyframes vt-push-in { from { opacity: 0; transform: translateX(32px); } }
+@keyframes vt-push-out { to { opacity: 0; transform: translateX(-16px); } }
+@keyframes vt-back-in { from { opacity: 0; transform: translateX(-32px); } }
+@keyframes vt-back-out { to { opacity: 0; transform: translateX(16px); } }
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-new(page) { animation-duration: .18s; }
+  html[data-vt="fwd"]::view-transition-new(page) { animation: vt-push-in .24s var(--ease) both; }
+  html[data-vt="fwd"]::view-transition-old(page) { animation: vt-push-out .12s cubic-bezier(.4, 0, 1, 1) both; }
+  html[data-vt="back"]::view-transition-new(page) { animation: vt-back-in .24s var(--ease) both; }
+  html[data-vt="back"]::view-transition-old(page) { animation: vt-back-out .12s cubic-bezier(.4, 0, 1, 1) both; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
 }
