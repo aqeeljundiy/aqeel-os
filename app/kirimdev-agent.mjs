@@ -7,7 +7,7 @@ import {homeOf as agentHome,readConfig as agentConfig} from './agentops.mjs';
 import {readStore,updateStore} from './store.mjs';
 // who each engine thread is with (round 5, 21 Dec 2026; owner: chats showed "kirimdev-<id>" as their title): the customer's saved name and
 // number per agent and thread, so the chat list can title the chat by the person. The newest 2000 threads per agent are kept.
-export const CHAT_NAMES='kirimdev-chat-names.json';
+const CHAT_NAMES='kirimdev-chat-names.json';
 export const readChatNames=DATA=>readStore(path.join(DATA,CHAT_NAMES),{});
 export function noteChatName(DATA,agent,thread,who){const name=String(who?.name||'').trim().slice(0,80),phone=String(who?.phone||'').replace(/\D/g,'').slice(0,20);
  if(!thread||(!name&&!phone))return Promise.resolve();

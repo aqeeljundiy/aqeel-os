@@ -8,11 +8,12 @@ import os from 'node:os';
 import path from 'node:path';
 const src = f => fs.readFileSync(new URL('../app/v3/' + f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const app = f => fs.readFileSync(new URL('../app/' + f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const mod = f => import(new URL('../app/' + f, import.meta.url));
+import { PIC_ICONS, PIC_COLORS, okPic } from '../app/agent-pic.mjs';
+import { PICS } from '../app/v3/pics.js';
+import { MARKS } from '../app/v3/marks.js';
+import { noteChatName, readChatNames } from '../app/kirimdev-agent.mjs';
 
 test('the server and the browser list the same picture icons and colours', async () => {
-  const { PIC_ICONS, PIC_COLORS, okPic } = await mod('agent-pic.mjs');
-  const { PICS } = await mod('v3/pics.js');
   assert.deepEqual([...PIC_ICONS].sort(), Object.keys(PICS).sort());
   const pal = /export const PALETTE = \{([\s\S]*?)\};/.exec(src('cues.js'))[1];
   assert.deepEqual(PIC_COLORS, [...pal.matchAll(/(\w+): \['/g)].map(m => m[1]));
@@ -21,7 +22,6 @@ test('the server and the browser list the same picture icons and colours', async
 });
 
 test('every channel kind has a mark we ship, in the one tile', async () => {
-  const { MARKS } = await mod('v3/marks.js');
   const kinds = /export const KINDS = \{([\s\S]*?)\n\};/.exec(src('cues.js'))[1];
   const marks = [...kinds.matchAll(/\['[^']+', '([^']+)', (?:'#[0-9a-f]{6}'|NIGHT|BLUE)/g)].map(m => m[1]);
   assert.ok(marks.length >= 25, 'all the kinds the boards draw');
@@ -70,7 +70,6 @@ test('a Kirimdev chat is titled by the person, from the names saved per thread',
   assert.match(c, /A\.ui\('\/kirimdev', \{ q: \{ names: '1' \} \}\)/);
   assert.match(app('connected-routes.mjs'), /p==='\/ui\/kirimdev'&&url\.searchParams\.get\('names'\)==='1'/);
   assert.match(app('kirimdev.mjs'), /who:\{name:p\.name\|\|'',phone:p\.from\|\|''\}\}/);
-  const { noteChatName, readChatNames } = await mod('kirimdev-agent.mjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kd-names-'));
   const t = 'kirimdev-' + 'a'.repeat(64);
   await noteChatName(dir, 'sana', t, { name: 'Budi Santoso', phone: '+62 800 0000 001' });
