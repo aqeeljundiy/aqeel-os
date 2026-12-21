@@ -113,7 +113,10 @@ export async function renderManage(A, r, el, actions) {
       if (M.peek !== s.agent + '|' + s.id || !r.alive()) return;
       const items = toItems(j.messages || [], s).filter(x => x.k === 'u' ? x.text : x.k === 'a' ? x.text : false).slice(-6);
       put(shell(`<div class="cx-peek-l">${items.map(it => it.k === 'u' ? `<div class="cx-u"><div class="cx-bub"><p>${esc(it.text.slice(0, 600))}</p></div></div>` : `<div class="cx-a">${A.av(s.agent, 24)}<div class="cx-ab"><div class="cx-who"><b>${esc(A.agentName(s.agent))}</b><span class="num">${esc(when(it.end || it.at))}</span></div><div class="md cx-md">${reply(it.text.slice(0, 1500))}</div></div></div>`).join('') || '<p class="card-note">No messages in this chat.</p>'}</div>`));
-      const l = (wide ? side : document.querySelector('.drawer'))?.querySelector('.cx-peek-l'); if (l) l.scrollTop = l.scrollHeight;
+      // round 4: scrolled to the very end, a sliver of the message before showed under the header. It opens at the start of the
+      // last question instead, so the first thing seen is a whole message.
+      const l = (wide ? side : document.querySelector('.drawer'))?.querySelector('.cx-peek-l'), lastU = l && [...l.querySelectorAll(':scope > .cx-u')].pop();
+      if (l) l.scrollTop = lastU ? lastU.offsetTop - l.offsetTop : l.scrollHeight;
     } catch (e) { put(shell(`<p class="note" data-tone="neg">${icon('warn')}<span>${esc(e.message)}</span></p>`)); }
   }
 

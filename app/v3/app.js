@@ -13,7 +13,7 @@ import { initFrame, startFrame } from './frame.js';
 import { signinScreens } from './signin.js';
 
 const $ = s => document.querySelector(s);
-const A = window.AQ = { me: null, ids: {}, agents: [], counts: {} };
+const A = window.AQ = { me: null, ids: {}, agents: [], counts: (() => { try { return JSON.parse(sessionStorage.getItem('aq3-counts') || '{}') || {}; } catch (e) { return {}; } })() };
 
 // ---------- the menu: the old front end's sections and pages (core.js SECTIONS), drawn as the boards draw them ----------
 const SECTIONS = [
@@ -229,7 +229,9 @@ function placeTabPill() {
   if (!tp.dataset.placed) { tp.style.transition = 'none'; requestAnimationFrame(() => requestAnimationFrame(() => { tp.style.transition = ''; })); tp.dataset.placed = 1; }
   tp.style.width = tab.offsetWidth + 'px'; tp.style.transform = `translateX(${tab.offsetLeft}px)`;
 }
-A.setCount = (key, n, hot) => { if (n) A.counts[key] = { n, hot }; else delete A.counts[key]; if (cur.r) { drawNav(cur.r); drawTabs(); placeTabPill(); } };
+// round 4: the Automations "2" was missing on some first paints (the board count came 2.5 s after the page). The last counts are
+// kept for this tab, so the menu shows them on the first paint and the checks only correct them.
+A.setCount = (key, n, hot) => { if (n) A.counts[key] = { n, hot }; else delete A.counts[key]; try { sessionStorage.setItem('aq3-counts', JSON.stringify(A.counts)); } catch (e) { /* private mode */ } if (cur.r) { drawNav(cur.r); drawTabs(); placeTabPill(); } };
 
 // ---------- the crumb: section / page / what is open; under 1024 px the page name opens its sibling pages ----------
 A.crumb = (...extra) => {

@@ -49,6 +49,9 @@ export async function render(A, r, el) {
         }
         for (const j of a.jobs || []) fix.push([`The schedule ${esc(j.name)} failed${j.at ? ' ' + esc(dayAt(j.at)) : ''} because a tool was missing${j.reason ? ': ' + esc(String(j.reason).replace(/\.$/, '')) : ''}.`, j.offer ? btn('Run Now', { attrs: `data-run="${esc(j.id)}" data-a="${esc(j.agent || a.agent)}"` }) : '']);
       }
+      // round 4: the schedules' clock running behind, as Schedules shows it (the same 200 s rule), comes first: every schedule waits on it
+      const late = (cron?.jobs || (Array.isArray(cron) ? cron : [])).find(j => j && j.enabled !== false && j.scheduler_heartbeat_age_s > 200);
+      if (late) fix.unshift([`The schedules' clock is ${Math.round(late.scheduler_heartbeat_age_s / 60)} minutes behind, so schedules start late. A restart sets it right.`, btn('Open Schedules', { href: A.href('automations', 'schedules') })]);
       // a schedule whose last run failed, as Schedules shows it, unless the tool check already named it
       const named = new Set((au.agents || []).flatMap(a => (a.jobs || []).map(j => j.name)));
       for (const j of (cron?.jobs || cron || []).filter?.(j => (j.last_status === 'error' || j.last_error || j.state === 'error') && !named.has(j.name)) || [])
@@ -57,7 +60,9 @@ export async function render(A, r, el) {
     }
 
     const open = fix.filter(f => !/Fixed|Fixing/.test(f[1])).length;
-    const title = wait ? `${words(wait)} shell hook${wait > 1 ? 's wait' : ' waits'} for approval.` : open ? `${words(open)} ${open === 1 ? 'tool or schedule needs' : 'tools or schedules need'} you.` : 'The box is tidy.';
+    // round 4: the heading led with a shell hook while a client report had failed; what is broken comes first
+    const hooks = wait ? `${words(wait)} shell hook${wait > 1 ? 's wait' : ' waits'} for approval.` : '';
+    const title = open ? `${words(open)} ${open === 1 ? 'tool or schedule needs' : 'tools or schedules need'} you.${hooks ? ' ' + hooks : ''}` : hooks || 'The box is tidy.';
     const lr = lastRuns();
     const jobs = card('Jobs.', `<div class="bx-jobhead" aria-hidden="true"><span>Job</span><span>Last result</span><span></span></div>` + rows(JOBS.map(([id, t, say]) => { const l = lr[id];
       return `<div class="bx-row bx-job-row"><div class="bx-v">${two(esc(t), esc(say))}</div><span class="bx-last">${l ? `${tag(l.ok ? 'Done' : 'Failed', l.ok ? 'pos' : 'neg')}<small>${esc(dayAt(l.at))}</small>` : '<small>Not run from here yet</small>'}</span><span class="bx-acts">${btn('Run', { attrs: `data-job="${id}"` })}</span></div>`; })), { flush: true });
