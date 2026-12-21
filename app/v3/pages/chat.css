@@ -606,3 +606,28 @@
 @keyframes cx-line { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 @media (prefers-reduced-motion: reduce) { .cx-wait::before { animation: none; width: 100%; opacity: .4; } }
 .cx-slow-say { margin: 16px 0 0; text-align: center; font-size: 13px; color: var(--ink3); }
+
+/* round 9 (board "R9 Chat Agent Filter", 21 Dec 2026): the title's menu also picks whose chats show. Filtered, a quiet blue
+   line under search says so, with one tap back to every agent; the menu rows carry each agent's picture and number. */
+.cx-only { display: flex; align-items: center; gap: 8px; margin: 0 16px 8px; min-height: 36px; padding: 0 4px 0 8px; border-radius: var(--r-btn); background: var(--tint); color: var(--ink); font-size: 13px; line-height: 18px; flex: none; }
+.cx-only[hidden] { display: none; }
+.cx-only-t { flex: 1; min-width: 0; padding: 8px 0; overflow-wrap: anywhere; }
+.cx-only > :first-child { flex: none; }
+.cx-all { flex: none; height: 28px; padding: 0 8px; border: 0; border-radius: var(--r-btn); background: none; color: var(--blue); font: inherit; font-weight: 500; cursor: pointer; }
+.cx-all:hover { background: var(--tint); }
+.cx-all:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.cx-who { gap: 12px; height: 36px; }
+.cx-who > :first-child { flex: none; }
+.pop .pop-item.cx-who > span.cx-alltile { width: 24px; height: 24px; flex: 0 0 auto; display: grid; place-items: center; border-radius: var(--r-btn); background: var(--sunk); box-shadow: inset 0 0 0 1px var(--ring); color: var(--ink2); }
+.cx-alltile .ic { width: 14px; height: 14px; }
+.cx-who .note-r { color: var(--ink3); }
+.cx-menu.cx-kindmenu:not(.as-sheet) { max-height: min(640px, calc(100dvh - 72px)); }   /* the kinds, every agent and Refresh fit without scrolling */
+.cx-who .note-r + .on { margin-left: 12px; }
+.cx-who:not([aria-selected]) .note-r { margin-right: 28px; }   /* the numbers line up whether or not the row has the check */
+@media (max-width: 640px) {
+  .cx-only { min-height: 44px; }
+  .cx-all { height: 44px; padding: 0 12px; }
+  .pop.as-sheet .pop-item.cx-who { height: 44px; }
+  .cx-who > :first-child { --sz: 28px; }
+  .pop .pop-item.cx-who > span.cx-alltile { width: 28px; height: 28px; }
+}
