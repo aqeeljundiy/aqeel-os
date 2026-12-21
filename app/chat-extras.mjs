@@ -5,8 +5,8 @@
 //  - POST /ui/chat/rewind {agent,sid,turns,text}   take back your own message and what came after, to send it again
 //  - GET  /ui/chat/fill?agent=&sid=                about how much of the agent's memory the chat fills
 // The engine writes each picture a channel sends to <agent home>/cache/images and puts only "[image 'x' saved at: path]"
-// in the text; it has no route to show one. The rewind is the engine's own (SessionDB.rewind_user_turn, what /undo
-// runs), which refuses while a reply is running; its chat API does not take slash commands, so the app calls it here.
+// in the text; it has no route to show one. The rewind is the engine's own (SessionDB.rewind_to_message, the write
+// /undo makes), which refuses while a reply is running; its chat API does not take slash commands, so the app calls it here.
 import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {readFile,realpath,stat} from 'node:fs/promises';
@@ -32,15 +32,18 @@ from hermes_state import SessionDB
 db=SessionDB(Path(sys.argv[1]));sid=sys.argv[2];n=int(sys.argv[3]);want=sys.argv[4]
 norm=lambda t:re.sub(r'\\s+',' ',t or '').strip()[:200]
 def text(m):
-  c=m.get('content')
+  c=m.get('content') or m.get('api_content')
   if isinstance(c,list): c=' '.join(x.get('text','') for x in c if isinstance(x,dict))
   return c or ''
-users=[m for m in db.get_messages_as_conversation(sid) if m.get('role')=='user']
+# every user row the agent still sees: the engine marks messages sent through its API as its own kind, which its
+# "undo the last turn" skips, so the turn is found here and taken back by its row (rewind_to_message, the same
+# write with the same locks: never while a reply runs, never if the chat changed since it was read)
+users=[m for m in db.get_messages_as_conversation(sid,include_row_ids=True) if m.get('role')=='user' and isinstance(m.get('_row_id'),int)]
 if n<1 or n>len(users): print(json.dumps({'error':'That message is no longer in the chat.'})); sys.exit()
 if norm(text(users[-n]))!=norm(want): print(json.dumps({'error':'The chat changed. Load it again and try once more.'})); sys.exit()
-try: o=db.rewind_user_turn(sid,-n)
+try: o=db.rewind_to_message(sid,users[-n]['_row_id'],expected_active_ids=db.get_active_message_ids(sid))
 except Exception as e: print(json.dumps({'error':str(e)[:200] or 'The engine did not take it back.'})); sys.exit()
-print(json.dumps({'ok':True,'count':o.rewound_count,'turns':o.turns_undone}))`;
+print(json.dumps({'ok':True,'count':int((o or {}).get('rewound_count',0)),'turns':n}))`;
 
 // engineDir: where the engine's code is (found from its venv when not given); DASH and TOKEN: the dashboard API, for Pairing
 export function createChatExtras({python=enginePython,readConfig=readCfg,pick=pickKey,users,send,readBody,DASH,TOKEN,engineDir=null,dashApi=p=>fetch(DASH+'/api'+p,{signal:AbortSignal.timeout(15000),headers:{'x-hermes-session-token':TOKEN}}).then(r=>r.ok?r.json():{}),log=m=>console.log(m)}){

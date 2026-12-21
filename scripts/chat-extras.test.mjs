@@ -30,9 +30,11 @@ OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'rewound.json')
 class O: rewound_count=3; turns_undone=1
 class SessionDB:
   def __init__(self,p): pass
-  def get_messages_as_conversation(self,sid): return [{'role':'user','content':'Make the weekly report.'},{'role':'assistant','content':'Which week?'},{'role':'user','content':[{'type':'text','text':'This  week,\\nplease.'}]}]
-  def rewind_user_turn(self,sid,n):
-    open(OUT,'w').write(json.dumps([sid,n])); return O()
+  # the app's own messages come back as the engine's internal kind, which its last-turn undo skips (live, 21 Dec)
+  def get_messages_as_conversation(self,sid,include_row_ids=False): return [{'role':'user','content':'Make the weekly report.','display_kind':'internal_notification','_row_id':11},{'role':'assistant','content':'Which week?','_row_id':12},{'role':'user','content':[{'type':'text','text':'This  week,\\nplease.'}],'display_kind':'internal_notification','_row_id':13},{'role':'session_meta','_row_id':14}]
+  def get_active_message_ids(self,sid): return [11,12,13,14]
+  def rewind_to_message(self,sid,row,expected_active_ids=None):
+    open(OUT,'w').write(json.dumps([sid,row,expected_active_ids])); return {'rewound_count':2}
 `);
 
 const users = {isAdmin: u => u.admin, gate: (u, p, m, q, a) => (u.admin || (a === 'default' && !p.includes('/sessions/g1')) ? null : 'no')};
@@ -74,7 +76,7 @@ test('taking a message back runs the engine\'s rewind only for this app\'s chats
   assert.ok(!fs.existsSync(REWOUND));
   const ok = await run(admin, {agent: 'default', sid: 'a1', turns: 1, text: 'This week, please.'});
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
-  assert.deepEqual(JSON.parse(fs.readFileSync(REWOUND, 'utf8')), ['a1', -1]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(REWOUND, 'utf8')), ['a1', 13, [11, 12, 13, 14]]);   // by its row, with the rows it saw
   assert.equal((await run(admin, {agent: 'default', sid: 'a1', turns: 9, text: 'x'})).status, 409);           // no such turn
   assert.equal((await run(admin, {agent: '../x', sid: 'a1', turns: 1, text: 'x'})).status, 400);
 });
