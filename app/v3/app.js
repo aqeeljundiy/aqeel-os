@@ -349,12 +349,16 @@ async function render() {
   const chatHop = !!prev && prev.sec.id === 'chat' && r.sec.id === 'chat' && prev.arg[0] !== 'manage' && r.arg[0] !== 'manage';
   const hopDir = chatHop && phone() ? (!prev.arg[0] && r.arg[0] ? 'fwd' : prev.arg[0] && !r.arg[0] ? 'back' : '') : '';
   A._cxKeep = chatHop ? $('#cx-rows')?.scrollTop ?? null : null;
+  // a hop keeps the chat layout on: the old chat's leave leaves cx-on, and the top bar is not cleared, so no frame paints
+  // the plain page between two chats (owner, 21 Dec 2026: "a split second of the frame where the UI is different")
+  A._chatHop = chatHop;
   closeSheets(false); A.closeDrawer();
   pageLeave();   // keeps how the page you leave looked (snap.js)
   if (cur.leave) { try { cur.leave(); } catch (e) { /* the old page is gone */ } cur.leave = null; }
   cur.r = r; r.alive = () => cur.n === n;
   drawNav(r); placeTabPill();
-  A.bar(''); A.crumb(); A.noTabs(false);
+  if (!chatHop) { A.bar(''); A.crumb(); }
+  A.noTabs(false);
   const page = $('#page');
   document.documentElement.classList.toggle('full', r.sec.id === 'chat' || (r.sec.id === 'help'));
   const def = r.page || r.sec;
