@@ -15,6 +15,16 @@ export function noteChatName(DATA,agent,thread,who){const name=String(who?.name|
   if(cur&&cur.name===(name==='customer'?cur.name:name)&&cur.phone===phone)return db;
   m[thread]={name:name==='customer'?(cur?.name||''):name,phone,at:Date.now()};
   const k=Object.keys(m);if(k.length>2000)for(const x of k.sort((a,b)=>m[a].at-m[b].at).slice(0,k.length-2000))delete m[x];return db}).catch(()=>{})}
+// the customer's number from a Kirimdev thread's first message (kirimdev.mjs answer(): "Customer WhatsApp number: <digits>", in the
+// line's local form when it has localPrefix), turned back to the full number Kirimdev keys st.known by
+export function namesFromChats(rows,known,agent,line){const out={},lp=line?.localPrefix,cc=String(lp?.country||'').replace(/\D/g,''),loc=String(lp?.local??'');
+ for(const r of rows||[]){if(!/^kirimdev-[a-f0-9]{64}$/.test(r?.title||''))continue;const m=/Customer WhatsApp number: (\d{6,20})/.exec(String(r.q||''));if(!m)continue;
+  let num=m[1];if(lp&&cc&&!num.startsWith(cc)&&num.startsWith(loc))num=cc+num.slice(loc.length);
+  out[r.title]={name:String(known?.[agent+'|'+num]?.name||'').slice(0,80),phone:num}}
+ return out}
+// every Kirimdev thread of one agent with its first person message, read only from the engine's state.db
+export async function firstMessages(db){const {DatabaseSync}=await import('node:sqlite');const d=new DatabaseSync(db,{readOnly:true});
+ try{return d.prepare("select s.title title,(select m.content from messages m where m.session_id=s.id and m.role='user' order by m.id limit 1) q from sessions s where s.title like 'kirimdev-%'").all()}finally{d.close()}}
 export function conversationSession(agent,line,conversation,epoch=''){
  return 'kirimdev-'+createHash('sha256').update(JSON.stringify([agent,String(line),String(conversation),epoch])).digest('hex');
 }

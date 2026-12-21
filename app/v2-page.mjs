@@ -25,4 +25,7 @@ const isV3=p=>p==='/v3'||p==='/v3/';
 // the /v3 page (app/v3/index.html) for /v3, or null for every other address, which gets appPage. In both, Cloudflare makes
 // browsers keep .js/.css for hours, so every start gets fresh file addresses (?v=BUILD).
 export const v3For=async(p,BUILD,file=new URL('./v3/index.html',import.meta.url))=>isV3(p)?v3Page(await readFile(file,'utf8'),BUILD):null;
-const v3Page=(page,BUILD)=>page.replace(/(\/app\/v3\/[\w./-]+\.(?:js|css))"/g,`$1?v=${BUILD}"`).replace('<meta charset="utf-8">',`<meta charset="utf-8"><meta name="build" content="${BUILD}">`);
+// 21 Dec 2026: the build goes in the PATH, not a ?v= on the first file only. Cloudflare keeps every .js for 4 hours (it turns the
+// box's no-cache into max-age=14400), and app.js imports its pages by relative address: with ?v= on app.js alone, round 5's app.js
+// ran with round 4's chat.js. Under /app/v3/_b/BUILD/ every relative import carries the build, so a deploy can never mix versions.
+const v3Page=(page,BUILD)=>page.replace(/\/app\/v3\/([\w./-]+\.(?:js|css))"/g,`/app/v3/_b/${BUILD}/$1"`).replace('<meta charset="utf-8">',`<meta charset="utf-8"><meta name="build" content="${BUILD}">`);
