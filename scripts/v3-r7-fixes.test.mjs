@@ -81,3 +81,10 @@ test('first loads: the loading note floats and takes no room, and the page fades
   assert.match(snap, /page\.classList\.add\('page-in'\)/);
   assert.match(css, /\.page\.page-in \{ animation: page-in \.2s/);
 });
+
+test('opening a chat says so with the spinner and the agent picture, and scrollbars are the app\'s own (owner, 21 Dec 2026)', () => {
+  const t = read('pages/chat-thread.js'), css = read('aqeelos.css');
+  assert.match(t, /Opening this chat with \$\{A\.agentName\(agent\)\}\./);
+  assert.match(t, /Still opening\. The AI box is slow to answer right now\./);
+  assert.match(css, /\* \{ scrollbar-width: thin; scrollbar-color: var\(--ring2\) transparent; \}/);
+});

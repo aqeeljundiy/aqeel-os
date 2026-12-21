@@ -335,7 +335,7 @@ export function openChat(A, r, host, ctx) {
   async function load() {
     if (!sid) { paint(); comp.focus(); return; }
     loadFill();
-    if (!C.run) tin.innerHTML = skeleton();
+    if (!C.run) { tin.innerHTML = skeleton(); setTimeout(() => { const t = tin.querySelector('.cx-sk-say span:last-child'); if (t) t.textContent = 'Still opening. The AI box is slow to answer right now.'; }, 8000); }
     try {
       const j = await A.h(`/sessions/${encodeURIComponent(sid)}/messages`, agent, { q: { limit: C.limit, order: 'latest' } });
       if (!r.alive()) return;
@@ -357,7 +357,10 @@ export function openChat(A, r, host, ctx) {
     secretsCheck();
     A.ui('/local-browser/status', { q: { session: sid } }).then(s => { browser = { linked: !!(s && (s.session === true || s.session?.linked || (s.session && s.session.id))), connected: !!s?.connected }; comp.update(); }).catch(() => {});
   }
-  const skeleton = () => `<div class="cx-sk"><div class="cx-u"><span class="sk" style="width:min(340px,70%);height:44px;border-radius:12px"></span></div>${[0, 1].map(() => `<div class="cx-a"><span class="av" style="--sz:28px;background:var(--sunk)"></span><div class="cx-ab"><span class="sk" style="width:30%"></span><span class="sk" style="width:85%"></span><span class="sk" style="width:65%"></span></div></div>`).join('')}</div>`;
+  // 21 Dec 2026 (owner: "I'm pressing one of the chat and it's empty. How do you make sure that I know that it's loading?"):
+  // a line with the app's spinner says what is opening, the agent's own picture stands in its place, and the shapes of a
+  // message and two replies shimmer under it. After 8 s the line says the box is slow.
+  const skeleton = () => `<div class="cx-sk" role="status"><p class="cx-sk-say"><span class="cx-spin" aria-hidden="true"></span><span>${esc(`Opening this chat with ${A.agentName(agent)}.`)}</span></p><div class="cx-u"><span class="sk" style="width:min(340px,70%);height:44px;border-radius:12px"></span></div>${[0, 1].map(() => `<div class="cx-a"><span class="cx-sk-av">${A.av(agent, 28)}</span><div class="cx-ab"><span class="sk" style="width:30%"></span><span class="sk" style="width:85%"></span><span class="sk" style="width:65%"></span></div></div>`).join('')}</div>`;
 
   // ---------- sending ----------
   const compose = p => {

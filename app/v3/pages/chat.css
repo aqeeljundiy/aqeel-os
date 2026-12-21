@@ -589,3 +589,10 @@
 .cx-lwait { display: flex; align-items: center; gap: 8px; margin: 4px 8px 8px; padding: 8px 12px; border-radius: var(--r-btn); background: var(--tint); color: var(--ink2); font-size: 12px; line-height: 16px; }
 .cx-lwait.cau { background: var(--cau-t); color: var(--cau); }
 .cx-lwait .btn { margin-left: auto; flex: none; }
+
+/* 21 Dec 2026: opening a chat says so, with the app's spinner, and shows the agent's own picture faded in its place */
+.cx-sk-say { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; font-size: 13px; color: var(--ink3); }
+.cx-spin { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid var(--ring2); border-top-color: var(--blue); animation: pw-spin .8s linear infinite; }
+.cx-sk-av { flex: none; opacity: .5; animation: cx-breathe 1.4s ease-in-out infinite; }
+@keyframes cx-breathe { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .cx-spin, .cx-sk-av { animation: none; } }
