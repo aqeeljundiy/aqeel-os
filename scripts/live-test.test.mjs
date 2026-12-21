@@ -1,7 +1,7 @@
 // The real-life test after every deploy (scripts/live-test.mjs): its decisions, without a box.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ownServers,mustList,overdue,replied,answered,summary,heard,sawRed,startFault,warnings,withRetry} from './live-test.mjs';
+import {ownServers,mustList,overdue,replied,answered,summary,heard,sawRed,startFault,warnings,withRetry,waitGate} from './live-test.mjs';
 
 test('only the agent’s own local aqeelOS tool servers are checked',()=>{
  assert.deepEqual(ownServers({mcp_servers:{'aqeelos-notify':{url:'http://127.0.0.1:4400/mcp/notify/a/x'},'aqeelos-self':{url:'http://127.0.0.1:4400/mcp/self/a/y'},'aqeelos-off':{url:'http://127.0.0.1:4400/x',enabled:false},
@@ -90,3 +90,19 @@ test('a tester outside WhatsApp\'s 24 h window is not written to (the reply coul
  assert.equal(windowOpen('x',t,{},now),false,'never wrote');
  assert.equal(windowOpen('x',t,{'x|62811111':now-2*3600e3},now),true);
  assert.equal(windowOpen('x',t,{'x|62811111':now-23.8*3600e3},now),false,'closes during the check')});
+
+// 21 Dec 2026: a deploy's gateway restart took about 2 minutes; the chat check gave up after 45 s and undid round 5 twice
+test('the chat check waits for a restarting gateway, and still stops after its limit', async () => {
+  let t = 0, calls = 0;
+  const clock = { now: () => t, pause: async ms => { t += ms; } };
+  const comesUp = await waitGate('http://gate/', { ...clock, get: async () => { calls++; if (t < 130e3) throw Error('fetch failed'); return { status: 404 }; } });
+  assert.equal(comesUp.up, true, 'any HTTP answer counts: the gateway is listening');
+  assert.ok(comesUp.ms >= 130e3 && comesUp.ms < 240e3);
+  t = 0;
+  const never = await waitGate('http://gate/', { ...clock, get: async () => { throw Error('fetch failed'); } });
+  assert.equal(never.up, false);
+  assert.ok(never.ms >= 240e3 && never.ms < 250e3, 'gives up after about 4 minutes');
+  const src = (await import('node:fs')).readFileSync(new URL('./live-test.mjs', import.meta.url), 'utf8');
+  assert.match(src, /const gate=await waitGate\(GATE\+'\/'\);/, 'checkAgent waits before asking for a chat');
+  assert.match(src, /\{ok:false,why:'the test agent could not start a chat'\+why\+/, 'a chat that does not start still fails the check');
+});
