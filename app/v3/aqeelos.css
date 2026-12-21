@@ -1472,3 +1472,31 @@ html.rail .nav-item > .count, html.rail .nav-item > .count.hot { display: none !
 }
 @media (max-width: 640px) { .tb-div { display: none; } }
 .bar:has(.bar-extra:empty) .tb-div { display: none; }
+/* 21 Dec 2026 (owner: the loading boxes stayed empty, then the page "suddenly just shows up"): the loading bars were dark
+   ink at 5 to 8% on the dark ground, so in dark mode they could not be seen. Light bars there. */
+html.dark .sk { background: linear-gradient(90deg, #ffffff0f 0%, #ffffff1f 50%, #ffffff0f 100%); background-size: 200% 100%; }
+
+/* 21 Dec 2026 (owner: the loading note pushed the page down, then pulled it back up): the note floats over the top of the
+   page, centred under the bar, and takes no room; the page fades in when it arrives */
+.main { position: relative; }
+.page-wait { position: absolute; z-index: 15; top: calc(var(--bar-h) + 12px); left: 50%; transform: translateX(-50%); margin: 0; width: max-content; max-width: calc(100% - 32px); box-shadow: 0 0 0 1px var(--ring), var(--sh-pop); background: var(--card); animation: page-in .2s var(--ease) both; }
+.page-wait[data-tone="cau"] { background: var(--card); }
+@media (max-width: 640px) { .page-wait { position: fixed; top: calc(var(--bar-h) + env(safe-area-inset-top) + 8px); } }
+@keyframes page-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) { .page.page-in { animation: page-in .2s var(--ease) both; } }
+
+/* 21 Dec 2026 (owner: "this scroll button... make sure it's within the app's UI"): every scrollbar is thin and rounded,
+   in the app's line colour, with no arrows and no grey track; it darkens under the pointer */
+* { scrollbar-width: thin; scrollbar-color: var(--ring2) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--ring2); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--ink3); }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* round 8 (21 Dec 2026): makers' logos share the channel tile; theirs runs top to bottom in two shades of the maker's
+   colour; under 24 px the corner is the small one; a name with no mark gets a plain icon on grey */
+.chl.br { background: linear-gradient(var(--c), var(--c2)); }
+.chl.sm { border-radius: var(--r-check, 5px); }
+.chl.gen { background: var(--sunk); color: var(--ink2); box-shadow: inset 0 0 0 1px var(--ring); }

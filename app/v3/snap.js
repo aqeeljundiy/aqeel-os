@@ -43,6 +43,8 @@ export function pageStart(A, key, page) {
     if (over) return; over = true;
     timers.forEach(clearTimeout); obs?.disconnect();
     snap?.remove(); snap = null; wait?.remove(); wait = null; page.classList.remove('under-snap');
+    // the live page fades in over 0.2 s instead of popping in over the loading bars (owner, 21 Dec 2026)
+    page.classList.remove('page-in'); void page.offsetWidth; page.classList.add('page-in'); setTimeout(() => page.classList.remove('page-in'), 300);
   };
   const kept = k.get('page:' + key);
   if (kept?.v?.html) {

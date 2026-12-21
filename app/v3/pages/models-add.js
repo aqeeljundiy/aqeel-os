@@ -7,6 +7,7 @@
 // /hapi/providers/oauth/sessions/<id>; Google: /ui/antigravity/start|code|cancel; another ChatGPT: /ui/pools/chatgpt/add;
 // a key: POST /ui/connect/key, then POST /ui/accounts/allow.
 import { icon } from '../icons.js';
+import { brandLogo } from '../cues.js';
 import { esc } from '../fmt.js';
 import { empty, skLines } from '../ui.js';
 
@@ -42,7 +43,7 @@ export async function addAccount(A, o = {}) {
   function pick() {
     let chosen = list[0], how = chosen.signin ? 'signin' : 'key';
     view('Add an AI account.', `<label class="search md-find">${icon('search')}<input type="search" id="mdQ" placeholder="Find a provider" aria-label="Find a provider" autocomplete="off"></label>
-      <div class="md-provs" role="listbox" aria-label="Providers">${list.map((p, i) => `<button type="button" class="md-prov" role="option" data-id="${esc(p.id)}" aria-selected="${i === 0}"><span class="two"><span>${esc(p.name)}</span><small>${way(p)}</small></span>${icon('check', 'md-tick')}</button>`).join('')}</div>
+      <div class="md-provs" role="listbox" aria-label="Providers">${list.map((p, i) => `<button type="button" class="md-prov" role="option" data-id="${esc(p.id)}" aria-selected="${i === 0}">${brandLogo([p.id, p.name], 32, 'key')}<span class="two"><span>${esc(p.name)}</span><small>${way(p)}</small></span>${icon('check', 'md-tick')}</button>`).join('')}</div>
       <div class="md-none" hidden></div>
       <div class="md-how"><p class="md-cap">How to add it.</p><div class="seg" role="tablist" aria-label="How to add it" id="mdHow"><button type="button" role="tab" data-v="signin">Sign in</button><button type="button" role="tab" data-v="key">API key</button></div></div>`,
       '<button class="btn" type="button" data-close>Cancel</button><button class="btn btn-dark" type="button" id="mdNext">Next</button>');

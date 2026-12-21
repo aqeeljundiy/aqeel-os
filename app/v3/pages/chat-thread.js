@@ -9,6 +9,7 @@
 //   secrets /ui/secrets/pending?agent=, /ui/secrets/<id> {value | cancel}, /ui/browser-choice/<id> {where, session, title}
 //   my browser /ui/local-browser/status?session=, /ui/local-browser/off {session}
 import { icon } from '../icons.js';
+import { brandLogo, brandOf } from '../cues.js';
 import { esc, sentence, clock, when, t as tms } from '../fmt.js';
 import { tag, avatar } from '../ui.js';
 import { people, isGroup, marks } from './chat-people.js';
@@ -18,6 +19,26 @@ import { ring, stepInfo, stepSum, lightbox, copy, dur, baseName, kindWord, clock
 
 // chats with a reply running or messages waiting, kept while you move between chats and pages
 export const LIVE = new Map();
+// round 8 (owner, 21 Dec 2026, on grey bars while a chat opens: "it looks like it's not perfect... is there any other"):
+// a chat's last messages are kept for 10 minutes, and asked for as soon as the pointer rests on its row, so most chats
+// open with their real messages at once; the box is asked again in the background and the thread updates if it changed.
+const MSGS = new Map(), MSG_KEEP = 10 * 60e3, MSG_MAX = 30;
+const msgKey = (agent, sid) => agent + '|' + sid;
+function fetchMsgs(A, agent, sid, limit = 150) {
+  const k = msgKey(agent, sid), had = MSGS.get(k);
+  if (had?.p && Date.now() - had.at < 5e3) return had.p;
+  const p = A.h(`/sessions/${encodeURIComponent(sid)}/messages`, agent, { q: { limit, order: 'latest' } })
+    .then(j => { MSGS.set(k, { at: Date.now(), j, p: null }); while (MSGS.size > MSG_MAX) MSGS.delete(MSGS.keys().next().value); return j; },
+      e => { if (MSGS.get(k)?.p === p) MSGS.delete(k); throw e; });
+  MSGS.set(k, { ...(had || {}), at: had?.j ? had.at : Date.now(), p });
+  return p;
+}
+export function prefetchChat(A, agent, sid) {
+  const h = MSGS.get(msgKey(agent, sid));
+  if (!sid || h?.p || (h?.j && Date.now() - h.at < 30e3)) return;
+  fetchMsgs(A, agent, sid).catch(() => {});
+}
+const keptMsgs = (agent, sid) => { const h = MSGS.get(msgKey(agent, sid)); return h?.j && Date.now() - h.at < MSG_KEEP ? h.j : null; };
 const key = (agent, sid) => agent + '|' + sid;
 const COMPACT = /^\[(CONTEXT COMPACTION|Earlier conversation summarized)/i;
 const STEER = /^\[OUT-OF-BAND USER MESSAGE[^\]]*\]\s*/;
@@ -177,7 +198,7 @@ export function openChat(A, r, host, ctx) {
     const st = s.failed ? tag('Failed', 'neg') : !s.done && live ? `<span class="cx-run">${ring()}<span>Running</span></span>` : '';
     const secsV = s.done ? s.secs : live && s.t0 ? (Date.now() - s.t0) / 1000 : null;
     const sum = s.failed && s.out ? String(s.out).split('\n')[0].slice(0, 160) : s.prog || s.sum || '';
-    return `<div class="cx-step${s.failed ? ' fail' : ''}${open ? ' open' : ''}"><button type="button" class="cx-step-h" data-fold="${k}" aria-expanded="${open}"><span class="icbox">${icon(info.ic)}</span><span class="two"><span>${esc(info.name)}</span>${sum ? `<small>${esc(sum)}</small>` : ''}</span><span class="cx-step-r">${st}${secsV != null && isFinite(secsV) ? `<span class="num">${esc(dur(secsV * 1000))}</span>` : ''}${icon(open ? 'down' : 'right', 'chev')}</span></button>
+    return `<div class="cx-step${s.failed ? ' fail' : ''}${open ? ' open' : ''}"><button type="button" class="cx-step-h" data-fold="${k}" aria-expanded="${open}">${brandOf(s.tool) ? brandLogo(s.tool, 24) : `<span class="icbox">${icon(info.ic)}</span>`}<span class="two"><span>${esc(info.name)}</span>${sum ? `<small>${esc(sum)}</small>` : ''}</span><span class="cx-step-r">${st}${secsV != null && isFinite(secsV) ? `<span class="num">${esc(dur(secsV * 1000))}</span>` : ''}${icon(open ? 'down' : 'right', 'chev')}</span></button>
       ${open ? `<div class="cx-step-b"><h5>What went in.</h5><pre class="cx-log">${esc(argsText(s.args))}</pre>${s.done ? `<h5>What came back.</h5><pre class="cx-log">${esc(String(s.out || 'Nothing came back.').slice(0, 6000))}</pre>` : ''}${s.callId ? `<div class="cx-step-f"><span>Call id ${esc(s.callId)}</span><button class="btn btn-ghost btn-sm" type="button" data-copy="${esc(s.callId)}">${icon('copy')}<span>Copy</span></button></div>` : ''}</div>` : ''}</div>`;
   };
   const argsText = a => { if (!a || typeof a !== 'object') return String(a ?? ''); const e = Object.entries(a); return e.length ? e.map(([k2, v]) => `${k2}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n') : 'Nothing.'; };
@@ -189,7 +210,7 @@ export function openChat(A, r, host, ctx) {
     if (r2.state === 'stopped') return `<div class="cx-end stopped">${icon('stop')}<span>You stopped it${steps ? ' after ' + steps : ''}. What it found is above.</span><button class="btn btn-sm" type="button" data-x="retry">${icon('refresh')}<span>Ask Again</span></button></div>`;
     if (r2.state === 'failed') line = `${icon('warn', 'neg')}<span>Failed${r2.steps ? ' at step ' + r2.steps : ''}${r2.ms ? ' after ' + dur(r2.ms) : ''}.</span>`;
     else line = `${icon('check', 'pos')}<span>Done.${steps ? ` ${sentence(steps.replace(/^./, c => c.toUpperCase()) + (r2.ms ? ' in ' + dur(r2.ms) : ''))}` : r2.ms ? ' In ' + dur(r2.ms) + '.' : ''}</span>`;
-    return `<div class="cx-end">${line}${meta ? `<span class="cx-end-m">${esc(meta)}</span>` : ''}</div>
+    return `<div class="cx-end">${line}${meta ? `<span class="cx-end-m">${brandLogo(r2.model, 16, false)}<span>${esc(meta)}</span></span>` : ''}</div>
       ${!a.text && r2.state === 'failed' && last && !C.readOnly ? `<div class="cx-acts"><button class="btn btn-ghost btn-sm" type="button" data-x="retry">${icon('refresh')}<span>Retry</span></button></div>` : ''}
       ${a.text ? `<div class="cx-acts"><button class="btn btn-ghost btn-sm" type="button" data-x="copy" data-i="${i}">${icon('copy')}<span>Copy</span></button>${last && !C.readOnly ? `<button class="btn btn-ghost btn-sm" type="button" data-x="retry">${icon('refresh')}<span>Retry</span></button><button class="btn btn-ghost btn-sm" type="button" data-x="fork">${icon('forward')}<span>Fork</span></button>` : ''}</div>` : ''}`;
   };
@@ -335,10 +356,8 @@ export function openChat(A, r, host, ctx) {
   async function load() {
     if (!sid) { paint(); comp.focus(); return; }
     loadFill();
-    if (!C.run) tin.innerHTML = skeleton();
-    try {
-      const j = await A.h(`/sessions/${encodeURIComponent(sid)}/messages`, agent, { q: { limit: C.limit, order: 'latest' } });
-      if (!r.alive()) return;
+    const kept = !C.run && C.limit === 150 ? keptMsgs(agent, sid) : null;
+    const show = j => {
       const msgs = j.messages || [];
       if (!C.run) {
         C.items = toItems(msgs, ctx.row);
@@ -346,10 +365,25 @@ export function openChat(A, r, host, ctx) {
       }
       C.more = msgs.length >= C.limit;
       loaded = true; C.stick = true; paint();
+    };
+    // kept messages show at once; otherwise the page keeps its name, agent and message box, and a thin line moves under
+    // the bar until the messages arrive (no grey shapes); after 8 s a line says the box is slow
+    if (kept) show(kept);
+    else if (!C.run) {
+      tin.innerHTML = ''; host.classList.add('cx-wait');
+      setTimeout(() => { if (host.classList.contains('cx-wait') && r.alive() && !tin.querySelector('.cx-slow-say')) tin.innerHTML = '<p class="cx-slow-say" role="status">Still opening. The AI box is slow to answer right now.</p>'; }, 8000);
+    }
+    try {
+      const j = await (C.limit === 150 ? fetchMsgs(A, agent, sid, C.limit) : A.h(`/sessions/${encodeURIComponent(sid)}/messages`, agent, { q: { limit: C.limit, order: 'latest' } }));
+      host.classList.remove('cx-wait', 'cx-slow');
+      if (!r.alive()) return;
+      const same = kept && (kept.messages || []).length === (j.messages || []).length && JSON.stringify((kept.messages || []).slice(-1)) === JSON.stringify((j.messages || []).slice(-1));
+      if (!same) { const keepScroll = kept ? C.stick : true; show(j); C.stick = keepScroll; }
       A.ui('/thinking', { q: { session: sid } }).then(t => { let n = 0; for (const x of t?.items || []) { const u = C.items.findIndex(it => it.k === 'u' && it.text && x.u && it.text.trim() === String(x.u).trim()); const a = u >= 0 ? C.items.slice(u + 1).find(it => it.k === 'a') : null; if (a && !a.think && x.think) { a.think = x.think; n++; } } if (n && r.alive()) paint(); }).catch(() => {});
       A.h(`/sessions/${encodeURIComponent(sid)}/latest-descendant`, agent).then(d => { const id = d?.id || d?.session_id || d?.session?.id; if (id && id !== sid && r.alive()) { C.newer = id; paint(); } }).catch(() => {});
     } catch (e) {
-      if (!r.alive()) return;
+      host.classList.remove('cx-wait');
+      if (!r.alive() || (kept && e.status !== 404)) return;
       tin.innerHTML = e.status === 404 ? `<div class="empty"><span class="icbox">${icon('chat')}</span><b>This chat is gone.</b><small>It may have been deleted. Pick another chat or start a new one.</small></div>` : A.fail('this chat', e);
       return;
     }
@@ -357,7 +391,6 @@ export function openChat(A, r, host, ctx) {
     secretsCheck();
     A.ui('/local-browser/status', { q: { session: sid } }).then(s => { browser = { linked: !!(s && (s.session === true || s.session?.linked || (s.session && s.session.id))), connected: !!s?.connected }; comp.update(); }).catch(() => {});
   }
-  const skeleton = () => `<div class="cx-sk"><div class="cx-u"><span class="sk" style="width:min(340px,70%);height:44px;border-radius:12px"></span></div>${[0, 1].map(() => `<div class="cx-a"><span class="av" style="--sz:28px;background:var(--sunk)"></span><div class="cx-ab"><span class="sk" style="width:30%"></span><span class="sk" style="width:85%"></span><span class="sk" style="width:65%"></span></div></div>`).join('')}</div>`;
 
   // ---------- sending ----------
   const compose = p => {

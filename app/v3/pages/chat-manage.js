@@ -6,13 +6,14 @@
 //   POST /sessions/import {sessions}, /sessions/<id>/messages (the peek)
 import { icon } from '../icons.js';
 import { esc, n0, when, sentence, plural } from '../fmt.js';
+import { plainTitle } from './chat-people.js';
 import { head, stats, scopes, sk, skHead, skStats, empty, tag } from '../ui.js';
 import { AUTO, srcName, listMenu, dialog } from './chat-ui.js';
 import { toItems } from './chat-thread.js';
 import { reply } from './chat-md.js';
 
 const M = { scope: 'chats', q: '', sources: [], order: 'recent', shown: 50, peek: null, picked: new Set(), last: null };
-const strip = s => String(s || '').replace(/^\[Use these tools for this:[^\]]*\]\s*/, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim();
+const strip = s => plainTitle(String(s || '').replace(/^\[Use these tools for this:[^\]]*\]\s*/, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '')).trim();
 
 export async function renderManage(A, r, el, actions) {
   document.documentElement.classList.remove('full');

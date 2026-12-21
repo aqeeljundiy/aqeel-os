@@ -199,3 +199,9 @@ label.md-pick-r > span { flex: 1; }
   #mdBasis { width: 100%; display: flex; }
   #mdBasis button { flex: 1; white-space: nowrap; justify-content: center; padding: 0 8px; }
 }
+
+/* round 8: the maker's logo leads each account, its pool and its limits card */
+.md-nl { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.md-nl > .two { flex: 1; min-width: 0; }
+.md-acct-h > .chl { margin-right: 4px; }
+.md-mbtn > .chl { margin-left: -2px; }

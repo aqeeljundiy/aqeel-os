@@ -4,6 +4,7 @@
 // Data (old front end pages.js PAGES.usage; server ledger.mjs): /ui/usage/ledger?days=N[&agent=], /ui/usage?days=N,
 // /ui/usage/savings, PUT /ui/usage/budget {agent, tokens}, /ui/fx.
 import { icon } from '../icons.js';
+import { brandLogo } from '../cues.js';
 import { esc, big, pct, dm, words, n0, plural, listWords } from '../fmt.js';
 import { head, stats, chg, seg, icbtn, empty, skHead, skStats, sk, tag, wireSort } from '../ui.js';
 import { usd } from './lib.js';
@@ -87,7 +88,7 @@ export async function render(A, r, el) {
     const sv = savings(S);
     const models = (L.model || []).slice().sort((a, b) => b.usd - a.usd);
     const side = [
-      box('By model.', models.length ? hbars(models.slice(0, 5).map(m => [esc(modelName(m.name)), m.usd, `${plural(m.calls, 'call')}, ${big(m.tokens)} tokens`]), money) : '<p class="sy-empty-line">No calls.</p>'),
+      box('By model.', models.length ? hbars(models.slice(0, 5).map(m => [`<span class="sy-lg">${brandLogo(m.name, 16)}<span>${esc(modelName(m.name))}</span></span>`, m.usd, `${plural(m.calls, 'call')}, ${big(m.tokens)} tokens`]), money) : '<p class="sy-empty-line">No calls.</p>'),
       box('You today.', meToday(), {}),
       box('By person.', (L.person || []).length ? hbars((L.person || []).slice().sort((a, b) => b.usd - a.usd).slice(0, 6).map(p => [esc(p.key === '_work' ? 'Schedules and background work' : p.name), p.usd, plural(p.calls, 'call')]), money) : '<p class="sy-empty-line">No calls.</p>'),
     ];

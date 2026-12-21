@@ -41,6 +41,62 @@ export function chLogo(id, size = 32, name = '') {
   return `<span class="chl${size >= 40 ? ' lg' : ''}" style="--sz:${size}px;--c:${k[2]}" role="img" aria-label="${esc(k[0])}">${markSvg(k[1])}</span>`;
 }
 
+// ---------- makers' logos (round 8, boards "Apps9 aqeelOS R8 Logo Set", 21 Dec 2026) ----------
+// owner: "we could use like the logos, whether I'm using the Claude or GPT or whatever... everything is text."
+// One tile for every maker, as the channel logos: its mark in white on its own colour. 32 in lists, 24 in rows and menus,
+// 16 inside a button. A name with no mark gets a plain icon on grey, never a first letter.
+// id: [name, mark, colour top, colour bottom]
+export const BRANDS = {
+  claude: ['Claude', 'claude', '#e08a6a', '#c96442'], anthropic: ['Anthropic', 'anthropic', '#2b2b2b', '#141414'],
+  openai: ['OpenAI', 'openai', '#2b2b2b', '#0a0a0a'], gemini: ['Gemini', 'googlegemini', '#4796e3', '#9177c7'],
+  openrouter: ['OpenRouter', 'openrouter', '#7a7df5', '#5154d9'], xai: ['xAI', 'x', '#2b2b2b', '#0a0a0a'],
+  deepseek: ['DeepSeek', 'deepseek', '#6c86ff', '#3d58e6'], mistral: ['Mistral', 'mistralai', '#ff7a33', '#e04a0a'],
+  huggingface: ['Hugging Face', 'huggingface', '#ffb340', '#f08c00'], copilot: ['GitHub Copilot', 'githubcopilot', '#2b2b2b', '#0a0a0a'],
+  minimax: ['MiniMax', 'minimax', '#f0587d', '#d12a55'], ollama: ['Ollama', 'ollama', '#2b2b2b', '#0a0a0a'],
+  perplexity: ['Perplexity', 'perplexity', '#33c6d9', '#1798aa'], github: ['GitHub', 'github', '#2f3237', '#16181b'],
+  notion: ['Notion', 'notion', '#2b2b2b', '#0a0a0a'], figma: ['Figma', 'figma', '#ff6a3d', '#e0401a'],
+  google: ['Google', 'google', '#5a95f5', '#2f6fdc'], drive: ['Google Drive', 'googledrive', '#3cb878', '#178a52'],
+  sheets: ['Google Sheets', 'googlesheets', '#43b765', '#23893f'], calendar: ['Google Calendar', 'googlecalendar', '#5a95f5', '#2f6fdc'],
+  gmail: ['Gmail', 'gmail', '#f05a4a', '#d03a2b'], microsoft: ['Microsoft', 'microsoft', '#6f7782', '#4a5059'],
+  n8n: ['n8n', 'n8n', '#f2668a', '#d6385f'], shopee: ['Shopee', 'shopee', '#f5684a', '#d63a1c'], python: ['Python', 'python', '#4a8bc9', '#2b6aa3'],
+};
+// words in a name, slug or model id, first match wins (the longer names first: "github copilot" before "github")
+const BRAND_WORDS = [
+  [/copilot/, 'copilot'], [/github|^git$|\bgit\b/, 'github'], [/gmail/, 'gmail'], [/google[ _-]?drive|\bdrive\b/, 'drive'],
+  [/google[ _-]?sheets?|\bsheets?\b/, 'sheets'], [/google[ _-]?calendar|gcal|\bcalendar\b/, 'calendar'],
+  [/gemini|antigravity|google-gemini|\bgemma/, 'gemini'], [/claude|anthropic[ _-]?(oauth|plan|max|pro)|\b(opus|sonnet|haiku|fable)\b/, 'claude'],
+  [/anthropic/, 'anthropic'], [/chatgpt|openai|codex|\bgpt|\bo[134](-|\b)|dall-?e|whisper/, 'openai'], [/openrouter/, 'openrouter'],
+  [/\bxai\b|x-ai|grok/, 'xai'], [/deepseek/, 'deepseek'], [/mistral|codestral|magistral/, 'mistral'], [/hugging ?face|\bhf\b/, 'huggingface'],
+  [/minimax/, 'minimax'], [/ollama/, 'ollama'], [/perplexity|sonar/, 'perplexity'], [/notion/, 'notion'], [/figma/, 'figma'],
+  [/microsoft|outlook|office ?365|onedrive|azure/, 'microsoft'], [/\bn8n\b/, 'n8n'], [/shopee/, 'shopee'], [/python/, 'python'], [/google/, 'google'],
+];
+// the maker behind a name, slug or model id ('' when none is known)
+export function brandOf(...names) {
+  for (const n of names) {
+    const s = String(n || '').toLowerCase();
+    if (!s) continue;
+    if (BRANDS[s]) return s;
+    for (const [re, id] of BRAND_WORDS) if (re.test(s)) return id;
+  }
+  return '';
+}
+// a maker's logo from any of the names given; a chat app falls back to its channel logo; anything else to a plain icon
+// on grey (fallback: the icon's name, or false for nothing at all)
+export function brandLogo(names, size = 24, fallback = 'sparkle') {
+  const list = Array.isArray(names) ? names : [names];
+  const id = brandOf(...list);
+  const sm = size < 24 ? ' sm' : '';
+  if (id) {
+    const [nm, m, a, z] = BRANDS[id];
+    return `<span class="chl br${sm}${size >= 40 ? ' lg' : ''}" style="--sz:${size}px;--c:${a};--c2:${z}" role="img" aria-label="${esc(nm)}">${markSvg(m)}</span>`;
+  }
+  const ch = list.map(n => String(n || '').toLowerCase()).find(n => KINDS[n] && n !== 'web' && n !== 'webhook' && n !== 'api_server');
+  if (ch) return chLogo(ch, size).replace('class="chl', `class="chl${sm}`);
+  if (!fallback) return '';
+  return `<span class="chl gen${sm}" style="--sz:${size}px" aria-hidden="true">${icon(fallback)}</span>`;
+}
+export const brandName = (...names) => BRANDS[brandOf(...names)]?.[0] || '';
+
 // ---------- agent pictures ----------
 export const PALETTE = { blue: ['Blue', '#2f7bff', '#0a3f8f'], orange: ['Orange', '#ff9a3d', '#d9480f'], green: ['Green', '#2fc08b', '#117a5b'], violet: ['Violet', '#8b7bff', '#4c3fc4'],
   pink: ['Pink', '#ff6b8a', '#c0354f'], teal: ['Teal', '#2ec4d6', '#0e7490'], gold: ['Gold', '#f5b83d', '#b7791f'], slate: ['Slate', '#8a97b3', '#46526b'] };

@@ -5,6 +5,7 @@
 // /ui/addons. Changes: POST /ui/connections/{level,add,remove,owner,disconnect}, /ui/mcp/start-signin,
 // /ui/{google,microsoft}/{connect,check} and DELETE .../account, POST /ui/slack/connect, POST /ui/connected-accounts/add,
 // /hapi/mcp/servers, POST|DELETE /ui/addons/block.
+import { brandLogo } from '../cues.js';
 import { icon } from '../icons.js';
 import { esc, plural, wordsLow, words, ago, dm } from '../fmt.js';
 import { head, card, btn, tag, empty, note, skHead, skLines, table, scopes, seg, kv, field } from '../ui.js';
@@ -12,6 +13,8 @@ import { bar, dot, Count } from './lib.js';
 import { logo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, remark, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord } from './abilities-kit.js';
 
 const TYPES = [['need', 'Needs you'], ['all', 'All'], ['app', 'Apps'], ['account', 'Logins'], ['skill', 'Skills'], ['plugin', 'Plugins'], ['key', 'Keys']];
+// round 8: the plain icon a connection shows when its app has no logo of its own
+const KIND_IC = { skill: 'sparkle', plugin: 'bolt', key: 'key', account: 'key' };
 const KIND = { app: 'App', account: 'Login', skill: 'Skill', plugin: 'Plugin', key: 'Key' };
 const LV = { read: 'Read only', edit: 'Can edit', draft: 'Ask first', full: 'Can use', on: 'On', off: 'Off' };
 // round 4: Google showed "Rejected by Google" with a green Saved tag while the headline said none needs you. A connection whose
@@ -47,11 +50,11 @@ export async function render(A, r, el) {
     const title = need.length ? `${words(need.length)} ${need.length === 1 ? 'connection needs' : 'connections need'} you.` : `${Count(rows.length, 'connection')}, and none needs you.`;
     const sub = 'Everything an agent can reach: apps, logins it uses as you, skills, plugins and keys. Open one to choose which agents may use it and how much.';
     const tbl = pool.length ? table([{ l: 'Connection' }, { l: 'Kind', mid: 1 }, { l: 'Belongs to', mid: 1 }, { l: 'Shared with', mid: 1 }, { l: 'State', end: 1 }],
-      pool.map(x => ({ a: `data-open="${esc(x.key)}" tabindex="0"`, cls: 'click', c: [`<span class="who">${logo(x.service || nameOf(x), 28)}<span class="two"><span>${esc(nameOf(x))}</span><small>${esc(dot(plainName(x.what || x.service || '')).replace(/\.$/, ''))}</small></span></span>`, KIND[x.type] || esc(x.type), esc(x.owner ? A.agentName(x.owner) : x.ownerName || 'Nobody'), esc(shared(x)), stTag(x)] })))
+      pool.map(x => ({ a: `data-open="${esc(x.key)}" tabindex="0"`, cls: 'click', c: [`<span class="who">${logo([x.service, nameOf(x)], 28, KIND_IC[x.type] || 'bolt')}<span class="two"><span>${esc(nameOf(x))}</span><small>${esc(dot(plainName(x.what || x.service || '')).replace(/\.$/, ''))}</small></span></span>`, KIND[x.type] || esc(x.type), esc(x.owner ? A.agentName(x.owner) : x.ownerName || 'Nobody'), esc(shared(x)), stTag(x)] })))
       : `<div class="card-body">${empty(S.q ? `Nothing matches ${esc(S.q)}.` : 'Nothing here yet.', S.q ? 'Try fewer letters.' : 'Add an app, a login or a key to start.', 'link')}</div>`;
     el.innerHTML = head(esc(title), sub)
       + ctl(scopes('cx', TYPES.filter(([k]) => k === 'all' || cnt(k)).map(([k, l]) => [k, l, cnt(k)]), S.t), ctlSearch('Find a connection', S.q))
-      + (need.length ? card('Needs you.', `<div class="ch-rows">${need.map(x => line(logo(x.service || nameOf(x), 28), esc(x.status === 'signin' ? `${nameOf(x)} needs a new sign-in.` : refused(x) ? `${nameOf(x)} is not working.` : `${nameOf(x)} waits for your OK.`), esc(dot(plainName(x.why || x.what || '')))
+      + (need.length ? card('Needs you.', `<div class="ch-rows">${need.map(x => line(logo([x.service, nameOf(x)], 28, KIND_IC[x.type] || 'bolt'), esc(x.status === 'signin' ? `${nameOf(x)} needs a new sign-in.` : refused(x) ? `${nameOf(x)} is not working.` : `${nameOf(x)} waits for your OK.`), esc(dot(plainName(x.why || x.what || '')))
         , x.status === 'signin' ? btn('Sign In', { attrs: `data-signin="${esc(x.key)}"` }) : btn('Open', { attrs: `data-open="${esc(x.key)}"` }))).join('')}</div>`, { flush: true, right: `<span class="count">${need.length}</span>` }) : '')
       + (d.partial ? `<div class="cx-note">${note('Some agents did not answer, so this list may miss a few of their connections.', 'warn', 'cau')}</div>` : '')
       + card('Every connection.', tbl, { flush: true, right: `<span class="ch-meta">${pool.length} of ${rows.length}</span>`, cls: 'ab-cxlist' });
@@ -159,7 +162,7 @@ async function addPage(A, r, el) {
   const kind = r.arg[1] || 'address';
   const go = k => ({ catalog: A.href('abilities', 'mcp'), skill: A.href('abilities', 'skills', 'find'), plugin: A.href('abilities', 'plugins', 'browse'), key: A.href('system', 'keys') })[k] || A.href('abilities', 'logins', 'add', k);
   el.innerHTML = head(esc(`Pick what ${A.agentName(agent)} should connect to.`), 'Each kind asks only for what it needs. The connection belongs to the agent, and you choose which agents may use it.')
-    + ctl(pick.html) + `<div class="cx-add"><section class="card cx-kinds"><div class="card-head"><h3>What do you want to connect?</h3></div>${KINDS.map(([k, ic, t, s]) => `<a class="cx-kind" href="${go(k)}"${k === kind ? ' aria-current="page"' : ''}><span class="icbox">${icon(ic)}</span><span class="two ab-grow"><span>${t}</span><small>${s}</small></span>${icon('right', 'chev')}</a>`).join('')}</section>
+    + ctl(pick.html) + `<div class="cx-add"><section class="card cx-kinds"><div class="card-head"><h3>What do you want to connect?</h3></div>${KINDS.map(([k, ic, t, s]) => `<a class="cx-kind" href="${go(k)}"${k === kind ? ' aria-current="page"' : ''}>${['google', 'slack', 'microsoft'].includes(k) ? brandLogo(k, 32) : `<span class="icbox">${icon(ic)}</span>`}<span class="two ab-grow"><span>${t}</span><small>${s}</small></span>${icon('right', 'chev')}</a>`).join('')}</section>
       <div class="stack" id="cx-form">${`<div class="card">${skLines(5)}</div>`}</div></div>`;
   const box = el.querySelector('#cx-form');
   wireCtl(el, { pick });

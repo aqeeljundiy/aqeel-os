@@ -46,7 +46,7 @@ test('channels: no tiles under the list; one last row and the bar button open on
 
 test('top bar: one main action, the rest in ⋯, one Watch button, then the bell', () => {
   const f = read('frame.js'), css = read('aqeelos.css');
-  assert.match(f, /const others = acts\.filter\(k => k !== wmain\);/);
+  assert.match(f, /const others = wmain \? plain\.filter\(k => k !== wmain\) : \[\];/);
   assert.match(f, /others\.forEach\(k => k\.classList\.add\('fit-hide'\)\)/);
   assert.doesNotMatch(f, /'Box screen'/);
   assert.match(f, /aria-label="Watch an agent work"/);
@@ -65,4 +65,61 @@ test('opening another chat keeps the list and its scroll, and does not replay th
 
 test('a count in the More sheet sits at the right edge of its row, not in the middle', () => {
   assert.match(read('aqeelos.css'), /\.more-sheet \.ms-n \{ flex: none; margin-left: auto;/);
+});
+
+test('the top bar never folds a picker or a menu: the chat keeps its agent picker and one ⋯ (owner, 21 Dec 2026)', () => {
+  assert.match(read('frame.js'), /const plain = acts\.filter\(k => !k\.matches\('\[aria-haspopup\], \.icbtn'\)\);/);
+});
+
+test('the loading bars show in dark mode', () => {
+  assert.match(read('aqeelos.css'), /html\.dark \.sk \{ background: linear-gradient\(90deg, #ffffff0f/);
+});
+
+test('first loads: the loading note floats and takes no room, and the page fades in when it arrives (owner, 21 Dec 2026)', () => {
+  const css = read('aqeelos.css'), snap = read('snap.js');
+  assert.match(css, /\.page-wait \{ position: absolute; z-index: 15;/);
+  assert.match(snap, /page\.classList\.add\('page-in'\)/);
+  assert.match(css, /\.page\.page-in \{ animation: page-in \.2s/);
+});
+
+test('opening a chat says so with the spinner and the agent picture, and scrollbars are the app\'s own (owner, 21 Dec 2026)', () => {
+  const t = read('pages/chat-thread.js'), css = read('aqeelos.css');
+  // round 8 (owner, 21 Dec 2026) replaced the spinner line and grey shapes with kept messages and a thin moving line;
+  // the slow line stays (tested below)
+  assert.match(t, /Still opening\. The AI box is slow to answer right now\./);
+  assert.match(css, /\* \{ scrollbar-width: thin; scrollbar-color: var\(--ring2\) transparent; \}/);
+});
+
+// ---------------- round 8 (owner, 21 Dec 2026): logos instead of names, chats open without grey bars
+test('round 8: one logo lookup knows the real account and model names', async () => {
+  const m = await import('../app/v3/cues.js');
+  for (const [n, id] of [['Opus 5.5[1m]', 'claude'], ['GPT 6 Luna', 'openai'], ['Aqeel AntiGravity.', 'gemini'], ['openai-codex', 'openai'], ['mcp_github_create_issue', 'github'], ['Mixture of Agents', '']])
+    assert.equal(m.brandOf(n), id, n);
+  assert.match(m.brandLogo('claude', 16), /class="chl br sm"/);
+  assert.match(m.brandLogo('Mixture of Agents', 32, 'users'), /class="chl gen"/);
+  assert.equal(m.brandLogo('Mixture of Agents', 16, false), '');
+});
+test('round 8: Models, the message box, steps, Abilities, Schedules, usage and the bell use the logos', () => {
+  assert.match(read('pages/models.js'), /md-nl">\$\{mark\(s, 32\)\}/);
+  assert.match(read('pages/models-add.js'), /brandLogo\(\[p\.id, p\.name\], 32, 'key'\)/);
+  assert.match(read('pages/chat-composer.js'), /cmd-group cx-mgh">\$\{brandLogo/);
+  assert.match(read('pages/chat-thread.js'), /brandOf\(s\.tool\) \? brandLogo\(s\.tool, 24\)/);
+  assert.match(read('pages/abilities-kit.js'), /export const logo = \(name, size = 32, fallback = 'bolt'\) => brandLogo/);
+  assert.match(read('pages/schedules.js'), /c-to"><span class="au-logo">\$\{whereLogo\(j\.deliver\)\}/);
+  assert.match(read('pages/usage.js'), /brandLogo\(m\.name, 16\)/);
+  assert.match(read('frame.js'), /noteMark\(x\) \|\|/);
+});
+test('round 8: a chat opens from kept messages, loads before the click, and shows no grey bars while it waits', () => {
+  const t = read('pages/chat-thread.js'), c = read('pages/chat.js');
+  assert.match(t, /if \(kept\) show\(kept\);/);
+  assert.match(c, /prefetchChat\(A, a, id\.join\('\|'\)\)/);
+  assert.doesNotMatch(t, /const skeleton = /);
+  assert.match(t, /Still opening\. The AI box is slow to answer right now\./);
+});
+test('chat titles drop sender codes, picture lines and chat-app marks (owner, 21 Dec 2026: "[xvr|1339820731] paxel small *")', async () => {
+  const { plainTitle } = await import('../app/v3/pages/chat-people.js');
+  assert.equal(plainTitle('[xvr|1339820731] paxel small *tolong cek'), 'paxel small tolong cek');
+  assert.equal(plainTitle('*Total* 2 * 3 = 6'), 'Total 2 * 3 = 6');
+  assert.match(read('pages/chat.js'), /sentence\(plainTitle\(s\.title\) \|\| plainTitle\(s\.preview\)/);
+  assert.match(read('pages/chat-manage.js'), /const strip = s => plainTitle\(/);
 });
