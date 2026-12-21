@@ -1515,6 +1515,9 @@ html.dark .sk { background: linear-gradient(90deg, #ffffff0f 0%, #ffffff1f 50%, 
   .sy-act .r .sy-fold { position: relative; z-index: 1; }
   .tbl tr.grp td { height: 44px; }
   .tbl tr.grp button { height: 44px; width: 100%; }
+  /* round 11 (22 Dec 2026): only the fold button spans the row; a folder's "⋯" stays 44 square (it took the whole row
+     and squeezed the folder name to nothing on Schedules) */
+  .tbl tr.grp .icbtn { width: 44px; flex: none; }
   /* chip rows on Abilities pages wrap onto a second line instead of running past the screen edge */
   .ab-ctl > .scopes { flex-wrap: wrap; overflow: visible; }
   .drawer-foot { flex-wrap: wrap; }

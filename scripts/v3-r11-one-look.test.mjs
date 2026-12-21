@@ -63,3 +63,8 @@ test('on a phone every table head is 44 high', () => {
   const phone = css.slice(css.indexOf('/* phones: every control a thumb can hit'), css.indexOf('/* phones: every control a thumb can hit') + 700);
   assert.match(phone, /  \.tbl th \{ height: 44px; \}/);
 });
+
+test('on a phone a folder row keeps its name: only the fold button spans the row, its "⋯" stays 44 square', () => {
+  const phone = css.slice(css.indexOf('/* round 10 (21 Dec 2026, checker lane E)'));
+  assert.match(phone, /\.tbl tr\.grp button \{ height: 44px; width: 100%; \}\n[^\n]*\n[^\n]*\n  \.tbl tr\.grp \.icbtn \{ width: 44px; flex: none; \}/);
+});
