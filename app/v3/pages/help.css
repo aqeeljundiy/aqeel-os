@@ -125,3 +125,5 @@
   .hp-row:has(> .hp-v > .btn:first-child) { align-items: start; }
   .hp-row:has(> .hp-v > .btn:first-child) > .hp-k { line-height: 32px; }
 }
+/* round 9: a maker's logo in a menu keeps its size (the menu's label rule gives every other span flex: 1) */
+.pop-item > span.chl.chl:not(.two) { flex: none; overflow: visible; }

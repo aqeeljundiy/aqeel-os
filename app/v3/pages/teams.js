@@ -7,8 +7,10 @@ import { icon } from '../icons.js';
 import { esc, words, wordsLow, listWords, n0, dm, clock } from '../fmt.js';
 import { head, tag, btn, toggle, empty, skHead, sk } from '../ui.js';
 import { box, rows, kvRows, pick, wireMenus, lead } from './system-lib.js';
+import { brandLogo } from '../cues.js';
 
-const ids = p => [...(p.telegram_names || []).map(n => '@' + n), ...(p.telegram || []).map(n => 'Telegram ' + n), ...(p.whatsapp || [])];
+// round 9: the ids sit under their app's logo instead of the app's name
+const idsHtml = p => { const tg = [...(p.telegram_names || []).map(n => '@' + n), ...(p.telegram || [])], wa = p.whatsapp || []; return [[tg, 'telegram'], [wa, 'whatsapp']].filter(([l]) => l.length).map(([l, k]) => `<span class="sy-lg">${brandLogo(k, 16)}<span>${esc(l.join(', '))}</span></span>`).join('') || 'No ids yet.'; };
 const list = v => String(v || '').split(',').map(x => x.trim()).filter(Boolean);
 // the person alerts reach by default, never "the owner": "you" when they are the one reading, else their name
 const youOf = (A, D) => { const nm = D?.owner?.name, me = A.me?.role === 'owner' || !nm; return { you: me ? 'you' : nm, Your: me ? 'Your' : nm + '’s', your: me ? 'your' : nm + '’s' }; };
@@ -31,7 +33,7 @@ export async function render(A, r, el) {
     const title = !T.length ? `No teams yet, so every alert about the ${wordsLow(all)} agents reaches ${Y.you}.`
       : `${words(T.length)} ${T.length === 1 ? 'team shares' : 'teams share'} ${covered.size === all ? 'the ' + wordsLow(all) : wordsLow(covered.size) + ' of the ' + wordsLow(all)} agents${al.channel ? `, and alerts reach ${Y.you} on ${(ch?.name || al.channel).replace(/ \(main\)$/, '')}` : ''}.`;
     const sub = `A team looks after some agents. When a fix for one of them needs a person, the team’s contact hears it; everything else reaches ${Y.you}.`;
-    const ownerCard = box(`${Y.Your} contact.`, o.name ? kvRows([['Name', esc(o.name)], ['Known as', esc(ids(o).join(', ') || 'No ids yet.')]]) : `<p class="sy-empty-line" style="padding:0">aqeelOS does not know ${Y.your} Telegram or WhatsApp ids yet. Add them so alerts reach ${Y.you}.</p>`, { right: admin ? btn(o.name ? 'Edit' : 'Add', { attrs: 'id="t-owner"' }) : '' });
+    const ownerCard = box(`${Y.Your} contact.`, o.name ? kvRows([['Name', esc(o.name)], ['Known as', `<span class="sy-ids">${idsHtml(o)}</span>`]]) : `<p class="sy-empty-line" style="padding:0">aqeelOS does not know ${Y.your} Telegram or WhatsApp ids yet. Add them so alerts reach ${Y.you}.</p>`, { right: admin ? btn(o.name ? 'Edit' : 'Add', { attrs: 'id="t-owner"' }) : '' });
     const teamCards = T.length ? T.map((t, i) => box(esc(t.name) + '.', kvRows([
       ['Members', esc(listWords((t.members || []).map(m => m.name)) || 'Nobody yet.')],
       ['Agents', esc(listWords((t.agents || []).map(name)) || 'None yet.')],

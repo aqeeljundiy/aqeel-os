@@ -9,6 +9,7 @@ import { icon } from '../icons.js';
 import { esc, ago, dm, clock, words, wordsLow, plural, n0, bytes, sentence } from '../fmt.js';
 import { head, stats, tag, btn, icbtn, empty, skHead, skStats, sk, scopes, seg } from '../ui.js';
 import { dot } from './lib.js';
+import { brandLogo } from '../cues.js';
 import { box, rows, lead, money, loadRate, hbars, failRow, copy, logLine } from './system-lib.js';
 import { statuses, agentState, gbOf } from './box-lib.js';
 
@@ -74,7 +75,7 @@ export async function render(A, r, el) {
     ]);
 
     // needs you: issues that wait on a person, and account problems of aqeelOS itself
-    const needRows = [...(self?.problems || []).map(p => ({ lead: lead('warn', 'cau'), main: esc(dot(unbracket(p.title))), sub: esc(plainLine(p.text)), right: btn(p.kind === 'account' ? 'Open Models' : 'Open', { href: p.kind === 'account' ? A.href('models') : A.href('system', 'health') }) })),
+    const needRows = [...(self?.problems || []).map(p => ({ lead: (p.kind === 'account' && p.account ? brandLogo([p.account.kind, p.account.provider, p.account.key, p.account.name], 20, false) : '') || lead('warn', 'cau'), main: esc(dot(unbracket(p.title))), sub: esc(plainLine(p.text)), right: btn(p.kind === 'account' ? 'Open Models' : 'Open', { href: p.kind === 'account' ? A.href('models') : A.href('system', 'health') }) })),
       ...need.map(i => ({ lead: lead('warn', 'cau'), main: esc(ttl(i)), sub: esc(plainLine([i.agentName, i.question || i.need].filter(Boolean).join('. '))), right: `${btn('Check Again', { attrs: `data-retry="${esc(i.id)}"` })}${icbtn('more', 'More', { attrs: `data-imenu="${esc(i.id)}"` })}` }))];
     const needCard = box('Needs you.', needRows.length ? rows(needRows) : `<div class="sy-boxline">${lead('check', 'pos')}<span>Nothing waits for you. The fixer handles what it can by itself.</span></div>`, { flush: true, right: needRows.length ? tag(String(needRows.length), 'cau') : '' });
 

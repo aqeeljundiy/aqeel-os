@@ -314,3 +314,7 @@
 .sy-split > .stack:last-child .sy-save { grid-template-columns: minmax(0, 1fr); }
 .sy-after { margin-top: 16px; }
 .sy-lg { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+/* round 9: Telegram and WhatsApp ids, each under its app's logo */
+.sy-ids { display: inline-flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+/* round 9: a maker's logo in a menu keeps its size (the menu's label rule gives every other span flex: 1) */
+.pop-item > span.chl.chl:not(.two) { flex: none; overflow: visible; }

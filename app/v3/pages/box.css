@@ -225,3 +225,7 @@
   .tbl.bx-keys .bx-end { justify-content: flex-start; flex-wrap: wrap; }
   .tbl.bx-keys .btn { min-height: 44px; }
 }
+/* round 9: each channel's app logo before the names */
+.bx-chs { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.bx-lgs { display: inline-flex; gap: 4px; flex: none; }
+.bx-lgs:empty { display: none; }

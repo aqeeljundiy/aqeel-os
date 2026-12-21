@@ -9,6 +9,7 @@ import { icon } from '../icons.js';
 import { esc, dmy, words, initials, toneOf, n0, big, listWords } from '../fmt.js';
 import { head, tag, btn, icbtn, toggle, empty, skHead, sk } from '../ui.js';
 import { lower } from './lib.js';
+import { brandLogo } from '../cues.js';
 import { box, rows, pick, wireMenus, copy } from './system-lib.js';
 
 const LEVEL = { chat: 'Can chat', edit: 'Can edit', owner: 'Owner' };
@@ -179,7 +180,7 @@ async function editAccess(A, d, id, again) {
   };
   const dr = A.drawer({ title: `Edit access for ${esc(u.name)}.`, sub: esc(u.email || u.username || ''), body: body(), foot: `<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn('Save', { kind: 'dark', attrs: 'id="sy-save"' })}` });
   const redraw = () => { dr.querySelector('.drawer-body').innerHTML = body(); };
-  A.h('/model/options').then(o => { opts = (o?.providers || []).filter(p => p.authenticated !== false).flatMap(p => (p.models || []).map(m => typeof m === 'string' ? { id: m } : m)); }).catch(() => {});
+  A.h('/model/options').then(o => { opts = (o?.providers || []).filter(p => p.authenticated !== false).flatMap(p => (p.models || []).map(m => ({ ...(typeof m === 'string' ? { id: m } : m), prov: p.slug || p.name }))); }).catch(() => {});
   dr.querySelector('.drawer-body').onclick = e => {
     const s = e.target.closest('[data-seg="role"] [data-v]'); if (s) { role = s.dataset.v; redraw(); return; }
     const sw = e.target.closest('.sw[data-cap]'); if (sw && !sw.disabled) { const k = sw.dataset.cap; caps.has(k) ? caps.delete(k) : caps.add(k); sw.setAttribute('aria-checked', caps.has(k)); }
@@ -188,7 +189,7 @@ async function editAccess(A, d, id, again) {
     if (name.startsWith('lvl:')) { const a = name.slice(4); return [['', 'No access'], ['chat', 'Can chat'], ['edit', 'Can edit']].map(([v, l]) => ({ label: l, on: levels[a] === v, run: () => { levels[a] = v; b.querySelector('span').textContent = l; } })); }
     if (name === 'models') {
       if (!opts.length) return [{ label: 'No model list came from the engine.', disabled: true }];
-      return [{ label: 'Every model', on: !models, run: () => { models = null; redraw(); } }, '-', ...opts.map(m => ({ label: m.label || modelName(m.id), on: !!models && models.includes(m.id), run: () => { models = models || []; models = models.includes(m.id) ? models.filter(x => x !== m.id) : [...models, m.id]; if (!models.length) models = null; redraw(); } }))];
+      return [{ label: 'Every model', on: !models, run: () => { models = null; redraw(); } }, '-', ...opts.map(m => ({ label: m.label || modelName(m.id), av: brandLogo([m.id, m.prov], 16, false), on: !!models && models.includes(m.id), run: () => { models = models || []; models = models.includes(m.id) ? models.filter(x => x !== m.id) : [...models, m.id]; if (!models.length) models = null; redraw(); } }))];
     }
   });
   dr.querySelector('#sy-save').onclick = async e => {

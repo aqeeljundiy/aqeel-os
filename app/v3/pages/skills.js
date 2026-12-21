@@ -10,6 +10,7 @@ import { head, card, btn, tag, empty, note, skHead, skLines, table, toggle, scop
 import { bar, dot, Count } from './lib.js';
 import { linkTabs, agentPick, abAgent, radios, wireFolds, line, drawerOf, remark, ctl, ctlSearch, wireCtl, friendly, nameWithSlug, sharedWord } from './abilities-kit.js';
 import { md } from '../md.js';
+import { brandLogo } from '../cues.js';
 
 const pretty = s => { const t = String(s || 'other').replace(/[-_]+/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
 const builtIn = s => s.provenance === 'bundled' || s.source === 'builtin';
@@ -255,7 +256,7 @@ async function find(A, r, el, agent, mine, tabsHtml) {
       el.querySelector('#hub-cats').innerHTML = cats.length > 1 ? scopes('hubc', [['popular', 'Popular'], ...cats.map(c => [c, pretty(c), res.filter(x => x.category === c).length])], S.hub.cat) : '';
       const shown = res.filter(x => S.hub.cat === 'popular' || x.category === S.hub.cat);
       el.querySelector('#hub-q').placeholder = j.total ? `Search ${Number(j.total).toLocaleString('en-US')} skills` : 'Search skills';
-      list.innerHTML = shown.length ? shown.map(x => { const got = inst[x.identifier] || has.has(x.name); return `<button type="button" class="card hub-card" data-hub="${esc(x.identifier)}"><span class="hub-top"><b>${nameWithSlug(x.name)}</b>${got ? tag('Installed', 'pos') : `<span class="btn btn-sm">Install</span>`}</span><span class="hub-say">${esc(dot(x.description || ''))}</span><small>${esc([x.trust_level === 'official' ? 'aqeelOS catalog' : pretty(x.source), x.installs ? `${Number(x.installs).toLocaleString('en-US')} installs` : ''].filter(Boolean).join(', '))}</small></button>`; }).join('')
+      list.innerHTML = shown.length ? shown.map(x => { const got = inst[x.identifier] || has.has(x.name); return `<button type="button" class="card hub-card" data-hub="${esc(x.identifier)}"><span class="hub-top"><b>${nameWithSlug(x.name)}</b>${got ? tag('Installed', 'pos') : `<span class="btn btn-sm">Install</span>`}</span><span class="hub-say">${esc(dot(x.description || ''))}</span><small class="ab-src">${x.trust_level === 'official' ? '' : brandLogo(x.source, 16, false)}${esc([x.trust_level === 'official' ? 'aqeelOS catalog' : pretty(x.source), x.installs ? `${Number(x.installs).toLocaleString('en-US')} installs` : ''].filter(Boolean).join(', '))}</small></button>`; }).join('')
         : `<div class="card hub-none">${empty(S.hub.q ? `No skill matches ${esc(S.hub.q)}.` : 'The catalog is empty.', `Try fewer words, or ask ${esc(name)} to learn one from a chat.`, 'search')}</div>`;
     } catch (e) { if (my === seq) list.innerHTML = `<div class="hub-none">${A.fail('the catalog', e)}</div>`; }
   };

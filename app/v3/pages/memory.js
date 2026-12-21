@@ -9,6 +9,7 @@ import { esc, ago as ago0, bytes, sentence } from '../fmt.js';
 const ago = v => ago0(v).replace(/^1 days ago$/, '1 day ago');   // fmt.ago says "1 days ago"
 import { head, tag, btn, card, empty, sk, skHead, skLines } from '../ui.js';
 import { arr } from './lib.js';
+import { brandLogo } from '../cues.js';
 import { agentHome, readText, writeText, splitNotes, joinNotes, byteLen, showingBtn, pickedAgent, rememberAgent } from './agents-lib.js';
 
 const FILES = [['MEMORY.md', 'memory', n => `What ${n} has learned.`], ['USER.md', 'user', n => `What ${n} knows about you.`]];
@@ -60,7 +61,7 @@ export async function render(A, r, el) {
       if (mem?._err) return card('Memory provider.', `<p class="card-note">The AI box did not list its memory providers. The built-in notes above still work.</p>`);
       const ps = arr(mem, 'providers'), act = mem?.active || '';
       const st = p => p.status === 'ready' ? ['Ready', 'grey'] : p.status === 'needs_config' ? ['Needs a key', 'cau'] : ['Not installed', 'grey'];
-      const row = (key, ttl, sub, tags, acts) => `<div class="r"><span class="two"><span>${esc(ttl)}</span><small>${esc(sub)}</small></span><span class="ag-acts">${tags}${acts}</span></div>`;
+      const row = (key, ttl, sub, tags, acts) => `<div class="r">${brandLogo(key, 32, key ? 'sparkle' : 'doc')}<span class="two"><span>${esc(ttl)}</span><small>${esc(sub)}</small></span><span class="ag-acts">${tags}${acts}</span></div>`;
       return card('Memory provider.', `<div class="rows">${row('', 'Built in.', 'The notes above, kept in files on the AI box.', act ? '' : tag('Active', 'pos'), act ? `<button class="btn btn-sm" type="button" data-use="">Use It</button>` : '')}
         ${ps.map(p => row(p.name, sentence(pretty(p.name)), p.description || '', p.name === act ? tag('Active', 'pos') : tag(...st(p)), p.name === act ? `<button class="btn btn-sm" type="button" data-setup="${esc(p.name)}">Settings</button>` : p.status === 'ready' ? `<button class="btn btn-sm" type="button" data-use="${esc(p.name)}">Use It</button>` : `<button class="btn btn-sm" type="button" data-setup="${esc(p.name)}">Set Up</button>`)).join('')}</div>`, { flush: true, right: '<span class="card-note">Another memory works next to the notes.</span>' });
     };
