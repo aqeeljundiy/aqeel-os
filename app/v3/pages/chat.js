@@ -386,7 +386,8 @@ export async function render(A, r, el) {
     clearInterval(tick); clearTimeout(S.lt); chat && chat.leave(); screenContext(null);
     A.commands = (A.commands || []).filter(c => c !== useMine);
     const cr = document.querySelector('#crumb'); if (cr) { cr.onclick = null; cr.removeAttribute('title'); }
-    if (!A._chatHop) html.classList.remove('cx-on', 'cx-thread');   // a hop to another chat keeps the layout (app.js)
+    // a hop to another chat keeps the layout; leaving Chat drops it only when the next page clears this one (app.js swapNow)
+    if (!A._chatHop) A._afterClear = () => html.classList.remove('cx-on', 'cx-thread');
     const bar = document.querySelector('#bar-extra'); if (bar) bar.onclick = null;
   };
 }

@@ -170,7 +170,7 @@
 /* Teams */
 .sy-faces { display: inline-flex; gap: 4px; }
 .sy-fixgrid { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 12px 16px; align-items: center; font-size: 13px; }
-.sy-fixgrid .input { height: 32px; }
+.sy-fixgrid .input { height: 36px; }
 .sy-fixgrid > span { color: var(--ink2); }
 /* round 3: on the phone the number fields are as tall as the select beside them */
 @media (max-width: 640px) { .sy-fixgrid { grid-template-columns: minmax(0, 1fr) 128px; } .sy-fixgrid .input { height: 44px; } }

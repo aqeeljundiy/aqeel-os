@@ -93,7 +93,7 @@ kbd { font: inherit; font-size: 11px; color: var(--ink3); padding: 0 4px; border
 .bar-mark { display: none; }
 .crumb { font-size: 13px; color: var(--ink); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-actions { display: flex; align-items: center; gap: 8px; flex: none; }
-.btn { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: var(--r-btn); background: var(--card); box-shadow: 0 0 0 1px var(--ring2); font-size: 13px; white-space: nowrap; transition: box-shadow .15s, background-color .15s, transform .1s; }
+.btn { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: var(--r-btn); background: var(--card); box-shadow: 0 0 0 1px var(--ring2); font-size: 13px; color: var(--ink); white-space: nowrap; transition: box-shadow .15s, background-color .15s, transform .1s; }
 .btn:hover { background: var(--sunk); }
 .btn:active { transform: scale(.98); }
 .btn .ic { color: var(--ink2); }
@@ -490,7 +490,7 @@ dl.kv { margin: 0; display: flex; flex-direction: column; }
 .lst-acts { display: flex; gap: 8px; flex: none; }
 .lst-flts { display: contents; }
 .lst-tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.search { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; max-width: 320px; height: 32px; padding: 0 10px; border-radius: var(--r-btn); box-shadow: 0 0 0 1px var(--ring2); color: var(--ink3); transition: box-shadow .15s; }
+.search { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; max-width: 320px; height: 36px; padding: 0 10px; border-radius: var(--r-btn); box-shadow: 0 0 0 1px var(--ring2); color: var(--ink3); transition: box-shadow .15s; }
 .search:focus-within { box-shadow: 0 0 0 2px var(--blue); }
 .search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font: inherit; font-size: 13px; color: var(--ink); }
 .flt-k { color: var(--ink3); }
@@ -660,7 +660,7 @@ select.input { appearance: none; padding-right: 32px; background: var(--card) ur
   .bar-mark { display: grid; place-items: center; width: 44px; height: 44px; margin-left: -8px; }
   .lnk-btn { min-height: 44px; }
   .search input, .input, input.input, select.input, textarea { font-size: 16px; }
-  .tbl th[data-sort] { height: 44px; }
+  .tbl th { height: 44px; }
 }
 @media (max-width: 640px) {
   .lst-flts { display: flex; gap: 8px; flex: 1 1 100%; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
@@ -1000,7 +1000,7 @@ html.dark .nav-pill { background: #ffffff12; }
 html.dark .bnr-x:hover { background: #ffffff14; }
 
 /* a small button for rows, drawers and banners (24 to 28 px) */
-.btn-sm { height: 28px; padding: 0 10px; font-size: 12px; gap: 6px; }
+.btn-sm { height: 28px; padding: 0 12px; font-size: 12px; gap: 6px; }
 .btn-sm .ic { width: 14px; height: 14px; }
 .grow { flex: 1; }
 
@@ -1415,7 +1415,8 @@ html.rail .nav-item > .count, html.rail .nav-item > .count.hot { display: none !
 
 /* ---------- the UI audit of 21 Dec 2026 (impeccable audit, round 6) ---------- */
 /* a button in a card head is the small one, so sibling heads keep one height (audit 9) */
-.card-head .btn { height: 28px; }
+.card-head .btn { height: 28px; padding: 0 12px; font-size: 12px; gap: 6px; }
+@media (max-width: 640px) { .card-head .btn { height: 44px; font-size: 13px; } }
 @media (max-width: 640px) {
   /* the tab bar: each tab as wide as its word plus 12 px a side, so "Automations" clears the pill's round ends instead
      of five equal tabs squeezing it; the count sits above the icon, clear of More's dots (audit 2) */
