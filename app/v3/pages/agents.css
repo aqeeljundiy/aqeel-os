@@ -1,7 +1,7 @@
 /* Agents, Memory and Files (boards "Apps10 aqeelOS Agents", 21 Dec 2026). Inter only, a 4 px spacing scale, the
    tokens of aqeelos.css. Every class here starts with ag- except .btn-sm, which the boards use on every page. */
 
-.btn.btn-sm { height: 28px; padding: 0 10px; font-size: 12px; gap: 6px; }
+.btn.btn-sm { height: 28px; padding: 0 12px; font-size: 12px; gap: 6px; }
 .btn.btn-sm .ic { width: 14px; height: 14px; }
 .ic.pos { color: var(--pos); }
 .ic.cau { color: var(--cau); }
@@ -212,7 +212,7 @@ select.input { padding-right: 28px; }
 .ag-ftools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .ag-ftools .search { flex: 1 1 180px; max-width: 280px; }
 .ag-sort { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink3); }
-.ag-sort .input { height: 32px; width: auto; font-size: 13px; }
+.ag-sort .input { height: 36px; width: auto; font-size: 14px; }
 .ag-hid { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); margin-left: auto; }
 .ag-fname { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ag-fname .lnk-btn { font-size: 13px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -292,7 +292,6 @@ select.input { padding-right: 28px; }
   /* round 3: Upload Photo and Emoji stay on one line at 375 */
   .ag-photo-row { gap: 8px; }
   .ag-photo-acts { gap: 6px; }
-  .ag-photo-acts .btn.btn-sm { padding: 0 9px; }
   .ag-cmd { flex-wrap: wrap; }
 }
 /* the tools row under the heading: search, scopes and Grid or List (21 Dec: never in the top bar) */
@@ -327,7 +326,8 @@ select.input { padding-right: 28px; }
 .ag-mem .card-head .card-note { white-space: nowrap; }
 
 /* Files: the row ⋯ is a 44 px target without making rows taller */
-.ag-ftbl td:last-child .icbtn, .ag-tile-t .icbtn { width: 44px; height: 44px; margin: -6px -8px -6px 0; }
+.ag-ftbl td:last-child .icbtn, .ag-tile-t .icbtn { margin: -2px -8px -2px 0; }
+@media (max-width: 640px) { .ag-ftbl td:last-child .icbtn, .ag-tile-t .icbtn { margin: -6px -8px -6px 0; } }
 @media (max-width: 640px) {
   /* the preview toolbar stays on one row: Prev and Next and Download become icons */
   .ag-pv-acts { flex-wrap: nowrap; gap: 4px; }

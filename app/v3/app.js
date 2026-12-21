@@ -324,9 +324,9 @@ const loader = (() => {
 // never drew in a background tab). So the old page goes once, from the transition or after 300 ms, whichever is first,
 // and a tab hidden mid-change drops the animation. In a visible tab the transition answers in a frame and looks the same.
 const SWAP_WAIT = 300;
-function swapPage(page, dir, still) {
+function swapPage(page, dir, still, onClear) {
   let gone = false;
-  const clear = () => { if (gone) return; gone = true; page.innerHTML = ''; };
+  const clear = () => { if (gone) return; gone = true; page.innerHTML = ''; if (onClear) onClear(); };
   const h = document.documentElement; h.dataset.vt = dir;
   const vt = document.startViewTransition(clear);
   const skip = () => { try { vt.skipTransition(); } catch (e) { /* already over */ } };
@@ -358,15 +358,21 @@ async function render() {
   if (cur.leave) { try { cur.leave(); } catch (e) { /* the old page is gone */ } cur.leave = null; }
   cur.r = r; r.alive = () => cur.n === n;
   drawNav(r); placeTabPill();
-  if (!chatHop) { A.bar(''); A.crumb(); }
   A.noTabs(false);
   const page = $('#page');
-  document.documentElement.classList.toggle('full', r.sec.id === 'chat' || (r.sec.id === 'help'));
+  // round 11 (owner, 22 Dec 2026: "Why is the margin and padding for both pages different?"): the old page keeps its own
+  // layout, top bar and title until the moment it is cleared, so the chat list is never seen inside another page's edges
+  const swapNow = () => {
+    if (!r.alive()) return;
+    document.documentElement.classList.toggle('full', r.sec.id === 'chat' || (r.sec.id === 'help'));
+    if (!chatHop) { A.bar(''); A.crumb(); }
+    const undo = A._afterClear; A._afterClear = null; if (undo) undo();
+  };
   const def = r.page || r.sec;
-  if (A.noAgent && !['code', 'help', 'system'].includes(r.sec.id) && !(r.key === 'agents/profiles' && A.me.canMake)) { page.innerHTML = noAgentHtml(); loader.done(); return; }
-  if (!A.can(r.key)) { page.innerHTML = `<div class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('key')}</span><b>This page is not open to you.</b><small>Ask an admin of this aqeelOS for access.</small></div></div>`; loader.done(); return; }
+  if (A.noAgent && !['code', 'help', 'system'].includes(r.sec.id) && !(r.key === 'agents/profiles' && A.me.canMake)) { swapNow(); page.innerHTML = noAgentHtml(); loader.done(); return; }
+  if (!A.can(r.key)) { swapNow(); page.innerHTML = `<div class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('key')}</span><b>This page is not open to you.</b><small>Ask an admin of this aqeelOS for access.</small></div></div>`; loader.done(); return; }
   let mod;
-  try { mod = await def.mod(); } catch (e) { page.innerHTML = failHtml('this page', e); return; }
+  try { mod = await def.mod(); } catch (e) { swapNow(); page.innerHTML = failHtml('this page', e); return; }
   if (!r.alive()) return;
   const draw = async () => {
     try { const leave = await mod.render(A, r, page); if (r.alive()) cur.leave = typeof leave === 'function' ? leave : null; }
@@ -375,7 +381,8 @@ async function render() {
   };
   const soft = cur.soft && !(chatHop && !hopDir) && document.startViewTransition && document.visibilityState === 'visible' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   cur.soft = true;
-  if (soft) { await swapPage(page, hopDir, () => cur.n === n); if (!r.alive()) return; }
+  if (soft) { await swapPage(page, hopDir, () => cur.n === n, swapNow); if (!r.alive()) return; }
+  else swapNow();
   scrollTo(0, 0);
   pageStart(A, location.hash || '#/', page);
   draw();

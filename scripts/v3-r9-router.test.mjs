@@ -72,6 +72,7 @@ test('a tab hidden mid-change drops the animation at once', async () => {
 });
 
 test('render waits on swapPage, and a page change that was overtaken stops there', () => {
-  assert.match(app, /if \(soft\) \{ await swapPage\(page, hopDir, \(\) => cur\.n === n\); if \(!r\.alive\(\)\) return; \}/);
+  // round 11 (22 Dec 2026) adds swapNow, which drops the old page's layout at the moment it is cleared
+  assert.match(app, /if \(soft\) \{ await swapPage\(page, hopDir, \(\) => cur\.n === n, swapNow\); if \(!r\.alive\(\)\) return; \}/);
   assert.doesNotMatch(app, /await vt\.updateCallbackDone/);
 });

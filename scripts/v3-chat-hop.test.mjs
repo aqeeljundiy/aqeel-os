@@ -11,7 +11,8 @@ test('a hop between chats keeps the chat layout and the top bar until the new ch
   const hop = app.indexOf('A._chatHop = chatHop;'), leave = app.indexOf('if (cur.leave) { try { cur.leave();');
   assert.ok(hop > 0 && hop < leave, 'the router says it is a hop before the old chat leaves');
   assert.match(app, /if \(!chatHop\) \{ A\.bar\(''\); A\.crumb\(\); \}/);
-  assert.match(chat, /if \(!A\._chatHop\) html\.classList\.remove\('cx-on', 'cx-thread'\);/);
+  // round 11 (22 Dec 2026): leaving Chat drops the layout when the next page clears it (swapNow), not at once
+  assert.match(chat, /if \(!A\._chatHop\) A\._afterClear = \(\) => html\.classList\.remove\('cx-on', 'cx-thread'\);/);
   // the manage page still turns the chat layout off itself
   assert.match(chat, /if \(a0 === 'manage' && !A\.agents\.includes\('manage'\)\) \{\n    html\.classList\.remove\('cx-on', 'cx-thread'\);/);
 });
