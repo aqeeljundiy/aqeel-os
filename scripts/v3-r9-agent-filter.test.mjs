@@ -42,10 +42,10 @@ test('filtered, the title, search and a blue line say whose chats they are, with
   assert.match(css, /\.pop\.as-sheet \.pop-item\.cx-who \{ height: 44px; \}/);
 });
 
-test('the top bar agent picker stays apart from the list filter; New chat follows the filter', () => {
+// 22 Dec 2026: the owner made the picker and the filter one choice ("also filter out the chat"); the picker now sets the
+// filter too, tested in v3-agent-one-choice.test.mjs. What stays from round 9: New chat follows the filter, a gone agent filters nothing.
+test('New chat follows the filter, and an agent that is gone filters nothing', () => {
   const js = src('pages/chat.js');
-  const pick = js.match(/const pick = a => \{[^\n]*\};/)[0];
-  assert.doesNotMatch(pick, /S\.who|aq3-chat-who/);
   assert.match(js, /href="\$\{A\.href\('chat', S\.who \|\| agent, 'new'\)\}" aria-label="New chat"/);
   assert.match(js, /if \(S\.who && !A\.agents\.includes\(S\.who\)\) \{ S\.who = '';/);   // an agent that is gone filters nothing
 });

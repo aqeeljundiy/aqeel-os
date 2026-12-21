@@ -69,8 +69,10 @@ export function chatActions(A, hooks = {}) {
 // effective for making an app"): the list kind is a dropdown on its title, new chat a compose icon, as AI chat apps do it
 export const KINDS = [['chats', 'Chats', 'Talks with your agents, from any channel.'], ['runs', 'Scheduled runs', 'What the schedules ran by themselves.'], ['all', 'All', 'Both, newest first.']];
 // round 9 (board "R9 Chat Agent Filter", owner: "why are we seeing all of the chats from all of the agents? ... Isn't this
-// harder to read?"): the same menu also picks whose chats show, kept on this browser in S.who ('' is every agent). The top
-// bar's agent picker stays apart from it: it picks who you talk to, never the list (owner: "keep them apart").
+// harder to read?"): the same menu also picks whose chats show, kept on this browser in S.who ('' is every agent).
+// 22 Dec 2026 (owner, circling the top bar's agent picker: "can we just make this thing ... also filter out the chat"): the
+// picker and the list filter are one choice. Picking an agent in either one sets both; "All agents" (in both menus) only
+// widens the list, and a chat opened from it sets the picker to that chat's agent while the list stays on every agent.
 const WHO = { chats: n => `${n}'s chats`, runs: n => `${n}'s scheduled runs`, all: n => `All of ${n}'s` };
 const kindLabel = A => S.who && A ? (WHO[S.scope] || WHO.chats)(A.agentName(S.who)) : (KINDS.find(k => k[0] === S.scope) || KINDS[0])[1];
 const kindBtn = A => `<button class="cx-kind" type="button" data-l="kind" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(kindLabel(A))}, choose which chats show">${esc(kindLabel(A))}${icon('down', 'chev')}</button>`;
@@ -92,6 +94,11 @@ export async function render(A, r, el) {
   if (!agent) agent = S.agent && A.agents.includes(S.agent) ? S.agent : A.agents[0];
   if (a0 && agent !== S.agent) { S.agent = agent; ls.set('aq3-chat-agent', agent); }
   if (S.who && !A.agents.includes(S.who)) { S.who = ''; ls.set('aq3-chat-who', ''); }   // an agent that is gone filters nothing
+  // one choice: a chat of another agent (a link, a notification) moves the list to that agent; with no chat named, the list's agent leads
+  if (S.who && S.who !== agent) {
+    if (a0) { S.who = agent; ls.set('aq3-chat-who', agent); }
+    else { agent = S.who; S.agent = agent; ls.set('aq3-chat-agent', agent); }
+  }
   const showThread = !phone || !!a0;
   html.classList.add('cx-on'); html.classList.toggle('cx-thread', phone && !!a0);
   el.innerHTML = `<div class="cx${phone && showThread ? ' open' : ''}">
@@ -254,7 +261,11 @@ export async function render(A, r, el) {
     document.querySelectorAll('.cx-compose').forEach(c => { c.href = A.href('chat', S.who || agent, 'new'); });
   };
   const setKind = v => { S.scope = v; ls.set('aq3-chat-scope', v); drawHead(); S.rows = null; drawList(); loadList(); };
-  const setWho = a => { S.who = a || ''; ls.set('aq3-chat-who', S.who); drawHead(); rowsEl.scrollTop = 0; drawList(); };
+  const setWho = a => {
+    S.who = a || ''; ls.set('aq3-chat-who', S.who); drawHead(); rowsEl.scrollTop = 0; drawList();
+    // one choice: an agent picked here is also who you talk to (on a computer its new chat opens; a phone stays on the list)
+    if (a && a !== agent) { S.agent = a; ls.set('aq3-chat-agent', a); if (!phone) A.go(A.href('chat', a, 'new')); }
+  };
   const whoRow = (a, i) => { const all = !a, on = (S.who || '') === (a || ''), n = all ? S.totals : S.per[a];
     return `<button type="button" class="pop-item cx-mi cx-who" data-i="${i}"${on ? ' aria-selected="true"' : ''}>${all ? `<span class="cx-alltile">${icon('users')}</span>` : A.av(a, 24)}<span class="two"><span>${esc(all ? 'All agents' : A.agentName(a))}</span></span>${S.rows && n > 0 ? `<small class="note-r num">${n0(n)}</small>` : ''}${on ? icon('check', 'on') : ''}</button>`; };
   const kindMenu = b => menu(b, `<div class="cmd-group">Show.</div>${KINDS.map(([v, l, sub], i) => row({ label: l, sub, on: S.scope === v }, i)).join('')}<div class="pop-sep"></div><div class="cmd-group">Agent.</div>${whoRow('', 'who:')}${A.agents.map(a => whoRow(a, 'who:' + a)).join('')}<div class="pop-sep"></div>${row({ label: 'Refresh the list', icon: 'refresh', note: S.at ? 'Updated ' + new Date(S.at).toTimeString().slice(0, 5) : '' }, 'refresh')}`, (m, close) => {
@@ -308,13 +319,13 @@ export async function render(A, r, el) {
   };
   // the agent menu: find an agent, the agents, then Manage agents
   const agentMenu = b => {
-    const pick = a => { S.agent = a; ls.set('aq3-chat-agent', a); A.go(A.href('chat', a, 'new')); };
+    const pick = a => { S.agent = a; ls.set('aq3-chat-agent', a); S.who = a; ls.set('aq3-chat-who', a); A.go(A.href('chat', a, 'new')); };
     const rows = q => A.agents.filter(a => !q || (A.agentName(a) + ' ' + (A.agentTitle(a) || '')).toLowerCase().includes(q)).map(a => row({ label: A.agentName(a), sub: A.agentTitle(a) || '', on: a === agent }, A.agents.indexOf(a))).join('') || '<p class="cx-menu-none">No agent has that name.</p>';
-    menu(b, `<label class="search cx-menu-find">${icon('search')}<input type="search" placeholder="Find an agent" aria-label="Find an agent" autocomplete="off"></label><div class="cmd-group">Chat with.</div><div class="cx-menu-rows">${rows('')}</div><div class="pop-sep"></div>${row({ label: 'Manage agents', icon: 'settings' }, 'manage')}`, (el, close) => {
+    menu(b, `<label class="search cx-menu-find">${icon('search')}<input type="search" placeholder="Find an agent" aria-label="Find an agent" autocomplete="off"></label><div class="cmd-group">Chat with.</div><div class="cx-menu-rows">${rows('')}</div><div class="pop-sep"></div><div class="cmd-group">Chat list.</div>${whoRow('', 'all')}<div class="pop-sep"></div>${row({ label: 'Manage agents', icon: 'settings' }, 'manage')}`, (el, close) => {
       const list = el.querySelector('.cx-menu-rows'), q = el.querySelector('input');
       q.addEventListener('input', () => { list.innerHTML = rows(q.value.trim().toLowerCase()); });
       q.addEventListener('keydown', e => { if (e.key === 'Enter') { const f = list.querySelector('[data-i]'); if (f) { close(); pick(A.agents[+f.dataset.i]); } } });
-      el.addEventListener('click', e => { const x = e.target.closest('[data-i]'); if (!x) return; close(); if (x.dataset.i === 'manage') A.go('#/agents'); else pick(A.agents[+x.dataset.i]); });
+      el.addEventListener('click', e => { const x = e.target.closest('[data-i]'); if (!x) return; close(); if (x.dataset.i === 'manage') A.go('#/agents'); else if (x.dataset.i === 'all') setWho(''); else pick(A.agents[+x.dataset.i]); });
       if (!A.phone()) setTimeout(() => q.focus(), 0);
     }, { role: 'menu', width: 280, alignLeft: false, label: 'Choose an agent' });
   };
