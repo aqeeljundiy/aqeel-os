@@ -8,6 +8,7 @@
 // /gapi/api/model/options, /ui/accounts (route, priority, orders), PUT /ui/accounts/order, POST /ui/accounts/use,
 // /hapi/tools/toolsets/image_gen/config, PUT /hapi/tools/toolsets/image_gen/provider and /env.
 import { icon } from '../icons.js';
+import { brandLogo } from '../cues.js';
 import { esc, words, listWords } from '../fmt.js';
 import { head, card, tag, btn, empty, toggle, skLines, skHead, failBox } from '../ui.js';
 import { each } from './lib.js';
@@ -38,8 +39,9 @@ const modeHelp = (src, main) => ({
   custom: MODES[2][2] });
 
 // a model picker on a button: every model the accounts offer, grouped by provider
-const modelItems = (provs, cur, run, extra = []) => [...extra, ...provs.flatMap((p, i) => [...(i || extra.length ? ['-'] : []), { head: p.name + '.' }, ...(p.models || []).map(m => { const id = mid(m); return { label: mname(id), on: cur && cur.model === id && (!cur.provider || cur.provider === p.slug), run: () => run(p.slug, id) }; })])];
-const pickBtn = (attrs, label, ic) => `<button class="btn md-mbtn" type="button" ${attrs} aria-haspopup="menu">${ic ? icon(ic) : ''}<span>${esc(label)}</span>${icon('down', 'chev')}</button>`;
+const modelItems = (provs, cur, run, extra = []) => [...extra, ...provs.flatMap((p, i) => [...(i || extra.length ? ['-'] : []), { head: p.name + '.' }, ...(p.models || []).map(m => { const id = mid(m); return { label: mname(id), av: brandLogo([id, p.slug, p.name], 16, false), on: cur && cur.model === id && (!cur.provider || cur.provider === p.slug), run: () => run(p.slug, id) }; })])];
+// round 8: a model button carries its maker's logo (ic: an icon name, or the model id for its logo)
+const pickBtn = (attrs, label, ic) => `<button class="btn md-mbtn" type="button" ${attrs} aria-haspopup="menu">${ic ? (ic.startsWith('@') ? brandLogo(ic.slice(1), 16, false) : icon(ic)) : ''}<span>${esc(label)}</span>${icon('down', 'chev')}</button>`;
 const setModel = (A, body, agent = 'default') => A.h('/model/set', agent, { body }).then(async x => {
   if (!x?.confirm_required) return x;
   if (!(await A.confirm({ title: 'This model costs a lot.', body: x.confirm_message || x.warning || 'This model has unusually high known pricing.', yes: 'Switch Anyway', no: 'Cancel', danger: false }))) return null;
@@ -71,7 +73,7 @@ export async function agentsTab({ A, r, el, tabs }) {
     const modeTag = n => { const m = modeOf(main, acc?.orders?.[n]); return `<button class="md-mode" type="button" data-acc="${esc(n)}">${m === 'priority' ? tag('Important work', 'blue') : tag(m === 'routine' ? 'Routine work' : 'Custom', 'grey')}</button>`; };
     const rows = A.agents.map(n => { const i = infos[n] || {}, c = cfgs[n] || {}; return `<div class="md-ag">
       <span class="who">${A.av(n, 28)}<span class="two"><span>${esc(A.agentName(n))}</span><small>${esc(A.agentTitle?.(n) || (n === 'default' ? 'Main agent' : ''))}</small></span></span>
-      <span class="md-c" data-l="Model">${i.model ? pickBtn(`data-am="${esc(n)}"`, mname(i.model)) : '<span class="md-muted">Could not be read.</span>'}</span>
+      <span class="md-c" data-l="Model">${i.model ? pickBtn(`data-am="${esc(n)}"`, mname(i.model), '@' + i.model) : '<span class="md-muted">Could not be read.</span>'}</span>
       <span class="md-c" data-l="Effort">${i.model && !thinks(i.model) ? '<span>Off</span>' : pickBtn(`data-ae="${esc(n)}"`, effName((c.agent?.reasoning_overrides || {})[i.model] ? (o => typeof o === 'object' ? o.effort : o)(c.agent.reasoning_overrides[i.model]) : c.agent?.reasoning_effort || 'medium'))}</span>
       <span class="md-c" data-l="Accounts">${acc ? modeTag(n) : ''}</span></div>`; }).join('');
     const agCard = card('Each agent’s model.', `<div class="md-ags"><div class="md-ag md-ag-h"><span>Agent</span><span>Model</span><span>Effort</span><span>Accounts</span></div>${rows}</div>`, { flush: true, foot: '<span>Effort is how long it thinks before answering. More effort costs more.</span>' });
@@ -81,13 +83,13 @@ export async function agentsTab({ A, r, el, tabs }) {
     // one source with the chat's model menu (audit round 3): a model that cannot think says Off, never a picker; a model
     // with no effort of its own names the agent's effort
     const agentEff = effName(cfg0.agent?.reasoning_effort || 'medium');
-    const effCard = card('Default effort per model.', allModels.length ? `<div class="md-rows">${allModels.map(m => `<div class="md-r md-r2"><span class="md-k">${esc(mname(m))}</span><div class="md-v">${!thinks(m) ? '<span>Off. It answers without thinking first.</span>' : pickBtn(`data-me="${esc(m)}"`, ov[m] ? effName(typeof ov[m] === 'object' ? ov[m].effort : ov[m]) : agentEff + ', the agent’s effort')}</div></div>`).join('')}</div>` : empty('No model yet.', 'Add an AI account first.', 'cpu'));
+    const effCard = card('Default effort per model.', allModels.length ? `<div class="md-rows">${allModels.map(m => `<div class="md-r md-r2"><span class="md-k md-nl">${brandLogo(m, 16, false)}${esc(mname(m))}</span><div class="md-v">${!thinks(m) ? '<span>Off. It answers without thinking first.</span>' : pickBtn(`data-me="${esc(m)}"`, ov[m] ? effName(typeof ov[m] === 'object' ? ov[m].effort : ov[m]) : agentEff + ', the agent’s effort')}</div></div>`).join('')}</div>` : empty('No model yet.', 'Add an AI account first.', 'cpu'));
     const tasks = aux.tasks || [], pinned = t => !!t.provider && t.provider !== 'auto';
     const one = !perJob && tasks.length > 1 && tasks.every(t => pinned(t) && t.model === tasks[0].model && t.provider === tasks[0].provider);
     const auxCard = card('Helper models.', tasks.length ? `<div class="md-rows">
         <div class="md-r md-r2"><span class="md-k">Use</span><div class="md-v"><div class="seg" role="tablist" aria-label="Helper models" id="mdOne"><button type="button" role="tab" data-v="one" aria-selected="${one}">One for all</button><button type="button" role="tab" data-v="each" aria-selected="${!one}">One per job</button></div></div></div>
-        ${one ? `<div class="md-r md-r2"><span class="md-k">Every job</span><div class="md-v">${pickBtn('data-aux=""', mname(tasks[0].model))}</div></div>`
-          : tasks.map(t => `<div class="md-r md-r2"><span class="md-k">${esc(auxName(t))}</span><div class="md-v">${pickBtn(`data-aux="${esc(t.task)}"`, pinned(t) ? mname(t.model) : 'Automatic')}</div></div>`).join('')}
+        ${one ? `<div class="md-r md-r2"><span class="md-k">Every job</span><div class="md-v">${pickBtn('data-aux=""', mname(tasks[0].model), '@' + tasks[0].model)}</div></div>`
+          : tasks.map(t => `<div class="md-r md-r2"><span class="md-k">${esc(auxName(t))}</span><div class="md-v">${pickBtn(`data-aux="${esc(t.task)}"`, pinned(t) ? mname(t.model) : 'Automatic', pinned(t) ? '@' + t.model : '')}</div></div>`).join('')}
       </div>` : empty('No helper jobs.', 'The engine did not list any helper jobs.', 'cpu'), { right: tasks.some(pinned) ? '<button class="txtbtn" type="button" data-act="md-aux-reset">Reset</button>' : '' });
     // which account each agent uses, for the agent picked on the left
     const accCard = acc ? (() => {

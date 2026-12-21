@@ -7,6 +7,7 @@
 // (Smart or Ask me), /ui/secrets/give (a secret you send), /hapi /audio/transcribe (dictation), uploads to
 // /hapi /files/upload-stream.
 import { icon } from '../icons.js';
+import { brandLogo } from '../cues.js';
 import { esc, sentence, listWords } from '../fmt.js';
 import { meter, tag } from '../ui.js';
 import { ring, fillRing, menu, listMenu, closeMenu, dialog, upload, kindWord, clockDur, dur } from './chat-ui.js';
@@ -100,7 +101,8 @@ export function composer(A, o) {
   const cwd = () => store.get('cwd:' + agent, null);
   const usageTop = () => { const w = (info.usage?.windows || []).filter(x => x.used_percent != null); if (!w.length) return null; return w.find(x => /week/i.test(x.label || x.scope || '')) || w.reduce((a, b) => (b.used_percent > a.used_percent ? b : a)); };
   // round 4: a note after the name ("signed out") is its own part, so it is never the part that gets cut off
-  const pick = (ic, label, c, cls = '', note = '') => `<button class="cx-pick${cls}${note ? ' has-note' : ''}" type="button" data-c="${c}" aria-haspopup="dialog" aria-expanded="false"${note ? ` aria-label="${esc(label + ', ' + note)}"` : ''}>${icon(ic)}<span>${esc(label)}</span>${note ? `<em class="cx-note">${esc(note)}</em>` : ''}${icon('down', 'chev')}</button>`;
+  // ic: an icon name, or '@' and a model for its maker's logo (round 8: "whether I'm using the Claude or GPT")
+  const pick = (ic, label, c, cls = '', note = '') => `<button class="cx-pick${cls}${note ? ' has-note' : ''}" type="button" data-c="${c}" aria-haspopup="dialog" aria-expanded="false"${note ? ` aria-label="${esc(label + ', ' + note)}"` : ''}>${String(ic).startsWith('@') ? brandLogo(ic.slice(1).split('|'), 16) : icon(ic)}<span>${esc(label)}</span>${note ? `<em class="cx-note">${esc(note)}</em>` : ''}${icon('down', 'chev')}</button>`;
   const drawRow = () => {
     const running = o.running();
     const text = !!ta.value.trim() || atts.some(a => a.ok);
@@ -119,14 +121,14 @@ export function composer(A, o) {
       const m = curModel(), u = usageTop(), p = PERM[permission()];
       // round 3: the button says so when the model's account is signed out, as its menu does
       const mName = m ? m.name : model?.model || 'Model', mNote = m?.out ? 'Signed out' : '';
-      if (o.mode === 'start') left = `${plus}${pick(mNote ? 'warn' : 'sparkle', mName, 'model', '', mNote)}${pick('', EFFORT_LABEL[effort()] === 'Off' ? 'No extra thinking' : 'Thinks ' + (EFFORT_LABEL[effort()] || 'Medium').toLowerCase(), 'effort', ' noic')}`;
+      if (o.mode === 'start') left = `${plus}${pick(mNote ? 'warn' : '@' + [m?.id || model?.model, m?.provider || model?.provider, m?.group].join('|'), mName, 'model', '', mNote)}${pick('', EFFORT_LABEL[effort()] === 'Off' ? 'No extra thinking' : 'Thinks ' + (EFFORT_LABEL[effort()] || 'Medium').toLowerCase(), 'effort', ' noic')}`;
       else left = `${plus}
         <button class="icbtn" type="button" data-c="secret" aria-label="Send a secret" title="Send a secret">${icon('key')}</button>
         ${navigator.mediaDevices?.getUserMedia && window.MediaRecorder ? `<button class="icbtn" type="button" data-c="dict" aria-label="Dictate" title="Dictate">${icon('mic')}</button>` : ''}
         ${pick('bolt', 'Tools', 'tools')}
         ${pick('folder', cwd()?.name || 'Home', 'folder')}
         ${pick(p[0], p[1], 'perm')}
-        ${pick(mNote ? 'warn' : 'sparkle', mName, 'model', '', mNote)}
+        ${pick(mNote ? 'warn' : '@' + [m?.id || model?.model, m?.provider || model?.provider, m?.group].join('|'), mName, 'model', '', mNote)}
         ${pick('', EFFORT_LABEL[effort()] || 'Medium', 'effort', ' noic')}
         ${memPill()}
         ${u ? `<button class="cx-pick cx-limit" type="button" data-c="limit" aria-label="${Math.round(u.used_percent)}% of the account limit used" aria-haspopup="dialog" aria-expanded="false">${fillRing(u.used_percent / 100)}<span class="num">${Math.round(u.used_percent)}%</span></button>` : ''}`;
@@ -280,7 +282,7 @@ export function composer(A, o) {
       if (!info.models) return `<p class="cx-mnote">${ring()} Loading the models.</p>`;
       if (!l.length) return `<p class="cx-mnote">${q ? 'No model has that name.' : 'No model is signed in on this AI box.'}</p>`;
       let g = '', cur = curModel();
-      return l.map(m => m.out ? (m.group !== g ? `<div class="cmd-group">${esc((g = m.group))}</div><a class="pop-item cx-mout" href="#/models">${icon('warn')}<span class="two"><span>Signed out. Sign in on AI accounts.</span><small>${esc(listWords(l.filter(x => x.group === m.group).map(x => x.name)))} come back after that.</small></span></a>` : '') : (m.group !== g ? `<div class="cmd-group">${esc((g = m.group))}</div>` : '') + `<button type="button" class="pop-item cx-mi" data-m="${esc(m.provider + '|' + m.id)}"${cur && cur.id === m.id && cur.provider === m.provider ? ' aria-selected="true"' : ''}><span>${esc(m.name)}</span><small class="note-r">${esc(EFFORT_LABEL[store.get('effort:' + agent + ':' + m.id, null) || (m.efforts ? ovr(m) || m.defaultEffort || info.effortDefault || 'medium' : 'none')] || '')}</small>${cur && cur.id === m.id && cur.provider === m.provider ? icon('check', 'on') : ''}</button>`).join('');
+      return l.map(m => m.out ? (m.group !== g ? `<div class="cmd-group cx-mgh">${brandLogo([m.provider, m.group, m.id], 16)}<span>${esc((g = m.group))}</span></div><a class="pop-item cx-mout" href="#/models">${icon('warn')}<span class="two"><span>Signed out. Sign in on AI accounts.</span><small>${esc(listWords(l.filter(x => x.group === m.group).map(x => x.name)))} come back after that.</small></span></a>` : '') : (m.group !== g ? `<div class="cmd-group cx-mgh">${brandLogo([m.provider, m.group, m.id], 16)}<span>${esc((g = m.group))}</span></div>` : '') + `<button type="button" class="pop-item cx-mi" data-m="${esc(m.provider + '|' + m.id)}"${cur && cur.id === m.id && cur.provider === m.provider ? ' aria-selected="true"' : ''}><span>${esc(m.name)}</span><small class="note-r">${esc(EFFORT_LABEL[store.get('effort:' + agent + ':' + m.id, null) || (m.efforts ? ovr(m) || m.defaultEffort || info.effortDefault || 'medium' : 'none')] || '')}</small>${cur && cur.id === m.id && cur.provider === m.provider ? icon('check', 'on') : ''}</button>`).join('');
     };
     menu(btn, `<div class="cx-msearch"><label class="search">${icon('search')}<input type="search" placeholder="Find a model" aria-label="Find a model" autofocus></label></div><div class="cx-mlist">${draw('')}</div><div class="pop-sep"></div><button type="button" class="pop-item" data-x="refresh">${icon('refresh')}<span>Refresh models</span></button><a class="pop-item" href="#/models">${icon('plus')}<span>Sign in to more accounts</span></a>`, (m, close) => {
       m.querySelector('input[type=search]').addEventListener('input', e => { m.querySelector('.cx-mlist').innerHTML = draw(e.target.value.trim().toLowerCase()); });

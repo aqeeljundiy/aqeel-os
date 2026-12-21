@@ -84,7 +84,35 @@ test('first loads: the loading note floats and takes no room, and the page fades
 
 test('opening a chat says so with the spinner and the agent picture, and scrollbars are the app\'s own (owner, 21 Dec 2026)', () => {
   const t = read('pages/chat-thread.js'), css = read('aqeelos.css');
-  assert.match(t, /Opening this chat with \$\{A\.agentName\(agent\)\}\./);
+  // round 8 (owner, 21 Dec 2026) replaced the spinner line and grey shapes with kept messages and a thin moving line;
+  // the slow line stays (tested below)
   assert.match(t, /Still opening\. The AI box is slow to answer right now\./);
   assert.match(css, /\* \{ scrollbar-width: thin; scrollbar-color: var\(--ring2\) transparent; \}/);
+});
+
+// ---------------- round 8 (owner, 21 Dec 2026): logos instead of names, chats open without grey bars
+test('round 8: one logo lookup knows the real account and model names', async () => {
+  const m = await import('../app/v3/cues.js');
+  for (const [n, id] of [['Opus 5.5[1m]', 'claude'], ['GPT 6 Luna', 'openai'], ['Aqeel AntiGravity.', 'gemini'], ['openai-codex', 'openai'], ['mcp_github_create_issue', 'github'], ['Mixture of Agents', '']])
+    assert.equal(m.brandOf(n), id, n);
+  assert.match(m.brandLogo('claude', 16), /class="chl br sm"/);
+  assert.match(m.brandLogo('Mixture of Agents', 32, 'users'), /class="chl gen"/);
+  assert.equal(m.brandLogo('Mixture of Agents', 16, false), '');
+});
+test('round 8: Models, the message box, steps, Abilities, Schedules, usage and the bell use the logos', () => {
+  assert.match(read('pages/models.js'), /md-nl">\$\{mark\(s, 32\)\}/);
+  assert.match(read('pages/models-add.js'), /brandLogo\(\[p\.id, p\.name\], 32, 'key'\)/);
+  assert.match(read('pages/chat-composer.js'), /cmd-group cx-mgh">\$\{brandLogo/);
+  assert.match(read('pages/chat-thread.js'), /brandOf\(s\.tool\) \? brandLogo\(s\.tool, 24\)/);
+  assert.match(read('pages/abilities-kit.js'), /export const logo = \(name, size = 32, fallback = 'bolt'\) => brandLogo/);
+  assert.match(read('pages/schedules.js'), /c-to"><span class="au-logo">\$\{whereLogo\(j\.deliver\)\}/);
+  assert.match(read('pages/usage.js'), /brandLogo\(m\.name, 16\)/);
+  assert.match(read('frame.js'), /noteMark\(x\) \|\|/);
+});
+test('round 8: a chat opens from kept messages, loads before the click, and shows no grey bars while it waits', () => {
+  const t = read('pages/chat-thread.js'), c = read('pages/chat.js');
+  assert.match(t, /if \(kept\) show\(kept\);/);
+  assert.match(c, /prefetchChat\(A, a, id\.join\('\|'\)\)/);
+  assert.doesNotMatch(t, /const skeleton = /);
+  assert.match(t, /Still opening\. The AI box is slow to answer right now\./);
 });

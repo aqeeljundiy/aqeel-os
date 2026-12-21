@@ -2,6 +2,7 @@
 // the "Showing <agent>" picker, a logo tile from a name, tabs that are links, a dark copy box, a select drawn as a
 // button (opens a menu, never a native select on a computer), a radio list, and a status tag for a connection state.
 import { icon } from '../icons.js';
+import { brandLogo } from '../cues.js';
 import { esc, toneOf } from '../fmt.js';
 import { tag } from '../ui.js';
 
@@ -18,7 +19,8 @@ export function agentPick(A, cur, fn, o = {}) {
 }
 
 // a logo: the first letter on a soft tile in a colour picked from the name
-export const logo = (name, size = 32) => `<span class="ab-logo" data-tone="${toneOf(name)}" style="--sz:${size}px" aria-hidden="true">${esc(String(name || '?').trim().charAt(0).toUpperCase())}</span>`;
+// round 8 (boards "Apps9 aqeelOS R8 Lists Logos"): the app's own logo, or a plain app icon on grey, never a first letter
+export const logo = (name, size = 32, fallback = 'bolt') => brandLogo(name, size, fallback);
 
 // a dark box with something to copy (an address, a command)
 export const copyBox = (text, label = 'Copy') => `<div class="ab-copy"><code>${esc(text)}</code><button class="btn btn-sm" type="button" data-abcopy="${esc(text)}">${icon('copy')}<span>${esc(label)}</span></button></div>`;

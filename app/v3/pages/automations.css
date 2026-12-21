@@ -334,3 +334,6 @@
   .au-fc { display: inline; }
   .au-fr-in .au-fr-b { min-width: 0; }
 }
+/* round 8: a logo before Sends to and Model */
+.au-logo { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.au-logo > .two, .au-logo > span:last-child { min-width: 0; }

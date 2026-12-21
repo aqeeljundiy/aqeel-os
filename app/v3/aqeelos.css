@@ -1494,3 +1494,9 @@ html.dark .sk { background: linear-gradient(90deg, #ffffff0f 0%, #ffffff1f 50%, 
 ::-webkit-scrollbar-thumb:hover { background-color: var(--ink3); }
 ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 ::-webkit-scrollbar-corner { background: transparent; }
+
+/* round 8 (21 Dec 2026): makers' logos share the channel tile; theirs runs top to bottom in two shades of the maker's
+   colour; under 24 px the corner is the small one; a name with no mark gets a plain icon on grey */
+.chl.br { background: linear-gradient(var(--c), var(--c2)); }
+.chl.sm { border-radius: var(--r-check, 5px); }
+.chl.gen { background: var(--sunk); color: var(--ink2); box-shadow: inset 0 0 0 1px var(--ring); }

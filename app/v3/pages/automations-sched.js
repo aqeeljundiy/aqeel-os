@@ -10,7 +10,7 @@ import { esc, clock, t as tms, wordsLow } from '../fmt.js';
 import { tag, btn, toggle, empty, sk, skHead, failBox } from '../ui.js';
 import { arr, dot } from './lib.js';
 import { money, kvCard, swRow, copyLine, wireCopy, barBtns, tools, fltBtn, visit, nameCase } from './automations-ui.js';
-import { stripB, bracketOf, prof, key, isFailed, isOn, modelLabel, human, whereTo, dayWord, runTs, monthRuns, folderOf, summaryOf, runNow, del, copyTo } from './schedules.js';
+import { stripB, bracketOf, prof, key, isFailed, isOn, modelLabel, human, whereTo, whereLogo, dayWord, runTs, monthRuns, folderOf, summaryOf, runNow, del, copyTo } from './schedules.js';
 
 const V = visit(); // this page's listeners on el and document, dropped on leaving
 
@@ -58,7 +58,7 @@ async function details(A, r, el, agent, id) {
           ['Summary', esc(summaryOf(j, info) || String(j.prompt || '').split('\n')[0] || 'No summary yet.')],
           info.meta?.[key(j)]?.suggest && may ? ['Suggested title', `<span class="muted">${esc(dot(info.meta[key(j)].suggest))}</span>`, btn('Use It', { act: 'suggest', cls: 'btn-sm' })] : null,
           ['When', esc(dot(human(j)))],
-          ['Sends to', esc(dot([t1, t2].filter(Boolean).join(', ')))],
+          ['Sends to', `<span class="au-logo">${whereLogo(j.deliver)}<span>${esc(dot([t1, t2].filter(Boolean).join(', ')))}</span></span>`],
           ['Next run', esc(!isOn(j) ? 'None while it is paused.' : j.next_run_at ? `${dayWord(j.next_run_at, true)}.` : 'Not set.')],
           ['This month', esc(mruns.length ? `${money(mcost)} in ${wordsLow(mruns.length)} ${mruns.length === 1 ? 'run' : 'runs'}.` : 'No runs yet this month.')],
           ['How it runs', esc(`${self ? 'It remembers the last run' : 'A fresh chat each time'}, with ${modelLabel(j.model || agentModel) || 'the agent\'s model'}.`)],

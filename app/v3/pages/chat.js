@@ -12,7 +12,7 @@ import { empty, sk } from '../ui.js';
 import { chLogo, kindOf, kindName } from '../cues.js';
 import { AUTO, srcName, listMenu, menu, row, ring, cssReady } from './chat-ui.js';
 import { keep } from '../snap.js';
-import { openChat, LIVE } from './chat-thread.js';
+import { openChat, LIVE, prefetchChat } from './chat-thread.js';
 import { openScreen, screenContext } from './chat-screen.js';
 import { renderManage } from './chat-manage.js';
 
@@ -233,6 +233,13 @@ export async function render(A, r, el) {
   // press and hold a row on a touch screen opens its menu (iOS Safari sends no contextmenu); the tap that follows is dropped
   let hold = null, held = 0;
   const openHeld = (n) => { const s = rowFor(n); if (!s || renaming) return; held = Date.now(); navigator.vibrate?.(8); rowMenu(n.closest('.cx-row').querySelector('[data-more]'), s); };
+  // round 8: a chat starts loading when the pointer rests on its row for a moment (or a finger lands on it), so the
+  // click opens it with its messages already there
+  let restT = 0;
+  const early = n => { const k = n?.closest('.cx-row[data-k]')?.dataset.k; if (!k) return; const [a, ...id] = k.split('|'); prefetchChat(A, a, id.join('|')); };
+  rowsEl.addEventListener('pointerover', e => { clearTimeout(restT); if (e.pointerType === 'mouse') restT = setTimeout(() => early(e.target), 120); });
+  rowsEl.addEventListener('pointerleave', () => clearTimeout(restT));
+  rowsEl.addEventListener('pointerdown', e => early(e.target));
   rowsEl.addEventListener('pointerdown', e => {
     if (e.pointerType !== 'touch' || !e.target.closest('.cx-row')) return;
     const x = e.clientX, y = e.clientY, n = e.target;

@@ -7,6 +7,7 @@
 // /hapi/cron/jobs/<id>/pause|resume|trigger; DELETE /hapi/cron/jobs/<id>; PUT /ui/schedules/meta {folder|summary};
 // POST /ui/schedules/folder {create|fold|color|delete|from,to}; a copy is a new job on the other agent, switched off.
 import { icon } from '../icons.js';
+import { brandLogo } from '../cues.js';
 import { esc, words, wordsLow, clock, dm, t as tms } from '../fmt.js';
 import { tag, btn, toggle, empty, sk, skHead } from '../ui.js';
 import { wireSwitch, lower, dot, arr } from './lib.js';
@@ -23,6 +24,12 @@ export const isOn = j => j.enabled !== false && j.state !== 'paused';
 export const modelLabel = m => { if (!m) return ''; const c = /(opus|sonnet|haiku)-(\d+)-(\d+)/i.exec(m); if (c) return c[1][0].toUpperCase() + c[1].slice(1).toLowerCase() + ' ' + c[2] + '.' + c[3]; const g = /^gpt-?([\d.]+)/i.exec(m); return g ? 'GPT ' + g[1] : m; };
 export const human = j => j.schedule_display || j.schedule?.display || j.schedule?.expr || (j.schedule?.run_at ? 'Once' : '');
 const PLATFORM = { telegram: 'Telegram', slack: 'Slack', email: 'Email', whatsapp: 'WhatsApp', discord: 'Discord', signal: 'Signal', sms: 'SMS', matrix: 'Matrix' };
+// round 8: the app a result goes to, as its logo ('' for this app or the chat it came from)
+export function whereLogo(d, size = 16) {
+  if (!d || d === 'local' || d === 'origin' || /^bot-chat:/.test(d)) return '';
+  const raw = /^relay:/.test(d) ? d.split('|')[1] || d.slice(6) : d;
+  return brandLogo(raw.split(':')[0], size, false);
+}
 // where a result goes, in two lines: the place, then to whom
 export function whereTo(d, names) {
   if (!d || d === 'local') return ['This app', 'Chat, scheduled runs']; if (d === 'origin') return ['The chat it came from', ''];
@@ -101,9 +108,9 @@ export async function render(A, r, el) {
       <td class="c-sw">${toggle(isOn(j), `data-sw data-k="${esc(key(j))}"${may ? '' : ' disabled'}`, 'Runs on its timetable: ' + stripB(j.name))}</td>
       <td class="c-name"><span class="two"><span class="au-nm">${esc(dot(stripB(j.name) || 'Untitled schedule'))}${isFailed(j) ? ' ' + tag('Failed', 'neg') : j.state === 'running' ? ' ' + tag('Running', 'blue') : ''}</span>${desc ? `<small>${esc(desc)}</small>` : admin ? '<small><button class="lnk-btn au-add" type="button" data-act="desc">Add a description</button></small>' : ''}<small class="au-ph${isFailed(j) ? ' neg' : ''}">${esc((j.next_run_at && isOn(j) && j.state !== 'running' ? 'Next run ' + dayWord(j.next_run_at) : next) + (isFailed(j) ? '. The last run failed' : ''))}</small></span></td>
       <td class="c-when"><span class="two"><span>${esc(w1)}</span><small>${esc(w2)}</small></span></td>
-      <td class="c-to"><span class="two"><span>${esc(t1)}</span><small>${esc(t2)}</small></span></td>
+      <td class="c-to"><span class="au-logo">${whereLogo(j.deliver)}<span class="two"><span>${esc(t1)}</span><small>${esc(t2)}</small></span></span></td>
       <td class="c-next"><span class="two"><span>${esc(next)}</span><small${isFailed(j) ? ' class="neg"' : ''}>${esc(last)}</small></span></td>
-      <td class="c-model">${esc(modelLabel(j.model || agentModel(prof(j))) || '—')}</td>
+      <td class="c-model"><span class="au-logo">${brandLogo(j.model || agentModel(prof(j)), 16, false)}<span>${esc(modelLabel(j.model || agentModel(prof(j))) || '—')}</span></span></td>
       <td class="c-cost"><span class="au-cost"><span class="num">${cost(j) ? money(cost(j)) : '—'}</span>${tag(A.agentName(prof(j)), 'grey')}</span></td>
       <td class="c-more"><button class="icbtn" type="button" data-act="menu" aria-label="More for ${esc(stripB(j.name))}" aria-haspopup="menu">${icon('more')}</button></td></tr>`;
   };

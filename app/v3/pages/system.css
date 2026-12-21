@@ -313,3 +313,4 @@
 /* Usage: token savings in the side column, one figure per row; the schedules card under both columns */
 .sy-split > .stack:last-child .sy-save { grid-template-columns: minmax(0, 1fr); }
 .sy-after { margin-top: 16px; }
+.sy-lg { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }

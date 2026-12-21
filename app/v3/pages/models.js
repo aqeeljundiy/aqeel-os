@@ -7,6 +7,7 @@
 // /ui/accounts/group-mode, /ui/accounts/auto, /ui/accounts/label, POST /ui/accounts/use, /ui/accounts/forget,
 // DELETE /ui/accounts/<id>, /ui/models/fallbacks, /hapi/credentials/pool, /gapi/api/model/options.
 import { icon } from '../icons.js';
+import { brandLogo } from '../cues.js';
 import { esc, words, wordsLow, when, clock, listWords, plural } from '../fmt.js';
 import { head, card, tag, btn, icbtn, empty, toggle, skLines, skHead, failBox, avatar } from '../ui.js';
 import { addAccount } from './models-add.js';
@@ -110,22 +111,24 @@ async function accountsTab({ A, r, el, tabs }) {
   const stateTag = s => s.status === 'out' || s.status === 'dead' ? tag(WORD[s.status], 'neg') : s.status === 'rejected' || s.status === 'credit' ? tag(WORD[s.status], 'neg')
     : s.status === 'limit' ? tag('At its limit', 'cau') : s.status === 'checking' ? tag('Checking', 'grey') : s.used != null && s.used >= 80 ? tag('Near its limit', 'cau') : usedBy(s.key).length ? tag('In use', 'pos') : tag('Ready', 'grey');
   const barHtml = s => `<span class="md-bar${s.used == null ? ' none' : ''}" data-tone="${s.used >= 90 ? 'neg' : s.used >= 80 ? 'cau' : 'blue'}"><i style="--f:${s.used == null ? 0 : Math.min(1, s.used / 100)}"></i></span><span class="md-pct num">${s.used != null ? s.used + '%' : s.ok ? (s.kind === 'key' ? 'No limits' : 'Unknown') : 'Unknown'}</span>`;
-  const modelBtn = (gi, mi, model) => `<button class="btn md-mbtn" type="button" data-pm="${gi}:${mi}" aria-haspopup="menu"><span>${esc(model ? mname(model) : 'Each agent’s model')}</span>${icon('down', 'chev')}</button>`;
+  // round 8: every account and model shows its maker's logo (owner, 21 Dec 2026: "everything is text")
+  const mark = (s, size) => brandLogo([s.kind, s.key, s.name, s.sub], size, 'key');
+  const modelBtn = (gi, mi, model, s) => `<button class="btn md-mbtn" type="button" data-pm="${gi}:${mi}" aria-haspopup="menu">${model ? brandLogo([model, s?.kind], 16, false) : ''}<span>${esc(model ? mname(model) : 'Each agent’s model')}</span>${icon('down', 'chev')}</button>`;
   const who = s => { const u = usedBy(s.key); return u.length ? 'In use by ' + listWords(u.map(n => A.agentName(n))) : s.ok ? 'Ready, no agent on it now' : s.status === 'out' || s.status === 'dead' ? 'Signed out' + (s.since ? ' at ' + clock(s.since) : '') : WORD[s.status]; };
 
   const row = (g, gi, e, mi, n) => {
     const s = byKey[e.key];
     return `<div class="md-row" draggable="${mi == null || !g.pool ? 'true' : 'false'}" data-g="${gi}"${mi != null ? ` data-m="${mi}"` : ''}>
       <span class="md-grip" aria-hidden="true">${icon('grip')}</span><span class="md-n num">${n}</span>
-      <span class="two md-name"><span>${esc(sentenceName(s.name))}.</span><small>${esc(s.status === 'dead' ? WORD.dead : s.sub)}</small></span>
-      ${s.models.length ? modelBtn(gi, mi ?? 0, e.model) : '<span></span>'}
+      <span class="md-name md-nl">${mark(s, 32)}<span class="two"><span>${esc(sentenceName(s.name))}.</span><small>${esc(s.status === 'dead' ? WORD.dead : s.sub)}</small></span></span>
+      ${s.models.length ? modelBtn(gi, mi ?? 0, e.model, s) : '<span></span>'}
       <span class="md-use">${barHtml(s)}</span>
       <span class="md-st">${stateTag(s)}</span>
       <button class="icbtn" type="button" data-menu="${esc(s.key)}" aria-label="More for ${esc(s.name)}">${icon('more')}</button></div>`;
   };
   const poolHead = (g, gi) => {
     const s0 = byKey[g.members[0].key], name = g.kind === 'claude' ? 'Claude' : kindOf(g.kind) === 'google' ? 'Gemini' : s0.sub;
-    return `<div class="md-pool" data-g="${gi}" draggable="true"><span class="md-grip" aria-hidden="true">${icon('grip')}</span>
+    return `<div class="md-pool" data-g="${gi}" draggable="true"><span class="md-grip" aria-hidden="true">${icon('grip')}</span>${mark(s0, 24)}
       <span class="md-pool-t">${esc(name)} pool. ${g.mode === 'room' ? 'The account with the most room goes first.' : 'Used in your order, top to bottom.'}</span>
       ${g.canRoom === false ? '' : `<div class="seg seg-sm" role="tablist" aria-label="How the ${esc(name)} accounts are picked">${[['room', 'Most room first'], ['order', 'In my order']].map(([m, l]) => `<button type="button" role="tab" data-pool-mode="${m}" data-kind="${esc(g.kind)}" aria-selected="${g.mode === m}">${l}</button>`).join('')}</div>`}
       <span class="count md-cnt">${g.members.length}</span></div>`;
@@ -168,7 +171,7 @@ async function accountsTab({ A, r, el, tabs }) {
       const body = out ? `<p class="md-why">${esc(s.status === 'dead' ? 'The provider refused this sign-in. Reconnect it to use this account and see its limits.' : s.status === 'rejected' || s.status === 'credit' ? (s.keyNote ? s.keyNote.replace(/\.?$/, '. ') : '') + 'Reconnect it with a new key.' : 'Sign it in again to use this account and see its limits.')}</p><div>${btn('Sign In Again', { act: 'md-re', attrs: `data-key="${esc(s.key)}"`, cls: 'btn-sm' })}</div>`
         : s.windows.length ? `<div class="md-meters">${s.windows.map(w => `<div class="meter"><div class="meter-top"><span>${esc(w.label)}</span><span class="num">${w.used}%</span></div><span class="meter-bar" data-tone="${w.used >= 90 ? 'neg' : w.used >= 80 ? 'cau' : 'blue'}"><i style="--f:${Math.max(0.01, Math.min(1, w.used / 100))}"></i></span></div>`).join('')}</div>${s.windows[0].resets ? `<p class="md-why">The ${esc(s.windows[0].label.toLowerCase().replace(/ \(.*\)/, ''))} limit resets at ${esc(clock(s.windows[0].resets))}.</p>` : ''}`
           : `<p class="md-why">${esc(s.note || (s.kind === 'key' ? 'This provider does not report limits, so the key is used in your order.' : 'Its limits show after its first check.'))}</p>`;
-      return `<section class="card md-acct"><div class="md-acct-h"><span class="two"><span>${esc(sentenceName(s.name))}.</span><small>${esc(who(s))}</small></span>${s.ok && !(s.used >= 80) ? '' : stateTag(s)}<button class="icbtn" type="button" data-menu="${esc(s.key)}" aria-label="More for ${esc(s.name)}">${icon('more')}</button></div>${body}${(s.details || []).map(x => `<p class="md-why">${esc(x)}</p>`).join('')}</section>`;
+      return `<section class="card md-acct"><div class="md-acct-h">${mark(s, 32)}<span class="two"><span>${esc(sentenceName(s.name))}.</span><small>${esc(who(s))}</small></span>${s.ok && !(s.used >= 80) ? '' : stateTag(s)}<button class="icbtn" type="button" data-menu="${esc(s.key)}" aria-label="More for ${esc(s.name)}">${icon('more')}</button></div>${body}${(s.details || []).map(x => `<p class="md-why">${esc(x)}</p>`).join('')}</section>`;
     };
     const signedClaude = src.some(s => s.kind === 'claude'); // a signed-out Claude account has its own Sign In Again, so no second sign-in card
     const claudeCard = signedClaude ? '' : card('Sign in with a Claude account.', `<p class="md-why">A Claude Pro or Max account gives your agents Opus and Sonnet. aqeelOS opens claude.ai and you paste back the code it shows.</p><div>${btn('Sign In with Claude', { act: 'md-claude', cls: 'btn-sm' })}</div>`, { cls: 'md-claude' });
@@ -284,11 +287,11 @@ async function accountsTab({ A, r, el, tabs }) {
       if (mb) {
         const [gi, mi] = mb.dataset.pm.split(':').map(Number), g = groups[gi], s = byKey[g.members[mi].key];
         const setM = model => { const l = copy(); if (g.members.length > 1 && g.mode === 'room') l[gi].members.forEach(x => { x.model = model; }); else l[gi].members[mi].model = model; savePri(l, model ? sentenceName(s.name) + ' uses ' + mname(model) + ' now.' : sentenceName(s.name) + ' keeps each agent’s model.'); };
-        A.popover(mb, [{ label: 'Each agent’s model', on: !g.members[mi].model, run: () => setM('') }, '-', ...s.models.map(id => ({ label: mname(id), on: g.members[mi].model === id, run: () => setM(id) }))], { alignLeft: true, checks: true, title: 'Model on ' + sentenceName(s.name) + '.' });
+        A.popover(mb, [{ label: 'Each agent’s model', on: !g.members[mi].model, run: () => setM('') }, '-', ...s.models.map(id => ({ label: mname(id), av: brandLogo([id, s.kind], 16, false), on: g.members[mi].model === id, run: () => setM(id) }))], { alignLeft: true, checks: true, title: 'Model on ' + sentenceName(s.name) + '.' });
         return;
       }
       const pa = e.target.closest('[data-act="md-pri-add"]');
-      if (pa) A.popover(pa, src.filter(s => !(d.priority || []).some(x => x.key === s.key)).map(s => ({ label: sentenceName(s.name), two: s.sub, run: () => savePri([...copy(), { members: [{ key: s.key, model: '' }] }], sentenceName(s.name) + ' is at the bottom of Priority.') })), { title: 'Add to Priority.' });
+      if (pa) A.popover(pa, src.filter(s => !(d.priority || []).some(x => x.key === s.key)).map(s => ({ label: sentenceName(s.name), two: s.sub, av: mark(s, 24), run: () => savePri([...copy(), { members: [{ key: s.key, model: '' }] }], sentenceName(s.name) + ' is at the bottom of Priority.') })), { title: 'Add to Priority.' });
     });
     // drag a row (or a whole pool) onto another to change the order
     if (!list) return;

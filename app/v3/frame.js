@@ -3,6 +3,7 @@
 // your profile, and the menu counts. Everything comes from the server; nothing is shown that it did not say.
 //   Things stuck: /ui/bottlenecks, only what truly needs a person (bottlenecks.mjs), each with the one button that does it.
 //   The bell: /ui/news, "Needs you" (the same items) and "You started it" (runs you asked for that finished).
+import { brandLogo, brandOf } from './cues.js';
 import { icon } from './icons.js';
 import { forget } from './snap.js';
 import { esc, ago, plural, initials, toneOf, listWords } from './fmt.js';
@@ -121,7 +122,10 @@ function paintActs(box, x, after) {
     it.querySelector('.st-ign').onclick = async e => { e.currentTarget.disabled = true; try { await done(); A.toast('Ignored.'); } catch (er) { A.toast(er.message, 'neg'); } after(); };
   }
 }
-const itemHtml = (x, i, when) => `<div class="st-item" data-i="${i}"><span class="icbox" data-tone="${KIND_TONE[x.kind] || 'cau'}">${icon(KIND_IC[x.kind] || 'warn')}</span><div class="st-body"><div class="st-top"><b>${esc(dotEnd(x.title))}</b>${when ? `<small class="num">${esc(when)}</small>` : ''}</div>${x.ask || x.text ? `<p>${esc(dotEnd(x.ask || x.text))}</p>` : ''}<div class="st-box"></div></div></div>`;
+// round 8: a note about an outside app or account shows that app's logo; the app's own notes keep their icons
+const BRAND_KINDS = new Set(['google_api', 'github_token', 'kirimdev', 'channel', 'account', 'signin']);
+const noteMark = x => { if (!BRAND_KINDS.has(x.kind)) return ''; const names = [x.kind === 'kirimdev' ? 'kirimdev' : '', x.platform, x.provider, x.kind.replace(/_.*/, ''), x.title]; return brandOf(...names) || names.some(n => n === 'kirimdev') ? brandLogo(names, 28, false) : ''; };
+const itemHtml = (x, i, when) => `<div class="st-item" data-i="${i}">${noteMark(x) || `<span class="icbox" data-tone="${KIND_TONE[x.kind] || 'cau'}">${icon(KIND_IC[x.kind] || 'warn')}</span>`}<div class="st-body"><div class="st-top"><b>${esc(dotEnd(x.title))}</b>${when ? `<small class="num">${esc(when)}</small>` : ''}</div>${x.ask || x.text ? `<p>${esc(dotEnd(x.ask || x.text))}</p>` : ''}<div class="st-box"></div></div></div>`;
 const dotEnd = s => { s = String(s || '').trim(); return !s || /[.!?]$/.test(s) ? s : s + '.'; };
 // 10:42 today, 12 Dec before that: one format in light and dark (21 Dec 2026 audit: "Sun" next to "21 Dec")
 const hhmm = t => { if (!t) return ''; const d = new Date(t > 1e12 ? t : t * 1000), now = new Date(); if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
