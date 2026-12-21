@@ -4,7 +4,9 @@
 //   (inert), under a line saying when it is from, and swapped for the live page the moment that has drawn;
 // - a page with nothing kept says "Loading" after 1.5 s, and after 12 s that it is slow, with Try again;
 // - all of it is forgotten on sign out. Nothing here is sent anywhere: it is the page as this browser already drew it.
-const P = 'aq3-keep:', MAX = 400e3, PAGES = 16, SHOW_WAIT = 1500, SLOW = 12e3, GIVE_UP = 15e3;
+import { preMark, preCard } from './ui.js';
+import { esc } from './fmt.js';
+const P = 'aq3-keep:', MAX = 400e3, PAGES = 16, SLOW = 12e3, GIVE_UP = 15e3;
 const who = A => String(A.me?.id ?? A.me?.username ?? A.me?.name ?? '');
 const hhmm = t => new Date(t).toTimeString().slice(0, 5);
 
@@ -21,16 +23,52 @@ const drawn = page => page.childElementCount > 0 && !page.querySelector('.sk');
 const keepable = page => drawn(page) && !page.querySelector('[data-retry]');
 
 let live = null;   // the page being loaded now: { stop() }
+
+// words a reader can see: everything but the loaders' own sentences
+const words = el => { let t = el.textContent; el.querySelectorAll('[data-loading]').forEach(x => { t = t.replace(x.textContent, ''); }); return t.replace(/\s+/g, ''); };
+export const hasWords = el => words(el).length > 0;
+// a card still loading (its empty bars) that shows nothing but its title gets the small mark under the title
+export function waitCards(root) {
+  if (!root.querySelector('.sk')) return;
+  root.querySelectorAll('.card').forEach(c => {
+    const head = c.querySelector(':scope > .card-head');
+    const body = words(c).length - (head ? words(head).length : 0);
+    const bars = [...c.querySelectorAll('.sk')].some(x => !x.closest('.pre-card'));
+    const own = c.querySelector(':scope > .pre-card.pc-auto');
+    // its data came in: the small mark goes (else its hidden marker would keep the page "loading")
+    if (own) { if (body > 0 || !bars) { own.remove(); c.classList.remove('card-wait'); } return; }
+    if (!bars || body > 0 || c.querySelector('.pre-card')) return;
+    const note = c.querySelector('.sk-note[data-loading]')?.textContent.trim();
+    c.classList.add('card-wait');
+    c.insertAdjacentHTML('beforeend', preCard(note || 'Loading.').replace('class="pre-card"', 'class="pre-card pc-auto"'));
+    if (head) c.lastElementChild.style.top = head.offsetHeight + 'px';
+  });
+}
 export const pageLeave = () => { if (live) live.stop(); };
-export function pageStart(A, key, page) {
+export function pageStart(A, key, page, label = 'this page') {
   if (live) live.stop();
   // the chat keeps its own list (pages/chat.js) and a chat changes while you look at it: no kept copy there
   if (/^#\/?chat(\/|$)/.test(key)) return null;
   const k = keep(A), t0 = Date.now();
-  let snap = null, wait = null, timers = [], obs = null, over = false;
-  const say = (html, tone = '') => {
-    if (!wait) { wait = document.createElement('div'); wait.className = 'page-wait'; wait.setAttribute('role', 'status'); (snap || page).before(wait); }
-    wait.dataset.tone = tone; wait.innerHTML = html;
+  let snap = null, pre = null, timers = [], obs = null, over = false, late = false;
+  const tick = document.querySelector('#bar-pre');
+  // round 12 (board "Apps9 aqeelOS R12 Preloader"): no line over the page. A page with nothing to show has the mark in its
+  // middle (it fades in after 300 ms, so a fast page never shows it); a kept page has a small mark by its name.
+  const showPre = () => {
+    if (!pre) { pre = document.createElement('div'); pre.className = 'pg-pre'; pre.setAttribute('role', 'status'); page.before(pre); }
+    pre.innerHTML = `<div class="pg-pre-in">${preMark(56)}${late
+      ? `<span class="pg-pre-t">The AI box is slow to answer.</span><span class="pg-pre-s">Still trying after ${SLOW / 1e3} s.</span><button class="btn" type="button" data-retry>Try Again</button>`
+      : `<span class="pg-pre-t">Loading ${esc(label)}.</span>`}</div>`;
+    page.classList.add('pg-wait');
+  };
+  const hidePre = () => { pre?.remove(); pre = null; page.classList.remove('pg-wait'); };
+  // what the page shows while it loads: the whole page waits until it has words of its own; then each card that only has
+  // its title gets the small mark in its body
+  const look = () => {
+    if (over) return;
+    waitCards(page);
+    if (snap) return;
+    if (hasWords(page)) hidePre(); else showPre();
   };
   const save = () => {
     if (!keepable(page)) return;
@@ -42,8 +80,9 @@ export function pageStart(A, key, page) {
   const finish = () => {
     if (over) return; over = true;
     timers.forEach(clearTimeout); obs?.disconnect();
-    snap?.remove(); snap = null; wait?.remove(); wait = null; page.classList.remove('under-snap');
-    // the live page fades in over 0.2 s instead of popping in over the loading bars (owner, 21 Dec 2026)
+    snap?.remove(); snap = null; hidePre(); page.classList.remove('under-snap');
+    if (tick) { tick.hidden = true; tick.innerHTML = ''; tick.removeAttribute('title'); }
+    // the live page fades in over 0.2 s (owner, 21 Dec 2026)
     page.classList.remove('page-in'); void page.offsetWidth; page.classList.add('page-in'); setTimeout(() => page.classList.remove('page-in'), 300);
   };
   const kept = k.get('page:' + key);
@@ -54,14 +93,18 @@ export function pageStart(A, key, page) {
     snap.className = 'page page-snap'; snap.inert = true; snap.setAttribute('aria-hidden', 'true');
     snap.innerHTML = kept.v.html;
     page.before(snap); page.classList.add('under-snap');
-    say(`<span>Showing this page from ${hhmm(kept.at)}. Updating it now.</span>`);
+    if (tick) { tick.innerHTML = preMark(20); tick.title = `Showing this page from ${hhmm(kept.at)}. Updating it now.`; tick.setAttribute('aria-label', tick.title); tick.hidden = false; }
   }
-  const slow = () => say(`<span>${snap ? `Still updating after ${SLOW / 1e3} s. What you see is from ${hhmm(kept.at)}.` : `Still loading after ${SLOW / 1e3} s. The AI box is slow to answer.`}</span><button class="btn btn-sm" type="button" data-retry>Try again</button>`, 'cau');
-  if (!snap) timers.push(setTimeout(() => { if (!drawn(page)) say('<span>Loading. The AI box is taking a moment.</span>'); }, SHOW_WAIT));
-  timers.push(setTimeout(() => { if (!drawn(page)) slow(); }, SLOW));
-  // the kept page gives way once the live one has drawn, or after 15 s whatever it shows (its own loading bars, then)
-  timers.push(setTimeout(() => { if (snap) { snap.remove(); snap = null; page.classList.remove('under-snap'); } }, GIVE_UP));
-  obs = new MutationObserver(() => { if (drawn(page)) finish(); });
+  look();
+  timers.push(setTimeout(() => {
+    if (drawn(page)) return;
+    late = true;
+    if (snap && tick) { tick.title = `Still updating after ${SLOW / 1e3} s. What you see is from ${hhmm(kept.at)}.`; tick.setAttribute('aria-label', tick.title); }
+    else if (pre) showPre();
+  }, SLOW));
+  // the kept page gives way once the live one has drawn, or after 15 s whatever it shows (then the mark says it is slow)
+  timers.push(setTimeout(() => { if (snap) { snap.remove(); snap = null; page.classList.remove('under-snap'); late = true; if (tick) tick.hidden = true; look(); } }, GIVE_UP));
+  obs = new MutationObserver(() => { waitCards(page); if (drawn(page)) finish(); else look(); });
   obs.observe(page, { childList: true, subtree: true });
   const hide = () => { if (document.visibilityState === 'hidden') save(); };
   document.addEventListener('visibilitychange', hide); addEventListener('pagehide', save);

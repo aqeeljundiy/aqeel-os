@@ -384,7 +384,7 @@ async function render() {
   if (soft) { await swapPage(page, hopDir, () => cur.n === n, swapNow); if (!r.alive()) return; }
   else swapNow();
   scrollTo(0, 0);
-  pageStart(A, location.hash || '#/', page);
+  pageStart(A, location.hash || '#/', page, def.label);
   draw();
 }
 const noAgentHtml = () => {

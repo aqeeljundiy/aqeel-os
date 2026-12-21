@@ -9,7 +9,7 @@
 import { icon } from '../icons.js';
 import { esc, when, sentence, n0, plural, listWords } from '../fmt.js';
 import { plainTitle } from './chat-people.js';
-import { empty, sk } from '../ui.js';
+import { empty, preCard } from '../ui.js';
 import { chLogo, kindOf, kindName } from '../cues.js';
 import { AUTO, srcName, listMenu, menu, row, ring, cssReady } from './chat-ui.js';
 import { keep } from '../snap.js';
@@ -173,7 +173,7 @@ export async function render(A, r, el) {
     root.querySelector('#cx-lf-t').textContent = S.who ? "Manage every agent's chats" : 'Manage chats';
     drawWho();
     if (S.err && !S.rows) { rowsEl.innerHTML = `<div class="cx-lempty">${empty('Could not load the chats.', esc(S.err), 'warn', 'cau', `<button class="btn" type="button" data-l="refresh">Try Again</button>`)}</div>`; return; }
-    if (!S.rows) { rowsEl.innerHTML = waitLine() + `<div class="cx-lsk">${Array.from({ length: 6 }, () => `<div class="cx-sk-row"><span class="sk" style="width:28px;height:28px;border-radius:8px"></span><span class="cx-sk-l">${sk(70)}${sk(40)}</span></div>`).join('')}</div>`; return; }
+    if (!S.rows) { rowsEl.innerHTML = waitLine() + preCard('Loading chats.'); return; }   // round 12: the mark, not grey rows
     const q = S.q.trim().toLowerCase();
     const pins = pinned();
     const rows = S.rows.filter(s => (!S.who || s.agent === S.who) && (!q || (titleOf(s) + ' ' + A.agentName(s.agent)).toLowerCase().includes(q)))

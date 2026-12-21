@@ -36,7 +36,7 @@ export async function render(A, r, el) {
   const hist = [].concat(r.arg || [])[0] === 'history';
   let D = {}, filt = 'all';
   A.bar(`${btn('Engine Console', { icon: 'terminal', href: A.href('box', 'console'), cls: 'sy-barbtn' })}${btn('Report an Issue', { kind: 'dark', icon: 'warn', attrs: 'id="h-rep" data-main', cls: 'sy-barbtn' })}`).querySelector('#h-rep').addEventListener('click', () => report(A, D, load));
-  el.innerHTML = skHead() + (hist ? '' : skStats(4)) + `<div class="sy-split"><div class="stack">${['Needs you.', 'Your agents.'].map(t => `<section class="card"><div class="card-head"><h3>${t}</h3></div><div class="card-body">${sk(70)}${sk(50)}${sk(60)}</div></section>`).join('')}</div><div></div></div><p class="sk-note">Checking every agent.</p>`;
+  el.innerHTML = skHead() + (hist ? '' : skStats(4)) + `<div class="sy-split"><div class="stack">${['Needs you.', 'Your agents.'].map(t => `<section class="card"><div class="card-head"><h3>${t}</h3></div><div class="card-body">${sk(70)}${sk(50)}${sk(60)}</div></section>`).join('')}</div><div></div></div><p class="sk-note" data-loading>Checking every agent.</p>`;
   const load = async () => {
     const get = (p, o) => A.ui(p, o).catch(e => ({ _err: e }));
     // one source per number: cost from the usage ledger (as on Usage), agent states from each engine (as on Agents running),
