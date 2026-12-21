@@ -491,16 +491,49 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (openPo
 // More on the phone tab bar: every page, grouped like the menu, 44 px rows (board parts, phone)
 const PAGE_IC = { profiles: 'users', memory: 'journal', files: 'folder', schedules: 'calendar', webhooks: 'link', selfruns: 'refresh', n8n: 'bolt', kanban: 'today', channels: 'forward', kirimdev: 'phone', skills: 'sparkle', logins: 'key', mcp: 'link', plugins: 'archive', achievements: 'star', overview: 'server', running: 'users', updates: 'refresh', backups: 'archive', maintenance: 'settings', access: 'lock', console: 'terminal', people: 'applicants', usage: 'pulse', health: 'pulse', activity: 'journal', teams: 'users', logs: 'doc', keys: 'key', settings: 'settings' };
 A.pageIcon = (sec, page) => PAGE_IC[page] || ALL_SECS.find(s => s.id === sec)?.ic || 'doc';
+// round 7 (board "R7 Phone Menu"): More is the one way into the menu on a phone; the menu button left the top bar. The sheet
+// lists the sections; the one you are in is open with your page ticked, and tapping another opens its pages in place
+// (it went straight to the first page before). One section is open at a time. Your account is the last row.
 function openMore() {
-  const secs = A.sections(), cur = cur_r(), items = [], lone = [];
-  for (const s of secs) {
-    if (s.id === 'chat') continue;
-    if (!s.pages || s.pages.length === 1) { lone.push({ note: A.counts[s.id]?.n ? String(A.counts[s.id].n) : '', label: s.pages ? s.pages[0].label : s.label, icon: s.pages ? A.pageIcon(s.id, s.pages[0].id) : s.ic, sub: !(cur && cur.sec.id === s.id), on: cur && cur.sec.id === s.id, href: s.pages ? A.href(s.id, s.pages[0].id) : A.href(s.id) }); continue; }
-    items.push({ head: s.label + '.' }, ...s.pages.map(pg => ({ note: A.counts[s.id + '/' + pg.id]?.n ? String(A.counts[s.id + '/' + pg.id].n) : '', label: pg.label, icon: A.pageIcon(s.id, pg.id), sub: !(cur && cur.key === s.id + '/' + pg.id), on: cur && cur.key === s.id + '/' + pg.id, href: A.href(s.id, pg.id) })));
+  const btn = $('#more');
+  if (openPop && openPop.btn === btn) { closeSheets(); return; }
+  closeSheets();
+  const r = cur_r(), el = document.createElement('div');
+  el.className = 'pop as-sheet more-sheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Menu');
+  const cnt = k => A.counts[k]?.n ? `<span class="ms-n">${A.counts[k].n}</span>` : '';
+  const row = (href, ic, label, n, on) => `<a class="pop-item ms-row" href="${href}"${on ? ' aria-current="page"' : ''}>${icon(ic)}<span>${esc(label)}</span>${n}${on ? icon('check', 'pop-check') : ''}</a>`;
+  let html = `<button class="pop-item ms-row" type="button" data-act="search">${icon('search')}<span>Search</span></button><div class="pop-sep"></div>`;
+  for (const s of A.sections()) {
+    const here = !!(r && r.sec.id === s.id);
+    if (!s.pages || s.pages.length === 1) { html += row(s.pages ? A.href(s.id, s.pages[0].id) : A.href(s.id), s.ic, s.pages ? s.pages[0].label : s.label, cnt(s.id), here); continue; }
+    const subs = s.pages.map(pg => row(A.href(s.id, pg.id), A.pageIcon(s.id, pg.id), pg.label, cnt(s.id + '/' + pg.id), !!(r && r.key === s.id + '/' + pg.id))).join('');
+    html += `<div class="ms-sec${here ? ' open' : ''}" data-s="${s.id}"><button class="pop-item ms-row ms-head" type="button" aria-expanded="${here}">${icon(s.ic)}<span>${esc(s.label)}</span>${cnt(s.id)}${icon('down', 'ms-chev')}</button><div class="ms-pages"><div class="ms-in">${subs}</div></div></div>`;
   }
-  items.push({ head: 'Other pages.' }, ...lone, { label: 'Help', icon: 'note', sub: true, href: '#/help' }, { label: 'Search', icon: 'search', sub: true, run: () => openCmd() });
-  if (A.install) items.push({ label: 'Add to Home Screen', icon: 'plus', run: () => A.install() });
-  A.popover($('#more'), items, { cls: 'more-sheet' });
+  html += `<div class="pop-sep"></div>${row('#/help', 'note', 'Help', '', !!(r && r.sec.id === 'help'))}`;
+  if (A.install) html += `<button class="pop-item ms-row" type="button" data-act="install">${icon('plus')}<span>Add to Home Screen</span></button>`;
+  html += `<button class="pop-item ms-row ms-me" type="button" data-act="account">${$('#me-av')?.outerHTML.replace(' id="me-av"', '') || ''}<span>${esc($('#me-name')?.textContent || 'Your account')}</span>${icon('more', 'pop-chev')}</button>`;
+  el.innerHTML = html;
+  const scrim = document.createElement('div'); scrim.className = 'scrim'; scrim.addEventListener('click', () => closeSheets());
+  document.body.append(scrim, el);
+  btn.setAttribute('aria-expanded', 'true');
+  openPop = { el, scrim, btn };
+  el.addEventListener('click', e => {
+    const head = e.target.closest('.ms-head');
+    if (head) {
+      const sec = head.parentElement, open = !sec.classList.contains('open');
+      el.querySelectorAll('.ms-sec.open').forEach(x => { x.classList.remove('open'); x.querySelector('.ms-head').setAttribute('aria-expanded', 'false'); });
+      sec.classList.toggle('open', open); head.setAttribute('aria-expanded', String(open));
+      if (open) setTimeout(() => sec.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 240);
+      return;
+    }
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'search') { closeSheets(false); openCmd(); }
+    else if (act === 'install') { closeSheets(false); A.install && A.install(); }
+    else if (act === 'account') { closeSheets(false); setTimeout(() => $('#account').click()); }
+    else if (e.target.closest('a')) closeSheets(false);
+  });
+  (el.querySelector('[aria-current="page"]') || el.querySelector('.pop-item'))?.focus({ preventScroll: true });
+  requestAnimationFrame(() => el.querySelector('.ms-sec.open')?.scrollIntoView({ block: 'nearest' }));
 }
 const cur_r = () => cur.r;
 $('#menu-btn').addEventListener('click', openMenuSheet);

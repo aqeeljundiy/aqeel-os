@@ -1,0 +1,54 @@
+// Round 7 (boards "R7 Phone Menu", "R7 Chat Row", "R7 Add A Channel", "R7 Top Bar", 21 Dec 2026). Each check fails if
+// its fix is undone.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const v3 = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'app', 'v3');
+const read = f => readFileSync(path.join(v3, f), 'utf8').replace(/\r\n/g, '\n');
+
+test('phone menu: More is the one door; sections fold open in place, one at a time, your page ticked', () => {
+  const a = read('app.js'), css = read('aqeelos.css');
+  assert.match(css, /@media \(max-width: 640px\)[\s\S]*\.bar-menu \{ display: none !important; \}/);   // no ☰ on a phone
+  assert.match(a, /class="ms-sec\$\{here \? ' open' : ''\}"/);                                           // your section starts open
+  assert.match(a, /el\.querySelectorAll\('\.ms-sec\.open'\)\.forEach\(x => \{ x\.classList\.remove\('open'\)/); // one open at a time
+  assert.doesNotMatch(a.slice(a.indexOf('function openMore'), a.indexOf('const cur_r')), /A\.popover\(\$\('#more'\)/); // no flat list
+  assert.match(a, /data-act="account"/);                                                                  // the account is in the sheet
+  assert.match(css, /\.more-sheet \.ms-sec\.open \.ms-pages \{ grid-template-rows: 1fr; \}/);
+});
+
+test('chat row: the time is top right beside the title, the unread count under it', () => {
+  const js = read('pages/chat.js'), css = read('pages/chat.css');
+  assert.match(js, /<span class="cx-title">\$\{esc\(titleOf\(s\)\)\}<\/span><span class="num cx-when/);
+  assert.match(js, /<span class="cx-r2"><span>\$\{esc\(sub\)\}<\/span><span class="cx-rm">\$\{mark\}<\/span><\/span>/);
+  assert.match(css, /\.cx-row:is\(:hover, :focus-within\) \.cx-when \{ visibility: hidden; \}/);          // ⋯ takes the time's place
+  assert.match(css, /\.cx-rmore \{ position: absolute; top: 4px; right: 4px; width: 28px; height: 28px;/);
+});
+
+test('chat row on a phone: press and hold opens the menu, and the tap after it does not open the chat', () => {
+  const js = read('pages/chat.js');
+  assert.match(js, /e\.pointerType !== 'touch'/);
+  assert.match(js, /setTimeout\(\(\) => \{ hold = null; openHeld\(n\); \}, 480\)/);
+  assert.match(js, /if \(Date\.now\(\) - held < 700 && e\.target\.closest\('\.cx-ra'\)\) \{ e\.preventDefault\(\);/);
+});
+
+test('channels: no tiles under the list; one last row and the bar button open one picker', () => {
+  const js = read('pages/channels.js');
+  assert.doesNotMatch(js, /<h3>Add a channel\.<\/h3>/);
+  assert.doesNotMatch(js, /ch-kinds-phone/);
+  assert.match(js, /tbl \+ more \+ addRow/);
+  assert.match(js, /data-pick-row/);
+  assert.match(js, /drawerOf\(A, \{ title: 'Add a channel\.'/);
+  assert.match(js, /if \(pick\) \{ e\.preventDefault\(\); pick\(\); \}/);
+});
+
+test('top bar: one main action, the rest in ⋯, one Watch button, then the bell', () => {
+  const f = read('frame.js'), css = read('aqeelos.css');
+  assert.match(f, /const others = acts\.filter\(k => k !== wmain\);/);
+  assert.match(f, /others\.forEach\(k => k\.classList\.add\('fit-hide'\)\)/);
+  assert.doesNotMatch(f, /'Box screen'/);
+  assert.match(f, /aria-label="Watch an agent work"/);
+  assert.match(css, /\.bar > \.bar-more \{ order: 1; margin-left: auto; \}/);   // ⋯ before the main action
+});

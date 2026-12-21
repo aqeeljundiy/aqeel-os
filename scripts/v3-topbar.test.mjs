@@ -27,8 +27,8 @@ test('on a phone the stuck count is inside the bell; the star is gone; the scree
   assert.match(f, /n = ph \? s \+ b : b/);
   assert.match(f, /data-stuck/);
   assert.doesNotMatch(f, /data-tb="theme"/);
-  assert.match(f, /sb\('box', 'image'/); assert.match(f, /sb\('mine', 'globe'/);
-  assert.match(f, /m\.toggleScreen\(A, v\)/);
+  // round 7: both live views sit behind one Watch button
+  assert.match(f, /data-tb="watch"/); assert.match(f, /m\.toggleScreen\(A, 'box'\)/); assert.match(f, /m\.toggleScreen\(A, 'mine'\)/);
 });
 
 test('a detail page shows a back arrow and no dropdown on a phone', () => {

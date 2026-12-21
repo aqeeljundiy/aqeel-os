@@ -1209,7 +1209,9 @@ html.dark .bnr-x:hover { background: #ffffff14; }
 @media (max-width: 640px) {
   .bar { gap: 4px; padding-left: 4px; padding-right: 4px; }
   html.dark .bar { background: #0b1020f2; }
-  .bar-menu { display: grid; }
+  /* round 7: More in the tab bar is the one way into the menu, so the top bar has no menu button */
+  .bar-menu { display: none !important; }
+  .crumb:not(.deep) { padding-left: 12px; }
   .bar-mark { display: none !important; }
   .crumb { font-size: 16px; font-weight: 500; padding-left: 4px; }
   .crumb { flex: 1 1 auto; min-width: 96px; }
@@ -1424,3 +1426,36 @@ html.rail .nav-item > .count, html.rail .nav-item > .count.hot { display: none !
 .page-wait .btn { margin-left: auto; }
 @keyframes pw-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .page-wait::before { animation: none; border-right-color: currentColor; opacity: .5; } }
+
+/* round 7 (board "R7 Phone Menu"): the More sheet. Sections fold open in place, one at a time; 44 px rows; pages indented. */
+.more-sheet { display: flex; flex-direction: column; }
+.more-sheet > * { flex: none; }
+.more-sheet .ms-row { height: 44px; font-size: 15px; padding: 0 12px; gap: 12px; }
+.more-sheet .ms-n { margin-left: auto; font-size: 12px; color: var(--ink3); }
+.more-sheet .ms-n + .pop-check, .more-sheet .ms-n + .ms-chev { margin-left: 8px; }
+.more-sheet .ms-chev { margin-left: auto; width: 16px; height: 16px; color: var(--ink3); transition: transform .24s var(--ease); }
+.more-sheet .ms-sec.open .ms-chev { transform: rotate(180deg); }
+.more-sheet .ms-pages { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .24s var(--ease); }
+.more-sheet .ms-sec.open .ms-pages { grid-template-rows: 1fr; }
+.more-sheet .ms-in { overflow: hidden; min-height: 0; }
+.more-sheet .ms-in .ms-row { padding-left: 32px; }
+.more-sheet .ms-in .ms-row .ic { width: 16px; height: 16px; color: var(--ink3); }
+.more-sheet .ms-row[aria-current="page"] { color: var(--blue); }
+.more-sheet .ms-row[aria-current="page"] .ic:not(.pop-check) { color: var(--blue); }
+.more-sheet .ms-me { height: 48px !important; margin-top: 4px; }
+.more-sheet .ms-me .av { flex: none; }
+.more-sheet .ms-sec:not(.open) .ms-in .ms-row { visibility: hidden; transition: visibility 0s .24s; }
+@media (prefers-reduced-motion: reduce) { .more-sheet .ms-pages, .more-sheet .ms-chev { transition: none; } }
+
+/* round 7 (board "R7 Top Bar"): crumb, ⋯, the one main action, a divider, Watch, the bell. ⋯ sits before the main action. */
+@media (min-width: 641px) {
+  .bar > .crumb { order: 0; }
+  .bar > .bar-more { order: 1; margin-left: auto; }
+  .bar > .bar-extra { order: 2; }
+  .bar > .bar-tools { order: 3; }
+  .bar-more.fit-on { border-radius: var(--r-btn); }
+  .bar-more.fit-on:hover { background: var(--sunk); }
+  .tb-div { display: block; width: 1px; height: 24px; margin: 0 4px; background: var(--ring2); flex: none; }
+}
+@media (max-width: 640px) { .tb-div { display: none; } }
+.bar:has(.bar-extra:empty) .tb-div { display: none; }

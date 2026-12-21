@@ -201,10 +201,10 @@ function paintTools() {
   document.querySelectorAll('#page [data-b="bell"]').forEach(x => { x.outerHTML = bellHtml('data-b="bell"'); });
   const box = $('#bar-tools'); if (!box || !A.me) return;
   const s = stuckOnly().length, b = bellCount(), ph = phone(), n = ph ? s + b : b;
-  scrMod().then(m => { box.querySelectorAll('[data-tb=box],[data-tb=mine]').forEach(x => x.setAttribute('aria-pressed', String(m.isOpen() === x.dataset.tb))); });
-  // round 2: the two icons said nothing without a hover, so on a wide screen each carries a short word
-  const sb = (v, ic, label, word) => `<button class="icbtn tb-wide tb-scr" type="button" data-tb="${v}" aria-label="${label}" title="${label}" aria-pressed="false">${icon(ic)}<span class="tb-l" aria-hidden="true">${word}</span></button>`;
-  box.innerHTML = (A.can('chat') ? sb('box', 'image', "The agent's screen on the AI box", 'Box screen') + sb('mine', 'globe', 'My browser, where agents work in your own Chrome', 'My browser') : '')
+  scrMod().then(m => { box.querySelectorAll('[data-tb=watch]').forEach(x => x.setAttribute('aria-pressed', String(!!m.isOpen()))); });
+  // round 7 (board "R7 Top Bar"): one Watch button holds both live views (the agent's screen, my browser); it was two
+  // buttons side by side. The bar is the page's one main action, ⋯ for the rest, a divider, Watch and the bell.
+  box.innerHTML = (A.can('chat') ? `<span class="tb-div tb-wide" aria-hidden="true"></span><button class="icbtn tb-wide tb-scr" type="button" data-tb="watch" aria-label="Watch an agent work" title="Watch an agent work" aria-haspopup="menu" aria-expanded="false" aria-pressed="false">${icon('eye')}<span class="tb-l" aria-hidden="true">Watch</span></button>` : '')
     + (s && !ph ? `<button class="tb-btn tb-stuck" type="button" data-tb="stuck" aria-label="${plural(s, 'thing', 'things')} stuck" title="Things stuck">${icon('warn')}<span class="tb-n">${nfmt(s)}</span></button>` : '')
     + bellHtml('data-tb="bell"')
     // round 3: no search icon in the bar; the sidebar and the rail always have Search (Ctrl K), the phone has it in the menu
@@ -477,18 +477,20 @@ function foldBar() {
   more.onclick = sheet(rest);
   more.classList.remove('fit-on');
   if (phone()) return;
+  // round 7 (board "R7 Top Bar"): on a tablet or computer too the bar shows one main action; every other button is in ⋯
+  // (Schedules had New Folder, Run Rules and New Schedule side by side). The main one is data-main, else the dark button.
+  kids.forEach(k => k.classList.remove('fit-hide'));
+  const wmain = main || acts.find(k => k.matches('.btn-dark, .primary')) || acts[acts.length - 1];
+  const others = acts.filter(k => k !== wmain);
+  if (others.length) { others.forEach(k => k.classList.add('fit-hide')); more.hidden = false; more.classList.add('fit-on'); more.onclick = sheet([...others]); }
   // round 2 (768 wide: "Automations /" with the name gone, "AI box / Ba"): on a computer or tablet the extra buttons
   // fold into ⋯ one by one, last first, only while they would cut the page title; the main action goes last
-  kids.forEach(k => k.classList.remove('fit-hide'));
   const cr = $('#crumb');
   const cut = () => !!cr && (cr.scrollWidth > cr.clientWidth + 1 || [...cr.querySelectorAll('.cur, .cur *')].some(e => e.scrollWidth > e.clientWidth + 1));
-  if (!cut()) return;
-  const hid = [];
-  for (const k of [...acts.filter(k => k !== main).reverse(), main].filter(Boolean)) {
-    k.classList.add('fit-hide'); hid.unshift(k); more.hidden = false; more.classList.add('fit-on');
-    if (!cut()) break;
-  }
-  more.onclick = sheet(hid);
+  if (!cut() || !wmain) return;
+  // still cut with only the main action left: it goes into ⋯ too, first in the list
+  wmain.classList.add('fit-hide'); more.hidden = false; more.classList.add('fit-on');
+  more.onclick = sheet([wmain, ...others]);
 }
 let foldObs = null;
 function watchBar() {
@@ -506,6 +508,9 @@ export function initFrame(app) {
   $('#bar-tools').addEventListener('click', e => {
     const b = e.target.closest('[data-tb]'); if (!b) return;
     const v = b.dataset.tb; if (v === 'box' || v === 'mine') { scrMod().then(m => m.toggleScreen(A, v)); return; }
+    if (v === 'watch') { scrMod().then(m => { const on = m.isOpen(); A.popover(b, [{ head: 'Watch an agent work.' },
+      { label: "The agent's screen", two: 'The AI box, live', icon: 'image', on: on === 'box', run: () => m.toggleScreen(A, 'box') },
+      { label: 'My browser', two: 'Agents work in your own Chrome', icon: 'globe', on: on === 'mine', run: () => m.toggleScreen(A, 'mine') }], { cls: 'pop-wide', title: 'Watch an agent work.' }); }); return; }
     ({ stuck: openStuck, bell: openBell, search: () => A.openSearch() })[v]();
   });
   $('#account').addEventListener('click', openAccount);

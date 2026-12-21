@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url';
 const pages = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'app', 'v3', 'pages');
 const src = f => readFileSync(path.join(pages, f), 'utf8');
 
-test('chat list on a phone: the row ⋯ has its own column, not over the title and time', () => {
-  // .cx-row .cx-ra { padding-right: 8px } outranked the phone .cx-ra rule; the phone rule now names .cx-row .cx-ra too
-  assert.match(src('chat.css'), /@media \(max-width: 640px\)[\s\S]*\.cx-ra, \.cx-row \.cx-ra \{ min-height: 56px; padding-right: 52px; \}/);
+test('chat list on a phone: the row has no ⋯ column (round 7: press and hold opens the menu)', () => {
+  // .cx-row .cx-ra { padding-right: 8px } outranked the phone .cx-ra rule; the phone rule names .cx-row .cx-ra too
+  assert.match(src('chat.css'), /@media \(max-width: 640px\)[\s\S]*\.cx-ra, \.cx-row \.cx-ra \{ min-height: 56px; padding-right: 12px;/);
 });
 
 test('chat rows: no source tile; a chat from another channel names it in the subline', () => {

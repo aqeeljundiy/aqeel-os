@@ -130,9 +130,11 @@ export async function render(A, r, el) {
     const sub = s.person ? `${s.person}'s chat with ${A.agentName(s.agent)}` : `${A.agentName(s.agent)}${st === 'you' ? ', waiting for you' : AUTO.includes(s.source) ? (S.scope !== 'runs' ? ', scheduled run' : '') : via}${s.kd && !s.kd.name && s.kd.phone ? '. No name saved yet' : ''}`;
     // a chat in this app shows its agent's picture (a column of identical web tiles said nothing); another app's chat its logo
     const logo = AUTO.includes(s.source) ? `<span class="cx-src">${icon('calendar')}</span>` : kind === 'web' ? A.av(s.agent, 32) : kind ? chLogo(kind, 32) : `<span class="cx-src">${icon('chat')}</span>`;
+    // round 7 (board "R7 Chat Row"): the time sits top right, beside the title; the unread count (or the working ring, the key,
+    // the pin) sits under it, beside the agent's name. On a computer ⋯ takes the time's place on hover; on a phone, press and hold.
     const mark = st === 'run' ? ring(14) : st === 'you' ? `<span class="cx-mk cau">${icon('key')}</span>` : unread ? `<span class="cx-unread num">${unread}</span>` : pin ? `<span class="cx-mk">${icon('star')}</span>` : '';
     if (renaming === k) return `<div class="cx-ren" data-k="${esc(k)}"><input class="input" value="${esc(s.title || '')}" aria-label="New name for this chat" spellcheck="false"><small>Enter saves, Esc cancels.</small></div>`;
-    return `<div class="cx-row${cur ? ' on' : ''}" data-k="${esc(k)}"><a class="cx-ra" href="${A.href('chat', s.agent, s.id)}"${cur ? ' aria-current="page"' : ''}>${logo}<span class="cx-rt"><span class="cx-r1"><span class="cx-title">${esc(titleOf(s))}</span><span class="cx-rm">${mark}</span></span><span class="cx-r2"><span>${esc(sub)}</span><span class="num${st === 'run' ? ' now' : ''}">${st === 'run' ? 'Now' : esc(when(s.last_active || s.started_at))}</span></span></span></a><button class="icbtn cx-rmore" type="button" data-more aria-label="More for ${esc(titleOf(s))}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></div>`;
+    return `<div class="cx-row${cur ? ' on' : ''}" data-k="${esc(k)}"><a class="cx-ra" href="${A.href('chat', s.agent, s.id)}"${cur ? ' aria-current="page"' : ''}>${logo}<span class="cx-rt"><span class="cx-r1"><span class="cx-title">${esc(titleOf(s))}</span><span class="num cx-when${st === 'run' ? ' now' : ''}">${st === 'run' ? 'Now' : esc(when(s.last_active || s.started_at))}</span></span><span class="cx-r2"><span>${esc(sub)}</span><span class="cx-rm">${mark}</span></span></span></a><button class="icbtn cx-rmore" type="button" data-more aria-label="More for ${esc(titleOf(s))}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></div>`;
   };
   const group = s => {
     if (pinned().includes(s.agent + '|' + s.id)) return 'Pinned.';
@@ -228,7 +230,18 @@ export async function render(A, r, el) {
     if (e.target.closest('[data-l="refresh"]')) { S.rows = null; drawList(); loadList(); return; }
     const m = e.target.closest('[data-more]'); if (m) { const s = rowFor(m); if (s) rowMenu(m, s); }
   });
-  rowsEl.addEventListener('contextmenu', e => { const s = rowFor(e.target); if (!s || renaming) return; e.preventDefault(); rowMenu(e.target.closest('.cx-row').querySelector('[data-more]'), s); });
+  // press and hold a row on a touch screen opens its menu (iOS Safari sends no contextmenu); the tap that follows is dropped
+  let hold = null, held = 0;
+  const openHeld = (n) => { const s = rowFor(n); if (!s || renaming) return; held = Date.now(); navigator.vibrate?.(8); rowMenu(n.closest('.cx-row').querySelector('[data-more]'), s); };
+  rowsEl.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch' || !e.target.closest('.cx-row')) return;
+    const x = e.clientX, y = e.clientY, n = e.target;
+    clearTimeout(hold?.t); hold = { x, y, t: setTimeout(() => { hold = null; openHeld(n); }, 480) };
+  });
+  rowsEl.addEventListener('pointermove', e => { if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 8) { clearTimeout(hold.t); hold = null; } });
+  ['pointerup', 'pointercancel'].forEach(t => rowsEl.addEventListener(t, () => { if (hold) { clearTimeout(hold.t); hold = null; } }));
+  rowsEl.addEventListener('click', e => { if (Date.now() - held < 700 && e.target.closest('.cx-ra')) { e.preventDefault(); e.stopPropagation(); } }, true);
+  rowsEl.addEventListener('contextmenu', e => { const s = rowFor(e.target); if (!s || renaming) return; e.preventDefault(); if (Date.now() - held < 700) return; rowMenu(e.target.closest('.cx-row').querySelector('[data-more]'), s); });
   rowsEl.addEventListener('keydown', async e => {
     const i = e.target.closest('.cx-ren input'); if (!i) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); renaming = null; drawList(); }

@@ -50,13 +50,16 @@
 .cx-mk.cau { color: var(--cau); }
 .cx-mk.neg { color: var(--neg); }
 .cx-unread { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--blue); color: #fff; font-size: 11px; font-weight: 500; line-height: 18px; text-align: center; }
-.cx-rmore { position: absolute; top: 50%; right: 0; width: 44px; height: 44px; margin-top: -22px; background: none; opacity: 0; transition: opacity .15s; }
-.cx-rmore:hover { background: var(--line); }
+/* round 7: ⋯ is a small bordered button where the time sits, top right; the time steps aside for it */
+.cx-when { flex: none; font-size: 12px; color: var(--ink3); }
+.cx-when.now { color: var(--blue); }
+.cx-rmore { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border-radius: var(--r-btn); background: var(--card); box-shadow: 0 0 0 1px var(--ring); opacity: 0; transition: opacity .15s; }
+.cx-rmore .ic { width: 16px; height: 16px; }
+.cx-rmore:hover { background: var(--sunk); }
 .cx-row:hover .cx-rmore, .cx-row:focus-within .cx-rmore, .cx-rmore[aria-expanded="true"] { opacity: 1; }
-.cx-row:hover .cx-rm, .cx-row:focus-within .cx-rm { visibility: hidden; }
 .cx-row .cx-ra { padding-right: 8px; }
 .cx-row:has(.cx-rmore[aria-expanded="true"]) { background: var(--sunk); }
-.cx-row:has(.cx-rmore[aria-expanded="true"]) :is(.cx-rm, .cx-r2 .num), .cx-row:is(:hover, :focus-within) .cx-r2 .num { visibility: hidden; }
+.cx-row:has(.cx-rmore[aria-expanded="true"]) .cx-when, .cx-row:is(:hover, :focus-within) .cx-when { visibility: hidden; }
 .cx-ren { padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
 .cx-ren small { font-size: 12px; color: var(--ink3); padding: 0 2px; }
 .cx-lempty .empty { padding: 40px 12px; }
@@ -451,11 +454,12 @@
   .cx-lt .search input, .cx-ren .input { font-size: 16px; }
   .cx-lt .scope { height: 40px; }
   .cx-rows { padding-bottom: calc(var(--tabs-b) + 80px); }
-  .cx-ra, .cx-row .cx-ra { min-height: 56px; padding-right: 52px; } /* round 3: the row ⋯ has its own 44 px column; .cx-row .cx-ra used to win and put it on the title and time */
+  .cx-ra, .cx-row .cx-ra { min-height: 56px; padding-right: 12px; -webkit-touch-callout: none; user-select: none; } /* round 7: no ⋯ column on a phone; press and hold opens the menu */
+  .cx-when { font-size: 13px; }
   .cx-title { font-size: 15px; }
   .cx-r2 { font-size: 13px; }
-  .cx-rmore { opacity: 1; top: 50%; right: 4px; width: 44px; height: 44px; margin-top: -22px; background: none; }
-  .cx-row:hover .cx-rm, .cx-row:focus-within .cx-rm, .cx-row .cx-r2 .num, .cx-row:is(:hover, :focus-within) .cx-r2 .num { visibility: visible; }
+  .cx-rmore { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
+  .cx-row:is(:hover, :focus-within) .cx-when, .cx-row:has(.cx-rmore[aria-expanded="true"]) .cx-when { visibility: visible; }
   .cx-lf { display: none; }
   .cx-phead { display: flex; align-items: center; gap: 4px; height: calc(56px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 4px 0; border-bottom: 1px solid var(--line); background: var(--bg); flex: none; }
   .cx-phead b { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; } /* round 2: left, like every other page title */

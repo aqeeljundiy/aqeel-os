@@ -32,5 +32,5 @@ test('audit fixes: phone tabs fit their words, Health is one switch, the page ed
   assert.match(css, /\.page \{ flex: 1; container: page \/ inline-size; padding: 20px 16px 32px;/);
   assert.match(css, /\.sw::before \{ content: ""; position: absolute; inset: -8px 0; \}/);
   assert.match(src('pages/health.js'), /\$\{seg\('h-tab'/);
-  assert.match(src('app.js'), /sub: !\(cur && cur\.key === s\.id \+ '\/' \+ pg\.id\)/);   // the page you are on: a check, no chevron
+  assert.match(src('app.js'), /\$\{on \? icon\('check', 'pop-check'\) : ''\}/);   // the page you are on: a check (round 7 More sheet)
 });
