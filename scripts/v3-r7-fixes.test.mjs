@@ -116,3 +116,10 @@ test('round 8: a chat opens from kept messages, loads before the click, and show
   assert.doesNotMatch(t, /const skeleton = /);
   assert.match(t, /Still opening\. The AI box is slow to answer right now\./);
 });
+test('chat titles drop sender codes, picture lines and chat-app marks (owner, 21 Dec 2026: "[xvr|1339820731] paxel small *")', async () => {
+  const { plainTitle } = await import('../app/v3/pages/chat-people.js');
+  assert.equal(plainTitle('[xvr|1339820731] paxel small *tolong cek'), 'paxel small tolong cek');
+  assert.equal(plainTitle('*Total* 2 * 3 = 6'), 'Total 2 * 3 = 6');
+  assert.match(read('pages/chat.js'), /sentence\(plainTitle\(s\.title\) \|\| plainTitle\(s\.preview\)/);
+  assert.match(read('pages/chat-manage.js'), /const strip = s => plainTitle\(/);
+});

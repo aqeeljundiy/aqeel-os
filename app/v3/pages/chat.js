@@ -8,6 +8,7 @@
 // delete DELETE /gapi /api/sessions/<id> (else /hapi), fork POST /gapi /api/sessions/<id>/fork, export /hapi /sessions/<id>/export.
 import { icon } from '../icons.js';
 import { esc, when, sentence, n0, plural, listWords } from '../fmt.js';
+import { plainTitle } from './chat-people.js';
 import { empty, sk } from '../ui.js';
 import { chLogo, kindOf, kindName } from '../cues.js';
 import { AUTO, srcName, listMenu, menu, row, ring, cssReady } from './chat-ui.js';
@@ -19,7 +20,7 @@ import { renderManage } from './chat-manage.js';
 const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } } };
 const S = { rows: null, wait: null, totals: 0, scope: ls.get('aq3-chat-scope', 'chats'), q: '', agent: ls.get('aq3-chat-agent', ''), err: null, at: 0 };
 const strip = s => String(s || '').replace(/^\[Use these tools for this:[^\]]*\]\s*/, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/\n?\[Attached file: [^\]]+\]/g, '').trim();
-const titleOf = s => s.kd ? (s.kd.name || (s.kd.phone ? '+' + s.kd.phone.replace(/^(\d{2})(\d{3})(\d{4})(\d+)$/, '$1 $2 $3 $4') : 'A Kirimdev customer')) : sentence(s.title || s.preview || 'A chat with no title');
+const titleOf = s => s.kd ? (s.kd.name || (s.kd.phone ? '+' + s.kd.phone.replace(/^(\d{2})(\d{3})(\d{4})(\d+)$/, '$1 $2 $3 $4') : 'A Kirimdev customer')) : sentence(plainTitle(s.title) || plainTitle(s.preview) || 'A chat with no title');
 // round 5 (owner: chats were titled "kirimdev-<id>"): a Kirimdev chat is titled by the person, from the names aqeelOS saved per thread
 const KD = /^kirimdev-[a-f0-9]{64}$/;
 let NAMES = null, namesAt = 0;

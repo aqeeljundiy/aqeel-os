@@ -39,3 +39,16 @@ export function marks(text) {
   wrap('`', 'code'); wrap('*', 'b'); wrap('_', 'i'); wrap('~', 's');
   return h;
 }
+
+// a chat's title or preview as plain words: no "[name|digits]" sender codes, no picture lines, and no *bold* _italic_
+// ~struck~ `code` marks (owner, 21 Dec 2026: a title read "[xvr|1339820731] paxel small *..."). Only marks that hug a
+// word go, as in marks() above, so "2 * 3" stays.
+export function plainTitle(text) {
+  let t = String(text || '').replace(/\[[^\]|\n]{1,64}\|\d{3,20}\]\s*/g, '').replace(PIC, ' ').replace(/\[image '[^'\n]{0,200}'[^\]]*\]?/g, ' ');
+  for (const ch of ['`', '*', '_', '~']) {
+    const c = ch.replace(/[*~_`]/g, '\\$&');
+    t = t.replace(new RegExp(`(^|[\\s(])${c}(?=\\S)([^${c}\\n]*?\\S)${c}(?=$|[\\s).,!?:;])`, 'gm'), '$1$2');
+    t = t.replace(new RegExp(`(^|\\s)${c}(?=\\S)`, 'g'), '$1');   // an opening mark cut off by the title's length
+  }
+  return t.replace(/\s+/g, ' ').trim();
+}
