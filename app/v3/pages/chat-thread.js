@@ -230,7 +230,12 @@ export function openChat(A, r, host, ctx) {
   const startHtml = () => {
     const desc = A.profiles?.find(p => p.name === agent)?.description || A.ids[agent]?.description || A.agentTitle(agent);
     const sug = ['What needs me today?', "Summarise yesterday's chats with customers.", 'Which schedules failed this week?'];
-    return `<div class="cx-start">${A.av(agent, 56)}<h2>${esc(name)} is ready.</h2>${desc ? `<p>${esc(sentence(desc))}</p>` : ''}<div class="cx-sugs">${sug.map(s => `<button type="button" class="cx-sug" data-sug="${esc(s)}">${icon('chat')}<span>${esc(s)}</span>${icon('right', 'chev')}</button>`).join('')}</div></div>`;
+    // round 4 (live, 21 Dec): "Donna AI is ready." showed under "No agent is answering. They all stopped." The line uses the
+    // agent's engine state, the same one as the ring on its picture and its card on Agents.
+    const st = A.agentSt?.(agent), up = !st || st[1] === 'pos';
+    const w = up ? '' : String(st[0]).toLowerCase(), said = esc(name) + (up ? ' is ready.' : /^could/.test(w) ? ` ${esc(w)}.` : /down$/.test(w) ? ` has ${esc(w)}.` : ` is ${esc(w)}.`);
+    const why = up ? (desc ? `<p>${esc(sentence(desc))}</p>` : '') : `<p>${esc(st[1] === 'blue' ? 'It answers as soon as it has started.' : 'Your message waits until it answers again. Health shows why.')}</p>`;
+    return `<div class="cx-start${up ? '' : ' off'}">${A.av(agent, 56, A.agentRing?.(agent) || '')}<h2>${said}</h2>${why}<div class="cx-sugs">${sug.map(s => `<button type="button" class="cx-sug" data-sug="${esc(s)}">${icon('chat')}<span>${esc(s)}</span>${icon('right', 'chev')}</button>`).join('')}</div></div>`;
   };
 
   // ---------- the run bar ----------

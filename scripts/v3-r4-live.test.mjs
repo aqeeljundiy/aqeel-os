@@ -1,0 +1,55 @@
+// Round 4 list, the live box (21 Dec 2026): what the other session found on ai.elkiya.com with real data.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const src = f => fs.readFileSync(new URL('../app/v3/' + f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+// a page's own pure helper, taken out of its file (the pages import the browser frame)
+const fn = (file, name, deps = {}) => {
+  const s = src(file), i = s.indexOf(`export function ${name}(`);
+  assert.ok(i >= 0, name + ' is in ' + file);
+  const j = s.indexOf('\n}\n', i) + 2;   // the function ends at the first closing brace at the start of a line
+  return new Function(...Object.keys(deps), s.slice(i + 7, j) + `\nreturn ${name};`)(...Object.values(deps));
+};
+
+test('Pc ziomu: a setup step that failed in the engine is said in plain words', () => {
+  const setupWords = fn('pages/agents.js', 'setupWords');
+  const raw = 'plugin enabled: hermes_cli.plugins_admission.AdmissionRefused: Plugin configuration changed since this selection was read; retry.';
+  const out = setupWords([raw]);
+  assert.doesNotMatch(out, /hermes_cli|AdmissionRefused|retry\./);
+  assert.match(out, /Press Finish Setup to try again\.$/);
+  assert.match(setupWords(['x: hermes_cli.foo.BarError: boom']), /^A setup step failed inside the engine\./);
+  assert.equal(setupWords([]), 'A step did not finish. Press Finish Setup to try again.');
+});
+
+test('Health Needs you: no file paths and no raw JSON', () => {
+  const plainLine = fn('pages/health.js', 'plainLine', { dot: t => /[.!?…]$/.test(t) ? t : t + '.' });
+  assert.equal(plainLine('1 unclean exit(s) since the last check (~/.hermes/logs/gateway-exit-diag.log).'), '1 unclean exits since the last check.');
+  assert.equal(plainLine('fast page switching found problems (twice): js: "{\\"out\\":[\\"✗ #/automations\\"]}"'), 'fast page switching found problems (twice).');
+  assert.ok(plainLine('word '.repeat(80)).length <= 182);
+  assert.equal(plainLine(''), '');
+});
+
+test('Agents and Health count the same agents, and "needs you" is only Health\'s count', () => {
+  const ag = src('pages/agents.js');
+  assert.doesNotMatch(ag, /'one needs' : wordsLow\(need\.length\) \+ ' need'\} you/, 'the Agents headline no longer says "need you"');
+  assert.match(ag, /'one has a problem' : wordsLow\(need\.length\) \+ ' have a problem'/);
+  assert.match(ag, /const off = all\.filter\(x => x\.st\[1\] !== 'pos'/, 'an agent that is stopping or starting is named, not "Every agent is online."');
+  assert.match(src('pages/health.js'), /A_\.filter\(a => a\.agent && \(!A\.agents\?\.length \|\| A\.agents\.includes\(a\.agent\)\)\)/, 'Health leaves out agents Agents does not show (the live test agent)');
+});
+
+test('Chat says the agent\'s real state, not "is ready." while it stopped', () => {
+  const t = src('pages/chat-thread.js');
+  assert.match(t, /const st = A\.agentSt\?\.\(agent\), up = !st \|\| st\[1\] === 'pos';/);
+  assert.match(src('frame.js'), /agentSt: agentState \}\);/);
+});
+
+test('the new-version banner waits for the same new build on two checks in a row', () => {
+  const f = src('frame.js');
+  assert.match(f, /const steady = other && seenBuild === other; seenBuild = other;/);
+  assert.match(f, /if \(steady\) out\.push\(\{ key: 'build-'/);
+});
+
+test('Models Priority: the state column fits its tag so names get the room', () => {
+  assert.match(src('pages/models.css'), /\.md-row \{ display: grid; grid-template-columns: 16px 16px minmax\(0, 1fr\) auto 112px auto 32px;/);
+});

@@ -231,6 +231,7 @@ function paintBanner() {
   box.querySelectorAll('[data-act]').forEach(btn => btn.onclick = () => { const a = btn.dataset.act; if (a === 'reload') location.reload(); else if (a === 'later') box.querySelector('[data-close]').click(); });
 }
 const build = () => document.querySelector('meta[name="build"]')?.content || '';
+let seenBuild = '';
 async function checkBanners() {
   if (!A.isAdmin()) return;
   const out = [];
@@ -251,7 +252,11 @@ async function checkBanners() {
   if (m && typeof m.pct === 'number' && m.pct >= 85) out.push({ key: 'box-mem', level: Math.floor(m.pct / 5), tone: m.pct >= 95 ? 'neg' : 'cau', icon: 'cpu', text: `Memory on the AI box is at ${Math.round(m.pct)}%. Big replies may stop.`, action: { label: 'Open Overview', href: '#/box/overview' } });
   // a new version of aqeelOS (the build number in /healthz)
   const hz = await fetch('/healthz', { cache: 'no-store' }).then(r => r.json()).catch(() => null);
-  if (build() && hz?.build && String(hz.build) !== build()) out.push({ key: 'build-' + hz.build, tone: 'blue', icon: 'sparkle', text: 'A new version of aqeelOS is ready.', action: { label: 'Reload', act: 'reload' }, action2: { label: 'Later', act: 'later' } });
+  // round 4 (live, 21 Dec): during a deploy that was then put back, the banner came up for a build that was gone a minute later
+  // and stayed on every page. It shows only once the box has answered with the same other build on two checks in a row.
+  const other = build() && hz?.build && String(hz.build) !== build() ? String(hz.build) : '';
+  const steady = other && seenBuild === other; seenBuild = other;
+  if (steady) out.push({ key: 'build-' + hz.build, tone: 'blue', icon: 'sparkle', text: 'A new version of aqeelOS is ready.', action: { label: 'Reload', act: 'reload' }, action2: { label: 'Later', act: 'later' } });
   // health problems that need a person: the menu count on Health
   const iss = await A.ui('/health/issues').catch(() => null);
   // round 2: the same number as Health's "Needs you": issues waiting on a person plus aqeelOS's own problems (a signed-out account)
@@ -496,7 +501,7 @@ function watchBar() {
 // ---------------------------------------------------------------- start: wire the buttons, then keep the counts fresh
 export function initFrame(app) {
   A = app; $ = s => document.querySelector(s);
-  Object.assign(A, { setTheme: F_setTheme, agent: F_agent, setAgent: F_setAgent, curAgent: F_curAgent, prompt_: F_prompt_, takePrompt: F_takePrompt, personAv: F_personAv, agentRing: F_agentRing });
+  Object.assign(A, { setTheme: F_setTheme, agent: F_agent, setAgent: F_setAgent, curAgent: F_curAgent, prompt_: F_prompt_, takePrompt: F_takePrompt, personAv: F_personAv, agentRing: F_agentRing, agentSt: agentState });
   $('#bar-tools').addEventListener('click', e => {
     const b = e.target.closest('[data-tb]'); if (!b) return;
     const v = b.dataset.tb; if (v === 'box' || v === 'mine') { scrMod().then(m => m.toggleScreen(A, v)); return; }

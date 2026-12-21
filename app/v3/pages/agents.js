@@ -19,6 +19,15 @@ export async function readNotes(A, id, file) {
   catch (e) { if (e.status === 404) return []; throw e; }
 }
 
+// round 4 (live, 21 Dec): Pc ziomu showed the engine's raw error ("plugin enabled: hermes_cli.plugins_admission.AdmissionRefused: ...").
+// The step that failed is said in plain words; the engine's text stays out of the card.
+export function setupWords(failed) {
+  const f = (failed || []).map(String).filter(Boolean);
+  if (!f.length) return 'A step did not finish. Press Finish Setup to try again.';
+  const plain = f.slice(0, 2).map(t => /AdmissionRefused|changed since this selection was read/i.test(t) ? 'The engine changed its plugin list while this agent was being set up.'
+    : /[\w.]+(Error|Exception|Refused):|Traceback|hermes_cli\./.test(t) ? 'A setup step failed inside the engine.' : t.replace(/\s*\.?$/, '.'));
+  return [...new Set(plain)].join(' ') + ' Press Finish Setup to try again.';
+}
 export async function render(A, r, el) {
   await A.css('agents');
   const [a0] = r.arg;
@@ -58,8 +67,12 @@ async function list(A, r, el) {
 
   function headHtml() {
     const n = all.length, title = ph ? (n === 1 ? 'One agent' : Count(n, 'agent')) : n === 1 ? 'One agent works for the team' : `${Count(n, 'agent')} work for the team`;
-    const sub = need.length ? needWords(need) : `Every agent is ${all.some(x => x.st[0] === 'Stopped') ? 'set up' : 'online'}.`;
-    return head(esc(need.length ? `${title}, and ${need.length === 1 ? 'one needs' : wordsLow(need.length) + ' need'} you.` : title + (ph ? ' work for the team.' : '.')), esc(sub));
+    // round 4 (live, 21 Dec): "Every agent is online." while every card said Stopping, and "two need you" while Health and the
+    // bell counted seven things. The headline counts agents with a problem, as Health's headline does; "needs you" is Health's
+    // count only. Every agent that is not online is named under it, in its card's word.
+    const off = all.filter(x => x.st[1] !== 'pos' && !need.includes(x));
+    const sub = need.length || off.length ? needWords([...need, ...off]) : 'Every agent is online.';
+    return head(esc(need.length ? `${title}, and ${need.length === 1 ? 'one has a problem' : wordsLow(need.length) + ' have a problem'}.` : title + (ph ? ' work for the team.' : '.')), esc(sub));
   }
   // "Finance Clerk could not start. Donna and Ads Bot have 1 channel down." (round 5: the tag names the part that is down)
   function needWords(list) {
@@ -103,7 +116,7 @@ async function list(A, r, el) {
     const out = [], items = arr(trash, 'items'), half = Object.entries(setup?.agents || {}).filter(([, v]) => (v.failed || []).length);
     if (items.length) out.push(card('Recently deleted.', `<div class="rows">${items.map(t => `<div class="r"><span class="icbox">${icon('trash')}</span><span class="two"><span>${esc(A.agentName(t.agent))}</span><small>Deleted ${esc(new Date(t.deleted).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }))}. Kept for 30 days.</small></span>
       <span class="ag-acts"><button class="btn btn-sm btn-danger-ghost" type="button" data-purge="${esc(t.file)}" data-n="${esc(t.agent)}">Delete Forever</button><button class="btn btn-sm" type="button" data-restore="${esc(t.file)}" data-n="${esc(t.agent)}">Restore</button></span></div>`).join('')}</div>`, { flush: true }));
-    if (half.length) out.push(card('Setup not finished.', `<div class="rows">${half.map(([n, v]) => `<div class="r">${A.av(n, 32)}<span class="two"><span>${esc(A.agentName(n))}</span><small>${esc(v.failed.slice(0, 2).join(' ') || 'A step did not finish.')}</small></span><button class="btn btn-sm" type="button" data-finish="${esc(n)}">Finish Setup</button></div>`).join('')}</div>`, { flush: true }));
+    if (half.length) out.push(card('Setup not finished.', `<div class="rows">${half.map(([n, v]) => `<div class="r">${A.av(n, 32)}<span class="two"><span>${esc(A.agentName(n))}</span><small>${esc(setupWords(v.failed))}</small></span><button class="btn btn-sm" type="button" data-finish="${esc(n)}">Finish Setup</button></div>`).join('')}</div>`, { flush: true }));
     return out.length ? `<div class="ag-below">${out.join('')}</div>` : '';
   }
 

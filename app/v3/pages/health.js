@@ -19,6 +19,16 @@ const needsYou = i => i.state === 'needs_human' || (i.state === 'stuck' && i.nee
 const unbracket = t => String(t || '').replace(/\[[^\]]{1,40}\]\s*/g, '');
 const ttl = i => dot(unbracket(i.title || i.missing || 'A problem'));
 
+// round 4 (live, 21 Dec): Needs you showed file paths and raw JSON ("(~/.hermes/logs/gateway-exit-diag.log)", 'js: "{\"out\":...').
+// A person reads one plain sentence; the detail stays on Logs and in the issue.
+export function plainLine(t) {
+  let s = String(t || '').replace(/\s*\((?:~|\/)[^)]*\)/g, '').replace(/\bexit\(s\)/g, 'exits').replace(/\b(\w+)\(s\)/g, '$1s');
+  const j = s.search(/:\s*(?:js:\s*)?["'{\[]|\{\s*"|\\"/);
+  if (j > 0) s = s.slice(0, j);
+  s = s.replace(/\s+/g, ' ').trim();
+  if (s.length > 180) s = s.slice(0, 180).replace(/\s+\S*$/, '') + '…';
+  return s ? dot(s) : '';
+}
 export async function render(A, r, el) {
   await A.css('system');
   if (!A.isAdmin()) return mine(A, r, el);
@@ -43,7 +53,7 @@ export async function render(A, r, el) {
     const { ag, is, cost, mem, cc, res, st, tm, eng, inst, sys } = D;
     const A_ = ag.agents || [], items = is.items || [], fx = is.fixer || {};
     // an agent whose engine is down or partly working has a problem here too, in the same words as Agents running
-    const agents = A_.filter(a => a.agent).map(a => { const k = eng && a.agent in eng ? agentState(eng[a.agent]) : null; return k && k.needs ? { ...a, ok: false, eng: k, problems: [{ kind: 'engine', title: `${a.name} ${k.why}` }, ...a.problems] } : { ...a, eng: k }; }), self = A_.find(a => !a.agent);
+    const agents = A_.filter(a => a.agent && (!A.agents?.length || A.agents.includes(a.agent))).map(a => { const k = eng && a.agent in eng ? agentState(eng[a.agent]) : null; return k && k.needs ? { ...a, ok: false, eng: k, problems: [{ kind: 'engine', title: `${a.name} ${k.why}` }, ...a.problems] } : { ...a, eng: k }; }), self = A_.find(a => !a.agent);
     const bad = agents.filter(a => !a.ok), idle = agents.filter(a => a.ok && a.eng && a.eng.label !== 'Online').length, working = agents.length - bad.length - idle, need = items.filter(needsYou), open = items.filter(i => !END.includes(i.state));
     const week = Date.now() - 7 * 864e5, fixedWeek = items.filter(i => i.state === 'fixed' && (i.updated || 0) > week).length;
     // the same number as the Problems column of Your agents; aqeelOS's own problems are counted under Needs you
@@ -63,8 +73,8 @@ export async function render(A, r, el) {
     ]);
 
     // needs you: issues that wait on a person, and account problems of aqeelOS itself
-    const needRows = [...(self?.problems || []).map(p => ({ lead: lead('warn', 'cau'), main: esc(dot(unbracket(p.title))), sub: esc(dot(p.text)), right: btn(p.kind === 'account' ? 'Open Models' : 'Open', { href: p.kind === 'account' ? A.href('models') : A.href('system', 'health') }) })),
-      ...need.map(i => ({ lead: lead('warn', 'cau'), main: esc(ttl(i)), sub: esc([i.agentName, i.question || i.need].filter(Boolean).join('. ')), right: `${btn('Check Again', { attrs: `data-retry="${esc(i.id)}"` })}${icbtn('more', 'More', { attrs: `data-imenu="${esc(i.id)}"` })}` }))];
+    const needRows = [...(self?.problems || []).map(p => ({ lead: lead('warn', 'cau'), main: esc(dot(unbracket(p.title))), sub: esc(plainLine(p.text)), right: btn(p.kind === 'account' ? 'Open Models' : 'Open', { href: p.kind === 'account' ? A.href('models') : A.href('system', 'health') }) })),
+      ...need.map(i => ({ lead: lead('warn', 'cau'), main: esc(ttl(i)), sub: esc(plainLine([i.agentName, i.question || i.need].filter(Boolean).join('. '))), right: `${btn('Check Again', { attrs: `data-retry="${esc(i.id)}"` })}${icbtn('more', 'More', { attrs: `data-imenu="${esc(i.id)}"` })}` }))];
     const needCard = box('Needs you.', needRows.length ? rows(needRows) : `<div class="sy-boxline">${lead('check', 'pos')}<span>Nothing waits for you. The fixer handles what it can by itself.</span></div>`, { flush: true, right: needRows.length ? tag(String(needRows.length), 'cau') : '' });
 
     const memA = mem?.agents || {};
