@@ -64,4 +64,5 @@ test('the top bar and the tab bar stay above the page while it changes', () => {
   assert.match(css, /\.tabs \{ view-transition-name: tabbar; \}/);
   assert.match(css, /::view-transition-group\(topbar\), ::view-transition-group\(tabbar\) \{ z-index: 2;/);
   assert.match(css, /\.page-snap \{ view-transition-name: none; \}/);
+  assert.match(css, /::view-transition-old\(topbar\), ::view-transition-old\(tabbar\) \{ display: none; \}/, 'no old title fading over the new one');
 });

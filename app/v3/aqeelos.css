@@ -248,6 +248,9 @@ a.card:hover { box-shadow: 0 0 0 1px var(--ring2), var(--sh-pop); transform: tra
   .bar { view-transition-name: topbar; }
   .tabs { view-transition-name: tabbar; }
   ::view-transition-group(topbar), ::view-transition-group(tabbar) { z-index: 2; animation: none; }
+  /* the bars change in place: no cross-fade of the old title over the new one (owner, 21 Dec 2026, Skills to Tool groups) */
+  ::view-transition-old(topbar), ::view-transition-old(tabbar) { display: none; }
+  ::view-transition-new(topbar), ::view-transition-new(tabbar) { animation: none; }
   ::view-transition-group(page) { z-index: 1; }
   .page-snap { view-transition-name: none; }
 }
