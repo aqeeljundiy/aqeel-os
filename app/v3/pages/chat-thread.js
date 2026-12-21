@@ -45,6 +45,16 @@ const STEER = /^\[OUT-OF-BAND USER MESSAGE[^\]]*\]\s*/;
 const NOTE = /^\[System note from aqeelOS[^\]]*\]?\s*/;
 const TOOLS = /^\[Use these tools for this: ([^\]]*)\]\s*/;
 const FILE = /\n?\[Attached file: ([^\]]+)\]/g;
+// a Kirimdev WhatsApp run (owner, 21 Dec 2026: the chat showed the whole instructions and the run key): the user bubble shows only
+// the customer's messages, and the run key of the customer tools is never drawn, in the text or in a step's details
+const KIRIM = /^WHATSAPP (TEST )?CHAT\b/;
+const RUNKEY = /\s*Run key for your tools in this chat: [^\n]*/g;
+const customerSaid = t => {
+  const m = t.match(/New inbound messages[^\n]*\n([\s\S]*?)(\n\n|$)/);
+  const l = (m ? m[1] : '').split('\n').filter(x => x.startsWith('CUSTOMER: ')).map(x => x.slice(10));
+  return l.length ? l.join('\n') : 'A message from the customer.';
+};
+const noRunKey = a => { if (a && typeof a === 'object' && !Array.isArray(a) && 'run' in a) { const { run, ...rest } = a; return rest; } return a; };
 const textOf = c => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter(x => x.type === 'text').map(x => x.text).join('\n') : '');
 const imagesOf = c => (Array.isArray(c) ? c.filter(x => x.type === 'image_url').map((x, i) => ({ url: x.image_url?.url, name: 'picture-' + (i + 1) + '.png' })).filter(x => x.url) : []);
 const parse = a => { if (a && typeof a === 'object') return a; try { return JSON.parse(a); } catch (e) { return a ? { value: a } : {}; } };
@@ -69,7 +79,8 @@ export function toItems(msgs, sess) {
     if (m.active === 0) continue;
     const at = tms(m.timestamp);
     if (m.role === 'user') {
-      let text = textOf(m.content);
+      let text = textOf(m.content).replace(RUNKEY, '');
+      if (KIRIM.test(text)) text = customerSaid(text);
       if (COMPACT.test(text)) { out.push({ k: 'sys', text: 'The chat was shortened' + (isFinite(at) ? ' at ' + clock(at) : '') + '.', body: text.replace(COMPACT, '').slice(0, 4000) }); ai = null; continue; }
       if (NOTE.test(text)) { out.push({ k: 'sys', text: sentence(text.replace(NOTE, '').split('\n')[0].slice(0, 160)) || 'A note from aqeelOS.', body: text.replace(NOTE, '') }); continue; }
       const steer = STEER.test(text); text = text.replace(STEER, '');
@@ -83,7 +94,7 @@ export function toItems(msgs, sess) {
     if (isFinite(at)) ai.end = at;
     if (m.role === 'assistant') {
       if (m.reasoning_content || m.reasoning) ai.think += (ai.think ? '\n\n' : '') + (m.reasoning_content || m.reasoning);
-      for (const c of m.tool_calls || []) { const a = parse(c.function?.arguments), name = c.function?.name || ''; if (/^todo/.test(name)) { readTodos(ai, a); todoIds.add(c.id || c.call_id); continue; } ai.steps.push({ tool: name, args: a, sum: stepSum(a), done: false, callId: c.id || c.call_id || '', at }); }
+      for (const c of m.tool_calls || []) { const a = noRunKey(parse(c.function?.arguments)), name = c.function?.name || ''; if (/^todo/.test(name)) { readTodos(ai, a); todoIds.add(c.id || c.call_id); continue; } ai.steps.push({ tool: name, args: a, sum: stepSum(a), done: false, callId: c.id || c.call_id || '', at }); }
       const tx = noThink(textOf(m.content)); if (tx) ai.text = ai.text ? ai.text + '\n\n' + tx : tx;
       if (m.model) ai.model = m.model;
     } else if (m.role === 'tool') {
@@ -453,7 +464,7 @@ export function openChat(A, r, host, ctx) {
       case 'run.started': rn.id = e.run_id; if (e.runtime?.model) ai.model = modelLabel(e.runtime.model); if (rn.stopWanted) stop(); break;
       case 'assistant.delta': ai.text += e.delta || e.text || ''; break;
       case 'assistant.commentary': if (!e.already_streamed && e.text) ai.text += (ai.text ? '\n\n' : '') + e.text; break;
-      case 'tool.started': { const a = parse(e.args); if (/^todo/.test(e.tool_name || '')) { readTodos(ai, a); break; } ai.steps.push({ tool: e.tool_name || 'tool', args: a, sum: e.preview || stepSum(a), done: false, t0: Date.now(), callId: e.tool_call_id || e.call_id || '' }); if (/^todo/.test(e.tool_name || '')) readTodos(ai, a); break; }
+      case 'tool.started': { const a = noRunKey(parse(e.args)); if (/^todo/.test(e.tool_name || '')) { readTodos(ai, a); break; } ai.steps.push({ tool: e.tool_name || 'tool', args: a, sum: e.preview || stepSum(a), done: false, t0: Date.now(), callId: e.tool_call_id || e.call_id || '' }); if (/^todo/.test(e.tool_name || '')) readTodos(ai, a); break; }
       case 'tool.progress': if (e.tool_name === '_thinking') { ai.t0think = ai.t0think || Date.now(); ai.think += e.delta || ''; ai.thinkSecs = Math.max(1, Math.round((Date.now() - ai.t0think) / 1000)); } else { const s = [...ai.steps].reverse().find(x => !x.done); if (s && (e.preview || e.message)) s.prog = String(e.preview || e.message).slice(0, 160); } break;
       case 'tool.completed': case 'tool.failed': { if (/^todo/.test(e.tool_name || '')) { readTodos(ai, null, e.result); break; } const s = [...ai.steps].reverse().find(x => !x.done && x.tool === e.tool_name) || [...ai.steps].reverse().find(x => !x.done); if (s) { s.done = true; s.failed = e.type === 'tool.failed' || failedOut(e.result || e.output); s.secs = (Date.now() - s.t0) / 1000; const o = e.result ?? e.output; if (o != null) s.out = String(outOf(typeof o === 'string' ? o : JSON.stringify(o))).slice(0, 20000); if (/^todo/.test(s.tool)) readTodos(ai, s.args, e.result); if (/^(write_file|patch)$/.test(s.tool) && !s.failed) (ai.made = ai.made || []).push(s.args.path || s.args.file_path); } break; }
       case 'reasoning.delta': case 'assistant.reasoning': ai.think += e.delta || e.text || ''; break;
