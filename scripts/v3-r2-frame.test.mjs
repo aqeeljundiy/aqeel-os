@@ -47,8 +47,11 @@ test('the open chat on a phone has the bell and a left title; menu rows never re
   assert.match(src('app.js'), /label: 'All agents'/);
 });
 
-test('with several actions on a phone the main one stays in the bar and only the rest fold into ⋯', () => {
-  assert.match(src('frame.js'), /const keep = fold && main && main\.matches\('\[data-main\]'\)/);
+// round 3 reversed this on Aqeel's word ("Keep four"): with several actions the main one leads the ⋯ sheet instead
+test('with several actions on a phone the bar shows only ⋯, the main action first in its sheet', () => {
+  const f = src('frame.js');
+  assert.match(f, /const keep = null;/);
+  assert.match(f, /const rest = \[main, \.\.\.acts\.filter\(k => k !== main\)\]/);
 });
 
 test('the rails never show a second count, and Settings keeps its Advanced switch on narrow screens', () => {

@@ -459,8 +459,9 @@ function foldBar() {
   // a lone action with no icon would show as an empty 44 px square on a phone (round 2: New Webhook, Save Rules, Invite),
   // so it goes into the ⋯ sheet instead: one main action in the bar, everything else in ⋯, never dropped
   const fold = phone() && (acts.length > 1 || (acts.length === 1 && !acts[0].querySelector('svg, .ic-slot')));
-  // round 2: the main action stays in the bar when it has an icon, and only the rest go into ⋯ ("never drop it")
-  const keep = fold && main && main.matches('[data-main]') && main.querySelector('svg, .ic-slot') ? main : null;
+  // round 3, Aqeel: "Keep four". A phone bar holds menu or back, the title, one icon and the bell. With more than one action
+  // that icon is ⋯, and the main action is the first row of its sheet; a lone action keeps its own icon, with no ⋯
+  const keep = null;
   if (phone()) kids.forEach(k => { if (k === keep || (!fold && k === main)) k.classList.add('ph-main'); else k.classList.add('ph-hide'); });
   const rest = [main, ...acts.filter(k => k !== main)].filter(k => k && k !== keep);
   more.hidden = !fold || !rest.length;
