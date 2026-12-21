@@ -243,9 +243,32 @@ a.card:hover { box-shadow: 0 0 0 1px var(--ring2), var(--sh-pop); transform: tra
   ::view-transition-old(page) { animation: vt-out .12s cubic-bezier(.4, 0, 1, 1) both; }
   ::view-transition-new(page) { animation: vt-in .28s var(--ease) both; }
   ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+  /* the top bar and the phone tab bar stay above the page while it changes: the old page's picture used to be drawn over
+     the tab bar (owner, 21 Dec 2026: "clashing"); a kept page (snap.js) never takes part */
+  .bar { view-transition-name: topbar; }
+  .tabs { view-transition-name: tabbar; }
+  ::view-transition-group(topbar), ::view-transition-group(tabbar) { z-index: 2; animation: none; }
+  /* the bars change in place: no cross-fade of the old title over the new one (owner, 21 Dec 2026, Skills to Tool groups) */
+  ::view-transition-old(topbar), ::view-transition-old(tabbar) { display: none; }
+  ::view-transition-new(topbar), ::view-transition-new(tabbar) { animation: none; }
+  ::view-transition-group(page) { z-index: 1; }
+  .page-snap { view-transition-name: none; }
 }
-@keyframes vt-out { to { opacity: 0; transform: translateY(-6px); } }
-@keyframes vt-in { from { opacity: 0; transform: translateY(10px); } }
+/* round 7 (owner, 21 Dec 2026: "all of the transitions go from bottom to up"): a page change is a short fade with no
+   movement; on a phone, opening a chat pushes in from the right and going back to the list slides in from the left */
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; } }
+@keyframes vt-push-in { from { opacity: 0; transform: translateX(32px); } }
+@keyframes vt-push-out { to { opacity: 0; transform: translateX(-16px); } }
+@keyframes vt-back-in { from { opacity: 0; transform: translateX(-32px); } }
+@keyframes vt-back-out { to { opacity: 0; transform: translateX(16px); } }
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-new(page) { animation-duration: .18s; }
+  html[data-vt="fwd"]::view-transition-new(page) { animation: vt-push-in .24s var(--ease) both; }
+  html[data-vt="fwd"]::view-transition-old(page) { animation: vt-push-out .12s cubic-bezier(.4, 0, 1, 1) both; }
+  html[data-vt="back"]::view-transition-new(page) { animation: vt-back-in .24s var(--ease) both; }
+  html[data-vt="back"]::view-transition-old(page) { animation: vt-back-out .12s cubic-bezier(.4, 0, 1, 1) both; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
 }
@@ -1199,7 +1222,9 @@ html.dark .bnr-x:hover { background: #ffffff14; }
 @media (max-width: 640px) {
   .bar { gap: 4px; padding-left: 4px; padding-right: 4px; }
   html.dark .bar { background: #0b1020f2; }
-  .bar-menu { display: grid; }
+  /* round 7: More in the tab bar is the one way into the menu, so the top bar has no menu button */
+  .bar-menu { display: none !important; }
+  .crumb:not(.deep) { padding-left: 12px; }
   .bar-mark { display: none !important; }
   .crumb { font-size: 16px; font-weight: 500; padding-left: 4px; }
   .crumb { flex: 1 1 auto; min-width: 96px; }
@@ -1403,3 +1428,47 @@ html.rail .nav-item > .count, html.rail .nav-item > .count.hot { display: none !
   .sw::before { content: ""; position: absolute; inset: -8px 0; }
   .seg button { min-height: 44px; }
 }
+
+/* pages open on what you last saw (snap.js, 21 Dec 2026): the kept page sits still under a line saying when it is from */
+.page.under-snap { display: none !important; }   /* above the full-page layouts' display */
+.page-snap { pointer-events: none; }
+.page-wait { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 16px 0; padding: 8px 12px; border-radius: var(--r-btn); background: var(--tint); color: var(--ink2); font-size: 13px; line-height: 20px; }
+.page-wait::before { content: ""; width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: pw-spin .8s linear infinite; }
+.page-wait[data-tone="cau"] { background: var(--cau-t); color: var(--cau); }
+.page-wait[data-tone="cau"]::before { display: none; }
+.page-wait .btn { margin-left: auto; }
+@keyframes pw-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .page-wait::before { animation: none; border-right-color: currentColor; opacity: .5; } }
+
+/* round 7 (board "R7 Phone Menu"): the More sheet. Sections fold open in place, one at a time; 44 px rows; pages indented. */
+.more-sheet { display: flex; flex-direction: column; }
+.more-sheet > * { flex: none; }
+.more-sheet .ms-row { height: 44px; font-size: 15px; padding: 0 12px; gap: 12px; }
+.more-sheet .ms-n { margin-left: auto; font-size: 12px; color: var(--ink3); }
+.more-sheet .ms-n + .pop-check, .more-sheet .ms-n + .ms-chev { margin-left: 8px; }
+.more-sheet .ms-chev { margin-left: auto; width: 16px; height: 16px; color: var(--ink3); transition: transform .24s var(--ease); }
+.more-sheet .ms-sec.open .ms-chev { transform: rotate(180deg); }
+.more-sheet .ms-pages { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .24s var(--ease); }
+.more-sheet .ms-sec.open .ms-pages { grid-template-rows: 1fr; }
+.more-sheet .ms-in { overflow: hidden; min-height: 0; }
+.more-sheet .ms-in .ms-row { padding-left: 32px; }
+.more-sheet .ms-in .ms-row .ic { width: 16px; height: 16px; color: var(--ink3); }
+.more-sheet .ms-row[aria-current="page"] { color: var(--blue); }
+.more-sheet .ms-row[aria-current="page"] .ic:not(.pop-check) { color: var(--blue); }
+.more-sheet .ms-me { height: 48px !important; margin-top: 4px; }
+.more-sheet .ms-me .av { flex: none; }
+.more-sheet .ms-sec:not(.open) .ms-in .ms-row { visibility: hidden; transition: visibility 0s .24s; }
+@media (prefers-reduced-motion: reduce) { .more-sheet .ms-pages, .more-sheet .ms-chev { transition: none; } }
+
+/* round 7 (board "R7 Top Bar"): crumb, ⋯, the one main action, a divider, Watch, the bell. ⋯ sits before the main action. */
+@media (min-width: 641px) {
+  .bar > .crumb { order: 0; }
+  .bar > .bar-more { order: 1; margin-left: auto; }
+  .bar > .bar-extra { order: 2; }
+  .bar > .bar-tools { order: 3; }
+  .bar-more.fit-on { border-radius: var(--r-btn); }
+  .bar-more.fit-on:hover { background: var(--sunk); }
+  .tb-div { display: block; width: 1px; height: 24px; margin: 0 4px; background: var(--ring2); flex: none; }
+}
+@media (max-width: 640px) { .tb-div { display: none; } }
+.bar:has(.bar-extra:empty) .tb-div { display: none; }

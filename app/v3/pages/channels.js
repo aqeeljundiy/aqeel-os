@@ -57,7 +57,11 @@ export async function render(A, r, el) {
 // ---------------------------------------------------------------- Connections
 async function listView(A, r, el, tabs) {
   const base = A.href('channels', 'channels');
-  bar(A, { buttons: A.isAdmin() ? btn('Add a Channel', { kind: 'dark', icon: 'plus', href: base + '/add', attrs: 'data-main' }) : '' });
+  // round 7 (board "R7 Add A Channel"): the bar button and the list's last row open one picker with every kind; until the
+  // page has loaded the kinds, the button opens the full Add a channel page instead
+  let pick = null;
+  const be = bar(A, { buttons: A.isAdmin() ? btn('Add a Channel', { kind: 'dark', icon: 'plus', href: base + '/add', attrs: 'data-main data-pick' }) : '' });
+  be?.querySelector?.('[data-pick]')?.addEventListener('click', e => { if (pick) { e.preventDefault(); pick(); } });
   el.innerHTML = skHead() + `<div class="card">${skLines(6, 'Asking every agent for its channels.')}</div>`;
   let d;
   try { d = await A.ui('/channels'); } catch (e) { if (r.alive()) el.innerHTML = A.fail('the channels', e); return; }
@@ -107,8 +111,13 @@ async function listView(A, r, el, tabs) {
     ...(kd ? [{ id: 'kirimdev', name: 'Kirimdev WhatsApp', href: A.href('channels', 'kirimdev'), n: klines.length, lines: 1 }] : []),
     { id: 'web', name: 'Web chat', href: A.href('chat'), n: A.agents.length, always: 1 }];
   const kindTile = k => `<a class="ch-kind" href="${k.href}">${pfIcon(k.id, 32, k.name)}<span class="two"><span>${esc(k.name)}</span><small class="${k.n ? 'pos' : ''}">${esc(k.always ? 'Always on' : k.n ? `${k.n} set up` : 'Not set up')}</small></span>${icon(k.always ? 'right' : 'plus', 'ch-kind-go')}</a>`;
-  const addCards = A.isAdmin() ? `<div class="sec-row ch-sec"><span class="two"><h3>Add a channel.</h3><small>Every kind is on the page, grouped by who uses it. Pick one to set it up.</small></span></div><div class="ch-groups">${GROUPS.map(([g, t]) => { const l = kinds.filter(k => (k.id === 'web' || k.id === 'kirimdev' ? 'most' : groupOf(k.id)) === g); return l.length ? card(t, `<div class="ch-kinds">${l.map(kindTile).join('')}</div>`) : ''; }).join('')}</div>`
-    + `<div class="ch-kinds-phone">${card(null, `<div class="ch-kinds">${kinds.slice(0, 8).map(kindTile).join('')}</div>`, { foot: kinds.length > 8 ? `<a class="ch-all" href="${base}/add">${esc(`See all ${kinds.length} kinds of channel.`)}${icon('right')}</a>` : '' })}</div>` : '';
+  // round 7: the tiles under the list read as if they were the only channels there are; now one row ends the list and opens
+  // the picker, which names every kind, grouped by who uses it, with how many are set up
+  const kindRow = k => `<a class="ch-pk" href="${k.href}">${pfIcon(k.id, 32, k.name)}<span class="two"><span>${esc(k.name)}</span><small class="${k.n ? 'pos' : ''}">${esc(k.always ? 'Always on' : k.n ? `${k.n} set up` : 'Not set up')}</small></span>${icon(k.always ? 'right' : 'plus', 'ch-kind-go')}</a>`;
+  const groupsOf = () => GROUPS.map(([g, t]) => { const l = kinds.filter(k => (k.id === 'web' || k.id === 'kirimdev' ? 'most' : groupOf(k.id)) === g); return l.length ? `<div class="ch-pk-g"><div class="cmd-group">${esc(t)}</div>${l.map(kindRow).join('')}</div>` : ''; }).join('');
+  const top = ['telegram', 'whatsapp', 'slack', 'email', 'discord'], named = [...kinds.filter(k => top.includes(k.id)).sort((x, y) => top.indexOf(x.id) - top.indexOf(y.id)), ...kinds.filter(k => !k.always && !top.includes(k.id))].slice(0, 3).map(k => k.name), rest = kinds.length - named.length;
+  const addRow = A.isAdmin() ? `<button class="ch-addrow" type="button" data-pick-row><span class="icbox">${icon('plus')}</span><span class="two"><span>Add a channel.</span><small>${esc(`${named.join(', ')} and ${words(rest).toLowerCase()} more.`)}</small></span>${icon('right', 'ch-kind-go')}</button>` : '';
+  pick = A.isAdmin() ? () => drawerOf(A, { title: 'Add a channel.', sub: esc(`${Count(kinds.length, 'kind')} of channel. Pick one to set it up for an agent.`), body: `<div class="ch-pks">${groupsOf()}</div>` }) : null;
   const g = team?.group;
   const teamCard = team ? card('Team group.', g ? kv([
     ['Group', esc(g.name || String(g.chatId || ''))],
@@ -119,14 +128,15 @@ async function listView(A, r, el, tabs) {
     + (restart.length ? `<div class="banner" data-tone="cau">${icon('warn')}<span>${esc(`${listWords([...new Set(restart.map(c => possessive(A.agentName(baseOf(c.agent))) + ' ' + pfName(c.id, c.name)))])} ${restart.length === 1 ? 'waits' : 'wait'} for a restart to use the new settings.`)}</span><button class="btn btn-ghost" type="button" data-act="later">Later</button><button class="btn btn-dark" type="button" data-act="restart">Restart Now</button></div>` : '')
     + down.map(c => `<div class="banner" data-tone="neg">${icon('warn')}<span>${esc(`${possessive(A.agentName(baseOf(c.agent)))} ${pfName(c.id, c.name)} is not answering.`)}</span><button class="btn" type="button" data-fix="${rows.indexOf(c)}">Reconnect</button></div>`).join('')
     + (failed.length ? note(esc(`${listWords(failed.map(A.agentName))} did not answer, so ${failed.length === 1 ? 'its' : 'their'} channels are missing here. Check Health.`), 'warn', 'cau') : '')
-    + card('Every agent’s channels.', tbl + more, { flush: true, cls: 'ch-list', foot })
-    + addCards + teamCard;
+    + card('Every agent’s channels.', tbl + more + addRow, { flush: true, cls: 'ch-list', foot })
+    + teamCard;
   A.wire(el);
   const open = i => openRow(A, r, el, rows[i], who, quiet);
   el.onclick = async e => {
     const kl = e.target.closest('tr[data-kline]'); if (kl) return A.go(A.href('channels', 'kirimdev', 'line', kl.dataset.kline));
     const tr = e.target.closest('tr[data-open]'); if (tr) return open(+tr.dataset.open);
     const fx = e.target.closest('[data-fix]'); if (fx) return open(+fx.dataset.fix);
+    if (e.target.closest('[data-pick-row]')) return pick && pick();
     const mb = e.target.closest('[data-more-btn]'); if (mb) { el.querySelectorAll('tr[data-more]').forEach(t => { t.hidden = false; }); mb.remove(); return; }
     const b = e.target.closest('[data-act]'); if (!b) return;
     if (b.dataset.act === 'later') b.closest('.banner').remove();

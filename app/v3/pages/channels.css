@@ -135,3 +135,21 @@
 .ch-sec .two { display: flex; flex-direction: column; gap: 4px; }
 .ch-sec small { font-size: 13px; color: var(--ink2); }
 .ch-groups + .ch-kinds-phone + .card { margin-top: 16px; }
+
+/* round 7 (board "R7 Add A Channel"): the list ends with one row that opens the picker; the picker lists every kind */
+.ch-addrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 12px 16px; border-top: 1px solid var(--line); text-align: left; color: var(--ink); transition: background-color .15s var(--ease); }
+.ch-addrow:hover { background: var(--sunk); }
+.ch-addrow .icbox { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--r-btn); background: var(--sunk); color: var(--ink2); }
+.ch-addrow .two { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.ch-addrow .two > span { font-weight: 500; }
+.ch-addrow small { color: var(--ink3); font-size: 12px; }
+.ch-pks { display: grid; gap: 12px; }
+.ch-pk-g { display: grid; gap: 4px; }
+.ch-pk-g .cmd-group { padding: 4px 0; }
+.ch-pk { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; border-radius: var(--r-btn); color: var(--ink); transition: background-color .15s var(--ease); }
+.ch-pk:hover { background: var(--sunk); }
+.ch-pk .two { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.ch-pk .two > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-pk small { color: var(--ink3); font-size: 12px; }
+.ch-pk small.pos { color: var(--pos); }
+@media (max-width: 640px) { .ch-addrow small, .ch-pk small { font-size: 13px; } }

@@ -7,16 +7,17 @@
 // chat-manage.js and chat-ui.js. Chats come from each agent's engine (/hapi /sessions); rename PATCH /hapi /sessions/<id>,
 // delete DELETE /gapi /api/sessions/<id> (else /hapi), fork POST /gapi /api/sessions/<id>/fork, export /hapi /sessions/<id>/export.
 import { icon } from '../icons.js';
-import { esc, when, sentence, n0, plural } from '../fmt.js';
+import { esc, when, sentence, n0, plural, listWords } from '../fmt.js';
 import { empty, sk } from '../ui.js';
 import { chLogo, kindOf, kindName } from '../cues.js';
 import { AUTO, srcName, listMenu, menu, row, ring, cssReady } from './chat-ui.js';
+import { keep } from '../snap.js';
 import { openChat, LIVE } from './chat-thread.js';
 import { openScreen, screenContext } from './chat-screen.js';
 import { renderManage } from './chat-manage.js';
 
 const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } } };
-const S = { rows: null, totals: 0, scope: ls.get('aq3-chat-scope', 'chats'), q: '', agent: ls.get('aq3-chat-agent', ''), err: null, at: 0 };
+const S = { rows: null, wait: null, totals: 0, scope: ls.get('aq3-chat-scope', 'chats'), q: '', agent: ls.get('aq3-chat-agent', ''), err: null, at: 0 };
 const strip = s => String(s || '').replace(/^\[Use these tools for this:[^\]]*\]\s*/, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/\n?\[Attached file: [^\]]+\]/g, '').trim();
 const titleOf = s => s.kd ? (s.kd.name || (s.kd.phone ? '+' + s.kd.phone.replace(/^(\d{2})(\d{3})(\d{4})(\d+)$/, '$1 $2 $3 $4') : 'A Kirimdev customer')) : sentence(s.title || s.preview || 'A chat with no title');
 // round 5 (owner: chats were titled "kirimdev-<id>"): a Kirimdev chat is titled by the person, from the names aqeelOS saved per thread
@@ -129,9 +130,11 @@ export async function render(A, r, el) {
     const sub = s.person ? `${s.person}'s chat with ${A.agentName(s.agent)}` : `${A.agentName(s.agent)}${st === 'you' ? ', waiting for you' : AUTO.includes(s.source) ? (S.scope !== 'runs' ? ', scheduled run' : '') : via}${s.kd && !s.kd.name && s.kd.phone ? '. No name saved yet' : ''}`;
     // a chat in this app shows its agent's picture (a column of identical web tiles said nothing); another app's chat its logo
     const logo = AUTO.includes(s.source) ? `<span class="cx-src">${icon('calendar')}</span>` : kind === 'web' ? A.av(s.agent, 32) : kind ? chLogo(kind, 32) : `<span class="cx-src">${icon('chat')}</span>`;
+    // round 7 (board "R7 Chat Row"): the time sits top right, beside the title; the unread count (or the working ring, the key,
+    // the pin) sits under it, beside the agent's name. On a computer ⋯ takes the time's place on hover; on a phone, press and hold.
     const mark = st === 'run' ? ring(14) : st === 'you' ? `<span class="cx-mk cau">${icon('key')}</span>` : unread ? `<span class="cx-unread num">${unread}</span>` : pin ? `<span class="cx-mk">${icon('star')}</span>` : '';
     if (renaming === k) return `<div class="cx-ren" data-k="${esc(k)}"><input class="input" value="${esc(s.title || '')}" aria-label="New name for this chat" spellcheck="false"><small>Enter saves, Esc cancels.</small></div>`;
-    return `<div class="cx-row${cur ? ' on' : ''}" data-k="${esc(k)}"><a class="cx-ra" href="${A.href('chat', s.agent, s.id)}"${cur ? ' aria-current="page"' : ''}>${logo}<span class="cx-rt"><span class="cx-r1"><span class="cx-title">${esc(titleOf(s))}</span><span class="cx-rm">${mark}</span></span><span class="cx-r2"><span>${esc(sub)}</span><span class="num${st === 'run' ? ' now' : ''}">${st === 'run' ? 'Now' : esc(when(s.last_active || s.started_at))}</span></span></span></a><button class="icbtn cx-rmore" type="button" data-more aria-label="More for ${esc(titleOf(s))}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></div>`;
+    return `<div class="cx-row${cur ? ' on' : ''}" data-k="${esc(k)}"><a class="cx-ra" href="${A.href('chat', s.agent, s.id)}"${cur ? ' aria-current="page"' : ''}>${logo}<span class="cx-rt"><span class="cx-r1"><span class="cx-title">${esc(titleOf(s))}</span><span class="num cx-when${st === 'run' ? ' now' : ''}">${st === 'run' ? 'Now' : esc(when(s.last_active || s.started_at))}</span></span><span class="cx-r2"><span>${esc(sub)}</span><span class="cx-rm">${mark}</span></span></span></a><button class="icbtn cx-rmore" type="button" data-more aria-label="More for ${esc(titleOf(s))}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></div>`;
   };
   const group = s => {
     if (pinned().includes(s.agent + '|' + s.id)) return 'Pinned.';
@@ -143,7 +146,7 @@ export async function render(A, r, el) {
   const drawList = () => {
     root.querySelector('#cx-total').textContent = S.rows ? n0(S.totals) : '';
     if (S.err && !S.rows) { rowsEl.innerHTML = `<div class="cx-lempty">${empty('Could not load the chats.', esc(S.err), 'warn', 'cau', `<button class="btn" type="button" data-l="refresh">Try Again</button>`)}</div>`; return; }
-    if (!S.rows) { rowsEl.innerHTML = `<div class="cx-lsk">${Array.from({ length: 6 }, () => `<div class="cx-sk-row"><span class="sk" style="width:28px;height:28px;border-radius:8px"></span><span class="cx-sk-l">${sk(70)}${sk(40)}</span></div>`).join('')}</div>`; return; }
+    if (!S.rows) { rowsEl.innerHTML = waitLine() + `<div class="cx-lsk">${Array.from({ length: 6 }, () => `<div class="cx-sk-row"><span class="sk" style="width:28px;height:28px;border-radius:8px"></span><span class="cx-sk-l">${sk(70)}${sk(40)}</span></div>`).join('')}</div>`; return; }
     const q = S.q.trim().toLowerCase();
     const pins = pinned();
     const rows = S.rows.filter(s => !q || (titleOf(s) + ' ' + A.agentName(s.agent)).toLowerCase().includes(q))
@@ -154,23 +157,54 @@ export async function render(A, r, el) {
       return;
     }
     let g = '';
-    rowsEl.innerHTML = rows.slice(0, 300).map(s => { const gg = group(s); return (gg !== g ? `<div class="cx-day">${(g = gg)}</div>` : '') + rowHtml(s); }).join('');
+    rowsEl.innerHTML = waitLine() + rows.slice(0, 300).map(s => { const gg = group(s); return (gg !== g ? `<div class="cx-day">${(g = gg)}</div>` : '') + rowHtml(s); }).join('');
     const ren = rowsEl.querySelector('.cx-ren input'); if (ren) { ren.focus(); ren.select(); }
   };
-  const loadList = async () => {
+  // the list comes from every agent; each agent's chats are drawn as they come (the slowest took 3.5 s, 21 Dec 2026), over
+  // the list this browser kept from last time, which shows at once. A line says how far it is, and names an agent that
+  // did not answer, with Try again. The 20 s refresh runs quietly.
+  const waitLine = () => {
+    const w = S.wait; if (!w || (!w.show && !w.failed.length)) return '';
+    if (w.left) return `<div class="cx-lwait" role="status"><span>${w.kept ? 'Updating the list' : 'Loading chats'}, ${w.done} of ${w.n} agents done.</span></div>`;
+    if (!w.failed.length) return '';
+    return `<div class="cx-lwait cau" role="status"><span>${esc(listWords(w.failed.map(a => A.agentName(a))))} did not answer. Their chats may be out of date.</span><button class="btn btn-sm" type="button" data-l="refresh">Try again</button></div>`;
+  };
+  const kept = keep(A);
+  const loadList = async (shown = !S.rows) => {
     const q = { limit: 60, offset: 0, order: 'recent', ...(S.scope === 'chats' ? { exclude_sources: AUTO.join(',') } : S.scope === 'runs' ? { sources: AUTO.join(',') } : {}) };
-    let total = 0, errs = 0, err = null;
-    const [got, names] = await Promise.all([Promise.all(A.agents.map(a => A.h('/sessions', a, { q }).then(j => { total += j.total ?? (j.sessions || []).length; return (j.sessions || []).map(s => ({ ...s, agent: a, title: strip(s.title), preview: strip(s.preview) })); }).catch(e => { errs++; err = e; return []; }))), kdNames(A)]);
-    for (const s of got.flat()) if (KD.test(s.title || '')) { s.kd = names[s.agent]?.[s.title] || {}; s.source = 'kirimdev'; }
-    if (!r.alive()) return;
-    if (errs === A.agents.length && errs) { S.err = err.message || 'The AI box did not answer.'; drawList(); return; }
-    S.err = null; S.totals = total; S.at = Date.now();
-    S.rows = got.flat();
+    const scope = S.scope, key = 'chats:' + scope;
+    let fromKept = !!S.rows;
+    if (!S.rows) { const k = kept.get(key); if (k?.v?.rows) { S.rows = k.v.rows; S.totals = k.v.totals || 0; S.at = k.at; fromKept = true; } }
+    const w = S.wait = { n: A.agents.length, done: 0, left: A.agents.length, failed: [], show: false, kept: fromKept };
+    const t = shown && setTimeout(() => { if (S.wait === w && w.left) { w.show = true; if (!renaming) drawList(); } }, 600);
+    if (shown) drawList();
+    const totals = {}, namesP = kdNames(A);
+    let err = null;
+    await Promise.all(A.agents.map(a => A.h('/sessions', a, { q }).then(async j => {
+      const names = await namesP;
+      const got = (j.sessions || []).map(s => ({ ...s, agent: a, title: strip(s.title), preview: strip(s.preview) }));
+      for (const s of got) if (KD.test(s.title || '')) { s.kd = names[s.agent]?.[s.title] || {}; s.source = 'kirimdev'; }
+      totals[a] = j.total ?? got.length;
+      if (!r.alive() || S.wait !== w || S.scope !== scope) return;
+      S.rows = (S.rows || []).filter(s => s.agent !== a).concat(got);
+    }).catch(e => { err = e; w.failed.push(a); }).finally(() => {
+      w.done++; w.left--;
+      if (!r.alive() || S.wait !== w || S.scope !== scope) return;
+      S.totals = A.agents.reduce((n, x) => n + (totals[x] ?? 0), 0);
+      if (!renaming && (shown || !w.left)) drawList();
+    })));
+    clearTimeout(t);
+    if (!r.alive() || S.wait !== w || S.scope !== scope) return;
+    if (w.failed.length === w.n && !S.rows?.length) { S.err = err?.message || 'The AI box did not answer.'; S.rows = null; drawList(); return; }
+    S.err = null; S.at = Date.now(); S.rows = S.rows || [];
+    // an agent that is gone keeps no chats in the list
+    S.rows = S.rows.filter(s => A.agents.includes(s.agent));
+    if (!w.failed.length) kept.set(key, { rows: S.rows, totals: S.totals });
     if (!renaming) drawList();
     A.setCount('chat', S.rows.filter(s => stateOf(s) === 'you').length, true);
     if (sid) { const s = rowOf(agent, sid); if (s) { const m = seen(); m[agent + '|' + sid] = s.message_count; ls.set('aq3-seen', m); setCrumb(); } }
   };
-  const tick = setInterval(() => { if (document.visibilityState === 'visible') loadList(); }, 20000);
+  const tick = setInterval(() => { if (document.visibilityState === 'visible') loadList(false); }, 20000);
 
   // ---------- list clicks: scopes, refresh, row menus, renaming in place ----------
   const actions = chatActions(A, {
@@ -196,7 +230,18 @@ export async function render(A, r, el) {
     if (e.target.closest('[data-l="refresh"]')) { S.rows = null; drawList(); loadList(); return; }
     const m = e.target.closest('[data-more]'); if (m) { const s = rowFor(m); if (s) rowMenu(m, s); }
   });
-  rowsEl.addEventListener('contextmenu', e => { const s = rowFor(e.target); if (!s || renaming) return; e.preventDefault(); rowMenu(e.target.closest('.cx-row').querySelector('[data-more]'), s); });
+  // press and hold a row on a touch screen opens its menu (iOS Safari sends no contextmenu); the tap that follows is dropped
+  let hold = null, held = 0;
+  const openHeld = (n) => { const s = rowFor(n); if (!s || renaming) return; held = Date.now(); navigator.vibrate?.(8); rowMenu(n.closest('.cx-row').querySelector('[data-more]'), s); };
+  rowsEl.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch' || !e.target.closest('.cx-row')) return;
+    const x = e.clientX, y = e.clientY, n = e.target;
+    clearTimeout(hold?.t); hold = { x, y, t: setTimeout(() => { hold = null; openHeld(n); }, 480) };
+  });
+  rowsEl.addEventListener('pointermove', e => { if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 8) { clearTimeout(hold.t); hold = null; } });
+  ['pointerup', 'pointercancel'].forEach(t => rowsEl.addEventListener(t, () => { if (hold) { clearTimeout(hold.t); hold = null; } }));
+  rowsEl.addEventListener('click', e => { if (Date.now() - held < 700 && e.target.closest('.cx-ra')) { e.preventDefault(); e.stopPropagation(); } }, true);
+  rowsEl.addEventListener('contextmenu', e => { const s = rowFor(e.target); if (!s || renaming) return; e.preventDefault(); if (Date.now() - held < 700) return; rowMenu(e.target.closest('.cx-row').querySelector('[data-more]'), s); });
   rowsEl.addEventListener('keydown', async e => {
     const i = e.target.closest('.cx-ren input'); if (!i) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); renaming = null; drawList(); }
@@ -252,6 +297,8 @@ export async function render(A, r, el) {
 
   // ---------- the open chat ----------
   drawList();
+  // round 7: opening another chat keeps the list where you had scrolled it (app.js keeps the place in A._cxKeep)
+  if (A._cxKeep != null) { rowsEl.scrollTop = A._cxKeep; A._cxKeep = null; }
   if (showThread) {
     drawBar(); setCrumb();
     chat = openChat(A, r, host, {
