@@ -107,7 +107,7 @@ export async function render(A, r, el) {
       <div class="cx-lt"><label class="search">${icon('search')}<input type="search" id="cx-q" placeholder="${esc(searchWords(A))}" aria-label="${esc(searchWords(A))}" autocomplete="off" value="${esc(S.q)}"></label></div>
       <div class="cx-only" id="cx-only" hidden></div>
       <div class="cx-rows" id="cx-rows"></div>
-      <a class="cx-lf" href="#/chat/manage">${icon('archive')}<span>Manage chats</span><span class="cx-total num" id="cx-total"></span>${icon('right', 'chev')}</a>
+      <a class="cx-lf" href="#/chat/manage">${icon('archive')}<span id="cx-lf-t">Manage chats</span><span class="cx-total num" id="cx-total"></span>${icon('right', 'chev')}</a>
     </aside>
     <div class="cx-grip" role="separator" aria-orientation="vertical" aria-label="Width of the chat list" tabindex="0" title="Drag to widen the list. Double-click puts it back."></div>
     <div class="cx-main"><div class="cx-phead" hidden></div><div class="cx-body"><div class="cx-host"></div></div></div>
@@ -169,6 +169,8 @@ export async function render(A, r, el) {
   };
   const drawList = () => {
     root.querySelector('#cx-total').textContent = S.rows ? n0(S.totals) : '';
+    // Manage chats holds every agent's chats: with the list on one agent, its words say so, so the total is not read as that agent's
+    root.querySelector('#cx-lf-t').textContent = S.who ? "Manage every agent's chats" : 'Manage chats';
     drawWho();
     if (S.err && !S.rows) { rowsEl.innerHTML = `<div class="cx-lempty">${empty('Could not load the chats.', esc(S.err), 'warn', 'cau', `<button class="btn" type="button" data-l="refresh">Try Again</button>`)}</div>`; return; }
     if (!S.rows) { rowsEl.innerHTML = waitLine() + `<div class="cx-lsk">${Array.from({ length: 6 }, () => `<div class="cx-sk-row"><span class="sk" style="width:28px;height:28px;border-radius:8px"></span><span class="cx-sk-l">${sk(70)}${sk(40)}</span></div>`).join('')}</div>`; return; }
@@ -320,7 +322,7 @@ export async function render(A, r, el) {
   // the agent menu: find an agent, the agents, then Manage agents
   const agentMenu = b => {
     const pick = a => { S.agent = a; ls.set('aq3-chat-agent', a); S.who = a; ls.set('aq3-chat-who', a); A.go(A.href('chat', a, 'new')); };
-    const rows = q => A.agents.filter(a => !q || (A.agentName(a) + ' ' + (A.agentTitle(a) || '')).toLowerCase().includes(q)).map(a => row({ label: A.agentName(a), sub: A.agentTitle(a) || '', on: a === agent }, A.agents.indexOf(a))).join('') || '<p class="cx-menu-none">No agent has that name.</p>';
+    const rows = q => A.agents.filter(a => !q || (A.agentName(a) + ' ' + (A.agentTitle(a) || '')).toLowerCase().includes(q)).map(a => row({ label: A.agentName(a), sub: A.agentTitle(a) || '', on: a === agent, lead: A.av(a, 24) }, A.agents.indexOf(a))).join('') || '<p class="cx-menu-none">No agent has that name.</p>';
     menu(b, `<label class="search cx-menu-find">${icon('search')}<input type="search" placeholder="Find an agent" aria-label="Find an agent" autocomplete="off"></label><div class="cmd-group">Chat with.</div><div class="cx-menu-rows">${rows('')}</div><div class="pop-sep"></div><div class="cmd-group">Chat list.</div>${whoRow('', 'all')}<div class="pop-sep"></div>${row({ label: 'Manage agents', icon: 'settings' }, 'manage')}`, (el, close) => {
       const list = el.querySelector('.cx-menu-rows'), q = el.querySelector('input');
       q.addEventListener('input', () => { list.innerHTML = rows(q.value.trim().toLowerCase()); });

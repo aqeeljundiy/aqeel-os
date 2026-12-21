@@ -90,8 +90,8 @@ export function menu(btn, html, wire, o = {}) {
   (el.querySelector('[autofocus]') || el.querySelector('[aria-selected="true"]') || el.querySelector('input, button, a'))?.focus({ preventScroll: true });
   return el;
 }
-// a plain row in a menu: { label, sub, icon, on, note, danger, act }
-export const row = (x, i) => `<button type="button" class="pop-item cx-mi${x.sub ? ' tall' : ''}${x.danger ? ' neg' : ''}" data-i="${i}"${x.on ? ' aria-selected="true"' : ''}${x.disabled ? ' disabled' : ''}>${x.icon ? icon(x.icon) : ''}<span class="two"><span>${esc(x.label)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${x.note ? `<small class="note-r">${esc(x.note)}</small>` : ''}${x.on && x.check !== false ? icon('check', 'on') : ''}</button>`;
+// a plain row in a menu: { label, sub, icon, on, note, danger, act }; lead: markup before the label (an agent's avatar)
+export const row = (x, i) => `<button type="button" class="pop-item cx-mi${x.sub ? ' tall' : ''}${x.danger ? ' neg' : ''}" data-i="${i}"${x.on ? ' aria-selected="true"' : ''}${x.disabled ? ' disabled' : ''}>${x.lead || ''}${x.icon ? icon(x.icon) : ''}<span class="two"><span>${esc(x.label)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${x.note ? `<small class="note-r">${esc(x.note)}</small>` : ''}${x.on && x.check !== false ? icon('check', 'on') : ''}</button>`;
 // a menu of plain rows with headings and lines: items as A.popover takes them, plus sub lines
 export function listMenu(btn, items, o = {}) {
   const html = items.map((x, i) => x === '-' ? '<div class="pop-sep"></div>' : x.head ? `<div class="cmd-group">${esc(x.head)}</div>` : row(x, i)).join('');

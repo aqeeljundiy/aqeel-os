@@ -17,7 +17,7 @@
   .cx-list { border-right: 1px solid var(--line); }
   .cx-main { padding-top: var(--bar-h); }
 }
-.cx-agent { max-width: 200px; }
+.cx-agent { max-width: 280px; }   /* 22 Dec 2026: "Biomarkers Support" was cut at 200 px with room to spare */
 .cx-agent span { overflow: hidden; text-overflow: ellipsis; }
 .cx-body { flex: 1; display: flex; min-height: 0; }
 .cx-host { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
