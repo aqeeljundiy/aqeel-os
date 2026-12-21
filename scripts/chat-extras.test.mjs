@@ -1,0 +1,91 @@
+// The chat's pictures, names, take back and memory fill (app/chat-extras.mjs, 21 Dec 2026), against a real state.db
+// made here and a stand-in for the engine's SessionDB (its rewind is the engine's own; this checks what we send it).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {people, marks, isGroup} from '../app/v3/pages/chat-people.js';
+
+const PY = ['python3', 'python'].find(p => { try { execFileSync(p, ['-c', 'import sqlite3'], {stdio: 'ignore'}); return true; } catch { return false; } });
+const H = fs.mkdtempSync(path.join(os.tmpdir(), 'chatx-')), WS = path.join(H, 'ws'), REWOUND = path.join(WS, 'rewound.json');
+process.env.HERMES_HOME = H;   // the engine home the app reads; set before the module loads
+const {createChatExtras} = await import('../app/chat-extras.mjs');
+fs.mkdirSync(path.join(H, 'cache', 'images'), {recursive: true}); fs.mkdirSync(WS);
+fs.writeFileSync(path.join(H, 'cache', 'images', 'img_4db4b6686514d.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
+fs.writeFileSync(path.join(H, 'secret.txt'), 'no');
+// the engine's store, as far as these routes read it
+if (PY) execFileSync(PY, ['-c', `import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+c.executescript("create table sessions(id text,source text);create table messages(id integer primary key,session_id text,role text,content text,tool_calls text,active int)")
+c.executemany("insert into sessions values(?,?)",[('g1','telegram'),('a1','api_server')])
+c.executemany("insert into messages(session_id,role,content,tool_calls,active) values(?,?,?,?,?)",[
+ ('g1','user',"[rina|1000000001]\\n[image 'file_1593.jpg' saved at: /home/claude/.hermes/cache/images/img_4db4b6686514d.jpg]",None,1),
+ ('a1','user','x'*4000,None,1),('a1','assistant','',"y"*400,1),('a1','tool','z'*3600,None,1),('a1','user','gone'*1000,None,0)])
+c.commit()`, path.join(H, 'state.db')]);
+// a stand-in hermes_state: the turns a chat has, and what rewind was asked for
+fs.writeFileSync(path.join(WS, 'hermes_state.py'), `import json,os
+OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'rewound.json')
+class O: rewound_count=3; turns_undone=1
+class SessionDB:
+  def __init__(self,p): pass
+  def get_messages_as_conversation(self,sid): return [{'role':'user','content':'Make the weekly report.'},{'role':'assistant','content':'Which week?'},{'role':'user','content':[{'type':'text','text':'This  week,\\nplease.'}]}]
+  def rewind_user_turn(self,sid,n):
+    open(OUT,'w').write(json.dumps([sid,n])); return O()
+`);
+
+const users = {isAdmin: u => u.admin, gate: (u, p, m, q, a) => (u.admin || (a === 'default' && !p.includes('/sessions/g1')) ? null : 'no')};
+const call = async (u, method, p, body) => {
+  const out = {};
+  const routes = createChatExtras({engineDir: WS, users, python: async () => PY, readConfig: async () => ({c: {compression: {threshold_tokens: 4000}}}), pick: (c, k) => c.c.compression.threshold_tokens,
+    dashApi: async () => ({approved: [{user_id: 1000000001, user_name: 'Rina Sari'}, {user_id: 1, user_name: ''}]}),
+    send: (res, status, b, headers) => Object.assign(out, {status, body: b, headers}), readBody: async () => JSON.stringify(body || {}), log: () => {}});
+  const url = new URL('http://x' + p);
+  const handled = await routes({method}, {}, url.pathname, url, u);
+  return {handled, ...out};
+};
+const admin = {admin: true, id: 'o'}, member = {admin: false, id: 'm'};
+const skip = !PY && 'no Python with sqlite3 here';
+
+test('a channel picture is served from the agent\'s own image folder, and only one named in that chat', {skip}, async () => {
+  const ok = await call(admin, 'GET', '/ui/chat/pic?agent=default&sid=g1&name=img_4db4b6686514d.jpg');
+  assert.equal(ok.status, 200); assert.equal(ok.headers['content-type'], 'image/jpeg'); assert.equal(ok.body.length, 4);
+  assert.equal((await call(admin, 'GET', '/ui/chat/pic?agent=default&sid=a1&name=img_4db4b6686514d.jpg')).status, 404);   // not in that chat
+  for (const name of ['../secret.txt', 'secret.txt', 'img_4db4b6686514d.jpg/..', 'img_zz.jpg'])
+    assert.equal((await call(admin, 'GET', '/ui/chat/pic?agent=default&sid=g1&name=' + encodeURIComponent(name))).status, 400, name);
+  assert.equal((await call(member, 'GET', '/ui/chat/pic?agent=default&sid=g1&name=img_4db4b6686514d.jpg')).status, 403);  // not their chat
+});
+
+test('group senders get the names Pairing has; a person without one is left out', async () => {
+  const r = await call(admin, 'GET', '/ui/chat/people?agent=default');
+  assert.deepEqual(r.body, {names: {'1000000001': 'Rina Sari'}});
+});
+
+test('the memory fill counts only what the agent still sees, against the agent\'s shortening size', {skip}, async () => {
+  const r = await call(admin, 'GET', '/ui/chat/fill?agent=default&sid=a1');
+  assert.deepEqual(r.body, {tokens: 2000, tools: 1000, limit: 4000});   // 8000 chars of active rows; the dropped 4000 not counted
+});
+
+test('taking a message back runs the engine\'s rewind only for this app\'s chats and only for the turn picked', {skip}, async () => {
+  const run = (u, b) => call(u, 'POST', '/ui/chat/rewind', b);
+  assert.equal((await run(admin, {agent: 'default', sid: 'g1', turns: 1, text: 'x'})).status, 400);          // a channel's chat
+  assert.equal((await run(admin, {agent: 'default', sid: 'a1', turns: 1, text: 'Something else'})).status, 409); // the chat changed
+  assert.ok(!fs.existsSync(REWOUND));
+  const ok = await run(admin, {agent: 'default', sid: 'a1', turns: 1, text: 'This week, please.'});
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(JSON.parse(fs.readFileSync(REWOUND, 'utf8')), ['a1', -1]);
+  assert.equal((await run(admin, {agent: 'default', sid: 'a1', turns: 9, text: 'x'})).status, 409);           // no such turn
+  assert.equal((await run(admin, {agent: '../x', sid: 'a1', turns: 1, text: 'x'})).status, 400);
+});
+
+test('a group chat turn becomes people, pictures and the chat app\'s marks', () => {
+  const t = "[rina|1000000001]\n*Order Form*\n1x Kit ~Rp500.000~ Rp400.000\n\n[rina|1000000001]\n[image 'f.jpg' saved at: /home/claude/.hermes/cache/images/img_4db4b6.jpg]\n\n[budi|1000000002]\n@donna is it in?";
+  const p = people(t);
+  assert.deepEqual(p.map(x => [x.user, x.id, x.pics.length]), [['rina', '1000000001', 0], ['rina', '1000000001', 1], ['budi', '1000000002', 0]]);
+  assert.equal(p[1].pics[0].path, '/home/claude/.hermes/cache/images/img_4db4b6.jpg');
+  assert.ok(isGroup(t)); assert.ok(!isGroup('hello [a|b] there'));
+  assert.equal(marks('*Total* and 2 * 3, ~Rp500~ _hi_ snake_case <b>'), '<b>Total</b> and 2 * 3, <s>Rp500</s> <i>hi</i> snake_case &lt;b&gt;');
+  // a one-to-one channel chat: no sender lines, the picture still comes out of the text
+  assert.deepEqual(people("look\n[image 'a.jpg' saved at: /x/img_ab12cd.jpg]").map(x => [x.user, x.text, x.pics.length]), [['', 'look', 1]]);
+});

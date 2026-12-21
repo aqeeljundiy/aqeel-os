@@ -48,7 +48,7 @@ export async function render(A, r, el) {
     hist ? drawHistory() : draw();
   };
 
-  const tabs = items => `<div class="sy-tabsrow">${scopes('h-tab', [['now', 'Now'], ['history', 'History', items]], hist ? 'history' : 'now')}${D.is?.fixer?.on && !hist ? `<span class="sy-dim sy-r">${D.is.fixer.paused ? 'The fixer is paused.' : 'The fixer checks again every few minutes.'}</span>` : ''}</div>`;
+  const tabs = items => `<div class="sy-tabsrow">${seg('h-tab', [['now', 'Now'], ['history', items ? `History <span class="cnt num">${items}</span>` : 'History']], hist ? 'history' : 'now', 'Now or history')}${D.is?.fixer?.on && !hist ? `<span class="sy-dim sy-r">${D.is.fixer.paused ? 'The fixer is paused.' : 'The fixer checks again every few minutes.'}</span>` : ''}</div>`;
   const draw = () => {
     const { ag, is, cost, mem, cc, res, st, tm, eng, inst, sys } = D;
     const A_ = ag.agents || [], items = is.items || [], fx = is.fixer || {};
@@ -133,7 +133,7 @@ export async function render(A, r, el) {
 
   el.addEventListener('click', async e => {
     const t = e.target;
-    const tab = t.closest('[data-scope="h-tab"] [data-v]'); if (tab) return A.go(tab.dataset.v === 'history' ? A.href('system', 'health', 'history') : A.href('system', 'health'));
+    const tab = t.closest('[data-seg="h-tab"] [data-v]'); if (tab) return A.go(tab.dataset.v === 'history' ? A.href('system', 'health', 'history') : A.href('system', 'health'));
     const f = t.closest('[data-scope="h-f"] [data-v]'); if (f) { filt = f.dataset.v; return drawHistory(); }
     const g = t.closest('[data-go]'); if (g) return A.go(A.href('agents', g.dataset.go));
     const rt = t.closest('[data-retry]'); if (rt) { if (await A.act(rt, () => A.ui('/health/issues/retry', { method: 'POST', body: { id: rt.dataset.retry } }), 'The fixer checks it again.') !== undefined) load(); return; }

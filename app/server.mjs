@@ -164,7 +164,7 @@ import {createCatalog} from './price-catalog.mjs';import {createPaymentProviders
 import {createCustomerTools,DEFAULT_CARD_MAX} from './customer-tools.mjs';   // customer-run sandbox (7 Nov 2026)   // old setup, checks after changes, script-only schedules (7 Nov 2026)
 import {readPicture,emojiSlugs,emojiAuto,AVATAR_TYPES} from './avatar-file.mjs';
 import {parseEnv,setEnvLine,channelWho,globalWho,removePerson,engineChange,approvedWithout,samePerson as allowSame} from './allowlist.mjs';
-import {createNotifyToolsRoutes,appSettings} from './notify-tools-routes.mjs';import {createCodeDeviceRoutes} from './code-device-routes.mjs';import {createChannelsRoutes} from './channels-routes.mjs';import {createHealthRoutes} from './health-routes.mjs';import {createConnectedRoutes} from './connected-routes.mjs';import {createSystemRoutes} from './system-routes.mjs';import {createAbilitiesRoutes} from './abilities-routes.mjs';import {createInstructionsRoutes} from './instructions-routes.mjs';import {createAccessRoutes} from './access-routes.mjs';import {createMcpSecretsRoutes} from './mcp-secrets-routes.mjs';import {createSchedulesRoutes} from './schedules-routes.mjs';import {createIdentitiesRoutes} from './identities-routes.mjs';import {createHooksRoutes} from './hooks-routes.mjs';import {createOAuthCallbackRoutes} from './oauth-callback-routes.mjs';import {createBoxRoutes} from './box-routes.mjs';   // the routes that used to sit in this file (one module each)
+import {createNotifyToolsRoutes,appSettings} from './notify-tools-routes.mjs';import {createCodeDeviceRoutes} from './code-device-routes.mjs';import {createChannelsRoutes} from './channels-routes.mjs';import {createHealthRoutes} from './health-routes.mjs';import {createConnectedRoutes} from './connected-routes.mjs';import {createSystemRoutes} from './system-routes.mjs';import {createAbilitiesRoutes} from './abilities-routes.mjs';import {createInstructionsRoutes} from './instructions-routes.mjs';import {createAccessRoutes} from './access-routes.mjs';import {createMcpSecretsRoutes} from './mcp-secrets-routes.mjs';import {createSchedulesRoutes} from './schedules-routes.mjs';import {createIdentitiesRoutes} from './identities-routes.mjs';import {createHooksRoutes} from './hooks-routes.mjs';import {createOAuthCallbackRoutes} from './oauth-callback-routes.mjs';import {createBoxRoutes} from './box-routes.mjs';import {createChatExtras} from './chat-extras.mjs';   // the routes that used to sit in this file (one module each)
 import {createScreenLink,createScreenTickets} from './screen-link.mjs';import {appPage,v3For} from './v2-page.mjs';
 import {computeBuildHash,createStaticServe} from './static-serve.mjs';import {createTeamPost} from './team-post.mjs';   // the screen viewer's own connection, ticket per connection (AUD-15)
 import {createAgentReload} from './agent-reload.mjs';
@@ -898,11 +898,10 @@ const live=createLive({DATA,DOMAIN:hostSetting('liveDomain'),SECRET,PUBLIC_URL,a
 async function patientFetch(url,opt={}){for(const ms of [5000,20000]){try{return await fetch(url,{...opt,signal:AbortSignal.timeout(ms)})}catch(e){if(e?.name!=='TimeoutError')return null}}return null}
 const install=createInstallRoutes({recentLookups:n=>teamView.recent(n),send,readBody,isAdmin:u=>users.isAdmin(u),listAgents:()=>listAgents(),readConfig,setKey,hermes:hcmd,engineProbe:async()=>{const d=await patientFetch(DASH.origin+'/api/status',{headers:{'x-hermes-session-token':DASH_TOKEN}});if(!d)return 'down';if(d.status===401||d.status===403)return 'auth';const g=await patientFetch(GATE.origin+'/api/model/options',{headers:{authorization:'Bearer '+API_KEY}});return !g?'down':g.status===401||g.status===403?'auth':'ok'},claudeOn:async()=>(pick(await readConfig('default')||{},'plugins.enabled')||[]).includes('claude-subscription-directsdk-experimental'),onTz:z=>{tzNow=z;SR_TZ=z}});
 if(LIVE_APP){setTimeout(()=>install.tick(),120000).unref();setInterval(()=>install.tick(),15*60e3).unref()}
-const homeOfAggent=a=>a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a);
-const gconnect=createGoogleConnect({HERMES_HOME,DATA,PUBLIC_URL:()=>String(PUBLIC_URL),homeOf:homeOfAggent,afterConnect:x=>googleTools.probe(x),log:m=>console.log(m)});
+const gconnect=createGoogleConnect({HERMES_HOME,DATA,PUBLIC_URL:()=>String(PUBLIC_URL),homeOf:homeOfAg,afterConnect:x=>googleTools.probe(x),log:m=>console.log(m)});
 // Google tools (11 Nov 2026): Gmail, Sheets, Drive, Docs, Calendar with the agent's sign-in, no terminal.
 // Shares: a key at the agent's level; a file-locked agent: googleFiles; APIs off: Needs you.
-const googleTools=createGoogleTools({HERMES_HOME,homeOf:homeOfAggent,needs:()=>bottlenecks,log:m=>console.log(m),locked:a=>googleFiles.locked(a),filesCall:(a,r)=>googleFiles.call(a,r),
+const googleTools=createGoogleTools({HERMES_HOME,homeOf:homeOfAg,needs:()=>bottlenecks,log:m=>console.log(m),locked:a=>googleFiles.locked(a),filesCall:(a,r)=>googleFiles.call(a,r),
  sharedKey:async(email,a)=>{const l=await gfLevel(email,String(a).split('--')[0]);if(!l||l==='none')throw Error('it is not shared with you any more');return googleShares.keyFor(email,l)},
  labels:async(a,n)=>{const L=await googleLabels();return L[a+'|'+n]||L[String(a).split('--')[0]+'|'+n]||{}},
  // a Web-application client: Google's sign-in for this agent at once (20 minutes); otherwise, or for a reconnect, the Connections page
@@ -911,13 +910,13 @@ const googleTools=createGoogleTools({HERMES_HOME,homeOf:homeOfAggent,needs:()=>b
   return {url:page,how:'There: Abilities › Connections › Add › A Google account, for this agent.'}}});
 // Slack (slack-connect.mjs): the install's Slack app for the official Slack MCP; every Slack sign-in without an app of its
 // own uses it (slackClientFor below, passed to sharing.prepareSignin). Microsoft (microsoft-connect.mjs): like Google.
-const slackc=createSlackConnect({HERMES_HOME,homeOf:homeOfAggent,redirectFor:n=>MCP_OAUTH_BASE+'/api/mcp/oauth/callback/'+encodeURIComponent(n),readConfig,setKey,
+const slackc=createSlackConnect({HERMES_HOME,homeOf:homeOfAg,redirectFor:n=>MCP_OAUTH_BASE+'/api/mcp/oauth/callback/'+encodeURIComponent(n),readConfig,setKey,
  prepareSignin:(...a)=>sharing.prepareSignin(...a),startSignin:(a,t)=>startSignin(a,t),log:m=>console.log(m)});
 const slackClientFor=b=>slackc.fallback(b);
-const msconnect=createMicrosoftConnect({HERMES_HOME,DATA,PUBLIC_URL:()=>String(PUBLIC_URL),homeOf:homeOfAggent,log:m=>console.log(m)});
+const msconnect=createMicrosoftConnect({HERMES_HOME,DATA,PUBLIC_URL:()=>String(PUBLIC_URL),homeOf:homeOfAg,log:m=>console.log(m)});
 // a sign-in made here is the owner's own: registered at once (Connections never flags it), and the agents are told
-async function googleConnected(r,who=''){if(!r?.ok)return;connAccounts.register(r.agent,{kind:'google',label:'Google, '+(r.email||r.name||'main'),where:path.join(homeOfAggent(r.agent),r.file)},{owner:who}).catch(e=>console.warn('google: register',e.message));if(LIVE_APP)writeAgentContext().catch(()=>{})}
-const mcpEdit=createMcpEdit({readConfig,setKey,readEnv:a=>readFile(path.join(homeOfAggent(a),'.env'),'utf8').catch(()=>''),editEnv:(a,f)=>editEnv(path.join(homeOfAggent(a),'.env'),f),restart:why=>restartGateway(why),log:m=>console.log(m)});
+async function googleConnected(r,who=''){if(!r?.ok)return;connAccounts.register(r.agent,{kind:'google',label:'Google, '+(r.email||r.name||'main'),where:path.join(homeOfAg(r.agent),r.file)},{owner:who}).catch(e=>console.warn('google: register',e.message));if(LIVE_APP)writeAgentContext().catch(()=>{})}
+const mcpEdit=createMcpEdit({readConfig,setKey,readEnv:a=>readFile(path.join(homeOfAg(a),'.env'),'utf8').catch(()=>''),editEnv:(a,f)=>editEnv(path.join(homeOfAg(a),'.env'),f),restart:why=>restartGateway(why),log:m=>console.log(m)});
 // two places for what aqeelOS tells (1 Nov 2026): Bottlenecks is the to-do list (needs someone), the bell's list (news.mjs)
 // the history (done, fixed, works again). Every event goes to one of them, never both: info:true means the bell
 const news=createNews({DATA});
@@ -1837,7 +1836,7 @@ if(LIVE_APP){setTimeout(()=>issues.tick().catch(e=>console.warn('issues',e.messa
    watched here, for Health. */
 let gwPidNow=0;{const t=()=>gatewayPid().then(p=>{if(p)gwPidNow=p}).catch(()=>{});t();setInterval(t,10000).unref()}
 const resumeOpts=b=>({...(b.model?{model:b.model}:{}),...(b.provider?{provider:b.provider}:{}),...(b.require_model_lock?{require_model_lock:true}:{}),...(b.model_options?{model_options:b.model_options}:{})});
-const resumeEng=createResumeEngine({python:enginePython,homeOf:homeOfAggent,agents:()=>listAllProfiles(),gatewayPid,
+const resumeEng=createResumeEngine({python:enginePython,homeOf:homeOfAg,agents:()=>listAllProfiles(),gatewayPid,
  posted:(a,from,to)=>postingLimits.view(a).then(v=>(v.recent||[]).some(e=>e.at>=from&&e.at<=to+60e3))});
 // a provider that is busy, out of room or signed out is tried again later; anything else is said and left
 const PROVIDER_WAIT=/rate.?limit|overload|\b(429|5\d\d)\b|time(d)? ?out|unavailable|quota|credit|capacity|connection|network|temporar|no (available )?(account|credential|provider)|auth|unauthori|api.?key|log.?in|sign.?in|expired/i;
@@ -2368,6 +2367,7 @@ const notifyToolsRoutes=createNotifyToolsRoutes({DASH,DASH_TOKEN,MCP_OAUTH_BASE,
 const codeDeviceRoutes=createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefaults,agentModel,code,codeAgent,codeAgents,codeAsk,codeBridge,codeOnline,codeProvName,codeRuns,displayName,googleContext,isTestAgent,listAgents,listAllProfiles,live,liveEnd,liveStart,longFetch,readBody,runOwner,security,send,sign,teamFolders,usage,users});
 const channelsRoutes=createChannelsRoutes({ADDED_FILE,DASH,DASH_TOKEN,HERMES_HOME,NAMES,PERSON_HELP,approvePerson,attention:{get t(){return attention.t},set t(v){attention.t=v}},channelAttention,checkChannel,editAdded,envQueue,links,listAllProfiles,pairingDir,pausedLoad,pausedSave,personId,platCache,platformsCached,readBody,relay,restartGateway,samePerson,send,stopBridges,syncNotifyTool,users,waLinking,waMapping,waPrepOff});
 const healthRoutes=createHealthRoutes({agentGraph,agentMemory,agentName,chatHistory,cloudFixer,codeChanges,effView,escalations,health,issues,listAgents,listAllProfiles,memWatch,needCtx,ownerSend,questions,readBody,relay,resume,send,teamSettings,usage,users});
+const chatExtras=createChatExtras({users,send,readBody,DASH:DASH.origin,TOKEN:DASH_TOKEN});
 const connectedRoutes=createConnectedRoutes({googleFold:()=>googleShares.fold(),DASH,DASH_TOKEN,HERMES_HOME,NAMES,PUBLIC_URL,backupModels,backups,engineUpd,gconnect,googleConnected,guard,kirimdev,kirimdevChanged,kirimdevSetup,listAgents,localAppVersions,mcpEdit,msconnect,newerApp,ownsAgent,priceCatalog,privateAddress,readBody,releaseAppVersions,secretLinks,selfRuns,send,slackc,srEligible,syncNotifyTool,teamGroups,teamSettings,tebar,users,whyOf,writeAgentContext});
 const systemRoutes=createSystemRoutes({accountsApi,addonBy,addons,agentAds,agentHealth,antigravity,appsOff,boxOps,brand,closeSolvedSignins,connectors,cookieAttrs,DATA,env,googleLabels,HERMES_HOME,links,listAllProfiles,makeCookie,makeLead,memNow,NAMES,optins,ownsAgent,platCache,PUBLIC_URL,pwa,readBody,readRaw,restartGateway,revokeSessions,security,send,SESSION_DAYS,setChannelOn,setGlabels:v=>{GLABELS=v},SSH_HOST,SSH_PORT,syncNotifyTool,sysEvents:()=>sysEvents,users,writeAgentContext,writeJsonAtomic});
 const abilitiesRoutes=createAbilitiesRoutes({agentReload,agentDefaults,channelIdentity,code,codeAgents,codeBridge,codeOnline,displayName,envOf,isTestAgent,listAgents,listAllProfiles,live,lockedAgent,lockTools,MCP_OAUTH_BASE,n8n,NAMES,readBody,restartGateway,send,sharing,slackClientChannels,slackQuiet,users});
@@ -2485,7 +2485,7 @@ const server=createServer(async(req,res)=>{
      const keys=Object.keys(cur);if(JSON.stringify(cur).length>500000)for(const k of keys.filter(k=>/^(cronFail:|chAlert:|draft:)/.test(k)).slice(0,Math.ceil(keys.length/4)))delete cur[k];
      await atomicWrite(f,JSON.stringify(cur));return send(res,200,{ok:true})}}
    if(await abilitiesRoutes(req,res,p,url,u))return;
-   if(await connectedRoutes(req,res,p,url,u))return;
+   if(await chatExtras(req,res,p,url,u)||await connectedRoutes(req,res,p,url,u))return;
    // company-wide defaults (the currency for people who never picked one): everyone reads them, admins set them
    if(p==='/ui/defaults'){const F=path.join(DATA,'defaults.json');let d={};try{d=JSON.parse(await readFile(F,'utf8'))}catch{}
     if(req.method==='GET')return send(res,200,d);if(!users.isAdmin(u))return send(res,403,{error:'Only admins.'});let b={};try{b=JSON.parse(await readBody(req,2048))}catch{}

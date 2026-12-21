@@ -492,8 +492,8 @@ function openMore() {
   const secs = A.sections(), cur = cur_r(), items = [], lone = [];
   for (const s of secs) {
     if (s.id === 'chat') continue;
-    if (!s.pages || s.pages.length === 1) { lone.push({ label: s.pages ? s.pages[0].label : s.label, icon: s.pages ? A.pageIcon(s.id, s.pages[0].id) : s.ic, sub: true, on: cur && cur.sec.id === s.id, href: s.pages ? A.href(s.id, s.pages[0].id) : A.href(s.id) }); continue; }
-    items.push({ head: s.label + '.' }, ...s.pages.map(pg => ({ label: pg.label, icon: A.pageIcon(s.id, pg.id), sub: true, on: cur && cur.key === s.id + '/' + pg.id, href: A.href(s.id, pg.id) })));
+    if (!s.pages || s.pages.length === 1) { lone.push({ note: A.counts[s.id]?.n ? String(A.counts[s.id].n) : '', label: s.pages ? s.pages[0].label : s.label, icon: s.pages ? A.pageIcon(s.id, s.pages[0].id) : s.ic, sub: !(cur && cur.sec.id === s.id), on: cur && cur.sec.id === s.id, href: s.pages ? A.href(s.id, s.pages[0].id) : A.href(s.id) }); continue; }
+    items.push({ head: s.label + '.' }, ...s.pages.map(pg => ({ note: A.counts[s.id + '/' + pg.id]?.n ? String(A.counts[s.id + '/' + pg.id].n) : '', label: pg.label, icon: A.pageIcon(s.id, pg.id), sub: !(cur && cur.key === s.id + '/' + pg.id), on: cur && cur.key === s.id + '/' + pg.id, href: A.href(s.id, pg.id) })));
   }
   items.push({ head: 'Other pages.' }, ...lone, { label: 'Help', icon: 'note', sub: true, href: '#/help' }, { label: 'Search', icon: 'search', sub: true, run: () => openCmd() });
   if (A.install) items.push({ label: 'Add to Home Screen', icon: 'plus', run: () => A.install() });

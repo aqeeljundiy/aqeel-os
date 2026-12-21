@@ -10,10 +10,11 @@
 //   my browser /ui/local-browser/status?session=, /ui/local-browser/off {session}
 import { icon } from '../icons.js';
 import { esc, sentence, clock, when, t as tms } from '../fmt.js';
-import { tag } from '../ui.js';
+import { tag, avatar } from '../ui.js';
+import { people, isGroup, marks } from './chat-people.js';
 import { reply } from './chat-md.js';
 import { composer, EFFORT_LABEL, EFFORTS } from './chat-composer.js';
-import { ring, stepInfo, stepSum, lightbox, copy, dur, baseName, kindWord, clockDur } from './chat-ui.js';
+import { ring, stepInfo, stepSum, lightbox, copy, dur, baseName, kindWord, clockDur, listMenu } from './chat-ui.js';
 
 // chats with a reply running or messages waiting, kept while you move between chats and pages
 export const LIVE = new Map();
@@ -100,7 +101,7 @@ export function openChat(A, r, host, ctx) {
   const running = () => !!(C.run && !C.run.done);
   const comp = composer(A, {
     agent, name, mode: !sid && !C.items.length ? 'start' : 'full', sid: () => sid, readOnly: C.readOnly,
-    running, started: () => C.run?.started, conn: () => (!navigator.onLine ? 'Not connected' : C.run?.conn === 'reconnecting' ? 'Reconnecting' : C.run?.conn === 'lost' ? 'Not connected' : 'Connected'),
+    running, started: () => C.run?.started, fill: () => C.fill, conn: () => (!navigator.onLine ? 'Not connected' : C.run?.conn === 'reconnecting' ? 'Reconnecting' : C.run?.conn === 'lost' ? 'Not connected' : 'Connected'),
     placeholder: (run, mode) => (run ? (mode === 'queue' ? 'Queue a message for after this reply.' : `Tell ${name} more.`) : `Message ${name}.`),
     onSend: payload => send(payload), onStop: () => stop(), onSlash: slash, onTell: text => tell(text),
     queue: () => C.queue, onQueue: (act, i) => { const q = C.queue.splice(i, 1)[0]; if (act === 'next' && q) { if (running()) { C.queue.unshift(q); steerNowQueue(); } else go(q); } keep(); paint(); },
@@ -111,8 +112,55 @@ export function openChat(A, r, host, ctx) {
 
   // ---------- drawing ----------
   const who = (at, live) => `<div class="cx-who"><b>${esc(name)}</b><span class="num">${live ? 'Now' : esc(isFinite(at) ? (when(at) === clock(at) ? clock(at) : when(at) + ', ' + clock(at)) : '')}</span>${live ? tag('Running', 'blue') : ''}</div>`;
+  // ---------- a channel's group chat: who said what, their pictures, the chat app's bold and struck text ----------
+  const NAMES = {};
+  if (A.ui) A.ui('/chat/people', { q: { agent } }).then(r => { Object.assign(NAMES, r?.names || {}); if (Object.keys(NAMES).length && C.items.some(it => it.k === 'u' && isGroup(it.text))) paint(); }).catch(() => {});
+  const PICNAME = /^img_[0-9a-f]{6,64}\.(jpe?g|png|webp|gif)$/i;
+  const picUrl = x => { const n = baseName(x.path); return sid && PICNAME.test(n) ? `/ui/chat/pic?agent=${encodeURIComponent(agent)}&sid=${encodeURIComponent(sid)}&name=${encodeURIComponent(n)}` : ''; };
+  const sentPics = u => people(u.text).flatMap(p => p.pics).map(x => ({ url: picUrl(x), name: x.name })).filter(x => x.url);
+  const picsHtml = (u, i) => { const l = sentPics(u); return l.length ? `<div class="cx-pics">${l.map((x, k) => `<button type="button" class="cx-pic" data-gp="${i}" data-k="${k}" aria-label="Open ${esc(x.name)} large"><img src="${esc(x.url)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''; };
+  // a picture the box no longer has (its cache is cleared now and then) says so instead of an empty frame
+  thread.addEventListener('error', e => { const b = e.target?.tagName === 'IMG' && e.target.closest('[data-gp]'); if (b) b.outerHTML = `<span class="cx-tchip">${icon('image')}<span>The box no longer has this picture.</span></span>`; }, true);
+  const whoName = p => NAMES[p.id] || (!p.user ? 'Someone' : /^[\w.]+$/.test(p.user) ? '@' + p.user : p.user);
+  const groupHtml = (u, i) => {
+    let last = null, k = 0;
+    return `<div class="cx-gs">${people(u.text).map((p, idx) => {
+      const first = p.user !== last; last = p.user;
+      const pl = p.pics.map(x => ({ url: picUrl(x), name: x.name }));
+      const pics = pl.length ? `<div class="cx-pics">${pl.map(x => x.url ? `<button type="button" class="cx-pic" data-gp="${i}" data-k="${k++}" aria-label="Open ${esc(x.name)} large"><img src="${esc(x.url)}" alt="" loading="lazy"></button>` : `<span class="cx-tchip">${icon('image')}${esc(x.name)}</span>`).join('')}</div>` : '';
+      const nm = whoName(p);
+      return `<div class="cx-g${first ? ' first' : ''}">${first ? avatar(p.id || p.user, nm.replace(/^@/, ''), 28) : '<span class="cx-g-sp"></span>'}<div class="cx-ab">${first ? `<div class="cx-who"><b>${esc(nm)}</b>${idx === 0 && isFinite(u.at) ? `<span class="num">${esc(when(u.at) === clock(u.at) ? clock(u.at) : when(u.at) + ', ' + clock(u.at))}</span>` : ''}</div>` : ''}${p.text ? `<div class="cx-gb"><p>${marks(p.text)}</p></div>` : ''}${pics}</div></div>`;
+    }).join('')}</div>`;
+  };
+  // ---------- edit a message you sent and send it again (board "R6 Thread Edit And Memory") ----------
+  // the engine takes the message and everything after it back (POST /ui/chat/rewind, its own /undo), then the new words go
+  // as a new turn; only in chats made in this app, never a channel's record, and not while a reply is running
+  const mayEdit = u => !C.readOnly && !!sid && !u.steer && !isGroup(u.text) && !!u.text && (!ctx.row || !ctx.row.source || ctx.row.source === 'api_server');
+  const editNote = document.createElement('div'); editNote.className = 'cx-editing'; editNote.hidden = true; dock.insertBefore(editNote, comp.el);
+  editNote.addEventListener('click', e => { if (e.target.closest('[data-x="edit-cancel"]')) endEdit(false); });
+  const startEdit = u => {
+    if (running()) { A.toast('Wait for this reply to finish, then edit.'); return; }
+    C.edit = u; editNote.innerHTML = `${icon('note')}<span>Editing your message. Sending it starts the answer again from here.</span><button class="btn btn-sm btn-ghost" type="button" data-x="edit-cancel">Cancel</button>`;
+    editNote.hidden = false; comp.setText(u.text); paint();
+  };
+  const endEdit = (keepText) => { if (!C.edit) return; C.edit = null; editNote.hidden = true; if (!keepText) comp.setText(''); paint(); };
+  const userMenu = (btn, u, i) => listMenu(btn, [
+    { label: 'Edit and send again', sub: 'The answer after it is replaced.', icon: 'note', run: () => startEdit(u) },
+    { label: 'Copy', icon: 'copy', run: () => copy(A, u.text, 'Copied your message.') },
+    { label: 'Send again as it is', icon: 'refresh', run: () => { if (running()) A.toast('Wait for this reply to finish.'); else go({ text: u.text, images: u.imgs, paths: u.files, tools: [] }); } },
+  ], { width: 280, alignLeft: false });
+  async function sendEdited(p) {
+    const u = C.edit, at = C.items.indexOf(u); if (!u || at < 0) { endEdit(true); return go(p); }
+    const turns = C.items.slice(at).filter(it => it.k === 'u' && !it.steer).length;
+    try { await A.ui('/chat/rewind', { body: { agent, sid, turns, text: u.text } }); }
+    catch (x) { A.toast(x.message || 'Could not take the message back.', 'neg'); return; }
+    C.items.splice(at); C.edit = null; editNote.hidden = true; paint();
+    return go(p);
+  }
   const userHtml = (u, i) => {
-    const pics = u.imgs.length ? `<div class="cx-pics">${u.imgs.map((p, k) => `<button type="button" class="cx-pic" data-pics="${i}" data-k="${k}" aria-label="Open ${esc(p.name)} large"><img src="${esc(p.url)}" alt="" loading="lazy"></button>`).join('')}</div>` : '';
+    if (isGroup(u.text)) return groupHtml(u, i);
+    const shown = u.imgs.length ? '' : picsHtml(u, i), utext = shown ? people(u.text).map(p => p.text).join('\n\n') : u.text;
+    const pics = shown || u.imgs.length ? shown || `<div class="cx-pics">${u.imgs.map((p, k) => `<button type="button" class="cx-pic" data-pics="${i}" data-k="${k}" aria-label="Open ${esc(p.name)} large"><img src="${esc(p.url)}" alt="" loading="lazy"></button>`).join('')}</div>` : '';
     const files = u.files.length ? `<div class="cx-files">${u.files.map(fileChip).join('')}</div>` : '';
     const tools = u.tools.length ? `<div class="cx-utools">${u.tools.map(t => `<span class="cx-tchip">${esc(t)}</span>`).join('')}</div>` : '';
     const st = u.steer;
@@ -120,7 +168,8 @@ export function openChat(A, r, host, ctx) {
       : st === 'sending' ? `<div class="cx-steer">${ring(12)}<span>Sending</span></div>`
         : st === 'sent' ? `<div class="cx-steer"><span>Waits for this reply to finish</span><button class="btn btn-sm" type="button" data-x="steer-now">Send Now</button></div>`
           : `<div class="cx-steer neg">${icon('warn')}<span>Could not send</span><button class="btn btn-sm" type="button" data-x="steer-again" data-i="${i}">Try Again</button></div>`;
-    return `<div class="cx-u${st === 'failed' ? ' bad' : ''}">${u.text || pics || files ? `<div class="cx-bub${pics && !u.text ? ' only-pics' : ''}">${pics}${u.text ? `<p>${esc(u.text)}</p>` : ''}${files}${tools}</div>` : ''}${steer}</div>`;
+    const acts = mayEdit(u) ? `<div class="cx-uact"><button class="icbtn" type="button" data-x="u-copy" data-i="${i}" aria-label="Copy your message" title="Copy">${icon('copy')}</button><button class="icbtn" type="button" data-x="u-edit" data-i="${i}" aria-label="Edit and send again" title="Edit and send again">${icon('note')}</button></div>` : '';
+    return `<div class="cx-u${st === 'failed' ? ' bad' : ''}${C.edit === u ? ' editing' : ''}" data-u="${i}">${utext || pics || files ? `<div class="cx-bub${pics && !utext ? ' only-pics' : ''}">${pics}${utext ? `<p>${esc(utext)}</p>` : ''}${files}${tools}</div>` : ''}${steer}${acts}</div>`;
   };
   const fileChip = p => `<a class="cx-file" href="/hapi/files/download?profile=${encodeURIComponent(agent)}&path=${encodeURIComponent(p)}" download="${esc(baseName(p))}" title="${esc(p)}"><span class="icbox">${icon('doc')}</span><span class="two"><span>${esc(baseName(p))}</span><small>${esc(sentence(kindWord(baseName(p))).replace(/\.$/, '').replace(/^./, c => c.toUpperCase()))}</small></span>${icon('down', 'chev')}</a>`;
   const stepHtml = (s, i, j, live) => {
@@ -281,8 +330,11 @@ export function openChat(A, r, host, ctx) {
   });
 
   // ---------- loading the chat ----------
+  // how full the chat is, for the composer's memory pill: after it loads and after each reply
+  const loadFill = () => { if (sid && A.ui) A.ui('/chat/fill', { q: { agent, sid } }).then(f => { C.fill = f; comp.update(); }).catch(() => {}); };
   async function load() {
     if (!sid) { paint(); comp.focus(); return; }
+    loadFill();
     if (!C.run) tin.innerHTML = skeleton();
     try {
       const j = await A.h(`/sessions/${encodeURIComponent(sid)}/messages`, agent, { q: { limit: C.limit, order: 'latest' } });
@@ -314,6 +366,7 @@ export function openChat(A, r, host, ctx) {
     return p.images && p.images.length ? [{ type: 'text', text: full }, ...p.images.map(u => ({ type: 'image_url', image_url: { url: u.url } }))] : full;
   };
   async function send(p) {
+    if (C.edit) return sendEdited(p);
     if (running()) {
       if (p.mode === 'steer' && C.run.id) return steer(p);
       C.queue.push(p); keep(); comp.update(); A.toast('Queued. It goes after this reply.'); return;
@@ -380,6 +433,7 @@ export function openChat(A, r, host, ctx) {
       case 'run.completed':
         if (e.pending_steer) { const w = C.items.filter(it => it.k === 'u' && it.steer === 'sent'); for (const u of w) { C.items.splice(C.items.indexOf(u), 1); C.queue.unshift({ text: u.text, images: u.imgs, paths: [], tools: [] }); } }
         else C.items.forEach(it => { if (it.k === 'u' && it.steer === 'sent') it.steer = 'delivered'; });
+        loadFill();
         break;
       case 'aqeelos.steer': if (e.text && !C.items.some(it => it.k === 'u' && it.steer && it.text === e.text)) { C.items.push({ k: 'u', text: e.text, imgs: [], files: [], tools: [], at: Date.now(), steer: 'sent' }); } break;
       case 'run.steered': { const u = [...C.items].reverse().find(it => it.k === 'u' && (it.steer === 'sending' || it.steer === 'sent')); if (u) u.steer = 'delivered'; break; }
@@ -497,6 +551,7 @@ export function openChat(A, r, host, ctx) {
   }
 
   // ---------- clicks in the thread ----------
+  tin.addEventListener('contextmenu', e => { const ub = e.target.closest('.cx-u .cx-bub'), ui = ub && +ub.closest('[data-u]').dataset.u; if (ub && mayEdit(C.items[ui])) { e.preventDefault(); userMenu(ub, C.items[ui], ui); } });
   tin.addEventListener('click', async e => {
     const f = e.target.closest('[data-fold]');
     if (f) { const k = f.dataset.fold; if (C.open.has(k)) C.open.delete(k); else C.open.add(k); paint(); return; }
@@ -504,6 +559,7 @@ export function openChat(A, r, host, ctx) {
     const cp = e.target.closest('[data-copy]'); if (cp) { copy(A, cp.dataset.copy, 'Copied the call id.'); return; }
     const cc = e.target.closest('[data-copy-code]'); if (cc) { copy(A, cc.closest('.cx-code').querySelector('code').textContent, 'Copied the code.'); return; }
     const pic = e.target.closest('[data-pics]'); if (pic) { lightbox(C.items[+pic.dataset.pics].imgs, +pic.dataset.k); return; }
+    const gp = e.target.closest('[data-gp]'); if (gp) { lightbox(sentPics(C.items[+gp.dataset.gp]), +gp.dataset.k); return; }
     const pin = e.target.closest('[data-pic]'); if (pin) { const all = [...tin.querySelectorAll('[data-pic]')].map(x => ({ url: x.dataset.pic, name: x.dataset.name || baseName(x.dataset.pic) })); lightbox(all, [...tin.querySelectorAll('[data-pic]')].indexOf(pin)); return; }
     const ch = e.target.closest('.cx-choice'); if (ch) { const x = C.secrets.find(s => s.id === ch.closest('.cx-ask').dataset.sid); if (x) { x.pick = ch.dataset.where; ch.parentElement.querySelectorAll('.cx-choice').forEach(c => c.setAttribute('aria-pressed', c === ch)); } return; }
     const sec = e.target.closest('[data-sec]'); if (sec) { secretAnswer(sec.closest('.cx-ask'), sec.dataset.sec); return; }
@@ -514,9 +570,15 @@ export function openChat(A, r, host, ctx) {
       if (ok !== undefined) { a.approval.resolved = ap.dataset.appr; a.approval.at = Date.now(); paint(); }
       return;
     }
-    const x = e.target.closest('[data-x]'); if (!x) return;
+    const x = e.target.closest('[data-x]');
+    // a phone has no hover: a tap on your own message opens its menu as a sheet
+    if (!x && A.phone()) { const ub = e.target.closest('.cx-u .cx-bub'), ui = ub && +ub.closest('[data-u]').dataset.u; if (ub && mayEdit(C.items[ui]) && !e.target.closest('a,button')) { userMenu(ub, C.items[ui], ui); return; } }
+    if (!x) return;
     const act = x.dataset.x;
     if (act === 'copy') copy(A, C.items[+x.dataset.i].text, 'Copied the reply.');
+    else if (act === 'u-copy') copy(A, C.items[+x.dataset.i].text, 'Copied your message.');
+    else if (act === 'u-edit') startEdit(C.items[+x.dataset.i]);
+    else if (act === 'edit-cancel') endEdit(false);
     else if (act === 'retry') { const u = [...C.items].reverse().find(it => it.k === 'u'); if (u && !running()) go({ text: u.text, images: u.imgs, paths: u.files, tools: [] }); }
     else if (act === 'fork') ctx.actions.fork({ id: sid, agent });
     else if (act === 'earlier') { C.limit = Math.min(C.limit * 2 + 150, 5000); const h = thread.scrollHeight; await load(); thread.scrollTop = thread.scrollHeight - h; }

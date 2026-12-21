@@ -21,6 +21,8 @@
 /* rows: the right part keeps its buttons on one line */
 .rows > .r .btn { flex: none; }
 .rows > .r > .sy-r, .rows > .r > .tag, .rows > .r > .num { flex: none; }
+/* a two-line part row: the tag at the top like its icon, not floating in the middle (audit 8) */
+.rows > .r:has(> .sy-lead) > .tag { align-self: flex-start; }
 .rows > .r > .two small { white-space: normal; }
 .sy-lead { width: 20px; height: 20px; flex: none; display: grid; place-items: center; color: var(--ink3); align-self: flex-start; margin-top: 1px; }
 .sy-lead .ic { width: 16px; height: 16px; }

@@ -1,0 +1,36 @@
+// Round 6, the chat as an AI chat app (boards "R6 Chat List", "R6 Thread Group Chat", "R6 Thread Edit And Memory",
+// 21 Dec 2026) and the impeccable audit of the same day. The server half is in chat-extras.test.mjs.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const src = f => fs.readFileSync(new URL('../app/v3/' + f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+
+test('the chat list head is a kind dropdown, Refresh and a compose icon, not a big button and three pills', () => {
+  const js = src('pages/chat.js');
+  assert.doesNotMatch(js, /<span>New Chat<\/span>/);
+  assert.doesNotMatch(js, /role="tablist" aria-label="Which chats"/);
+  assert.match(js, /export const KINDS = \[\['chats', 'Chats'/);
+  assert.match(js, /class="icbtn cx-compose"[^>]*aria-label="New chat"/);
+  assert.match(js, /row\(\{ label: 'Refresh the list', icon: 'refresh'/);   // Refresh stays, in the menu too, for phones
+  assert.match(src('icons.js'), /^D\.compose = /m);
+});
+
+test('a group chat is drawn as people with their pictures, and own messages can be edited and sent again', () => {
+  const js = src('pages/chat-thread.js');
+  assert.match(js, /if \(isGroup\(u\.text\)\) return groupHtml\(u, i\);/);
+  assert.match(js, /\/ui\/chat\/pic\?agent=/);
+  assert.match(js, /A\.ui\('\/chat\/rewind'/);
+  assert.match(js, /if \(C\.edit\) return sendEdited\(p\);/);
+  assert.match(js, /ctx\.row\.source === 'api_server'/);   // never a channel's chat
+  assert.match(src('pages/chat-composer.js'), /<span>Memory<\/span><span class="num">\$\{v\}%<\/span>/);   // its own word beside the account limit
+});
+
+test('audit fixes: phone tabs fit their words, Health is one switch, the page edge matches the crumb', () => {
+  const css = src('aqeelos.css');
+  assert.match(css, /\.tab \{ flex: 1 1 auto; padding: 0 12px; \}/);
+  assert.match(css, /\.page \{ flex: 1; container: page \/ inline-size; padding: 20px 16px 32px;/);
+  assert.match(css, /\.sw::before \{ content: ""; position: absolute; inset: -8px 0; \}/);
+  assert.match(src('pages/health.js'), /\$\{seg\('h-tab'/);
+  assert.match(src('app.js'), /sub: !\(cur && cur\.key === s\.id \+ '\/' \+ pg\.id\)/);   // the page you are on: a check, no chevron
+});
