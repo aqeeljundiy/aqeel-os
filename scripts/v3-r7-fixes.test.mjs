@@ -62,3 +62,7 @@ test('opening another chat keeps the list and its scroll, and does not replay th
   assert.match(css, /@keyframes vt-in \{ from \{ opacity: 0; \} \}/);
   assert.match(css, /html\[data-vt="fwd"\]::view-transition-new\(page\) \{ animation: vt-push-in/);
 });
+
+test('a count in the More sheet sits at the right edge of its row, not in the middle', () => {
+  assert.match(read('aqeelos.css'), /\.more-sheet \.ms-n \{ flex: none; margin-left: auto;/);
+});
