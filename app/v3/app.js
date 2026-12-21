@@ -6,6 +6,7 @@
 // A page is a module in ./pages exporting render(A, r, el): it draws into el (grey lines first, then the data) and may
 // return a function that runs when the page is left. r = { sec, page, arg, alive() }.
 import { picOf, picTile } from './cues.js';
+import { pageStart, pageLeave, forget } from './snap.js';
 import { icon, mark } from './icons.js';
 import { esc, initials, toneOf } from './fmt.js';
 import { wireSort, avatar, empty } from './ui.js';
@@ -322,6 +323,7 @@ async function render() {
   if (!A.me) return;
   const r = route(), n = ++cur.n;
   closeSheets(false); A.closeDrawer();
+  pageLeave();   // keeps how the page you leave looked (snap.js)
   if (cur.leave) { try { cur.leave(); } catch (e) { /* the old page is gone */ } cur.leave = null; }
   cur.r = r; r.alive = () => cur.n === n;
   drawNav(r); placeTabPill();
@@ -343,6 +345,7 @@ async function render() {
   cur.soft = true;
   if (soft) { const vt = document.startViewTransition(() => { page.innerHTML = ''; }); vt.ready.catch(() => {}); vt.finished.catch(() => {}); vt.updateCallbackDone.catch(() => {}); await vt.updateCallbackDone.catch(() => {}); }
   scrollTo(0, 0);
+  pageStart(A, location.hash || '#/', page);
   draw();
 }
 const noAgentHtml = () => {
@@ -621,12 +624,12 @@ A.act = async (btn, fn, done) => {
 
 // ---------- sign-in (the screens are in signin.js) ----------
 function showApp(on) { $('#app').hidden = !on; $('#tabs').hidden = !on; $('#signin').hidden = on; }
-function signedOut() { if (!A.me) return; A.me = null; showApp(false); drawSignin(); }
-async function signOut() { try { await A.api('/auth/logout', { method: 'POST' }); } catch (e) { /* signed out anyway */ } A.me = null; showApp(false); drawSignin(); }
+function signedOut() { if (!A.me) return; forget(); A.me = null; showApp(false); drawSignin(); }
+async function signOut() { try { await A.api('/auth/logout', { method: 'POST' }); } catch (e) { /* signed out anyway */ } forget(); A.me = null; showApp(false); drawSignin(); }
 A.signOut = signOut;
 async function signOutAll() {
   if (!await A.confirm({ title: 'Sign out everywhere?', body: 'Every browser and phone signed in as you is signed out, this one too.', yes: 'Sign Out Everywhere', no: 'Cancel', danger: false })) return;
-  await fetch('/auth/logout-all', { method: 'POST', headers: { 'x-hui': '1' } }).catch(() => {}); A.me = null; showApp(false); drawSignin();
+  await fetch('/auth/logout-all', { method: 'POST', headers: { 'x-hui': '1' } }).catch(() => {}); forget(); A.me = null; showApp(false); drawSignin();
 }
 A.signOutAll = signOutAll;
 // restart every agent (old core.js restartGateway): the engine is shared, so all of them stop for about 25 seconds

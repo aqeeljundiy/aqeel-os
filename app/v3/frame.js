@@ -4,6 +4,7 @@
 //   Things stuck: /ui/bottlenecks, only what truly needs a person (bottlenecks.mjs), each with the one button that does it.
 //   The bell: /ui/news, "Needs you" (the same items) and "You started it" (runs you asked for that finished).
 import { icon } from './icons.js';
+import { forget } from './snap.js';
 import { esc, ago, plural, initials, toneOf, listWords } from './fmt.js';
 import { empty, skLines, tag, toggle, field, codeBoxes, wireCode, steps as stepList, banner } from './ui.js';
 
@@ -404,7 +405,7 @@ function openProfile() {
   };
   el.querySelector('#pf-all').onclick = async () => {
     if (!await A.confirm({ title: 'Sign out on every device?', body: 'Every browser and phone signed in as you is signed out, this one too.', yes: 'Sign Out Everywhere', no: 'Cancel' })) return;
-    await fetch('/auth/logout-all', { method: 'POST', headers: { 'x-hui': '1' } }).catch(() => {}); location.reload();
+    await fetch('/auth/logout-all', { method: 'POST', headers: { 'x-hui': '1' } }).catch(() => {}); forget(); location.reload();
   };
   // name and username save when you leave the field; an error shows under it and the old value stays on the server
   const fieldErr = (inp, msg) => { const lab = inp.closest('.field'); lab.classList.toggle('bad', !!msg); inp.toggleAttribute('aria-invalid', !!msg); lab.querySelector('.field-msg').textContent = msg || lab.dataset.hint || ''; };

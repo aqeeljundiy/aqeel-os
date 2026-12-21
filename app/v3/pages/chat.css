@@ -580,3 +580,8 @@
 .cx-mem.hot { color: var(--cau); background: var(--cau-t); }
 .cx-mem-acts { display: flex; gap: 8px; }
 @media (max-width: 640px) { .cx-mem > span:not(.num) { display: none; } }
+
+/* how far the list is (21 Dec 2026): agents answered so far, or the ones that did not, with Try again */
+.cx-lwait { display: flex; align-items: center; gap: 8px; margin: 4px 8px 8px; padding: 8px 12px; border-radius: var(--r-btn); background: var(--tint); color: var(--ink2); font-size: 12px; line-height: 16px; }
+.cx-lwait.cau { background: var(--cau-t); color: var(--cau); }
+.cx-lwait .btn { margin-left: auto; flex: none; }

@@ -243,6 +243,13 @@ a.card:hover { box-shadow: 0 0 0 1px var(--ring2), var(--sh-pop); transform: tra
   ::view-transition-old(page) { animation: vt-out .12s cubic-bezier(.4, 0, 1, 1) both; }
   ::view-transition-new(page) { animation: vt-in .28s var(--ease) both; }
   ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+  /* the top bar and the phone tab bar stay above the page while it changes: the old page's picture used to be drawn over
+     the tab bar (owner, 21 Dec 2026: "clashing"); a kept page (snap.js) never takes part */
+  .bar { view-transition-name: topbar; }
+  .tabs { view-transition-name: tabbar; }
+  ::view-transition-group(topbar), ::view-transition-group(tabbar) { z-index: 2; animation: none; }
+  ::view-transition-group(page) { z-index: 1; }
+  .page-snap { view-transition-name: none; }
 }
 @keyframes vt-out { to { opacity: 0; transform: translateY(-6px); } }
 @keyframes vt-in { from { opacity: 0; transform: translateY(10px); } }
@@ -1403,3 +1410,14 @@ html.rail .nav-item > .count, html.rail .nav-item > .count.hot { display: none !
   .sw::before { content: ""; position: absolute; inset: -8px 0; }
   .seg button { min-height: 44px; }
 }
+
+/* pages open on what you last saw (snap.js, 21 Dec 2026): the kept page sits still under a line saying when it is from */
+.page.under-snap { display: none !important; }   /* above the full-page layouts' display */
+.page-snap { pointer-events: none; }
+.page-wait { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 16px 0; padding: 8px 12px; border-radius: var(--r-btn); background: var(--tint); color: var(--ink2); font-size: 13px; line-height: 20px; }
+.page-wait::before { content: ""; width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: pw-spin .8s linear infinite; }
+.page-wait[data-tone="cau"] { background: var(--cau-t); color: var(--cau); }
+.page-wait[data-tone="cau"]::before { display: none; }
+.page-wait .btn { margin-left: auto; }
+@keyframes pw-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .page-wait::before { animation: none; border-right-color: currentColor; opacity: .5; } }
