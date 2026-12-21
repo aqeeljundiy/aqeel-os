@@ -1444,7 +1444,7 @@ html.rail .nav-item > .count, html.rail .nav-item > .count.hot { display: none !
 .more-sheet { display: flex; flex-direction: column; }
 .more-sheet > * { flex: none; }
 .more-sheet .ms-row { height: 44px; font-size: 15px; padding: 0 12px; gap: 12px; }
-.more-sheet .ms-n { margin-left: auto; font-size: 12px; color: var(--ink3); }
+.more-sheet .ms-n { flex: none; margin-left: auto; font-size: 12px; color: var(--ink3); }  /* a span, so the menu row rule gave it flex: 1 and it sat mid-row */
 .more-sheet .ms-n + .pop-check, .more-sheet .ms-n + .ms-chev { margin-left: 8px; }
 .more-sheet .ms-chev { margin-left: auto; width: 16px; height: 16px; color: var(--ink3); transition: transform .24s var(--ease); }
 .more-sheet .ms-sec.open .ms-chev { transform: rotate(180deg); }
