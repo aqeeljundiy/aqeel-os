@@ -373,7 +373,7 @@ export async function render(A, r, el) {
     clearInterval(tick); clearTimeout(S.lt); chat && chat.leave(); screenContext(null);
     A.commands = (A.commands || []).filter(c => c !== useMine);
     const cr = document.querySelector('#crumb'); if (cr) { cr.onclick = null; cr.removeAttribute('title'); }
-    html.classList.remove('cx-on', 'cx-thread');
+    if (!A._chatHop) html.classList.remove('cx-on', 'cx-thread');   // a hop to another chat keeps the layout (app.js)
     const bar = document.querySelector('#bar-extra'); if (bar) bar.onclick = null;
   };
 }
