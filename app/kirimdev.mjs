@@ -179,7 +179,7 @@ export function parseApproval(raw){const full=String(raw||''),cut=full.length>=5
  if(/^(no|tidak|nggak|jangan|drop|batal|discard|skip|hapus|❌|👎)$/.test(w))return {action:'discard',id};
  return null}
 
-import {conversationSession,readChatNames} from './kirimdev-agent.mjs';
+import {conversationSession,readChatNames,namesFromChats,firstMessages} from './kirimdev-agent.mjs';
 import {providerUnavailable,retryAt} from './provider-limits.mjs';
 
 const RESET=/^(reset|\/reset|mulai baru)$/i;
@@ -1359,7 +1359,14 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
   for(const a of Object.keys(await lines()))await ensureEvents(a).catch(e=>log('kirimdev '+a+': could not add message.sent to the webhook: '+e.message))}
  // who each chat is with: the names saved as runs start, plus the customers met before that (their threads worked out the way
  // answer() names them, with and without the customer tool set), so chats from before 21 Dec 2026 get a name too
+ // 21 Dec 2026: the hashes below find only the threads of numbers still in st.known (about 1 in 10 on the live box: rerouted,
+ // reset and older threads have other ids). Every Kirimdev thread's first message names its customer's number ("Customer WhatsApp
+ // number: ..."), so that is read from the agent's own state.db (read only) and matched to the name Kirimdev knows for it.
+ let firstCache={at:0,v:null};
  async function chatNames(){const saved=await readChatNames(DATA),L=await lines().catch(()=>({}));await state();const out={};
+  if(Date.now()-firstCache.at>60e3||!firstCache.v){const v={};for(const [agent,line] of Object.entries(L||{})){const db=agent==='default'?path.join(HH(),'state.db'):path.join(HH(),'profiles',agent,'state.db');
+    v[agent]=namesFromChats(await firstMessages(db).catch(()=>[]),st.known||{},agent,line)}firstCache={at:Date.now(),v}}
+  for(const [a,m] of Object.entries(firstCache.v))Object.assign(out[a]||={},m);
   for(const [rk,k] of Object.entries(st.known||{})){const [agent,num]=rk.split('|'),pid=L[agent]?.phoneNumberId;if(!pid||!num)continue;
    const conv=k.conv||'',epoch=st.cut[agent+'|'+pid+'|'+(conv||num)]||'',base=conversationSession(agent,pid,conv||num,epoch),m=out[agent]||={};
    for(const t of [base,'kirimdev-'+createHash('sha256').update(base+'|customer-tools').digest('hex')])m[t]={name:k.name||'',phone:num}}

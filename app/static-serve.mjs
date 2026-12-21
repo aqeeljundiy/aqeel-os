@@ -38,7 +38,9 @@ export function createStaticServe({root,types,security,legalFill,ownerContact,se
  const cache=new Map();   // key: file|etag|enc → Buffer
  const putCache=(k,v)=>{cache.delete(k);cache.set(k,v);if(cache.size>maxCache)cache.delete(cache.keys().next().value)};
 
- return async function serveFile(res,rel){
+ return async function serveFile(res,rel,o={}){
+  // a build-stamped v3 address (v2-page.mjs v3Page, 21 Dec 2026): app/v3/_b/<build>/x is app/v3/x, cached for good
+  const vb=/^app\/v3\/_b\/[0-9a-z]{6,40}\/(.+)$/.exec(rel);if(vb){rel='app/v3/'+vb[1];o={...o,versioned:true}}
   const file=path.resolve(root,rel);
   const ext=path.extname(file).toLowerCase();
   if(!file.startsWith(root+path.sep)||/\.(mjs|env|md)$|[\\/]\./i.test(rel)||/\.(mjs|env|md)$|[\\/]\./i.test(path.relative(root,file))||!Object.hasOwn(types,ext))return send(res,404,'Not found');
@@ -48,7 +50,7 @@ export function createStaticServe({root,types,security,legalFill,ownerContact,se
    const isHtml=ext==='.html',isDynHtml=isHtml&&rel.startsWith('assets/');
    const etag=isHtml?'"h'+Date.now().toString(36)+'"':'"'+st.size.toString(36)+'-'+Math.round(st.mtimeMs).toString(36)+'"';
    const rawUrl=String(req?.url||'');
-   const hasV=/[?&]v=[^&#]+/.test(rawUrl);
+   const hasV=o.versioned===true||/[?&]v=[^&#]+/.test(rawUrl);
    const cc=hasV&&IMMUT_EXT.has(ext)?'public, max-age=31536000, immutable'
     :ext==='.png'&&rel.startsWith('assets/emoji/')?'public, max-age=604800'
     :ext==='.woff2'||ext==='.svg'||ext==='.png'?'public, max-age=86400':'no-cache';
