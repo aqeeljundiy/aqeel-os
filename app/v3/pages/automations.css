@@ -285,6 +285,7 @@
   .au-st .sw, .au-tbl-acts .sw { position: relative; }
   .au-st .sw::after, .au-tbl-acts .sw::after { content: ''; position: absolute; inset: -9px -6px; }
   .au-st td.c-more .icbtn, .au-fr-in .icbtn { width: 44px; height: 44px; }
+  .au-st tr.grp .au-fr-b { height: 44px; }
   .au-st td.c-more .icbtn { margin-right: -12px; }
   .au-fr-in .icbtn { margin-right: -12px; }
   .au-chip { height: 44px; padding: 0 4px 0 12px; font-size: 13px; }

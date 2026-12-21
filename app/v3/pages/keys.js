@@ -67,7 +67,7 @@ export async function render(A, r, el) {
     };
     el.innerHTML = head(title, sub) + tools() + (!shown.length ? `<section class="card">${empty(q ? `No key matches “${esc(q)}”.` : 'No keys yet.', q ? 'Try part of the name, like OPENAI.' : 'Add a key an agent needs, like a service’s API key.', 'key')}</section>`
       : `<div class="stack">${groups.map(([g, t, l]) => box(t, `<div class="tbl-wrap"><table class="tbl sy-keys"><thead><tr><th>Key</th><th>Value</th><th>Used by</th><th class="end"></th></tr></thead><tbody>${l.sort((a, b) => (b[1].is_set - a[1].is_set) || a[0].localeCompare(b[0])).map(row).join('')}</tbody></table></div>`, { flush: true, right: `<span class="sy-dim sy-r">${l.filter(x => x[1].is_set).length} of ${l.length} set</span>` })).join('')}
-        ${box('Ask someone for a secret.', '<p class="sy-empty-line" style="padding:0">Need a key someone else holds? Send them a link from Abilities › Connections: they paste it there, and it is saved without passing through a chat.</p>', { right: btn('Open Connections', { href: A.href('abilities', 'logins') }) })}</div>`);
+        ${box('Ask someone for a secret.', '<p class="sy-empty-line" style="padding:0">Need a key someone else holds? Send them a link from Connections, under Abilities: they paste it there, and it is saved without passing through a chat.</p>', { right: btn('Open Connections', { href: A.href('abilities', 'logins') }) })}</div>`);
     A.crumb();
   };
   const reveal = async (k, b) => {
