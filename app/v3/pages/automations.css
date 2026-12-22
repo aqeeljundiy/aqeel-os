@@ -230,6 +230,8 @@
 /* ---------- phones ---------- */
 @media (max-width: 640px) {
   .au-st .c-next, .au-st .c-cost, .au-st thead { display: none; }
+  /* the head is hidden here, so the first folder row is the card's top edge: round it with the card (round 14) */
+  .au-st thead + tbody tr.au-fr td { border-top: 0; border-radius: var(--r-card) var(--r-card) 0 0; }
   .au-st td.c-name { min-width: 0; }
   .au-st .au-ph { display: block; }
   .au-st td.c-sw { width: 48px; }
