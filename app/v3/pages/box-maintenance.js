@@ -61,8 +61,8 @@ export async function render(A, r, el) {
 
     const open = fix.filter(f => !/Fixed|Fixing/.test(f[1])).length;
     // round 4: the heading led with a shell hook while a client report had failed; what is broken comes first
-    const hooks = wait ? `${words(wait)} shell hook${wait > 1 ? 's wait' : ' waits'} for approval.` : '';
-    const title = open ? `${words(open)} ${open === 1 ? 'tool or schedule needs' : 'tools or schedules need'} you.${hooks ? ' ' + hooks : ''}` : hooks || 'The box is tidy.';
+    const hookLine = wait ? `${words(wait)} shell hook${wait > 1 ? 's wait' : ' waits'} for approval.` : '';
+    const title = open ? `${words(open)} ${open === 1 ? 'tool or schedule needs' : 'tools or schedules need'} you.${hookLine ? ' ' + hookLine : ''}` : hookLine || 'The box is tidy.';
     const lr = lastRuns();
     const jobs = card('Jobs.', `<div class="bx-jobhead" aria-hidden="true"><span>Job</span><span>Last result</span><span></span></div>` + rows(JOBS.map(([id, t, say]) => { const l = lr[id];
       return `<div class="bx-row bx-job-row"><div class="bx-v">${two(esc(t), esc(say))}</div><span class="bx-last">${l ? `${tag(l.ok ? 'Done' : 'Failed', l.ok ? 'pos' : 'neg')}<small>${esc(dayAt(l.at))}</small>` : '<small>Not run from here yet</small>'}</span><span class="bx-acts">${btn('Run', { attrs: `data-job="${id}"` })}</span></div>`; })), { flush: true });
