@@ -83,8 +83,7 @@ test('first loads: the preloader floats and takes no room, and the page fades in
   const css = read('aqeelos.css'), snap = read('snap.js');
   // round 12: the line is gone; the page preloader sits over the work area instead
   assert.match(css, /\.pg-pre \{ position: absolute; z-index: 5; top: var\(--bar-h\); left: 0; right: 0; bottom: 0;/);
-  assert.match(snap, /page\.classList\.add\('page-in'\)/);
-  assert.match(css, /\.page\.page-in \{ animation: page-in \.2s/);
+  assert.match(snap, /const comeIn = \(\) => \{ if \(came\) return; came = true; rise\(page\); \};/, 'it comes in once (23 Dec 2026)');
 });
 
 test('opening a chat says so with the spinner and the agent picture, and scrollbars are the app\'s own (owner, 21 Dec 2026)', () => {

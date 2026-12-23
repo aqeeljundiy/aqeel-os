@@ -23,10 +23,10 @@ test('the mark is the loader: a page preloader, a card preloader and a small mar
   assert.match(ui, /export const skLines = \(n, note\) => preCard\(note \|\| 'Loading\.'\);/);
   assert.match(snap, /pre\.className = 'pg-pre'/);
   assert.match(snap, /Loading \$\{esc\(label\)\}\./);
-  assert.match(snap, /tick\.innerHTML = preMark\(20\)/);
+  assert.match(snap, /tick\.innerHTML = preMark\(16\) \+ '<span class="bar-pre-t">Updating\.<\/span>'/);
   assert.match(html, /<span class="bar-pre" id="bar-pre" role="status" hidden><\/span>/);
-  // shown only after 300 ms, so a fast page never flashes it; still for reduced motion
-  assert.match(css, /\.pg-pre \{[^}]*animation: pre-in \.2s ease \.3s both;/);
+  // shown the moment the old page goes (240 ms, 23 Dec 2026), so a fast page never flashes it and no blank page comes between
+  assert.match(css, /\.pg-pre \{[^}]*animation: pre-in \.16s ease \.24s both;/);
   assert.match(css, /\.pre-card \{[^}]*animation: pre-in \.2s ease \.3s both;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n  \.pre-mk \.mark circle \{ animation: none; \}/);
 });
