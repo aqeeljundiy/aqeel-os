@@ -1,22 +1,40 @@
 // System › People (board "Apps9 aqeelOS System People"): everyone who signs in, their role, what they may do, their daily
-// limit and the agents shared with them; roles; invites waiting to be used; how sharing works. A row opens Edit access
+// limit and the agents shared with them; invites waiting to be used; roles; how sharing works. A row opens Edit access
 // (role, agents, allowed to, models, daily limit); the ⋯ menu holds the admin's tools for one person (new password,
 // sign-in email, sign out everywhere, two-step off, suspend, share an agent, remove or take over).
+// New version 23 Dec 2026: a link that expired stands on top with Renew, a suspended person says so in their own row, and on a
+// phone every person is a card that names all they may do. Rights are the same as before.
 // Data (old front end people.js, people-admin.js; server users.mjs): /ui/people, /ui/people/<id> (PATCH, DELETE),
 // /ui/people/<id>/{password,email,signout,two-step-off,suspend}, /ui/people/share, /ui/people/invite[/<code>[/email|/renew]],
 // /ui/roles[/<id>].
 import { icon } from '../icons.js';
 import { esc, dmy, words, initials, toneOf, n0, big, listWords } from '../fmt.js';
-import { head, tag, btn, icbtn, toggle, empty, skHead, sk } from '../ui.js';
+import { head, tag, btn, icbtn, toggle, empty, prow, skHead, sk } from '../ui.js';
+import { needCard } from './needs.js';
 import { lower } from './lib.js';
 import { brandLogo } from '../cues.js';
-import { box, rows, pick, wireMenus, copy } from './system-lib.js';
+import { box, rows, pick, wireMenus, copy, needBlock, quietBar, money, cur, loadRate } from './system-lib.js';
 
 const LEVEL = { chat: 'Can chat', edit: 'Can edit', owner: 'Full control' };
 const face = (name, size = 24) => `<span class="av" data-tone="${toneOf(name)}" style="--sz:${size}px">${esc(initials(name))}</span>`;
 const lowFirst = s => String(s).charAt(0).toLowerCase() + String(s).slice(1);
+const KEPT = 'Their chats and agents are kept.';
 const days = ms => Math.max(0, Math.ceil((ms - Date.now()) / 864e5));
 const link = code => location.origin + '/#invite/' + code;
+
+// "Four people use aqeelOS, and Putra’s link to join has expired." The suspended do not use it; a link that stopped comes before one still open
+export function peopleTitle({ on, waiting = [], expired = [] }) {
+  const use = `${words(on)} ${on === 1 ? 'person uses' : 'people use'} aqeelOS`, some = l => `${listWords(l.slice(0, 2))}${l.length > 2 ? ' and others' : ''}`;
+  if (expired.length === 1) return `${use}, and ${expired[0] ? expired[0] + '’s link to join' : 'a link to join'} has expired.`;
+  if (expired.length) return `${use}, and ${words(expired.length).toLowerCase()} links to join have expired.`;
+  return waiting.length ? `${use}, and ${some(waiting)} ${waiting.length === 1 ? 'has' : 'have'} not joined yet.` : `${use}.`;
+}
+// what a limit in tokens means: the word explained, then its price at what this person's own calls cost this week
+export function tokenNote(name, mine, tokens, say, unit = 'rupiah') {
+  const each = mine?.tokens && mine.usd ? mine.usd / mine.tokens : 0;
+  const price = !each ? `${name} has made no AI calls this week, so there is no price to show in ${unit} yet.` : tokens ? `At what ${name}’s calls cost this week, this limit is about ${say(each * tokens)} a day.` : `${name}’s calls cost about ${say(each * 1e6)} per million tokens this week.`;
+  return `A token is a small piece of text the AI reads or writes. ${price} Chats stop for the day at the limit. Schedules keep running.`;
+}
 
 export async function render(A, r, el) {
   await A.css('system');
@@ -28,7 +46,7 @@ export async function render(A, r, el) {
   // the bar keeps Invite Someone; the search is the first row under the heading (the phone top bar rule)
   A.bar(btn('Invite Someone', { kind: 'dark', icon: 'plus', act: 'invite', attrs: 'data-main', cls: 'sy-barbtn' })).querySelector('[data-act="invite"]').addEventListener('click', () => invite(A, d, load));
   el.addEventListener('input', e => { if (e.target.id === 'p-q') { q = lower(e.target.value.trim()); filter(); } });
-  el.innerHTML = skHead() + find() + `<div class="sy-split"><div class="stack">${['People.', 'Roles.', 'Waiting to join.'].map(t => `<section class="card"><div class="card-head"><h3>${t}</h3></div><div class="card-body">${sk(70)}${sk(55)}${sk(62)}</div></section>`).join('')}</div><div></div></div>`;
+  el.innerHTML = skHead() + find() + `<div class="sy-split"><div class="stack">${['People.', 'Waiting to join.', 'Roles.'].map(t => `<section class="card"><div class="card-head"><h3>${t}</h3></div><div class="card-body">${sk(70)}${sk(55)}${sk(62)}</div></section>`).join('')}</div><div></div></div>`;
   let d;
   const load = async () => {
     try { d = await A.ui('/people', { fresh: true }); } catch (e) { if (r.alive()) el.innerHTML = A.fail('people', e); return; }
@@ -37,7 +55,7 @@ export async function render(A, r, el) {
   };
   const filter = () => {
     el.querySelectorAll('[data-q]').forEach(x => { x.hidden = !!q && !x.dataset.q.includes(q); });
-    const none = el.querySelector('#sy-none'); if (none) none.hidden = !q || !!el.querySelector('#sy-people tbody tr[data-q]:not([hidden])');
+    const none = el.querySelector('#sy-none'); if (none) none.hidden = !q || !!el.querySelector('#sy-people [data-q]:not([hidden])');
   };
   const draw = () => {
     const me = A.me, owner = me.role === 'owner';
@@ -54,44 +72,44 @@ export async function render(A, r, el) {
       const bits = [ag.length ? 'Chat with ' + listWords(ag) : 'No agents shared yet', ...caps.slice(0, 2).map(c => lowFirst(d.caps[c] || c))];
       return bits.join(', ');
     };
-    const limitOf = u => { const l = (u.roleId && d.roles[u.roleId] ? d.roles[u.roleId].limit : u.limit); return l?.tokens ? big(l.tokens) + ' tokens' : 'None'; };
+    const limitOf = u => { const l = (u.roleId && d.roles[u.roleId] ? d.roles[u.roleId].limit : u.limit); return l?.tokens ? big(l.tokens) + ' tokens' : ''; };
     const roleTag = u => u.disabled ? tag('Suspended', 'neg') : tag(roleOf(u), u.role === 'owner' ? 'blue' : 'grey');
-    const waiting = inv.map(i => i.name || 'someone').filter(Boolean);
-    const title = `${words(all.length)} ${all.length === 1 ? 'person uses' : 'people use'} aqeelOS${inv.length ? `, and ${listWords(waiting.slice(0, 2))}${waiting.length > 2 ? ' and others' : ''} ${inv.length === 1 ? 'has' : 'have'} not joined yet` : ''}.`;
+    const title = peopleTitle({ on: all.filter(u => !u.disabled).length, waiting: inv.map(i => i.name || 'someone'), expired: exp.map(i => i.name || '') });
+    const find1 = u => esc(lower(u.name + ' ' + u.username + ' ' + (u.email || ''))), mayOpen = u => u.role !== 'owner' && (owner || u.role !== 'admin');
+    const more = u => icbtn('more', 'More for ' + u.name, { attrs: `data-menu="${esc(u.id)}"` });
 
-    const ppl = `<div class="tbl-wrap"><table class="tbl" id="sy-people"><thead><tr><th>Person</th><th>Role</th><th class="mid">Allowed to</th><th class="end">Daily limit</th><th></th></tr></thead><tbody>${all.map(u => {
-      const can = u.role !== 'owner' && (owner || u.role !== 'admin');
-      return `<tr data-q="${esc(lower(u.name + ' ' + u.username + ' ' + (u.email || '')))}"${can ? ` data-open="${esc(u.id)}" tabindex="0"` : ''}>
-        <td><span class="who">${face(u.name)}<span class="two"><span>${esc(u.name)}</span>${u.email ? `<small>${esc(u.email)}</small>` : ''}</span></span></td>
-        <td>${roleTag(u)}</td><td class="mid wrap sy-dim">${esc(allowed(u))}</td><td class="end num">${esc(limitOf(u))}</td>
-        <td class="end">${can ? `<span class="sy-acts">${icbtn('more', 'More for ' + u.name, { attrs: `data-menu="${esc(u.id)}"` })}${A.phone() ? `<span class="sy-chev" aria-hidden="true">${icon('right')}</span>` : ''}</span>` : ''}</td></tr>`;
-    }).join('')}</tbody></table></div><p class="sy-empty-line" id="sy-none" hidden>Nobody matches the search.</p>`;
+    // a phone has no room for five columns: each person is a card with the same facts, one per line
+    const ppl = `${A.phone() ? `<div class="rows" id="sy-people">${all.map(u => prow({ pic: face(u.name), name: esc(u.name), tag: roleTag(u), attrs: `data-q="${find1(u)}"${mayOpen(u) ? ` data-open="${esc(u.id)}" role="button" tabindex="0"` : ''}`,
+        lines: [esc(u.email || ''), u.disabled ? `<span class="sy-ink">Cannot sign in. ${KEPT}</span>` : '', esc(allowed(u)) + '.', limitOf(u) ? `Chats stop after ${esc(limitOf(u))} a day.` : 'No daily limit.'], end: mayOpen(u) ? more(u) : '' })).join('')}</div>`
+      : `<div class="tbl-wrap"><table class="tbl" id="sy-people"><thead><tr><th>Person</th><th>Role</th><th class="mid">Allowed to</th><th class="end">Daily limit</th><th></th></tr></thead><tbody>${all.map(u => `<tr data-q="${find1(u)}"${mayOpen(u) ? ` data-open="${esc(u.id)}" tabindex="0"` : ''}>
+        <td><span class="who">${face(u.name)}<span class="two"><span>${esc(u.name)}</span>${u.email ? `<small>${esc(u.email)}</small>` : ''}${u.disabled ? `<small>Cannot sign in. ${KEPT}</small>` : ''}</span></span></td>
+        <td>${roleTag(u)}</td><td class="mid wrap sy-dim">${esc(allowed(u))}</td><td class="end num">${limitOf(u) ? `<span class="two"><span>${esc(limitOf(u))}</span><small>For chats only</small></span>` : 'None'}</td>
+        <td class="end">${mayOpen(u) ? more(u) : ''}</td></tr>`).join('')}</tbody></table></div>`}<p class="sy-empty-line" id="sy-none" hidden>Nobody matches the search.</p>`;
 
     const roleRows = [{ main: 'Admin.', sub: `Everything but ${A.me.role === 'owner' ? 'your' : esc((d.owner?.name || 'the main') + '’s')} own account and billing.`, right: '<span class="sy-acts sy-role-r"><span class="sy-dim sy-r">May own any agent</span></span>' },
       ...Object.entries(d.roles || {}).map(([id, ro]) => ({ main: esc(ro.name) + '.', sub: esc(roleSummary(ro, d.caps)), right: `<span class="sy-acts sy-role-r"><span class="sy-dim sy-r">May own ${ro.maxAgents ? words(ro.maxAgents).toLowerCase() + (ro.maxAgents === 1 ? ' agent' : ' agents') : 'no agent'}</span>${btn('Edit', { attrs: `data-role="${esc(id)}"` })}</span>` }))];
 
-    const invRows = [...inv.map(i => ({ lead: face(i.name || '?'), a: `data-q="${esc(lower((i.name || '') + ' ' + (i.email || '')))}"`, main: esc([i.name || 'Anyone with the link', i.email].filter(Boolean).join(', ')),
+    const invRows = inv.map(i => ({ lead: face(i.name || '?'), a: `data-q="${esc(lower((i.name || '') + ' ' + (i.email || '')))}"`, main: esc([i.name || 'Anyone with the link', i.email].filter(Boolean).join(', ')),
       sub: `Invited${i.by ? ' by ' + esc(i.by === 'owner' ? d.owner.name : (d.users.find(u => u.id === i.by)?.name || 'an admin')) : ''} as ${i.role === 'admin' ? 'an admin' : 'a ' + lower(d.roles[i.roleId]?.name || 'member')}. The link works for ${days(i.expires) === 1 ? 'one more day' : words(days(i.expires)).toLowerCase() + ' more days'}.`,
-      right: `<span class="sy-acts">${btn('Copy Link', { attrs: `data-copy="${esc(i.code)}"` })}${icbtn('trash', 'Cancel the invite', { attrs: `data-uninvite="${esc(i.code)}"`, cls: 'sy-ic44' })}</span>` })),
-      ...exp.map(i => ({ lead: face(i.name || '?'), main: esc(i.name || 'Anyone with the link'), sub: `The link expired on ${dmy(i.expired)}. Renew it to send the same link again.`, right: `${btn('Renew', { attrs: `data-renew="${esc(i.code)}"` })}` }))];
+      right: `<span class="sy-acts">${btn('Copy Link', { attrs: `data-copy="${esc(i.code)}"` })}${icbtn('trash', 'Cancel the invite', { attrs: `data-uninvite="${esc(i.code)}"`, cls: 'sy-ic44' })}</span>` }));
+    const need = exp.map((i, k) => ({ tone: 'cau', icon: 'link', title: `${i.name ? i.name + '’s' : 'A'} link to join has expired.`, text: `It stopped on ${dmy(i.expired)}. Renew it to send the link again.`, acts: btn('Renew', { kind: k ? '' : 'dark', attrs: `data-renew="${esc(i.code)}"` }) }));
 
-    el.innerHTML = head(title, 'Admins see this page. Each person has a role, what they are allowed to do, which models they may use and a daily limit. Agents are shared per person: can chat, can edit, or owner.')
-      + find()
+    el.innerHTML = head(title, 'Admins see this page. Each person has a role, what they are allowed to do, which models they may use and a daily limit. Agents are shared per person: can chat, can edit or full control.')
+      + find() + needBlock(need)
       + `<div class="sy-split"><div class="stack">`
       + box('People.', ppl, { flush: true, foot: '<span>Models and agents per person are in Edit Access. Open a person to change them.</span>' })
-      + box('Roles.', rows(roleRows), { flush: true, right: btn('New Role', { attrs: 'data-role="new"' }) })
       + (invRows.length ? box('Waiting to join.', rows(invRows), { flush: true }) : box('Waiting to join.', `<p class="sy-empty-line">Nobody is waiting. Invite someone to give them a link that works once, for 7 days.</p>`))
+      + box('Roles.', rows(roleRows), { flush: true, right: btn('New Role', { attrs: 'data-role="new"' }) })
       + `</div><div class="stack">`
-      + box('How sharing works.', `<div class="sy-kv">${[['Can chat.', 'Talks to the agent. Sees only their own chats.'], ['Can edit.', 'Also changes its instructions, skills and schedules.'], ['Full control.', 'Also shares it with others and deletes it.']].map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('')}</div>`)
-      + (all.some(u => u.disabled) ? box('Suspended.', rows(all.filter(u => u.disabled).map(u => ({ lead: face(u.name), main: esc(u.name), sub: 'Cannot sign in. Their chats and agents are kept.', right: tag('Suspended', 'neg') }))), { flush: true }) : '')
+      + box('How sharing works.', `<div class="sy-kv">${[['Can chat.', 'Talks to the agent. Sees only their own chats.'], ['Can edit.', 'Also changes its instructions, skills and schedules.'], ['Full control.', 'Changes, shares and deletes it.']].map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('')}</div>`)
       + `</div></div>`;
-    A.crumb(); filter();
+    A.crumb(); filter(); quietBar(need.length > 0);
   };
 
   el.addEventListener('click', async e => {
     const t = e.target;
     const m = t.closest('[data-menu]'); if (m) { e.stopPropagation(); return personMenu(A, d, m, load); }
-    const o = t.closest('tr[data-open]'); if (o) return editAccess(A, d, o.dataset.open, load);
+    const o = t.closest('[data-open]'); if (o) return editAccess(A, d, o.dataset.open, load);
     const c = t.closest('[data-copy]'); if (c) return copy(A, link(c.dataset.copy), 'Invite link copied. Send it to them.');
     const u = t.closest('[data-uninvite]'); if (u) {
       if (!await A.confirm({ title: 'Cancel this invite?', body: 'The link stops working at once. You can invite them again later.', yes: 'Cancel Invite', no: 'Keep' })) return;
@@ -100,7 +118,7 @@ export async function render(A, r, el) {
     const rn = t.closest('[data-renew]'); if (rn) { if (await A.act(rn, () => A.ui('/people/invite/' + encodeURIComponent(rn.dataset.renew) + '/renew', { method: 'POST' })) !== undefined) { await copy(A, link(rn.dataset.renew), 'Renewed for 7 days. The link is copied.'); load(); } return; }
     const ro = t.closest('[data-role]'); if (ro) return roleDrawer(A, d, ro.dataset.role === 'new' ? null : ro.dataset.role, load);
   });
-  el.addEventListener('keydown', e => { const o = e.target.closest('tr[data-open]'); if (o && e.key === 'Enter') editAccess(A, d, o.dataset.open, load); });
+  el.addEventListener('keydown', e => { const o = e.target.closest('[data-open]'); if (o && e.key === 'Enter' && !e.target.closest('[data-menu]')) editAccess(A, d, o.dataset.open, load); });
   await load();
 }
 
@@ -141,8 +159,8 @@ async function remove(A, u, again) {
   catch (e) {
     if (e.status !== 409 || e.body?.code !== 'owns-agents' || A.me.role !== 'owner') return A.toast(e.message, 'neg');
     const n = listWords((e.body.agents || []).map(a => A.agentName(a)));
-    if (!await A.confirm({ title: `Take over ${n}?`, body: `${u.name} owns ${n}, private to them. Removing them makes you the owner.`, yes: 'Take Over and Remove', no: 'Keep' })) return;
-    if (await A.act(null, () => A.ui('/people/' + encodeURIComponent(u.id) + '?agents=take', { method: 'DELETE' }), `${u.name} is removed. You now own ${n}.`) !== undefined) again();
+    if (!await A.confirm({ title: `Take over ${n}?`, body: `${u.name} owns ${n}, private to them. Removing them makes ${(e.body.agents || []).length === 1 ? 'it' : 'them'} yours.`, yes: 'Take Over and Remove', no: 'Keep' })) return;
+    if (await A.act(null, () => A.ui('/people/' + encodeURIComponent(u.id) + '?agents=take', { method: 'DELETE' }), `${u.name} is removed. ${n} ${(e.body.agents || []).length === 1 ? 'is' : 'are'} yours now.`) !== undefined) again();
   }
 }
 
@@ -163,23 +181,26 @@ async function editAccess(A, d, id, again) {
   let role = u.role === 'admin' ? 'admin' : (u.roleId && d.roles[u.roleId] ? u.roleId : 'custom');
   const levels = Object.fromEntries(A.agents.map(a => [a, d.shares?.[a]?.[u.id] || '']));
   let caps = new Set(u.caps || []), models = u.models ? [...u.models] : null;
-  let opts = [];
+  let opts = [], mine; // mine: what this person's calls cost this week, for the price of a token limit
   const roles = [...(owner ? [['admin', 'Admin']] : []), ...Object.entries(d.roles).map(([k, ro]) => [k, ro.name]), ['custom', 'Custom']];
+  const note1 = lim => mine === undefined ? 'A token is a small piece of text the AI reads or writes. Chats stop for the day at the limit. Schedules keep running.' : tokenNote(u.name, mine, +lim || 0, money, cur() === 'USD' ? 'dollars' : 'rupiah');
   const body = () => {
     const fixed = role !== 'custom' && role !== 'admin' ? d.roles[role] : null, cs = fixed ? new Set(fixed.caps) : caps;
     const lim = (fixed ? fixed.limit : u.limit)?.tokens || '';
     const ms = fixed ? fixed.models : models;
-    return `<div class="form">
+    return `<div class="form">${u.disabled ? needCard([{ tone: 'cau', icon: 'pause', title: `${u.name} is suspended.`, text: `They cannot sign in. ${KEPT}` }]) : ''}
       <div class="field"><span>Role</span><div class="seg sy-seg" role="tablist" data-seg="role">${roles.map(([k, l]) => `<button type="button" role="tab" data-v="${esc(k)}" aria-selected="${k === role}">${esc(l)}</button>`).join('')}</div>
-        ${fixed ? `<small class="card-note">The ${esc(fixed.name)} role sets what they may do, their models and their limit. Pick Custom to set them for ${esc(u.name)} alone.</small>` : role === 'admin' ? '<small class="card-note">Admins may do everything but change the owner. They see every agent.</small>' : ''}</div>
+        ${fixed ? `<small class="card-note">The ${esc(fixed.name)} role sets what they may do, their models and their limit. Pick Custom to set them for ${esc(u.name)} alone.</small>` : role === 'admin' ? '<small class="card-note">Admins may do everything but change the main admin. They see every agent.</small>' : ''}</div>
       ${role === 'admin' ? '' : `<div class="field"><span>Agents</span><div class="sy-agents">${A.agents.map(a => `<div class="sy-agent">${A.av(a, 24)}<span>${esc(A.agentName(a))}</span>${pick('lvl:' + a, levels[a] ? LEVEL[levels[a]] : 'No access')}</div>`).join('')}</div></div>
       <div class="field"><span>Allowed to</span><div class="sy-caps">${Object.entries(d.caps).map(([k, l]) => `<label class="sy-cap"><span>${esc(l)}</span>${toggle(cs.has(k), `data-cap="${esc(k)}"${fixed ? ' disabled' : ''}`, l)}</label>`).join('')}</div></div>
       <div class="field"><span>Models</span>${pick('models', ms && ms.length ? ms.map(modelName).join(', ') : 'Every model', { disabled: !!fixed })}</div>
-      <label class="field"><span>Daily limit in tokens</span><input class="input" id="sy-limit" inputmode="numeric" placeholder="No limit" value="${esc(String(lim))}"${fixed ? ' disabled' : ''}><small class="card-note">Chats stop for the day at the limit. Schedules keep running.</small></label>`}
+      <label class="field"><span>Daily limit in tokens</span><input class="input" id="sy-limit" inputmode="numeric" placeholder="No limit" value="${esc(String(lim))}"${fixed ? ' disabled' : ''}><small class="card-note" id="sy-tok">${esc(note1(lim))}</small></label>`}
     </div>`;
   };
   const dr = A.drawer({ title: `Edit access for ${esc(u.name)}.`, sub: esc(u.email || u.username || ''), body: body(), foot: `<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn('Save', { kind: 'dark', attrs: 'id="sy-save"' })}` });
-  const redraw = () => { dr.querySelector('.drawer-body').innerHTML = body(); };
+  const redraw = () => { dr.querySelector('.drawer-body').innerHTML = body(); }, note = () => { const n = dr.querySelector('#sy-tok'); if (n) n.textContent = note1(dr.querySelector('#sy-limit').value.trim()); };
+  dr.querySelector('.drawer-body').addEventListener('input', e => { if (e.target.id === 'sy-limit') note(); });
+  Promise.all([A.ui('/usage/ledger?days=7'), loadRate(A)]).then(([l]) => { mine = (l?.person || []).find(p => p.key === u.id) || null; note(); }).catch(() => {});
   A.h('/model/options').then(o => { opts = (o?.providers || []).filter(p => p.authenticated !== false).flatMap(p => (p.models || []).map(m => ({ ...(typeof m === 'string' ? { id: m } : m), prov: p.slug || p.name }))); }).catch(() => {});
   dr.querySelector('.drawer-body').onclick = e => {
     const s = e.target.closest('[data-seg="role"] [data-v]'); if (s) { role = s.dataset.v; redraw(); return; }

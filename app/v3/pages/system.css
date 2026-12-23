@@ -318,7 +318,7 @@
 .sy-ids { display: inline-flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
 
 /* ---------- the new version (approved drawings, 23 Dec 2026) ---------- */
-.sy-need { margin-bottom: 16px; }
+.sy-need { padding-top: 6px; margin-bottom: 16px; }
 .sy-need > .nd-t { margin-bottom: 12px; }
 .sy-toolrow .scopes, .sy-chip-row .scopes, .sy-logfilters .scopes { gap: 8px; padding: 1px; margin: -1px; }
 .sy-chip-row { margin-bottom: 16px; }
@@ -334,6 +334,23 @@
 .sy-folds > .fold + .fold, .sy-folds.in > .fold { border-top: 1px solid var(--line); }
 .sy-foldact { padding: 12px 16px; }
 .sy-tagline { display: flex; margin-top: 4px; }
+/* one dark button at a time: while a panel is open beside the page, only the panel has it (a phone shows the panel alone) */
+@media (min-width: 641px) {
+  html.drawer-open .sy-need .btn-dark, html.drawer-open #bar-extra .btn-dark { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--ring2); }
+  html.drawer-open .sy-need .btn-dark .ic, html.drawer-open #bar-extra .btn-dark .ic { color: var(--ink2); }
+  html.drawer-open .sy-split { grid-template-columns: minmax(0, 1fr); }
+  html.drawer-open #sy-people :is(th, td):nth-child(4) { display: none; }
+  html.drawer-open #sy-people td { padding-left: 8px; padding-right: 8px; }
+  html.drawer-open #sy-people td:first-child { padding-left: 16px; }
+}
+/* People: the person's own lines stand under the name */
+#sy-people td { padding-top: 8px; padding-bottom: 8px; }
+#sy-people td.end { width: auto; min-width: 0; max-width: none; }
+#sy-people td.end .two { align-items: flex-end; }
+.sy-ink { color: var(--ink); }
+.nd-prow[data-open] { cursor: pointer; }
+.nd-prow > .icbtn { align-self: center; }
+.drawer .form > .nd-card { margin: 0; }
 /* Usage: a budget is set from the cell itself; on a phone each agent opens a panel */
 .txtbtn.sy-setb { color: var(--blue); }
 .tbl td > .txtbtn { margin-left: -8px; font-size: 13px; }
