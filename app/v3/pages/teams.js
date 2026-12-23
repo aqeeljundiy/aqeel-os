@@ -59,7 +59,7 @@ export async function render(A, r, el) {
       <span>Minutes per proof run</span><input class="input num" id="fx-proof" inputmode="numeric" value="${esc(String(typed.proof_minutes ?? fx.proof_minutes ?? 15))}"${admin ? '' : ' disabled'}></div>`, { foot: '<span>Runs a day go from 1 to 100; minutes from 5 to 60.</span><div class="sy-save-in" id="fx-save"></div>' });
     const tests = new Set(D.tests || []);
     const testCard = box('Test agents.', `<p class="card-note" style="margin:0 0 8px">Nobody is alerted about a test agent. Health still lists it.</p><div class="sy-caps">${D.agents.map(a => `<label class="sy-cap"><span class="who">${A.av(a.id, 24)}${esc(a.name)}</span>${toggle(tests.has(a.id), `data-test="${esc(a.id)}"${admin ? '' : ' disabled'}`, 'Test agent')}</label>`).join('')}</div>`);
-    el.innerHTML = head(title, sub) + (admin ? '' : `<p class="note" data-tone="blue">Only admins can change teams.</p>`)
+    el.innerHTML = head(esc(title), sub) + (admin ? '' : `<p class="note" data-tone="blue">Only admins can change teams.</p>`)
       + `<div class="sy-split sy-wide"><div class="stack">${ownerCard}${teamCards}${testCard}</div><div class="stack">${alertCard}${fixerCard}</div></div>`;
     A.crumb(); bar = saveBar(el.querySelector('#fx-save'), { save: b => saveNumbers(b), discard: () => { typed = {}; draw(); } }); mark();
   };

@@ -94,7 +94,7 @@ export async function render(A, r, el) {
       right: `<span class="sy-acts">${btn('Copy Link', { attrs: `data-copy="${esc(i.code)}"` })}${icbtn('trash', 'Cancel the invite', { attrs: `data-uninvite="${esc(i.code)}"`, cls: 'sy-ic44' })}</span>` }));
     const need = exp.map((i, k) => ({ tone: 'cau', icon: 'link', title: `${i.name ? i.name + '’s' : 'A'} link to join has expired.`, text: `It stopped on ${dmy(i.expired)}. Renew it to send the link again.`, acts: btn('Renew', { kind: k ? '' : 'dark', attrs: `data-renew="${esc(i.code)}"` }) }));
 
-    el.innerHTML = head(title, 'Admins see this page. Each person has a role, what they are allowed to do, which models they may use and a daily limit. Agents are shared per person: can chat, can edit or full control.')
+    el.innerHTML = head(esc(title), 'Admins see this page. Each person has a role, what they are allowed to do, which models they may use and a daily limit. Agents are shared per person: can chat, can edit or full control.')
       + find() + needBlock(need)
       + `<div class="sy-split"><div class="stack">`
       + box('People.', ppl, { flush: true, foot: '<span>Models and agents per person are in Edit Access. Open a person to change them.</span>' })

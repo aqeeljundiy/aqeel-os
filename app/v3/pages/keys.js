@@ -81,7 +81,7 @@ export async function render(A, r, el) {
     const shown = all.filter(([k, v]) => !q || lower(k + ' ' + nice(k) + ' ' + (v.description || '') + ' ' + (v.provider_label || '')).includes(q));
     const unset = all.filter(([, v]) => !v.is_set).length;
     const bad = refused().filter(x => all.some(([k]) => k === x.name)), isBad = k => bad.some(x => x.name === k);
-    const title = keysTitle({ agent: A.agentName(agent), all: all.length, unset, bad });
+    const title = esc(keysTitle({ agent: A.agentName(agent), all: all.length, unset, bad }));
     const sub = 'Kept privately on the AI box and never shown in full. A channel’s tokens are on Channels; sign-ins to AI services are on Models.';
     const groups = GROUPS.map(([g, t]) => [g, t, shown.filter(([, v]) => (v.category || 'other') === g || (g === 'other' && !GROUPS.some(x => x[0] === v.category)))]).filter(x => x[2].length);
     const usedBy = k => [agent, ...Object.entries(others).filter(([, e]) => e?.[k]?.is_set).map(([a]) => a)];
