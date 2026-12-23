@@ -7,6 +7,7 @@
 // return a function that runs when the page is left. r = { sec, page, arg, alive() }.
 import { picOf, picTile } from './cues.js';
 import { pageStart, holdPage, pageLeave, forget, keep } from './snap.js';
+import { createWarm } from './warm.js';
 import { icon, mark } from './icons.js';
 import { esc, initials, toneOf } from './fmt.js';
 import { wireSort, avatar, empty, failBox } from './ui.js';
@@ -100,7 +101,7 @@ A.go = h => { if (location.hash === h) render(); else location.hash = h; };
 // ---------- talking to the server: /ui (aqeelOS), /hapi (the engine's dashboard, per agent), /gapi (the gateway) ----------
 class HttpError extends Error { constructor(status, msg, body) { super(msg); this.status = status; this.body = body; } }
 A.HttpError = HttpError;
-A.api = async (path, o = {}) => {
+const call = async (path, o = {}) => {
   // every call says it comes from this app (x-hui); fresh asks the server to read again instead of its last read
   const init = { method: o.method || (o.body !== undefined ? 'POST' : 'GET'), headers: { 'x-hui': '1', ...(o.fresh ? { 'x-fresh': '1' } : {}), ...(o.headers || {}) }, credentials: 'same-origin', signal: o.signal };
   if (o.body !== undefined) {
@@ -119,6 +120,16 @@ A.api = async (path, o = {}) => {
   }
   return j;
 };
+// a page's reads are asked for together, and already while the pointer rests on its menu row (warm.js)
+A.warm = createWarm(call, { get: k => keep(A).get('urls:' + k)?.v, set: (k, v) => keep(A).set('urls:' + k, v) });
+A.api = (path, o) => A.warm.api(path, o);
+{
+  let t = 0;
+  const ahead = a => { const h = a.getAttribute('href'); if (A.me && h !== location.hash && !/^#\/?chat(\/|$)/.test(h)) A.warm.ahead(h); };
+  const row = e => e.target.closest?.('#nav a[href^="#/"], .side-foot a[href^="#/"], #tabs a[href^="#/"], .more-sheet a[href^="#/"]');
+  document.addEventListener('pointerover', e => { clearTimeout(t); const a = e.pointerType === 'mouse' && row(e); if (a) t = setTimeout(ahead, 90, a); });
+  document.addEventListener('pointerdown', e => { const a = row(e); if (a) { clearTimeout(t); ahead(a); } });
+}
 const qs = (path, q) => { const s = new URLSearchParams(Object.entries(q || {}).filter(([, v]) => v != null && v !== '')).toString(); return s ? path + (path.includes('?') ? '&' : '?') + s : path; };
 A.qs = qs;
 // the engine's dashboard API for one agent (/hapi/X is the engine's /api/X): every call names its agent, default included

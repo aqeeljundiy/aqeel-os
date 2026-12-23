@@ -52,29 +52,39 @@ export function holdPage(page) {
   const hold = document.createElement('div');
   hold.className = 'page page-hold'; hold.inert = true; hold.setAttribute('aria-hidden', 'true');
   hold.innerHTML = page.innerHTML;
-  hold.style.background = getComputedStyle(main).backgroundColor;
+  hold.style.background = getComputedStyle(main).backgroundColor;   // solid, so its faint words never mix with the next page's
   hold.style.left = (r.left - main.getBoundingClientRect().left) + 'px'; hold.style.width = r.width + 'px';
   hold.dataset.y = r.top;   // its place on screen, kept after the window scrolls to the top
   main.append(hold);
   return hold;
 }
-const XF = 150;   // the crossfade, ms
-const HOLD = 300; // the longest the old page holds
+// one story from click to ready (owner, 23 Dec 2026: "it doesnt seem naturally and intutively i know its loading", "its not
+// smooth"): faint is loading, full strength is ready. The old page goes faint at the click; the next one comes in once.
+const HOLD = 240; // the longest the old page holds
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// a page comes in from the top down, block by block. Only the blocks there now move: one drawn later is never faded again
+export function rise(page, y = 8) {
+  if (calm() || !page.animate) return;
+  const kids = [...page.children].flatMap(k => (k.matches('.stack') ? [...k.children] : [k])).slice(0, 8);
+  kids.forEach((k, i) => k.animate([{ opacity: 0, transform: y ? `translateY(${y}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: i * 30, easing: 'cubic-bezier(.2, .8, .2, 1)', fill: 'backwards' }));
+}
+const cardWaits = c => !!c.querySelector('.pre-card');
+// every card on the page still waits: the page has its titles only, so one mark stands for all of it
+export const allWait = page => { const cs = [...page.querySelectorAll('.card')].filter(c => !c.parentElement.closest('.card')); return cs.length > 0 && cs.every(cardWaits); };
 export function pageStart(A, key, page, label = 'this page', hold = null) {
   if (live) live.stop();
   document.querySelectorAll('.page-hold').forEach(h => { if (h !== hold) h.remove(); });
   if (hold) hold.style.top = (+hold.dataset.y - page.parentElement.getBoundingClientRect().top) + 'px';
-  // the old page goes in one crossfade with what is now on screen (the live page, its kept copy, or the preloader)
+  // the old page, faint by now, makes way in one step: two pages are never seen through each other
   const letGo = () => {
-    if (!hold) return; const h = hold; hold = null;
-    const inn = snap || (pre ? null : page);
-    if (inn) { inn.classList.remove('xf-in'); void inn.offsetWidth; inn.classList.add('xf-in'); setTimeout(() => inn.classList.remove('xf-in'), XF + 50); }
-    h.classList.add('hold-out'); setTimeout(() => h.remove(), XF + 50);
+    if (!hold) return; hold.remove(); hold = null;
+    if (snap) rise(snap, 0); else if (!pre) comeIn();
   };
+  const comeIn = () => { if (came) return; came = true; rise(page); };
   // the chat keeps its own list (pages/chat.js) and a chat changes while you look at it: no kept copy there
   if (/^#\/?chat(\/|$)/.test(key)) { hold?.remove(); return null; }
   const k = keep(A), t0 = Date.now();
-  let snap = null, pre = null, timers = [], obs = null, over = false, late = false, wasPre = false;
+  let snap = null, pre = null, timers = [], obs = null, over = false, late = false, came = false, waits = [];
   const tick = document.querySelector('#bar-pre');
   // round 12 (board "Apps9 aqeelOS R12 Preloader"): no line over the page. A page with nothing to show has the mark in its
   // middle (it fades in after 300 ms, so a fast page never shows it); a kept page has a small mark by its name.
@@ -83,7 +93,7 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
     pre.innerHTML = `<div class="pg-pre-in">${preMark(56)}${late
       ? `<span class="pg-pre-t">The AI box is slow to answer.</span><span class="pg-pre-s">Still trying after ${SLOW / 1e3} s.</span><button class="btn" type="button" data-retry>Try Again</button>`
       : `<span class="pg-pre-t">Loading ${esc(label)}.</span>`}</div>`;
-    page.classList.add('pg-wait'); wasPre = true;
+    page.classList.add('pg-wait');
   };
   const hidePre = () => { pre?.remove(); pre = null; page.classList.remove('pg-wait'); };
   // what the page shows while it loads: the whole page waits until it has words of its own; then each card that only has
@@ -92,7 +102,15 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
     if (over) return;
     waitCards(page);
     if (snap) return;
-    if (hasWords(page)) hidePre(); else showPre();
+    if (!hasWords(page) || allWait(page)) { showPre(); return; }
+    const was = !!pre; hidePre(); if (was && !hold) comeIn();
+    fill();
+  };
+  // a card whose answer came after the page did: its content fades in where its mark was
+  const fill = () => {
+    const cs = [...page.querySelectorAll('.card')], now = cs.map(cardWaits);
+    if (came && !calm() && now.length === waits.length) cs.forEach((c, i) => { if (waits[i] && !now[i]) [...c.children].filter(x => !x.matches('.card-head')).forEach(x => x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' })); });
+    waits = now;
   };
   const save = () => {
     if (!keepable(page)) return;
@@ -104,15 +122,15 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
   const finish = () => {
     if (over) return; over = true;
     timers.forEach(clearTimeout); obs?.disconnect();
-    const fromSnap = !!snap;
-    snap?.remove(); snap = null; hidePre(); page.classList.remove('under-snap');
+    const fromSnap = !!snap, fromPre = !!pre;
+    snap?.remove(); snap = null; hidePre(); page.classList.remove('under-snap'); A.warm?.done();
     if (tick) { tick.hidden = true; tick.innerHTML = ''; tick.removeAttribute('title'); }
-    // round 13: one fade only. Ready while the old page holds: the crossfade. Over its own kept copy, which looks the same:
-    // no fade. After the preloader: the page fades in over 0.2 s (owner, 21 Dec 2026)
     if (hold) { letGo(); return; }
-    if (fromSnap && !wasPre) return;
-    page.classList.remove('page-in'); void page.offsetWidth; page.classList.add('page-in'); setTimeout(() => page.classList.remove('page-in'), 300);
+    // its kept copy was faint: the live page goes on from there to full strength
+    if (fromSnap) { came = true; if (!calm()) page.animate([{ opacity: .5 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }); return; }
+    if (fromPre) comeIn(); else fill();
   };
+  A.warm?.start(key);
   const kept = k.get('page:' + key);
   if (kept?.v?.html) {
     // its page stylesheets first, so the kept page never shows unstyled (they come from the browser's cache)
@@ -122,7 +140,7 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
     snap.innerHTML = kept.v.html;
     page.before(snap); page.classList.add('under-snap');
     letGo();   // the kept copy is ready at once: it takes over from the old page in the crossfade
-    if (tick) { tick.innerHTML = preMark(20); tick.title = `Showing this page from ${hhmm(kept.at)}. Updating it now.`; tick.setAttribute('aria-label', tick.title); tick.hidden = false; }
+    if (tick) { tick.innerHTML = preMark(16) + '<span class="bar-pre-t">Updating.</span>'; tick.title = `Showing this page from ${hhmm(kept.at)}. Updating it now.`; tick.setAttribute('aria-label', tick.title); tick.hidden = false; }
   }
   look();
   timers.push(setTimeout(letGo, HOLD));

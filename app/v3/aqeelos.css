@@ -1435,7 +1435,7 @@ html.rail .nav-item > .count, html.rail .nav-item > .count.hot { display: none !
 
 /* pages open on what you last saw (snap.js, 21 Dec 2026): the kept page sits still; round 12 drops the line over it */
 .page.under-snap { display: none !important; }   /* above the full-page layouts' display */
-.page-snap { pointer-events: none; }
+.page-snap { pointer-events: none; opacity: .5; }   /* faint: this is what you last saw, the live page is on its way */
 
 /* round 7 (board "R7 Phone Menu"): the More sheet. Sections fold open in place, one at a time; 44 px rows; pages indented. */
 .more-sheet { display: flex; flex-direction: column; }
@@ -1472,8 +1472,6 @@ html.rail .nav-item > .count, html.rail .nav-item > .count.hot { display: none !
 
 /* the page preloader (round 12) sits over the work area; the page fades in when it arrives */
 .main { position: relative; }
-@keyframes page-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: no-preference) { .page.page-in { animation: page-in .2s var(--ease) both; } }
 
 /* 21 Dec 2026 (owner: "this scroll button... make sure it's within the app's UI"): every scrollbar is thin and rounded,
    in the app's line colour, with no arrows and no grey track; it darkens under the pointer */
@@ -1537,12 +1535,13 @@ select[hidden] { display: none !important; }
 /* the waiting cards say what loads; the page's own loading note would say it twice */
 .sk-note[data-loading] { display: none; }
 .page.pg-wait { visibility: hidden; }
-.pg-pre { position: absolute; z-index: 5; top: var(--bar-h); left: 0; right: 0; bottom: 0; display: grid; place-items: center; pointer-events: none; animation: pre-in .2s ease .3s both; }
+.pg-pre { position: absolute; z-index: 5; top: var(--bar-h); left: 0; right: 0; bottom: 0; display: grid; place-items: center; pointer-events: none; animation: pre-in .16s ease .24s both; }
 .pg-pre-in { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 320px; padding: 0 16px; text-align: center; }
 .pg-pre-t { font-size: 13px; color: var(--ink2); }
 .pg-pre-s { margin-top: -4px; font-size: 13px; color: var(--ink3); }
 .pg-pre .btn { pointer-events: auto; }
-.bar-pre { display: inline-flex; flex: none; align-items: center; margin-left: -4px; animation: pre-in .2s ease .3s both; }
+.bar-pre { display: inline-flex; flex: none; align-items: center; gap: 6px; margin: 0 auto 0 4px; font-size: 12px; color: var(--ink3); animation: pre-in .16s ease .2s both; }
+.bar:has(> .bar-pre:not([hidden])) > .crumb { flex: 0 1 auto; }   /* right beside the page name, where the eye is */
 .bar-pre[hidden] { display: none; }
 @media (max-width: 640px) {
   .pg-pre { position: fixed; top: calc(var(--bar-h) + env(safe-area-inset-top)); bottom: calc(96px + env(safe-area-inset-bottom)); }
@@ -1553,15 +1552,14 @@ select[hidden] { display: none !important; }
   .pre-mk .mark circle.on { fill: var(--blue); transform: none; }
 }
 
-/* ---------- round 13 (owner, 22 Dec 2026: the page fade "is kind of buggy"; the line "crosses the sidebar") ----------
-   The old page holds still (a copy, where it was on screen) until the new one is ready, at most 300 ms, then one 150 ms
-   crossfade. No blank page between them, no second fade, and nothing drawn over the sidebar. */
+/* ---------- from click to ready (owner, 23 Dec 2026: "it doesnt seem naturally and intutively i know its loading") ----------
+   faint is loading, full strength is ready. The old page goes faint at the click and holds, at most 240 ms, on its own solid
+   ground, so two pages never show through each other. Nothing is drawn over the sidebar. The next page comes in once (snap.js). */
 .page-hold { position: absolute; z-index: 6; margin: 0; pointer-events: none; overflow: hidden; max-height: 100dvh; view-transition-name: none; }
-@keyframes xf-out { to { opacity: 0; } }
-@keyframes xf-in { from { opacity: 0; } }
-.page-hold.hold-out { animation: xf-out .15s ease both; }
-.xf-in { animation: xf-in .15s ease both; }
-@media (prefers-reduced-motion: reduce) { .page-hold { display: none; } .xf-in { animation: none; } }
+@keyframes hold-dim { to { opacity: .4; } }
+.page-hold > * { animation: hold-dim .12s ease-out both; }
+@media (max-width: 640px) { .bar-pre-t { display: none; } }
+@media (prefers-reduced-motion: reduce) { .page-hold { display: none; } }
 
 /* ---------- what needs you (boards "05 Before and After", 23 Dec 2026; pages/needs.js) ----------
    the group titles, the card on top of a page with its reason and repair, a repair in a card, and the quiet note at the foot */
