@@ -3,12 +3,15 @@
 // Previous and next walk the tasks of the same column. Data: /hapi/plugins/kanban/tasks/<id> ({task, comments, runs,
 // events, links}), PATCH {status|priority|assignee}, /tasks/<id>/comments {body, author}, /tasks/<id>/reassign
 // {profile}, DELETE; /board for previous and next; /attachments/<aid> for files.
+// The new version (23 Dec 2026): what blocks it stands on top with its three buttons; the work on the left, its details and runs on the right; a
+// task after this one is folded at the end. On a phone the work comes first and the details after it.
 import { icon } from '../icons.js';
 import { esc, dm, clock, t as tms, bytes } from '../fmt.js';
-import { tag, btn, toggle, empty, sk, skHead, failBox } from '../ui.js';
+import { tag, btn, toggle, empty, sk, skHead, failBox, fold } from '../ui.js';
 import { arr, dot } from './lib.js';
-import { kvCard, barBtns, visit } from './automations-ui.js';
-import { KB, COL, PRIOS, prio, taskForm, wireTaskForm, boardSlug } from './automations-kb.js';
+import { kvCard, barBtns, visit, signInFor, readLogins } from './automations-ui.js';
+import { needCard, fixBtn, causeOf } from './needs.js';
+import { KB, COL, PRIOS, prio, taskForm, taskFoot, wireTaskForm, boardSlug } from './automations-kb.js';
 
 const V = visit(); // this page's listeners on el and document, dropped on leaving
 
@@ -40,17 +43,29 @@ export async function render(A, r, el, id) {
   const age = secs == null ? '' : secs < 3600 ? `${Math.max(1, Math.round(secs / 60))} minutes` : secs < 86400 ? `${Math.round(secs / 3600)} hours` : `${Math.round(secs / 86400)} days`;
   const parents = arr(j.links || {}, 'parents').map(x => (typeof x === 'string' ? x : x.id || x.parent_id)).filter(Boolean);
   const h = `${t.id}: ${dot(t.title)}`;
-  const p = [t.assignee ? t.status === 'blocked' ? `${ag} stopped and cannot go on without you.` : `${ag} has had it for ${age || 'a moment'}.` : 'No agent has it yet. Whoever is free takes it from Ready.', t.result || t.latest_summary ? dot(t.result || t.latest_summary) : '', t.status === 'blocked' ? 'Fix what it needs or give the task to someone who can.' : t.status === 'review' ? 'It finished and waits for your yes: move it to Done, or back to Ready with a comment.' : ''].filter(Boolean).join(' ');
-  // the three buttons under "What went wrong." are all bordered, never bordered and borderless in one row (21 Dec audit round 2)
-  // a task blocked on a sign-in ("The Shopify login for Dagadu expired") gets the board's Sign In to Shopify button, to Connections
-  const signIn = t.status === 'blocked' ? (/\b([A-Z][\w]+) (?:login|log-in|session|sign-in|account)\b/.exec(t.block_reason || '') || [])[1] || '' : '';
+  const blocked = t.status === 'blocked';
+  const p = blocked ? `${t.assignee ? ag : 'The agent'} stopped and cannot go on without you. ${may ? 'Fix what it needs, or give the task to someone who can.' : 'Someone who may change this agent can fix it.'}`
+    : [t.assignee ? `${ag} has had it for ${age || 'a moment'}.` : 'No agent has it yet. Whoever is free takes it from Ready.', t.status === 'review' ? 'It finished and waits for your yes: move it to Done, or back to Ready with a comment.' : ''].filter(Boolean).join(' ');
+  // the reason in its own words, the first sentence as the title. A sign-in that expired gets the button to that login, every other reason only the two
+  const why = String(t.block_reason || '').trim(), cut = /^(.+?[.!?])\s+(\S[\s\S]*)$/.exec(why), signin = causeOf(why) === 'signin';
+  let fix = blocked && may && signin ? signInFor(A, why) : null;
+  const needRow = () => needCard([{ tone: 'cau', icon: signin ? 'key' : 'warn', title: dot((cut ? cut[1] : why) || `${t.assignee ? ag : 'The agent'} stopped and asked for help`).replace(/^./, c => c.toUpperCase()),
+    text: [cut ? dot(cut[2]) : why ? '' : 'Read its last comment.', !may ? '' : fix ? 'Sign in again, then retry the task.' : cut || !why ? '' : 'Fix it, then retry the task.'].filter(Boolean).join(' '),
+    acts: may ? `<button class="btn" type="button" data-act="give" aria-haspopup="listbox"><span>Give It to Someone Else</span></button>${btn('Retry Now', { act: 'retry' })}${fix ? fixBtn(fix, true) : ''}` : '' }]);
   const files = arr(t, 'attachments');
   const links = (String(t.body || '') + ' ' + String(t.result || '')).match(/https?:\/\/[^\s)]+/g) || [];
-  el.innerHTML = `<div class="head"><h2>${esc(h)}</h2><p>${esc(p)}</p></div>
-  <div class="au-grid"><div class="au-col">
-    ${may ? `<div class="card"><div class="card-body au-move"><span class="au-txt">Move it to.</span><div class="seg" role="tablist" aria-label="Move it to" data-seg="move">${MOVE.map(s => `<button type="button" role="tab" data-v="${s}" aria-selected="${t.status === s}"${s === 'running' ? ' disabled title="An agent starts it"' : ''}>${COL[s]}</button>`).join('')}</div></div></div>` : ''}
-    ${t.status === 'blocked' || t.block_reason ? `<div class="card"><div class="card-head"><h3>What went wrong.</h3>${tag('Blocked', 'neg')}</div><div class="card-body"><p class="au-txt">${esc(dot(t.block_reason || 'The agent stopped and asked for help. Read its last comment.'))}</p>${may ? `<div class="au-acts" style="margin-top:12px">${signIn ? btn(`Sign In to ${esc(signIn)}`, { cls: 'btn-sm', href: A.href('abilities', 'logins') }) : ''}${btn('Retry Now', { cls: 'btn-sm', act: 'retry' })}<button class="btn btn-sm" type="button" data-act="give">Give It to Someone Else${icon('down')}</button></div>` : ''}</div></div>` : ''}
-    <div class="card"><div class="card-head"><h3>Details.</h3></div>${kvCard([
+  // each card on its own, so the phone can put them in its own order
+  const C = {
+    move: `${may ? `<div class="card"><div class="card-body au-move"><span class="au-txt">Move it to.</span><div class="seg" role="tablist" aria-label="Move it to" data-seg="move">${MOVE.map(s => `<button type="button" role="tab" data-v="${s}" aria-selected="${t.status === s}"${s === 'running' ? ' disabled title="An agent starts it"' : ''}>${COL[s]}</button>`).join('')}</div></div></div>` : ''}`,
+    todo: `${t.body ? `<div class="card"><div class="card-head"><h3>What to do.</h3></div><div class="card-body"><p class="au-txt au-wrap">${esc(t.body)}</p></div></div>` : ''}`,
+    res: `<div class="card"><div class="card-head"><h3>Links, results and files.</h3></div><div class="card-body au-form">
+      ${links.length ? `<div class="au-acts">${links.slice(0, 6).map(u => `<a class="btn btn-sm" href="${esc(u)}" target="_blank" rel="noopener">${icon('link')}<span>${esc(u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 32))}</span></a>`).join('')}</div>` : ''}
+      <p class="au-txt${t.result || t.latest_summary ? '' : ' muted'}">${esc(t.result || t.latest_summary ? 'Results: ' + dot(t.result || t.latest_summary) : 'No result yet. It shows here when the agent writes one.')}</p>
+      ${files.length ? `<div class="au-files">${files.map(f => `<a class="au-file" href="/hapi/plugins/kanban/attachments/${encodeURIComponent(f.id)}?profile=default${boardSlug() ? '&board=' + encodeURIComponent(boardSlug()) : ''}" target="_blank" rel="noopener"><span class="icbox">${icon('doc')}</span><span class="two"><span>${esc(f.name || f.filename || 'File')}</span><small>${esc(f.size ? bytes(f.size) : '')}</small></span></a>`).join('')}</div>` : ''}</div></div>`,
+    com: `<div class="card"><div class="card-head"><h3>Comments.</h3>${comments.length ? `<span class="card-note">${comments.length}</span>` : ''}</div>
+      ${comments.map(c => `<div class="au-cmt">${A.ids?.[c.author] ? A.av(c.author, 24) : `<span class="av" style="--sz:24px">${esc(String(c.author || '?').slice(0, 2).toUpperCase())}</span>`}<span class="two"><span><b class="au-cmt-a">${esc(A.ids?.[c.author] ? A.agentName(c.author) : c.author || 'Someone')}</b> <small>${esc(when(c.created_at))}</small></span><span>${esc(c.body)}</span></span></div>`).join('')}
+      <form class="au-cmt-in" id="tk-c"><input class="input" name="c" placeholder="${esc(t.assignee ? `Write a comment for ${ag}` : 'Write a comment')}" autocomplete="off" aria-label="Comment"><button class="btn" type="submit">Send</button></form></div>`,
+    det: `<div class="card"><div class="card-head"><h3>Details.</h3></div>${kvCard([
       ['Agent', esc(t.assignee ? ag + (A.agentTitle(t.assignee) ? ', ' + A.agentTitle(t.assignee) : '') : 'Nobody yet'), may ? `<button class="btn btn-ghost btn-sm" type="button" data-act="give">Change${icon('down')}</button>` : ''],
       t.model ? ['Model', esc(t.model)] : null,
       ['Priority', esc(`${prio(t.priority)}${t.severity ? ', ' + String(t.severity).toLowerCase() + ' severity' : ''}. P1 goes first.`), may ? `<button class="btn btn-ghost btn-sm" type="button" data-act="prio">Change${icon('down')}</button>` : ''],
@@ -59,24 +74,21 @@ export async function render(A, r, el, id) {
       t.tenant ? ['Group', esc(t.tenant)] : null,
       (t.skills || []).length ? ['Skills', esc(t.skills.join(', '))] : null,
       ['Keep going', `<div class="au-sw"><span class="two"><span>Keep going until it is done.</span><small>It picks the task up again after each restart.</small></span>${toggle(!!t.goal_mode, `data-goal${may ? '' : ' disabled'}`, 'Keep going until it is done')}</div>`],
-      ['Made', esc(t.created_at ? when(t.created_at) : '')]])}</div>
-    ${t.body ? `<div class="card"><div class="card-head"><h3>What to do.</h3></div><div class="card-body"><p class="au-txt au-wrap">${esc(t.body)}</p></div></div>` : ''}
-    <div class="card"><div class="card-head"><h3>Links, results and files.</h3></div><div class="card-body au-form">
-      ${links.length ? `<div class="au-acts">${links.slice(0, 6).map(u => `<a class="btn btn-sm" href="${esc(u)}" target="_blank" rel="noopener">${icon('link')}<span>${esc(u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 32))}</span></a>`).join('')}</div>` : ''}
-      <p class="au-txt${t.result || t.latest_summary ? '' : ' muted'}">${esc(t.result || t.latest_summary ? 'Results: ' + dot(t.result || t.latest_summary) : 'No result yet. It shows here when the agent writes one.')}</p>
-      ${files.length ? `<div class="au-files">${files.map(f => `<a class="au-file" href="/hapi/plugins/kanban/attachments/${encodeURIComponent(f.id)}?profile=default${boardSlug() ? '&board=' + encodeURIComponent(boardSlug()) : ''}" target="_blank" rel="noopener"><span class="icbox">${icon('doc')}</span><span class="two"><span>${esc(f.name || f.filename || 'File')}</span><small>${esc(f.size ? bytes(f.size) : '')}</small></span></a>`).join('')}</div>` : ''}</div></div>
-    <div class="card"><div class="card-head"><h3>Comments.</h3>${comments.length ? `<span class="card-note">${comments.length}</span>` : ''}</div>
-      ${comments.map(c => `<div class="au-cmt">${A.ids?.[c.author] ? A.av(c.author, 24) : `<span class="av" style="--sz:24px">${esc(String(c.author || '?').slice(0, 2).toUpperCase())}</span>`}<span class="two"><span><b class="au-cmt-a">${esc(A.ids?.[c.author] ? A.agentName(c.author) : c.author || 'Someone')}</b> <small>${esc(when(c.created_at))}</small></span><span>${esc(c.body)}</span></span></div>`).join('')}
-      <form class="au-cmt-in" id="tk-c"><input class="input" name="c" placeholder="${esc(t.assignee ? `Write a comment for ${ag}` : 'Write a comment')}" autocomplete="off" aria-label="Comment"><button class="btn btn-dark" type="submit">Send</button></form></div>
-  </div><div class="au-col">
-    <div class="card"><div class="card-head"><h3>Runs.</h3></div>${runs.length ? runs.slice(0, 6).map(x => { const o = OUT[String(x.outcome || x.status || '').toLowerCase()] || [x.outcome || x.status || 'Ended', 'grey']; return `<div class="au-row"><span class="two"><span>${esc(when(x.ended_at || x.started_at))}</span>${x.profile || x.assignee ? `<small>${esc(A.agentName(x.profile || x.assignee))}</small>` : ''}</span>${tag(String(o[0]).replace(/^./, c => c.toUpperCase()), o[1])}</div>`; }).join('') : '<div class="card-body"><p class="au-txt muted">No agent has run it yet.</p></div>'}</div>
-    ${events.length ? `<div class="card"><div class="card-head"><h3>History.</h3></div><div class="card-body au-hist">${events.slice(0, 8).map(x => `<p>${esc(`${when(x.at || x.created_at)}, ${x.actor ? (A.ids?.[x.actor] ? A.agentName(x.actor) : x.actor) + ' ' : ''}${x.kind === 'created' ? 'made it' : x.kind === 'status' && x.to ? 'moved it to ' + (COL[x.to] || x.to) : String(x.kind || 'changed it').replace(/_/g, ' ')}.`)}</p>`).join('')}</div></div>` : ''}
-    ${may ? `<p class="au-sub">A task after this one.</p><div class="card"><div class="card-body">${taskForm(A, all, { assignee: t.assignee, parent: t.id })}</div></div>` : ''}
-  </div></div>`;
+      ['Made', esc(t.created_at ? when(t.created_at) : '')]])}</div>`,
+    runs: `<div class="card"><div class="card-head"><h3>Runs.</h3></div>${runs.length ? runs.slice(0, 6).map(x => { const o = OUT[String(x.outcome || x.status || '').toLowerCase()] || [x.outcome || x.status || 'Ended', 'grey']; return `<div class="au-row"><span class="two"><span>${esc(when(x.ended_at || x.started_at))}</span>${x.profile || x.assignee ? `<small>${esc(A.agentName(x.profile || x.assignee))}</small>` : ''}</span>${tag(String(o[0]).replace(/^./, c => c.toUpperCase()), o[1])}</div>`; }).join('') : '<div class="card-body"><p class="au-txt muted">No agent has run it yet.</p></div>'}</div>`,
+    hist: `${events.length ? `<div class="card"><div class="card-head"><h3>History.</h3></div><div class="card-body au-hist">${events.slice(0, 8).map(x => `<p>${esc(`${when(x.at || x.created_at)}, ${x.actor ? (A.ids?.[x.actor] ? A.agentName(x.actor) : x.actor) + ' ' : ''}${x.kind === 'created' ? 'made it' : x.kind === 'status' && x.to ? 'moved it to ' + (COL[x.to] || x.to) : String(x.kind || 'changed it').replace(/_/g, ' ')}.`)}</p>`).join('')}</div></div>` : ''}`,
+    last: !blocked && why ? `<div class="card"><div class="card-head"><h3>What stopped it last time.</h3></div><div class="card-body"><p class="au-txt">${esc(dot(why))}</p></div></div>` : '',
+    next: may ? fold('Add a task after this one.', `It waits until ${esc(t.id)} is done`, `<div class="card-body">${taskForm(A, all, { assignee: t.assignee, parent: t.id }, taskFoot(!fix))}</div>`, { id: 'tk-next' }) : '',
+  };
+  const put = l => l.map(k => C[k]).join('');
+  el.innerHTML = `<div class="head"><h2>${esc(h)}</h2><p>${esc(p)}</p></div><div id="tk-need">${blocked ? needRow() : ''}</div>
+  ${A.phone() ? `<div class="au-col au-tk">${put(['todo', 'res', 'com', 'move', 'last', 'det', 'runs', 'hist', 'next'])}</div>` : `<div class="au-grid au-tk"><div class="au-col">${put(['move', 'last', 'todo', 'res', 'com'])}</div><div class="au-col">${put(['det', 'runs', 'hist', 'next'])}</div></div>`}`;
+  // which login it is: read after the page stands, and only when a sign-in stopped the task
+  if (fix && !/accounts/.test(fix.href)) readLogins(A).then(l => { if (!l.length || !r.alive()) return; fix = signInFor(A, why, l); el.querySelector('#tk-need').innerHTML = needRow(); });
   const reload = () => render(A, r, el, id);
   const patch = (body, msg) => A.act(null, () => KB(A, `/tasks/${encodeURIComponent(t.id)}`, { method: 'PATCH', body }), msg).then(v => { if (v !== undefined) reload(); });
   const give = b => A.popover(b, [{ label: 'Nobody yet', run: () => patch({ assignee: null }, 'Taken from its agent.') }, '-', ...A.agents.filter(a => a !== t.assignee).map(a => ({ label: A.agentName(a), av: A.av(a, 18), run: () => A.act(null, () => KB(A, `/tasks/${encodeURIComponent(t.id)}/reassign`, { body: { profile: a, reclaim_first: t.status === 'running' || t.status === 'blocked' } }), `Given to ${A.agentName(a)}.`).then(v => v !== undefined && reload()) }))]);
-  wireTaskForm(A, el, all, { assignee: t.assignee, parent: t.id }, { onCancel: () => el.querySelectorAll('[data-kform] .input').forEach(x => { x.value = ''; }), done: x => x?.id && A.go(A.href('automations', 'kanban', x.id)) });
+  wireTaskForm(A, el, all, { assignee: t.assignee, parent: t.id }, { onCancel: () => el.querySelectorAll('[data-kform] .input').forEach(x => { x.value = ''; }) || el.querySelector('#tk-next').removeAttribute('open'), done: x => x?.id && A.go(A.href('automations', 'kanban', x.id)) });
   V.on(el, 'click', e => {
     const s = e.target.closest('[data-seg="move"] [data-v]'); if (s && s.dataset.v !== t.status) { patch({ status: s.dataset.v }, `Moved to ${COL[s.dataset.v]}.`); return; }
     const a = e.target.closest('[data-act]')?.dataset.act, b = e.target.closest('button');
@@ -87,7 +99,7 @@ export async function render(A, r, el, id) {
   });
   el.querySelector('#tk-c').addEventListener('submit', async e => {
     e.preventDefault(); const inp = e.target.c, v = inp.value.trim(); if (!v) return;
-    if (await A.act(e.target.querySelector('[type="submit"]'), () => KB(A, `/tasks/${encodeURIComponent(t.id)}/comments`, { body: { body: v, author: A.me?.name || 'Owner' } }), 'Comment sent.') !== undefined) reload();
+    if (await A.act(e.target.querySelector('[type="submit"]'), () => KB(A, `/tasks/${encodeURIComponent(t.id)}/comments`, { body: { body: v, author: A.me?.name || A.me?.username || 'Someone' } }), 'Comment sent.') !== undefined) reload();
   });
   const go = d => { const x = sib[(i + d + sib.length) % sib.length]; if (x && x.id !== t.id) A.go(A.href('automations', 'kanban', x.id)); };
   const barEl = document.querySelector('#bar-extra');
