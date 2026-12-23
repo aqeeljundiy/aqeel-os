@@ -57,6 +57,26 @@ export function scheduleFix(A, agent, id, error) {
 const reconnect = (A, id, pf) => (A.can('channels/channels') ? { label: 'Reconnect', href: A.href('channels', 'channels', 'add', pf, id) } : null);
 const restart = (A, id) => (A.isAdmin() ? { label: 'Restart', act: 'nd-restart', attrs: `data-ag="${esc(id)}"` } : null);
 
+// ---------- why an engine did not start: its own log's last word about it ----------
+// "... ERROR gateway: The engine could not start: the config file has a mistake on line 41." gives "Its settings file has a mistake on line 41."
+// A line that is long, holds a path or looks like it holds a key is not repeated here: the log itself is one button away.
+export function startReason(lines) {
+  let best = null;
+  for (const l of lines || []) {
+    const m = /(?:could not|couldn.t|cannot|can.t|failed to) start\b[^:]*:\s*(.+)$/i.exec(String(l)); if (!m) continue;
+    const at = Date.parse(String(l).slice(0, 19).replace(' ', 'T')) || 0;
+    if (!best || at >= best.at) best = { at, say: m[1].trim() };
+  }
+  if (!best || best.say.length > 140 || /[A-Za-z0-9_-]{24,}|[/\\{}<>]|\bsk-|\btoken=/i.test(best.say)) return '';
+  return dot(cap(best.say.replace(/\bconfig(uration)? file\b/gi, 'settings file').replace(/^the settings file/i, 'its settings file')));
+}
+// { agent: reason } for the agents that could not start; an agent whose log does not say why is left out
+export async function startReasons(A, st) {
+  const l = A.agents.filter(a => agentState(st[a]).label === 'Could not start'), out = {};
+  await Promise.all(l.map(async a => { const j = await A.h('/logs', a, { q: { file: 'errors', lines: 100 } }).catch(() => null), s = startReason(j?.lines); if (s) out[a] = s; }));
+  return out;
+}
+
 // why one agent needs you, or null: { tag, tone, say, fix }. eng is its raw /status, health its row of /ui/health/agents,
 // setup its row of /ui/agent-setup with the words for it
 // someone the agent is only shared with for chatting cannot repair it: they read who can, and get no button that leads nowhere
@@ -65,13 +85,13 @@ export function agentNeed(A, id, x) {
   if (n.fix?.act !== 'nd-ask' && !A.isAdmin() && !['edit', 'owner'].includes(A.me?.agents?.[id])) n.fix = null;
   return n.fix || A.isAdmin() ? n : { ...n, say: n.say + ' An admin can repair it.' };
 }
-function needOf(A, id, { eng, health, setup, setupSay }) {
+function needOf(A, id, { eng, health, setup, setupSay, why }) {
   const s = agentState(eng), probs = health?.problems || [];
   // what else is wrong with it, so one reason never hides another
   const more = n => (n > 0 && A.isAdmin() ? ` ${cap(wordsLow(n))} more ${n === 1 ? 'problem is' : 'problems are'} on Health.` : '');
   if (s.needs && !s.run) {
     if (!eng) return { tag: 'Not answering', tone: 'neg', say: 'It does not answer.', fix: { label: 'Try Again', act: 'nd-ask', attrs: `data-retry="${esc(id)}"` } };
-    if (s.label === 'Could not start') return { tag: s.label, tone: 'neg', say: 'It cannot start, so nobody can chat with it. Its log says why.' + more(probs.length), fix: A.can('system/logs') ? { label: 'Open the Log', href: logHref(A, id) } : null };
+    if (s.label === 'Could not start') return { tag: s.label, tone: 'neg', say: (why ? `${why} It cannot start, so nobody can chat with it.` : 'It cannot start, so nobody can chat with it. Its log says why.') + more(probs.length), fix: A.can('system/logs') ? { label: 'Open the Log', href: logHref(A, id) } : null };
     return { tag: s.label, tone: s.tone, say: 'It stopped responding. A restart usually sets it right.' + more(probs.length), fix: restart(A, id) };
   }
   if ((setup?.failed || []).length) return { tag: 'Setup not finished', tone: 'cau', say: setupSay, fix: { label: 'Finish Setup', act: 'nd-finish', attrs: `data-finish="${esc(id)}"` } };

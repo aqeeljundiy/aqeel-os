@@ -6,6 +6,7 @@ import { icon } from '../icons.js';
 import { esc, words, wordsLow, listWords } from '../fmt.js';
 import { btn } from '../ui.js';
 import { gb, cap, agentState, channels, dayAt } from './box-lib.js';
+export { startReason, startReasons } from './needs.js';
 import { failedNow, failedTitle, failedText, scheduleFix, runAgain, fixBtn, logHref, low } from './needs.js';
 
 const dot = s => { const x = String(s || '').trim(); return !x ? '' : /[.!?]$/.test(x) ? x : x + '.'; };
@@ -16,26 +17,6 @@ const bare = n => String(n || 'Untitled').replace(/^\s*\[[^\]]*\]\s*/, '').repla
 // row: { tone: neg | cau, agent, icon, title, text, acts: html, lead: the title inside a longer sentence, kind }
 export const needRows = (A, list) => (list.length ? `<section class="card nd-card bx-need"><div class="rows">${list.map(r => `<div class="r">${r.agent
   ? `<span class="bx-pic"${A.agentTitle(r.agent) ? ` title="${esc(A.agentTitle(r.agent))}"` : ''}>${A.av(r.agent, 32, r.tone === 'neg' ? 'fail' : 'you')}</span>` : `<span class="nd-ic" data-tone="${r.tone}">${icon(r.icon || 'warn')}</span>`}<span class="two"><span>${esc(r.title)}</span>${r.text ? `<small>${esc(r.text)}</small>` : ''}</span>${r.acts ? `<span class="nd-acts">${r.acts}</span>` : ''}</div>`).join('')}</div></section>` : '');
-
-// ---------- why an engine did not start: its own log's last word about it ----------
-// "... ERROR gateway: The engine could not start: the config file has a mistake on line 41." gives "Its settings file has a mistake on line 41."
-// A line that is long, holds a path or looks like it holds a key is not repeated here: the log itself is one button away.
-export function startReason(lines) {
-  let best = null;
-  for (const l of lines || []) {
-    const m = /(?:could not|couldn.t|cannot|can.t|failed to) start\b[^:]*:\s*(.+)$/i.exec(String(l)); if (!m) continue;
-    const at = Date.parse(String(l).slice(0, 19).replace(' ', 'T')) || 0;
-    if (!best || at >= best.at) best = { at, say: m[1].trim() };
-  }
-  if (!best || best.say.length > 140 || /[A-Za-z0-9_-]{24,}|[/\\{}<>]|\bsk-|\btoken=/i.test(best.say)) return '';
-  return dot(cap(best.say.replace(/\bconfig(uration)? file\b/gi, 'settings file').replace(/^the settings file/i, 'its settings file')));
-}
-// { agent: reason } for the agents that could not start; an agent whose log does not say why is left out
-export async function startReasons(A, st) {
-  const l = A.agents.filter(a => agentState(st[a]).label === 'Could not start'), out = {};
-  await Promise.all(l.map(async a => { const j = await A.h('/logs', a, { q: { file: 'errors', lines: 100 } }).catch(() => null), s = startReason(j?.lines); if (s) out[a] = s; }));
-  return out;
-}
 
 // ---------- agents that are down ----------
 // more: { why: startReasons, ram: { agent: bytes }, full: true on Agents running, which also says what still works and has Restart and See Log }

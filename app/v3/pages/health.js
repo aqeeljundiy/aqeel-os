@@ -10,7 +10,7 @@ import { head, tag, btn, icbtn, skHead, sk, scopes, seg, fold, prow } from '../u
 import { dot } from './lib.js';
 import { box, rows, lead, money, loadRate, copy, logLine, needBlock, quietBar } from './system-lib.js';
 import { statuses, agentState, gbOf } from './box-lib.js';
-import { agentNeed, fixBtn, keyFix, causeOf, failedTitle, runAgain, accountHref, logHref } from './needs.js';
+import { agentNeed, fixBtn, keyFix, causeOf, startReasons, failedTitle, runAgain, accountHref, logHref } from './needs.js';
 
 const END = ['fixed', 'declined', 'gone', 'closed', 'expired'], RUN = ['fixing', 'applying', 'verify', 'verifying', 'rollback', 'reloaded-back'];
 const ST = { queued: 'Queued', fixing: 'Being fixed', applying: 'Waiting to reload', rollback: 'Putting back', verify: 'Proof next', verifying: 'Proving', 'reloaded-back': 'Put back', needs_human: 'Needs you', stuck: 'Stuck', fixed: 'Fixed and proven', gone: 'Resolved by itself', closed: 'Closed', declined: 'Closed', expired: 'Closed' };
@@ -65,7 +65,8 @@ export async function render(A, r, el) {
     const cost = led._err ? led : { byAgent: (led.agent || []).map(a => ({ agent: a.key, name: a.name || A.agentName(a.key), cost: a.usd })).sort((a, b) => b.cost - a.cost), total: led.total?.usd || 0 };
     if (!r.alive()) return;
     if (ag._err && is._err) { el.innerHTML = A.fail('health', ag._err); return; }
-    D = { ag, is, cost, mem, cc, res, st, tm, eng, inst, sys };
+    const why = await startReasons(A, eng).catch(() => ({})); if (!r.alive()) return;   // said here as on Agents running, not only "its log says why"
+    D = { why, ag, is, cost, mem, cc, res, st, tm, eng, inst, sys };
     hist ? drawHistory() : draw();
   };
 
@@ -84,7 +85,7 @@ export async function render(A, r, el) {
   };
   // the lines of one agent: its first problem with its repair, then each other problem on a line of its own
   const agentLines = a => {
-    const engine = a.eng?.needs, first = agentNeed(A, a.agent, { eng: D.eng?.[a.agent] ?? { gateway_state: 'running' }, health: { problems: engine ? [] : a.problems.slice(0, 1) } });
+    const engine = a.eng?.needs, first = agentNeed(A, a.agent, { eng: D.eng?.[a.agent] ?? { gateway_state: 'running' }, why: D.why[a.agent], health: { problems: engine ? [] : a.problems.slice(0, 1) } });
     const rest = (engine ? a.problems.filter(p => !(a.eng.run && p.kind === 'channel')) : a.problems.slice(1)).map(p => agentNeed(A, a.agent, { eng: { gateway_state: 'running' }, health: { problems: [p] } }));
     const own = f => (f && f.fix?.label === 'Open Health' ? { ...f, fix: { label: 'Open the Log', href: logHref(A, a.agent) } } : f);   // this is Health: its log says more
     return [first, ...rest].filter(Boolean).map(own);

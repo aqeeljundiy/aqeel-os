@@ -3,7 +3,7 @@
 // load says so on its own row and the others stay. A row shows only to someone who may open its page.
 // Data: /hapi/cron/jobs, /ui/connections, /hapi/skills, /ui/channels, the two notes files, /hapi/files, /ui/usage/ledger, /hapi/logs.
 import { icon } from '../icons.js';
-import { esc, words, wordsLow, listWords, sentence } from '../fmt.js';
+import { esc, words, wordsLow, listWords } from '../fmt.js';
 import { btn } from '../ui.js';
 import { arr } from './lib.js';
 import { needCard, fixBtn, scheduleFix, failedNow, failedTitle, low, logHref } from './needs.js';
@@ -57,11 +57,7 @@ export const logsSay = (n, bad) => ({ t: n ? `${words(n)} ${n === 1 ? 'error' : 
 export const modelSay = (model, eff, provider, opts) => ({ t: model ? [modelName(model, opts), eff ? eff + ' effort' : '', provider ? providerName(provider, opts) + ' account' : ''].filter(Boolean).join(', ') : 'The same as the main agent' });
 
 export const readErrors = (A, id) => A.h('/logs', id, { q: { file: 'errors', lines: LINES } }).then(j => arr(j, 'lines').map(String));
-// why its engine did not start, from its own newest log line that says so; '' when the log does not say
-export function startReason(lines) {
-  const l = (lines || []).filter(x => /could not start:?\s+\S/i.test(x)).sort((a, b) => (a.slice(0, 19) < b.slice(0, 19) ? 1 : -1))[0];
-  const m = /could not start:?\s+(.+)$/i.exec(l || ''); return m ? sentence(cap(m[1].trim())).replace(/^The config file\b/, 'Its settings file') : '';
-}
+export { startReason } from './needs.js';
 
 // ---------- the problem under the name: what is wrong, why, and its buttons (the repair is the dark one) ----------
 export function problemCard(A, id, need, { job, reason, canStart } = {}) {
