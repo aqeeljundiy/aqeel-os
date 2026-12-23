@@ -71,8 +71,9 @@ try: o=db.rewind_to_message(sid,users[-n]['_row_id'],expected_active_ids=db.get_
 except Exception as e: print(json.dumps({'error':str(e)[:200] or 'The engine did not take it back.'})); sys.exit()
 print(json.dumps({'ok':True,'count':int((o or {}).get('rewound_count',0)),'turns':n}))`;
 
+// LIVE, secretAsks, browserAsks: the server's running replies, and the agents' open requests for a secret or a browser
 // engineDir: where the engine's code is (found from its venv when not given); DASH and TOKEN: the dashboard API, for Pairing
-export function createChatExtras({live=()=>[],asks=()=>[],python=enginePython,readConfig=readCfg,pick=pickKey,users,send,readBody,DASH,TOKEN,engineDir=null,dashApi=p=>fetch(DASH+'/api'+p,{signal:AbortSignal.timeout(15000),headers:{'x-hermes-session-token':TOKEN}}).then(r=>r.ok?r.json():{}),log=m=>console.log(m)}){
+export function createChatExtras({LIVE=new Map(),secretAsks=new Map(),browserAsks=new Map(),live=()=>[...LIVE],asks=()=>[...secretAsks.values(),...[...browserAsks.values()].map(x=>({base:x.base,kind:'browser',label:x.task}))],python=enginePython,readConfig=readCfg,pick=pickKey,users,send,readBody,DASH,TOKEN,engineDir=null,dashApi=p=>fetch(DASH+'/api'+p,{signal:AbortSignal.timeout(15000),headers:{'x-hermes-session-token':TOKEN}}).then(r=>r.ok?r.json():{}),log=m=>console.log(m)}){
  const run=(code,args,cwd)=>python().then(py=>py?new Promise(r=>execFile(py,['-c',code,...args],{timeout:20000,cwd},(e,o)=>{try{r(e?null:JSON.parse(o))}catch{r(null)}})):null);
  // the person may use this agent and, unless an admin, this chat (the same gate as reading its messages)
  const mayAgent=(u,a)=>!users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),a);

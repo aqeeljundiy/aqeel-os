@@ -661,7 +661,7 @@ async function saveThinking(key,rec){try{const sid=key.split('|').slice(1).join(
   if(ty==='reasoning.delta'||ty==='assistant.reasoning'||(ty==='tool.progress'&&e.tool_name==='_thinking')){const d=e.delta||e.text||'';if(d)think+=d}}
  if(!think.trim()||!user)return;const f=path.join(DATA,'thinking',sid+'.json');const l=await readFile(f,'utf8').then(JSON.parse).catch(()=>[]);
  l.push({u:user.slice(0,300),think:think.slice(0,20000),by:rec.user,t:Date.now()});await mkdir(path.dirname(f),{recursive:true});await atomicWrite(f,JSON.stringify(l.slice(-200)))}catch(e){console.warn('save thinking',e.message)}}
-const liveCount=()=>[...LIVE.values()].filter(r=>!r.done).length;
+const liveCount=()=>[...LIVE.values()].filter(r=>!r.done).length;const liveWith=a=>[...LIVE].some(([k,r])=>!r.done&&String(k).split('|')[0]===a);
 /* Agents the engine itself has mid-turn (a long task, a job from WhatsApp or a schedule, not only replies aqeelOS proxies).
    Read from the same /api/status the watchdog uses; kept 4 s so loops don't hammer it; 0 when the engine does not answer,
    so a restart is never blocked by an engine that is down. The engine's own restart drain is off (restart_drain_timeout 0). */
@@ -1749,7 +1749,7 @@ const fixerRunUsage=createFixerRunUsage({HERMES_HOME});   // what one fixer run 
 const providerLimits=createLimitState({DATA});
 // between chats (account pools, 12 Nov 2026): no reply running in aqeelOS, no engine session running, and quiet for 10 minutes, so a
 // change of account throws away no warm prompt cache. An engine that does not answer counts as busy.
-accountHooks.idle=async a=>{if([...LIVE].some(([k,r])=>!r.done&&String(k).split('|')[0]===a))return false;const s=await engineSessions(a).catch(()=>null);return !!s&&!s.active&&Date.now()-s.lastActive>=10*60e3};
+accountHooks.idle=async a=>{if(liveWith(a))return false;const s=await engineSessions(a).catch(()=>null);return !!s&&!s.active&&Date.now()-s.lastActive>=10*60e3};
 // an agent that reached the day's ceiling of automatic account moves: one Health item per agent (a newer one replaces it)
 accountHooks.capped=({profile,n,max})=>bottlenecks.event('models',(NAMES[profile]||profile)+' changed AI account '+n+' times today and now stays where it is','aqeelOS moves an agent at most '+max+' times a day by itself. It stays on its account until tomorrow; move it by hand on Models › AI accounts if that account is used up. So many moves in one day usually means every account is close to its limit.',{topic:'account-moves|'+profile,agent:profile}).catch(()=>{});
 accountHooks.exhausted=until=>{if(until)providerLimits.set(until,'every AI account is used up','accounts');else if(providerLimits.hold()?.kind==='accounts')providerLimits.clear()};
@@ -1951,7 +1951,7 @@ const graphify=createGraphify({HERMES_HOME});
 if(LIVE_APP){rec.add('graphify',{run:()=>graphify.ensure(),reads:['skills','cfg'],every:3600e3,why:'was every 10 min'})}
 // each agent's own map and its small search tool, and the size of what it sends on every call (agent-graph.mjs, 11 Nov 2026).
 // One agent per pass, never one that is replying (a reply here, or a session the engine reports running; no answer counts as running)
-const graphBusy=async a=>{if([...LIVE].some(([k,r])=>!r.done&&String(k).split('|')[0]===a))return true;const s=await engineSessions(a).catch(()=>null);return !s||!!s.active};
+const graphBusy=async a=>{if(liveWith(a))return true;const s=await engineSessions(a).catch(()=>null);return !s||!!s.active};
 const agentGraph=createAgentGraph({HERMES_HOME,DATA,readConfig,setKey,pick,agents:()=>agentNames(),skip:async a=>LIVE_APP?isTestAgent(a):false,busy:graphBusy,
  paused:()=>engineUpd.busy()||!!gwRestarting||backups.busy(),writeSoul:(a,t,m)=>instructions.write(a,t,m)});
 if(LIVE_APP){const gTick=()=>agentGraph.tick().then(async r=>{if(r?.changed?.length)restartLater('graph search tool for '+r.changed.length+' agent(s)');
@@ -2367,7 +2367,7 @@ const notifyToolsRoutes=createNotifyToolsRoutes({DASH,DASH_TOKEN,MCP_OAUTH_BASE,
 const codeDeviceRoutes=createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefaults,agentModel,code,codeAgent,codeAgents,codeAsk,codeBridge,codeOnline,codeProvName,codeRuns,displayName,googleContext,isTestAgent,listAgents,listAllProfiles,live,liveEnd,liveStart,longFetch,readBody,runOwner,security,send,sign,teamFolders,usage,users});
 const channelsRoutes=createChannelsRoutes({ADDED_FILE,DASH,DASH_TOKEN,HERMES_HOME,NAMES,PERSON_HELP,approvePerson,attention:{get t(){return attention.t},set t(v){attention.t=v}},channelAttention,checkChannel,editAdded,envQueue,links,listAllProfiles,pairingDir,pausedLoad,pausedSave,personId,platCache,platformsCached,readBody,relay,restartGateway,samePerson,send,stopBridges,syncNotifyTool,users,waLinking,waMapping,waPrepOff});
 const healthRoutes=createHealthRoutes({agentGraph,agentMemory,agentName,chatHistory,cloudFixer,codeChanges,effView,escalations,health,issues,listAgents,listAllProfiles,memWatch,needCtx,ownerSend,questions,readBody,relay,resume,send,teamSettings,usage,users});
-const chatExtras=createChatExtras({live:()=>[...LIVE],asks:()=>[...secretAsks.values(),...[...browserAsks.values()].map(x=>({base:x.base,kind:'browser',label:x.task}))],users,send,readBody,DASH:DASH.origin,TOKEN:DASH_TOKEN});
+const chatExtras=createChatExtras({LIVE,secretAsks,browserAsks,users,send,readBody,DASH:DASH.origin,TOKEN:DASH_TOKEN});
 const connectedRoutes=createConnectedRoutes({googleFold:()=>googleShares.fold(),DASH,DASH_TOKEN,HERMES_HOME,NAMES,PUBLIC_URL,backupModels,backups,engineUpd,gconnect,googleConnected,guard,kirimdev,kirimdevChanged,kirimdevSetup,listAgents,localAppVersions,mcpEdit,msconnect,newerApp,ownsAgent,priceCatalog,privateAddress,readBody,releaseAppVersions,secretLinks,selfRuns,send,slackc,srEligible,syncNotifyTool,teamGroups,teamSettings,tebar,users,whyOf,writeAgentContext});
 const systemRoutes=createSystemRoutes({accountsApi,addonBy,addons,agentAds,agentHealth,antigravity,appsOff,boxOps,brand,closeSolvedSignins,connectors,cookieAttrs,DATA,env,googleLabels,HERMES_HOME,links,listAllProfiles,makeCookie,makeLead,memNow,NAMES,optins,ownsAgent,platCache,PUBLIC_URL,pwa,readBody,readRaw,restartGateway,revokeSessions,security,send,SESSION_DAYS,setChannelOn,setGlabels:v=>{GLABELS=v},SSH_HOST,SSH_PORT,syncNotifyTool,sysEvents:()=>sysEvents,users,writeAgentContext,writeJsonAtomic});
 const abilitiesRoutes=createAbilitiesRoutes({agentReload,agentDefaults,channelIdentity,code,codeAgents,codeBridge,codeOnline,displayName,envOf,isTestAgent,listAgents,listAllProfiles,live,lockedAgent,lockTools,MCP_OAUTH_BASE,n8n,NAMES,readBody,restartGateway,send,sharing,slackClientChannels,slackQuiet,users});

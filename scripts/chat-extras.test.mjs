@@ -39,10 +39,10 @@ class SessionDB:
 
 const users = {isAdmin: u => u.admin, gate: (u, p, m, q, a) => (u.admin || (a === 'default' && !p.includes('/sessions/g1')) ? null : 'no')};
 const sse = (...l) => l.map(e => Buffer.from('data: ' + JSON.stringify(e) + '\n\n'));
-let LIVE_NOW = [], ASKS = [];
+const LIVE_NOW = new Map(), SECRETS = new Map(), BROWSERS = new Map();   // the same three maps server.mjs hands over
 const call = async (u, method, p, body) => {
   const out = {};
-  const routes = createChatExtras({live: () => LIVE_NOW, asks: () => ASKS, engineDir: WS, users, python: async () => PY, readConfig: async () => ({c: {compression: {threshold_tokens: 4000}}}), pick: (c, k) => c.c.compression.threshold_tokens,
+  const routes = createChatExtras({LIVE: LIVE_NOW, secretAsks: SECRETS, browserAsks: BROWSERS, engineDir: WS, users, python: async () => PY, readConfig: async () => ({c: {compression: {threshold_tokens: 4000}}}), pick: (c, k) => c.c.compression.threshold_tokens,
     dashApi: async () => ({approved: [{user_id: 1000000001, user_name: 'Rina Sari'}, {user_id: 1, user_name: ''}]}),
     send: (res, status, b, headers) => Object.assign(out, {status, body: b, headers}), readBody: async () => JSON.stringify(body || {}), log: () => {}});
   const url = new URL('http://x' + p);
@@ -106,10 +106,13 @@ test('what works right now: your own chats, at which step, and whether they wait
   const todos = i => ({todos: ['Read', 'Check the sheet', 'Write'].map((content, k) => ({content, status: k < i ? 'completed' : k === i ? 'in_progress' : 'pending'}))});
   const chunks = sse({type: 'tool.started', tool_name: 'todo', args: todos(0)}, {type: 'tool.completed', tool_name: 'todo', result: JSON.stringify(todos(1))}, {type: 'tool.started', tool_name: 'terminal', args: {}});
   assert.deepEqual(liveStep(chunks), {now: 'Check the sheet', step: 2, total: 3, tool: 'terminal'});
-  LIVE_NOW = [['default|c1', {user: 'm', t: 5, chunks}], ['default|c2', {user: 'o', t: 6, chunks: [], asking: true}], ['default|c3', {user: 'm', t: 7, chunks: [], done: true}]];
+  for (const [k, r] of [['default|c1', {user: 'm', t: 5, chunks}], ['default|c2', {user: 'o', t: 6, chunks: [], asking: true}], ['default|c3', {user: 'm', t: 7, chunks: [], done: true}]]) LIVE_NOW.set(k, r);
   assert.deepEqual((await call(member, 'GET', '/ui/chat/now')).body.chats.map(x => [x.sid, x.state, x.step]), [['c1', 'run', 2]]);   // not another person's, not an ended one
   assert.deepEqual((await call(admin, 'GET', '/ui/chat/now')).body.chats.map(x => [x.sid, x.state, x.ask]), [['c2', 'you', 'approve']]);
-  ASKS = [{base: 'default', label: 'The bot token'}];
+  SECRETS.set('s1', {base: 'default', label: 'The bot token'});
   assert.deepEqual((await call(member, 'GET', '/ui/chat/now')).body.chats.map(x => [x.state, x.ask, x.label]), [['you', 'secret', 'The bot token']]);
-  LIVE_NOW = []; ASKS = [];
+  SECRETS.clear(); BROWSERS.set('b1', {base: 'default', task: 'Post the ad'});
+  const br = (await call(member, 'GET', '/ui/chat/now')).body.chats[0];
+  assert.deepEqual([br.state, br.ask, br.label], ['you', 'browser', 'Post the ad']);
+  LIVE_NOW.clear(); BROWSERS.clear();
 });
