@@ -351,6 +351,14 @@
 .nd-prow[data-open] { cursor: pointer; }
 .nd-prow > .icbtn { align-self: center; }
 .drawer .form > .nd-card { margin: 0; }
+/* Activity: a problem with its repair, then what went by itself; the row opens the page it speaks of */
+.sy-act > .r { align-items: center; min-height: 48px; padding: 9px 16px; gap: 16px; }
+.sy-act > .sy-bad { min-height: 60px; }
+.sy-act > .r > .sy-lead { align-self: center; margin: 0; }
+.sy-act > .r > .two > :is(span, small) { white-space: normal; }
+.sy-act > .r > .num { margin: 0; }
+.sy-act > .r > .chev, .sy-nochev { width: 16px; height: 16px; flex: none; color: var(--ink2); }
+.sy-act > .r > .nd-acts { flex: none; }
 /* typed text that waits for Save, inside the foot of its own card */
 .sy-save-in { flex: 1 0 100%; }
 .sy-save-in:empty { display: none; }
@@ -399,6 +407,17 @@
   .rows > .r.sy-open > .two { flex: 1 1 0; }
   .r.sy-open small { font-size: 13px; line-height: 18px; color: var(--ink2); }
   .sy-viewseg .seg [data-v] { padding: 0 10px; }
+  .sy-act > .r { flex-wrap: nowrap; padding: 12px 16px; gap: 12px; font-size: 14px; }
+  .sy-act > .r > .two { flex: 1 1 0; }
+  .sy-act > .r > .two small { font-size: 13px; line-height: 18px; color: var(--ink2); }
+  .sy-act > .sy-bad { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 2px 12px; }
+  .sy-act > .sy-bad > .sy-lead { align-self: start; margin-top: 1px; }
+  .sy-act > .sy-bad > :is(.num, .nd-acts) { grid-column: 2; justify-self: start; }
+  .sy-act > .sy-bad > .two small { color: var(--ink); }
+  .sy-act > .sy-bad > .num { font-size: 13px; line-height: 18px; color: var(--ink2); }
+  .sy-act > .sy-bad > .nd-acts { flex-wrap: wrap; margin-top: 8px; }
+  .sy-act .btn { height: 44px; font-size: 14px; }
+  .sy-act .sy-more { padding-left: 16px; }
   .sy-hist > .r { padding: 12px 16px; gap: 12px; font-size: 14px; }
   .sy-hist > .r > .two small { font-size: 13px; line-height: 18px; color: var(--ink2); }
   .sy-hist > .r > .sy-lead { align-self: flex-start; margin-top: 1px; }
