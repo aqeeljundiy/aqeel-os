@@ -54,7 +54,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  // A damaged people file is left as it is and never saved over (store.mjs). With no good copy to fall back on it must not look like a
  // new install that whoever opens it first may claim (audit A4): the app says so instead.
  const load=async()=>{if(db)return db;db=await readStore(FILE);for(const f of [FILE,FILE+'.last-good'])chmod(f,0o600).catch(()=>{});/* saved 0644 before 5 Dec 2026 */if(storeBad(FILE)&&!db?.ownerPw&&!(db?.users||[]).length){db=null;throw Error('The people file '+FILE+' is damaged and there is no good copy of it. Put back a backup before using aqeelOS.')}
-  db.users||=[];db.invites||=[];db.shares||={};db.owners||={};db.agentOwners||={};db.privateAgents||={};db.roles||=JSON.parse(JSON.stringify(DEFAULT_ROLES));if(db.roles.creator?.name==='Creator')db.roles.creator.name='Builder';db.leads||={};db.resets||=[];
+  db.users||=[];db.invites||=[];db.shares||={};db.owners||={};db.agentOwners||={};db.privateAgents||={};db.roles||=JSON.parse(JSON.stringify(DEFAULT_ROLES));if(db.roles.creator?.name==='Creator')db.roles.creator.name='Builder';db.leads||={};db.homes||={};db.resets||=[];
   // the owner's name and username: chosen at first run (OWNER_NAME / OWNER_USERNAME, else neutral), then kept in users.json.
   // Older data had only a name; its username was the name in lower case, so sign-in keeps working
   let first=false;if(!db.ownerName){db.ownerName=String(process.env.OWNER_NAME||'').trim().slice(0,60)||'Owner';first=true}
@@ -144,6 +144,11 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  const leadOf=id=>id==='owner'?(db.leads.owner||'default'):db.leads[id]||null;
  const leadPerson=a=>{a=String(a||'').split('--')[0];if(a===leadOf('owner'))return 'owner';return Object.entries(db.leads).find(([id,x])=>x===a&&id!=='owner')?.[0]||null};
  async function setLead(id,agent){await load();if(agent)db.leads[id]=agent;else delete db.leads[id];await save()}
+ // the agent aqeelOS opens in for a person (23 Dec 2026: chats are one agent at a time): the one an admin picked in People, else their
+ // lead, else the first one shared with them. Only one they can still use: access taken back, or a deleted agent, falls through. An admin
+ // with neither has none here (they may use every agent), and the page takes the main agent.
+ const homeOf=x=>[db.homes[x.id],leadOf(x.id),...(isAdmin(x)?[]:Object.keys({...db.shares,...db.agentOwners}))].find(a=>a&&level(x,a))||null;
+ const setHome=(id,a)=>{if(AGENT_ID.test(a||''))db.homes[id]=a;else delete db.homes[id]};
  // whose power an agent acts with: its owner (the person who owns it); a person who no longer exists gives nothing
  function agentPerson(a){a=String(a||'').split('--')[0];const o=byId(agentOwner(a));return o||null}
  const tierOf=a=>{const o=agentPerson(a);return !o?'none':isAdmin(o)?'admin':'member'};
@@ -322,7 +327,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  async function api(u,req,res,p,send,readBody){
   await load();
   const body=async()=>{try{return JSON.parse(await readBody(req,8192))}catch{return {}}};
-  if(p==='/ui/me'&&req.method==='GET'){const shares={};for(const a of new Set([...Object.keys(db.shares),...Object.keys(db.agentOwners)])){const l=level(u,a);if(l)shares[a]=l}return send(res,200,{...pub(u),admin:isAdmin(u),caps:isAdmin(u)?Object.keys(CAPS):eff(u).caps,role_name:isAdmin(u)?null:(eff(u).role==='custom'?'Custom':db.roles[eff(u).role]?.name),home:isAdmin(u)?homedir():home(u),...(u.role==='owner'?{recovery:!!db.ownerRecovery}:{}),...(isAdmin(u)?{hermes_home:process.env.HERMES_HOME||path.join(homedir(),'.hermes'),workspaces:path.join(homedir(),'workspaces')}:{}),agents:shares,canMake:isAdmin(u)||can(u,'create')&&ownCount(u)<eff(u).maxAgents,lead:(l=>l&&(isAdmin(u)||shares[l])?l:null)(leadOf(u.id))})}   // lead: their own lead agent, once it is made (pages fall back to it)
+  if(p==='/ui/me'&&req.method==='GET'){const shares={};for(const a of new Set([...Object.keys(db.shares),...Object.keys(db.agentOwners)])){const l=level(u,a);if(l)shares[a]=l}return send(res,200,{...pub(u),admin:isAdmin(u),caps:isAdmin(u)?Object.keys(CAPS):eff(u).caps,role_name:isAdmin(u)?null:(eff(u).role==='custom'?'Custom':db.roles[eff(u).role]?.name),home:isAdmin(u)?homedir():home(u),...(u.role==='owner'?{recovery:!!db.ownerRecovery}:{}),...(isAdmin(u)?{hermes_home:process.env.HERMES_HOME||path.join(homedir(),'.hermes'),workspaces:path.join(homedir(),'workspaces')}:{}),agents:shares,agent:homeOf(u),canMake:isAdmin(u)||can(u,'create')&&ownCount(u)<eff(u).maxAgents,lead:(l=>l&&(isAdmin(u)||shares[l])?l:null)(leadOf(u.id))})}   // lead: their own lead agent, once it is made (pages fall back to it)
   // "your current password" is a password guess too: same per-account count as signing in (a stolen session must not be able to try without end)
   const pwKey='pw:'+u.id,pwOkCounted=(good,tried=true)=>{if(good)limiter.ok(pwKey);else if(tried)limiter.fail(pwKey);return good};   // an empty field is not a guess
   if(p==='/ui/me/password'&&req.method==='PUT'){const b=await body();const x=u.role==='owner'?null:db.users.find(y=>y.id===u.id);
@@ -391,11 +396,12 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
   if(p==='/ui/mail/test'&&req.method==='POST'){const b=await body();try{const r=await mail.deliver(String(b.to||'').trim(),'aqeelOS test email','This is a test from aqeelOS. If you can read it, email works.');return send(res,200,{ok:true,reply:r})}catch(e){return send(res,502,{error:e.message})}}
   const ie=/^\/ui\/people\/invite\/([\w-]+)\/email$/.exec(p);if(ie&&req.method==='POST'){const b=await body();const i=db.invites.find(x=>x.code===ie[1]&&!x.used);if(!i)return send(res,404,{error:'That invite is gone.'});
    try{await mail.deliver(String(b.to||'').trim(),(byId(u.id)?.name||'Someone')+' invited you to aqeelOS',`Hi${i.name?' '+i.name:''},\n\n${byId(u.id)?.name||'Someone'} invited you to aqeelOS. Open this link to pick a username and password:\n\n${String(b.link||'')}\n\nThe link works once and expires in 7 days.`);return send(res,200,{ok:true})}catch(e){return send(res,502,{error:e.message})}}
-  if(p==='/ui/people'&&req.method==='GET')return send(res,200,{caps:CAPS,presets:PRESETS,owner:pub(owner()),roles:db.roles,users:db.users.map(x=>({...pub(x),lead:db.leads[x.id]||null,roleId:x.roleId||'custom',caps:x.caps||[],models:x.models||null,limit:x.limit||null})),invites:db.invites.filter(i=>!i.used&&i.expires>Date.now()).map(i=>({code:i.code,name:i.name,role:i.role,agents:i.agents,expires:i.expires})),expired:expiredInvites(),shares:db.shares});
+  if(p==='/ui/people'&&req.method==='GET')return send(res,200,{caps:CAPS,presets:PRESETS,owner:pub(owner()),roles:db.roles,users:db.users.map(x=>({...pub(x),lead:db.leads[x.id]||null,agent:homeOf(x),roleId:x.roleId||'custom',caps:x.caps||[],models:x.models||null,limit:x.limit||null})),invites:db.invites.filter(i=>!i.used&&i.expires>Date.now()).map(i=>({code:i.code,name:i.name,role:i.role,agents:i.agents,expires:i.expires})),expired:expiredInvites(),shares:db.shares});
   if(p==='/ui/people/invite'&&req.method==='POST'){const b=await body();if(b.roleId&&unsafeRole(b.roleId))return send(res,403,UNSAFE_ROLE);const role=b.role==='admin'&&u.role==='owner'?'admin':'member';
    const inv={code:randomBytes(18).toString('base64url'),name:String(b.name||'').trim().slice(0,60),role,roleId:b.roleId&&db.roles[b.roleId]?b.roleId:null,caps:(Array.isArray(b.caps)?b.caps:[]).filter(k=>k in CAPS&&(k!=='unsafe'||u.role==='owner')),agents:b.agents&&typeof b.agents==='object'?Object.fromEntries(Object.entries(b.agents).filter(([a])=>AGENT_ID.test(a)).filter(([a])=>!(isPrivate(a)||lockedByOwner(a))||level(u,a)==='owner')):{},expires:Date.now()+7*864e5,by:u.id,...(EMAIL.test(norm(b.email))?{email:norm(b.email)}:{})};
    // the agent made for them in this invite becomes theirs (private) when they accept, if the inviter still owns it then
    if(typeof b.ownAgent==='string'&&inv.agents[b.ownAgent]==='owner'&&(agentOwner(b.ownAgent)===u.id||isAdmin(u)&&!(b.ownAgent in db.agentOwners)))inv.ownAgent=b.ownAgent;
+   if(typeof b.agent==='string'&&(role==='admin'||inv.agents[b.agent]))inv.agent=b.agent;
    // "Also make them their own agent" unticked: no lead agent is made for them when they join (7 Nov 2026)
    if(b.noLead===true&&role!=='admin')inv.noLead=true;db.invites.push(inv);await save();return send(res,200,inv)}
   const iv=/^\/ui\/people\/invite\/([\w-]+)$/.exec(p);if(iv&&req.method==='DELETE'){db.invites=db.invites.filter(i=>i.code!==iv[1]);await save();return send(res,200,{ok:true})}
@@ -423,6 +429,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
   if(rn&&req.method==='POST'){const i=db.invites.find(x=>x.code===rn[1]&&!x.used);if(!i)return send(res,404,{error:'That invite is gone.'});if(i.roleId&&unsafeRole(i.roleId))return send(res,403,UNSAFE_ROLE);
    i.expires=Date.now()+7*864e5;await save();return send(res,200,{ok:true,code:i.code,expires:i.expires})}
   if(um&&req.method==='PATCH'){const x=db.users.find(y=>y.id===um[1]);if(!x)return send(res,404,{error:'Not found'});const b=await body();if(b.roleId&&b.roleId!==x.roleId&&unsafeRole(b.roleId))return send(res,403,UNSAFE_ROLE);if(b.name)x.name=String(b.name).trim().slice(0,60);if(b.role&&u.role==='owner'&&['admin','member'].includes(b.role))x.role=b.role;if('roleId' in b)x.roleId=b.roleId&&db.roles[b.roleId]?b.roleId:null;if(Array.isArray(b.caps))x.caps=b.caps.filter(k=>k in CAPS&&(k!=='unsafe'||u.role==='owner'));
+   if('agent' in b)setHome(x.id,b.agent);
    if('models' in b)x.models=Array.isArray(b.models)?b.models.map(String).slice(0,200):null;
    if('limit' in b)x.limit=b.limit&&+b.limit.tokens>0?{tokens:Math.round(+b.limit.tokens)}:null;await save();return send(res,200,pub(x))}
   if(um&&req.method==='DELETE'){const id=um[1],x=byId(id);
@@ -430,7 +437,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
    const owns=Object.entries(db.agentOwners).filter(([,o])=>o===id).map(([a])=>a);
    if(owns.length&&x&&!isAdmin(x)){if(!(u.role==='owner'&&new URL(req.url,'http://x').searchParams.get('agents')==='take'))return send(res,409,{code:'owns-agents',agents:owns,error:x.name+' still owns '+owns.join(', ')+', private to them. They can give '+(owns.length>1?'those agents':'it')+' to someone under Edit agent › Sharing.'});
     for(const a of owns)delete db.agentOwners[a]}
-   db.users=db.users.filter(y=>y.id!==id);delete db.leads[id];for(const a of Object.values(db.shares))delete a[id];await save();return send(res,200,{ok:true})}
+   db.users=db.users.filter(y=>y.id!==id);delete db.leads[id];delete db.homes[id];for(const a of Object.values(db.shares))delete a[id];await save();return send(res,200,{ok:true})}
   return send(res,404,{error:'Not found'})}
 
  /* ---------- accepting an invite (no sign-in yet) ---------- */
@@ -443,6 +450,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
   const u={id:randomBytes(6).toString('hex'),name,username:un,...(em?{email:em,emailVerified:false}:{}),role:i.role,roleId:i.roleId||null,caps:i.caps||[],pw:h,created:Date.now(),last:Date.now()};db.users.push(u);
   for(const [a,l] of Object.entries(i.agents||{}))if(LEVELS.includes(l)){db.shares[a]||={};db.shares[a][u.id]=l}
   if(i.ownAgent&&agentOwner(i.ownAgent)===i.by){db.agentOwners[i.ownAgent]=u.id;delete db.shares[i.ownAgent]?.[u.id];db.leads[u.id]=i.ownAgent}
+  setHome(u.id,i.agent||(i.noLead?Object.keys(i.agents||{})[0]:''));   // the agent they start in: picked in the invite, else the first one it shares
   i.used=Date.now();await save();await mkdir(home(u),{recursive:true}).catch(()=>{});
   // every new person gets a lead agent (the server makes it, in the background: the engine takes a while)
   if(!db.leads[u.id]&&!i.noLead)Promise.resolve(hooks.onJoin?.(u)).catch(e=>console.warn('lead agent for',u.id,e.message));return u}

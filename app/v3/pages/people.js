@@ -172,13 +172,20 @@ async function shareAgent(A, d, u, again) {
   if (v && await A.act(null, () => A.ui('/people/share', { method: 'PUT', body: { agent: v.agent, user: u.id, level: v.level } }), `${A.agentName(v.agent)} is shared with ${u.name}`) !== undefined) again();
 }
 
-// ---------- Edit access: role, agents, allowed to, models, daily limit
+// "Their agent": the one aqeelOS opens in for this person. levels: what they may use ({id: level}), null for an admin, who may use all
+const theirAgent = (A, now, levels, note) => `<div class="field"><span>Their agent</span>${pick('home', now ? A.agentName(now) : levels ? 'The first one you share' : 'The main agent', { cls: 'sy-home', pic: now ? A.av(now, 24) : '' })}<small class="card-note">${esc(note)}</small></div>`;
+const homeMenu = (A, now, levels, set) => {
+  const l = A.agents.filter(a => !levels || levels[a]);
+  return [{ label: levels ? 'The first one you share' : 'The main agent', on: !now, run: () => set('') }, ...(l.length ? ['-'] : []), ...l.map(a => ({ label: A.agentName(a), av: A.av(a, 20), on: a === now, run: () => set(a) }))];
+};
+
+// ---------- Edit access: role, agents, their agent, allowed to, models, daily limit
 async function editAccess(A, d, id, again) {
   const u = d.users.find(x => x.id === id); if (!u) return;
   const owner = A.me.role === 'owner';
   let role = u.role === 'admin' ? 'admin' : (u.roleId && d.roles[u.roleId] ? u.roleId : 'custom');
   const levels = Object.fromEntries(A.agents.map(a => [a, d.shares?.[a]?.[u.id] || '']));
-  let caps = new Set(u.caps || []), models = u.models ? [...u.models] : null;
+  let caps = new Set(u.caps || []), models = u.models ? [...u.models] : null, home0 = u.agent || '';
   let opts = [], mine; // mine: what this person's calls cost this week, for the price of a token limit
   const roles = [...(owner ? [['admin', 'Admin']] : []), ...Object.entries(d.roles).map(([k, ro]) => [k, ro.name]), ['custom', 'Custom']];
   const note1 = lim => mine === undefined ? 'A token is a small piece of text the AI reads or writes. Chats stop for the day at the limit. Schedules keep running.' : tokenNote(u.name, mine, +lim || 0, money, cur() === 'USD' ? 'dollars' : 'rupiah');
@@ -189,7 +196,7 @@ async function editAccess(A, d, id, again) {
     return `<div class="form">${u.disabled ? needCard([{ tone: 'cau', icon: 'pause', title: `${u.name} is suspended`, text: `They cannot sign in. ${KEPT}` }]) : ''}
       <div class="field"><span>Role</span><div class="seg sy-seg" role="tablist" data-seg="role">${roles.map(([k, l]) => `<button type="button" role="tab" data-v="${esc(k)}" aria-selected="${k === role}">${esc(l)}</button>`).join('')}</div>
         ${fixed ? `<small class="card-note">The ${esc(fixed.name)} role sets what they may do, their models and their limit. Pick Custom to set them for ${esc(u.name)} alone.</small>` : role === 'admin' ? '<small class="card-note">Admins may do everything but change the main admin. They see every agent.</small>' : ''}</div>
-      ${role === 'admin' ? '' : `<div class="field"><span>Agents</span><div class="sy-agents">${A.agents.map(a => `<div class="sy-agent">${A.av(a, 24)}<span>${esc(A.agentName(a))}</span>${pick('lvl:' + a, levels[a] ? LEVEL[levels[a]] : 'No access')}</div>`).join('')}</div></div>
+      ${role === 'admin' ? '' : `<div class="field"><span>Agents</span><div class="sy-agents">${A.agents.map(a => `<div class="sy-agent">${A.av(a, 24)}<span>${esc(A.agentName(a))}</span>${pick('lvl:' + a, levels[a] ? LEVEL[levels[a]] : 'No access')}</div>`).join('')}</div>${theirAgent(A, home0, levels, `aqeelOS opens in this agent when ${u.name} signs in`)}</div>
       <div class="field"><span>Allowed to</span><div class="sy-caps">${Object.entries(d.caps).map(([k, l]) => `<label class="sy-cap"><span>${esc(l)}</span>${toggle(cs.has(k), `data-cap="${esc(k)}"${fixed ? ' disabled' : ''}`, l)}</label>`).join('')}</div></div>
       <div class="field"><span>Models</span>${pick('models', ms && ms.length ? ms.map(modelName).join(', ') : 'Every model', { disabled: !!fixed })}</div>
       <label class="field"><span>Daily limit in tokens</span><input class="input" id="sy-limit" inputmode="numeric" placeholder="No limit" value="${esc(String(lim))}"${fixed ? ' disabled' : ''}><small class="card-note" id="sy-tok">${esc(note1(lim))}</small></label>`}
@@ -205,7 +212,8 @@ async function editAccess(A, d, id, again) {
     const sw = e.target.closest('.sw[data-cap]'); if (sw && !sw.disabled) { const k = sw.dataset.cap; caps.has(k) ? caps.delete(k) : caps.add(k); sw.setAttribute('aria-checked', caps.has(k)); }
   };
   wireMenus(A, dr.querySelector('.drawer-body'), (name, b) => {
-    if (name.startsWith('lvl:')) { const a = name.slice(4); return [['', 'No access'], ['chat', 'Can chat'], ['edit', 'Can edit']].map(([v, l]) => ({ label: l, on: levels[a] === v, run: () => { levels[a] = v; b.querySelector('span').textContent = l; } })); }
+    if (name.startsWith('lvl:')) { const a = name.slice(4); return [['', 'No access'], ['chat', 'Can chat'], ['edit', 'Can edit']].map(([v, l]) => ({ label: l, on: levels[a] === v, run: () => { levels[a] = v; b.querySelector('span').textContent = l; if (!v && home0 === a) { home0 = ''; redraw(); } } })); }
+    if (name === 'home') return homeMenu(A, home0, role === 'admin' ? null : levels, a => { home0 = a; redraw(); });
     if (name === 'models') {
       if (!opts.length) return [{ label: 'No model list came from the engine', disabled: true }];
       return [{ label: 'Every model', on: !models, run: () => { models = null; redraw(); } }, '-', ...opts.map(m => ({ label: m.label || modelName(m.id), av: brandLogo([m.id, m.prov], 16, false), on: !!models && models.includes(m.id), run: () => { models = models || []; models = models.includes(m.id) ? models.filter(x => x !== m.id) : [...models, m.id]; if (!models.length) models = null; redraw(); } }))];
@@ -218,6 +226,7 @@ async function editAccess(A, d, id, again) {
       const patch = role === 'admin' ? { role: 'admin' } : { ...(owner && u.role === 'admin' ? { role: 'member' } : {}), roleId: role === 'custom' ? null : role, ...(role === 'custom' ? { caps: [...caps], models, limit: lim ? { tokens: +lim } : null } : {}) };
       await A.ui('/people/' + encodeURIComponent(u.id), { method: 'PATCH', body: patch });
       if (role !== 'admin') for (const a of A.agents) if ((d.shares?.[a]?.[u.id] || '') !== levels[a]) await A.ui('/people/share', { method: 'PUT', body: { agent: a, user: u.id, level: levels[a] } });
+      if (home0 !== (u.agent || '')) await A.ui('/people/' + encodeURIComponent(u.id), { method: 'PATCH', body: { agent: home0 || null } });   // after the shares: only an agent they have counts
       return true;
     }, `Access for ${u.name} is saved`);
     if (res) { A.closeDrawer(); again(); }
@@ -251,10 +260,11 @@ function roleDrawer(A, d, id, again) {
 // ---------- invite: name, email, role, agents; the link works once, for 7 days
 function invite(A, d, again) {
   if (!d) return;
-  const owner = A.me.role === 'owner', picked = {};
+  const owner = A.me.role === 'owner', picked = {}; let home0 = '';
   const roles = [...Object.entries(d.roles).map(([k, ro]) => [k, ro.name]), ...(owner ? [['admin', 'Admin']] : [])];
   let role = roles[0][0];
-  const agents = () => role === 'admin' ? '<small class="card-note">Admins see every agent</small>' : `<div class="sy-agents">${A.agents.map(a => `<div class="sy-agent">${A.av(a, 24)}<span>${esc(A.agentName(a))}</span>${pick('lvl:' + a, picked[a] ? LEVEL[picked[a]] : 'No access')}</div>`).join('')}</div>`;
+  const agents = () => role === 'admin' ? '<small class="card-note">Admins see every agent</small>' : `<div class="sy-agents">${A.agents.map(a => `<div class="sy-agent">${A.av(a, 24)}<span>${esc(A.agentName(a))}</span>${pick('lvl:' + a, picked[a] ? LEVEL[picked[a]] : 'No access')}</div>`).join('')}</div>${theirAgent(A, home0, picked, 'aqeelOS opens in this agent when they sign in')}`;
+  const again0 = () => { dr.querySelector('#iv-ag').innerHTML = agents(); };
   const dr = A.drawer({ title: 'Invite someone', sub: 'They get a link that works once, for 7 days. They choose their own password.',
     body: `<div class="form"><label class="field"><span>Their name</span><input class="input" id="iv-n" placeholder="Sari" maxlength="60"></label>
       <label class="field"><span>Their email</span><input class="input" id="iv-e" type="email" placeholder="sari@example.com"><small class="card-note">We email them the link. You get it to copy as well.</small></label>
@@ -262,12 +272,13 @@ function invite(A, d, again) {
       <div class="field"><span>Agents they can use</span><div id="iv-ag">${agents()}</div></div></div>`,
     foot: `<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn('Make the Link', { kind: 'dark', attrs: 'id="iv-go"' })}` });
   wireMenus(A, dr.querySelector('.drawer-body'), (name, b) => {
-    if (name === 'role') return roles.map(([k, l]) => ({ label: l, on: k === role, run: () => { role = k; b.querySelector('span').textContent = l; dr.querySelector('#iv-ag').innerHTML = agents(); } }));
-    if (name.startsWith('lvl:')) { const a = name.slice(4); return [['', 'No access'], ['chat', 'Can chat'], ['edit', 'Can edit']].map(([v, l]) => ({ label: l, on: (picked[a] || '') === v, run: () => { if (v) picked[a] = v; else delete picked[a]; b.querySelector('span').textContent = l; } })); }
+    if (name === 'role') return roles.map(([k, l]) => ({ label: l, on: k === role, run: () => { role = k; b.querySelector('span').textContent = l; again0(); } }));
+    if (name === 'home') return homeMenu(A, home0, picked, a => { home0 = a; again0(); });
+    if (name.startsWith('lvl:')) { const a = name.slice(4); return [['', 'No access'], ['chat', 'Can chat'], ['edit', 'Can edit']].map(([v, l]) => ({ label: l, on: (picked[a] || '') === v, run: () => { if (v) picked[a] = v; else delete picked[a]; b.querySelector('span').textContent = l; if (!v && home0 === a) { home0 = ''; again0(); } } })); }
   });
   dr.querySelector('#iv-go').onclick = async e => {
     const name = dr.querySelector('#iv-n').value.trim(), to = dr.querySelector('#iv-e').value.trim();
-    const res = await A.act(e.currentTarget, () => A.ui('/people/invite', { method: 'POST', body: { name, role: role === 'admin' ? 'admin' : 'member', roleId: role === 'admin' ? null : role, caps: [], agents: role === 'admin' ? {} : picked, noLead: true, email: to } }));
+    const res = await A.act(e.currentTarget, () => A.ui('/people/invite', { method: 'POST', body: { name, role: role === 'admin' ? 'admin' : 'member', roleId: role === 'admin' ? null : role, caps: [], agents: role === 'admin' ? {} : picked, ...(home0 && role !== 'admin' ? { agent: home0 } : {}), noLead: true, email: to } }));
     if (!res) return;
     if (to) { try { await A.ui('/people/invite/' + res.code + '/email', { method: 'POST', body: { to, link: link(res.code) } }); A.toast(`The invite is emailed to ${to}`); } catch (x) { A.toast(`The email did not go out: ${sentence(x.message)} Copy the link instead.`, 'neg'); } }
     dr.querySelector('.drawer-body').innerHTML = `<div class="form"><p class="sy-dim">The link works once, for 7 days. Send it to ${esc(name || 'them')} yourself if the email does not arrive.</p><div class="sy-secret"><code>${esc(link(res.code))}</code>${btn('Copy', { icon: 'copy', attrs: 'id="iv-copy"' })}</div></div>`;
