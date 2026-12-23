@@ -1,9 +1,11 @@
 """Pinned native routes; a loopback gateway needs explicit long-context selection."""
 CONTEXT_WINDOWS = {
+    'claude-sonnet-5-6': 1_000_000,   # aqeelOS 23 Dec 2026: Sonnet 5.6 and Opus 5.6, the newest; they need Claude Code 2.1.354
     'claude-sonnet-5-5': 1_000_000,
     'claude-sonnet-5': 1_000_000,
     'claude-haiku-5-5': 1_000_000,
     'claude-haiku-4-5-20251001': 200_000,
+    'claude-opus-5-6': 1_000_000,
     'claude-opus-5-5': 1_000_000,
     'claude-opus-5': 1_000_000,
     'claude-opus-4-8': 1_000_000,
@@ -18,13 +20,14 @@ CONTEXT_WINDOWS = {
 # there and the API answers the disable with the same 400 (#22). Plain Opus 5 still accepts it,
 # so the entry is the full `claude-opus-5-5` prefix. Sonnet 5.5 rejects the disable too (its lowest
 # setting is `between_tools`); plain Sonnet 5 still accepts it. The docs say thinking cannot be
-# turned off on Haiku 5.5 either; Haiku 4.5 still accepts the disable.
-MANDATORY_THINKING = ('claude-fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5')
+# turned off on Haiku 5.5 either; Haiku 4.5 still accepts the disable. Opus 5.6 and Sonnet 5.6 answer
+# the disable (and `between_tools`) with a 400 too.
+MANDATORY_THINKING = ('claude-fable', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5')
 ALIASES = {
-    'sonnet': 'claude-sonnet-5-5',
+    'sonnet': 'claude-sonnet-5-6',
     'haiku': 'claude-haiku-5-5',
     'claude-haiku-4-5': 'claude-haiku-4-5-20251001',
-    'opus': 'claude-opus-5-5',
+    'opus': 'claude-opus-5-6',
     'fable': 'claude-fable-5-2',
 }
 # Haiku 4.5 rejects `thinking: {'type': 'adaptive'}` with a 400 upstream; its effort signal
