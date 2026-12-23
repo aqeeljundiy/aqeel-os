@@ -299,12 +299,10 @@
 @media (max-width: 640px) {
   .sy-logfilters { display: flex; flex-wrap: wrap; gap: 8px; }
   .sy-logfilters > .scopes { order: 0; flex: 0 1 auto; min-width: 0; }
-  .sy-logfilters > .grow { display: block; order: 1; flex: 1 1 0; min-width: 0; }
-  .sy-logfilters > [data-pick="lines"] { order: 2; flex: none; }
-  .sy-logfilters > [data-pick="level"] { order: 3; }
-  .sy-logfilters > [data-pick="part"] { order: 4; }
+  .sy-logfilters > .grow { display: none; }
   .sy-logfilters > .sy-pick { min-height: 44px; min-width: 0; }
-  .sy-logfilters > [data-pick="level"], .sy-logfilters > [data-pick="part"] { flex: 1 1 calc(50% - 4px); justify-content: space-between; }
+  .sy-logfilters > .scopes { flex: 1 0 100%; }
+  .sy-logfilters > .sy-pick { flex: 1 1 0; justify-content: space-between; padding: 0 10px; }
   .sy-logfilters > .sy-pick > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 

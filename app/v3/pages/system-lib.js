@@ -37,7 +37,7 @@ export function wireMenus(A, root, items) {
 }
 
 // ---------- a log box, dark as the boards draw it: time, level, part, message
-const LV = /^(\d{4}-\d{2}-\d{2}[ T])?(\d{2}:\d{2}:\d{2})[,.\d]*\s+(?:-\s+)?(DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL|FATAL)\s+(?:-\s+)?([\w.\-]+)?(?::|\s+-)?\s*(.*)$/;
+export const LV = /^(\d{4}-\d{2}-\d{2}[ T])?(\d{2}:\d{2}:\d{2})[,.\d]*\s+(?:-\s+)?(DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL|FATAL)\s+(?:-\s+)?([\w.\-]+)?(?::|\s+-)?\s*(.*)$/;
 export function logLine(l) {
   const m = LV.exec(l);
   if (!m) return `<div class="sy-ll"><span class="sy-lm">${esc(l)}</span></div>`;
