@@ -22,25 +22,27 @@
 const SkillPolicy={
  key:s=>(s.category?s.category+'/':'')+s.name,
  ruleFor(pol,s){const r=pol.restricted||{};return r[SkillPolicy.key(s)]||Object.entries(r).find(([k])=>k.split('/').pop()===s.name)?.[1]||null},
- label:r=>{if(!r)return 'Every agent';const n=r.filter(a=>a!=='default');return !n.length?'Main agent only':usedLine(n,{verb:'Only'})},   // names, not a count: "Only Donna AI and 2 more agents"
+ // a skill without a rule that is not on the open list was never shared (skills-policy.mjs)
+ isOpen:(pol,s)=>!pol.open||pol.open.some(k=>k.split('/').pop()===s.name),
+ label:(r,open=true)=>{if(!r)return open?'Every agent':'Not shared';const n=r.filter(a=>a!=='default');return !n.length?'Main agent only':usedLine(n,{verb:'Only'})},   // names, not a count: "Only Donna AI and 2 more agents"
  async open(s,pol,btn){let agents=(Pages._agents||[]).filter(a=>!a.includes('--'));if(!agents.length)try{agents=((await H('/profiles')).profiles||[]).map(x=>x.name).filter(a=>!a.includes('--'))}catch{}
   const key=SkillPolicy.key(s);let who;try{who=await UI('/ui/skills-policy/who?skill='+encodeURIComponent(key))}catch(e){return fail(e)}
   const rule=SkillPolicy.ruleFor(pol,s),list=agents.filter(a=>a!=='default').map(id=>({id,name:ident(id).name}));
   const owner=who.owner||'';
   const {d,close}=stackPop('Who can use '+s.name,'<div class="ab-host"></div><p class="hint ab-foot">The main agent can always use every skill.</p>',
    '<button class="ghost" data-x>Cancel</button><button class="primary" id="sp-go">Save</button>');
-  const blk=AccessBlock.mount(d.querySelector('.ab-host'),{owner,ownerNote:owner==='default'?'Main agent':owner?'Built it':'',agents:list,every:!rule,picked:(rule||who.holders||[]).filter(x=>x!=='default'),
+  const blk=AccessBlock.mount(d.querySelector('.ab-host'),{owner,ownerNote:owner==='default'?'Main agent':owner?'Built it':'',agents:list,every:!rule&&SkillPolicy.isOpen(pol,s),picked:(rule||who.holders||[]).filter(x=>x!=='default'),
    preview:v=>post(UI,'/ui/skills-policy',{skill:key,agents:v,dry:true})});
   d.querySelector('#sp-go').onclick=async e=>{e.stopPropagation();const b=e.currentTarget;b.disabled=true;b.classList.add('is-busy');const v=blk.value();
    try{const p2=await put(UI,'/ui/skills-policy',{skill:key,agents:v});Pages._skPol=p2;close();const g=p2.done?.gain||[],l=p2.done?.lose||[];
     toast(s.name+': '+(v?SkillPolicy.label(SkillPolicy.ruleFor(p2,s)).replace(/^\w/,c=>c.toLowerCase()):'every agent')+(g.length?' · given to '+AccessBlock.and(g.map(x=>ident(x).name)):'')+(l.length?' · taken from '+AccessBlock.and(l.map(x=>ident(x).name)):''));
-    if(btn?.isConnected){const r=SkillPolicy.ruleFor(p2,s);btn.classList.toggle('on',!!r);btn.lastChild.textContent=SkillPolicy.label(r)}}
+    if(btn?.isConnected){const r=SkillPolicy.ruleFor(p2,s);btn.classList.toggle('on',!!r);btn.lastChild.textContent=SkillPolicy.label(r,SkillPolicy.isOpen(p2,s))}}
    catch(er){fail(er);b.disabled=false;b.classList.remove('is-busy')}}}};
 // both skill lists: one agent's (a row per skill) and All agents (a row per skill with its agents); the All agents view
 // draws after this, so rows are watched while the page is open
 {const base=PAGES.skills;PAGES.skills=async(p,el)=>{const gone=pageTok(el);await base(p,el);if(gone()||S.me?.admin===false||(S.tab.skills||'Installed')!=='Installed')return;
  const pol=await UI('/ui/skills-policy').catch(()=>null);if(!pol||gone())return;Pages._skPol=pol;
- const chip=s=>{const r=SkillPolicy.ruleFor(Pages._skPol||pol,s),b=document.createElement('button');b.type='button';b.className='sk-only'+(r?' on':'');b.title='Which agents get this skill';b.innerHTML=icon('user',13)+'<span>'+esc(SkillPolicy.label(r))+'</span>';
+ const chip=s=>{const r=SkillPolicy.ruleFor(Pages._skPol||pol,s),b=document.createElement('button');b.type='button';b.className='sk-only'+(r?' on':'');b.title='Which agents get this skill';b.innerHTML=icon('user',13)+'<span>'+esc(SkillPolicy.label(r,SkillPolicy.isOpen(Pages._skPol||pol,s)))+'</span>';
   b.onclick=e=>{e.stopPropagation();e.preventDefault();SkillPolicy.open(s,Pages._skPol||pol,b)};return b};
  const apply=()=>{if(gone()){mo.disconnect();return}
   el.querySelectorAll('[data-act="sk-open"][data-name]').forEach(row=>{const act=row.querySelector('.act');if(!act||act.querySelector('.sk-only'))return;const s=(Pages._skills||[]).find(x=>x.name===row.dataset.name)||{name:row.dataset.name};act.prepend(chip(s))});

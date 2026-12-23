@@ -1,6 +1,6 @@
 // What every agent gets from aqeelOS itself (decided 20 Oct 2026), not from each agent's own settings:
 //  - every tool bundle on every channel: its own screen and browser (logins through the lock box, downloads), web,
-//    files, terminal, code, images, voice, schedules; and the skills (all but a few for specific agents, skills-policy.mjs);
+//    files, terminal, code, images, voice, schedules; and the skills the main agent shares (skills-policy.mjs);
 //  - its own Linux user (every agent but the main one, now and any made later; decided 20 Oct 2026): its commands, files and code then run as that
 //    user over SSH to the box itself, so it can only reach its own folder (~/workspaces/<agent>), never the owner's
 //    sign-ins, keys, aqeelOS's data or other agents' folders. The box's root startup (scripts/agent-users.sh, started
@@ -149,10 +149,13 @@ export function createAgentDefaults({DATA,giveSkills,trimSkills=async()=>0,locke
   // only settings really written count: a refused write (e.g. a deleted profile) must not restart the agents every pass
   const done=[];for(const [k,v] of changes){const r=await setKey(a,k,v).catch(e=>({ok:false,out:String(e?.message||e)}));if(r?.ok!==false)done.push(k);else log('agent defaults '+a+' '+k+': '+String(r.out||'').trim().slice(0,160))}
   if(done.length)log('agent defaults for '+a+': '+done.join(', '));return done.length}
- // every agent has the skills the main agent has, except the few that are for specific agents (skills-policy.mjs,
- // decided 24 Oct 2026): missing ones are copied (not ones a person removed from it: giveSkills keeps a list), the agent's own copies and extra skills of its own stay, and skills an
+ // every agent has the main agent's shared skills (skills-policy.mjs; a new skill is not shared until someone shares it): missing ones are copied (not ones a person removed from it: giveSkills keeps a list), the agent's own copies and extra skills of its own stay, and skills an
  // agent must not have are moved out to its skills-removed folder. Only the owner's signed-in accounts are never handed out
- async function skills(names){let n=0;for(const a of names){if(a!=='default')n+=await giveSkills(a).catch(()=>0)||0;n+=await trimSkills(a).catch(()=>0)||0}return n}
+ // The engine can also read the main agent's skills folder for every agent (engine patch shared-skills), held back only by skills-scope.json,
+ // which nothing here kept in step with the rules: on one install every agent could read 40 to 100 skills it was not given (23 Dec 2026).
+ // Skills reach agents one way, the copies made here, so that file is put aside; without it the engine shares nothing.
+ async function oneWay(){const f=path.join(HERMES_HOME,'skills-scope.json');if(await stat(f).catch(()=>null)){await rename(f,f+'.off-'+Date.now());log('skills: the engine no longer reads the main agent\'s skills folder for other agents (skills-scope.json put aside)')}}
+ async function skills(names){await oneWay().catch(e=>log('skills-scope.json: '+e.message));let n=0;for(const a of names){if(a!=='default')n+=await giveSkills(a).catch(()=>0)||0;n+=await trimSkills(a).catch(()=>0)||0}return n}
  // about every minute: agents made any way (aqeelOS, the engine's command line, another agent) get the defaults once
  // when first seen (the list survives restarts), and every agent gets the main agent's skills it lacks
  // an agent first seen less than 5 minutes ago is still being set up by whoever made it (this aqeelOS, or the test copy

@@ -8,6 +8,7 @@ import {atomicWrite} from './store.mjs';
 import {readdir,readFile,writeFile,mkdir,cp,rm,stat} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 
 const MARK='.aqeelos-builtin';
 const exists=p=>stat(p).then(()=>true,()=>false);
@@ -18,6 +19,12 @@ async function skillDirs(root){const out=[];let l=[];try{l=await readdir(root,{r
 async function hashDir(dir){const h=createHash('sha256');let l=[];try{l=(await readdir(dir,{recursive:true})).sort()}catch{return ''}
  for(const f of l){if(f===MARK||/(^|\/)references\/local\.md$/.test(f)||/__pycache__|\.pyc$/.test(f))continue;const p=path.join(dir,f);if(!(await stat(p)).isFile())continue;h.update(f+'\0');h.update(await readFile(p))}
  return h.digest('hex').slice(0,16)}
+
+// this skill of the main agent is one aqeelOS or the engine ships, with nothing changed in it: safe to give to every agent. The same
+// place alone is not enough, someone's own skill can have that name (skills-policy.mjs, 23 Dec 2026)
+const OWN=path.join(path.dirname(fileURLToPath(import.meta.url)),'..','skills');
+export async function shipped(key,src,HERMES_HOME){for(const r of [OWN,path.join(HERMES_HOME,'hermes-agent','skills'),path.join(HERMES_HOME,'hermes-agent','optional-skills')]){
+  const d=path.join(r,key);if(await exists(path.join(d,'SKILL.md'))&&await hashDir(d)===await hashDir(src))return true}return false}
 
 export function createBuiltinSkills({root,HERMES_HOME,DATA}){
  const REPO=path.join(root,'skills'),ENGINE=path.join(HERMES_HOME,'hermes-agent');
