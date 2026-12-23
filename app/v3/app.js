@@ -8,6 +8,7 @@
 import { picOf, picTile } from './cues.js';
 import { pageStart, holdPage, pageLeave, forget, keep } from './snap.js';
 import { createWarm } from './warm.js';
+import { steadyNav } from './nav.js';
 import { icon, mark } from './icons.js';
 import { esc, initials, toneOf } from './fmt.js';
 import { wireSort, avatar, empty, failBox } from './ui.js';
@@ -155,24 +156,25 @@ document.querySelectorAll('[data-icon]').forEach(s => { s.outerHTML = icon(s.dat
 $('#brand-mark').innerHTML = mark();
 
 // ---------- sidebar and tab bar ----------
-function drawNav(r) {
-  const secs = A.sections();
-  $('#nav').innerHTML = secs.map(s => {
-    const open = r.sec.id === s.id, c = A.counts[s.id];
+// rows are written in place and a section left behind folds once the pointer has gone (nav.js)
+const paintNav = steadyNav($('#nav'), isOpen => {
+  const r = cur.r;
+  return A.sections().map(s => {
+    const here = r.sec.id === s.id, open = isOpen(s.id), c = A.counts[s.id];
     const cnt = c ? `<span class="count${c.hot ? ' hot' : ''}">${c.n}</span>` : '';
     const first = s.pages && s.pages[0], lone = s.pages && s.pages.length === 1, label = lone ? first.label : s.label;
     const href = s.pages ? A.href(s.id, first.id) : A.href(s.id);
-    const cur = open && (!s.pages || lone);
-    const row = `<a class="nav-item${s.pages && !lone ? ' nav-sec' : ''}" href="${href}" data-k="${s.id}" title="${esc(label)}" aria-label="${esc(label)}"${s.pages && !lone ? ` aria-expanded="${open}"` : ''}${cur ? ' aria-current="page"' : ''}${c ? ` data-count="${c.n}"` : ''}>${icon(s.ic)}<span>${esc(label)}</span>${cnt}</a>`;
-    const list = open && A.navList[s.id] ? `<div class="nav-list">${A.navList[s.id]}</div>` : '';
+    const cur = here && (!s.pages || lone);
+    const row = `<a class="nav-item${s.pages && !lone ? ' nav-sec' : ''}" href="${href}" data-k="${s.id}" title="${esc(label)}" aria-label="${esc(label)}"${s.pages && !lone ? ` aria-expanded="${open}"` : ''}${cur ? ' aria-current="page"' : ''}${here ? ' data-here' : ''}${c ? ` data-count="${c.n}"` : ''}>${icon(s.ic)}<span>${esc(label)}</span>${cnt}</a>`;
+    const list = open && A.navList[s.id] ? `<div class="nav-list" data-k="${s.id}/list">${A.navList[s.id]}</div>` : '';
     if (!open || !s.pages || s.pages.length < 2) return row + list;
-    return row + list + `<div class="nav-subs">${s.pages.map(p => { const pc = A.counts[s.id + '/' + p.id]; return `<a class="nav-sub" href="${A.href(s.id, p.id)}" data-k="${s.id}/${p.id}"${r.page && r.page.id === p.id ? ' aria-current="page"' : ''}>${esc(p.label)}${pc ? `<span class="count${pc.hot ? ' hot' : ''}">${pc.n}</span>` : ''}</a>`; }).join('')}</div>`;
+    return row + list + `<div class="nav-subs" data-k="${s.id}/pages" data-pages="1">${s.pages.map(p => { const pc = A.counts[s.id + '/' + p.id]; return `<a class="nav-sub" href="${A.href(s.id, p.id)}" data-k="${s.id}/${p.id}"${here && r.page && r.page.id === p.id ? ' aria-current="page"' : ''}>${esc(p.label)}${pc ? `<span class="count${pc.hot ? ' hot' : ''}">${pc.n}</span>` : ''}</a>`; }).join('')}</div>`;
   }).join('');
-  // one pill for the life of the page: a count that changes redraws the menu, and the pill stays where it is
-  $('#nav').append(navPill);
+});
+function drawNav(r) {
+  paintNav(r.sec.id);
   $('.side-foot [data-k="help"]').toggleAttribute('aria-current', r.sec.id === 'help');
   if (r.sec.id === 'help') $('.side-foot [data-k="help"]').setAttribute('aria-current', 'page');
-  placePill(); setTimeout(placePill, 320); // again once a section's pages have slid open
 }
 // a section's own list under it in the menu while it is open (board Sidebar: Chat lists its chats, Code its projects,
 // Help its tickets). The page that owns the list sets it: A.setNavList('chat', html); A.setNavList('chat') clears it.
@@ -190,32 +192,12 @@ A.helpNew = on => { $('#help-new').hidden = !on; };
     if (document.documentElement.classList.contains('rail')) return;
     edge.setPointerCapture(e.pointerId); edge.classList.add('on');
     const mv = ev => set(Math.round(Math.min(420, Math.max(220, ev.clientX))));
-    const up = () => { edge.classList.remove('on'); edge.removeEventListener('pointermove', mv); edge.removeEventListener('pointerup', up); try { localStorage.setItem('aq3-side-w', parseInt(getComputedStyle(document.documentElement).getPropertyValue('--side-user')) || ''); } catch (x) { /* private mode */ } placePill(); };
+    const up = () => { edge.classList.remove('on'); edge.removeEventListener('pointermove', mv); edge.removeEventListener('pointerup', up); try { localStorage.setItem('aq3-side-w', parseInt(getComputedStyle(document.documentElement).getPropertyValue('--side-user')) || ''); } catch (x) { /* private mode */ } };
     edge.addEventListener('pointermove', mv); edge.addEventListener('pointerup', up);
   });
   edge.addEventListener('dblclick', () => { set(0); try { localStorage.removeItem('aq3-side-w'); } catch (e) { /* private mode */ } });
 })();
-const navPill = Object.assign(document.createElement('span'), { className: 'nav-pill' }); navPill.setAttribute('aria-hidden', 'true');
-function placePill(jump) {
-  const pill = $('.nav-pill'); if (!pill) return;
-  let cur = $('#nav [aria-current="page"]');
-  // round 3: on the 768 rail a section's pages are hidden, so the section's own row carries the pill
-  if (cur && !cur.offsetHeight) cur = $(`#nav .nav-item[data-k="${cur.dataset.k.split('/')[0]}"]`);
-  if (!cur) { pill.style.opacity = 0; return; }
-  // measured against the menu itself: a page row sits inside .nav-subs, whose own offsetTop made the pill land on the
-  // row above (21 Dec 2026: Agents lit while Usage was open)
-  const nav = $('#nav'), top = cur.getBoundingClientRect().top - nav.getBoundingClientRect().top - nav.clientTop;
-  // round 2 (shots showed Agents lit on Models, Health and the AI box): right after the app loads the pill jumps into
-  // place instead of sliding from the top, so it is never caught between rows; later moves still glide
-  const snap = jump === true || !pillAt || performance.now() - pillAt < 600; if (!pillAt) pillAt = performance.now();
-  if (snap) pill.style.transition = 'none';
-  pill.style.height = cur.offsetHeight + 'px';
-  pill.style.transform = `translateY(${Math.round(top)}px)`; pill.style.opacity = 1;
-  if (snap) { void pill.offsetHeight; pill.style.transition = ''; }
-}
-let pillAt = 0;
-// round 3: a resize (a window drag, a full-page screenshot) jumps the pill into place; a glide there caught it on the wrong row
-addEventListener('resize', () => requestAnimationFrame(() => { placePill(true); placeTabPill(); }));
+addEventListener('resize', () => requestAnimationFrame(placeTabPill));
 
 // the phone tab bar (board Phone parts): the four things done away from a desk, then More. System's tab is Health.
 const TABS = () => A.sections().filter(s => s.tab).sort((a, b) => a.tab - b.tab).slice(0, 4).map(s => {
@@ -572,7 +554,6 @@ function openMenuSheet() {
   const side = $('.side'), scrim = document.createElement('div');
   scrim.className = 'scrim for-side'; scrim.addEventListener('click', () => closeSheets());
   document.body.append(scrim); side.classList.add('sheet');
-  requestAnimationFrame(placePill);
 }
 document.addEventListener('pointerdown', e => { if (openPop && !openPop.el.contains(e.target) && !openPop.btn.contains(e.target) && !openPop.scrim) closeSheets(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (openPop || cmd) { closeSheets(); closeCmd(); } else A.closeDrawer(); } });
@@ -640,7 +621,7 @@ A.shortcuts = () => {
   box.addEventListener('click', e => { if (e.target.closest('[data-no]')) end(); });
   document.body.append(scrim, box); box.querySelector('[data-no]').focus();
 };
-const setRail = on => { document.documentElement.classList.toggle('rail', on); try { localStorage.setItem('aq3-rail', on ? '1' : ''); } catch (e) { /* private mode */ } requestAnimationFrame(placePill); };
+const setRail = on => { document.documentElement.classList.toggle('rail', on); try { localStorage.setItem('aq3-rail', on ? '1' : ''); } catch (e) { /* private mode */ } };
 try { if (localStorage.getItem('aq3-rail')) document.documentElement.classList.add('rail'); } catch (e) { /* private mode */ }
 document.addEventListener('keydown', e => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || !A.me) return;
