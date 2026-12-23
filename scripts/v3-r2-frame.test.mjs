@@ -52,7 +52,9 @@ test('with several actions on a phone the bar shows only ⋯, the main action fi
   const f = src('frame.js');
   // 23 Dec 2026: only a page that asks for it keeps its main action beside ⋯ (Schedules, board "05 Before and After")
   assert.match(f, /const keep = main && fold && main\.matches\('\[data-keep-ph\]'\) \? main : null;/);
-  assert.deepEqual(readdirSync(new URL('../app/v3/pages/', import.meta.url)).filter(p => p.endsWith('.js') && src('pages/' + p).includes('data-keep-ph')), ['schedules.js']);
+  // 23 Dec 2026, boards "Abilities and Models": the plus stays on a phone on Skills, Connections and Plugins too; nowhere else
+  const PLUS = ['logins.js', 'plugins.js', 'schedules.js', 'skills.js'];
+  assert.deepEqual(readdirSync(new URL('../app/v3/pages/', import.meta.url)).filter(p => p.endsWith('.js') && src('pages/' + p).includes('data-keep-ph') && !PLUS.includes(p)), []);
   assert.match(f, /const rest = \[main, \.\.\.acts\.filter\(k => k !== main\)\]/);
 });
 

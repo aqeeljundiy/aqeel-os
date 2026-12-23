@@ -9,6 +9,16 @@ import { tag } from '../ui.js';
 // tabs that are addresses: [[href, label, n]]; the current one has aria-current
 export const linkTabs = (items, on, label = 'Views', cls = '') => `<nav class="seg seg-nav${cls ? ' ' + cls : ''}" aria-label="${esc(label)}">${items.map(([h, l, n]) => `<a href="${esc(h)}"${h === on ? ' aria-current="page"' : ''}>${esc(l)}${n != null ? `<span class="cnt">${n}</span>` : ''}</a>`).join('')}</nav>`;
 
+// tabs that change the page stand alone under the title; what works on the list is the row below them (23 Dec 2026)
+export const pageTabs = html => (html ? `<div class="ab-tabs">${html}</div>` : '');
+// Buttons In Title Case, for a name inside a button: "Update Ads Weekly Report"
+export const titleCase = s => String(s || '').replace(/(^|\s)(\p{Ll})/gu, (m, a, c) => a + c.toUpperCase());
+// a computer has room for the page's quiet buttons, so those marked data-wide leave the bar's three dots there; the frame
+// folds them again on a tablet and a phone (it leaves anything with data-keep-wide alone, and hides it on a phone)
+const WIDE = globalThis.matchMedia?.('(min-width: 1180px)');
+export const wideBar = () => { document.querySelectorAll('#bar-extra [data-wide]').forEach(b => b.toggleAttribute('data-keep-wide', !!WIDE?.matches)); };
+WIDE?.addEventListener?.('change', wideBar);
+
 // the bar button "Showing Donna" with the agent list; fn(agent) runs on a pick
 export function agentPick(A, cur, fn, o = {}) {
   const html = `<button class="btn ab-pick" type="button" data-pick-agent aria-haspopup="menu">${A.av(cur, 18)}<span>${esc((o.prefix ?? 'Showing ') + A.agentName(cur))}</span>${icon('down', 'chev')}</button>`;
@@ -21,6 +31,8 @@ export function agentPick(A, cur, fn, o = {}) {
 // a logo: the first letter on a soft tile in a colour picked from the name
 // round 8 (boards "Apps9 aqeelOS R8 Lists Logos"): the app's own logo, or a plain app icon on grey, never a first letter
 export const logo = (name, size = 32, fallback = 'bolt') => brandLogo(name, size, fallback);
+// an app without a logo of its own shows its first letter, so two of them never look the same (approved boards, 23 Dec 2026)
+export const appLogo = (name, size = 32) => brandLogo(name, size, false) || `<span class="ab-logo ab-letter" style="--sz:${size}px" aria-hidden="true">${esc((Array.from(String((Array.isArray(name) ? name.find(Boolean) : name) || '?').trim())[0] || '?').toUpperCase())}</span>`;
 
 // a dark box with something to copy (an address, a command)
 export const copyBox = (text, label = 'Copy') => `<div class="ab-copy"><code>${esc(text)}</code><button class="btn btn-sm" type="button" data-abcopy="${esc(text)}">${icon('copy')}<span>${esc(label)}</span></button></div>`;
@@ -31,6 +43,13 @@ export function wireCopy(A, root) {
     try { await navigator.clipboard.writeText(c.dataset.abcopy); A.toast('Copied.'); } catch (err) { A.toast('Your browser would not copy it. Select the text and copy it yourself.', 'neg'); }
   });
 }
+
+// a value the person pastes somewhere else: the whole value under its label, never cut, with Copy (setup guides, 23 Dec 2026)
+export const copyRow = (label, value) => `<div class="field ab-cprow"><span>${esc(label)}</span><span class="ab-cp"><code>${esc(value).replace(/([^:/])\/(?=[^/])/g, '$1/<wbr>')}</code><button class="btn btn-sm" type="button" data-abcopy="${esc(value)}" aria-label="${esc('Copy ' + label)}">${icon('copy')}<span>Copy</span></button></span></div>`;
+// a card with one sentence and its button, when the headline already says what happened (nothing here yet, it did not load)
+export const said = (text, buttons = '') => `<section class="card"><div class="st-card ab-said"><p>${text}</p>${buttons ? `<div class="nd-acts">${buttons}</div>` : ''}</div></section>`;
+// numbered steps with what to press beside each: [{ title, say, acts, body, plain }] (plain: a last note without a number)
+export const guide = list => { let n = 0; return `<div class="ab-guide">${list.filter(Boolean).map(x => `<div class="ab-gstep">${x.plain ? '' : `<span class="ab-gnum">${++n}</span>`}<div class="ab-gbody"><span>${x.title}</span>${x.say ? `<small>${x.say}</small>` : ''}${x.acts ? `<span class="ab-gacts">${x.acts}</span>` : ''}${x.body ? `<div class="ab-gin">${x.body}</div>` : ''}</div></div>`).join('')}</div>`; };
 
 // a field whose value is picked from a menu: { name, label, value, options: [[v, l, note]], hint }
 export const pickField = x => `<div class="field ab-pickf"><span id="lb-${esc(x.name)}">${esc(x.label)}</span><button type="button" class="input ab-sel" data-sel="${esc(x.name)}" data-v="${esc(x.value ?? '')}" aria-haspopup="listbox" aria-labelledby="lb-${esc(x.name)}"><span>${esc((x.options.find(o => String(o[0]) === String(x.value ?? '')) || x.options[0] || ['', ''])[1])}</span>${icon('down', 'chev')}</button>${x.hint ? `<small class="field-msg">${esc(x.hint)}</small>` : ''}</div>`;
@@ -50,7 +69,7 @@ export const selVal = (root, name) => root.querySelector(`[data-sel="${name}"]`)
 export const radios = (name, items, on) => `<div class="ab-radios" role="radiogroup">${items.map(([v, t, s]) => `<label class="ab-radio"><input type="radio" name="${esc(name)}" value="${esc(v)}"${v === on ? ' checked' : ''}><span class="two"><span>${esc(t)}</span>${s ? `<small>${esc(s)}</small>` : ''}</span></label>`).join('')}</div>`;
 
 // a connection's state as a tag: on, off, failing, waiting
-export const stateTag = s => ({ on: tag('Online', 'pos'), working: tag('Working', 'pos'), connected: tag('Connected', 'pos'), off: tag('Off', 'grey'), paused: tag('Paused', 'grey'), wait: tag('Starting', 'blue'), signin: tag('Signed out', 'cau'), fail: tag('Not answering', 'neg'), update: tag('Update ready', 'blue'), broken: tag('Broken', 'neg') }[s] || tag(s, 'grey'));
+export const stateTag = s => ({ on: tag('Online', 'pos'), working: tag('Working', 'pos'), connected: tag('Connected', 'pos'), off: tag('Off', 'grey'), paused: tag('Paused', 'grey'), wait: tag('Starting', 'blue'), signin: tag('Signed out', 'cau'), fail: tag('Not answering', 'neg'), update: tag('Update ready', 'blue'), broken: tag('Not working', 'neg') }[s] || tag(s, 'grey'));
 
 // a row inside a card body: lead (icon or avatar), a two-line text, and things at the end
 export const line = (lead, title, sub, end = '', a = '') => `<div class="ab-line"${a ? ' ' + a : ''}>${lead || ''}<span class="two ab-grow"><span>${title}</span>${sub ? `<small>${sub}</small>` : ''}</span>${end ? `<span class="ab-end">${end}</span>` : ''}</div>`;
