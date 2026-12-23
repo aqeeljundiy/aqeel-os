@@ -50,7 +50,7 @@ All in `app/` unless noted. Names are file names without `.mjs`.
 | **Fixers and issues** | `issues` `cloud-fixer` `fixer-git` `fixer-watch` `bottlenecks` `rule-conflicts` `automation-guard` (a tool server whose site is gone becomes one owner question, `dead-tool|<agent>|<server>`) |
 | **Insight** | `usage` `usage-extra` `ledger` (one line per AI call) `prices` (list prices for the ledger) `efficiency` `efficiency-view` `chat-history` `news` `explain` `why` `starters` (empty-chat prompts) `morning` `graphify` `billion-context` `team-view` `team-folders` `team-group` `team-settings` |
 | **Look** | `brand` `icons` `icons-off` `pwa` `pwa-zip` `png` `raster` (`pwa` → `pwa-zip` → `icons-off` is the one import cycle) |
-| **Restarts** | `agent-reload` (one agent: reload its plugins, or unserve and serve it again through `scripts/engine-agent.py`; the main agent and a failed verb restart the engine), `restart-later` (the maintenance window) |
+| **Restarts** | `agent-reload` (one agent: reload its plugins, or unserve and serve it again through `scripts/engine-agent.py`; the main agent and a failed verb restart the engine), `restart-later` (the maintenance window), `wa-bridge` (WhatsApp's own process: every engine restart closes the ones whose settings changed, since the engine keeps one that runs; who may write is live and needs neither), `wa-groups` (is an allowed WhatsApp group really open: asked from that process, for the agents' `check_whatsapp_groups` and for Health) |
 | **Code app glue** | `code` `code-agent` (the plain agent for Code turns with no agent picked) `code-agents` `code-bridge` `code-changes` `code-online` |
 
 ## 3. How a request flows

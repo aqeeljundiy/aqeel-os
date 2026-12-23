@@ -1,0 +1,329 @@
+diff --git a/plugins/platforms/whatsapp/adapter.py b/plugins/platforms/whatsapp/adapter.py
+index 763ebc2..1bf4b19 100644
+--- a/plugins/platforms/whatsapp/adapter.py
++++ b/plugins/platforms/whatsapp/adapter.py
+@@ -458,6 +458,7 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
+         import aiohttp
+         self._bridge_process = managed_process
+         self._http_session = aiohttp.ClientSession()
++        self._write_access()  # aqeelOS: an adopted bridge takes this adapter's lists too
+         self._poll_task = asyncio.create_task(self._poll_messages())
+ 
+     async def _reuse_running_bridge(self, bridge_path: Path) -> bool:
+@@ -524,6 +525,7 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
+                 bridge_env[env_key] = ",".join(sorted(ids))
+             else:
+                 bridge_env.pop(env_key, None)
++        bridge_env["WHATSAPP_ACCESS_FILE"] = self._write_access()  # aqeelOS: the same lists, live from here on
+         # Without these the bridge hardcodes ~/.hermes/{image,audio,document}_cache (wrong under HERMES_HOME/profiles/cache layout).
+         img_dir, audio_dir, _video_dir, doc_dir = _cache_dirs()
+         bridge_env.update(HERMES_IMAGE_CACHE_DIR=str(img_dir), HERMES_AUDIO_CACHE_DIR=str(audio_dir), HERMES_DOCUMENT_CACHE_DIR=str(doc_dir))
+@@ -941,8 +943,63 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
+             print(f"[{self.name}] {bridge_exit}")
+         return bool(bridge_exit)
+ 
++    # aqeelOS, 23 Dec 2026: who may write is live. Both lists were read once, here and by the bridge, each at its own start: a
++    # group added to .env on 22 Dec stayed blocked through three engine restarts, which adopted a bridge from 6 Dec. The poll
++    # loop now looks at .env; a changed list goes into this adapter, the environment (the runner's own check reads it there)
++    # and the bridge's file (live_access.js), and nothing reconnects. A changed policy still waits for a restart, whose
++    # start-up guard refuses an open one.
++    _ACCESS_ENV = ("WHATSAPP_ALLOWED_USERS", "WHATSAPP_GROUP_ALLOW_FROM", "WHATSAPP_GROUP_ALLOWED_USERS")
++    _ACCESS_EVERY_S = 5
++    _access_at, _access_seen, _access_done = 0.0, None, None
++
++    def _write_access(self) -> str:
++        """Write the lists this adapter enforces for the bridge; its path, or "" when that failed (it keeps what it has)."""
++        try:
++            path = self._session_path.parent / "access.json"
++            from utils import atomic_json_write
++            atomic_json_write(path, {"allowedUsers": sorted(self._allow_from), "groupAllowedUsers": sorted(self._group_allow_from)}, mode=0o600)
++            return str(path)
++        except Exception as exc:
++            logger.warning("[%s] Could not hand the bridge who may write: %s", self.name, exc)
++            return ""
++
++    def _check_access(self) -> None:
++        now = time.monotonic()
++        if now < self._access_at:
++            return
++        self._access_at = now + self._ACCESS_EVERY_S
++        try:
++            from agent.secret_scope import load_env_file, refresh_installed_secret_scope
++            saved = load_env_file(self._profile_home / ".env")
++            lists = {key: saved[key] for key in self._ACCESS_ENV if key in saved}
++            if not saved or lists == self._access_done:
++                return
++            if lists != self._access_seen:  # act on the second look: a file caught half written is never used
++                self._access_seen = lists
++                return
++            gone, self._access_done = set(self._access_done or ()) - set(lists), lists
++            refresh_installed_secret_scope(self._profile_home)
++            if not getattr(self, "_runtime_status_platform_key", ""):  # the main agent's settings are the process's own
++                os.environ.update(lists)
++                for key in gone:
++                    os.environ.pop(key, None)
++            extra, before = self.config.extra, (self._allow_from, self._group_allow_from)
++            if getattr(self, "_dm_allowlist_source", None) != "config":
++                self._allow_from = self._coerce_allow_list(self._select_dm_allowlist(extra, ("WHATSAPP_ALLOWED_USERS",), _wenv))
++            _, groups = self._select_allowlist(
++                extra, ("group_allow_from", "groupAllowFrom"), ("WHATSAPP_GROUP_ALLOW_FROM", "WHATSAPP_GROUP_ALLOWED_USERS"), _wenv)
++            self._group_allow_from = self._coerce_allow_list(groups)
++            if not self._write_access():
++                self._access_done = None  # tried again at the next look
++            elif (self._allow_from, self._group_allow_from) != before:
++                logger.info("[%s] Who may write changed: %d people and %d groups, in use without a reconnect",
++                            self.name, len(self._allow_from), len(self._group_allow_from))
++        except Exception as exc:
++            logger.warning("[%s] Could not check who may write: %s", self.name, exc)
++
+     async def _poll_messages(self) -> None:
+         while self._running:
++            self._check_access()
+             if not self._http_session or await self._report_bridge_exit():
+                 break
+             try:
+diff --git a/scripts/whatsapp-bridge/bridge.js b/scripts/whatsapp-bridge/bridge.js
+index 9b10192..5337156 100644
+--- a/scripts/whatsapp-bridge/bridge.js
++++ b/scripts/whatsapp-bridge/bridge.js
+@@ -37,6 +37,7 @@ import { matchesAllowedSender, matchesAllowedUser, matchesInboundWhatsAppGroup,
+ import { createOutboundIdTracker } from './outbound_ids.js';
+ import { classifyOwnerMessageGate } from './owner_message_gate.js';
+ import { watchGroupMessage } from './group_watch.js';
++import { liveAccess } from './live_access.js';
+ import {
+   addMentions,
+   buildPollPayload,
+@@ -127,10 +128,13 @@ const PAIR_JSON = args.includes('--pair-json');
+ const WHATSAPP_MODE = getArg('mode', process.env.WHATSAPP_MODE || 'self-chat'); // "bot" or "self-chat"
+ const WHATSAPP_DM_POLICY = String(process.env.WHATSAPP_DM_POLICY || 'open').trim().toLowerCase();
+ const WHATSAPP_GROUP_POLICY = String(process.env.WHATSAPP_GROUP_POLICY || 'pairing').trim().toLowerCase();
+-const ALLOWED_USERS = parseAllowedUsers(process.env.WHATSAPP_ALLOWED_USERS || '');
++let ALLOWED_USERS = parseAllowedUsers(process.env.WHATSAPP_ALLOWED_USERS || '');
+ // Group authorization is by group JID, not by every participant's JID.  The
+ // Python adapter still applies group policy and mention rules after intake.
+-const GROUP_ALLOWED_USERS = parseAllowedUsers(process.env.WHATSAPP_GROUP_ALLOWED_USERS || '');
++let GROUP_ALLOWED_USERS = parseAllowedUsers(process.env.WHATSAPP_GROUP_ALLOWED_USERS || '');
++// aqeelOS: both lists are live (live_access.js)
++const readAccess = liveAccess(process.env.WHATSAPP_ACCESS_FILE || '', { users: ALLOWED_USERS, groups: GROUP_ALLOWED_USERS });
++const refreshAccess = () => { ({ users: ALLOWED_USERS, groups: GROUP_ALLOWED_USERS } = readAccess()); };
+ const DEFAULT_REPLY_PREFIX = '☤ *Hermes Agent*\n────────────\n';
+ const REPLY_PREFIX = process.env.WHATSAPP_REPLY_PREFIX === undefined
+   ? DEFAULT_REPLY_PREFIX
+@@ -529,6 +533,7 @@ async function startSocket() {
+     // In self-chat mode, your own messages commonly arrive as 'append' rather
+     // than 'notify'. Accept both and filter agent echo-backs below.
+     if (type !== 'notify' && type !== 'append') return;
++    refreshAccess();
+ 
+     const botIds = Array.from(new Set([
+       normalizeWhatsAppId(sock.user?.id),
+@@ -1124,6 +1129,14 @@ app.post('/read', async (req, res) => {
+ });
+ 
+ // Chat info
++// aqeelOS: would a message in this group get in right now? The check at intake, with the lists in use at this moment.
++app.get('/allowed/:id', (req, res) => {
++  refreshAccess();
++  res.json({ allowed: matchesInboundWhatsAppGroup({
++    chatId: req.params.id, groupPolicy: WHATSAPP_GROUP_POLICY, groupAllowedUsers: GROUP_ALLOWED_USERS, sessionDir: SESSION_DIR,
++  }) });
++});
++
+ app.get('/chat/:id', async (req, res) => {
+   const chatId = req.params.id;
+   const isGroup = chatId.endsWith('@g.us');
+diff --git a/scripts/whatsapp-bridge/live_access.js b/scripts/whatsapp-bridge/live_access.js
+new file mode 100644
+index 0000000..18837df
+--- /dev/null
++++ b/scripts/whatsapp-bridge/live_access.js
+@@ -0,0 +1,25 @@
++// aqeelOS, 23 Dec 2026: who may write, read while the bridge runs. The bridge had these lists from its environment, which is
++// fixed when it starts, and an engine that starts again adopts a running bridge: a group added to .env stayed blocked for days.
++// The adapter now keeps the lists it enforces in a file (WHATSAPP_ACCESS_FILE); this reads it again whenever it changed.
++import { readFileSync, statSync } from 'fs';
++import { parseAllowedUsers } from './allowlist.js';
++
++// file: the adapter's file, or '' (the lists the bridge started with stay). A file that is missing or half written changes nothing.
++export function liveAccess(file, start) {
++  let seen = '';
++  let now = start;
++  return () => {
++    if (!file) return now;
++    try {
++      const s = statSync(file);
++      const mark = `${s.ino}:${s.mtimeMs}:${s.size}`;
++      if (mark !== seen) {
++        const d = JSON.parse(readFileSync(file, 'utf8'));
++        if (!Array.isArray(d.allowedUsers) || !Array.isArray(d.groupAllowedUsers)) return now;
++        now = { users: parseAllowedUsers(d.allowedUsers.join(',')), groups: parseAllowedUsers(d.groupAllowedUsers.join(',')) };
++        seen = mark;
++      }
++    } catch {}
++    return now;
++  };
++}
+diff --git a/scripts/whatsapp-bridge/live_access.test.mjs b/scripts/whatsapp-bridge/live_access.test.mjs
+new file mode 100644
+index 0000000..5e82325
+--- /dev/null
++++ b/scripts/whatsapp-bridge/live_access.test.mjs
+@@ -0,0 +1,44 @@
++// aqeelOS, 23 Dec 2026: the bridge uses a changed list of people and groups while it runs (live_access.js).
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { mkdtempSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import path from 'node:path';
++import { liveAccess } from './live_access.js';
++import { matchesInboundWhatsAppGroup, parseAllowedUsers } from './allowlist.js';
++
++const OLD = '1203630000000001@g.us';
++const NEW = '1203630000000002@g.us';
++const dir = mkdtempSync(path.join(tmpdir(), 'wa-access-'));
++const start = () => ({ users: parseAllowedUsers('111'), groups: parseAllowedUsers(OLD) });
++const lets = (read, chatId) => matchesInboundWhatsAppGroup({ chatId, groupPolicy: 'allowlist', groupAllowedUsers: read().groups, sessionDir: dir });
++// the way the adapter writes it: a new file moved over the old one
++const put = (file, d) => { writeFileSync(file + '.tmp', typeof d === 'string' ? d : JSON.stringify(d)); renameSync(file + '.tmp', file); };
++
++test('a group added while it runs gets in, and one taken off is refused', () => {
++  const file = path.join(dir, 'a.json');
++  put(file, { allowedUsers: ['111'], groupAllowedUsers: [OLD] });
++  const read = liveAccess(file, start());
++  assert.equal(lets(read, NEW), false);
++  put(file, { allowedUsers: ['111', '+222'], groupAllowedUsers: [OLD, NEW] });
++  assert.equal(lets(read, NEW), true);
++  assert.ok(read().users.has('222'));
++  put(file, { allowedUsers: [], groupAllowedUsers: [NEW] });
++  assert.equal(lets(read, OLD), false);
++  assert.equal(read().users.size, 0);
++});
++
++test('no file, a broken file or one that went away: the lists in use stay', () => {
++  assert.equal(lets(liveAccess('', start()), OLD), true);
++  const file = path.join(dir, 'b.json');
++  const read = liveAccess(file, start());
++  assert.equal(lets(read, OLD), true);
++  put(file, '{"allowedUsers":');
++  assert.equal(lets(read, OLD), true);
++  put(file, { groupAllowedUsers: [NEW] });
++  assert.equal(lets(read, OLD), true);
++  put(file, { allowedUsers: [], groupAllowedUsers: [NEW] });
++  assert.equal(lets(read, NEW), true);
++  unlinkSync(file);
++  assert.equal(lets(read, NEW), true);
++});
+diff --git a/tests/gateway/test_aqeelos_whatsapp_live_access.py b/tests/gateway/test_aqeelos_whatsapp_live_access.py
+new file mode 100644
+index 0000000..d7f2951
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_whatsapp_live_access.py
+@@ -0,0 +1,107 @@
++"""aqeelOS, 23 Dec 2026: a group or person added to (or taken off) .env is in use without a restart or a reconnect.
++
++On 22 Dec a WhatsApp group was put on the list and the engine restarted three times, but the bridge it adopted had read its
++list on 6 Dec and went on refusing every message in the group. The adapter now looks at .env from its poll loop, and hands
++the lists it enforces to the bridge in access.json.
++"""
++import json
++import os
++import stat
++
++import pytest
++
++from gateway.config import PlatformConfig
++
++OLD, NEW = "1203630000000001@g.us", "1203630000000002@g.us"
++
++
++@pytest.fixture
++def rig(tmp_path, monkeypatch):
++    from plugins.platforms.whatsapp import adapter as wa
++    clock = [1000.0]
++    monkeypatch.setattr(wa.time, "monotonic", lambda: clock[0])
++    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
++    monkeypatch.delenv("WHATSAPP_GROUP_ALLOW_FROM", raising=False)
++    monkeypatch.setenv("WHATSAPP_ALLOWED_USERS", "111")
++    monkeypatch.setenv("WHATSAPP_GROUP_ALLOWED_USERS", OLD)
++    monkeypatch.setenv("WHATSAPP_GROUP_POLICY", "allowlist")
++    env = tmp_path / ".env"
++
++    def write(users="111", groups=OLD):
++        env.write_text("".join(f"{k}={v}\n" for k, v in (
++            ("OTHER", "1"), ("WHATSAPP_ALLOWED_USERS", users), ("WHATSAPP_GROUP_ALLOWED_USERS", groups)) if v is not None))
++    write()
++    session = tmp_path / "platforms" / "whatsapp" / "session"
++    session.mkdir(parents=True)
++    adapter = wa.WhatsAppAdapter(PlatformConfig(enabled=True, extra={"session_path": str(session)}))
++    adapter._profile_home = tmp_path
++
++    def look(times=1):
++        for _ in range(times):
++            clock[0] += adapter._ACCESS_EVERY_S
++            adapter._check_access()
++    look(2)
++    return adapter, write, look, session.parent / "access.json"
++
++
++def handed(path):
++    return json.loads(path.read_text())
++
++
++def test_a_new_group_is_in_use_after_two_looks(rig):
++    adapter, write, look, path = rig
++    assert not adapter._is_group_allowed(NEW)
++    write(groups=f"{OLD},{NEW}")
++    look()
++    assert not adapter._is_group_allowed(NEW), "one look is not enough: the file may be half written"
++    look()
++    assert adapter._is_group_allowed(NEW) and adapter._is_group_allowed(OLD)
++    assert handed(path) == {"allowedUsers": ["111"], "groupAllowedUsers": [OLD, NEW]}
++    assert os.environ["WHATSAPP_GROUP_ALLOWED_USERS"] == f"{OLD},{NEW}"
++
++
++def test_taken_off_the_list_is_shut_out_too(rig):
++    adapter, write, look, path = rig
++    write(users="222", groups=None)
++    look(2)
++    assert not adapter._is_group_allowed(OLD)
++    assert handed(path) == {"allowedUsers": ["222"], "groupAllowedUsers": []}
++    assert "WHATSAPP_GROUP_ALLOWED_USERS" not in os.environ
++
++
++def test_a_half_written_or_missing_file_changes_nothing(rig, tmp_path):
++    adapter, write, look, path = rig
++    write(groups=None)
++    look()
++    write()
++    look(3)
++    (tmp_path / ".env").unlink()
++    look(3)
++    assert adapter._is_group_allowed(OLD) and handed(path)["groupAllowedUsers"] == [OLD]
++
++
++def test_a_list_that_could_not_be_handed_over_is_tried_again(rig, monkeypatch):
++    adapter, write, look, path = rig
++    real, tries = adapter._write_access, []
++    monkeypatch.setattr(adapter, "_write_access", lambda: tries.append(1) or ("" if len(tries) == 1 else real()))
++    write(groups=f"{OLD},{NEW}")
++    look(3)
++    assert len(tries) == 2 and NEW in handed(path)["groupAllowedUsers"]
++    look(3)
++    assert len(tries) == 2, "nothing more to do once it is handed over"
++
++
++def test_the_bridge_starts_with_the_file_and_only_its_owner_reads_it(rig):
++    adapter, _write, _look, path = rig
++    path.unlink()
++    assert adapter._bridge_env()["WHATSAPP_ACCESS_FILE"] == str(path)
++    assert handed(path)["groupAllowedUsers"] == [OLD]
++    if os.name == "posix":
++        assert stat.S_IMODE(path.stat().st_mode) == 0o600
++
++
++def test_a_changed_policy_waits_for_the_restart(rig, tmp_path):
++    adapter, _write, look, _path = rig
++    (tmp_path / ".env").write_text(f"WHATSAPP_GROUP_POLICY=open\nWHATSAPP_GROUP_ALLOWED_USERS={OLD}\nWHATSAPP_ALLOWED_USERS=111\n")
++    look(3)
++    assert adapter._group_policy == "allowlist" and not adapter._is_group_allowed(NEW)

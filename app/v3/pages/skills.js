@@ -88,7 +88,7 @@ function installed(A, r, el, agent, list, pol, tabsHtml, pick) {
   const cxRow = s => (pol.cx?.rows || []).find(x => x.type === 'skill' && (x.id || x.name) === s.name);
   const owner = s => { const x = cxRow(s), o = x?.owner || pol.owners?.[s.name] || (A.agents.includes('default') ? 'default' : A.agents[0]); return esc(A.agentName(o) || o); };
   // the same words Connections uses: which agents have it on (Everyone, Only Donna, Nobody); else who may have it
-  const users = s => { const x = cxRow(s); if (x) return esc(sharedWord(A, x.users, (pol.cx.agents || A.agents).length)); const l = pol.restricted?.[s.name]; return Array.isArray(l) && l.length ? esc(l.length > 2 ? `${A.agentName(l[0])} and ${plural(l.length - 1, 'more')}` : l.map(a => A.agentName(a)).join(', ')) : 'Everyone'; };
+  const users = s => { const x = cxRow(s); if (x) return esc(sharedWord(A, x.users, (pol.cx.agents || A.agents).length)); const l = pol.restricted?.[s.name]; return Array.isArray(l) && l.length ? esc(l.length > 2 ? `${A.agentName(l[0])} and ${plural(l.length - 1, 'more')}` : l.map(a => A.agentName(a)).join(', ')) : Array.isArray(pol.open) && !pol.open.some(k => k.split('/').pop() === s.name) ? 'Not shared' : 'Everyone'; };
   const rows = cats.flatMap(c => {
     const inC = shown.filter(s => (s.category || 'other') === c), open = S.q ? true : S.open[c] ?? (cats.length < 4 || cats.indexOf(c) < 2);
     return [{ cls: 'grp', c: [`<button type="button" data-fold="${esc(c)}" aria-expanded="${open}">${icon('down', 'chev')}${icon('folder')}<span>${esc(pretty(c))}</span><span class="count">${inC.length}</span></button>`, '', '', ''] },

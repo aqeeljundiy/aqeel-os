@@ -9,7 +9,7 @@ import {readFile,writeFile,mkdir,rename,rm,readdir,cp,access,stat,copyFile,appen
 import {homedir} from 'node:os';
 import path from 'node:path';
 import {hermes as hq,setKey,readConfig,pick,editEnv,agentNames,setStatus,getStatus,LIVE_APP,homeOf} from './agentops.mjs';
-import {allowed,trim,setRule,ownerOf} from './skills-policy.mjs';import {follow} from './skill-follow.mjs';
+import {allowed,trim,setRule,ownerOf,seedOpen,addOpen,isOpen,restricted} from './skills-policy.mjs';import {shipped} from './builtin-skills.mjs';import {follow,folderSig} from './skill-follow.mjs';
 import {swr} from './swr.mjs';
 import {createClaudeRenew} from './claude-renew.mjs';
 import {providerUnavailable} from './provider-limits.mjs';import {stuckAgents,STUCK_HOLD} from './stuck-limit.mjs';
@@ -450,21 +450,28 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
  const GSIG=path.join(DATA,'skills-given-sig.json');let gsig=null,gsFirst=null,gsSave=Promise.resolve();
  const sLoad=async()=>gsig||(gsig=await (gsFirst||=readFile(GSIG,'utf8').then(JSON.parse).catch(()=>({}))));
  const sKeep=()=>{const snap=JSON.stringify(gsig);gsSave=gsSave.then(async()=>{await mkdir(DATA,{recursive:true});const t=GSIG+'.'+process.pid+'.tmp';await writeFile(t,snap);await rename(t,GSIG)}).catch(e=>console.warn('skills given sig',e.message))};
- // copy each skill folder the agent does not have yet from the main agent (never overwrites its own)
+ // copy each skill folder the agent does not have yet from the main agent (never overwrites its own). Only open skills and the ones
+ // whose rule names this agent: a new skill stays with the main agent until it is shared (skills-policy.mjs, 23 Dec 2026)
  async function giveSkills(name){const from=path.join(HERMES_HOME,'skills'),to=path.join(HERMES_HOME,'profiles',name,'skills');let n=0;
-  await access(path.join(HERMES_HOME,'profiles',name,'config.yaml'));const rec=await gLoad();let ch=!rec[name];const mine=rec[name]||={};const srec=await sLoad();let sch=false;const sigs=srec[name]||={};
+  await access(path.join(HERMES_HOME,'profiles',name,'config.yaml'));const rec=await gLoad(),fresh=!rec[name],mains=[];let ch=fresh;const mine=rec[name]||={};const srec=await sLoad();let sch=false;const sigs=srec[name]||={};
   for(const cat of await readdir(from,{withFileTypes:true}).catch(()=>[])){if(!cat.isDirectory()||cat.name.startsWith('.'))continue;
    // a skill right at the top (skills/<skill>/SKILL.md, no category) is a skill too (11 Nov 2026: threads-fast-search
    // never reached 4 agents, the copy only looked one folder down)
    const top=await access(path.join(from,cat.name,'SKILL.md')).then(()=>true,()=>false);
-   for(const sk of top?[{name:'',isDirectory:()=>true}]:await readdir(path.join(from,cat.name),{withFileTypes:true}).catch(()=>[])){if(!sk.isDirectory())continue;const src=path.join(from,cat.name,sk.name),dst=path.join(to,cat.name,sk.name),key=top?cat.name:cat.name+'/'+sk.name;
-    if(await access(path.join(src,'SKILL.md')).then(()=>false,()=>true))continue;if(!allowed(key,name))continue;
+   for(const sk of top?[{name:'',isDirectory:()=>true}]:await readdir(path.join(from,cat.name),{withFileTypes:true}).catch(()=>[])){if(!sk.isDirectory())continue;const src=path.join(from,cat.name,sk.name),key=top?cat.name:cat.name+'/'+sk.name;
+    if(await access(path.join(src,'SKILL.md')).then(()=>true,()=>false))mains.push({key,src})}}
+  if(!await seedOpen(mains.map(x=>x.key)).catch(()=>false))return 0;   // the rules cannot be read: nothing is given out
+  {const news=[];for(const {key,src} of mains)if(!isOpen(key)&&!restricted(key)&&await shipped(key,src,HERMES_HOME))news.push(key);if(news.length)await addOpen(news).catch(e=>console.warn('skills policy: '+e.message))}
+  for(const {key,src} of mains){const dst=path.join(to,key),mayGive=restricted(key)||isOpen(key);if(!allowed(key,name))continue;
+    // an agent made as a copy of the main agent starts with all its skills: one that was never shared goes out again (moved, not deleted)
+    if(fresh&&!mayGive&&await access(dst).then(()=>true,()=>false)&&await folderSig(dst)===await folderSig(src)){const out=path.join(HERMES_HOME,'profiles',name,'skills-removed',new Date().toISOString().slice(0,10),key);
+     await mkdir(path.dirname(out),{recursive:true});await rename(dst,out);console.log('skills: '+key+' is not shared, moved out of the new agent '+name);continue}
     // a given copy nobody changed follows the main agent's copy (skill-follow.mjs, SV-6 19 Nov 2026)
     if(await access(dst).then(()=>true,()=>false)){if(!mine[key]){mine[key]=Date.now();ch=true}const f=await follow({src,dst,was:sigs[key]}).catch(()=>({copy:false,sig:sigs[key]}));
      if(f.copy){await rm(dst,{recursive:true,force:true});await cp(src,dst,{recursive:true});n++;console.log('skills: '+name+' got the main agent\'s new copy of '+key)}
      if(f.sig&&f.sig!==sigs[key]){sigs[key]=f.sig;sch=true}continue}
-    if(mine[key])continue;   // it had it and someone took it off: it stays off
-    await mkdir(path.dirname(dst),{recursive:true});await cp(src,dst,{recursive:true});mine[key]=Date.now();ch=true;n++;const g=await follow({src,dst}).catch(()=>({}));if(g.sig){sigs[key]=g.sig;sch=true}}}
+    if(mine[key]||!mayGive)continue;   // it had it and someone took it off: it stays off; or nobody shared it yet
+    await mkdir(path.dirname(dst),{recursive:true});await cp(src,dst,{recursive:true});mine[key]=Date.now();ch=true;n++;const g=await follow({src,dst}).catch(()=>({}));if(g.sig){sigs[key]=g.sig;sch=true}}
   if(ch)gKeep();if(sch)sKeep();if(n)console.log('gave',n,'skills to',name);return n}
  // skills an agent must not have (see skills-policy.mjs) are moved to <agent>/skills-removed/<date>, never deleted;
  // they leave its given list too, so a later policy that allows them gives them again
