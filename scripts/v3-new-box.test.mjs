@@ -15,7 +15,7 @@ const job = (o = {}) => ({ id: 'j1', name: 'Stock count', profile: 'depot', enab
 
 test('the reason an engine did not start is its log\'s newest word, and never a path, a key or a long dump', () => {
   assert.equal(startReason(['2026-01-02 03:04:05 ERROR gateway: The engine could not start: the port is taken', '2026-01-03 03:04:05 ERROR gateway: The engine could not start: the config file has a mistake on line 7.']), 'Its settings file has a mistake on line 7.');
-  assert.equal(startReason(['ERROR could not start: /home/someone/.secret/env is missing']), '');
+  assert.equal(startReason(['ERROR could not start: /srv/made-up/settings.env is missing']), '');
   assert.equal(startReason(['ERROR failed to start: bad key sk-abc123']), '');
   assert.equal(startReason(['ERROR cannot start: value ' + 'A1b2'.repeat(8)]), '');
   assert.equal(startReason(['ERROR could not start: <img src=x onerror=1>']), '');
