@@ -10,7 +10,7 @@ import { pageStart, holdPage, pageLeave, forget, keep } from './snap.js';
 import { icon, mark } from './icons.js';
 import { esc, initials, toneOf } from './fmt.js';
 import { wireSort, avatar, empty, failBox } from './ui.js';
-import { initFrame, startFrame } from './frame.js';
+import { initFrame, startFrame, searchPlaces } from './frame.js';
 import { signinScreens } from './signin.js';
 
 const $ = s => document.querySelector(s);
@@ -671,7 +671,7 @@ function openCmd() {
     ...(A.can('models') ? [{ g: 'Commands', label: 'Switch model', ic: 'cpu', run: () => A.go('#/models') }] : []),
     { g: 'Commands', label: 'Your profile', ic: 'applicants', run: () => A.openProfile && A.openProfile() },
     // a phone has no keyboard shortcuts to show
-    ...(ph ? [] : [{ g: 'Commands', label: 'Keyboard shortcuts', ic: 'key', kbd: 'Ctrl /', run: () => A.shortcuts() }]),
+    ...(A.phone() ? [] : [{ g: 'Commands', label: 'Keyboard shortcuts', ic: 'key', kbd: 'Ctrl /', run: () => A.shortcuts() }]),
     ...A.commands.map(c => ({ g: 'Commands', ...c })),
     ...(A.install ? [{ g: 'Commands', label: 'Add aqeelOS to this device', ic: 'plus', run: () => A.install() }] : []),
     { g: 'Commands', label: 'Sign out', ic: 'logout', last: 1, run: signOut },
@@ -707,7 +707,7 @@ function openCmd() {
       : busy && waiting ? busy : `<div class="cmd-empty">${empty(`Nothing matches ${esc(raw)}.`, 'Try fewer letters, or a page, an agent or words from a chat. Help can also look for you.', 'search', null, `<button class="btn btn-dark" type="button" data-help>${icon('note')}<span>Ask Help About This</span></button>`)}${failed ? busy : ''}</div>`;
     list.querySelector('.act')?.scrollIntoView({ block: 'nearest' });
   };
-  const ready = import('./pages/chat-search.js').then(async m => {
+  const ready = searchPlaces().then(async m => {
     S = { ...m.searcher(A), mark: m.mark };
     if (cmd !== me) return;
     start.needs = S.needs().map(x => ({ g: 'Needs you', ...x })); draw();

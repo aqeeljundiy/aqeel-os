@@ -1641,8 +1641,9 @@ select[hidden] { display: none !important; }
 .st-req { margin: 4px 0; padding: 8px 12px; border-radius: var(--r-btn); background: var(--sunk); font: 12px/18px ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); max-height: 180px; overflow-y: auto; }
 .st-req .nb { white-space: nowrap; }
 /* with a panel open that has its own dark button, the page behind it has none: one dark button at a time */
-html.drawer-open:has(.drawer .btn-dark) :is(.bar, .page) .btn-dark { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--ring2); }
-html.drawer-open:has(.drawer .btn-dark) :is(.bar, .page) .btn-dark .ic { color: inherit; }
+html:has(.cmd .btn-dark) :is(.bar, .page) .btn-dark, html.drawer-open:has(.drawer .btn-dark) :is(.bar, .page) .btn-dark { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--ring2); }
+html:has(.cmd .btn-dark) :is(.bar, .page) .btn-dark .ic, html.drawer-open:has(.drawer .btn-dark) :is(.bar, .page) .btn-dark .ic { color: inherit; }
+@media (max-width: 640px) { html.drawer-open:has(.drawer .btn-dark) .bar .btn-dark { background: none; box-shadow: none; } }
 .acc-me { display: flex; align-items: center; gap: 8px; padding: 8px 8px 12px; }
 .acc-me .av { flex: none; }
 .acc-me .two > span { font-size: 13px; font-weight: 500; }

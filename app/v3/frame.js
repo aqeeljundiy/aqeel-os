@@ -570,6 +570,8 @@ function watchBar() {
 }
 
 // ---------------------------------------------------------------- start: wire the buttons, then keep the counts fresh
+// what the search window finds besides pages and commands: read when it is opened for the first time
+export const searchPlaces = () => import('./pages/chat-search.js');
 export function initFrame(app) {
   A = app; $ = s => document.querySelector(s);
   Object.assign(A, { setTheme: F_setTheme, agent: F_agent, setAgent: F_setAgent, curAgent: F_curAgent, prompt_: F_prompt_, takePrompt: F_takePrompt, personAv: F_personAv, agentRing: F_agentRing, agentSt: agentState });

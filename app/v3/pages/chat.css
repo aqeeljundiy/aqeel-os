@@ -615,6 +615,7 @@
 .pop .pop-item.cx-who > span.cx-alltile { width: 24px; height: 24px; flex: 0 0 auto; display: grid; place-items: center; border-radius: var(--r-btn); background: var(--sunk); box-shadow: inset 0 0 0 1px var(--ring); color: var(--ink2); }
 .cx-alltile .ic { width: 14px; height: 14px; }
 .cx-who .note-r { color: var(--ink3); }
+.cx-menu.cx-modelmenu:not(.as-sheet) { max-height: min(560px, calc(100dvh - 160px)); }   /* Refresh and Sign in show without scrolling */
 .cx-menu.cx-kindmenu:not(.as-sheet) { max-height: min(640px, calc(100dvh - 72px)); }   /* the kinds, every agent and Refresh fit without scrolling */
 .cx-who .note-r + .on { margin-left: 12px; }
 .cx-who:not([aria-selected]) .note-r { margin-right: 28px; }   /* the numbers line up whether or not the row has the check */
@@ -669,8 +670,8 @@ html.dark .cx-send.dark:hover { background: #c9d3e6; }
 /* Manage chats */
 .cx-mg-tools .search { flex: 0 0 250px; }
 .cx-mg-tools .scopes { gap: 8px; padding: 1px; }
-.cx-peek-l .cx-md table { display: table; width: 100%; margin: 8px 0; overflow: visible; }
-.cx-peek-l .cx-md .tbl-wrap, .cx-peek-l .cx-md > div:has(> table) { overflow-x: auto; }
+.cx-peek-l .cx-md table { display: table; width: 100%; margin: 0; overflow: visible; }
+.cx-peek-l .cx-md .tbl-wrap { width: auto; max-width: calc(100% - 2px); margin: 8px 1px; overflow-x: auto; }
 .cx-mg-ag { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .cx-mg-miss { margin-top: 0; }
 .cx-mg-t .two .cx-mg-need { color: var(--cau); }
@@ -702,5 +703,7 @@ html.dark .cx-send.dark:hover { background: #c9d3e6; }
   .cx-mg-tools > .btn { order: 2; flex: none; padding: 0 10px; }
   .cx-mg-tag { display: none; }
   .cx-mg-bulk .btn, .cx-peek-a .btn { height: 44px; }
+  .cx-mg-bulk .btn { min-width: 52px; }
+  .cx-mg-bulk .btn::after { display: none; }   /* the button is 44 px itself */
   .cx-mg-bulk { padding: 0 4px 0 12px; gap: 0; white-space: nowrap; }
 }
