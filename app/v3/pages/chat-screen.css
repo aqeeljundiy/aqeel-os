@@ -27,6 +27,7 @@
 .cx-scr-say b { font-weight: 500; font-size: 14px; }
 .cx-scr-say span { font-size: 13px; color: rgba(255, 255, 255, .7); line-height: 1.5; }
 .cx-scr-say .btn { margin-top: 8px; }
+.cx-scr-say .btn > span { color: inherit; line-height: 20px; }   /* the grey of the text above made a white button's words unreadable (23 Dec 2026) */
 .cx-scr-say .btn-dark, .cx-scr-setup .btn-dark { background: #fff; color: var(--ink); }
 .cx-scr-say .btn-dark .ic, .cx-scr-setup .btn-dark .ic { color: var(--ink); }
 .cx-scr-setup { max-width: 360px; padding: 24px; color: #fff; font-size: 13px; }

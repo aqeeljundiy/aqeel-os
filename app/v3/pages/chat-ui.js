@@ -15,10 +15,10 @@ export const fillRing = (f, size = 16) => {
 };
 
 // ---------- where a chat came from: its tile and its name ----------
-const SRC = { api_server: ['globe', 'Web'], web: ['globe', 'Web'], cli: ['terminal', 'Code'], acp: ['terminal', 'Code'], telegram: ['send', 'Telegram'], whatsapp: ['phone', 'WhatsApp'], slack: ['slack', 'Slack'], discord: ['chat', 'Discord'], email: ['mail', 'Email'], cron: ['calendar', 'Schedule'], api_server_runs: ['calendar', 'Schedule'], webhook: ['link', 'Webhook'], oneshot: ['bolt', 'One run'], tool: ['bolt', 'Tool'], hermes_flow: ['bolt', 'Flow'], vulcan_delegate: ['users', 'Hand-off'] };
+const SRC = { api_server: ['globe', 'This app'], web: ['globe', 'This app'], cli: ['terminal', 'Code'], acp: ['terminal', 'Code'], telegram: ['send', 'Telegram'], whatsapp: ['phone', 'WhatsApp'], slack: ['slack', 'Slack'], discord: ['chat', 'Discord'], email: ['mail', 'Email'], cron: ['calendar', 'Schedule'], api_server_runs: ['calendar', 'Schedule'], webhook: ['link', 'Webhook'], oneshot: ['bolt', 'One run'], tool: ['bolt', 'Tool'], hermes_flow: ['bolt', 'Flow'], vulcan_delegate: ['users', 'Hand-off'] };
 export const AUTO = ['cron', 'api_server_runs', 'tool', 'acp', 'webhook', 'oneshot', 'hermes_flow', 'vulcan_delegate'];
 export const srcIcon = s => (SRC[s] || ['chat'])[0];
-export const srcName = s => (SRC[s] || [null, s ? String(s).replace(/[_-]+/g, ' ').replace(/^./, c => c.toUpperCase()) : 'Web'])[1];
+export const srcName = s => (SRC[s] || [null, s ? String(s).replace(/[_-]+/g, ' ').replace(/^./, c => c.toUpperCase()) : 'This app'])[1];
 export const srcTile = s => `<span class="icbox cx-src">${icon(srcIcon(s))}</span>`;
 
 // ---------- a tool step in plain words (run-status.js NAMES and the boards' step names) ----------
@@ -90,8 +90,9 @@ export function menu(btn, html, wire, o = {}) {
   (el.querySelector('[autofocus]') || el.querySelector('[aria-selected="true"]') || el.querySelector('input, button, a'))?.focus({ preventScroll: true });
   return el;
 }
-// a plain row in a menu: { label, sub, icon, on, note, more, danger, act }; more: it opens another menu; lead: markup before the label (an agent's avatar)
-export const row = (x, i) => `<button type="button" class="pop-item cx-mi${x.sub ? ' tall' : ''}${x.danger ? ' neg' : ''}" data-i="${i}"${x.on ? ' aria-selected="true"' : ''}${x.disabled ? ' disabled' : ''}>${x.lead || ''}${x.icon ? icon(x.icon) : ''}<span class="two"><span>${esc(x.label)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${x.note ? `<small class="note-r">${esc(x.note)}</small>` : ''}${x.on && x.check !== false ? icon('check', 'on') : ''}${x.more ? icon('right', 'chev') : ''}</button>`;
+// a plain row in a menu: { label, sub, icon, on, note, more, danger, act }; more: it opens another menu; lead: markup before the label (an agent's
+// avatar); end: markup after it (a state tag)
+export const row = (x, i) => `<button type="button" class="pop-item cx-mi${x.sub ? ' tall' : ''}${x.danger ? ' neg' : ''}" data-i="${i}"${x.on ? ' aria-selected="true"' : ''}${x.disabled ? ' disabled' : ''}>${x.lead || ''}${x.icon ? icon(x.icon) : ''}<span class="two"><span>${esc(x.label)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${x.note ? `<small class="note-r">${esc(x.note)}</small>` : ''}${x.end || ''}${x.on && x.check !== false ? icon('check', 'on') : ''}${x.more ? icon('right', 'chev') : ''}</button>`;
 // a menu of plain rows with headings and lines: items as A.popover takes them, plus sub lines
 export function listMenu(btn, items, o = {}) {
   const html = items.map((x, i) => x === '-' ? '<div class="pop-sep"></div>' : x.head ? `<div class="cmd-group">${esc(x.head)}</div>` : row(x, i)).join('');
