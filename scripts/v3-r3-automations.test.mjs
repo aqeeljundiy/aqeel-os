@@ -34,10 +34,11 @@ test('a task run shows the time it ended, the time of its outcome', () => {
   assert.match(src('automations-task.js'), /when\(x\.ended_at \|\| x\.started_at\)/);
 });
 
-test('the task board opens so the last column that needs you is in full view', () => {
+// 23 Dec 2026, the new version (approved drawing): the columns that need you no longer need a scroll, they are the first two
+test('the task board opens with the columns that need you in full view', () => {
   const k = src('kanban.js'), css = src('automations.css');
-  assert.match(k, /const openAt = bd =>/);
-  assert.match(k, /c\.dataset\.col === 'blocked' \|\| c\.dataset\.col === 'review'/);
+  assert.match(k, /const ORDER = \['blocked', 'review', /);
+  assert.match(k, /bd\.scrollLeft = sx \?\? 0;/);
   assert.match(css, /@media \(min-width: 640px\) and \(max-width: 1023px\) \{ \.au-board \{ grid-auto-columns: minmax\(200px, 1fr\); \} \}/, 'tablet columns are not narrower');
 });
 

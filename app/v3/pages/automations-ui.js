@@ -4,6 +4,7 @@ import { icon } from '../icons.js';
 import { esc } from '../fmt.js';
 import { toggle, btn } from '../ui.js';
 import { usd } from './lib.js';
+import { causeOf, accountHref, loginHref } from './needs.js';
 
 export const money = usd;
 // Restart Agents asks first (board "The question before Restart Agents", 23 Dec 2026): what stops, for how long, and what comes back by
@@ -14,6 +15,16 @@ export async function restartAgents(A) {
   const r = await A.act(null, () => A.ui('/gateway/restart', { body: {} })); if (r === undefined) return;
   A.toast(r?.waiting ? `Restarting as soon as ${r.waiting === 1 ? 'the reply in progress finishes' : r.waiting + ' replies in progress finish'}.` : 'Restarting the agents. They are back in about 25 seconds.');
 }
+// "Sign In Again" for words such as "Shop asked for a new sign-in.": the login those words name, opened on Logins, or the AI accounts; null when
+// the words name no sign-in or this person may not repair one. rows: the connections, read once by the page that needs them (23 Dec 2026)
+export function signInFor(A, text, rows = []) {
+  if (causeOf(text) !== 'signin') return null;
+  if (/\b(claude|anthropic|openai|chatgpt|codex|gemini|openrouter|ai account)\b/i.test(text)) return A.can('models') ? { label: 'Sign In Again', href: accountHref(A) } : null;
+  if (!A.can('abilities/logins')) return null;
+  const said = String(text).toLowerCase(), hit = rows.filter(x => [x.label, x.name, x.service].some(n => String(n || '').length > 2 && said.includes(String(n).toLowerCase())));
+  return { label: 'Sign In Again', href: loginHref(A, (hit.find(x => x.status === 'signin') || hit[0])?.key) };
+}
+export const readLogins = A => (A.can('abilities/logins') ? A.ui('/connections').then(d => d?.rows || [], () => []) : Promise.resolve([]));
 // the word "Saved." beside a switch or a choice that saved at once; it goes away by itself
 export function saidSaved(at, within = false) {
   if (!at) return;

@@ -51,8 +51,9 @@ test('the open chat on a phone has the bell and a left title; menu rows never re
 test('with several actions on a phone the bar shows only ⋯, the main action first in its sheet', () => {
   const f = src('frame.js');
   // 23 Dec 2026: only a page that asks for it keeps its main action beside ⋯ (Schedules, board "05 Before and After")
+  // 23 Dec 2026, the new version (approved drawing): the Task board keeps its plus beside ⋯ too
   assert.match(f, /const keep = main && fold && main\.matches\('\[data-keep-ph\]'\) \? main : null;/);
-  assert.deepEqual(readdirSync(new URL('../app/v3/pages/', import.meta.url)).filter(p => p.endsWith('.js') && src('pages/' + p).includes('data-keep-ph')), ['schedules.js']);
+  assert.deepEqual(readdirSync(new URL('../app/v3/pages/', import.meta.url)).filter(p => p.endsWith('.js') && src('pages/' + p).includes('data-keep-ph')), ['kanban.js', 'schedules.js']);
   assert.match(f, /const rest = \[main, \.\.\.acts\.filter\(k => k !== main\)\]/);
 });
 
