@@ -7,7 +7,7 @@
 // Data (old front end files.js): /hapi/files?path=, /hapi/files/read, /hapi/files/download, /hapi/files/stream,
 // /hapi/files/mkdir, /hapi/files/upload-stream, DELETE /hapi/files {path, recursive}.
 import { icon } from '../icons.js';
-import { esc, ago, bytes as size, plural, n0, whenLong, wordsLow } from '../fmt.js';
+import { esc, ago, bytes as size, plural, n0, whenLong } from '../fmt.js';
 import { head, btn, icbtn, card, empty, seg, sk, skHead, skLines, toggle } from '../ui.js';
 import { arr, wirePick } from './lib.js';
 import { md } from '../md.js';
@@ -29,7 +29,8 @@ const dlIcon = () => icon('upload').replace(/<path[\s\S]*<\/svg>$/, '<path d="M9
 const dlBtn = (href, small, iconOnly) => iconOnly ? `<a class="icbtn" href="${esc(href)}" aria-label="Download" title="Download">${dlIcon()}</a>` : `<a class="btn${small ? ' btn-sm' : ''}" href="${esc(href)}">${dlIcon()}<span>Download</span></a>`;
 const bytes = b => size(b).replace(',', '.');   // 1.1 MB in every language, like the rest of the page
 // "The reports folder in Donna's workspace holds six items."; a place itself is named by its own name
-export const folderSays = (where, folder, n) => `${folder ? `The ${folder} folder${where ? ` in ${where}` : ''}` : where.replace(/^./, c => c.toUpperCase())} ${n ? `holds ${wordsLow(n)} ${n === 1 ? 'item' : 'items'}` : 'is empty'}.`;
+// the headline and the line under it: "6 items in guldbrev" and "In Donna's workspace"
+export const folderSays = (where, folder, n) => [folder ? `${n ? plural(n, 'item') : 'Nothing'} in ${folder}` : n ? plural(n, 'item') : 'This folder is empty', where ? `In ${where}` : ''];
 const holds = n => (n ? plural(n, 'item') : 'Empty');
 const COUNT = new Map();   // folder path -> how many items it holds, for the Size column
 const fwhen = s => (s ? new Date(s * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
@@ -89,16 +90,17 @@ export async function render(A, r, el) {
     const gridHtml = l => `<div class="ag-fgrid">${l.map((f, i) => `<div class="ag-tile" data-row="${i}"><button class="ag-thumb" type="button" data-open="${i}" aria-label="Open ${esc(f.name)}">${kindOf(f) === 'image' && (f.size || 0) < 6e6 ? `<img src="${esc(url(A, id, f.path))}" alt="" loading="lazy">` : `<span class="ag-fk big" data-k="${kindOf(f)}">${icon(KIC[kindOf(f)])}</span>`}</button><div class="ag-tile-t"><span class="two"><span>${esc(f.name)}</span>${about(f)}</span>${moreBtn(f, i)}</div></div>`).join('')}</div>`;
     function draw() {
       const l = items(), tot = l.reduce((s, f) => s + (f.is_directory ? 0 : f.size || 0), 0);
-      const body = d.err ? empty(esc(d.err.status === 403 ? `${name}'s user cannot open this folder.` : d.err.status === 404 ? 'This folder does not exist.' : `Could not open this folder.`), esc(d.err.status === 403 ? 'It belongs to another user on the AI box.' : d.err.status === 404 ? 'It may have been moved or deleted.' : 'The AI box did not answer. Try again in a minute.'), 'warn', 'cau', `<div class="empty-act">${btn('Try Again', { attrs: 'data-again' })}${on && cur !== on[1] ? btn('Back to ' + esc(on[0]), { kind: 'ghost', attrs: `data-cd="${esc(on[1])}"` }) : ''}</div>`)
-        : !l.length ? (V.q ? empty(esc(`Nothing here is called ${V.q}.`), 'This looks only in this folder. Open a folder to look inside it.', 'search') : empty('This folder is empty.', 'Drop files here, or upload them.', 'folder', null, `<div class="empty-act">${btn('Upload', { icon: 'upload', attrs: 'data-upload' })}</div>`))
+      const body = d.err ? empty(esc(d.err.status === 403 ? `${name}'s user cannot open this folder` : d.err.status === 404 ? 'This folder does not exist' : `Could not open this folder`), esc(d.err.status === 403 ? 'It belongs to another user on the AI box' : d.err.status === 404 ? 'It may have been moved or deleted' : 'The AI box did not answer. Try again in a minute.'), 'warn', 'cau', `<div class="empty-act">${btn('Try Again', { attrs: 'data-again' })}${on && cur !== on[1] ? btn('Back to ' + esc(on[0]), { kind: 'ghost', attrs: `data-cd="${esc(on[1])}"` }) : ''}</div>`)
+        : !l.length ? (V.q ? empty(esc(`Nothing here is called ${V.q}`), 'This looks only in this folder. Open a folder to look inside it.', 'search') : empty('This folder is empty', 'Drop files here, or upload them', 'folder', null, `<div class="empty-act">${btn('Upload', { icon: 'upload', attrs: 'data-upload' })}</div>`))
           : V.view === 'grid' ? gridHtml(l) : tableHtml(l);
-      el.innerHTML = head(esc(d.err ? `Could not open ${here}.` : folderSays(placeLabel, inner, all.filter(f => V.hidden || !f.name.startsWith('.')).length)), esc(admin ? 'Every agent shares Home, Apps and Code projects. Workspace, Memory and Skills are the chosen agent\'s own.' : 'You see your own folder and the workspaces of the agents you can edit.'))
-        + toolsRow() + `<div class="ag-files"><nav class="card ag-places" aria-label="Places">${pl.map(x => x === '-' ? '<span class="ag-pl-sep">Shared by every agent.</span>' : `<button class="ag-pl" type="button" data-cd="${esc(x[1])}"${on === x ? ' aria-current="true"' : ''}>${icon(x[2])}<span>${esc(x[0])}</span></button>`).join('')}</nav>
+      const [says, inWhere] = d.err ? [`Could not open ${inner || here}`, inner && placeLabel ? `In ${placeLabel}` : ''] : folderSays(placeLabel, inner, all.filter(f => V.hidden || !f.name.startsWith('.')).length);
+      el.innerHTML = head(esc(says), esc(inWhere), admin ? 'Every agent shares Home, Apps and Code projects. Workspace, Memory and Skills are the chosen agent\'s own.' : 'You see your own folder and the workspaces of the agents you can edit.')
+        + toolsRow() + `<div class="ag-files"><nav class="card ag-places" aria-label="Places">${pl.map(x => x === '-' ? '<span class="ag-pl-sep">Shared by every agent</span>' : `<button class="ag-pl" type="button" data-cd="${esc(x[1])}"${on === x ? ' aria-current="true"' : ''}>${icon(x[2])}<span>${esc(x[0])}</span></button>`).join('')}</nav>
           <section class="card ag-fmain" id="ag-drop">
             <div class="ag-ftop"><nav class="ag-path" aria-label="Folder path">${crumbs.map(([t, pth], i) => `${i ? '<span class="sl" aria-hidden="true">/</span>' : ''}${i === crumbs.length - 1 ? `<span aria-current="page">${esc(t)}</span>` : `<button class="lnk-btn" type="button" data-cd="${esc(pth)}">${esc(t)}</button>`}`).join('') || '<span>/</span>'}</nav><span class="grow"></span>${ph ? view() : btn('Go to Folder', { icon: 'search', cls: 'btn-sm', attrs: 'data-goto' }) + btn('New Folder', { icon: 'folder', cls: 'btn-sm', attrs: 'data-mkdir' })}</div>
             <div class="ag-fbody">${body}</div>
-            ${!d.err && (l.length || !ph) ? `<div class="card-foot"><span>${l.length ? `${plural(l.length, 'item')}${tot ? ', ' + esc(bytes(tot)) : ''}.` : ''}</span><span class="grow"></span>${ph ? '' : `<span class="ag-hid"><span id="ag-hid-l">Show hidden files</span>${toggle(V.hidden, 'data-hidden aria-labelledby="ag-hid-l"')}</span>`}</div>` : ''}
-            <div class="ag-dropzone" aria-hidden="true">${icon('upload')}<b>Drop to upload.</b><span>Into ${esc(crumbs.map(x => x[0]).join(' / '))}.</span></div>
+            ${!d.err && (l.length || !ph) ? `<div class="card-foot"><span>${l.length ? `${plural(l.length, 'item')}${tot ? ', ' + esc(bytes(tot)) : ''}` : ''}</span><span class="grow"></span>${ph ? '' : `<span class="ag-hid"><span id="ag-hid-l">Show hidden files</span>${toggle(V.hidden, 'data-hidden aria-labelledby="ag-hid-l"')}</span>`}</div>` : ''}
+            <div class="ag-dropzone" aria-hidden="true">${icon('upload')}<b>Drop to upload</b><span>Into ${esc(crumbs.map(x => x[0]).join(' / '))}</span></div>
           </section></div>`;
       wirePick(el, '[data-seg="fview"]', v => { V.view = v; localStorage.setItem('aq3-files-view', v); draw(); });
       const q = el.querySelector('#ag-fq');
@@ -132,7 +134,7 @@ export async function render(A, r, el) {
       if (t.closest('[data-refresh]')) return again();
       if (t.closest('[data-goto]')) return goto();
       if (t.closest('[data-mkdir]')) return mkdir();
-      const sm = t.closest('[data-sortm]'); if (sm) return A.popover(sm, SORTS.map(([v, l]) => ({ label: l, on: V.sort === v, run: () => sortBy(v) })), { role: 'listbox', title: 'Sorted by.' });
+      const sm = t.closest('[data-sortm]'); if (sm) return A.popover(sm, SORTS.map(([v, l]) => ({ label: l, on: V.sort === v, run: () => sortBy(v) })), { role: 'listbox', title: 'Sorted by' });
       const shw = t.closest('#ag-show'); if (shw) return A.popover(shw, [{ head: 'Agents' }, ...list.map(a => ({ label: A.agentName(a), av: A.av(a, 20), note: a === 'default' ? 'Main agent' : A.agentTitle(a), on: a === id, run: () => go(a) }))], { role: 'listbox' });
       if (t.closest('[data-hidden]')) return hidden();
       const mn = t.closest('[data-menu]'); if (mn) return menu(mn, items()[+mn.dataset.menu]);
@@ -144,26 +146,26 @@ export async function render(A, r, el) {
       A.popover(b, [
         { label: 'Open', icon: f.is_directory ? 'folder' : 'eye', run: () => open(f) },
         ...(f.is_directory ? [] : [{ label: 'Download', av: dlIcon(), href: url(A, id, f.path) }]),
-        { label: 'Copy path', icon: 'copy', run: () => { navigator.clipboard?.writeText(f.path); A.toast('Path copied.'); } },
+        { label: 'Copy path', icon: 'copy', run: () => { navigator.clipboard?.writeText(f.path); A.toast('Path copied'); } },
         { label: `Ask ${A.agentName(id)} about it`, icon: 'chat', run: () => { localStorage.setItem(`draft:${id}:new`, `Look at ${f.path} and tell me what is in it.`); A.go(A.href('chat', id)); } },
         '-', { label: 'Delete', icon: 'trash', danger: true, run: () => remove(f) },
       ]);
     }
     async function remove(f) {
       if (!await A.confirm({ title: `Delete ${f.name}?`, body: f.is_directory ? 'The folder and everything in it are deleted from the AI box. This cannot be undone.' : 'It is deleted from the AI box. This cannot be undone.' })) return;
-      if (await A.act(null, () => A.h('/files', id, { method: 'DELETE', body: { path: f.path, recursive: !!f.is_directory } }), `${f.name} deleted.`) !== undefined) page(true);
+      if (await A.act(null, () => A.h('/files', id, { method: 'DELETE', body: { path: f.path, recursive: !!f.is_directory } }), `${f.name} deleted`) !== undefined) page(true);
     }
     async function goto() {
-      const v = await A.prompt({ title: 'Go to a folder.', label: 'Folder path, like ~/apps or /tmp', value: cur.replace(boxHome(A), '~'), yes: 'Go' });
+      const v = await A.prompt({ title: 'Go to a folder', label: 'Folder path, like ~/apps or /tmp', value: cur.replace(boxHome(A), '~'), yes: 'Go' });
       if (!v) return;
       let p = v.trim(); if (p === '~' || p.startsWith('~/')) p = boxHome(A) + p.slice(1); else if (!/^([a-zA-Z]:)?\//.test(p)) p = cur + '/' + p;
       cd(p.replace(/\/+$/, '') || '/');
     }
     async function mkdir() {
-      const v = await A.prompt({ title: 'New folder.', label: `Name, in ${crumbs.map(x => x[0]).join(' / ')}`, yes: 'Make Folder' });
+      const v = await A.prompt({ title: 'New folder', label: `Name, in ${crumbs.map(x => x[0]).join(' / ')}`, yes: 'Make Folder' });
       if (!v) return;
-      if (/[\\/]/.test(v)) { A.toast('A folder name cannot have a slash.', 'neg'); return; }
-      if (await A.act(null, () => A.h('/files/mkdir', id, { body: { path: cur + '/' + v.trim() } }), 'Folder made.') !== undefined) page(true);
+      if (/[\\/]/.test(v)) { A.toast('A folder name cannot have a slash', 'neg'); return; }
+      if (await A.act(null, () => A.h('/files/mkdir', id, { body: { path: cur + '/' + v.trim() } }), 'Folder made') !== undefined) page(true);
     }
     function pick() { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.onchange = () => i.files.length && upload([...i.files]); i.click(); }
     async function upload(files) {
@@ -173,11 +175,11 @@ export async function render(A, r, el) {
       const bar = document.createElement('div'); bar.className = 'ag-up'; fb.prepend(bar);
       let ok = 0;
       for (const [i, f] of files.entries()) {
-        bar.innerHTML = `<span class="two"><span>${esc(`Uploading ${f.name}.`)}</span><small>${i + 1} of ${files.length}, ${esc(bytes(f.size))}.</small></span><span class="ag-up-bar"><i style="width:${Math.round(i / files.length * 100)}%"></i></span>`;
+        bar.innerHTML = `<span class="two"><span>${esc(`Uploading ${f.name}`)}</span><small>${i + 1} of ${files.length}, ${esc(bytes(f.size))}</small></span><span class="ag-up-bar"><i style="width:${Math.round(i / files.length * 100)}%"></i></span>`;
         const fd = new FormData(); fd.append('path', cur + '/' + f.name); fd.append('overwrite', have.has(f.name) ? 'true' : 'false'); fd.append('file', f, f.name);
         try { await A.h('/files/upload-stream', id, { body: fd }); ok++; } catch (e) { A.toast(`${f.name}: ${e.message}`, 'neg'); }
       }
-      if (ok) A.toast(ok === 1 ? `${files[0].name} uploaded.` : `${n0(ok)} files uploaded.`);
+      if (ok) A.toast(ok === 1 ? `${files[0].name} uploaded` : `${n0(ok)} files uploaded`);
       page(true);
     }
   }
@@ -197,13 +199,13 @@ async function preview(A, r, el, id, path) {
   const i = files.findIndex(f => f.path.replace(/\\/g, '/') === path || f.name === fname), f = files[i] || { name: fname, path };
   const k = kindOf(f), to = n => files[n] && A.href('agents', 'files', 'view', files[n].path);
   const meta = [f.size != null && bytes(f.size), f.mtime && `changed ${whenLong(f.mtime).replace(/^./, c => c.toLowerCase())}`].filter(Boolean).join(', ');
-  el.innerHTML = `<section class="card ag-pv"><div class="ag-pv-head"><span class="ag-fk" data-k="${k}">${icon(KIC[k])}</span><span class="two"><span>${esc(f.name)}</span><small>${esc(meta ? meta + '.' : KLABEL[k] + '.')}${i >= 0 ? ` File ${i + 1} of ${files.length}.` : ''}</small></span>${ph ? '' : '<span class="grow"></span>'}
+  el.innerHTML = `<section class="card ag-pv"><div class="ag-pv-head"><span class="ag-fk" data-k="${k}">${icon(KIC[k])}</span><span class="two"><span>${esc(f.name)}</span><small>${esc(meta || KLABEL[k])}${i >= 0 ? `, file ${i + 1} of ${files.length}` : ''}</small></span>${ph ? '' : '<span class="grow"></span>'}
       <span class="ag-pv-acts">${files.length > 1 ? (ph ? `${to(i - 1) ? `<a class="icbtn" href="${to(i - 1)}" aria-label="Previous file" title="Previous file">${icon('left')}</a>` : `<button class="icbtn" type="button" disabled aria-label="Previous file">${icon('left')}</button>`}${to(i + 1) ? `<a class="icbtn" href="${to(i + 1)}" aria-label="Next file" title="Next file">${icon('right')}</a>` : `<button class="icbtn" type="button" disabled aria-label="Next file">${icon('right')}</button>`}`
         : (to(i - 1) ? `<a class="btn btn-sm" href="${to(i - 1)}" data-prev>${icon('left')}<span>Prev</span></a>` : `<button class="btn btn-sm" type="button" disabled>${icon('left')}<span>Prev</span></button>`) + (to(i + 1) ? `<a class="btn btn-sm" href="${to(i + 1)}" data-next><span>Next</span>${icon('right')}</a>` : `<button class="btn btn-sm" type="button" disabled><span>Next</span>${icon('right')}</button>`)) : ''}
       ${ph ? '<span class="grow"></span>' : ''}${dlBtn(url(A, id, f.path), true, ph)}${icbtn('trash', 'Delete ' + f.name, { attrs: 'data-del' })}</span></div>
     <div class="ag-stage" data-k="${k}">${sk(60, 200)}</div></section>`;
   const stage = el.querySelector('.ag-stage');
-  const cant = why => `<div class="empty"><span class="icbox">${icon(KIC[k])}</span><b>${esc(`This file cannot be shown here.`)}</b><small>${esc(why)}</small><div class="empty-act">${dlBtn(url(A, id, f.path))}</div></div>`;
+  const cant = why => `<div class="empty"><span class="icbox">${icon(KIC[k])}</span><b>${esc(`This file cannot be shown here`)}</b><small>${esc(why)}</small><div class="empty-act">${dlBtn(url(A, id, f.path))}</div></div>`;
   try {
     if (k === 'image') stage.innerHTML = `<img class="ag-pv-img" src="${esc(url(A, id, f.path))}" alt="${esc(f.name)}">`;
     else if (k === 'video') stage.innerHTML = `<video class="ag-pv-media" src="${esc(url(A, id, f.path, 'stream'))}" controls playsinline></video>`;
@@ -211,15 +213,15 @@ async function preview(A, r, el, id, path) {
     else if (k === 'pdf') { const res = await A.api(url(A, id, f.path), { raw: true }); const b = await res.blob(); if (!r.alive()) return; const u = URL.createObjectURL(new Blob([b], { type: 'application/pdf' })); stage.innerHTML = `<iframe class="ag-pv-pdf" src="${u}" title="${esc(f.name)}"></iframe>`; }
     else if (k === 'md' || k === 'code' || (f.size || 0) < 512e3) {
       const t = await readText(A, id, f.path); if (!r.alive()) return;
-      if (k !== 'md' && k !== 'code' && /\uFFFD/.test(t.slice(0, 2000))) stage.innerHTML = cant('It is not text, and this browser cannot open its kind of file.');
+      if (k !== 'md' && k !== 'code' && /\uFFFD/.test(t.slice(0, 2000))) stage.innerHTML = cant('It is not text, and this browser cannot open its kind of file');
       else stage.dataset.k = k === 'md' ? 'md' : 'code', stage.innerHTML = k === 'md' ? `<article class="md ag-pv-doc">${md(t)}</article>` : `<pre class="ag-pv-code">${esc(t.length > 400000 ? t.slice(0, 400000) + '\n' : t)}</pre>`;
     } else stage.innerHTML = cant(`It is ${bytes(f.size)}, too big to show. Download it to open it.`);
-  } catch (e) { if (r.alive()) stage.innerHTML = cant(e.message || 'The AI box did not answer.'); }
+  } catch (e) { if (r.alive()) stage.innerHTML = cant(e.message || 'The AI box did not answer'); }
   const keys = e => { if (e.target.closest('input, textarea')) return; if (e.key === 'ArrowLeft' && to(i - 1)) A.go(to(i - 1)); if (e.key === 'ArrowRight' && to(i + 1)) A.go(to(i + 1)); };
   addEventListener('keydown', keys);
   el.querySelector('[data-del]').onclick = async () => {
     if (!await A.confirm({ title: `Delete ${f.name}?`, body: 'It is deleted from the AI box. This cannot be undone.' })) return;
-    if (await A.act(null, () => A.h('/files', id, { method: 'DELETE', body: { path: f.path, recursive: false } }), `${f.name} deleted.`) !== undefined) A.go(to(i + 1) || to(i - 1) || A.href('agents', 'files'));
+    if (await A.act(null, () => A.h('/files', id, { method: 'DELETE', body: { path: f.path, recursive: false } }), `${f.name} deleted`) !== undefined) A.go(to(i + 1) || to(i - 1) || A.href('agents', 'files'));
   };
   return () => removeEventListener('keydown', keys);
 }

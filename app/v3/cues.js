@@ -22,7 +22,7 @@ export const KINDS = {
   bluebubbles: ['iMessage (BlueBubbles)', 'imessage', '#34c759', 'other'], ntfy: ['ntfy', 'ntfy', '#317f6f', 'other'],
   irc: ['IRC', 'liberadotchat', '#e0409f', 'other'], webhook: ['Webhooks', '@link', NIGHT, 'other'], api_server: ['API server', '@settings', NIGHT, 'other'],
 };
-export const GROUPS = [['most', 'Chat apps people use most.'], ['team', 'Team chat.'], ['asia', 'Chat apps in Asia.'], ['other', 'Other ways in.']];
+export const GROUPS = [['most', 'Chat apps people use most'], ['team', 'Team chat'], ['asia', 'Chat apps in Asia'], ['other', 'Other ways in']];
 // where a chat came from (the engine's source) to its channel kind
 const SRC = { api_server: 'web', web: 'web', telegram: 'telegram', whatsapp: 'whatsapp', whatsapp_cloud: 'whatsapp_cloud', slack: 'slack', discord: 'discord', email: 'email', kirimdev: 'kirimdev' };
 export const kindOf = src => SRC[src] || (KINDS[src] ? src : '');

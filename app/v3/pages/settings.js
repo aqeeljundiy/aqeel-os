@@ -9,7 +9,7 @@
 // /ui/install, POST /ui/install/{address,timezone,online-code,hosts,auto-update,maintenance,cadence-rule,supervision},
 // /ui/mail (PUT), POST /ui/mail/test, /ui/notify-settings (PUT), /ui/cloud-fixer (PUT), POST /ui/cloud-fixer/test.
 import { icon } from '../icons.js';
-import { esc, words, wordsLow, when } from '../fmt.js';
+import { esc, words, wordsLow, when, alone, plural } from '../fmt.js';
 import { head, btn, icbtn, toggle, empty, skHead, sk, tag, seg, field, fold, saveBar, stateCard, didNotLoad, tryAgain } from '../ui.js';
 import { lower, dot } from './lib.js';
 import { brandLogo } from '../cues.js';
@@ -38,34 +38,34 @@ const SAY = {
   'security.redact_secrets': v => (v ? 'hides keys' : 'does not hide keys'), 'security.approval': v => ({ 'Ask first': 'asks before commands', 'Ask for risky ones': 'asks for risky commands', Off: 'never asks' }[v] || ''),
 };
 // list: [[key, the value in words]]
-export const groupLine = list => { const l = list.filter(([k, v]) => SAY[k] && v != null).map(([k, v]) => SAY[k](v)).filter(Boolean).slice(0, 2).join(', '); return l ? l.charAt(0).toUpperCase() + l.slice(1) + '.' : ''; };
-// "One of Ada's settings is not the default."
-export const defaultsTitle = (name, n) => (n ? `${words(n)} of ${name}’s settings ${n === 1 ? 'is' : 'are'} not the default.` : `All of ${name}’s settings are the default.`);
-// "Four of Ada's settings match “memory”." when all are the agent's, else "One setting matches “summary”."
-export const matchTitle = (q, name, own, install) => { const n = own + install; return !n ? `No setting matches “${q}”.` : own && !install ? `${words(n)} of ${name}’s settings ${n === 1 ? 'matches' : 'match'} “${q}”.` : `${words(n)} ${n === 1 ? 'setting matches' : 'settings match'} “${q}”.`; };
+export const groupLine = list => { const l = list.filter(([k, v]) => SAY[k] && v != null).map(([k, v]) => SAY[k](v)).filter(Boolean).slice(0, 2).join(', '); return l ? l.charAt(0).toUpperCase() + l.slice(1) : ''; };
+// ["1 setting is not the default", "Ada’s settings"]
+export const defaultsTitle = (name, n) => [n ? `${plural(n, 'setting')} ${n === 1 ? 'is' : 'are'} not the default` : 'Every setting is the default', `${name}’s settings`];
+// ["4 settings match “memory”", "In Ada’s settings"]
+export const matchTitle = (q, name, own, install) => { const n = own + install; return [`${n ? plural(n, 'setting') : 'No setting'} ${n > 1 ? 'match' : 'matches'} “${q}”`, !n ? '' : !install ? `In ${name}’s settings` : own ? `${own} for ${name} and ${install} for the whole install` : 'In the settings of the whole install']; };
 // a fixer account works when it is connected and its last test did not fail; an older server that sends no state only knows the sign-in
 export const cfState = x => (x.state ? x.state !== 'none' : x.signedIn) ? (x.testOk === false ? 'bad' : x.state === 'limit' ? 'limit' : 'works') : x.signedIn ? 'connect' : 'signin';
 export function cloudTitle(list, short) {
   const n = list.length, k = list.filter(x => /works|limit/.test(cfState(x))).length, w = short ? 'accounts' : 'cloud fixer accounts';
-  if (!n) return short ? 'No account yet.' : 'The cloud fixer has no account yet.';
-  if (n === 1) return k ? (short ? 'Its account works.' : 'The cloud fixer’s account works.') : (short ? 'Its account does not work yet.' : 'The cloud fixer’s account does not work yet.');
-  return k === n ? `All ${wordsLow(n)} ${w} work.` : !k ? `None of the ${wordsLow(n)} ${w} works.` : `${words(k)} of ${wordsLow(n)} ${w} ${k === 1 ? 'works' : 'work'}.`;
+  if (!n) return short ? 'No account yet' : 'The cloud fixer has no account yet';
+  if (n === 1) return k ? (short ? 'Its account works' : 'The cloud fixer’s account works') : (short ? 'Its account does not work yet' : 'The cloud fixer’s account does not work yet');
+  return k === n ? `All ${wordsLow(n)} ${w} work` : !k ? `None of the ${wordsLow(n)} ${w} works` : `${words(k)} of ${wordsLow(n)} ${w} ${k === 1 ? 'works' : 'work'}`;
 }
 // settings that live on another page, found by the same search: a short fixed list, never a search of the whole app
 const PAGES = [
-  ['agents/memory', 'note', n => `What ${n} remembers.`, 'Its notes are on Memory.', 'Open Memory', 'memory notes facts remembers'],
-  ['box/overview', 'server', () => 'How much memory the server uses.', 'Memory, disk, backups and restarts are on the AI box pages.', 'Open the AI Box', 'memory disk backups restarts server ai box'],
-  ['system/teams', 'bell', () => 'Where the summary goes.', 'It goes where alerts go, set on Teams.', 'Open Teams', 'summary alerts teams whatsapp telegram'],
-  ['system/usage', 'pulse', () => 'What each agent may spend.', 'Budgets and costs are on Usage.', 'Open Usage', 'usage cost costs budget tokens limit spend'],
-  ['system/people', 'users', () => 'Who may do what.', 'Roles, invites and limits are on People.', 'Open People', 'people roles invites limits access password'],
-  ['system/keys', 'key', () => 'Keys of other services.', 'They are on Keys and secrets.', 'Open Keys', 'keys secrets api tokens'],
-  ['models', 'cpu', () => 'The accounts the agents use.', 'Accounts and their order are on Models.', 'Open Models', 'models accounts sign-in fallback'],
+  ['agents/memory', 'note', n => `What ${n} remembers`, 'Its notes are on Memory', 'Open Memory', 'memory notes facts remembers'],
+  ['box/overview', 'server', () => 'How much memory the server uses', 'Memory, disk, backups and restarts are on the AI box pages', 'Open the AI Box', 'memory disk backups restarts server ai box'],
+  ['system/teams', 'bell', () => 'Where the summary goes', 'It goes where alerts go, set on Teams', 'Open Teams', 'summary alerts teams whatsapp telegram'],
+  ['system/usage', 'pulse', () => 'What each agent may spend', 'Budgets and costs are on Usage', 'Open Usage', 'usage cost costs budget tokens limit spend'],
+  ['system/people', 'users', () => 'Who may do what', 'Roles, invites and limits are on People', 'Open People', 'people roles invites limits access password'],
+  ['system/keys', 'key', () => 'Keys of other services', 'They are on Keys and secrets', 'Open Keys', 'keys secrets api tokens'],
+  ['models', 'cpu', () => 'The accounts the agents use', 'Accounts and their order are on Models', 'Open Models', 'models accounts sign-in fallback'],
 ];
 const TZ = (() => { try { return Intl.supportedValuesOf('timeZone'); } catch (e) { return ['Asia/Jakarta', 'Asia/Singapore', 'Europe/Stockholm', 'Europe/London', 'America/New_York', 'UTC']; } })();
 
 export async function render(A, r, el) {
   await A.css('system');
-  if (!A.isAdmin()) { el.innerHTML = `<div class="card">${empty('Only admins change settings.', 'Your own profile and password are under your name, bottom left.', 'settings')}</div>`; return; }
+  if (!A.isAdmin()) { el.innerHTML = `<div class="card">${empty('Only admins change settings', 'Your own profile and password are under your name, bottom left', 'settings')}</div>`; return; }
   let agent = A.agents.includes(sessionStorage.getItem('aq3-set-agent')) ? sessionStorage.getItem('aq3-set-agent') : (A.agents[0] || 'default');
   let cat = sessionStorage.getItem('aq3-set-cat') || '', adv = localStorage.getItem('aq3-set-adv') === '1', q = '';
   let S = {}, C = {}, DEF = {}, I = null, M = null, N = null, CF = null, EU = null, MO = [], err = null, saveT, qt = 0, bar = null;
@@ -96,11 +96,11 @@ export async function render(A, r, el) {
   const now = k => { const v = get(C, k); return v === undefined ? get(DEF, k) : v; };
   const differs = f => get(C, f.k) !== undefined && get(DEF, f.k) !== undefined && !same(get(C, f.k), get(DEF, f.k));
   const mailOk = () => !!M && !M._err && (M.mode === 'smtp' ? !!(M.host && M.user) : true);
-  const ownLine = id => id === 'install' ? (!I || I._err ? 'Did not load.' : `${esc(host(I))}, ${esc(city(I))} time.`)
-    : id === 'mail' ? (!M || M._err ? 'Did not load.' : !mailOk() ? 'Not set up yet.' : M.mode === 'smtp' ? `Goes out through ${esc(M.user)}.` : 'Goes out from the server itself.')
-    : id === 'summary' ? (!N || N._err ? 'Did not load.' : N.daily ? 'On.' : 'Off.') : !CF || CF._err ? 'Did not load.' : cloudTitle(CF.rows || [], true);
-  const ownTitle = id => id === 'install' ? installTitle(I) : id === 'mail' ? (!M || M._err ? didNotLoad('Email settings') : !mailOk() ? 'Email has no mail account yet.' : M.mode === 'smtp' ? `Email goes out through ${esc(M.user)}.` : 'Email goes out from the server itself, and may land in spam.')
-    : id === 'summary' ? (!N || N._err ? didNotLoad('The evening summary') : N.daily ? 'A summary goes out every evening.' : 'No summary goes out in the evening.') : !CF || CF._err ? didNotLoad('The cloud fixer') : cloudTitle(CF.rows || []);
+  const ownLine = id => id === 'install' ? (!I || I._err ? 'Did not load' : `${esc(host(I))}, ${esc(city(I))} time`)
+    : id === 'mail' ? (!M || M._err ? 'Did not load' : !mailOk() ? 'Not set up yet' : M.mode === 'smtp' ? `Goes out through ${esc(M.user)}` : 'Goes out from the server itself')
+    : id === 'summary' ? (!N || N._err ? 'Did not load' : N.daily ? 'On' : 'Off') : !CF || CF._err ? 'Did not load' : cloudTitle(CF.rows || [], true);
+  const ownTitle = id => id === 'install' ? installTitle(I) : id === 'mail' ? (!M || M._err ? didNotLoad('Email settings') : !mailOk() ? 'Email has no mail account yet' : M.mode === 'smtp' ? `Email goes out through ${esc(M.user)}` : 'Email goes out from the server itself, and may land in spam')
+    : id === 'summary' ? (!N || N._err ? didNotLoad('The evening summary') : N.daily ? 'A summary goes out every evening' : 'No summary goes out in the evening') : !CF || CF._err ? didNotLoad('The cloud fixer') : cloudTitle(CF.rows || []);
   const draw = () => {
     const F = fields(), nm = esc(A.agentName(agent)), ph = A.phone(), groups = [...new Set(F.map(f => f.group))];
     const own = OWN.find(x => x[0] === cat);
@@ -108,42 +108,42 @@ export async function render(A, r, el) {
     const inOwn = OWN.find(x => x[0] === cat), diff = F.filter(differs), listing = ph && list && !q;
     // one group: its name, what it is set to now, how many settings it has
     const G = [...groups.map(g => { const gf = F.filter(f => f.group === g); return [g, g, esc(groupLine(gf.map(f => [f.k, word(f.k, now(f.k))]))), gf.length, gf.some(differs)]; }), null, ...OWN.map(([id, l]) => [id, l, ownLine(id)])];
-    const two = ([, l, say, , ch]) => `<span class="two"><span>${esc(l)}</span>${say || ch ? `<small>${say}${ch ? ' <span class="sy-ch">Changed.</span>' : ''}</small>` : ''}</span>`;
+    const two = ([, l, say, , ch]) => `<span class="two"><span>${esc(l)}</span>${say || ch ? `<small>${say}${ch ? ' <span class="sy-ch">Changed</span>' : ''}</small>` : ''}</span>`;
     const half = (l, f) => l.map(x => f(x)).join(''), mine = G.slice(0, groups.length), whole = G.slice(groups.length + 1);
     const open = x => `<button type="button" data-cat="${esc(x[0])}" aria-current="${x[0] === cat && !q}">${two(x)}${x[3] ? `<span class="count">${x[3]}</span>` : ''}</button>`;
     const go = l => `<section class="card sy-grps">${half(l, x => `<button type="button" data-cat="${esc(x[0])}">${two(x)}${x[3] ? `<span class="count">${x[3]}</span>` : ''}${icon('right', 'chev')}</button>`)}</section>`;
     const failed = () => stateCard('', `${esc(whyNot(err))} Nothing was changed, and ${nm} keeps working with the settings it has.`, tryAgain());
-    let title, sub, main;
+    let title, sub, main, how = '';
     const about = 'Each agent has its own settings. Changes save as you make them; the engine picks them up on the next message.';
     if (q) {
       const has = t => lower(t).includes(q), hit = F.filter(f => has(f.k + ' ' + (f.description || '') + ' ' + f.group));
       const inst = I && !I._err ? installRows(A, I, EU).filter(x => has(`${x.t} ${x.s}`)) : [], sum = N && !N._err && has('Send a summary every evening. One message with what aqeelOS did by itself that day.');
       const ml = M && !M._err && has(`How email goes out. Email sending mail smtp test ${M.user || ''}`), cl = CF && !CF._err && has('Cloud fixer accounts. The cloud fixer repairs aqeelOS’s own code.');
       const pages = q.length < 3 ? [] : PAGES.filter(p => A.can(p[0]) && has.call(null, `${p[2](A.agentName(agent))} ${p[5]}`));
-      title = matchTitle(esc(q), nm, hit.length, inst.length + (sum ? 1 : 0) + (ml ? 1 : 0) + (cl ? 1 : 0)); sub = about;
+      [title, sub] = matchTitle(esc(q), nm, hit.length, inst.length + (sum ? 1 : 0) + (ml ? 1 : 0) + (cl ? 1 : 0)); how = about;
       const openRow = (t, s, id) => `<div class="sy-set in"><span class="two"><span>${t}</span><small>${s}</small></span><span class="ctl">${btn('Open', { attrs: `data-cat="${id}"` })}</span></div>`;
-      const cards = [...[...new Set(hit.map(f => f.group))].map(g => box(`${nm}, ${esc(g)}.`, hit.filter(f => f.group === g).map(setRow).join(''), { flush: true })),
-        inst.length ? box('The whole install, This install.', inst.map(instRow).join(''), { flush: true }) : '', ml ? box('The whole install, Email sending.', openRow('How email goes out.', ownLine('mail'), 'mail'), { flush: true }) : '',
-        sum ? box('The whole install, Evening summary.', summaryRow(N, false), { flush: true }) : '', cl ? box('The whole install, Cloud fixer.', openRow('Cloud fixer accounts.', ownLine('cloud'), 'cloud'), { flush: true }) : ''].join('');
-      main = (cards || pages.length ? cards : `<section class="card">${empty(`No setting matches “${esc(q)}”.`, 'Try one word, like memory or model. Advanced settings show with the Advanced switch.', 'search')}</section>`)
-        + (pages.length ? box('On other pages.', rows(pages.map(p => ({ lead: lead(p[1]), main: esc(p[2](A.agentName(agent))), sub: esc(p[3]), right: btn(p[4], { href: A.href(...p[0].split('/')) }) })), { cls: 'sy-mid' }), { flush: true }) : '');
-    } else if (listing) { title = err ? `${nm}’s settings did not load.` : defaultsTitle(nm, diff.length); sub = ''; }
+      const cards = [...[...new Set(hit.map(f => f.group))].map(g => box(`${nm}, ${esc(g)}`, hit.filter(f => f.group === g).map(setRow).join(''), { flush: true })),
+        inst.length ? box('The whole install, This install', inst.map(instRow).join(''), { flush: true }) : '', ml ? box('The whole install, Email sending', openRow('How email goes out', ownLine('mail'), 'mail'), { flush: true }) : '',
+        sum ? box('The whole install, Evening summary', summaryRow(N, false), { flush: true }) : '', cl ? box('The whole install, Cloud fixer', openRow('Cloud fixer accounts', ownLine('cloud'), 'cloud'), { flush: true }) : ''].join('');
+      main = (cards || pages.length ? cards : `<section class="card">${empty(`No setting matches “${esc(q)}”`, 'Try one word, like memory or model. Advanced settings show with the Advanced switch.', 'search')}</section>`)
+        + (pages.length ? box('On other pages', rows(pages.map(p => ({ lead: lead(p[1]), main: esc(p[2](A.agentName(agent))), sub: esc(p[3]), right: btn(p[4], { href: A.href(...p[0].split('/')) }) })), { cls: 'sy-mid' }), { flush: true }) : '');
+    } else if (listing) { [title, sub] = err ? [`${nm}’s settings did not load`, 'The settings of the whole install still work'] : defaultsTitle(nm, diff.length); }
     else if (inOwn) {
-      title = ownTitle(cat); sub = cat === 'install' && I && !I._err ? 'Settings for the whole install, not one agent. Some take effect after aqeelOS restarts; it says so when they do.' : cat === 'cloud' ? 'The cloud fixer repairs aqeelOS’s own code.' : '';
+      title = ownTitle(cat); sub = cat === 'install' && I && !I._err ? `On ${esc(city(I))} time` : ''; how = cat === 'install' && I && !I._err ? 'Settings for the whole install, not one agent. Some take effect after aqeelOS restarts; it says so when they do.' : cat === 'cloud' ? 'The cloud fixer repairs aqeelOS’s own code.' : '';
       const x = { install: I, mail: M, summary: N, cloud: CF }[cat];
       main = !x || x._err ? stateCard('', `${esc(whyNot(x?._err))} Nothing was changed.`, tryAgain())
         : cat === 'install' ? installCard(A, I, EU) : cat === 'mail' ? mailCard(M, mailNow(), mailOk()) : cat === 'summary' ? `<section class="card">${summaryRow(N, true)}</section>` : cloudCard(A, CF);
-    } else if (err) { title = `${nm}’s settings did not load.`; sub = 'The settings of the whole install still work.'; main = failed(); }
+    } else if (err) { title = `${nm}’s settings did not load`; sub = 'The settings of the whole install still work'; main = failed(); }
     else {
       const gf = F.filter(f => f.group === cat), gd = gf.filter(f => diff.includes(f));
-      title = `${esc(cat)} settings for ${nm}.`; sub = about;
-      main = box(`${esc(cat)}.`, gf.map(setRow).join(''), { flush: true, foot: `<span>Changes save as you make them. ${gd.length ? `${gd.length === 1 ? 'One differs' : words(gd.length) + ' differ'} from the engine’s default.` : 'All are the engine’s default.'}</span>${gd.length ? `<span class="grow"></span>${btn('Reset All', { attrs: 'id="s-reset"' })}` : ''}` });
+      title = `${nm}’s ${esc(/^[A-Z][a-z]/.test(cat) ? cat[0].toLowerCase() + cat.slice(1) : cat)} settings`; sub = 'Changes save as you make them'; how = about;
+      main = box(`${esc(cat)}`, gf.map(setRow).join(''), { flush: true, foot: `<span>Changes save as you make them. ${gd.length ? `${gd.length === 1 ? 'One differs' : words(gd.length) + ' differ'} from the engine’s default.` : 'All are the engine’s default.'}</span>${gd.length ? `<span class="grow"></span>${btn('Reset All', { attrs: 'id="s-reset"' })}` : ''}` });
     }
     const curL = inOwn ? inOwn[1] : cat;
-    const body = listing ? `${err ? '' : `<div class="sy-catrow">${advSw()}</div>`}${groupTitle(A.agentName(agent) + '.')}${err ? failed() : go(mine)}${groupTitle('The whole install.')}${go(whole)}`
+    const body = listing ? `${err ? '' : `<div class="sy-catrow">${advSw()}</div>`}${groupTitle(A.agentName(agent))}${err ? failed() : go(mine)}${groupTitle('The whole install')}${go(whole)}`
       : ph ? `<div class="sy-cfg"><div class="sy-catrow">${pick('cat', q ? 'Pick a group' : curL, { cls: 'sy-fill', attrs: 'aria-label="Setting group"' })}${advSw()}</div><div class="stack">${main}</div></div>`
-      : `<div class="sy-cfg"><nav class="sy-cats" aria-label="Setting groups">${advSw()}<h3>${nm}.</h3>${err ? `<button type="button" data-cat="-" aria-current="${!inOwn && !q}"><span class="two"><span>All settings</span></span></button>` : half(mine, open)}<h3>The whole install.</h3>${half(whole, open)}</nav><div class="stack">${main}</div></div>`;
-    el.innerHTML = head(title, sub) + tools(!!inOwn && !q && !listing) + body;
+      : `<div class="sy-cfg"><nav class="sy-cats" aria-label="Setting groups">${advSw()}<h3>${nm}</h3>${err ? `<button type="button" data-cat="-" aria-current="${!inOwn && !q}"><span class="two"><span>All settings</span></span></button>` : half(mine, open)}<h3>The whole install</h3>${half(whole, open)}</nav><div class="stack">${main}</div></div>`;
+    el.innerHTML = head(title, sub, how) + tools(!!inOwn && !q && !listing) + body;
     A.crumb(inOwn && !q && !listing ? inOwn[1] : null);
     // on a phone the way back from a group of the whole install is the list, which has the same address as the group
     if (ph) document.querySelector('#crumb .crumb-back')?.addEventListener('click', e => { e.preventDefault(); list = true; q = ''; draw(); scrollTo(0, 0); });
@@ -162,11 +162,11 @@ export async function render(A, r, el) {
     else ctl = `<input class="input" id="${id}" data-k="${esc(f.k)}" data-t="str" value="${esc(v ?? '')}" placeholder="${esc(d ?? 'Not set')}">`;
     const wide = /textarea/.test(ctl), inl = f.type === 'boolean' || /class="input num"/.test(ctl);
     // the sentence leads; the raw key ("agent.max_turns") is only in the tooltip and the search, never a label
-    return `<div class="sy-set${wide ? ' wide' : ''}${inl ? ' in' : ''}${changed ? ' changed' : ''}" title="${esc(f.k)}"><span class="two"><span>${esc(dot(f.description ? f.description.split(/(?<=\.)\s/)[0] : pretty(f.k)))}</span>${changed ? `<small><button type="button" class="txtbtn" data-reset="${esc(f.k)}">Reset to ${esc(fmtVal(word(f.k, d)))}</button></small>` : ''}</span><span class="ctl">${ctl}</span></div>`;
+    return `<div class="sy-set${wide ? ' wide' : ''}${inl ? ' in' : ''}${changed ? ' changed' : ''}" title="${esc(f.k)}"><span class="two"><span>${esc(alone(f.description ? f.description.split(/(?<=\.)\s/)[0] : pretty(f.k)))}</span>${changed ? `<small><button type="button" class="txtbtn" data-reset="${esc(f.k)}">Reset to ${esc(fmtVal(word(f.k, d)))}</button></small>` : ''}</span><span class="ctl">${ctl}</span></div>`;
   };
   const save = async (k, v, msg) => {
     const prev = get(C, k); set(C, k, v);
-    try { await A.h('/config', agent, { method: 'PUT', body: { config: C } }); A.toast(msg || `Saved for ${A.agentName(agent)}.`); }
+    try { await A.h('/config', agent, { method: 'PUT', body: { config: C } }); A.toast(msg || `Saved for ${A.agentName(agent)}`); }
     catch (e) { set(C, k, prev); A.toast(e.message, 'neg'); }
     draw();
   };
@@ -176,39 +176,39 @@ export async function render(A, r, el) {
     const cm = t.closest('[data-cfmenu]'); if (cm) return cfMenu(A, cm, CF, again);
     const cn = t.closest('[data-cfjoin]'); if (cn) return cfJoin(A, CF, cn.dataset.cfjoin, again);
     if (t.closest('#s-yaml')) return yaml(A, agent, load);
-    const um = t.closest('[data-seg="upd"] [data-v]'); if (um && um.getAttribute('aria-selected') !== 'true') { const mode = um.dataset.v; if (await A.act(null, () => A.ui('/engine-updates/mode', { body: { mode } }), mode === 'off' ? 'Automatic updates are off.' : mode === 'ask' ? 'aqeelOS asks first.' : 'Adaptive updates are on.') !== undefined) { EU = { ...EU, mode }; draw(); } return; }
+    const um = t.closest('[data-seg="upd"] [data-v]'); if (um && um.getAttribute('aria-selected') !== 'true') { const mode = um.dataset.v; if (await A.act(null, () => A.ui('/engine-updates/mode', { body: { mode } }), mode === 'off' ? 'Automatic updates are off' : mode === 'ask' ? 'aqeelOS asks first' : 'Adaptive updates are on') !== undefined) { EU = { ...EU, mode }; draw(); } return; }
     const a = t.closest('#s-adv'); if (a) { adv = !adv; localStorage.setItem('aq3-set-adv', adv ? '1' : '0'); return draw(); }
     const sw = t.closest('.sw[data-t="bool"]'); if (sw) return save(sw.dataset.k, sw.getAttribute('aria-checked') !== 'true');
-    const rs = t.closest('[data-reset]'); if (rs) return save(rs.dataset.reset, structuredClone(get(DEF, rs.dataset.reset)), 'Back to the engine’s default.');
+    const rs = t.closest('[data-reset]'); if (rs) return save(rs.dataset.reset, structuredClone(get(DEF, rs.dataset.reset)), 'Back to the engine’s default');
     if (t.closest('#s-reset')) {
       const gd = fields().filter(f => f.group === cat && differs(f));
-      if (!await A.confirm({ title: `Reset ${gd.length === 1 ? 'one setting' : wordsLow(gd.length) + ' settings'} in ${cat}?`, body: `They go back to the engine’s default for ${A.agentName(agent)}.`, yes: 'Reset', no: 'Keep', danger: false })) return;
+      if (!await A.confirm({ title: `Reset ${gd.length === 1 ? 'one setting' : wordsLow(gd.length) + ' settings'} in ${cat}?`, body: `They go back to the engine’s default for ${A.agentName(agent)}`, yes: 'Reset', no: 'Keep', danger: false })) return;
       const prev = structuredClone(C); gd.forEach(f => set(C, f.k, structuredClone(get(DEF, f.k))));
-      try { await A.h('/config', agent, { method: 'PUT', body: { config: C } }); A.toast('Reset to the engine’s default.'); } catch (x) { C = prev; A.toast(x.message, 'neg'); }
+      try { await A.h('/config', agent, { method: 'PUT', body: { config: C } }); A.toast('Reset to the engine’s default'); } catch (x) { C = prev; A.toast(x.message, 'neg'); }
       return draw();
     }
     const ia = t.closest('[data-inst]'); if (ia) return install(A, ia, I, load);
-    if (t.closest('#m-test')) { if (mailChanges()) return A.toast('Save the change first. The test uses what is saved.', 'neg'); const to = el.querySelector('#m-to')?.value.trim(); if (!to) return A.toast('Type an address to send the test to.', 'neg'); return A.act(t.closest('#m-test'), () => A.ui('/mail/test', { method: 'POST', body: { to } }), 'Test sent. Check the inbox and the spam folder.'); }
-        const ns = t.closest('#n-daily'); if (ns) { const on = ns.getAttribute('aria-checked') !== 'true'; if (await A.act(ns, () => A.ui('/notify-settings', { method: 'PUT', body: { daily: on } }), on ? 'The evening summary is on.' : 'The evening summary is off.') !== undefined) { N = { ...N, daily: on }; draw(); } }
+    if (t.closest('#m-test')) { if (mailChanges()) return A.toast('Save the change first. The test uses what is saved.', 'neg'); const to = el.querySelector('#m-to')?.value.trim(); if (!to) return A.toast('Type an address to send the test to', 'neg'); return A.act(t.closest('#m-test'), () => A.ui('/mail/test', { method: 'POST', body: { to } }), 'Test sent. Check the inbox and the spam folder.'); }
+        const ns = t.closest('#n-daily'); if (ns) { const on = ns.getAttribute('aria-checked') !== 'true'; if (await A.act(ns, () => A.ui('/notify-settings', { method: 'PUT', body: { daily: on } }), on ? 'The evening summary is on' : 'The evening summary is off') !== undefined) { N = { ...N, daily: on }; draw(); } }
   });
   el.addEventListener('change', e => {
     const x = e.target.closest('[data-k]'); if (!x || x.classList.contains('sw')) return;
-    let v = x.value; if (x.dataset.t === 'num') { if (v.trim() === '') v = null; else if (!isFinite(+v)) return A.toast('Use a number.', 'neg'); else v = +v; }
+    let v = x.value; if (x.dataset.t === 'num') { if (v.trim() === '') v = null; else if (!isFinite(+v)) return A.toast('Use a number', 'neg'); else v = +v; }
     if (x.dataset.t === 'list') v = v.split('\n').map(s => s.trim()).filter(Boolean);
     clearTimeout(saveT); saveT = setTimeout(() => save(x.dataset.k, v), 50);
   });
   wireMenus(A, el, (n, b) => {
     if (n === 'agent') return A.agents.map(a => ({ label: A.agentName(a), av: A.av(a, 20), on: a === agent, run: () => { agent = a; sessionStorage.setItem('aq3-set-agent', a); load(); } }));
     if (n === 'cat') { const pickCat = id => () => { list = false; cat = id; sessionStorage.setItem('aq3-set-cat', cat); q = ''; draw(); };
-      return [{ label: 'All Groups', icon: 'back', run: () => { list = true; q = ''; draw(); } }, '-', ...(err ? [] : [{ head: `${A.agentName(agent)}.` }, ...[...new Set(fields().map(f => f.group))].map(g => ({ label: g, on: g === cat && !q, run: pickCat(g) })), '-']), { head: 'The whole install.' }, ...OWN.map(([id, l]) => ({ label: l, on: id === cat && !q, run: pickCat(id) }))]; }
+      return [{ label: 'All Groups', icon: 'back', run: () => { list = true; q = ''; draw(); } }, '-', ...(err ? [] : [{ head: `${A.agentName(agent)}` }, ...[...new Set(fields().map(f => f.group))].map(g => ({ label: g, on: g === cat && !q, run: pickCat(g) })), '-']), { head: 'The whole install' }, ...OWN.map(([id, l]) => ({ label: l, on: id === cat && !q, run: pickCat(id) }))]; }
     if (n === 'more') return [...(A.phone() ? [{ label: 'Edit as YAML', icon: 'doc', run: () => yaml(A, agent, load) }] : []), { label: 'Import a YAML File', icon: 'upload', run: () => importYaml(A, agent, load) }, { label: 'Export as YAML', icon: 'down', run: () => exportYaml(A, agent) }];
-    if (n.startsWith('model:')) { const k = n.slice(6); return [...new Set(MO.map(m => m.from))].flatMap((g, i) => [...(i ? ['-'] : []), { head: g + '.' }, ...MO.filter(m => m.from === g).map(m => ({ label: m.label || m.id, av: brandLogo([m.id, m.from], 16, false), on: get(C, k) === m.id, run: () => save(k, m.id, `New chats start with ${m.label || m.id}.`) }))]); }
+    if (n.startsWith('model:')) { const k = n.slice(6); return [...new Set(MO.map(m => m.from))].flatMap((g, i) => [...(i ? ['-'] : []), { head: g }, ...MO.filter(m => m.from === g).map(m => ({ label: m.label || m.id, av: brandLogo([m.id, m.from], 16, false), on: get(C, k) === m.id, run: () => save(k, m.id, `New chats start with ${m.label || m.id}`) }))]); }
     if (n.startsWith('opt:')) { const k = n.slice(4), f = S.fields[k]; return (f.options || []).map(o => ({ label: String(word(k, o)), on: same(get(C, k), o), run: () => save(k, o) })); }
-    if (n === 'tz') return TZ.filter(z => /^(Asia|Europe|America|Australia|Africa|Pacific)\//.test(z) || z === 'UTC').map(z => ({ label: z, on: z === (I.timezone.zone || I.timezone.box), run: () => A.act(null, () => A.ui('/install/timezone', { method: 'POST', body: { zone: z } }), `Times now show in ${z}.`).then(v => v !== undefined && load()) }));
+    if (n === 'tz') return TZ.filter(z => /^(Asia|Europe|America|Australia|Africa|Pacific)\//.test(z) || z === 'UTC').map(z => ({ label: z, on: z === (I.timezone.zone || I.timezone.box), run: () => A.act(null, () => A.ui('/install/timezone', { method: 'POST', body: { zone: z } }), `Times now show in ${z}`).then(v => v !== undefined && load()) }));
     if (n === 'mode') return [['direct', 'From the server'], ['smtp', 'Through a mail account']].map(([v, l]) => ({ label: l, on: mailNow().mode === v, run: () => { mail = { ...mailNow(), mode: v }; draw(); } }));
   });
   const mailSave = async b => { const m = mailNow();
-    const v = await A.act(b, () => A.ui('/mail', { method: 'PUT', body: { mode: m.mode, from: m.from, host: m.host, port: m.port, user: m.user, pass: m.pass || undefined } }), 'Email settings are saved.');
+    const v = await A.act(b, () => A.ui('/mail', { method: 'PUT', body: { mode: m.mode, from: m.from, host: m.host, port: m.port, user: m.user, pass: m.pass || undefined } }), 'Email settings are saved');
     if (v !== undefined) { mail = null; load(); } return v !== undefined; };
   // the cloud fixer answers a save with its new list; a test changes what the list says
   const again = async v => { CF = v || await A.ui('/cloud-fixer', { fresh: true }).catch(e => ({ _err: e })); if (r.alive()) draw(); };
@@ -217,7 +217,7 @@ export async function render(A, r, el) {
 
 const fmtVal = v => v === true ? 'on' : v === false ? 'off' : v == null || v === '' ? 'empty' : Array.isArray(v) ? (v.length ? v.join(', ') : 'empty') : String(v).length > 24 ? String(v).slice(0, 24) + '…' : String(v);
 const host = I => String(I.address?.url || '').replace(/^https?:\/\//, ''), city = I => String(I.timezone?.zone || I.timezone?.box || 'UTC').split('/').pop().replace(/_/g, ' ');
-const installTitle = I => !I || I._err ? didNotLoad('This install') : `This install runs at ${esc(host(I))} on ${esc(city(I))} time.`;
+const installTitle = I => !I || I._err ? didNotLoad('This install') : esc(host(I));
 
 // ---------- this install
 // one row: a switch or a tag stays beside its words on a phone, other controls go under them
@@ -227,39 +227,39 @@ function installRows(A, I, EU) {
   const sw = (k, on, lbl, dis) => toggle(on, `data-inst="${k}"${dis ? ' disabled' : ''}`, lbl);
   const H = I.hosts || {}, mw = I.maintenance || {};
   return [
-    row('Address.', I.address.local ? 'Only this computer reaches it now. Set the address people open it at.' : 'Where people open aqeelOS. Invite links and emails use it.', `<span class="sy-val">${esc(I.address.url)}</span>${btn('Change', { attrs: 'data-inst="address"' })}`),
-    row('Time zone.', `Schedules and times in the app use it. The AI box itself runs on ${esc(I.timezone.box || 'UTC')}.`, pick('tz', I.timezone.zone || I.timezone.box || 'UTC')),
-    row('Online Code.', I.onlineCode.from === 'env' ? 'Set in this install’s environment, so it can’t be changed here.' : 'Code opens on its own address, so you can use it from your phone. aqeelOS restarts to apply it.', sw('online-code', I.onlineCode.on, 'Online Code', I.onlineCode.from === 'env')),
-    row('App addresses.', esc(['Code at ' + (H.codeHost?.value || ''), 'previews at ' + (H.codePreviewHost?.value || ''), 'live apps at ' + (H.liveDomain?.value || '')].join(', ') + '.'), btn('Change', { attrs: 'data-inst="hosts"' })),
+    row('Address', I.address.local ? 'Only this computer reaches it now. Set the address people open it at.' : 'Where people open aqeelOS. Invite links and emails use it.', `<span class="sy-val">${esc(I.address.url)}</span>${btn('Change', { attrs: 'data-inst="address"' })}`),
+    row('Time zone', `Schedules and times in the app use it. The AI box itself runs on ${esc(I.timezone.box || 'UTC')}.`, pick('tz', I.timezone.zone || I.timezone.box || 'UTC')),
+    row('Online Code', I.onlineCode.from === 'env' ? 'Set in this install’s environment, so it can’t be changed here' : 'Code opens on its own address, so you can use it from your phone. aqeelOS restarts to apply it', sw('online-code', I.onlineCode.on, 'Online Code', I.onlineCode.from === 'env')),
+    row('App addresses', esc(['Code at ' + (H.codeHost?.value || ''), 'previews at ' + (H.codePreviewHost?.value || ''), 'live apps at ' + (H.liveDomain?.value || '')].join(', ')), btn('Change', { attrs: 'data-inst="hosts"' })),
     // the same three choices as the AI box's Updates page, saved to the same place
-    EU?.mode ? row('Automatic updates.', `${{ off: 'Nothing installs by itself.', ask: 'aqeelOS asks you before it installs a new version.', adaptive: 'New versions install by themselves in the install window, and roll back if a channel breaks.' }[EU.mode] || ''} This is the same choice as on Updates.`.trim(), seg('upd', [['off', 'Off'], ['ask', 'Ask me first'], ['adaptive', 'Adaptive']], EU.mode, 'Automatic updates'))
-      : row('Automatic updates.', I.autoUpdate.last ? `The last update came ${esc(new Date(I.autoUpdate.last).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }))}.` : 'New versions install by themselves in the install window.', sw('auto-update', I.autoUpdate.on, 'Automatic updates')),
-    row('Install window.', `${esc(dot(mw.text || `${mw.from} to ${mw.to}`))} Updates and engine reloads wait for it, so no reply is cut off.`, btn('Change', { attrs: 'data-inst="maintenance"' })),
-    row('Frequent schedules.', 'Asks before an agent makes a schedule that runs more than once an hour.', sw('cadence-rule', I.cadenceRule.on, 'Frequent schedules rule')),
-    row('Supervision.', 'A second model reads risky steps before an agent takes them.', sw('supervision', I.supervision.on, 'Supervision')),
-    row('Engine.', I.engine?.state === 'ok' ? 'It answers. Its version and uptime are on Health.' : esc(dot(I.engine?.why || 'It does not answer.')), I.engine?.state === 'ok' ? tag('Running', 'pos') : tag('Down', 'neg')),
+    EU?.mode ? row('Automatic updates', `${{ off: 'Nothing installs by itself', ask: 'aqeelOS asks you before it installs a new version', adaptive: 'New versions install by themselves in the install window, and roll back if a channel breaks' }[EU.mode] || 'Updates follow the AI box'}. This is the same choice as on Updates.`.trim(), seg('upd', [['off', 'Off'], ['ask', 'Ask me first'], ['adaptive', 'Adaptive']], EU.mode, 'Automatic updates'))
+      : row('Automatic updates', I.autoUpdate.last ? `The last update came ${esc(new Date(I.autoUpdate.last).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }))}` : 'New versions install by themselves in the install window', sw('auto-update', I.autoUpdate.on, 'Automatic updates')),
+    row('Install window', `${esc(dot(mw.text || `${mw.from} to ${mw.to}`))} Updates and engine reloads wait for it, so no reply is cut off.`, btn('Change', { attrs: 'data-inst="maintenance"' })),
+    row('Frequent schedules', 'Asks before an agent makes a schedule that runs more than once an hour', sw('cadence-rule', I.cadenceRule.on, 'Frequent schedules rule')),
+    row('Supervision', 'A second model reads risky steps before an agent takes them', sw('supervision', I.supervision.on, 'Supervision')),
+    row('Engine', I.engine?.state === 'ok' ? 'It answers. Its version and uptime are on Health.' : esc(alone(I.engine?.why || 'It does not answer')), I.engine?.state === 'ok' ? tag('Running', 'pos') : tag('Down', 'neg')),
   ];
 }
-const installCard = (A, I, EU) => box('This install.', installRows(A, I, EU).map(instRow).join(''), { flush: true, foot: `<span>Memory, disk, backups and restarts are in the AI box section.</span><span class="grow"></span><a class="lnk" href="${A.href('box', 'overview')}">Open the AI Box</a>` });
+const installCard = (A, I, EU) => box('This install', installRows(A, I, EU).map(instRow).join(''), { flush: true, foot: `<span>Memory, disk, backups and restarts are in the AI box section</span><span class="grow"></span><a class="lnk" href="${A.href('box', 'overview')}">Open the AI Box</a>` });
 async function install(A, b, I, again) {
   const k = b.dataset.inst;
-  if (b.classList.contains('sw')) { const on = b.getAttribute('aria-checked') !== 'true'; const v = await A.act(b, () => A.ui('/install/' + k, { method: 'POST', body: { on } }), on ? 'Turned on.' : 'Turned off.'); if (v !== undefined) { if (v?.restart) A.toast('Saved. aqeelOS restarts to apply it.'); again(); } return; }
+  if (b.classList.contains('sw')) { const on = b.getAttribute('aria-checked') !== 'true'; const v = await A.act(b, () => A.ui('/install/' + k, { method: 'POST', body: { on } }), on ? 'Turned on' : 'Turned off'); if (v !== undefined) { if (v?.restart) A.toast('Saved. aqeelOS restarts to apply it'); again(); } return; }
   if (k === 'address') {
-    const f = await A.form({ title: 'The address of this install', sub: 'The full address people open, like https://ai.example.com. aqeelOS checks that it reaches this install.', fields: [{ name: 'url', label: 'Address', value: I.address.url, required: true }], yes: 'Check and Save' });
+    const f = await A.form({ title: 'The address of this install', sub: 'The full address people open, like https://ai.example.com. aqeelOS checks that it reaches this install', fields: [{ name: 'url', label: 'Address', value: I.address.url, required: true }], yes: 'Check and Save' });
     if (!f) return;
     const v = await A.act(null, () => A.ui('/install/address', { method: 'POST', body: { url: f.url } })); if (!v) return;
-    if (v.saved) { A.toast(`The address is ${v.url}.`); return again(); }
-    if (await A.confirm({ title: 'The address did not answer.', body: `${dot(v.check?.why || 'It did not reach this install.')} Save it anyway if the domain is still being set up.`, yes: 'Save Anyway', no: 'Cancel', danger: false }) && await A.act(null, () => A.ui('/install/address', { method: 'POST', body: { url: f.url, anyway: true } }), 'Saved without the check.') !== undefined) again();
+    if (v.saved) { A.toast(`The address is ${v.url}`); return again(); }
+    if (await A.confirm({ title: 'The address did not answer', body: `${dot(v.check?.why || 'It did not reach this install')} Save it anyway if the domain is still being set up.`, yes: 'Save Anyway', no: 'Cancel', danger: false }) && await A.act(null, () => A.ui('/install/address', { method: 'POST', body: { url: f.url, anyway: true } }), 'Saved without the check') !== undefined) again();
   }
   if (k === 'hosts') {
     const H = I.hosts || {}, keys = Object.entries(H);
-    const f = await A.form({ title: 'App addresses', sub: 'Host names for Code, its previews and the live apps. aqeelOS restarts to apply them.', fields: keys.map(([k2, h]) => ({ name: k2, label: { codeHost: 'Code', codePreviewHost: 'Code previews', liveDomain: 'Live apps' }[k2] || k2, value: h.value, hint: h.from === 'env' ? `Set by ${h.env} in the environment.` : '' })), yes: 'Save' });
-    if (f && await A.act(null, () => A.ui('/install/hosts', { method: 'POST', body: Object.fromEntries(keys.filter(([k2, h]) => h.from !== 'env' && f[k2] !== h.value).map(([k2]) => [k2, f[k2]])) }), 'Saved. aqeelOS restarts to apply them.') !== undefined) again();
+    const f = await A.form({ title: 'App addresses', sub: 'Host names for Code, its previews and the live apps. aqeelOS restarts to apply them', fields: keys.map(([k2, h]) => ({ name: k2, label: { codeHost: 'Code', codePreviewHost: 'Code previews', liveDomain: 'Live apps' }[k2] || k2, value: h.value, hint: h.from === 'env' ? `Set by ${h.env} in the environment` : '' })), yes: 'Save' });
+    if (f && await A.act(null, () => A.ui('/install/hosts', { method: 'POST', body: Object.fromEntries(keys.filter(([k2, h]) => h.from !== 'env' && f[k2] !== h.value).map(([k2]) => [k2, f[k2]])) }), 'Saved. aqeelOS restarts to apply them') !== undefined) again();
   }
   if (k === 'maintenance') {
     const m = I.maintenance || {};
-    const f = await A.form({ title: 'Install window', sub: `Updates and engine reloads wait for these hours, in ${m.tz || 'the install’s time zone'}.`, fields: [{ name: 'from', label: 'From', value: m.from, required: true, hint: 'Like 00:00.' }, { name: 'to', label: 'To', value: m.to, required: true }], yes: 'Save' });
-    if (f && await A.act(null, () => A.ui('/install/maintenance', { method: 'POST', body: { from: f.from, to: f.to, tz: m.tz } }), 'Saved.') !== undefined) again();
+    const f = await A.form({ title: 'Install window', sub: `Updates and engine reloads wait for these hours, in ${m.tz || 'the install’s time zone'}`, fields: [{ name: 'from', label: 'From', value: m.from, required: true, hint: 'Like 00:00' }, { name: 'to', label: 'To', value: m.to, required: true }], yes: 'Save' });
+    if (f && await A.act(null, () => A.ui('/install/maintenance', { method: 'POST', body: { from: f.from, to: f.to, tz: m.tz } }), 'Saved') !== undefined) again();
   }
 }
 
@@ -267,60 +267,60 @@ async function install(A, b, I, again) {
 function mailCard(M, m, ok) {
   const smtp = m.mode === 'smtp';
   // the chip says what we know: set up, or not set up yet; a test is what proves it works
-  return box('How email goes out.', `<div class="form">
-    <div class="field"><span>Send</span>${pick('mode', smtp ? 'Through a mail account' : 'From the server')}<small class="card-note">${smtp ? 'Reliable: mail goes out through your own account.' : 'Free, and may land in spam. A mail account is more reliable.'}</small></div>
+  return box('How email goes out', `<div class="form">
+    <div class="field"><span>Send</span>${pick('mode', smtp ? 'Through a mail account' : 'From the server')}<small class="card-note">${smtp ? 'Reliable: mail goes out through your own account' : 'Free, and may land in spam. A mail account is more reliable.'}</small></div>
     <label class="field"><span>Send from</span><input class="input" id="m-from" value="${esc(m.from)}"></label>
     ${smtp ? `<div class="grid2"><label class="field"><span>Server</span><input class="input" id="m-host" value="${esc(m.host)}" placeholder="smtp.gmail.com"></label><label class="field"><span>Port</span><input class="input" id="m-port" inputmode="numeric" value="${esc(m.port)}" placeholder="587"></label></div>
     <div class="grid2"><label class="field"><span>Username</span><input class="input" id="m-user" value="${esc(m.user)}" autocomplete="off"></label><label class="field"><span>Password</span><input class="input" id="m-pass" type="password" autocomplete="new-password" value="${esc(m.pass)}" placeholder="${M.hasPass ? 'Saved. Type to replace it.' : 'An app password'}"></label></div>
-    <p class="card-note" style="margin:0">For Gmail, turn on two-step sign-in, make an app password and use smtp.gmail.com on port 587.</p>` : ''}</div>`,
+    <p class="card-note" style="margin:0">For Gmail, turn on two-step sign-in, make an app password and use smtp.gmail.com on port 587</p>` : ''}</div>`,
   { right: ok ? tag(M.mode === 'smtp' ? 'Account set' : 'Server', 'grey') : tag('Not set up', 'cau'), foot: '<div class="sy-save-in" id="m-foot"></div>' })
-    + box('Send a test.', `<div class="sy-test"><label class="field"><span>Send a test to</span><input class="input" id="m-to" type="email" placeholder="you@example.com"></label>${btn('Send a Test Email', { icon: 'send', attrs: 'id="m-test"' })}</div>`);
+    + box('Send a test', `<div class="sy-test"><label class="field"><span>Send a test to</span><input class="input" id="m-to" type="email" placeholder="you@example.com"></label>${btn('Send a Test Email', { icon: 'send', attrs: 'id="m-test"' })}</div>`);
 }
 
 // ---------- the evening summary: one switch; the search leaves out where it goes, which it shows as another page
-const summaryRow = (N, where) => `<div class="sy-set in"><span class="two"><span>Send a summary every evening.</span><small>One message with what aqeelOS did by itself that day.${where ? ' It goes where alerts go, set on Teams.' : ''}</small></span><span class="ctl">${toggle(!!N.daily, 'id="n-daily"', 'Evening summary')}</span></div>`;
+const summaryRow = (N, where) => `<div class="sy-set in"><span class="two"><span>Send a summary every evening</span><small>One message with what aqeelOS did by itself that day${where ? ' It goes where alerts go, set on Teams.' : ''}</small></span><span class="ctl">${toggle(!!N.daily, 'id="n-daily"', 'Evening summary')}</span></div>`;
 
 // ---------- the cloud fixer: the Claude accounts that repair aqeelOS's own code (cloud-fixer.mjs). An account needs a sign-in on
 // Models and one routine on claude.ai, whose id and token are pasted here once; the token never comes back to the browser.
 const NTH = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'];
 function cloudCard(A, CF) {
   const l = CF.rows || [];
-  if (!l.length) return stateCard('No Claude account yet.', 'Add a Claude account on Models. Then connect it here.', btn('Open Models', { href: A.href('models') }));
+  if (!l.length) return stateCard('No Claude account yet', 'Add a Claude account on Models. Then connect it here.', btn('Open Models', { href: A.href('models') }));
   return `<section class="card">${l.map((x, i) => { const k = cfState(x), n = esc(x.label || x.id);
-    const [say, t] = { works: [`${n} is signed in. It takes fixes for aqeelOS’s own code.`, tag('Working', 'pos')], limit: [`${n} is at its limit until ${esc(when(x.until))}. It takes fixes again after that.`, tag('At its limit', 'cau')], bad: [`${n} takes no fixes. ${esc(dot(x.why || 'The last test failed.'))}`, tag('Not working', 'neg')],
-      connect: [`${n} is not connected yet, so it takes no fixes.`, tag('Not connected', 'grey')], signin: [`${n} is not signed in, so it takes no fixes.`, tag('Needs sign-in', 'cau')] }[k];
+    const [say, t] = { works: [`${n} is signed in. It takes fixes for aqeelOS’s own code.`, tag('Working', 'pos')], limit: [`${n} is at its limit until ${esc(when(x.until))}. It takes fixes again after that.`, tag('At its limit', 'cau')], bad: [`${n} takes no fixes. ${esc(alone(x.why || 'The last test failed'))}`, tag('Not working', 'neg')],
+      connect: [`${n} is not connected yet, so it takes no fixes`, tag('Not connected', 'grey')], signin: [`${n} is not signed in, so it takes no fixes`, tag('Needs sign-in', 'cau')] }[k];
     const act = k === 'signin' ? btn('Sign In', { href: accountHref(A, x.id) }) : k === 'connect' ? btn('Connect', { attrs: `data-cfjoin="${esc(x.id)}"` }) : x.trigId ? icbtn('more', `More for ${x.label || x.id}`, { attrs: `data-cfmenu="${esc(x.id)}"` }) : '';
-    return `<div class="sy-set${/^<a|^<button class="btn/.test(act) ? ' fit' : ' in'}"><span class="two"><span>${l.length > 1 && NTH[i] ? NTH[i] + ' fixer' : 'Fixer'} account.</span><small>${say}</small></span><span class="ctl">${t}${act}</span></div>`; }).join('')}</section>`;
+    return `<div class="sy-set${/^<a|^<button class="btn/.test(act) ? ' fit' : ' in'}"><span class="two"><span>${l.length > 1 && NTH[i] ? NTH[i] + ' fixer' : 'Fixer'} account</span><small>${say}</small></span><span class="ctl">${t}${act}</span></div>`; }).join('')}</section>`;
 }
 // the routines the server keeps, as a save wants them: an empty token keeps the saved one
 const cfKeep = (CF, skip) => (CF.routines || []).filter(x => x.account !== skip).map(x => ({ account: x.account, trigId: x.trigId, token: '' }));
 async function cfTest(A, b, trigId, again) {
   const v = await A.act(b, () => A.ui('/cloud-fixer/test', { method: 'POST', body: { trigId } })); if (v === undefined) return;
-  if (v.ok) A.toast('It works. A test run started on claude.ai.'); else A.toast(dot(v.why || 'The test did not work.'), 'neg');
+  if (v.ok) A.toast('It works. A test run started on claude.ai.'); else A.toast(alone(v.why || 'The test did not work'), 'neg');
   again();
 }
 function cfMenu(A, b, CF, again) {
   const x = (CF.rows || []).find(y => y.id === b.dataset.cfmenu); if (!x) return;
   A.popover(b, [{ label: 'Test', icon: 'play', run: () => cfTest(A, null, x.trigId, again) }, '-', { label: 'Remove', icon: 'trash', danger: true, run: async () => {
     if (!await A.confirm({ title: `Stop using ${x.label || x.id} for fixes?`, body: 'Its routine stays on claude.ai. To use the account again you need a new token.', yes: 'Remove', no: 'Keep' })) return;
-    const v = await A.act(null, () => A.ui('/cloud-fixer', { method: 'PUT', body: { routines: cfKeep(CF, x.id) } }), `${x.label || x.id} is no longer used for fixes.`); if (v !== undefined) again(v);
+    const v = await A.act(null, () => A.ui('/cloud-fixer', { method: 'PUT', body: { routines: cfKeep(CF, x.id) } }), `${x.label || x.id} is no longer used for fixes`); if (v !== undefined) again(v);
   } }]);
 }
 function cfJoin(A, CF, id, again) {
   const x = (CF.rows || []).find(y => y.id === id); if (!x) return; const n = esc(x.label || x.id);
-  const d = A.drawer({ title: `Connect ${n}.`, sub: 'You do this once for each Claude account.',
+  const d = A.drawer({ title: `Connect ${n}`, sub: 'You do this once for each Claude account',
     body: `<ol class="sy-steps"><li><span>Open the routines page on claude.ai as ${n}, and press New routine.</span>${btn('Open claude.ai', { icon: 'link', href: 'https://claude.ai/code/routines', blank: true })}</li>
       <li><span>Name it aqeelOS fixer, choose the repository ${esc(CF.repo || '')}, and paste the instructions.</span>${btn('Copy the Instructions', { icon: 'copy', attrs: 'id="cf-copy"' })}</li>
       <li><span>Under Select a trigger, press Add another trigger, choose API and press Generate token. The token is shown once.</span></li></ol>
       <div class="form">${field({ id: 'cf-id', name: 'trig', label: 'Trigger id', placeholder: 'trig_', attrs: 'spellcheck="false"' })}${field({ id: 'cf-tok', name: 'tok', label: 'Token', type: 'password', auto: 'new-password', placeholder: 'Paste the token' })}</div>
       <p class="note" data-tone="neg" id="cf-err" hidden></p>
-      ${fold('The first time only, on GitHub.', '', '<ol class="sy-steps"><li><span>In the repository’s settings, tick Allow auto-merge.</span></li><li><span>Add a rule for the main branch that requires the check called tests. Leave reviews off.</span></li><li><span>On claude.ai, install the Claude GitHub app on the repository.</span></li></ol>')}`,
+      ${fold('The first time only, on GitHub', '', '<ol class="sy-steps"><li><span>In the repository’s settings, tick Allow auto-merge</span></li><li><span>Add a rule for the main branch that requires the check called tests. Leave reviews off.</span></li><li><span>On claude.ai, install the Claude GitHub app on the repository</span></li></ol>')}`,
     foot: `<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn('Save and Test', { kind: 'dark', attrs: 'id="cf-save"' })}` });
-  d.querySelector('#cf-copy').onclick = () => copy(A, CF.prompt || '', 'The instructions are copied.');
+  d.querySelector('#cf-copy').onclick = () => copy(A, CF.prompt || '', 'The instructions are copied');
   d.querySelector('#cf-save').onclick = async e => {
     const b = e.currentTarget, er = d.querySelector('#cf-err'), trigId = d.querySelector('#cf-id').value.trim(), token = d.querySelector('#cf-tok').value.trim();
-    const say = t => { er.hidden = !t; er.innerHTML = t ? `${icon('warn')}<span>${esc(dot(t))}</span>` : ''; };
-    if (!trigId || !token) return say('Paste both the trigger id and the token.');
+    const say = t => { er.hidden = !t; er.innerHTML = t ? `${icon('warn')}<span>${esc(alone(t))}</span>` : ''; };
+    if (!trigId || !token) return say('Paste both the trigger id and the token');
     say(''); b.disabled = true;
     try { const v = await A.ui('/cloud-fixer', { method: 'PUT', body: { routines: [...cfKeep(CF, id), { account: id, trigId, token }] } }); A.closeDrawer(); again(v); await cfTest(A, null, trigId, again); }
     catch (x2) { say(x2.message); b.disabled = false; }
@@ -330,12 +330,12 @@ function cfJoin(A, CF, id, again) {
 // ---------- YAML: edit, import, export
 async function yaml(A, agent, again) {
   let raw = ''; try { raw = (await A.h('/config/raw', agent)).yaml || ''; } catch (e) { return A.toast(e.message, 'neg'); }
-  const d = A.drawer({ title: `${esc(A.agentName(agent))}’s settings as YAML.`, sub: 'The whole file. It is checked before it is saved; a mistake shows here and nothing changes.',
+  const d = A.drawer({ title: `${esc(A.agentName(agent))}’s settings as YAML`, sub: 'The whole file. It is checked before it is saved; a mistake shows here and nothing changes.',
     body: `<textarea class="sy-yaml" id="y-t" spellcheck="false" aria-label="Settings as YAML">${esc(raw)}</textarea><p class="note" data-tone="neg" id="y-err" hidden></p>`,
     foot: `<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn('Save', { kind: 'dark', attrs: 'id="y-save"' })}` });
   d.querySelector('#y-save').onclick = async e => {
     const er = d.querySelector('#y-err'); er.hidden = true;
-    try { e.currentTarget.disabled = true; await A.h('/config/raw', agent, { method: 'PUT', body: { yaml_text: d.querySelector('#y-t').value } }); A.toast('Saved.'); A.closeDrawer(); again(); }
+    try { e.currentTarget.disabled = true; await A.h('/config/raw', agent, { method: 'PUT', body: { yaml_text: d.querySelector('#y-t').value } }); A.toast('Saved'); A.closeDrawer(); again(); }
     catch (x) { er.hidden = false; er.innerHTML = `${icon('warn')}<span>${esc(dot(x.message))} Nothing was saved.</span>`; }
     finally { if (e.currentTarget) e.currentTarget.disabled = false; }
   };
@@ -345,7 +345,7 @@ function importYaml(A, agent, again) {
   inp.onchange = async () => {
     const f = inp.files[0]; if (!f) return;
     if (!await A.confirm({ title: `Replace ${A.agentName(agent)}’s settings?`, body: `Every setting is replaced by the ones in ${f.name}. Export the current ones first if you may want them back.`, yes: 'Replace', no: 'Cancel', danger: false })) return;
-    if (await A.act(null, async () => A.h('/config/raw', agent, { method: 'PUT', body: { yaml_text: await f.text() } }), `${A.agentName(agent)}’s settings are replaced.`) !== undefined) again();
+    if (await A.act(null, async () => A.h('/config/raw', agent, { method: 'PUT', body: { yaml_text: await f.text() } }), `${A.agentName(agent)}’s settings are replaced`) !== undefined) again();
   };
   inp.click();
 }

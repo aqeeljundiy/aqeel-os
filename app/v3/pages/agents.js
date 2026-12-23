@@ -5,9 +5,9 @@
 // Data (old front end people.js, pages.js, all-agents.js): /hapi/profiles, /ui/agents (owner, shared, private),
 // /ui/health/agents and /ui/agent-setup (admins), /ui/agent-trash, /ui/install (agentUsers).
 import { icon } from '../icons.js';
-import { esc, plural, words, wordsLow } from '../fmt.js';
+import { esc, plural, words, wordsLow, alone, listWords } from '../fmt.js';
 import { head, tag, btn, icbtn, card, empty, table, seg, scopes } from '../ui.js';
-import { Count, arr, wirePick } from './lib.js';
+import { arr, wirePick } from './lib.js';
 import { statusOf, splitNotes, agentHome, readText } from './agents-lib.js';
 import { statuses, agentState } from './box-lib.js';
 import { agentNeed, startReasons, fixBtn, runAgain, footNote, groupTitle } from './needs.js';
@@ -25,7 +25,7 @@ export async function readNotes(A, id, file) {
 export function setupWords(failed) {
   const f = (failed || []).map(String).filter(Boolean);
   if (!f.length) return 'A step did not finish. Press Finish Setup to try again.';
-  const plain = f.slice(0, 2).map(t => /AdmissionRefused|changed since this selection was read/i.test(t) ? 'The engine changed its plugin list while this agent was being set up.'
+  const plain = f.slice(0, 2).map(t => /AdmissionRefused|changed since this selection was read/i.test(t) ? 'The engine changed its plugin list while this agent was being set up'
     : /[\w.]+(Error|Exception|Refused):|Traceback|hermes_cli\./.test(t) ? 'A setup step failed inside the engine.' : t.replace(/\s*\.?$/, '.'));
   return [...new Set(plain)].join(' ') + ' Press Finish Setup to try again.';
 }
@@ -43,7 +43,7 @@ export async function render(A, r, el) {
 // and the descriptions and owners kept from the last visit); only each state waits, saying Asking, and fills in as that agent
 // answers. A thin line moves at the top while anyone is asked. One with no answer in 8 s says so on its own card, with Try Again.
 const KEEP = 'aq3-agents-kept', LATE = 8e3;
-const ASK = ['Asking', 'ask'], NOANS = ['Not answering', 'neg', 'It does not answer.'];
+const ASK = ['Asking', 'ask'], NOANS = ['Not answering', 'neg', 'It does not answer'];
 const kept = () => { try { return JSON.parse(localStorage.getItem(KEEP) || '{}') || {}; } catch (e) { return {}; } };
 
 async function list(A, r, el) {
@@ -88,26 +88,22 @@ async function list(A, r, el) {
   build();
 
   function headHtml() {
-    const n = all.length, title = ph ? (n === 1 ? 'One agent' : Count(n, 'agent')) : n === 1 ? 'One agent works for the team' : `${Count(n, 'agent')} work for the team`;
-    // the new version (boards "05 Before and After", 23 Dec 2026): the headline says how many need you, the line under it names
-    // the rest in their cards' words; each one that needs you says why on its own card
+    const n = all.length;
+    // the new version (23 Dec 2026): the headline says how many need you, the line under it counts the rest; each one that
+    // needs you says why on its own card
     const off = all.filter(x => x.st[1] !== 'pos' && !need.includes(x)), on = all.filter(x => x.st[1] === 'pos' && !need.includes(x));
-    const sub = waiting ? 'Asking each agent how it is. Each card fills in as its agent answers.' : need.length || off.length ? needWords([...on, ...off]) : 'Every agent is online.';
-    return head(esc(need.length ? (n === 1 ? 'Your agent needs you.' : `${words(need.length)} of ${wordsLow(n)} agents ${need.length === 1 ? 'needs' : 'need'} you.`) : title + (ph ? ' work for the team.' : '.')), esc(sub)).replace('<div class="head">', '<div class="head ag-head">');
+    const sub = waiting ? 'Asking each agent how it is' : need.length || off.length ? countWords([...on, ...off]) : n === 1 ? 'It is online' : 'All of them are online';
+    return head(esc(need.length ? (n === 1 ? 'Your agent needs you' : `${words(need.length)} of ${wordsLow(n)} agents ${need.length === 1 ? 'needs' : 'need'} you`) : plural(n, 'agent')), esc(sub), '', 'ag-head');
   }
-  // "Finance Clerk could not start. Donna and Ads Bot have 1 channel down." (round 5: the tag names the part that is down)
-  function needWords(list) {
-    const g = {};
-    list.forEach(x => (g[x.st[0]] ||= []).push(A.agentName(x.id)));
-    const and = n => n.length < 2 ? n.join('') : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
-    const has = n => (n.length > 1 ? 'have ' : 'has ');
-    return Object.entries(g).map(([l, n]) => /down$/i.test(l) ? `${and(n)} ${has(n)}${l}.` : /^has /i.test(l) ? `${and(n)} ${has(n)}${l.slice(4).toLowerCase()}.`
-      : /^setup not/i.test(l) ? `Setup is not finished for ${and(n)}.` : `${and(n)} ${/^could/i.test(l) ? '' : n.length > 1 ? 'are ' : 'is '}${l.toLowerCase()}.`).join(' ');
+  // "2 are online and 1 is starting": the agents that need nothing, counted by their state
+  function countWords(list) {
+    const g = {}; list.forEach(x => { g[x.st[0]] = (g[x.st[0]] || 0) + 1; });
+    return listWords(Object.entries(g).map(([l, n]) => (/down$/i.test(l) ? `${n} ${n === 1 ? 'has' : 'have'} ${l}` : /^has /i.test(l) ? `${n} ${n === 1 ? 'has' : 'have'} ${l.slice(4).toLowerCase()}` : /^could/i.test(l) ? `${n} ${l.toLowerCase()}` : `${n} ${n === 1 ? 'is' : 'are'} ${l.toLowerCase()}`)));
   }
   const ownerName = x => x.acc.owner?.name || A.me.name || 'you';
   // round 2: no "Owner" label: the person's own agents say Yours, the rest say whose they are
   const ownerLine = x => (!x.acc.owner || x.acc.owner.id === A.me.id || x.acc.owner.name === A.me.name ? 'Yours' : `Belongs to ${ownerName(x)}`);
-  const sharedLine = x => x.shared ? `Shared with ${plural(x.shared, 'person', 'people')}.` : '';
+  const sharedLine = x => x.shared ? `Shared with ${plural(x.shared, 'person', 'people')}` : '';
   // the state's slot: Asking (a small turning ring, no grey bar) until the agent answers, then its tag
   const stHtml = x => x.st === ASK ? '<span class="ag-ask" role="status"><span class="ag-spin" aria-hidden="true"></span><span>Asking</span></span>' : tag(x.st[0], x.st[1]);
   const retry = (x, small) => x.st !== NOANS ? '' : small ? icbtn('refresh', 'Try again for ' + A.agentName(x.id), { ring: true, cls: 'ag-retry', attrs: `data-retry="${esc(x.id)}"` })
@@ -117,8 +113,8 @@ async function list(A, r, el) {
   // round 3: every card shows its role line, as the phone rows do
   const descHtml = x => {
     const d = (x.p.description || '').trim();
-    if (!d) return A.mayEdit(x.id) ? `<button class="ag-add" type="button" data-desc="${esc(x.id)}">${icon('plus')}<span>Add a description</span></button>` : '<p class="ag-job quiet">No description yet.</p>';
-    return `<p class="ag-job">${esc(d)}</p>${x.p.description_auto ? `<span class="ag-chip">${icon('sparkle')}<span>Written for you, check it.</span></span>` : ''}`;
+    if (!d) return A.mayEdit(x.id) ? `<button class="ag-add" type="button" data-desc="${esc(x.id)}">${icon('plus')}<span>Add a description</span></button>` : '<p class="ag-job quiet">No description yet</p>';
+    return `<p class="ag-job">${esc(d)}</p>${x.p.description_auto ? `<span class="ag-chip">${icon('sparkle')}<span>Written for you, check it</span></span>` : ''}`;
   };
   const cardHtml = x => `<article class="card ag-card" data-open="${esc(x.id)}" data-ag="${esc(x.id)}">
     <div class="ag-top">${A.av(x.id, 40, RING[x.st[1]] || '')}<span class="ag-st">${stHtml(x)}</span><span class="grow"></span><span class="ag-rt">${retry(x)}</span>${icbtn('more', 'More for ' + A.agentName(x.id), { attrs: `data-more="${esc(x.id)}" aria-haspopup="menu"` })}</div>
@@ -144,9 +140,9 @@ async function list(A, r, el) {
   }
   function below() {
     const out = [], items = arr(trash, 'items'), half = Object.entries(setup?.agents || {}).filter(([n, v]) => (v.failed || []).length && !A.agents.includes(n)); // one that is on the page has its reason and button on its own card
-    if (items.length) out.push(card('Recently deleted.', `<div class="rows">${items.map(t => `<div class="r"><span class="icbox">${icon('trash')}</span><span class="two"><span>${esc(A.agentName(t.agent))}</span><small>Deleted ${esc(new Date(t.deleted).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }))}. Kept for 30 days.</small></span>
+    if (items.length) out.push(card('Recently deleted', `<div class="rows">${items.map(t => `<div class="r"><span class="icbox">${icon('trash')}</span><span class="two"><span>${esc(A.agentName(t.agent))}</span><small>Deleted ${esc(new Date(t.deleted).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }))}. Kept for 30 days.</small></span>
       <span class="ag-acts"><button class="btn btn-sm btn-danger-ghost" type="button" data-purge="${esc(t.file)}" data-n="${esc(t.agent)}">Delete Forever</button><button class="btn btn-sm" type="button" data-restore="${esc(t.file)}" data-n="${esc(t.agent)}">Restore</button></span></div>`).join('')}</div>`, { flush: true }));
-    if (half.length) out.push(card('Setup not finished.', `<div class="rows">${half.map(([n, v]) => `<div class="r">${A.av(n, 32)}<span class="two"><span>${esc(A.agentName(n))}</span><small>${esc(setupWords(v.failed))}</small></span><button class="btn btn-sm" type="button" data-finish="${esc(n)}">Finish Setup</button></div>`).join('')}</div>`, { flush: true }));
+    if (half.length) out.push(card('Setup not finished', `<div class="rows">${half.map(([n, v]) => `<div class="r">${A.av(n, 32)}<span class="two"><span>${esc(A.agentName(n))}</span><small>${esc(setupWords(v.failed))}</small></span><button class="btn btn-sm" type="button" data-finish="${esc(n)}">Finish Setup</button></div>`).join('')}</div>`, { flush: true }));
     return out.length ? `<div class="ag-below">${out.join('')}</div>` : '';
   }
 
@@ -162,8 +158,8 @@ async function list(A, r, el) {
     const phNeed = l => `<section class="card"><div class="rows">${l.map(x => `<div class="r nd-prow" data-ag="${esc(x.id)}" data-open="${esc(x.id)}">${A.av(x.id, 40, RING[x.st[1]] || '')}<div class="nd-b"><span class="nd-n"><a href="${A.href('agents', 'profiles', x.id)}">${esc(A.agentName(x.id))}</a><span class="ag-st">${stHtml(x)}</span></span><small>${esc(subLine(x))}</small><span class="nd-why">${esc(x.need.say)}</span><span class="nd-acts">${fix(x, '')}${btn('Chat', { href: A.href('chat', x.id) })}</span></div></div>`).join('')}</div></section>`;
     const show = (l, bad) => ph ? (bad ? phNeed(l) : phRows(l)) : view === 'grid' ? `<div class="ag-grid">${l.map(cardHtml).join('')}</div>` : `<section class="card ag-tbl">${rows(l)}</section>`;
     const bad = shown.filter(x => x.need), good = shown.filter(x => !x.need);
-    const body = shown.length ? (bad.length ? groupTitle('Needs you.') + show(bad, true) + (good.length ? groupTitle('No action needed.') : '') : '') + (good.length ? show(good) : '')
-      : `<section class="card">${empty(esc(`No agent is called ${qRaw}.`), canMake ? 'Check the spelling, or make a new agent.' : 'Check the spelling.', 'search', null, canMake ? `<div class="empty-act">${btn('New Agent', { icon: 'plus', href: A.href('agents', 'profiles', 'new') })}</div>` : '')}</section>`;
+    const body = shown.length ? (bad.length ? groupTitle('Needs you') + show(bad, true) + (good.length ? groupTitle('No action needed') : '') : '') + (good.length ? show(good) : '')
+      : `<section class="card">${empty(esc(`No agent is called ${qRaw}`), canMake ? 'Check the spelling, or make a new agent' : 'Check the spelling', 'search', null, canMake ? `<div class="empty-act">${btn('New Agent', { icon: 'plus', href: A.href('agents', 'profiles', 'new') })}</div>` : '')}</section>`;
     const find = `<label class="search ag-psearch">${icon('search')}<input type="search" id="ag-q" placeholder="Find an agent" aria-label="Find an agent" value="${esc(qRaw)}" autocomplete="off"></label>`;
     const tools = `<div class="ag-tools">${find}${sc ? sc : ''}${ph ? '' : `<span class="grow"></span>${seg('agview', [['list', 'List'], ['grid', 'Grid']], view, 'Show as')}`}</div>`;
     const had = document.activeElement?.id === 'ag-q' ? el.querySelector('#ag-q').selectionStart : null;
@@ -227,17 +223,17 @@ async function list(A, r, el) {
     const more = t.closest('[data-more]');
     if (more) { e.stopPropagation(); return menu(more, more.dataset.more); }
     const d = t.closest('[data-desc]'); if (d) return describe(d.dataset.desc);
-    const cp = t.closest('[data-copy]'); if (cp) { navigator.clipboard?.writeText(cp.dataset.copy); A.toast('Command copied.'); return; }
+    const cp = t.closest('[data-copy]'); if (cp) { navigator.clipboard?.writeText(cp.dataset.copy); A.toast('Command copied'); return; }
     const rs = t.closest('[data-restore]');
-    if (rs) { if (await A.act(rs, () => A.ui('/agent-restore', { body: { file: rs.dataset.restore } }), A.agentName(rs.dataset.n) + ' is back.') !== undefined) location.reload(); return; }
+    if (rs) { if (await A.act(rs, () => A.ui('/agent-restore', { body: { file: rs.dataset.restore } }), A.agentName(rs.dataset.n) + ' is back') !== undefined) location.reload(); return; }
     const pg = t.closest('[data-purge]');
     if (pg) {
       if (!await A.confirm({ title: `Delete ${A.agentName(pg.dataset.n)} forever?`, body: 'Its settings, memory and chats go for good. This cannot be undone.', yes: 'Delete Forever' })) return;
-      if (await A.act(pg, () => A.ui('/agent-trash/purge', { body: { file: pg.dataset.purge } }), 'Deleted for good.') !== undefined) list(A, r, el);
+      if (await A.act(pg, () => A.ui('/agent-trash/purge', { body: { file: pg.dataset.purge } }), 'Deleted for good') !== undefined) list(A, r, el);
       return;
     }
     const fin = t.closest('[data-finish]');
-    if (fin) { if (await A.act(fin, () => A.ui('/accounts/setup-agent', { body: { name: fin.dataset.finish } }), 'Setup finished.') !== undefined) list(A, r, el); return; }
+    if (fin) { if (await A.act(fin, () => A.ui('/accounts/setup-agent', { body: { name: fin.dataset.finish } }), 'Setup finished') !== undefined) list(A, r, el); return; }
     if (t.closest('a, button')) return;
     const open = t.closest('[data-open]'); if (open) A.go(A.href('agents', 'profiles', open.dataset.open));
   };
@@ -253,8 +249,8 @@ async function list(A, r, el) {
   async function describe(id) {
     const v = await A.form({ title: `What is ${A.agentName(id)} for?`, sub: 'One or two sentences. People see it on the card.', fields: [{ name: 'd', label: 'Description', type: 'textarea', rows: 3, required: true }], yes: 'Save' });
     if (!v) return;
-    const text = v.d.trim(); if (text.split(/\s+/).length < 3) { A.toast('Write at least three words.', 'neg'); return; }
-    if (await A.act(null, () => A.h(`/profiles/${encodeURIComponent(id)}/description`, id, { method: 'PUT', body: { description: text } }), 'Description saved.') !== undefined) list(A, r, el);
+    const text = v.d.trim(); if (text.split(/\s+/).length < 3) { A.toast('Write at least three words', 'neg'); return; }
+    if (await A.act(null, () => A.h(`/profiles/${encodeURIComponent(id)}/description`, id, { method: 'PUT', body: { description: text } }), 'Description saved') !== undefined) list(A, r, el);
   }
   const remove = async id => { if (await (await import('./agents-edit.js')).deleteAgent(A, id)) location.reload(); };
 }

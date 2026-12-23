@@ -4,9 +4,9 @@
 // New version 23 Dec 2026: each day starts with what went wrong and its repair, and the four kinds are chips beside the search.
 // Data (old front end activity-page.js; server news.mjs): /ui/activity {items:[{t,title,text,count,since,go,kind,icon}]}.
 import { icon } from '../icons.js';
-import { esc, clock, words, wordsLow, listWords } from '../fmt.js';
+import { esc, clock, words, listWords, alone, plural } from '../fmt.js';
 import { head, empty, skHead, sk, btn, scopes, tryAgain } from '../ui.js';
-import { lower, dot } from './lib.js';
+import { lower } from './lib.js';
 import { box, lead } from './system-lib.js';
 import { platformName } from './box-lib.js';
 import { agentNeed, scheduleFix, fixBtn, runAgain } from './needs.js';
@@ -16,15 +16,14 @@ const OK = /\b(?:works again|working again|answers again|is back|back on|reconne
 const RAW = /^\s*[A-Z]\w*(?:Error|Exception)\b|MCP server '|Traceback|transports failed|\bHTTP \d{3}\b|\bE(?:CONN\w+|TIMEDOUT|NOTFOUND)\b/;
 const KINDS = [['all', 'All'], ['fail', 'Problems'], ['ok', 'Fixed and back'], ['other', 'Runs and changes']];
 export const kindOf = x => FAIL.test(x.title) ? 'fail' : OK.test(x.title) ? 'ok' : 'other';
-const dayOf = t => { const d = new Date(t), n = new Date(), y = new Date(n - 864e5); return d.toDateString() === n.toDateString() ? 'Today.' : d.toDateString() === y.toDateString() ? 'Yesterday.' : d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) + '.'; };
+const dayOf = t => { const d = new Date(t), n = new Date(), y = new Date(n - 864e5); return d.toDateString() === n.toDateString() ? 'Today' : d.toDateString() === y.toDateString() ? 'Yesterday' : d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }); };
 
-// "aqeelOS did 13 things by itself this week, and two went wrong."
+// ["13 things done by itself this week", "2 went wrong"]
 export function activityTitle(week) {
-  if (!week.length) return 'Nothing happened by itself this week.';
+  if (!week.length) return ['Nothing happened by itself this week', ''];
   const n = week.length, bad = week.filter(x => kindOf(x) === 'fail').length, asks = week.filter(x => x.ask && !x.resolved).length;
-  const did = `aqeelOS did ${n < 13 ? wordsLow(n) : n} ${n === 1 ? 'thing' : 'things'} by itself this week`;
-  const more = [bad ? `${bad === n ? (n === 1 ? 'it' : 'all of them') : wordsLow(bad)} went wrong` : '', asks ? `${wordsLow(asks)} ${asks === 1 ? 'fix asks' : 'fixes ask'} for your yes` : ''].filter(Boolean);
-  return more.length ? `${did}, and ${listWords(more)}.` : `${did}.`;
+  const more = [bad ? `${bad === n ? (n === 1 ? 'It' : 'All of them') : bad} went wrong` : '', asks ? `${plural(asks, 'fix', 'fixes')} ${asks === 1 ? 'asks' : 'ask'} for your yes` : ''].filter(Boolean);
+  return [`${plural(n, 'thing')} done by itself this week`, listWords(more)];
 }
 // what went wrong first, each part newest first
 export const problemsFirst = l => [...l.filter(x => kindOf(x) === 'fail'), ...l.filter(x => kindOf(x) !== 'fail')];
@@ -44,7 +43,7 @@ export async function render(A, r, el) {
   // typing filters the list only, so the search keeps its place and its cursor
   el.addEventListener('input', e => { if (e.target.id === 'a-q') { q = e.target.value.trim(); clearTimeout(qt); qt = setTimeout(list, 150); } });
   let qt = 0, part = false;
-  el.innerHTML = skHead() + `<section class="card"><div class="card-head"><h3>Today.</h3></div><div class="card-body">${sk(70)}${sk(55)}${sk(62)}${sk(48)}</div></section>`;
+  el.innerHTML = skHead() + `<section class="card"><div class="card-head"><h3>Today</h3></div><div class="card-body">${sk(70)}${sk(55)}${sk(62)}${sk(48)}</div></section>`;
   const load = async () => {
     // the activity feed, plus what ran and what was fixed: each schedule's last run, and problems the fixer closed
     const [act, jobs, iss, ag] = await Promise.all([A.ui('/activity').then(v => v, e => ({ _err: e })), A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null), A.ui('/health/issues').catch(() => null), A.isAdmin() ? A.ui('/health/agents').catch(() => null) : null]);
@@ -63,16 +62,16 @@ export async function render(A, r, el) {
   const draw = () => {
     // round 3: "this week" is the last seven days, as on Usage and Health (a Monday counted only today)
     const mon = new Date(Date.now() - 7 * 864e5);
-    const title = activityTitle(items.filter(x => x.t >= +mon));
-    const sub = 'What ran and changed without you: agents’ own runs, quiet fixes, restarts, model switches and setting changes. What needs you is in the bell instead.';
-    el.innerHTML = head(title, sub) + tools() + (part ? `<section class="card sy-part"><span>Restarts, model switches and setting changes did not load. Runs and fixes are here.</span>${tryAgain()}</section>` : '') + '<div class="stack" id="a-list"></div>';
+    const [title, line] = activityTitle(items.filter(x => x.t >= +mon));
+    const how = 'What ran and changed without you: agents’ own runs, quiet fixes, restarts, model switches and setting changes. What needs you is in the bell instead.';
+    el.innerHTML = head(title, line, how) + tools() + (part ? `<section class="card sy-part"><span>Restarts, model switches and setting changes did not load. Runs and fixes are here.</span>${tryAgain()}</section>` : '') + '<div class="stack" id="a-list"></div>';
     list(); A.crumb();
   };
   const list = () => {
     const at = el.querySelector('#a-list'); if (!at) return;
     const ql = lower(q), found = items.filter(x => (kind === 'all' || kindOf(x) === kind) && (!ql || lower(x.title + ' ' + (x.text || '')).includes(ql)));
-    if (!items.length) { at.innerHTML = `<section class="card">${empty('Nothing yet.', 'When an agent runs a schedule, a fix lands or a setting changes, it shows here.', 'pulse')}</section>`; return; }
-    if (!found.length) { at.innerHTML = `<section class="card">${empty(q ? `Nothing matches “${esc(q)}”.` : 'Nothing of this kind.', 'Try another word, or show every kind.', 'search', '', btn('Show Everything', { attrs: 'id="a-all"' }))}</section>`; at.querySelector('#a-all').onclick = () => { q = ''; kind = 'all'; draw(); }; return; }
+    if (!items.length) { at.innerHTML = `<section class="card">${empty('Nothing yet', 'When an agent runs a schedule, a fix lands or a setting changes, it shows here', 'pulse')}</section>`; return; }
+    if (!found.length) { at.innerHTML = `<section class="card">${empty(q ? `Nothing matches “${esc(q)}”` : 'Nothing of this kind', 'Try another word, or show every kind', 'search', '', btn('Show Everything', { attrs: 'id="a-all"' }))}</section>`; at.querySelector('#a-all').onclick = () => { q = ''; kind = 'all'; draw(); }; return; }
     const groups = []; for (const x of found) { const d = dayOf(x.t); (groups.find(g => g[0] === d) || (groups.push([d, []]), groups[groups.length - 1]))[1].push(x); }
     first = true;
     at.innerHTML = groups.map(([d, l]) => box(d, `<div class="rows sy-act">${problemsFirst(l).map(row).join('')}</div>`, { flush: true, right: `<span class="sy-dim sy-r">${l.length === 1 ? 'One event' : words(l.length) + ' events'}</span>` })).join('');
@@ -83,13 +82,13 @@ export async function render(A, r, el) {
     const more = raw ? `<div class="sy-more"><div class="sy-log">${esc(x.text)}</div></div>` : '', details = raw ? btn('Details', { attrs: 'data-fold aria-expanded="false"' }) : '';
     if (k === 'fail') {
       const need = x.job ? null : channelNeed(A, x, health), fixes = x.job ? (x.job.id ? scheduleFix(A, x.job.agent, x.job.id, x.job.error) : []) : need?.fix ? [need.fix] : [];
-      const say = need ? need.say : raw ? 'It hit an error.' : dot(x.text || ''), open = !fixes.length && href ? btn('Open', { href }) : '';
+      const say = need ? need.say : raw ? 'It hit an error' : alone(x.text || ''), open = !fixes.length && href ? btn('Open', { href }) : '';
       // on a phone the repair comes first, beside a wide screen's edge it stands last
       const acts = fixes.map((f, i) => { const dark = !i && first; if (dark) first = false; return fixBtn(f, dark); }), all = [...acts, open, details].filter(Boolean);
-      return `<div class="r sy-bad">${lead('warn', x.job ? 'neg' : 'cau')}<span class="two"><span>${esc(dot(x.title))}</span>${say ? `<small>${esc(say)}</small>` : ''}</span><span class="num">${esc(times)}</span>${all.length ? `<span class="nd-acts">${(A.phone() ? all : all.reverse()).join('')}</span>` : ''}</div>${more}`;
+      return `<div class="r sy-bad">${lead('warn', x.job ? 'neg' : 'cau')}<span class="two"><span>${esc(alone(x.title))}</span>${say ? `<small>${esc(say)}</small>` : ''}</span><span class="num">${esc(times)}</span>${all.length ? `<span class="nd-acts">${(A.phone() ? all : all.reverse()).join('')}</span>` : ''}</div>${more}`;
     }
-    const plain = raw ? (k === 'ok' ? 'Back to normal.' : 'It hit an error.') : dot(x.text || ''), tagName = href && !raw ? 'a' : 'div';
-    return `<${tagName} class="r"${tagName === 'a' ? ` href="${esc(href)}"` : ''}>${lead(k === 'ok' ? 'check' : x.icon === 'clock' ? 'calendar' : 'pulse', k === 'ok' ? 'pos' : '')}<span class="two"><span>${esc(dot(x.title))}</span>${plain ? `<small>${esc(plain)}</small>` : ''}</span><span class="num">${esc(times)}</span>${raw ? details : tagName === 'a' ? icon('right', 'chev') : '<span class="sy-nochev"></span>'}</${tagName}>${more}`;
+    const plain = raw ? (k === 'ok' ? 'Back to normal' : 'It hit an error') : alone(x.text || ''), tagName = href && !raw ? 'a' : 'div';
+    return `<${tagName} class="r"${tagName === 'a' ? ` href="${esc(href)}"` : ''}>${lead(k === 'ok' ? 'check' : x.icon === 'clock' ? 'calendar' : 'pulse', k === 'ok' ? 'pos' : '')}<span class="two"><span>${esc(alone(x.title))}</span>${plain ? `<small>${esc(plain)}</small>` : ''}</span><span class="num">${esc(times)}</span>${raw ? details : tagName === 'a' ? icon('right', 'chev') : '<span class="sy-nochev"></span>'}</${tagName}>${more}`;
   };
   el.addEventListener('click', async e => {
     const f = e.target.closest('[data-fold]'); if (f) { const on = f.getAttribute('aria-expanded') !== 'true'; f.setAttribute('aria-expanded', on); f.closest('.r').setAttribute('aria-expanded', on); return; }

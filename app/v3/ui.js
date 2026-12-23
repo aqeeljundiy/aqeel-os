@@ -4,7 +4,11 @@
 import { icon, MARK } from './icons.js';
 import { esc, initials, toneOf } from './fmt.js';
 
-export const head = (title, sub) => `<div class="head"><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div>`;
+// a page's headline: its state in a few words, one short line under it, and how the page works behind the small i (how is plain text)
+export const howBtn = how => `<button class="how" type="button" data-how="${esc(how)}" aria-label="How this page works" aria-haspopup="dialog" aria-expanded="false">${icon('info')}</button>`;
+export const head = (title, sub = '', how = '', cls = '') => `<div class="head${cls ? ' ' + cls : ''}">${how ? `<div class="head-t"><h2>${title}</h2>${howBtn(how)}</div>` : `<h2>${title}</h2>`}${sub ? `<p>${sub}</p>` : ''}</div>`;
+// a page that counts again after it was drawn changes its headline in place; the i stays
+export const setHead = (el, title, sub) => { const h = el.querySelector('.head h2'), p = el.querySelector('.head > p'); if (h) h.textContent = title; if (sub === undefined || !h) return; if (p) { p.textContent = sub; p.hidden = !sub; } else if (sub) h.closest('.head').insertAdjacentHTML('beforeend', `<p>${esc(sub)}</p>`); };
 
 // The row of figures: [{ k, v, chg, tone, href, sub }]
 export const stats = cells => `<div class="card stats" style="--n:${cells.length}">${cells.map(c => {
@@ -17,7 +21,9 @@ export const chg = (text, tone) => (text ? `<span class="chg"${tone ? ` data-ton
 export function card(title, content, o = {}) {
   return `<section class="card${o.cls ? ' ' + o.cls : ''}"${o.id ? ` id="${o.id}"` : ''}>${title != null ? `<div class="card-head"><h3>${title}</h3>${o.right || ''}</div>` : ''}${o.flush ? content : `<div class="card-body">${content}</div>`}${o.foot ? `<div class="card-foot">${o.foot}</div>` : ''}</section>`;
 }
-export const tag = (text, tone) => `<span class="tag"${tone ? ` data-tone="${tone}"` : ''}>${esc(text)}</span>`;
+// colour only where something needs you (cau, neg) or is moving right now (go, blue); every other state is plain text
+const MOVING = /^(Starting|Running|Working|Publishing|Installing|Loading|Checking|Connecting|Updating|Restarting|In progress|Doing)\b/i;
+export const tag = (text, tone) => { const t = (!tone || tone === 'blue') && MOVING.test(text) ? 'go' : tone; return `<span class="tag"${t ? ` data-tone="${t}"` : ''}>${esc(text)}</span>`; };
 export const count = (n, hot) => `<span class="count${hot ? ' hot' : ''}">${n}</span>`;
 // scopes: a row of chips that pick what a list shows, each with its count: [[value, label, n]]
 export const scopes = (name, items, on) => `<div class="scopes" role="tablist" data-scope="${name}">${items.map(([v, l, n]) => `<button type="button" role="tab" class="scope" data-v="${esc(v)}" aria-selected="${v === on}">${esc(l)}${n ? `<span class="cnt">${n}</span>` : ''}</button>`).join('')}</div>`;
@@ -73,7 +79,7 @@ export const kv = rows => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) =>
 export const note = (text, ic = 'key', tone = 'blue') => `<p class="note" data-tone="${tone}">${icon(ic)}<span>${text}</span></p>`;
 export const empty = (title, text, ic = 'archive', tone, action = '') => `<div class="empty"><span class="icbox"${tone ? ` data-tone="${tone}"` : ''}>${icon(ic)}</span><b>${title}</b>${text ? `<small>${text}</small>` : ''}${action}</div>`;
 // "The chats did not load." the same sentence everywhere; a name keeps its own words ("Kirimdev did not load.")
-export const didNotLoad = what => { const w = String(what || 'page').trim(); return `${/^(the|this|your|its|what|who) /i.test(w) ? w[0].toUpperCase() + w.slice(1) : /^[A-Z]/.test(w) ? w : 'The ' + w} did not load.`; };
+export const didNotLoad = what => { const w = String(what || 'page').trim(); return `${/^(the|this|your|its|what|who) /i.test(w) ? w[0].toUpperCase() + w.slice(1) : /^[A-Z]/.test(w) ? w : 'The ' + w} did not load`; };
 export const tryAgain = (attrs = 'data-retry') => btn('Try Again', { icon: 'refresh', attrs });
 // one card in the place of the content, for an empty page and for one that did not load: a title, one or two sentences, its buttons
 export const stateCard = (title, text = '', buttons = '') => `<section class="card"><div class="st-card"><h3>${title}</h3>${text ? `<p>${text}</p>` : ''}${buttons ? `<div class="nd-acts">${buttons}</div>` : ''}</div></section>`;
@@ -85,8 +91,8 @@ export const sk = (w, h) => `<span class="sk" style="width:${w}${typeof w === 'n
 // mark is the loader: its dots light up in turn, column by column, as on the app's opening screen. A waiting card shows a
 // small mark and one sentence; a hidden .sk inside it tells snap.js the page is still loading.
 export const preMark = (size = 56) => `<span class="pre-mk" style="--sz:${size}px" aria-hidden="true"><svg class="mark" viewBox="0 0 100 100"><path d="${MARK.chevron}"/>${MARK.dots.map(([x, y, r], i) => `<circle cx="${x}" cy="${y}" r="${r}" style="--i:${i}"${i < 9 ? ' class="on"' : ''}/>`).join('')}</svg></span>`;
-export const preCard = (words = 'Loading.') => `<div class="pre-card" data-loading role="status">${preMark(24)}<span>${words}</span><span class="sk" style="display:none"></span></div>`;
-export const skLines = (n, note) => preCard(note || 'Loading.');
+export const preCard = (words = 'Loading') => `<div class="pre-card" data-loading role="status">${preMark(24)}<span>${words}</span><span class="sk" style="display:none"></span></div>`;
+export const skLines = (n, note) => preCard(note || 'Loading');
 export const skHead = () => `<div class="head">${sk('min(440px,80%)', 24)}${sk('min(560px,90%)')}</div>`;
 export const skStats = n => `<div class="card stats" style="--n:${n}">${'<div class="stat"><span class="sk" style="width:60%"></span><span class="sk" style="width:40%;height:20px;margin-top:8px"></span></div>'.repeat(n)}</div>`;
 
@@ -132,7 +138,7 @@ export const prow = ({ pic = '', name, tag: tg = '', lines = [], acts = '', end 
 export const toolrow = (left, right = '') => `<div class="toolrow">${left}${right ? `<span class="grow"></span>${right}` : ''}</div>`;
 // typed text waits for Save: the bar shows only after a change and goes away once it is saved or discarded. Switches and single choices never use it.
 // const bar = saveBar(el, { save: async () => ok, discard: () => {} }); bar.set(true) after a change. save returns undefined when it failed (A.act)
-export function saveBar(host, { say = 'You have changes that are not saved.', yes = 'Save', save, discard }) {
+export function saveBar(host, { say = 'You have changes that are not saved', yes = 'Save', save, discard }) {
   let el = null;
   const set = (on, words) => {
     if (!on) { el?.remove(); el = null; return; }

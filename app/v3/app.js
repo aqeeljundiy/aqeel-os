@@ -110,14 +110,14 @@ const call = async (path, o = {}) => {
     else { init.body = JSON.stringify(o.body); init.headers['content-type'] = 'application/json'; }
   }
   const r = await fetch(path, init);
-  if (r.status === 401 && r.headers.get('x-hui-auth') === 'required') { signedOut(); throw new HttpError(401, 'Signed out.'); }
+  if (r.status === 401 && r.headers.get('x-hui-auth') === 'required') { signedOut(); throw new HttpError(401, 'Signed out'); }
   if (o.raw) { if (!r.ok) throw new HttpError(r.status, await r.text().catch(() => '') || 'status ' + r.status); return r; }
   const text = await r.text();
   let j = null; try { j = text ? JSON.parse(text) : null; } catch (e) { j = text; }
   if (!r.ok) {
     const d = j && typeof j === 'object' ? j : {};
     const det = Array.isArray(d.detail) ? d.detail.map(x => (x.loc ? x.loc.join('.') + ': ' : '') + x.msg).join('; ') : d.detail?.message || d.detail;
-    throw new HttpError(r.status, det || d.error?.message || d.error || d.message || (typeof j === 'string' && j && j.length < 200 ? j : 'The server answered ' + r.status + '.'), j);
+    throw new HttpError(r.status, det || d.error?.message || d.error || d.message || (typeof j === 'string' && j && j.length < 200 ? j : 'The server answered ' + r.status), j);
   }
   return j;
 };
@@ -365,7 +365,7 @@ async function render() {
   };
   const def = r.page || r.sec;
   if (A.noAgent && !['code', 'help', 'system'].includes(r.sec.id) && !(r.key === 'agents/profiles' && A.me.canMake)) { swapNow(); page.innerHTML = noAgentHtml(); loader.done(); return; }
-  if (!A.can(r.key)) { swapNow(); page.innerHTML = `<div class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('key')}</span><b>This page is not open to you.</b><small>Ask an admin of this aqeelOS for access.</small></div></div>`; loader.done(); return; }
+  if (!A.can(r.key)) { swapNow(); page.innerHTML = `<div class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('key')}</span><b>This page is not open to you</b><small>Ask an admin of this aqeelOS for access</small></div></div>`; loader.done(); return; }
   remember(r);
   let mod;
   try { mod = await def.mod(); } catch (e) { swapNow(); page.innerHTML = failHtml('this page', e); return; }
@@ -399,8 +399,8 @@ function remember(r) {
 }
 const noAgentHtml = () => {
   const m = A.me || {}, first = String(m.name || m.username || '').split(/\s+/)[0], hi = first ? first + ', n' : 'N';
-  const note = `<p class="no-agent-note">${m.canMake ? 'Or ask an admin to share one with you. ' : ''}Usage and Code work without an agent.</p>`;
-  return `<div class="no-agent">${empty(m.canMake ? 'Create your agent.' : 'No agent is shared with you yet.', esc(hi + 'obody has shared an agent with you yet. ' + (m.canMake ? 'Make your own: give it a name and pick a model. It takes a minute.' : 'Ask an admin to share one. This page updates by itself.')), 'sparkle', null,
+  const note = `<p class="no-agent-note">${m.canMake ? 'Or ask an admin to share one with you. Usage and Code work without an agent.' : 'Usage and Code work without an agent'}</p>`;
+  return `<div class="no-agent">${empty(m.canMake ? 'Create your agent' : 'No agent is shared with you yet', esc(hi + 'obody has shared an agent with you yet. ' + (m.canMake ? 'Make your own: give it a name and pick a model. It takes a minute.' : 'Ask an admin to share one. This page updates by itself.')), 'sparkle', null,
     (m.canMake ? `<a class="btn btn-dark" href="${A.href('agents', 'profiles', 'new')}">${icon('plus')}<span>Create Your Agent</span></a>` : '') + note)}</div>`;
 };
 const failHtml = failBox;
@@ -526,6 +526,13 @@ function popover(btn, items, o = {}) {
   else (el.querySelector('[aria-selected="true"]') || el.querySelector('.pop-item'))?.focus({ preventScroll: true });
   return el;
 }
+// the small i after a headline opens how the page works: a short text at the button, a sheet on a phone
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('.how'); if (!b) return;
+  if (openPop && openPop.btn === b) { closeSheets(); return; }
+  const el = popover(b, [{ html: `<p class="pop-how" tabindex="-1">${esc(b.dataset.how)}</p>` }], { role: 'dialog', cls: 'pop-text', title: 'How this page works', alignLeft: true });
+  el.setAttribute('aria-label', 'How this page works'); el.querySelector('.pop-how').focus({ preventScroll: true });
+});
 A.popover = (btn, items, o) => { if (openPop && openPop.btn === btn && !(o && o.again)) { closeSheets(); return; } return popover(btn, items, o); };
 
 // round 10 (21 Dec 2026, house rule: no native <select>): every <select> a page draws is shown as the app's own picker, a
@@ -614,7 +621,7 @@ const SHORTCUTS = [['Search and commands', 'Ctrl K'], ['Fold the menu', 'Ctrl B'
 A.shortcuts = () => {
   const scrim = document.createElement('div'); scrim.className = 'scrim top';
   const box = document.createElement('div'); box.className = 'dialog'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Keyboard shortcuts');
-  box.innerHTML = `<div class="dialog-top"><h3>Keyboard shortcuts.</h3><button class="icbtn" type="button" data-no aria-label="Close">${icon('x')}</button></div><div class="keylist">${SHORTCUTS.map(([l, k]) => `<div><span>${esc(l)}</span><kbd>${esc(k)}</kbd></div>`).join('')}</div>`;
+  box.innerHTML = `<div class="dialog-top"><h3>Keyboard shortcuts</h3><button class="icbtn" type="button" data-no aria-label="Close">${icon('x')}</button></div><div class="keylist">${SHORTCUTS.map(([l, k]) => `<div><span>${esc(l)}</span><kbd>${esc(k)}</kbd></div>`).join('')}</div>`;
   const end = () => { scrim.remove(); box.remove(); removeEventListener('keydown', key, true); };
   const key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(); } };
   addEventListener('keydown', key, true); scrim.addEventListener('click', end);
@@ -632,9 +639,9 @@ document.addEventListener('keydown', e => {
 
 // the workspace row: the other Elkiya apps and the old front end
 $('#brand').addEventListener('click', e => A.popover(e.currentTarget, [
-  { head: 'Apps.' }, { label: 'aqeelOS', icon: 'check', on: true, run: () => A.go('#/chat') },
+  { head: 'Apps' }, { label: 'aqeelOS', icon: 'check', on: true, run: () => A.go('#/chat') },
   { label: 'Open the classic aqeelOS', icon: 'external', href: '/' + location.hash },
-], { alignLeft: true, checks: true, title: 'Apps.' }));
+], { alignLeft: true, checks: true, title: 'Apps' }));
 
 // ---------- search window (Ctrl K): one search for pages, agents, chats, tasks, schedules, people, settings and commands ----------
 // Before you type it lists what needs you, what you opened last, this page's own buttons and the commands. The places it looks
@@ -694,9 +701,9 @@ function openCmd() {
     if (at < 0) at = shown.findIndex(x => !x.last);
     act = at < 0 ? null : idOf(shown[at]);
     let g = '';
-    const busy = q && waiting > 0 ? '<p class="cmd-busy" role="status">Searching.</p>' : q && failed ? '<p class="cmd-busy">Some places did not answer, so a result may be missing.</p>' : '';
-    list.innerHTML = shown.length ? shown.map((x, i) => (x.g !== g ? `<div class="cmd-group">${esc((g = x.g).replace(/\.?$/, '.'))}</div>` : '') + `<button class="pop-item${x.sub != null ? ' cmd-hit' : ''}${i === at ? ' act' : ''}" type="button" role="option" data-i="${i}" aria-selected="${i === at}">${line(x, q)}${i === at ? '<kbd class="cmd-enter">Enter</kbd>' : x.kbd ? `<kbd class="cmd-enter">${esc(x.kbd)}</kbd>` : ''}</button>`).join('') + busy
-      : busy && waiting ? busy : `<div class="cmd-empty">${empty(`Nothing matches ${esc(raw)}.`, 'Try fewer letters, or a page, an agent or words from a chat. Help can also look for you.', 'search', null, `<button class="btn btn-dark" type="button" data-help>${icon('note')}<span>Ask Help About This</span></button>`)}${failed ? busy : ''}</div>`;
+    const busy = q && waiting > 0 ? '<p class="cmd-busy" role="status">Searching</p>' : q && failed ? '<p class="cmd-busy">Some places did not answer, so a result may be missing</p>' : '';
+    list.innerHTML = shown.length ? shown.map((x, i) => (x.g !== g ? `<div class="cmd-group">${esc((g = x.g))}</div>` : '') + `<button class="pop-item${x.sub != null ? ' cmd-hit' : ''}${i === at ? ' act' : ''}" type="button" role="option" data-i="${i}" aria-selected="${i === at}">${line(x, q)}${i === at ? '<kbd class="cmd-enter">Enter</kbd>' : x.kbd ? `<kbd class="cmd-enter">${esc(x.kbd)}</kbd>` : ''}</button>`).join('') + busy
+      : busy && waiting ? busy : `<div class="cmd-empty">${empty(`Nothing matches ${esc(raw)}`, 'Try fewer letters, or a page, an agent or words from a chat. Help can also look for you.', 'search', null, `<button class="btn btn-dark" type="button" data-help>${icon('note')}<span>Ask Help About This</span></button>`)}${failed ? busy : ''}</div>`;
     list.querySelector('.act')?.scrollIntoView({ block: 'nearest' });
   };
   const ready = searchPlaces().then(async m => {
@@ -710,7 +717,7 @@ function openCmd() {
     start.needs.push(...bad.map(x => ({ g: 'Needs you', ...x })));
     if (title) start.opened.push({ g: 'Opened last', label: title, sub: `Chat with ${A.agentName(c.a)}`, lead: A.av(c.a, 24), href: A.href('chat', c.a, c.sid) });
     const [ps, pp] = (p?.key || '').split('/'), sec = ALL_SECS.find(x => x.id === ps), pg = sec?.pages?.find(x => x.id === pp);
-    if (sec) start.opened.push({ g: 'Opened last', label: (pg || sec).label + '.', sub: pg ? sec.label : '', lead: `<span class="icbox">${icon(pg ? A.pageIcon(ps, pp) : sec.ic)}</span>`, href: A.href(ps, pp) });
+    if (sec) start.opened.push({ g: 'Opened last', label: (pg || sec).label, sub: pg ? sec.label : '', lead: `<span class="icbox">${icon(pg ? A.pageIcon(ps, pp) : sec.ic)}</span>`, href: A.href(ps, pp) });
     if (!input.value.trim()) draw();
   });
   const look = async (q, t) => {
@@ -764,7 +771,7 @@ A.toast = (text, tone, action) => {
 A.act = async (btn, fn, done) => {
   if (btn) { btn.disabled = true; btn.classList.add('busy'); }
   try { const v = await fn(); if (done) A.toast(done); return v; }
-  catch (e) { if (e.status !== 401) A.toast(e.message || 'That did not work.', 'neg'); return undefined; }
+  catch (e) { if (e.status !== 401) A.toast(e.message || 'That did not work', 'neg'); return undefined; }
   finally { if (btn && btn.isConnected) { btn.disabled = false; btn.classList.remove('busy'); } }
 };
 
@@ -774,7 +781,7 @@ function signedOut() { if (!A.me) return; forget(); A.me = null; showApp(false);
 async function signOut() { try { await A.api('/auth/logout', { method: 'POST' }); } catch (e) { /* signed out anyway */ } forget(); A.me = null; showApp(false); drawSignin(); }
 A.signOut = signOut;
 async function signOutAll() {
-  if (!await A.confirm({ title: 'Sign out everywhere?', body: 'Every browser and phone signed in as you is signed out, this one too.', yes: 'Sign Out Everywhere', no: 'Cancel', danger: false })) return;
+  if (!await A.confirm({ title: 'Sign out everywhere?', body: 'Every browser and phone signed in as you is signed out, this one too', yes: 'Sign Out Everywhere', no: 'Cancel', danger: false })) return;
   await fetch('/auth/logout-all', { method: 'POST', headers: { 'x-hui': '1' } }).catch(() => {}); forget(); A.me = null; showApp(false); drawSignin();
 }
 A.signOutAll = signOutAll; A.restartAll = () => restartAll();
@@ -782,10 +789,10 @@ A.signOutAll = signOutAll; A.restartAll = () => restartAll();
 async function restartAll() {
   const s = await A.h('/status', 'default', { fresh: true }).catch(() => null);
   const busy = s?.active_agents > 0 ? ` ${s.active_agents === 1 ? 'One agent is' : s.active_agents + ' agents are'} working now.` : '';
-  if (s?.gateway_running && !await A.confirm({ title: 'Restart every agent?', body: 'It takes about 25 seconds. The schedules then start on time again.', list: [['chat', 'Replies in progress finish first.' + busy], ['phone', 'Chats and channels stop for that time, then reconnect by themselves.'], ['updown', 'Every engine stops and starts again.']], yes: 'Restart All', danger: false })) return;
+  if (s?.gateway_running && !await A.confirm({ title: 'Restart every agent?', body: 'It takes about 25 seconds. The schedules then start on time again.', list: [['chat', 'Replies in progress finish first' + busy], ['phone', 'Chats and channels stop for that time, then reconnect by themselves'], ['updown', 'Every engine stops and starts again']], yes: 'Restart All', danger: false })) return;
   const r = await A.act(null, () => A.ui('/gateway/restart', { body: {} })); if (r === undefined) return;
   const n = r?.waiting || 0;
-  A.toast(n ? `Restarting as soon as ${n === 1 ? 'the reply in progress finishes' : n + ' replies in progress finish'}.` : 'Restarting the agents. They are back in about 25 seconds.');
+  A.toast(n ? `Restarting as soon as ${n === 1 ? 'the reply in progress finishes' : n + ' replies in progress finish'}` : 'Restarting the agents. They are back in about 25 seconds.');
 }
 let SI = null;
 const siScreens = () => SI || (SI = signinScreens(A, $('#signin'), () => start(), () => loader.done()));

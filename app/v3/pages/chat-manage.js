@@ -5,7 +5,7 @@
 //   DELETE /sessions/empty, POST /sessions/prune {older_than_days}, POST /sessions/bulk-delete {ids}, /sessions/<id>/export,
 //   POST /sessions/import {sessions}, /sessions/<id>/messages (the peek)
 import { icon } from '../icons.js';
-import { esc, n0, when, sentence, plural, words as numWord, wordsLow, listWords } from '../fmt.js';
+import { esc, n0, when, plural, words as numWord, wordsLow, listWords, alone } from '../fmt.js';
 import { plainTitle } from './chat-people.js';
 import { head, scopes, sk, empty, tag, preCard } from '../ui.js';
 import { AUTO, srcName, listMenu, dialog } from './chat-ui.js';
@@ -25,7 +25,7 @@ export async function renderManage(A, r, el, actions) {
   const agents = () => (M.agent ? [M.agent] : A.agents), whose = () => (M.agent ? A.agentName(M.agent) + "'s " : '');
   // on a phone Import and the two ways to clean up sit in one menu, so the bar keeps its title and the page its room
   const bar = A.bar(A.phone() ? `<button class="icbtn" type="button" data-m="bar" data-main aria-label="Import chats, clear empty ones or delete old ones" title="More" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button>` : `<button class="btn" type="button" data-m="import" data-main>${icon('upload')}<span>Import</span></button>`);
-  el.innerHTML = `<div class="cx-mg">${head('Every chat in one place.', '')}<section class="card">${preCard('Loading chats.')}</section></div>`;
+  el.innerHTML = `<div class="cx-mg">${head('Every chat in one place', '')}<section class="card">${preCard('Loading chats')}</section></div>`;
   let data = { stats: null, rows: [], total: 0, empty: 0, perAgent: {}, need: new Map(), missing: [] };
   const root = () => el.querySelector('.cx-mg');
 
@@ -89,13 +89,13 @@ export async function renderManage(A, r, el, actions) {
     const noun = M.scope === 'runs' ? 'scheduled run' : 'chat', n = c[M.scope], need = data.rows.filter(s => data.need.has(s.agent + '|' + s.id)).length;
     const whole = !M.q && data.rows.length >= data.total, msgs = M.scope === 'all' || !whole ? S?.messages : data.rows.reduce((t, s) => t + (s.message_count || 0), 0);
     const from = src.filter(([k]) => M.scope === 'all' || AUTO.includes(k) === (M.scope === 'runs')).map(([k]) => srcIn(k)).filter((x, i, l) => l.indexOf(x) === i);
-    const title = n == null ? 'Every chat in one place.' : !n ? `No ${noun}s yet.` : `${numWord(n)} ${noun}${n === 1 ? '' : 's'}${need ? `, and ${wordsLow(need)} ${need === 1 ? 'needs' : 'need'} you` : ''}.`;
-    const sub = !n ? 'Chats from every agent and every channel show here.' : [
+    const title = n == null ? 'Every chat in one place' : !n ? `No ${noun}s yet` : `${numWord(n)} ${noun}${n === 1 ? '' : 's'}${need ? `, and ${wordsLow(need)} ${need === 1 ? 'needs' : 'need'} you` : ''}`;
+    const sub = !n ? 'Chats from every agent and every channel show here' : alone([
       `${whole ? (n === 1 ? 'It holds' : 'They hold') : 'All chats together hold'} ${plural(msgs || 0, 'message')}${from.length ? ` from ${listWords(from.length > 4 ? [...from.slice(0, 3), 'other channels'] : from)}` : ''}.`,
-      S?.archived ? `${numWord(S.archived)} ${S.archived === 1 ? 'chat is' : 'chats are'} archived.` : 'No chat is archived.', A.phone() ? '' : 'Select with Shift to take a range.'].filter(Boolean).join(' ');
+      S?.archived ? `${numWord(S.archived)} ${S.archived === 1 ? 'chat is' : 'chats are'} archived.` : 'No chat is archived.', A.phone() ? '' : 'Select with Shift to take a range.'].filter(Boolean).join(' '));
     const pickBtn = (m, label, val, o = '') => `<button class="btn" type="button" data-m="${m}" aria-haspopup="menu" aria-expanded="false"${o}>${label}${val}${icon('down', 'chev')}</button>`;
     root().innerHTML = `${head(title, esc(sub))}
-      ${data.missing.length ? `<p class="note cx-mg-miss" data-tone="cau">${icon('warn')}<span>${esc(listWords(data.missing.map(a => A.agentName(a))))} did not answer, so ${data.missing.length === 1 ? 'its' : 'their'} chats are missing here.</span></p>` : ''}
+      ${data.missing.length ? `<p class="note cx-mg-miss" data-tone="cau">${icon('warn')}<span>${esc(listWords(data.missing.map(a => A.agentName(a))))} did not answer, so ${data.missing.length === 1 ? 'its' : 'their'} chats are missing here</span></p>` : ''}
       <div class="cx-mg-tools"><label class="search">${icon('search')}<input type="search" id="mg-q" placeholder="Search titles and messages" aria-label="Search titles and messages" value="${esc(M.q)}" autocomplete="off"></label>
         ${pickBtn('agent', M.agent ? A.av(M.agent, 20) : A.phone() ? '' : icon('users'), `<span>${esc(M.agent ? A.agentName(M.agent) : 'All Agents')}</span>`)}
         ${scopes('mg', [['chats', 'Chats', c.chats ? n0(c.chats) : null], ['runs', 'Scheduled runs', c.runs ? n0(c.runs) : null], ['all', 'All', c.all ? n0(c.all) : null]], M.scope)}
@@ -108,12 +108,12 @@ export async function renderManage(A, r, el, actions) {
     if (M.peek) drawPeek();
   }
   const rowsHtml = shown => {
-    if (!shown.length) return M.q ? empty(`No chat has ${esc(M.q)} in it.`, M.sources.length ? 'Try other words, or every channel.' : 'Try other words.', 'search') : empty('No chats here.', 'Chats you start, schedules and channels all show here.', 'chat');
+    if (!shown.length) return M.q ? empty(`No chat has ${esc(M.q)} in it`, M.sources.length ? 'Try other words, or every channel' : 'Try other words', 'search') : empty('No chats here', 'Chats you start, schedules and channels all show here', 'chat');
     const n = M.picked.size, all = shown.length && shown.every(s => M.picked.has(s.agent + '|' + s.id));
-    return `${n ? `<div class="cx-mg-bulk"><span>${numWord(n)} ${n === 1 ? 'chat' : 'chats'} selected.</span><span class="grow"></span><button class="btn btn-ghost btn-sm" type="button" data-m="clear">Clear</button><button class="btn btn-sm btn-danger-ghost" type="button" data-m="bulk">${icon('trash')}<span>Delete Selected</span></button></div>` : ''}
+    return `${n ? `<div class="cx-mg-bulk"><span>${numWord(n)} ${n === 1 ? 'chat' : 'chats'} selected</span><span class="grow"></span><button class="btn btn-ghost btn-sm" type="button" data-m="clear">Clear</button><button class="btn btn-sm btn-danger-ghost" type="button" data-m="bulk">${icon('trash')}<span>Delete Selected</span></button></div>` : ''}
       <div class="tbl-wrap"><table class="tbl cx-mg-tbl"><thead><tr><th class="cx-cbc"><input type="checkbox" class="cx-cbx" data-m="all" aria-label="Select every chat shown"${all ? ' checked' : ''}></th><th>Chat</th><th class="hide-s">Agent</th><th class="hide-m">From</th><th class="end hide-m">Messages</th><th class="end">Last</th><th class="cx-mc"></th></tr></thead><tbody>
-      ${shown.map((s, i) => { const k = s.agent + '|' + s.id, on = M.picked.has(k), ask = data.need.get(k), title = s.title || s.preview || String(s.snippet || '').replace(/>>>|<<</g, '') || 'A chat with no title'; return `<tr data-k="${esc(k)}" data-i="${i}" class="${on ? 'on' : ''}${M.peek === k ? ' peeked' : ''}" tabindex="0"><td class="cx-cbc"><input type="checkbox" class="cx-cbx" data-pick="${i}" aria-label="Select ${esc(title)}"${on ? ' checked' : ''}></td><td class="cx-mg-t"><span class="two"><span>${esc(sentence(title))}${ask ? ` <span class="cx-mg-tag">${tag('Needs you', 'cau')}</span>` : s.is_active ? ' ' + tag('Live', 'blue') : ''}</span>${M.q && s.snippet ? `<small class="cx-snip">${A.agentName(s.agent)}: ${snip(s.snippet)}</small>` : ask ? `<small class="show-s cx-mg-need">${esc(chatNeeds(A.agentName(s.agent), ask.ask, ask.label))}</small>` : `<small class="show-s">${esc(A.agentName(s.agent))}, ${esc(srcIn(s.source))}</small>`}</span></td><td class="hide-s"><span class="cx-mg-ag">${A.av(s.agent, 20)}<span>${esc(A.agentName(s.agent))}</span></span></td><td class="hide-m">${esc(srcName(s.source))}</td><td class="end num hide-m">${s.message_count === 0 ? 'None' : s.message_count != null ? n0(s.message_count) : ''}</td><td class="end num">${s.is_active ? 'Now' : esc(when(s.last_active || s.started_at))}</td><td class="cx-mc"><button class="icbtn" type="button" data-more="${i}" aria-label="More for ${esc(title)}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></td></tr>`; }).join('')}</tbody></table></div>
-      <div class="card-foot"><span>${n0(shown.length)} of ${plural(M.q ? data.rows.length : Math.max(data.total, data.rows.length), 'chat')}.</span>${!M.q && (data.rows.length > M.shown || data.total > data.rows.length) ? `<button class="btn btn-sm" type="button" data-m="more">Load More</button>` : ''}</div>`;
+      ${shown.map((s, i) => { const k = s.agent + '|' + s.id, on = M.picked.has(k), ask = data.need.get(k), title = s.title || s.preview || String(s.snippet || '').replace(/>>>|<<</g, '') || 'A chat with no title'; return `<tr data-k="${esc(k)}" data-i="${i}" class="${on ? 'on' : ''}${M.peek === k ? ' peeked' : ''}" tabindex="0"><td class="cx-cbc"><input type="checkbox" class="cx-cbx" data-pick="${i}" aria-label="Select ${esc(title)}"${on ? ' checked' : ''}></td><td class="cx-mg-t"><span class="two"><span>${esc(alone(title))}${ask ? ` <span class="cx-mg-tag">${tag('Needs you', 'cau')}</span>` : s.is_active ? ' ' + tag('Live', 'blue') : ''}</span>${M.q && s.snippet ? `<small class="cx-snip">${A.agentName(s.agent)}: ${snip(s.snippet)}</small>` : ask ? `<small class="show-s cx-mg-need">${esc(chatNeeds(A.agentName(s.agent), ask.ask, ask.label))}</small>` : `<small class="show-s">${esc(A.agentName(s.agent))}, ${esc(srcIn(s.source))}</small>`}</span></td><td class="hide-s"><span class="cx-mg-ag">${A.av(s.agent, 20)}<span>${esc(A.agentName(s.agent))}</span></span></td><td class="hide-m">${esc(srcName(s.source))}</td><td class="end num hide-m">${s.message_count === 0 ? 'None' : s.message_count != null ? n0(s.message_count) : ''}</td><td class="end num">${s.is_active ? 'Now' : esc(when(s.last_active || s.started_at))}</td><td class="cx-mc"><button class="icbtn" type="button" data-more="${i}" aria-label="More for ${esc(title)}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></td></tr>`; }).join('')}</tbody></table></div>
+      <div class="card-foot"><span>${n0(shown.length)} of ${plural(M.q ? data.rows.length : Math.max(data.total, data.rows.length), 'chat')}</span>${!M.q && (data.rows.length > M.shown || data.total > data.rows.length) ? `<button class="btn btn-sm" type="button" data-m="more">Load More</button>` : ''}</div>`;
   };
   const words = t => { t = String(t || ''); const a = t.indexOf('>>>'); let i = 0; if (a > 0 && /\S/.test(t[0])) { const sp = t.slice(0, a).search(/\s\S/); i = sp >= 0 ? sp + 1 : a; } let o = (i > 0 ? '...' : '') + t.slice(i); const z = o.lastIndexOf('<<<'); const tail = o.slice(z + 3), cut = tail.search(/\s\S*$/); if (z >= 0 && cut > 0 && tail.length > 30) o = o.slice(0, z + 3) + tail.slice(0, cut) + '...'; return o; };
   const snip = s => esc(words(s)).replace(/&gt;&gt;&gt;/g, '<mark>').replace(/&lt;&lt;&lt;/g, '</mark>').replace(/(<mark>(?:(?!<\/mark>).)*)$/, '$1</mark>');
@@ -122,15 +122,15 @@ export async function renderManage(A, r, el, actions) {
   async function drawPeek() {
     const side = root().querySelector('.cx-mg-side'), wide = matchMedia('(min-width: 1280px)').matches;
     const s = data.rows.find(x => x.agent + '|' + x.id === M.peek); if (!s) return;
-    const title = sentence(s.title || s.preview || 'A chat with no title');
-    const shell = body => `<div class="card cx-peek"><div class="card-head"><h3>${esc(title)}</h3><button class="icbtn" type="button" data-m="unpeek" aria-label="Close the peek">${icon('x')}</button></div><div class="cx-peek-b"><p class="cx-peek-sub">${esc([A.agentName(s.agent), srcIn(s.source), s.message_count ? plural(s.message_count, 'message') : s.message_count === 0 ? 'no messages' : ''].filter(Boolean).join(', '))}.</p>${body}</div><div class="cx-peek-a"><button class="btn btn-danger-ghost" type="button" data-m="p-delete">Delete</button><span class="grow"></span><button class="btn btn-ghost" type="button" data-m="p-rename">Rename</button><button class="btn btn-ghost" type="button" data-m="p-export">Export</button><a class="btn btn-dark" href="${A.href('chat', s.agent, s.id)}">Open</a></div></div>`;
+    const title = alone(s.title || s.preview || 'A chat with no title');
+    const shell = body => `<div class="card cx-peek"><div class="card-head"><h3>${esc(title)}</h3><button class="icbtn" type="button" data-m="unpeek" aria-label="Close the peek">${icon('x')}</button></div><div class="cx-peek-b"><p class="cx-peek-sub">${esc([A.agentName(s.agent), srcIn(s.source), s.message_count ? plural(s.message_count, 'message') : s.message_count === 0 ? 'no messages' : ''].filter(Boolean).join(', '))}</p>${body}</div><div class="cx-peek-a"><button class="btn btn-danger-ghost" type="button" data-m="p-delete">Delete</button><span class="grow"></span><button class="btn btn-ghost" type="button" data-m="p-rename">Rename</button><button class="btn btn-ghost" type="button" data-m="p-export">Export</button><a class="btn btn-dark" href="${A.href('chat', s.agent, s.id)}">Open</a></div></div>`;
     const put = h => { if (wide && side) side.innerHTML = h; else A.drawer({ title: esc(title), body: h.replace(/<div class="card-head">[\s\S]*?<\/div><div class="cx-peek-b">/, '<div class="cx-peek-b">').replace(/^<div class="card cx-peek">/, '<div class="cx-peek flat">'), onClose: () => { if (!matchMedia('(min-width: 1280px)').matches) { M.peek = null; root().querySelector('.peeked')?.classList.remove('peeked'); } } }); };
     put(shell(`<div class="cx-peek-l">${sk(70)}${sk(90)}${sk(50)}</div>`));
     try {
       const j = await A.h(`/sessions/${encodeURIComponent(s.id)}/messages`, s.agent, { q: { limit: 40, order: 'latest' } });
       if (M.peek !== s.agent + '|' + s.id || !r.alive()) return;
       const items = toItems(j.messages || [], s).filter(x => x.k === 'u' ? x.text : x.k === 'a' ? x.text : false).slice(-6);
-      put(shell(`<div class="cx-peek-l">${items.map(it => it.k === 'u' ? `<div class="cx-u"><div class="cx-bub"><p>${esc(it.text.slice(0, 600))}</p></div></div>` : `<div class="cx-a">${A.av(s.agent, 24)}<div class="cx-ab"><div class="cx-who"><b>${esc(A.agentName(s.agent))}</b><span class="num">${esc(when(it.end || it.at))}</span></div><div class="md cx-md">${reply(it.text.slice(0, 1500))}</div></div></div>`).join('') || '<p class="card-note">No messages in this chat.</p>'}</div>`));
+      put(shell(`<div class="cx-peek-l">${items.map(it => it.k === 'u' ? `<div class="cx-u"><div class="cx-bub"><p>${esc(it.text.slice(0, 600))}</p></div></div>` : `<div class="cx-a">${A.av(s.agent, 24)}<div class="cx-ab"><div class="cx-who"><b>${esc(A.agentName(s.agent))}</b><span class="num">${esc(when(it.end || it.at))}</span></div><div class="md cx-md">${reply(it.text.slice(0, 1500))}</div></div></div>`).join('') || '<p class="card-note">No messages in this chat</p>'}</div>`));
       // round 4: scrolled to the very end, a sliver of the message before showed under the header. It opens at the start of the
       // last question instead, so the first thing seen is a whole message.
       const l = (wide ? side : document.querySelector('.drawer'))?.querySelector('.cx-peek-l'), lastU = l && [...l.querySelectorAll(':scope > .cx-u')].pop();
@@ -167,7 +167,7 @@ export async function renderManage(A, r, el, actions) {
         const ks = [...M.picked]; if (!await A.confirm({ title: `Delete ${plural(ks.length, 'chat')}?`, body: 'They and all their messages are removed. Chats running now are kept. This cannot be undone.', yes: 'Delete Chats', no: 'Cancel', danger: false })) return;
         const by = {}; ks.forEach(k => { const [a, ...id] = k.split('|'); (by[a] = by[a] || []).push(id.join('|')); });
         const res = await A.act(b, () => Promise.all(Object.entries(by).map(([a, ids]) => A.h('/sessions/bulk-delete', a, { body: { ids, profile: a } }))));
-        if (res) { const n = res.reduce((x, y) => x + (y?.deleted ?? 0), 0) || ks.length, kept = res.reduce((x, y) => x + (y?.skipped_active?.length || 0), 0); A.toast(`Deleted ${plural(n, 'chat')}.${kept ? ` ${plural(kept, 'running chat')} kept.` : ''}`); changed(); }
+        if (res) { const n = res.reduce((x, y) => x + (y?.deleted ?? 0), 0) || ks.length, kept = res.reduce((x, y) => x + (y?.skipped_active?.length || 0), 0); A.toast(`Deleted ${plural(n, 'chat')}${kept ? ` ${plural(kept, 'running chat')} kept.` : ''}`); changed(); }
         break;
       }
       case 'more': { M.shown += 50; if (M.shown > data.rows.length) await loadMore(); draw(true); break; }
@@ -177,7 +177,7 @@ export async function renderManage(A, r, el, actions) {
         listMenu(b, [{ label: 'Every channel', icon: 'globe', on: !M.sources.length, run: () => { M.sources = []; changed(); } }, '-', ...src.map(([k, v]) => ({ label: srcName(k), note: n0(v), on: M.sources.includes(k), run: () => { M.sources = M.sources.includes(k) ? M.sources.filter(x => x !== k) : [...M.sources, k]; changed(); } }))], { width: 240, alignLeft: false });
         break;
       }
-      case 'order': listMenu(b, [{ label: 'Newest first', sub: 'The last message decides.', on: M.order !== 'created', run: () => { M.order = 'recent'; changed(); } }, { label: 'Started first', sub: 'When the chat began decides.', on: M.order === 'created', run: () => { M.order = 'created'; changed(); } }], { width: 240, alignLeft: false }); break;
+      case 'order': listMenu(b, [{ label: 'Newest first', sub: 'The last message decides', on: M.order !== 'created', run: () => { M.order = 'recent'; changed(); } }, { label: 'Started first', sub: 'When the chat began decides', on: M.order === 'created', run: () => { M.order = 'created'; changed(); } }], { width: 240, alignLeft: false }); break;
       case 'unpeek': M.peek = null; draw(true); break;
       case 'tidy': listMenu(b, tidyItems(), { width: 240, alignLeft: false }); break;
       case 'p-rename': if (s && await actions.rename(s)) changed(); break;
@@ -208,17 +208,17 @@ export async function renderManage(A, r, el, actions) {
       inp.onchange = async () => {
         const f = inp.files[0]; if (!f) return;
         let sessions;
-        try { const txt = await f.text(); try { const d = JSON.parse(txt); sessions = Array.isArray(d) ? d : d.sessions || [d]; } catch (x) { sessions = txt.split(/\r?\n/).filter(l => l.trim()).map((l, i) => { try { return JSON.parse(l); } catch (y) { throw new Error(`Line ${i + 1} of ${f.name} is not JSON.`); } }); } }
+        try { const txt = await f.text(); try { const d = JSON.parse(txt); sessions = Array.isArray(d) ? d : d.sessions || [d]; } catch (x) { sessions = txt.split(/\r?\n/).filter(l => l.trim()).map((l, i) => { try { return JSON.parse(l); } catch (y) { throw new Error(`Line ${i + 1} of ${f.name} is not JSON`); } }); } }
         catch (x) { A.toast(x.message, 'neg'); return; }
         const agent = agents()[0];
         const r2 = await A.act(b, () => A.h('/sessions/import', agent, { body: { sessions, profile: agent } }));
-        if (r2) { A.toast(`Imported ${plural(r2.imported ?? sessions.length, 'chat')} into ${A.agentName(agent)}.`); changed(); }
+        if (r2) { A.toast(`Imported ${plural(r2.imported ?? sessions.length, 'chat')} into ${A.agentName(agent)}`); changed(); }
       };
       inp.click();
     } else if (what === 'empty') {
       if (!await A.confirm({ title: `Clear ${whose()}${plural(data.empty, 'empty chat')}?`, body: 'Chats with no messages are removed. Nothing else changes.', yes: 'Clear Them', no: 'Cancel', danger: false })) return;
       const res = await A.act(b, () => Promise.all(agents().map(a => A.h('/sessions/empty', a, { method: 'DELETE' }).catch(() => null))));
-      if (res) { A.toast(`Cleared ${plural(res.reduce((s, x) => s + (x?.deleted || 0), 0) || data.empty, 'empty chat')}.`); changed(); }
+      if (res) { A.toast(`Cleared ${plural(res.reduce((s, x) => s + (x?.deleted || 0), 0) || data.empty, 'empty chat')}`); changed(); }
     } else if (what === 'prune') prune();
   };
   bar.addEventListener('click', onBar);
@@ -226,20 +226,20 @@ export async function renderManage(A, r, el, actions) {
     let days = 90;
     const partial = data.total > data.rows.length;
     const old = d => data.rows.filter(x => !x.is_active && (x.last_active || x.started_at || 0) < Date.now() / 1000 - d * 86400).length;
-    const say = box => { const n = old(days); box.querySelector('[data-d]').textContent = opts.find(o => o[0] === days)[1]; box.querySelector('[data-n]').textContent = n ? `${partial ? 'At least ' : ''}${plural(n, 'chat')} ${n === 1 ? 'goes' : 'go'}.` : partial ? 'None of the chats loaded here is that old. Older ones may still go.' : 'No chat is that old, so nothing goes.'; const go = box.querySelector('[data-go]'); go.disabled = !n && !partial; go.textContent = n ? `Delete ${plural(n, 'Chat')}` : 'Delete Old Chats'; };
+    const say = box => { const n = old(days); box.querySelector('[data-d]').textContent = opts.find(o => o[0] === days)[1]; box.querySelector('[data-n]').textContent = n ? `${partial ? 'At least ' : ''}${plural(n, 'chat')} ${n === 1 ? 'goes' : 'go'}` : partial ? 'None of the chats loaded here is that old. Older ones may still go.' : 'No chat is that old, so nothing goes'; const go = box.querySelector('[data-go]'); go.disabled = !n && !partial; go.textContent = n ? `Delete ${plural(n, 'Chat')}` : 'Delete Old Chats'; };
     const opts = [[30, '30 days'], [90, '90 days'], [180, '180 days'], [365, '1 year']];
     dialog(`<h3>Delete ${esc(whose())}chats with no message in <span data-d>90 days</span>?</h3><p><span data-n></span> Chats running now are kept. Agents keep what they learned.</p>
       <div class="seg cx-prune" role="tablist" aria-label="How old">${opts.map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${v === days}">${l}</button>`).join('')}</div>
-      <p class="card-note">This cannot be undone.</p>
+      <p class="card-note">This cannot be undone</p>
       <div class="dialog-acts"><button class="btn btn-ghost" type="button" data-no>Cancel</button><button class="btn btn-dark" type="button" data-go>Delete Old Chats</button></div>`, (box, end) => {
       say(box);
       box.addEventListener('click', async e => {
         const s = e.target.closest('[data-v]'); if (s) { days = +s.dataset.v; box.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-selected', x === s)); say(box); return; }
         const go = e.target.closest('[data-go]'); if (!go) return;
         const res = await A.act(go, () => Promise.all(agents().map(a => A.h('/sessions/prune', a, { body: { older_than_days: days, profile: a } }))));
-        if (res) { end(); A.toast(`Removed ${plural(res.reduce((s2, x) => s2 + (x?.removed || 0), 0), 'chat')}.`); changed(); }
+        if (res) { end(); A.toast(`Removed ${plural(res.reduce((s2, x) => s2 + (x?.removed || 0), 0), 'chat')}`); changed(); }
       });
-    }, { label: 'Delete old chats.' });
+    }, { label: 'Delete old chats' });
   }
   await load(false);
   return () => { el.removeEventListener('click', onClick); el.removeEventListener('input', onInput); el.removeEventListener('keydown', onKey); bar.removeEventListener('click', onBar); A.closeDrawer(); };

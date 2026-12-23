@@ -53,7 +53,7 @@ export const skRows = n => `<div class="sy-skrows">${Array.from({ length: n }, (
 export const failRow = (what, e, retry = true) => `<div class="note sy-fail" data-tone="neg">${icon('warn')}<span>${esc(what)} did not load. ${esc(e?.message || 'The server did not answer.')}</span>${retry ? '<button class="btn" type="button" data-retry>Try Again</button>' : ''}</div>`;
 // the warning triangle, the tick and the clock the boards put in front of a row
 export const lead = (ic, tone) => `<span class="sy-lead"${tone ? ` data-tone="${tone}"` : ''}>${icon(ic)}</span>`;
-export const copy = async (A, text, done = 'Copied.') => { try { await navigator.clipboard.writeText(text); A.toast(done); } catch (e) { A.toast('Copying is blocked in this browser. Select the text and copy it.', 'neg'); } };
+export const copy = async (A, text, done = 'Copied') => { try { await navigator.clipboard.writeText(text); A.toast(done); } catch (e) { A.toast('Copying is blocked in this browser. Select the text and copy it.', 'neg'); } };
 
 // ---------- a stacked column chart in the shared .ch look: cols [{x, label, parts:[v...]}], series [{name, c}]
 export function stackChart(cols, series, f, o = {}) {
@@ -85,10 +85,10 @@ export const hbars = (list, f) => { const m = Math.max(...list.map(x => x[1]), 0
 
 // ---------- the new version (23 Dec 2026): what needs a person stands on top of every System page ----------
 // "Needs you." and its card; nothing at all when nothing waits. rows as needs.js needCard takes them, or a finished card
-export const needBlock = x => { const c = Array.isArray(x) ? needCard(x) : x; return c ? `<div class="sy-need">${groupTitle('Needs you.')}${c}</div>` : ''; };
+export const needBlock = x => { const c = Array.isArray(x) ? needCard(x) : x; return c ? `<div class="sy-need">${groupTitle('Needs you')}${c}</div>` : ''; };
 // one dark button at a time: with a repair on top or a panel open, the page bar's own button steps back
 export const quietBar = on => document.querySelectorAll('#bar-extra [data-main]').forEach(b => b.classList.toggle('btn-dark', !on));
 // the agent picker shows the agent's own picture, so nobody reads the wrong agent's page
 export const agentPick = (A, agent, o = {}) => pick('agent', 'Showing ' + A.agentName(agent), { ...o, pic: A.av(agent, 20) });
 // what a save bar says: "One change is not saved." or "Three changes are not saved."
-export const changesSay = n => `${words(n)} ${n === 1 ? 'change is' : 'changes are'} not saved.`;
+export const changesSay = n => `${words(n)} ${n === 1 ? 'change is' : 'changes are'} not saved`;

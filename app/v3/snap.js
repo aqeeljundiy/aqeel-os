@@ -40,7 +40,7 @@ export function waitCards(root) {
     if (!bars || body > 0 || c.querySelector('.pre-card')) return;
     const note = c.querySelector('.sk-note[data-loading]')?.textContent.trim();
     c.classList.add('card-wait');
-    c.insertAdjacentHTML('beforeend', preCard(note || 'Loading.').replace('class="pre-card"', 'class="pre-card pc-auto"'));
+    c.insertAdjacentHTML('beforeend', preCard(note || 'Loading').replace('class="pre-card"', 'class="pre-card pc-auto"'));
     if (head) c.lastElementChild.style.top = head.offsetHeight + 'px';
   });
 }
@@ -91,8 +91,8 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
   const showPre = () => {
     if (!pre) { pre = document.createElement('div'); pre.className = 'pg-pre'; pre.setAttribute('role', 'status'); page.before(pre); }
     pre.innerHTML = `<div class="pg-pre-in">${preMark(56)}${late
-      ? `<span class="pg-pre-t">The AI box is slow to answer.</span><span class="pg-pre-s">Still trying after ${SLOW / 1e3} s.</span><button class="btn" type="button" data-retry>Try Again</button>`
-      : `<span class="pg-pre-t">Loading ${esc(label)}.</span>`}</div>`;
+      ? `<span class="pg-pre-t">The AI box is slow to answer</span><span class="pg-pre-s">Still trying after ${SLOW / 1e3} s</span><button class="btn" type="button" data-retry>Try Again</button>`
+      : `<span class="pg-pre-t">Loading ${esc(label)}</span>`}</div>`;
     page.classList.add('pg-wait');
   };
   const hidePre = () => { pre?.remove(); pre = null; page.classList.remove('pg-wait'); };
@@ -140,7 +140,7 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
     snap.innerHTML = kept.v.html;
     page.before(snap); page.classList.add('under-snap');
     letGo();   // the kept copy is ready at once: it takes over from the old page in the crossfade
-    if (tick) { tick.innerHTML = preMark(16) + '<span class="bar-pre-t">Updating.</span>'; tick.title = `Showing this page from ${hhmm(kept.at)}. Updating it now.`; tick.setAttribute('aria-label', tick.title); tick.hidden = false; }
+    if (tick) { tick.innerHTML = preMark(16) + '<span class="bar-pre-t">Updating</span>'; tick.title = `Showing this page from ${hhmm(kept.at)}. Updating it now.`; tick.setAttribute('aria-label', tick.title); tick.hidden = false; }
   }
   look();
   timers.push(setTimeout(letGo, HOLD));

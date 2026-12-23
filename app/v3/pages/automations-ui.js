@@ -23,7 +23,7 @@ export const readLogins = A => (A.can('abilities/logins') ? A.ui('/connections')
 export function saidSaved(at, within = false) {
   if (!at) return;
   (within ? at : at.parentElement).querySelector(':scope > .au-saved')?.remove();
-  const s = document.createElement('span'); s.className = 'au-saved'; s.setAttribute('role', 'status'); s.innerHTML = icon('check') + '<span>Saved.</span>';
+  const s = document.createElement('span'); s.className = 'au-saved'; s.setAttribute('role', 'status'); s.innerHTML = icon('check') + '<span>Saved</span>';
   within ? at.append(s) : at.before(s); setTimeout(() => s.remove(), 2600);
 }
 // rows of label and value, the boards' "What it does." card: [[label, html, right]]
@@ -49,7 +49,7 @@ export const TONE_NAME = { blue: 'Blue', green: 'Green', coral: 'Coral', purple:
 export function wireCopy(A, root, sig) {
   root.addEventListener('click', async e => {
     const c = e.target.closest('[data-copy]'); if (!c) return;
-    try { await navigator.clipboard.writeText(c.dataset.copy); A.toast('Copied.'); } catch { A.toast('The browser did not allow copying. Select the text and copy it.', 'neg'); }
+    try { await navigator.clipboard.writeText(c.dataset.copy); A.toast('Copied'); } catch { A.toast('The browser did not allow copying. Select the text and copy it.', 'neg'); }
   }, sig);
 }
 // a list picker on a field-like button: items [[value, label, sub]]; calls fn(value)

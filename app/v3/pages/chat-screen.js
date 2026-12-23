@@ -47,7 +47,7 @@ function screenPanel(A, o) {
 
   // ---------- the AI box's screen ----------
   async function boxRefresh() {
-    try { st = await A.ui('/screens/' + encodeURIComponent(o.agent)); } catch (e) { st = { error: e.status === 403 ? `Only an admin can watch ${o.name}'s screen.` : e.message || 'The AI box did not answer.' }; }
+    try { st = await A.ui('/screens/' + encodeURIComponent(o.agent)); } catch (e) { st = { error: e.status === 403 ? `Only an admin can watch ${o.name}'s screen` : e.message || 'The AI box did not answer' }; }
     // the screen list can say running while the box itself has no screen up (noVNC answers 502): the box's own view wins,
     // so the panel shows Off with Turn On Now, as the AI box page does
     if (st && st.running && !st.waking) {
@@ -59,15 +59,15 @@ function screenPanel(A, o) {
     drawHead(); drawBox();
   }
   function drawBox() {
-    if (!st) { say('Reaching the AI box.', `Looking for ${o.name}'s screen.`, '', true); foot.innerHTML = ''; return; }
-    if (st.error) { say('The screen is not available.', st.error); foot.innerHTML = ''; return; }
-    if (st.waking) { say('Waking the screen.', 'Starting the screen, about 10 seconds. Its tabs open again by themselves.', '', true); foot.innerHTML = ''; return; }
-    if (!st.running) { say('The screen is off.', 'The screen sleeps after 15 minutes without work.', `<button class="btn btn-dark" type="button" data-s="on">Turn On Now</button>`); foot.innerHTML = ''; return; }
+    if (!st) { say('Reaching the AI box', `Looking for ${o.name}'s screen`, '', true); foot.innerHTML = ''; return; }
+    if (st.error) { say('The screen is not available', st.error); foot.innerHTML = ''; return; }
+    if (st.waking) { say('Waking the screen', 'Starting the screen, about 10 seconds. Its tabs open again by themselves.', '', true); foot.innerHTML = ''; return; }
+    if (!st.running) { say('The screen is off', 'The screen sleeps after 15 minutes without work', `<button class="btn btn-dark" type="button" data-s="on">Turn On Now</button>`); foot.innerHTML = ''; return; }
     const want = vncSrc(o.agent, control);
     const ifr = view.querySelector('iframe');
     if (!ifr || ifr.dataset.src !== want) { view.dataset.h = ''; view.innerHTML = `<iframe title="${esc(o.name)}'s screen" src="${esc(want)}" data-src="${esc(want)}" allow="clipboard-read; clipboard-write"></iframe>`; }
-    foot.innerHTML = control ? `<span>${esc(o.name)} waits until you press Done.</span><button class="btn btn-dark" type="button" data-s="done">Done</button>`
-      : `<span>You see what ${esc(o.name)} does.</span><button class="btn btn-dark" type="button" data-s="take">Take Over</button>`;
+    foot.innerHTML = control ? `<span>${esc(o.name)} waits until you press Done</span><button class="btn btn-dark" type="button" data-s="done">Done</button>`
+      : `<span>You see what ${esc(o.name)} does</span><button class="btn btn-dark" type="button" data-s="take">Take Over</button>`;
   }
 
   // ---------- your own browser ----------
@@ -78,45 +78,45 @@ function screenPanel(A, o) {
       try { f = await A.ui('/local-browser/frame', { q: { session: o.sid() || '', title: o.title() || '' } }); } catch (e) { f = { error: e.message }; }
       if (!el.isConnected || src !== 'mine') return;
       const silent = f.error || f.timeout || (f.connected && !f.none && !f.inactive && !f.data);
-      if (f.error) frame = { tag: tag('Not answering', 'neg') }, say('aqeelOS cannot be reached right now.', 'Check your internet connection. It tries again by itself.');
+      if (f.error) frame = { tag: tag('Not answering', 'neg') }, say('aqeelOS cannot be reached right now', 'Check your internet connection. It tries again by itself.');
       else if (silent) {
-        if (++quiet < 3 && !shown) { frame = { tag: tag('Connecting', 'blue') }; say('Connecting.', 'Reaching your Chrome.', '', true); }
-        else if (!shown) { frame = { tag: tag('Not answering', 'neg') }; say('Your browser is not answering.', 'Chrome is open but the helper is quiet, or Chrome is asleep.', `<button class="btn" type="button" data-s="again">${icon('refresh')}<span>Check Again</span></button>`); }
-      } else if (!f.connected) { quiet = 0; frame = { tag: tag('Not connected', 'neg') }; if (setup) drawSetup(); else say('Your browser is not connected.', 'The aqeelOS helper is not installed. Agents can work in your own Chrome once it is set up.', `<button class="btn btn-dark" type="button" data-s="setup">Set It Up</button>`); }
-      else if (f.none) { quiet = 0; frame = { tag: tag('Nobody uses it', 'grey') }; say('No agent works in your browser now.', 'When an agent asks where to work, pick My browser. Its tab shows up here.'); }
-      else if (f.inactive) { quiet = 0; frame = { tag: tag('In the background', 'grey'), url: f.url }; say('The agent’s tab is in the background.', 'Its tab is hidden, so the picture is still.', `<button class="btn" type="button" data-s="focus">Show Tab</button>`); }
+        if (++quiet < 3 && !shown) { frame = { tag: tag('Connecting', 'blue') }; say('Connecting', 'Reaching your Chrome', '', true); }
+        else if (!shown) { frame = { tag: tag('Not answering', 'neg') }; say('Your browser is not answering', 'Chrome is open but the helper is quiet, or Chrome is asleep', `<button class="btn" type="button" data-s="again">${icon('refresh')}<span>Check Again</span></button>`); }
+      } else if (!f.connected) { quiet = 0; frame = { tag: tag('Not connected', 'neg') }; if (setup) drawSetup(); else say('Your browser is not connected', 'The aqeelOS helper is not installed. Agents can work in your own Chrome once it is set up.', `<button class="btn btn-dark" type="button" data-s="setup">Set It Up</button>`); }
+      else if (f.none) { quiet = 0; frame = { tag: tag('Nobody uses it', 'grey') }; say('No agent works in your browser now', 'When an agent asks where to work, pick My browser. Its tab shows up here.'); }
+      else if (f.inactive) { quiet = 0; frame = { tag: tag('In the background', 'grey'), url: f.url }; say('The agent’s tab is in the background', 'Its tab is hidden, so the picture is still', `<button class="btn" type="button" data-s="focus">Show Tab</button>`); }
       else if (f.data) {
         quiet = 0; shown = true; frame = { tag: tag('Live', 'pos'), url: f.url };
         let img = view.querySelector('img');
         if (!img) { view.dataset.h = ''; view.innerHTML = `<div class="cx-scr-addr">${esc(f.url || '')}</div><img alt="The agent's tab in your browser">`; img = view.querySelector('img'); }
         img.src = f.data; const ad = view.querySelector('.cx-scr-addr'); if (ad) ad.textContent = f.url || f.title || '';
       }
-      foot.innerHTML = shown && f.data ? `<span>${esc(o.name)} is working${f.title ? ' in ' + esc(f.title) : ''}.</span><button class="btn btn-dark" type="button" data-s="focus">Take Over</button>` : '';
+      foot.innerHTML = shown && f.data ? `<span>${esc(o.name)} is working${f.title ? ' in ' + esc(f.title) : ''}</span><button class="btn btn-dark" type="button" data-s="focus">Take Over</button>` : '';
       drawHead();
     } finally { busy = false; }
   }
-  const drawSetup = () => { view.dataset.h = ''; view.innerHTML = `<div class="cx-scr-setup"><b>Let agents use your Chrome.</b><ol><li>Install the aqeelOS helper. Download it below and load it in Chrome's Extensions page.</li><li>Sign in to it with your aqeelOS username.</li><li>Keep one Chrome window open. Agents open their own tab in it.</li></ol><div class="cx-scr-acts"><a class="btn" href="/ui/local-browser/extension.zip" download>${icon('down')}<span>Download the Helper</span></a><button class="btn btn-dark" type="button" data-s="again">${icon('refresh')}<span>Check Connection</span></button></div></div>`; };
+  const drawSetup = () => { view.dataset.h = ''; view.innerHTML = `<div class="cx-scr-setup"><b>Let agents use your Chrome</b><ol><li>Install the aqeelOS helper. Download it below and load it in Chrome's Extensions page.</li><li>Sign in to it with your aqeelOS username</li><li>Keep one Chrome window open. Agents open their own tab in it.</li></ol><div class="cx-scr-acts"><a class="btn" href="/ui/local-browser/extension.zip" download>${icon('down')}<span>Download the Helper</span></a><button class="btn btn-dark" type="button" data-s="again">${icon('refresh')}<span>Check Connection</span></button></div></div>`; };
 
   // ---------- switching, clicks and resizing ----------
   function start() {
     clearInterval(timer); view.dataset.h = ''; view.innerHTML = ''; foot.innerHTML = ''; quiet = 0; shown = false; frame = null; control = false;
     drawHead();
     if (src === 'box') { st = null; drawBox(); boxRefresh(); timer = setInterval(() => { if (!document.hidden) boxRefresh(); }, 5000); }
-    else { say('Connecting.', 'Reaching your Chrome.', '', true); mineTick(); timer = setInterval(mineTick, 1500); }
+    else { say('Connecting', 'Reaching your Chrome', '', true); mineTick(); timer = setInterval(mineTick, 1500); }
   }
   el.addEventListener('click', async e => {
     const s = e.target.closest('[data-src]'); if (s) { src = s.dataset.src; o.onSrc && o.onSrc(src); start(); return; }
     const b = e.target.closest('[data-s]'); if (!b) return;
     const a = b.dataset.s;
     if (a === 'close') o.onClose();
-    else if (a === 'copy') { if (frame?.url) copy(A, frame.url, 'Copied the page address.'); }
+    else if (a === 'copy') { if (frame?.url) copy(A, frame.url, 'Copied the page address'); }
     else if (a === 'pop') window.open(src === 'box' ? vncSrc(o.agent, false) : '/v3/' + location.hash, '_blank', 'noopener');
     else if (a === 'on') { await A.act(b, () => A.ui('/screens/' + encodeURIComponent(o.agent) + '/start', { body: {} })); boxAt = 0; boxRefresh(); }
     else if (a === 'take') { control = true; drawHead(); drawBox(); }
     else if (a === 'done') { control = false; drawHead(); drawBox(); }
     else if (a === 'focus') { await A.act(b, () => A.ui('/local-browser/focus', { method: 'POST', q: { session: o.sid() || '' }, body: {} })); }
     else if (a === 'setup') { setup = true; drawSetup(); }
-    else if (a === 'again') { quiet = 0; setup = false; say('Connecting.', 'Reaching your Chrome.', '', true); mineTick(); }
+    else if (a === 'again') { quiet = 0; setup = false; say('Connecting', 'Reaching your Chrome', '', true); mineTick(); }
   });
   const grip = el.querySelector('.cx-scr-grip');
   grip.addEventListener('pointerdown', e => {

@@ -3,7 +3,7 @@
 // button (opens a menu, never a native select on a computer), a radio list, and a status tag for a connection state.
 import { icon } from '../icons.js';
 import { brandLogo } from '../cues.js';
-import { esc, toneOf } from '../fmt.js';
+import { esc, toneOf, alone } from '../fmt.js';
 import { tag } from '../ui.js';
 import { dot } from './lib.js';
 
@@ -41,7 +41,7 @@ export function wireCopy(A, root) {
   if (root._copyWired) return; root._copyWired = true;
   root.addEventListener('click', async e => {
     const c = e.target.closest("[data-abcopy]"); if (!c) return;
-    try { await navigator.clipboard.writeText(c.dataset.abcopy); A.toast('Copied.'); } catch (err) { A.toast('Your browser would not copy it. Select the text and copy it yourself.', 'neg'); }
+    try { await navigator.clipboard.writeText(c.dataset.abcopy); A.toast('Copied'); } catch (err) { A.toast('Your browser would not copy it. Select the text and copy it yourself.', 'neg'); }
   });
 }
 
@@ -147,14 +147,14 @@ export async function startSignIn(A, b, x, done) {
   const w = x.tab !== undefined ? x.tab : window.open('about:blank', '_blank');
   const j = await A.act(b, () => A.ui('/mcp/start-signin', { body: { agent: x.agent, name: x.name } }));
   const url = String(j?.authorization_url || j?.auth_url || j?.url || '').trim();
-  if (!/^https?:\/\//i.test(url)) { w?.close(); if (j) A.toast(dot(j.error || 'The app did not give a sign-in page. Try again in a minute'), 'neg'); return; }
-  if (w) { w.opener = null; w.location.href = url; } else A.toast('Your browser blocked the sign-in page.', 'neg', { label: 'Open It', run: () => window.open(url, '_blank', 'noopener') });
-  if (w) A.toast(`Finish on ${x.label}’s page, then come back.`);
+  if (!/^https?:\/\//i.test(url)) { w?.close(); if (j) A.toast(alone(j.error || 'The app did not give a sign-in page. Try again in a minute'), 'neg'); return; }
+  if (w) { w.opener = null; w.location.href = url; } else A.toast('Your browser blocked the sign-in page', 'neg', { label: 'Open It', run: () => window.open(url, '_blank', 'noopener') });
+  if (w) A.toast(`Finish on ${x.label}’s page, then come back`);
   const id = j.flow_id || j.id, here = location.hash;
   for (let i = 0; i < 150 && id && location.hash === here; i++) {
     await new Promise(r => setTimeout(r, 2000));
     const s = await A.h('/mcp/oauth/flows/' + encodeURIComponent(id), x.agent, { fresh: true }).catch(() => ({})), st = String(s.status || '');
-    if (/complete|success|done|approved/.test(st)) { A.toast(`Signed in to ${x.label}.`); return done && done(); }
+    if (/complete|success|done|approved/.test(st)) { A.toast(`Signed in to ${x.label}`); return done && done(); }
     if (/fail|error|expired|cancel/.test(st)) return A.toast(`The sign-in did not finish. ${s.error ? dot(s.error) + ' ' : ''}Try again.`, 'neg');
   }
 }

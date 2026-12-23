@@ -4,7 +4,7 @@
 // Reasons come from what the server already sends: the engine's /status, /ui/health/agents (each problem has a kind) and a
 // schedule's last_error. Nothing is guessed: with no known repair the button opens the page that shows more.
 import { icon } from '../icons.js';
-import { esc, wordsLow, dm, t as tms } from '../fmt.js';
+import { esc, wordsLow, dm, t as tms, alone, sentence } from '../fmt.js';
 import { btn, tag } from '../ui.js';
 import { dot } from './lib.js';
 import { agentState, channels, platformName } from './box-lib.js';
@@ -33,9 +33,9 @@ const AI = /\b(claude|anthropic|openai|chatgpt|codex|gemini|openrouter|ai accoun
 export const failedNow = j => j.enabled !== false && j.state !== 'paused' && j.state !== 'running' && (j.last_status === 'error' || !!j.last_error || j.state === 'error');
 
 // a failed schedule in words, the same on Agents, Schedules, Runs and its own page: "The weekly report failed on Monday."
-export const failedTitle = (name, at) => `The ${low(bare(name) || 'schedule').replace(/\.$/, '')} failed ${onDay(at) || 'last time'}.`;
+export const failedTitle = (name, at) => `The ${low(bare(name) || 'schedule').replace(/\.$/, '')} failed ${onDay(at) || 'last time'}`;
 // its own words, then what to do about it when a key or a sign-in is the cause
-export const failedText = error => { const c = causeOf(error), s = String(error || '').trim(); return `${s ? dot(cap(s)) : 'Its log says why.'}${c === 'key' ? ' Replace the key, then run it again.' : c === 'signin' ? ' Sign in again, then run it again.' : ''}`; };
+export const failedText = error => { const c = causeOf(error), s = String(error || '').trim(); return alone(`${s ? dot(cap(s)) : 'Its log says why.'}${c === 'key' ? ' Replace the key, then run it again.' : c === 'signin' ? ' Sign in again, then run it again.' : ''}`); };
 // run a schedule again from any of these buttons: data-job="<agent>|<id>"
 export const runAgain = (A, b) => { const [a, id] = b.dataset.job.split('|'); return A.act(b, () => A.h(`/cron/jobs/${encodeURIComponent(id)}/trigger`, a, { body: {} }), 'It runs again now. The result goes where it always goes.'); };
 
@@ -68,7 +68,7 @@ export function startReason(lines) {
     if (!best || at >= best.at) best = { at, say: m[1].trim() };
   }
   if (!best || best.say.length > 140 || /[A-Za-z0-9_-]{24,}|[/\\{}<>]|\bsk-|\btoken=/i.test(best.say)) return '';
-  return dot(cap(best.say.replace(/\bconfig(uration)? file\b/gi, 'settings file').replace(/^the settings file/i, 'its settings file')));
+  return alone(cap(best.say.replace(/\bconfig(uration)? file\b/gi, 'settings file').replace(/^the settings file/i, 'its settings file')));
 }
 // { agent: reason } for the agents that could not start; an agent whose log does not say why is left out
 export async function startReasons(A, st) {
@@ -83,15 +83,15 @@ export async function startReasons(A, st) {
 export function agentNeed(A, id, x) {
   const n = needOf(A, id, x); if (!n) return n;
   if (n.fix?.act !== 'nd-ask' && !A.isAdmin() && !['edit', 'owner'].includes(A.me?.agents?.[id])) n.fix = null;
-  return n.fix || A.isAdmin() ? n : { ...n, say: n.say + ' An admin can repair it.' };
+  return n.fix || A.isAdmin() ? n : { ...n, say: sentence(n.say) + ' An admin can repair it.' };
 }
 function needOf(A, id, { eng, health, setup, setupSay, why }) {
   const s = agentState(eng), probs = health?.problems || [];
   // what else is wrong with it, so one reason never hides another
   const more = n => (n > 0 && A.isAdmin() ? ` ${cap(wordsLow(n))} more ${n === 1 ? 'problem is' : 'problems are'} on Health.` : '');
   if (s.needs && !s.run) {
-    if (!eng) return { tag: 'Not answering', tone: 'neg', say: 'It does not answer.', fix: { label: 'Try Again', act: 'nd-ask', attrs: `data-retry="${esc(id)}"` } };
-    if (s.label === 'Could not start') return { tag: s.label, tone: 'neg', say: (why ? `${why} It cannot start, so nobody can chat with it.` : 'It cannot start, so nobody can chat with it. Its log says why.') + more(probs.length), fix: A.can('system/logs') ? { label: 'Open the Log', href: logHref(A, id) } : null };
+    if (!eng) return { tag: 'Not answering', tone: 'neg', say: 'It does not answer', fix: { label: 'Try Again', act: 'nd-ask', attrs: `data-retry="${esc(id)}"` } };
+    if (s.label === 'Could not start') return { tag: s.label, tone: 'neg', say: (why ? `${sentence(why)} It cannot start, so nobody can chat with it.` : 'It cannot start, so nobody can chat with it. Its log says why.') + more(probs.length), fix: A.can('system/logs') ? { label: 'Open the Log', href: logHref(A, id) } : null };
     return { tag: s.label, tone: s.tone, say: 'It stopped responding. A restart usually sets it right.' + more(probs.length), fix: restart(A, id) };
   }
   if ((setup?.failed || []).length) return { tag: 'Setup not finished', tone: 'cau', say: setupSay, fix: { label: 'Finish Setup', act: 'nd-finish', attrs: `data-finish="${esc(id)}"` } };
@@ -100,19 +100,19 @@ function needOf(A, id, { eng, health, setup, setupSay, why }) {
     if (raw.length) return { tag: raw.length === 1 ? `${cap(platformName(raw[0]))} is down` : s.label, tone: 'cau',
       say: `${off.length === 1 ? off[0] : off.slice(0, -1).join(', ') + ' and ' + off[off.length - 1]} ${off.length === 1 ? 'is' : 'are'} not connected, so messages sent there get no answer.` + more(probs.filter(p => p.kind !== 'channel').length),
       fix: /^(api_server|webhook)$/.test(raw[0]) ? restart(A, id) : reconnect(A, id, raw[0]) };
-    return { tag: s.label, tone: 'cau', say: 'It runs, but its engine reports trouble.', fix: A.isAdmin() ? { label: 'Open Health', href: A.href('system', 'health') } : null };
+    return { tag: s.label, tone: 'cau', say: 'It runs, but its engine reports trouble', fix: A.isAdmin() ? { label: 'Open Health', href: A.href('system', 'health') } : null };
   }
   const p = probs[0]; if (!p) return null;
   const rest = more(probs.length - 1);
   if (p.kind === 'schedule' && p.job) {
-    return { tag: 'Schedule failed', tone: 'cau', say: `${failedTitle(p.job.name, p.job.at)} ${p.job.error ? dot(cap(p.job.error)) : 'Its log says why.'}` + rest, fix: scheduleFix(A, id, p.job.id, p.job.error)[0] };
+    return { tag: 'Schedule failed', tone: 'cau', say: `${sentence(failedTitle(p.job.name, p.job.at))} ${p.job.error ? sentence(cap(p.job.error)) : 'Its log says why.'}` + rest, fix: scheduleFix(A, id, p.job.id, p.job.error)[0] };
   }
   if (p.kind === 'channel') {
     const pf = p.channel?.id || '', n = cap(platformName(pf));
     return { tag: p.channel?.needs_link ? `${n} logged out` : `${n} is down`, tone: 'cau', say: `${n} is ${p.channel?.needs_link ? 'logged out' : 'not connected'}, so messages sent there get no answer.` + rest, fix: reconnect(A, id, pf) };
   }
-  if (p.kind === 'signin') return { tag: 'Needs sign-in', tone: 'cau', say: `${dot(cap(p.title))} ${dot(p.text)}`.trim() + rest, fix: A.can('abilities/logins') ? { label: 'Sign In', href: A.href('abilities', 'logins') } : null };
-  return { tag: 'Has a problem', tone: 'cau', say: dot(bare(p.title)) + rest, fix: A.isAdmin() ? { label: 'Open Health', href: A.href('system', 'health') } : null };
+  if (p.kind === 'signin') return { tag: 'Needs sign-in', tone: 'cau', say: `${alone(cap(p.title))} ${alone(p.text)}`.trim() + rest, fix: A.can('abilities/logins') ? { label: 'Sign In', href: A.href('abilities', 'logins') } : null };
+  return { tag: 'Has a problem', tone: 'cau', say: alone(bare(p.title)) + rest, fix: A.isAdmin() ? { label: 'Open Health', href: A.href('system', 'health') } : null };
 }
 
 // ---------- the parts ----------
@@ -132,5 +132,5 @@ export async function chatsNow(A) {
   return r.chats;
 }
 // what a waiting chat asks, and what a working chat does, in the words its row shows
-export const askWords = (ask, label) => ask === 'browser' ? 'It asks where to open a page.' : ask === 'secret' ? `It asks for a secret${label ? ': ' + String(label).replace(/\.$/, '') : ''}.` : 'It needs your yes to run a command.';
-export const stepWords = (now, step, total, tool) => { const w = String(now || tool || '').trim().replace(/[.\s]+$/, ''); return w ? w + (now && total > 1 ? `, step ${step} of ${total}.` : '.') : 'It is thinking.'; };
+export const askWords = (ask, label) => ask === 'browser' ? 'It asks where to open a page' : ask === 'secret' ? `It asks for a secret${label ? ': ' + String(label).replace(/\.$/, '') : ''}` : 'It needs your yes to run a command';
+export const stepWords = (now, step, total, tool) => { const w = String(now || tool || '').trim().replace(/[.\s]+$/, ''); return w ? w + (now && total > 1 ? `, step ${step} of ${total}` : '') : 'It is thinking'; };

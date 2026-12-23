@@ -38,11 +38,11 @@ export const command = text => `<div class="bx-cmd"><code>${esc(text)}</code><bu
 export function wireCopy(A, el, sig) {
   el.addEventListener('click', async e => {
     const c = e.target.closest('[data-copy]'); if (!c) return;
-    try { await navigator.clipboard.writeText(c.dataset.copy); A.toast('Copied.'); } catch (x) { A.toast('Copy did not work. Select the text and copy it.', 'neg'); }
+    try { await navigator.clipboard.writeText(c.dataset.copy); A.toast('Copied'); } catch (x) { A.toast('Copy did not work. Select the text and copy it.', 'neg'); }
   }, sig);
 }
 // the AI box is for admins: a member sees this instead of a page they cannot use
-export const memberLock = (title = 'Only admins can open this page.', text = 'Ask an admin of this aqeelOS if something here needs to change.') =>
+export const memberLock = (title = 'Only admins can open this page', text = 'Ask an admin of this aqeelOS if something here needs to change') =>
   `<div class="card">${empty(title, text, 'lock', 'grey')}</div>`;
 
 // ---------- an agent's engine in plain words (the engine's /status: gateway_state, gateway_platforms) ----------
@@ -83,7 +83,7 @@ export const statuses = (A, force = false) => {
   return p;
 };
 // "Rafi has a channel offline and Kirana could not start."
-export const needLine = (A, st) => { const l = A.agents.map(a => [a, agentState(st[a])]).filter(([, s]) => s.needs).map(([a, s]) => A.agentName(a) + ' ' + s.why); return l.length ? cap(listWords(l)) + '.' : ''; };
+export const needLine = (A, st) => { const l = A.agents.map(a => [a, agentState(st[a])]).filter(([, s]) => s.needs).map(([a, s]) => A.agentName(a) + ' ' + s.why); return l.length ? cap(listWords(l)) : ''; };
 export const needCount = st => Object.values(st).filter(s => agentState(s).needs).length;
 
 // ---------- a question with up to three answers (Update Now or Update Tonight); resolves with the answer's value or null ----------
@@ -105,14 +105,14 @@ export function ask(A, { title, body = '', html = '', buttons }) {
 // draws into slot a card: ring, title, seconds, the log; done(ok) when it ends. Returns a stop function.
 export function follow(A, slot, title, name, done) {
   const t0 = Date.now(); let alive = true, timer = 0;
-  slot.innerHTML = `<section class="card bx-job"><div class="bx-job-top">${ring()}<b>${esc(title)}</b><span class="bx-secs num">0 s</span></div><pre class="bx-log" role="log" aria-live="polite">Starting.</pre></section>`;
+  slot.innerHTML = `<section class="card bx-job"><div class="bx-job-top">${ring()}<b>${esc(title)}</b><span class="bx-secs num">0 s</span></div><pre class="bx-log" role="log" aria-live="polite">Starting</pre></section>`;
   slot.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
   const top = slot.querySelector('.bx-job-top'), log = slot.querySelector('.bx-log'), secs = slot.querySelector('.bx-secs');
   const tick = setInterval(() => { if (!slot.isConnected) { clearInterval(tick); return; } secs.textContent = took((Date.now() - t0) / 1000); }, 1000);
   const end = (ok, text) => {
     clearInterval(tick); clearTimeout(timer);
     top.querySelector('.bx-ring')?.replaceWith(Object.assign(document.createElement('span'), { className: 'bx-done', innerHTML: icon(ok ? 'check' : 'warn') }));
-    top.classList.add(ok ? 'ok' : 'bad'); top.querySelector('b').textContent = ok ? title.replace(/\.$/, '') + ', done.' : title.replace(/\.$/, '') + ', stopped with an error.';
+    top.classList.add(ok ? 'ok' : 'bad'); top.querySelector('b').textContent = ok ? title.replace(/\.$/, '') + ', done' : title.replace(/\.$/, '') + ', stopped with an error';
     if (text) log.textContent += '\n' + text;
     done && done(ok);
   };
@@ -120,9 +120,9 @@ export function follow(A, slot, title, name, done) {
     if (!alive || !slot.isConnected) return;
     let st; try { st = await A.h('/actions/' + encodeURIComponent(name) + '/status', 'default', { q: { lines: 400 } }); } catch (e) { end(false, e.message); return; }
     if (!alive) return;
-    const txt = (st.lines || []).join('').trim(); log.textContent = txt || 'No output yet.'; log.scrollTop = log.scrollHeight;
+    const txt = (st.lines || []).join('').trim(); log.textContent = txt || 'No output yet'; log.scrollTop = log.scrollHeight;
     if (st.running) { timer = setTimeout(poll, 1500); return; }
-    end(st.exit_code === 0 || st.exit_code == null, st.exit_code ? 'It stopped with exit code ' + st.exit_code + '.' : '');
+    end(st.exit_code === 0 || st.exit_code == null, st.exit_code ? 'It stopped with exit code ' + st.exit_code : '');
   };
   poll();
   return () => { alive = false; clearInterval(tick); clearTimeout(timer); };
@@ -131,9 +131,9 @@ export function follow(A, slot, title, name, done) {
 export async function job(A, slot, title, path, body = {}, done) {
   const r = await A.act(null, () => A.h(path, 'default', { body }));
   if (r === undefined) return null;
-  if (r && r.ok === false) { A.toast(r.error || r.message || 'That did not work.', 'neg'); return null; }
+  if (r && r.ok === false) { A.toast(r.error || r.message || 'That did not work', 'neg'); return null; }
   if (r && r.name) return follow(A, slot, title, r.name, done);
-  A.toast(title.replace(/\.$/, '') + ', done.'); done && done(true); return null;
+  A.toast(title.replace(/\.$/, '') + ', done'); done && done(true); return null;
 }
 
 // a page that loads (one look for loading, approved 23 Dec 2026): its name stays, the aqeelOS mark and what is read stand in one card.

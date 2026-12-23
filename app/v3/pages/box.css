@@ -88,6 +88,7 @@
 .bx-con-top { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid #ffffff1a; font-size: 13px; }
 .bx-con-top #bx-for { flex: 1; min-width: 0; color: #c4cde0; }
 .bx-con .btn { color: var(--ink); }
+.bx-con-top .tag { padding: 0 6px; border-radius: var(--r-check); font-size: 12px; }
 .bx-con-top .tag[data-tone="pos"] { background: #19a06a33; color: #7fe0b4; }
 .bx-con-top .tag[data-tone="grey"] { background: #ffffff1a; color: #c4cde0; }
 .bx-con-top .tag[data-tone="cau"] { background: #e0a13a33; color: #f5c97a; }
@@ -269,7 +270,6 @@
 }
 /* one full-width main button under the headline of a phone page */
 .bx-main { width: 100%; height: 44px; justify-content: center; font-size: 14px; }
-@media (max-width: 640px) { .head.bx-say p { display: block; font-size: 14px; line-height: 20px; } }
 /* Maintenance: what a job does to the box stands where its last result comes; delete stays quiet until the question */
 .bx-kind { color: var(--ink2); font-size: 13px; }
 .bx-hook-n { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

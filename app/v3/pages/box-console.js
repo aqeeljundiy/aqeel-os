@@ -21,7 +21,7 @@ export async function render(A, r, el) {
   await A.css('box');
   if (!A.isAdmin()) {
     A.bar('');
-    el.innerHTML = head('The console runs the engine\'s own commands.', 'Admins only.') + memberLock('Only admins can use the console.', 'Ask an admin if a command needs to run.');
+    el.innerHTML = head('Run the engine\'s own commands', 'For admins only') + memberLock('Only admins can use the console', 'Ask an admin if a command needs to run');
     return;
   }
   let agent = A.agents.includes(r.arg[0]) ? r.arg[0] : A.agents.includes('default') ? 'default' : A.agents[0];
@@ -30,13 +30,13 @@ export async function render(A, r, el) {
   A.bar('');
   // round 3: a touch screen has no Ctrl key, so it gets no Ctrl hints; the run button stops a running command there instead
   const touch = matchMedia('(pointer: coarse)').matches;
-  el.innerHTML = head('The console runs the engine\'s own commands.', 'Admins only. It talks to the engine of the agent you pick, never to the box\'s shell.')
+  el.innerHTML = head('Run the engine\'s own commands', 'For admins only', 'It talks to the engine of the agent you pick, never to the box\'s shell.')
     + `<section class="bx-con" aria-label="Engine console"><div class="bx-con-top"><button class="btn btn-sm bx-pick" type="button" data-act="pick" aria-haspopup="menu" title="Pick the agent"><span>${esc(A.agentName(agent))}</span>${icon('down', 'chev')}</button><span class="tag" id="bx-st"></span><span id="bx-for"></span>${btn('Reconnect', { act: 're', icon: 'refresh', attrs: 'hidden', cls: 'btn-sm' })}${btn('Clear', { kind: 'ghost', act: 'clear', cls: 'btn-sm' })}</div>
       <div class="bx-out" id="bx-out" role="log" aria-live="polite"></div><div id="bx-ask"></div>
       <div class="bx-in"><label for="bx-cmd" id="bx-pr">engine&gt;</label><input id="bx-cmd" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Command">${icbtn('send', 'Run the command', { act: 'send' })}</div></section>
       <p class="bx-help">${touch ? 'The arrow runs a command. While one runs, it turns into Stop.' : 'Enter runs a command. Up and down bring back earlier ones. Ctrl C stops one, Ctrl L clears the screen.'}</p>`;
   const out = el.querySelector('#bx-out'), inp = el.querySelector('#bx-cmd'), pr = el.querySelector('#bx-pr'), stEl = el.querySelector('#bx-st'), re = el.querySelector('[data-act="re"]'), askEl = el.querySelector('#bx-ask');
-  const forLine = () => { el.querySelector('#bx-for').textContent = `For ${A.agentName(agent)}${agent === 'default' ? ', the agent you chat with' : ''}.`; };
+  const forLine = () => { el.querySelector('#bx-for').textContent = `For ${A.agentName(agent)}${agent === 'default' ? ', the agent you chat with' : ''}`; };
   const setSt = s => {
     state = s; const [tone, label] = ST[s];
     stEl.dataset.tone = tone; stEl.textContent = label; re.hidden = !(s === 'closed' || s === 'error');
@@ -56,14 +56,14 @@ export async function render(A, r, el) {
   const frame = f => {
     if (f.type === 'ready') { prompt = conText(f.prompt || 'engine> ').trim() || 'engine>'; pr.textContent = prompt; if (!lostOnce) out.innerHTML = ''; write(`Connected for ${A.agentName(agent)}. Type a command and press Enter.`, 'dim'); setSt('ready'); return; }
     if (f.type === 'output') { if (f.data) write(f.data, f.stream === 'stderr' ? 'w' : ''); return; }
-    if (f.type === 'error') { told = true; write(plain(f.message) || 'The command failed.', 'e'); return; }
+    if (f.type === 'error') { told = true; write(plain(f.message) || 'The command failed', 'e'); return; }
     if (f.type === 'confirm_required') { pending = String(f.command || ''); showAsk(f.message || 'This command changes something. Go ahead?'); pr.textContent = 'Go ahead? y/N'; setSt('ready'); return; }
     if (f.type === 'complete') {
       if (f.prompt) prompt = conText(f.prompt).trim() || prompt;
       if (f.status === 'confirm_required') return;
-      if (f.status === 'exit') { setSt('closed'); write('Console closed.', 'dim'); ws?.close(); return; }
-      if (f.status === 'timeout') write('The command took too long and was stopped.', 'e');
-      if (f.status === 'cancelled') write('Cancelled.', 'w');
+      if (f.status === 'exit') { setSt('closed'); write('Console closed', 'dim'); ws?.close(); return; }
+      if (f.status === 'timeout') write('The command took too long and was stopped', 'e');
+      if (f.status === 'cancelled') write('Cancelled', 'w');
       pending = null; showAsk(''); pr.textContent = prompt; setSt('ready'); return;
     }
     if (f.type === 'clear') out.innerHTML = '';
@@ -71,9 +71,9 @@ export async function render(A, r, el) {
   const send = o => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(o)); return true; };
   const connect = () => {
     try { ws?.close(); } catch (e) { /* already closed */ }
-    ws = null; pending = null; told = false; showAsk(''); setSt('connecting'); write('Connecting.', 'dim');
+    ws = null; pending = null; told = false; showAsk(''); setSt('connecting'); write('Connecting', 'dim');
     const w = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ui/console/ws?agent=' + encodeURIComponent(agent));
-    w.onmessage = e => { if (ws !== w) return; let f; try { f = JSON.parse(e.data); } catch (x) { write('The engine sent something the console could not read.', 'e'); return; } frame(f); };
+    w.onmessage = e => { if (ws !== w) return; let f; try { f = JSON.parse(e.data); } catch (x) { write('The engine sent something the console could not read', 'e'); return; } frame(f); };
     w.onclose = () => {
       if (ws !== w) return; ws = null; pending = null; showAsk(''); pr.textContent = prompt;
       if (state === 'closed') return;
@@ -88,7 +88,7 @@ export async function render(A, r, el) {
     if (pending != null) { const c = pending; pending = null; showAsk(''); pr.textContent = prompt; setSt('running'); send(/^(y|yes)$/i.test(line) ? { type: 'confirm', command: c } : { type: 'cancel' }); return; }
     if (!line) return;
     hist.splice(0, hist.length, ...hist.filter(x => x !== line), line); if (hist.length > 200) hist.shift();
-    setSt('running'); if (!send({ type: 'input', line })) { write('The console is not connected.', 'e'); setSt('error'); }
+    setSt('running'); if (!send({ type: 'input', line })) { write('The console is not connected', 'e'); setSt('error'); }
   };
   inp.addEventListener('keydown', e => {
     const k = e.key.toLowerCase();

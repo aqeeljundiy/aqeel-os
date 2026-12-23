@@ -8,7 +8,7 @@
 // a key: POST /ui/connect/key, then POST /ui/accounts/allow.
 import { icon } from '../icons.js';
 import { brandLogo } from '../cues.js';
-import { esc } from '../fmt.js';
+import { esc, sentence } from '../fmt.js';
 import { empty, skLines } from '../ui.js';
 
 const NAMES = { claude: 'Claude, by Anthropic', 'openai-codex': 'ChatGPT, by OpenAI', 'antigravity-subscription': 'Gemini, by Google', 'openai-api': 'OpenAI API', anthropic: 'Anthropic API', gemini: 'Gemini API', xai: 'xAI', deepseek: 'DeepSeek', openrouter: 'OpenRouter', nous: 'Nous Portal', minimax: 'MiniMax', huggingface: 'Hugging Face', copilot: 'GitHub Copilot', custom: 'Another provider' };
@@ -38,19 +38,19 @@ export async function addAccount(A, o = {}) {
   let stop = null, list = null;
   // the panel says what it does in its title and which account it is for under it
   const which = o.again ? String(o.again.name).replace(/\.$/, '') : '';
-  const panel = A.drawer({ title: o.again ? 'Sign in again.' : 'Add an AI account.', sub: which ? esc(which) + '.' : '', body: skLines(6), foot: '', onClose: () => { stop?.(); stop = null; o.closed?.(); } });
+  const panel = A.drawer({ title: o.again ? 'Sign in again' : 'Add an AI account', sub: which ? esc(which) : '', body: skLines(6), foot: '', onClose: () => { stop?.(); stop = null; o.closed?.(); } });
   const view = (title, body, foot) => { stop?.(); stop = null; if (!panel.isConnected) return; panel.querySelector('.drawer-head h3').innerHTML = title; panel.querySelector('.drawer-body').innerHTML = body; const f = panel.querySelector('.drawer-foot'); f.innerHTML = foot; f.hidden = !foot; setTimeout(() => panel.querySelector('.drawer-body input:not([type=hidden])')?.focus(), 40); };
   const close = () => A.closeDrawer();
   const finished = msg => { close(); A.toast(msg); o.done?.(); };
-  try { list = await providers(A); } catch (e) { view('Add an AI account.', `<p class="md-why">${esc(e.message || 'The providers could not be read.')}</p>`, '<button class="btn" type="button" data-close>Close</button>'); return; }
+  try { list = await providers(A); } catch (e) { view('Add an AI account', `<p class="md-why">${esc(e.message || 'The providers could not be read')}</p>`, '<button class="btn" type="button" data-close>Close</button>'); return; }
 
   // ---- step 1: the provider
   function pick() {
     let chosen = list[0], how = chosen.signin ? 'signin' : 'key';
-    view('Add an AI account.', `<label class="search md-find">${icon('search')}<input type="search" id="mdQ" placeholder="Find a provider" aria-label="Find a provider" autocomplete="off"></label>
+    view('Add an AI account', `<label class="search md-find">${icon('search')}<input type="search" id="mdQ" placeholder="Find a provider" aria-label="Find a provider" autocomplete="off"></label>
       <div class="md-provs" role="listbox" aria-label="Providers">${list.map((p, i) => `<button type="button" class="md-prov" role="option" data-id="${esc(p.id)}" aria-selected="${i === 0}">${brandLogo([p.id, p.name], 32, 'key')}<span class="two"><span>${esc(p.name)}</span><small>${way(p)}</small></span>${icon('check', 'md-tick')}</button>`).join('')}</div>
       <div class="md-none" hidden></div>
-      <div class="md-how"><p class="md-cap">How to add it.</p><div class="seg" role="tablist" aria-label="How to add it" id="mdHow"><button type="button" role="tab" data-v="signin">Sign in</button><button type="button" role="tab" data-v="key">API key</button></div></div>`,
+      <div class="md-how"><p class="md-cap">How to add it</p><div class="seg" role="tablist" aria-label="How to add it" id="mdHow"><button type="button" role="tab" data-v="signin">Sign in</button><button type="button" role="tab" data-v="key">API key</button></div></div>`,
       '<button class="btn" type="button" data-close>Cancel</button><button class="btn btn-dark" type="button" id="mdNext">Next</button>');
     const paintHow = () => { panel.querySelectorAll('#mdHow [data-v]').forEach(b => { const ok = b.dataset.v === 'signin' ? !!chosen.signin : !!chosen.key; b.disabled = !ok; b.setAttribute('aria-selected', b.dataset.v === how); }); };
     paintHow();
@@ -63,7 +63,7 @@ export async function addAccount(A, o = {}) {
     q.addEventListener('input', () => {
       const t = q.value.trim().toLowerCase(); let n = 0;
       panel.querySelectorAll('.md-prov').forEach(b => { const hit = !t || b.textContent.toLowerCase().includes(t); b.hidden = !hit; n += hit; });
-      none.hidden = !!n; none.innerHTML = n ? '' : empty('No provider called ' + esc(q.value.trim()) + '.', 'Pick Another provider and give its address and key.', 'search');
+      none.hidden = !!n; none.innerHTML = n ? '' : empty('No provider called ' + esc(q.value.trim()), 'Pick Another provider and give its address and key', 'search');
       if (!n) { const c = panel.querySelector('.md-prov[data-id="custom"]'); if (c) c.hidden = false; }
     });
     panel.querySelector('#mdNext').addEventListener('click', () => (how === 'signin' ? signin(chosen, pick) : key(chosen, pick)));
@@ -72,42 +72,42 @@ export async function addAccount(A, o = {}) {
   // ---- step 2a: sign in, the same four parts for every kind (start, send the code, ask how it goes, cancel)
   const FLOWS = {
     claude: again => { let id = again?.id || ''; return {
-      start: async () => { const st = again ? await A.ui('/accounts/' + encodeURIComponent(again.id) + '/reconnect', { method: 'POST' }) : await A.ui('/accounts', { body: {} }); id = st.id || id; if (!st.url) throw new Error('Claude did not start a sign-in.'); return { url: st.url, paste: true, expires: 6e5, every: 4000, site: 'claude.ai', tips: ['Open claude.ai in the window that opened.', 'Sign in as the account you want to ' + (again ? 'reconnect' : 'add') + '.', 'Copy the code it shows and paste it here.'] }; },
-      submit: async code => { const x = await A.ui('/accounts/' + encodeURIComponent(id) + '/code', { body: { code } }); return x.state === 'done' ? { done: true } : x.state === 'running' ? { pending: x.hint || 'Still checking.' } : { error: x.hint || 'The sign-in did not finish.' }; },
-      poll: async () => { const l = await A.ui('/accounts/' + encodeURIComponent(id) + '/login'); return l.state === 'done' ? 'done' : l.state === 'running' ? 'pending' : { error: l.hint || 'The sign-in did not finish.' }; },
+      start: async () => { const st = again ? await A.ui('/accounts/' + encodeURIComponent(again.id) + '/reconnect', { method: 'POST' }) : await A.ui('/accounts', { body: {} }); id = st.id || id; if (!st.url) throw new Error('Claude did not start a sign-in'); return { url: st.url, paste: true, expires: 6e5, every: 4000, site: 'claude.ai', tips: ['Open claude.ai in the window that opened', 'Sign in as the account you want to ' + (again ? 'reconnect' : 'add'), 'Copy the code it shows and paste it here'] }; },
+      submit: async code => { const x = await A.ui('/accounts/' + encodeURIComponent(id) + '/code', { body: { code } }); return x.state === 'done' ? { done: true } : x.state === 'running' ? { pending: x.hint || 'Still checking' } : { error: x.hint || 'The sign-in did not finish' }; },
+      poll: async () => { const l = await A.ui('/accounts/' + encodeURIComponent(id) + '/login'); return l.state === 'done' ? 'done' : l.state === 'running' ? 'pending' : { error: l.hint || 'The sign-in did not finish' }; },
       cancel: () => { if (id) A.ui('/accounts/' + encodeURIComponent(id) + '/cancel', { method: 'POST' }).catch(() => {}); } }; },
     engine: p => { const oid = encodeURIComponent(p.signin.id), P = '/providers/oauth/'; let s = null; return {
-      start: async () => { s = await A.h(P + oid + '/start', 'default', { body: {} }); const pk = s.flow === 'pkce'; return { url: pk ? s.auth_url : s.verification_url, paste: pk, code: pk ? '' : s.user_code, expires: +s.expires_in > 0 ? s.expires_in * 1000 : 9e5, every: (s.poll_interval || 3) * 1000, tips: ['Open the sign-in page.', 'Sign in with the ' + p.name.split(',')[0] + ' account you want to use.', pk ? 'Copy the code it shows and paste it here.' : 'Approve it there. This panel finishes by itself.'] }; },
+      start: async () => { s = await A.h(P + oid + '/start', 'default', { body: {} }); const pk = s.flow === 'pkce'; return { url: pk ? s.auth_url : s.verification_url, paste: pk, code: pk ? '' : s.user_code, expires: +s.expires_in > 0 ? s.expires_in * 1000 : 9e5, every: (s.poll_interval || 3) * 1000, tips: ['Open the sign-in page', 'Sign in with the ' + p.name.split(',')[0] + ' account you want to use', pk ? 'Copy the code it shows and paste it here' : 'Approve it there. This panel finishes by itself.'] }; },
       submit: async code => { const x = await A.h(P + oid + '/submit', 'default', { body: { session_id: s.session_id, code } }); return x.ok === false || x.status === 'error' ? { error: (x.message || 'That code did not work') + '. Paste it again, or start again.' } : { done: true }; },
-      poll: async () => { const x = await A.h(P + oid + '/poll/' + encodeURIComponent(s.session_id)); return x.status === 'approved' ? 'done' : x.status === 'pending' ? 'pending' : { error: x.error_message || (x.status === 'denied' ? 'The sign-in was refused.' : x.status === 'expired' ? 'The code ran out of time.' : 'The sign-in did not finish.') }; },
+      poll: async () => { const x = await A.h(P + oid + '/poll/' + encodeURIComponent(s.session_id)); return x.status === 'approved' ? 'done' : x.status === 'pending' ? 'pending' : { error: x.error_message || (x.status === 'denied' ? 'The sign-in was refused' : x.status === 'expired' ? 'The code ran out of time' : 'The sign-in did not finish') }; },
       cancel: () => { if (s?.session_id) A.h(P + 'sessions/' + encodeURIComponent(s.session_id), 'default', { method: 'DELETE' }).catch(() => {}); } }; },
     google: (p, again, more) => ({
-      start: async () => { const x = await A.ui('/antigravity/start', { body: more ? { account: 'new' } : {} }); return x.signedIn ? { done: true } : { url: x.url, paste: true, expires: 12e5, tips: ['Open the Google page.', more ? 'Choose the other Google account, the one not connected yet.' : 'Choose the Google account that has Google AI Pro.', 'Allow access, then copy the code Google shows and paste it here.'] }; },
-      submit: async code => { const x = await A.ui('/antigravity/code', { body: { code } }); return x.ok ? { done: true } : { error: x.error || 'Google did not accept that code.' }; },
+      start: async () => { const x = await A.ui('/antigravity/start', { body: more ? { account: 'new' } : {} }); return x.signedIn ? { done: true } : { url: x.url, paste: true, expires: 12e5, tips: ['Open the Google page', more ? 'Choose the other Google account, the one not connected yet' : 'Choose the Google account that has Google AI Pro', 'Allow access, then copy the code Google shows and paste it here'] }; },
+      submit: async code => { const x = await A.ui('/antigravity/code', { body: { code } }); return x.ok ? { done: true } : { error: x.error || 'Google did not accept that code' }; },
       cancel: () => A.ui('/antigravity/cancel', { method: 'POST' }).catch(() => {}) }),
     chatgptMore: () => ({
-      start: async () => { const x = await A.ui('/pools/chatgpt/add', { body: {} }); return { url: x.url, paste: false, code: x.code, expires: x.expires || 9e5, every: 3000, tips: ['Open the ChatGPT page.', 'Sign in with the other ChatGPT account, the one not connected yet.', 'Approve it there. This panel finishes by itself.'] }; },
+      start: async () => { const x = await A.ui('/pools/chatgpt/add', { body: {} }); return { url: x.url, paste: false, code: x.code, expires: x.expires || 9e5, every: 3000, tips: ['Open the ChatGPT page', 'Sign in with the other ChatGPT account, the one not connected yet', 'Approve it there. This panel finishes by itself.'] }; },
       submit: async () => ({ error: 'Approve it on the ChatGPT page. This panel finishes by itself.' }),
-      poll: async () => { const x = await A.ui('/pools/chatgpt/add'); return x.state === 'done' ? 'done' : x.state === 'waiting' ? 'pending' : { error: x.error || (x.state === 'expired' ? 'The code ran out of time.' : 'The sign-in did not finish.') }; },
+      poll: async () => { const x = await A.ui('/pools/chatgpt/add'); return x.state === 'done' ? 'done' : x.state === 'waiting' ? 'pending' : { error: x.error || (x.state === 'expired' ? 'The code ran out of time' : 'The sign-in did not finish') }; },
       cancel: () => A.ui('/pools/chatgpt/add', { method: 'DELETE' }).catch(() => {}) }),
   };
   const have = p => !!o.done && p.signin && (p.id === 'openai-codex' || p.id === 'antigravity-subscription');
   async function signin(p, back, again) {
-    const title = 'Sign in to ' + esc(p.name.split(',')[0]) + (again ? ' again.' : '.');
+    const title = 'Sign in to ' + esc(p.name.split(',')[0]) + (again ? ' again' : '');
     const openBtn = u => `<a class="btn md-open" href="${esc(u)}" target="_blank" rel="noopener">${icon('external')}<span>Open the Sign-In Page</span></a>`;
     const s = p.signin;
     if (s.kind === 'external') { view(title, `<p class="md-why">${esc(p.name)} signs in through its own app on the AI box, not here. Ask whoever looks after the AI box to sign it in there.</p>`, `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : ''}<button class="btn" type="button" data-close>Close</button>`); panel.querySelector('#mdBack')?.addEventListener('click', back); return; }
     const more = !again && o.provider && have(p);
     const F = s.kind === 'claude' ? FLOWS.claude(again) : s.kind === 'google' ? FLOWS.google(p, again, more) : more && p.id === 'openai-codex' ? FLOWS.chatgptMore(p) : FLOWS.engine(p);
-    view(title, `<div class="md-wait">${icon('refresh')}<span>Getting the sign-in page.</span></div>`, `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : ''}<button class="btn" type="button" data-close>Cancel</button>`);
+    view(title, `<div class="md-wait">${icon('refresh')}<span>Getting the sign-in page</span></div>`, `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : ''}<button class="btn" type="button" data-close>Cancel</button>`);
     panel.querySelector('#mdBack')?.addEventListener('click', back);
     let over = false, timer = null;
     const end = () => { clearInterval(timer); if (!over) { over = true; F.cancel(); } };
     stop = end;
     let x;
-    try { x = await F.start(); } catch (e) { if (stop !== end) return; over = true; stop = null; trouble(e.message || 'The sign-in did not start.'); return; }
+    try { x = await F.start(); } catch (e) { if (stop !== end) return; over = true; stop = null; trouble(e.message || 'The sign-in did not start'); return; }
     if (stop !== end) return F.cancel();
-    if (x.done) { over = true; stop = null; return finished(p.name.split(',')[0] + ' is connected.'); }
+    if (x.done) { over = true; stop = null; return finished(p.name.split(',')[0] + ' is connected'); }
     function trouble(msg) {
       view(title, `<div class="banner md-trouble">${icon('warn')}<span>${esc(msg)}</span><button class="btn btn-sm" type="button" id="mdAgain">Start Again</button></div>`, `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : ''}<button class="btn" type="button" data-close>Cancel</button>`);
       panel.querySelector('#mdAgain').addEventListener('click', () => signin(p, back, again)); panel.querySelector('#mdBack')?.addEventListener('click', back);
@@ -115,29 +115,29 @@ export async function addAccount(A, o = {}) {
     const tips = x.tips || [], until = Date.now() + x.expires;
     stop = null;
     view(title, `<ol class="md-steps">${tips.map((t, i) => `<li><i class="num">${i + 1}</i><span>${esc(t)}</span></li>`).join('')}</ol>${openBtn(x.url)}
-      ${x.paste ? `<label class="field" for="mdCode"><span>Code</span><input class="input" id="mdCode" autocomplete="off" spellcheck="false" placeholder="Paste the code here"></label>` : `<div class="md-code"><span class="md-cap">Type this code there.</span><b class="num">${esc(x.code)}</b><button class="btn btn-sm" type="button" data-copy="${esc(x.code)}">${icon('copy')}<span>Copy</span></button></div>`}
+      ${x.paste ? `<label class="field" for="mdCode"><span>Code</span><input class="input" id="mdCode" autocomplete="off" spellcheck="false" placeholder="Paste the code here"></label>` : `<div class="md-code"><span class="md-cap">Type this code there</span><b class="num">${esc(x.code)}</b><button class="btn btn-sm" type="button" data-copy="${esc(x.code)}">${icon('copy')}<span>Copy</span></button></div>`}
       <p class="md-left num" id="mdLeft"></p><span class="md-bar"><i id="mdLeftBar" style="--f:1"></i></span>
-      <p class="md-st" id="mdSt" role="status" aria-live="polite">${x.paste ? '' : 'Waiting for you to approve it.'}</p>
-      ${again ? '<p class="md-why">Its name, place in Priority and agents stay as they are.</p>' : ''}`,
+      <p class="md-st" id="mdSt" role="status" aria-live="polite">${x.paste ? '' : 'Waiting for you to approve it'}</p>
+      ${again ? '<p class="md-why">Its name, place in Priority and agents stay as they are</p>' : ''}`,
       `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : '<button class="btn" type="button" data-close>Cancel</button>'}${x.paste ? `<button class="btn btn-dark" type="button" id="mdGo" disabled>${again ? 'Sign In' : 'Add Account'}</button>` : ''}`);
     stop = end;
     try { window.open(x.url, '_blank', 'noopener'); } catch { /* the link is on the page */ }
     panel.querySelector('#mdBack')?.addEventListener('click', () => { end(); back(); });
-    panel.querySelector('[data-copy]')?.addEventListener('click', async e => { try { await navigator.clipboard.writeText(e.currentTarget.dataset.copy); A.toast('Code copied.'); } catch { A.toast('The browser did not allow copying.', 'neg'); } });
+    panel.querySelector('[data-copy]')?.addEventListener('click', async e => { try { await navigator.clipboard.writeText(e.currentTarget.dataset.copy); A.toast('Code copied'); } catch { A.toast('The browser did not allow copying', 'neg'); } });
     const say = (m, bad) => { const st = panel.querySelector('#mdSt'); if (st) { st.textContent = m; st.classList.toggle('bad', !!bad); } };
-    const tick = () => { const l = until - Date.now(), t = panel.querySelector('#mdLeft'), b = panel.querySelector('#mdLeftBar'); if (!t) return clearInterval(timer); if (l > 0) { t.textContent = 'The code works for ' + left(l) + ' more.'; b.style.setProperty('--f', Math.max(0, l / x.expires).toFixed(3)); return; } clearInterval(timer); end(); trouble('The code ran out after ' + Math.round(x.expires / 60000) + ' minutes. Start the sign-in again.'); };
+    const tick = () => { const l = until - Date.now(), t = panel.querySelector('#mdLeft'), b = panel.querySelector('#mdLeftBar'); if (!t) return clearInterval(timer); if (l > 0) { t.textContent = 'The code works for ' + left(l) + ' more'; b.style.setProperty('--f', Math.max(0, l / x.expires).toFixed(3)); return; } clearInterval(timer); end(); trouble('The code ran out after ' + Math.round(x.expires / 60000) + ' minutes. Start the sign-in again.'); };
     tick(); timer = setInterval(tick, 1000);
-    const ok = async () => { if (over) return; clearInterval(timer); over = true; stop = null; const k = s.kind === 'google' ? 'p:antigravity-subscription' : s.kind === 'engine' ? 'p:' + s.id : ''; if (k) await A.ui('/accounts/allow', { body: { key: k } }).catch(() => {}); finished(again ? String(again.name).replace(/\.$/, '') + ' is connected again.' : p.name.split(',')[0] + ' is added at the bottom of Priority.'); };
-    const watch = async () => { let bad = 0; while (panel.isConnected && !over && Date.now() < until) { await sleep(x.every || 3000); if (over || !F.poll) return; try { const v = await F.poll(); bad = 0; if (v === 'done') return ok(); if (v !== 'pending') { over = true; clearInterval(timer); return trouble(v.error); } } catch (e) { if (++bad >= 3) say('Could not check the sign-in: ' + (e.message || 'no answer') + ' Still trying.', true); } } };
+    const ok = async () => { if (over) return; clearInterval(timer); over = true; stop = null; const k = s.kind === 'google' ? 'p:antigravity-subscription' : s.kind === 'engine' ? 'p:' + s.id : ''; if (k) await A.ui('/accounts/allow', { body: { key: k } }).catch(() => {}); finished(again ? String(again.name).replace(/\.$/, '') + ' is connected again' : p.name.split(',')[0] + ' is added at the bottom of Priority'); };
+    const watch = async () => { let bad = 0; while (panel.isConnected && !over && Date.now() < until) { await sleep(x.every || 3000); if (over || !F.poll) return; try { const v = await F.poll(); bad = 0; if (v === 'done') return ok(); if (v !== 'pending') { over = true; clearInterval(timer); return trouble(v.error); } } catch (e) { if (++bad >= 3) say('Could not check the sign-in: ' + sentence(e.message || 'no answer') + ' Still trying.', true); } } };
     if (!x.paste) { watch(); return; }
     const inp = panel.querySelector('#mdCode'), go = panel.querySelector('#mdGo');
     inp.addEventListener('input', () => { go.disabled = over || !inp.value.trim(); });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !go.disabled) { e.preventDefault(); go.click(); } });
     let watching = false;
     go.addEventListener('click', async () => {
-      const code = inp.value.trim(); if (!code || over) return; go.disabled = true; say(s.kind === 'google' ? 'Checking with Google.' : 'Checking the code.');
+      const code = inp.value.trim(); if (!code || over) return; go.disabled = true; say(s.kind === 'google' ? 'Checking with Google' : 'Checking the code');
       try { const v = await F.submit(code); if (v.done) return ok(); if (v.pending) { say(v.pending); if (!watching && F.poll) { watching = true; watch(); } return; } say(v.error, true); go.disabled = false; }
-      catch (e) { say(e.message || 'That code did not work.', true); go.disabled = false; }
+      catch (e) { say(e.message || 'That code did not work', true); go.disabled = false; }
     });
   }
 
@@ -145,26 +145,26 @@ export async function addAccount(A, o = {}) {
   function key(p, back, again) {
     // the title names the key; a second line that only repeats it goes
     if (again && which === p.name.split(',')[0]) panel.querySelector('.drawer-head p')?.remove();
-    const slug = p.key?.slug || 'custom', title = again ? 'Replace the ' + esc(p.name.split(',')[0]) + ' key.' : 'Add an API key.';
+    const slug = p.key?.slug || 'custom', title = again ? 'Replace the ' + esc(p.name.split(',')[0]) + ' key' : 'Add an API key';
     view(title, `<div class="form md-form">
       <label class="field"><span>Provider</span><input class="input" value="${esc(p.custom ? 'Another provider' : p.name.split(',')[0])}" disabled></label>
       ${p.custom ? '<label class="field" for="mdBase"><span>Address</span><input class="input" id="mdBase" placeholder="https://api.example.com/v1" autocomplete="off"></label>' : ''}
-      <label class="field" for="mdKey"><span>Key</span><input class="input" id="mdKey" type="password" autocomplete="off" spellcheck="false"><small class="card-note">It is stored on the AI box and shown only as its last 4.</small></label>
+      <label class="field" for="mdKey"><span>Key</span><input class="input" id="mdKey" type="password" autocomplete="off" spellcheck="false"><small class="card-note">It is stored on the AI box and shown only as its last 4</small></label>
       <label class="field" for="mdName"><span>Name</span><input class="input" id="mdName" placeholder="${esc((p.name.split(',')[0]) + ' key')}" autocomplete="off"></label>
       <div id="mdRes"></div></div>`,
       `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : ''}<button class="btn" type="button" data-close>Cancel</button><button class="btn btn-dark" type="button" id="mdGo">${again ? 'Replace Key' : 'Add Key'}</button>`);
     panel.querySelector('#mdBack')?.addEventListener('click', back);
     const go = panel.querySelector('#mdGo'), res = panel.querySelector('#mdRes'), k = panel.querySelector('#mdKey');
     go.addEventListener('click', async () => {
-      const v = k.value.trim(); if (!v) { k.setAttribute('aria-invalid', 'true'); res.innerHTML = '<p class="md-bad">Paste the key first.</p>'; return; }
-      go.disabled = true; res.innerHTML = `<p class="md-why">Testing the key with ${esc(p.name.split(',')[0])}.</p>`;
+      const v = k.value.trim(); if (!v) { k.setAttribute('aria-invalid', 'true'); res.innerHTML = '<p class="md-bad">Paste the key first</p>'; return; }
+      go.disabled = true; res.innerHTML = `<p class="md-why">Testing the key with ${esc(p.name.split(',')[0])}</p>`;
       try {
         const x = await A.ui('/connect/key', { body: { provider: slug === 'anthropic' && p.id === 'claude' ? 'anthropic' : slug, key: v, base: panel.querySelector('#mdBase')?.value.trim() || undefined, name: panel.querySelector('#mdName').value.trim() || undefined, id: again?.key?.slice(2) } });
-        if (x.ok === false) throw new Error(x.message || 'The provider refused this key.');
+        if (x.ok === false) throw new Error(x.message || 'The provider refused this key');
         if (x.key) await A.ui('/accounts/allow', { body: { key: x.key } }).catch(() => {});
-        res.innerHTML = `<p class="md-good">${icon('check')}<span>${esc(x.message || 'The key works.')}</span></p>`;
-        setTimeout(() => finished(again ? 'The key is saved.' : 'The key is added at the bottom of Priority.'), 600);
-      } catch (e) { k.setAttribute('aria-invalid', 'true'); res.innerHTML = `<p class="md-bad">${esc(e.message || 'The provider refused this key.')} Check that you copied all of it.</p>`; go.disabled = false; go.querySelector('span') ? null : (go.textContent = 'Test Again'); }
+        res.innerHTML = `<p class="md-good">${icon('check')}<span>${esc(x.message || 'The key works')}</span></p>`;
+        setTimeout(() => finished(again ? 'The key is saved' : 'The key is added at the bottom of Priority'), 600);
+      } catch (e) { k.setAttribute('aria-invalid', 'true'); res.innerHTML = `<p class="md-bad">${esc(sentence(e.message || 'The provider refused this key'))} Check that you copied all of it.</p>`; go.disabled = false; go.querySelector('span') ? null : (go.textContent = 'Test Again'); }
     });
   }
 
