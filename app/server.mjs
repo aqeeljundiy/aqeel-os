@@ -1671,7 +1671,7 @@ const memWatch=createMemWatch({DATA,HOME:homedir(),HERMES_HOME,sessions:a=>engin
  tell:async text=>{noteSys('memory',text.split('\n')[0]);await ownerSend(text,'telegram')}});
 if(LIVE_APP){setTimeout(()=>memWatch.tick().catch(e=>console.warn('memory watch',e.message)),90e3).unref();setInterval(()=>memWatch.tick().catch(e=>console.warn('memory watch',e.message)),120e3).unref()}
 // 7 Nov 2026: Health tells nobody; the agent fixes its own problem first (healthFix), then it is filed for the fixer (issues.mjs)
-const health=createAgentHealth({waGroups,pluginLine:a=>pluginSync.line(a),DATA,HERMES_HOME,bottlenecks,postingLine:a=>postingLimits.line(a),quiet:alertQuiet,fixFirst:(a,x)=>healthFix(a,x),fileIssue:o=>issues.file(o),healthGone:k=>issues.healthGone(k),
+const health=createAgentHealth({pluginLine:a=>pluginSync.line(a),waGroups,DATA,HERMES_HOME,bottlenecks,postingLine:a=>postingLimits.line(a),quiet:alertQuiet,fixFirst:(a,x)=>healthFix(a,x),fileIssue:o=>issues.file(o),healthGone:k=>issues.healthGone(k),
  // plain-code live checks (no model): the customer tools of each Kirimdev agent answer tools/list on the local route
  kirimdevAgents:async()=>Object.keys(await kirimdev.lines().catch(()=>({}))),
  customerTools:async a=>{const r=await fetch('http://127.0.0.1:'+PORT+'/mcp/customer/'+encodeURIComponent(a),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'}),signal:AbortSignal.timeout(10000)});const j=await r.json().catch(()=>null);return Array.isArray(j?.result?.tools)?j.result.tools.length:null},python:enginePython,link:PUBLIC_URL+'/#/system/health',
