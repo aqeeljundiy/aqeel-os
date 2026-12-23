@@ -451,3 +451,5 @@ a.au-card-t:focus-visible::after { outline: 2px solid var(--blue); outline-offse
   #tk-need .nd-acts .btn { flex: 1 1 auto; }
   #tk-need .nd-acts .btn-dark { flex: 1 1 100%; }
 }
+/* n8n's spaces: who can use one goes on a second line, so the number of workflows stays in the card */
+@media (min-width: 641px) { .tbl.au-stack tr[data-space] > td:not(:last-child) { white-space: normal; } }

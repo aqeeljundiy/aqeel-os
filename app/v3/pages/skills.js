@@ -14,7 +14,7 @@ import { needCard } from './needs.js';
 import { md } from '../md.js';
 import { brandLogo } from '../cues.js';
 
-const pretty = s => { const t = String(s || 'other').replace(/[-_]+/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
+const pretty = s => { const t = String(s || 'other').replace(/[-_]+/g, ' ').trim(); return (t.charAt(0).toUpperCase() + t.slice(1)).replace(/\b(ai|api|mcp|seo|ui|pdf)\b/gi, w => w.toUpperCase()); };
 const builtIn = s => s.provenance === 'bundled' || s.source === 'builtin';
 const skillTag = s => s.broken || s.error ? tag('Not working', 'neg') : (s.requires_env || []).length && s.missing ? tag('Needs a key', 'cau') : s.update_available ? tag('Update ready', 'blue') : s.enabled === false ? tag('Off', 'grey') : tag('On', 'pos');
 // plain words for the tool groups (old pages.js TS_INFO): what it does and, for the risky ones, what can go wrong

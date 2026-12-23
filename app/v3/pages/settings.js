@@ -25,6 +25,8 @@ const whyNot = e => (e?.message && !/^(server error|http \d+)/i.test(e.message) 
 const get = (o, p) => p.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
 const set = (o, p, v) => { const ks = p.split('.'); let x = o; for (const k of ks.slice(0, -1)) x = (x[k] = x[k] && typeof x[k] === 'object' ? x[k] : {}); x[ks[ks.length - 1]] = v; };
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+// the first sentence of what a setting does; "(e.g. ...)" is not the end of one
+export const settingName = d => alone(String(d || '').trim().split(/(?<=\.)(?<!\b(?:e\.g|i\.e|vs|approx)\.)\s/)[0]);
 const pretty = k => k.split('.').pop().replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 // values as people say them: model ids as model names, short option codes as words
 const OPTW = { low: 'Low', medium: 'Medium', high: 'High', auto: 'Automatic', en: 'English', id: 'Indonesian', off: 'Off', new: 'New steps only', all: 'Every step', ask: 'Ask first', smart: 'Ask for risky ones', DEBUG: 'Everything', INFO: 'Normal', WARNING: 'Warnings only' };
@@ -165,7 +167,7 @@ export async function render(A, r, el) {
     else ctl = `<input class="input" id="${id}" data-k="${esc(f.k)}" data-t="str" value="${esc(v ?? '')}" placeholder="${esc(d ?? 'Not set')}">`;
     const wide = /textarea/.test(ctl), inl = f.type === 'boolean' || /class="input num"/.test(ctl);
     // the sentence leads; the raw key ("agent.max_turns") is only in the tooltip and the search, never a label
-    return `<div class="sy-set${wide ? ' wide' : ''}${inl ? ' in' : ''}${changed ? ' changed' : ''}" title="${esc(f.k)}"><span class="two"><span>${esc(alone(f.description ? f.description.split(/(?<=\.)\s/)[0] : pretty(f.k)))}</span>${changed ? `<small><button type="button" class="txtbtn" data-reset="${esc(f.k)}">Reset to ${esc(fmtVal(word(f.k, d)))}</button></small>` : ''}</span><span class="ctl">${ctl}</span></div>`;
+    return `<div class="sy-set${wide ? ' wide' : ''}${inl ? ' in' : ''}${changed ? ' changed' : ''}" title="${esc(f.k)}"><span class="two"><span>${esc(settingName(f.description) || pretty(f.k))}</span>${changed ? `<small><button type="button" class="txtbtn" data-reset="${esc(f.k)}">Reset to ${esc(fmtVal(word(f.k, d)))}</button></small>` : ''}</span><span class="ctl">${ctl}</span></div>`;
   };
   const save = async (k, v, msg) => {
     const prev = get(C, k); set(C, k, v);

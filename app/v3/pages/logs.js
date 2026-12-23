@@ -19,6 +19,10 @@ const LINES = [100, 200, 500, 1000];
 
 // "2 errors in Donna’s log" n: errors in the lines read, null when they were not read; all: how many lines that were
 export const logsTitle = (name, n, all) => (n == null ? `${name}’s log` : `${n ? `${n0(n)}${n >= all ? ' or more' : ''} ${n === 1 ? 'error' : 'errors'}` : 'No errors'} in ${name}’s log`);
+// the engine sends each line with its line break at the end, which no longer read as a log line (seen with real logs, 24 Dec 2026)
+export const whole = l => (l || []).map(x => String(x).trimEnd());
+// the engine's file of errors holds its warnings too: only what failed is counted as an error
+export const failures = l => l.filter(x => /^(ERROR|CRITICAL|FATAL)$/.test(LV.exec(x)?.[3] || '')).length;
 // lines in order of time, newest last; a line without a time (the rest of an error) stays under the line it belongs to
 export function byTime(lines) {
   const at = l => { const m = LV.exec(l); return m ? `${m[1] || ''} ${m[2]}` : null; }, parts = [];
@@ -80,10 +84,10 @@ export async function render(A, r, el) {
     try {
       const d = await A.h('/logs', o.agent, { q: { file: o.file, lines: o.lines, level: o.level === 'ALL' ? '' : o.level, component: o.component === 'all' ? '' : o.component } });
       if (!r.alive()) return;
-      const nl = byTime(d.lines || []);
+      const nl = byTime(whole(d.lines));
       if (!force && reading && o.live && lines.length && !lines.err) { const n = Math.max(0, nl.length - lines.length) || (nl[nl.length - 1] !== lines[lines.length - 1] ? 1 : 0); if (n) { held += n; paint(); } return; }
       lines = nl; held = 0;
-      if (o.file === 'errors' && o.level === 'ALL' && o.component === 'all') { errs[o.agent] = nl.length; side(); }
+      if (o.file === 'errors' && o.level === 'ALL' && o.component === 'all') { errs[o.agent] = failures(nl); side(); }
     } catch (e) { if (!r.alive()) return; lines = []; lines.err = e; }
     paint();
   };
@@ -91,7 +95,7 @@ export async function render(A, r, el) {
     // one count everywhere: the errors in the same number of lines the picker shows
     const res = await each(A.agents, a => A.h('/logs', a, { q: { file: 'errors', lines: o.lines } }));
     if (!r.alive()) return;
-    for (const [a, v] of Object.entries(res)) errs[a] = v ? (v.lines || []).length : null;
+    for (const [a, v] of Object.entries(res)) errs[a] = v ? failures(whole(v.lines)) : null;
     side(); title(); const sc = el.querySelector('[data-scope="lg-file"] [data-v="errors"]'); if (sc) { const c = sc.querySelector('.cnt'); if (!errs[o.agent]) c?.remove(); else if (c) c.textContent = errs[o.agent]; else sc.insertAdjacentHTML('beforeend', `<span class="cnt">${errs[o.agent]}</span>`); }
   };
   el.addEventListener('click', e => {

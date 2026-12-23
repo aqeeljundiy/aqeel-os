@@ -7,7 +7,7 @@ import { icon } from '../icons.js';
 import { esc, wordsLow, dm, t as tms, alone, sentence } from '../fmt.js';
 import { btn, tag } from '../ui.js';
 import { dot } from './lib.js';
-import { agentState, channels, platformName } from './box-lib.js';
+import { agentState, channels, ownPlatforms, platformName } from './box-lib.js';
 
 const cap = s => String(s || '').replace(/^./, c => c.toUpperCase());
 // inside a sentence: "Weekly report" reads "weekly report", "SEO report" and "CPL check" stay as they are
@@ -96,7 +96,7 @@ function needOf(A, id, { eng, health, setup, setupSay, why }) {
   }
   if ((setup?.failed || []).length) return { tag: 'Setup not finished', tone: 'cau', say: setupSay, fix: { label: 'Finish Setup', act: 'nd-finish', attrs: `data-finish="${esc(id)}"` } };
   if (s.needs) {
-    const raw = Object.entries(eng.gateway_platforms || eng.platforms || {}).filter(([, v]) => (v?.state || v) !== 'connected').map(([k]) => k), off = channels(eng).off.map(n => (n === 'web' ? 'The web chat' : cap(n)));
+    const raw = ownPlatforms(eng).filter(([, v]) => (v?.state || v) !== 'connected').map(([k]) => k), off = channels(eng).off.map(n => (n === 'web' ? 'The web chat' : cap(n)));
     if (raw.length) return { tag: raw.length === 1 ? `${cap(platformName(raw[0]))} is down` : s.label, tone: 'cau',
       say: `${off.length === 1 ? off[0] : off.slice(0, -1).join(', ') + ' and ' + off[off.length - 1]} ${off.length === 1 ? 'is' : 'are'} not connected, so messages sent there get no answer.` + more(probs.filter(p => p.kind !== 'channel').length),
       fix: /^(api_server|webhook)$/.test(raw[0]) ? restart(A, id) : reconnect(A, id, raw[0]) };
@@ -112,7 +112,7 @@ function needOf(A, id, { eng, health, setup, setupSay, why }) {
     return { tag: p.channel?.needs_link ? `${n} logged out` : `${n} is down`, tone: 'cau', say: `${n} is ${p.channel?.needs_link ? 'logged out' : 'not connected'}, so messages sent there get no answer.` + rest, fix: reconnect(A, id, pf) };
   }
   if (p.kind === 'signin') return { tag: 'Needs sign-in', tone: 'cau', say: alone(`${sentence(cap(p.title))} ${p.text ? sentence(p.text) : ''}${rest}`), fix: A.can('abilities/logins') ? { label: 'Sign In', href: A.href('abilities', 'logins') } : null };
-  return { tag: 'Has a problem', tone: 'cau', say: alone(bare(p.title)) + rest, fix: A.isAdmin() ? { label: 'Open Health', href: A.href('system', 'health') } : null };
+  return { tag: 'Has a problem', tone: 'cau', say: alone(rest ? sentence(bare(p.title)) + rest : bare(p.title)), fix: A.isAdmin() ? { label: 'Open Health', href: A.href('system', 'health') } : null };
 }
 
 // ---------- the parts ----------

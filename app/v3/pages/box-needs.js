@@ -5,7 +5,7 @@
 import { icon } from '../icons.js';
 import { esc, words, wordsLow, listWords, alone, plural } from '../fmt.js';
 import { btn } from '../ui.js';
-import { gb, cap, agentState, channels, dayAt } from './box-lib.js';
+import { gb, cap, agentState, channels, ownPlatforms, dayAt } from './box-lib.js';
 export { startReason, startReasons } from './needs.js';
 import { failedNow, failedTitle, failedText, scheduleFix, runAgain, fixBtn, logHref, low } from './needs.js';
 
@@ -27,7 +27,7 @@ export function agentRows(A, st, { why = {}, ram = {}, full = false } = {}) {
     if (!eng) return { kind: 'agent', tone: 'neg', agent: a, title: `${name} does not answer`, text: 'aqeelOS asked its engine and got no answer. Try again in a minute.', acts: log('See Log') + btn('Try Again', { kind: 'dark', act: 'bx-again' }) };
     if (s.label === 'Could not start') return { kind: 'agent', tone: 'neg', agent: a, title: `${name} could not start`, text: (why[a] ? `${dot(why[a])} Correct it, then press Start.` : 'Nobody can chat with it. Its log says why.'), acts: start() + log('Open the Log', 'dark') };
     if (!s.run) return { kind: 'agent', tone: 'neg', agent: a, title: `${name} stopped responding`, text: 'A restart usually sets it right', acts: log('See Log') + restart('dark') };
-    const raw = Object.entries(eng.gateway_platforms || eng.platforms || {}).filter(([, v]) => (v?.state || v) !== 'connected').map(([k]) => k), off = channels(eng).off.map(n => (n === 'web' ? 'web chat' : n));
+    const raw = ownPlatforms(eng).filter(([, v]) => (v?.state || v) !== 'connected').map(([k]) => k), off = channels(eng).off.map(n => (n === 'web' ? 'web chat' : n));
     const still = full ? ` It still answers in this app${a in ram ? ` and uses ${gb(ram[a])} of RAM` : ''}.` : '';
     if (!raw.length) return { kind: 'agent', tone: 'cau', agent: a, title: `${name} is slow to answer`, text: 'It runs, but its engine reports trouble. Health shows what.', acts: restart() + btn('Open Health', { kind: 'dark', href: A.href('system', 'health') }) };
     const web = /^(api_server|webhook)$/.test(raw[0]);

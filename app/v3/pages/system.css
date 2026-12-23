@@ -71,7 +71,7 @@
 .sy-log .sy-loghead .grow { flex: 1; }
 .sy-log .sy-loghead .icbtn { color: #c9d2e6; }
 .sy-log .ok { color: #7fd49b; }
-@media (max-width: 640px) { .sy-log .sy-ll { grid-template-columns: 56px minmax(0, 1fr); } .sy-log .sy-lv, .sy-log .sy-lc { display: none; } }
+@media (max-width: 640px) { .sy-log .sy-ll { grid-template-columns: 64px minmax(0, 1fr); } .sy-log .sy-lv, .sy-log .sy-lc { display: none; } }
 
 /* Health */
 .sy-steps { display: flex; flex-direction: column; gap: 12px; }
@@ -428,7 +428,7 @@
 .sy-hist > .sy-day:first-child, .sy-hist > .sy-day + .r { border-top: 0; }
 .sy-col { flex: none; width: 72px; display: flex; justify-content: flex-end; }
 /* a log inside the side panel: time and words on the first line, level and part under it */
-.drawer .sy-log .sy-ll { grid-template-columns: 56px auto minmax(0, 1fr); gap: 0 8px; padding: 2px 0; }
+.drawer .sy-log .sy-ll { grid-template-columns: 64px auto minmax(0, 1fr); gap: 0 8px; padding: 2px 0; }
 .drawer .sy-log .sy-lt { grid-column: 1; grid-row: 1; }
 .drawer .sy-log .sy-lm { grid-column: 2 / -1; grid-row: 1; }
 .drawer .sy-log .sy-lm:only-child { grid-column: 1 / -1; }

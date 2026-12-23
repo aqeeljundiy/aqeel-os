@@ -299,3 +299,5 @@
   .bx-day .bx-sz { display: none; }
   .bx-day .btn { height: 44px; }
 }
+/* an agent with several channels: their names go on a second line, never over the RAM beside them */
+.tbl.bx-run td:nth-child(3) { white-space: normal; overflow-wrap: break-word; }
