@@ -32,7 +32,8 @@ test('the body has no tabular digits, which widened every hyphen', () => {
 test('one badge look, More carries the counts it holds, and the AI box badge uses the box pages\' rule', () => {
   assert.match(src('aqeelos.css'), /\.tabs \.tab-n \{ background: var\(--ink\);/);
   assert.match(src('app.js'), /const moreN = \(\) =>/);
-  assert.match(src('frame.js'), /const all = await m\.statuses\(A\), n = m\.needCount\(all\)/);
+  assert.match(src('frame.js'), /const all = await m\.statuses\(A\);[^\n]*\n\s*const n = m\.needCount\(all\);/);
+  assert.match(src('frame.js'), /if \(Object\.values\(all\)\.every\(v => !v\)\) return;/, 'one lost connection is not counted as every agent down (23 Dec 2026)');
 });
 
 test('no "Owner" label on agents, and the chat heading counts the table\'s list', () => {
@@ -51,8 +52,11 @@ test('the open chat on a phone has the bell and a left title; menu rows never re
 test('with several actions on a phone the bar shows only ⋯, the main action first in its sheet', () => {
   const f = src('frame.js');
   // 23 Dec 2026: only a page that asks for it keeps its main action beside ⋯ (Schedules, board "05 Before and After")
+  // 23 Dec 2026, the new version (approved drawing): the Task board keeps its plus beside ⋯ too
   assert.match(f, /const keep = main && fold && main\.matches\('\[data-keep-ph\]'\) \? main : null;/);
-  assert.deepEqual(readdirSync(new URL('../app/v3/pages/', import.meta.url)).filter(p => p.endsWith('.js') && src('pages/' + p).includes('data-keep-ph')), ['schedules.js']);
+  // 23 Dec 2026, boards "Abilities and Models": the plus stays on a phone on Skills, Connections and Plugins too; nowhere else
+  const PLUS = ['kanban.js', 'logins.js', 'plugins.js', 'schedules.js', 'skills.js'];
+  assert.deepEqual(readdirSync(new URL('../app/v3/pages/', import.meta.url)).filter(p => p.endsWith('.js') && src('pages/' + p).includes('data-keep-ph') && !PLUS.includes(p)), []);
   assert.match(f, /const rest = \[main, \.\.\.acts\.filter\(k => k !== main\)\]/);
 });
 

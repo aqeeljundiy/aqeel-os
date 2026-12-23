@@ -6,11 +6,11 @@
 // A page is a module in ./pages exporting render(A, r, el): it draws into el (grey lines first, then the data) and may
 // return a function that runs when the page is left. r = { sec, page, arg, alive() }.
 import { picOf, picTile } from './cues.js';
-import { pageStart, holdPage, pageLeave, forget } from './snap.js';
+import { pageStart, holdPage, pageLeave, forget, keep } from './snap.js';
 import { icon, mark } from './icons.js';
 import { esc, initials, toneOf } from './fmt.js';
-import { wireSort, avatar, empty } from './ui.js';
-import { initFrame, startFrame } from './frame.js';
+import { wireSort, avatar, empty, failBox } from './ui.js';
+import { initFrame, startFrame, searchPlaces } from './frame.js';
 import { signinScreens } from './signin.js';
 
 const $ = s => document.querySelector(s);
@@ -80,7 +80,7 @@ A.can = key => {
     'automations/schedules': has('schedules'), 'automations/webhooks': edits,
     'channels/channels': edits,
     'abilities/skills': has('skills'), 'abilities/mcp': has('mcp'), 'abilities/plugins': owns, 'abilities/logins': has('mcp'),
-    'system/usage': has('usage'), 'system/health': edits, 'system/activity': edits, 'system/keys': edits,
+    'system/usage': has('usage'), 'system/health': edits, 'system/activity': edits,   // Keys and secrets is for admins: its page and its routes answer nobody else (23 Dec 2026)
   };
   return !!rule[key];
 };
@@ -373,6 +373,7 @@ async function render() {
   const def = r.page || r.sec;
   if (A.noAgent && !['code', 'help', 'system'].includes(r.sec.id) && !(r.key === 'agents/profiles' && A.me.canMake)) { swapNow(); page.innerHTML = noAgentHtml(); loader.done(); return; }
   if (!A.can(r.key)) { swapNow(); page.innerHTML = `<div class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('key')}</span><b>This page is not open to you.</b><small>Ask an admin of this aqeelOS for access.</small></div></div>`; loader.done(); return; }
+  remember(r);
   let mod;
   try { mod = await def.mod(); } catch (e) { swapNow(); page.innerHTML = failHtml('this page', e); return; }
   if (!r.alive()) return;
@@ -396,13 +397,20 @@ async function render() {
   pageStart(A, location.hash || '#/', page, def.label, held);
   draw();
 }
+// what you opened last, on this device and forgotten on sign out: the search window starts with it (23 Dec 2026)
+function remember(r) {
+  const chat = r.sec.id === 'chat', sid = chat && !['new', 'manage'].includes(r.arg[1]) && r.arg[0] !== 'manage' ? r.arg[1] : '';
+  if (chat && !sid) return;
+  const it = chat ? { a: r.arg[0], sid } : { key: r.key }, same = x => (chat ? x.sid === sid && x.a === it.a : x.key === it.key);
+  keep(A).set('last', [it, ...(keep(A).get('last')?.v || []).filter(x => !same(x))].slice(0, 8));
+}
 const noAgentHtml = () => {
   const m = A.me || {}, first = String(m.name || m.username || '').split(/\s+/)[0], hi = first ? first + ', n' : 'N';
   const note = `<p class="no-agent-note">${m.canMake ? 'Or ask an admin to share one with you. ' : ''}Usage and Code work without an agent.</p>`;
   return `<div class="no-agent">${empty(m.canMake ? 'Create your agent.' : 'No agent is shared with you yet.', esc(hi + 'obody has shared an agent with you yet. ' + (m.canMake ? 'Make your own: give it a name and pick a model. It takes a minute.' : 'Ask an admin to share one. This page updates by itself.')), 'sparkle', null,
     (m.canMake ? `<a class="btn btn-dark" href="${A.href('agents', 'profiles', 'new')}">${icon('plus')}<span>Create Your Agent</span></a>` : '') + note)}</div>`;
 };
-const failHtml = (what, e) => `<div class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('warn')}</span><b>Could not load ${esc(what)}.</b><small>${esc(e?.message || 'The server did not answer.')} Check the connection, then try again.</small><button class="btn" type="button" data-retry>Try again</button></div></div>`;
+const failHtml = failBox;
 A.fail = failHtml;
 A.wire = el => { wireSort(el); };
 addEventListener('hashchange', render);
@@ -445,10 +453,10 @@ A.closeDrawer = () => {
 };
 
 // ---------- a yes-or-no question before something that cannot be undone; one-line and form prompts ----------
-A.confirm = ({ title, body = '', yes = 'Delete', no = 'Keep', danger = true }) => new Promise(done => {
+A.confirm = ({ title, body = '', list = [], yes = 'Delete', no = 'Cancel', danger = true }) => new Promise(done => {
   const scrim = document.createElement('div'); scrim.className = 'scrim top';
   const box = document.createElement('div'); box.className = 'dialog'; box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-label', title);
-  box.innerHTML = `<h3>${esc(title)}</h3>${body ? `<p>${esc(body)}</p>` : ''}<div class="dialog-acts"><button class="btn" type="button" data-no>${esc(no)}</button><button class="btn ${danger ? 'btn-danger' : 'btn-dark'}" type="button" data-yes>${esc(yes)}</button></div>`;
+  box.innerHTML = `<h3>${esc(title)}</h3>${body ? `<p>${esc(body)}</p>` : ''}${list.length ? `<ul class="dialog-list">${list.map(([ic, t]) => `<li>${icon(ic)}<span>${esc(t)}</span></li>`).join('')}</ul>` : ''}<div class="dialog-acts"><button class="btn" type="button" data-no>${esc(no)}</button><button class="btn ${danger ? 'btn-danger' : 'btn-dark'}" type="button" data-yes>${esc(yes)}</button></div>`;
   const end = v => { scrim.remove(); box.remove(); removeEventListener('keydown', key, true); done(v); };
   const key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(false); } };
   addEventListener('keydown', key, true);
@@ -491,10 +499,10 @@ function popover(btn, items, o = {}) {
   const el = document.createElement('div');
   el.className = 'pop' + (o.cls ? ' ' + o.cls : ''); el.setAttribute('role', o.role || 'menu');
   // an item: icon or av, label (and a second line, it.two), then on the right a note, a key (it.kbd), a check when on
-  // (o.checks) or a chevron for a submenu (it.sub). o.search puts a filter box on top.
+  // (o.checks) or a chevron for a submenu (it.sub). o.search puts a filter box on top. it.html is a part drawn by the caller, not a choice.
   const tail = it => `${it.note ? `<small>${esc(it.note)}</small>` : ''}${it.kbd ? `<kbd>${esc(it.kbd)}</kbd>` : ''}${it.on ? icon('check', 'pop-check') : ''}${it.sub ? icon('right', 'pop-chev') : ''}`;
   const lab = it => it.two ? `<span class="two"><span>${esc(it.label)}</span><small>${esc(it.two)}</small></span>` : `<span>${esc(it.label)}</span>`;
-  el.innerHTML = (o.search ? `<label class="search pop-search">${icon('search')}<input type="search" placeholder="${esc(o.search === true ? 'Filter' : o.search)}" aria-label="${esc(o.search === true ? 'Filter' : o.search)}" autocomplete="off"></label>` : '') + items.map((it, i) => it === '-' ? '<div class="pop-sep"></div>' : it.head ? `<div class="cmd-group">${esc(it.head)}</div>` : it.href
+  el.innerHTML = (o.search ? `<label class="search pop-search">${icon('search')}<input type="search" placeholder="${esc(o.search === true ? 'Filter' : o.search)}" aria-label="${esc(o.search === true ? 'Filter' : o.search)}" autocomplete="off"></label>` : '') + items.map((it, i) => it === '-' ? '<div class="pop-sep"></div>' : it.html ? it.html : it.head ? `<div class="cmd-group">${esc(it.head)}</div>` : it.href
     ? `<a class="pop-item${it.two ? ' tall' : ''}" role="menuitem" href="${esc(it.href)}"${it.on ? ' aria-selected="true"' : ''}${it.blank ? ' target="_blank" rel="noopener"' : ''}>${it.icon ? icon(it.icon) : ''}${it.av || ''}${lab(it)}${tail(it)}</a>`
     : `<button class="pop-item${it.danger ? ' neg' : ''}${it.two ? ' tall' : ''}" type="button" role="${o.role === 'listbox' ? 'option' : 'menuitem'}" data-i="${i}"${it.on ? ' aria-selected="true"' : ''}${it.disabled ? ' disabled' : ''}>${it.icon ? icon(it.icon) : ''}${it.av || ''}${lab(it)}${tail(it)}</button>`).join('');
   if (phone() && o.title && items[0]?.head !== o.title) el.insertAdjacentHTML('afterbegin', `<div class="cmd-group sheet-t">${esc(o.title)}</div>`);
@@ -572,7 +580,8 @@ function openMore() {
   el.className = 'pop as-sheet more-sheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Menu');
   const cnt = k => A.counts[k]?.n ? `<span class="ms-n">${A.counts[k].n}</span>` : '';
   const row = (href, ic, label, n, on) => `<a class="pop-item ms-row" href="${href}"${on ? ' aria-current="page"' : ''}>${icon(ic)}<span>${esc(label)}</span>${n}${on ? icon('check', 'pop-check') : ''}</a>`;
-  let html = `<button class="pop-item ms-row" type="button" data-act="search">${icon('search')}<span>Search</span></button><div class="pop-sep"></div>`;
+  // the search field stays on top, the pages scroll under it (board "The More Sheet", 23 Dec 2026: Search scrolled away)
+  let html = '';
   for (const s of A.sections()) {
     const here = !!(r && r.sec.id === s.id);
     if (!s.pages || s.pages.length === 1) { html += row(s.pages ? A.href(s.id, s.pages[0].id) : A.href(s.id), s.ic, s.pages ? s.pages[0].label : s.label, cnt(s.id), here); continue; }
@@ -582,7 +591,7 @@ function openMore() {
   html += `<div class="pop-sep"></div>${row('#/help', 'note', 'Help', '', !!(r && r.sec.id === 'help'))}`;
   if (A.install) html += `<button class="pop-item ms-row" type="button" data-act="install">${icon('plus')}<span>Add to Home Screen</span></button>`;
   html += `<button class="pop-item ms-row ms-me" type="button" data-act="account">${$('#me-av')?.outerHTML.replace(' id="me-av"', '') || ''}<span>${esc($('#me-name')?.textContent || 'Your account')}</span>${icon('more', 'pop-chev')}</button>`;
-  el.innerHTML = html;
+  el.innerHTML = `<button class="search ms-find" type="button" data-act="search">${icon('search')}<span>Search</span></button><div class="ms-scroll">${html}</div>`;
   const scrim = document.createElement('div'); scrim.className = 'scrim'; scrim.addEventListener('click', () => closeSheets());
   document.body.append(scrim, el);
   btn.setAttribute('aria-expanded', 'true');
@@ -635,24 +644,28 @@ $('#brand').addEventListener('click', e => A.popover(e.currentTarget, [
   { label: 'Open the classic aqeelOS', icon: 'external', href: '/' + location.hash },
 ], { alignLeft: true, checks: true, title: 'Apps.' }));
 
-// ---------- search window (Ctrl K): pages, agents, chats and actions ----------
+// ---------- search window (Ctrl K): one search for pages, agents, chats, tasks, schedules, people, settings and commands ----------
+// Before you type it lists what needs you, what you opened last, this page's own buttons and the commands. The places it looks
+// in, and who may find what, are in pages/chat-search.js. What stops or signs out (Restart agents) always stands last and is
+// never chosen for you, so Enter alone cannot start it (boards "Search" and "One Search", 23 Dec 2026).
 let cmd = null;
 function closeCmd() { if (cmd) { cmd.box.remove(); cmd.scrim.remove(); cmd = null; } }
-A.searchSources = [];
-A.commands = []; // pages may add commands shown before you type: { label, ic, run } (Chat adds Use my browser) // pages may add more: fn(q) => Promise<[{ g, label, ic, run }]>
+A.searchSources = []; // pages may add more: fn(q) => Promise<[{ g, label, ic, run }]>
+A.commands = []; // pages may add commands shown before you type: { label, ic, run } (Chat adds Use my browser)
 function openCmd() {
   if (!A.me) return;
   closeSheets(); closeCmd();
-  const scrim = document.createElement('div'); scrim.className = 'scrim'; scrim.addEventListener('click', closeCmd);
+  const ph = phone(), scrim = document.createElement('div'); scrim.className = 'scrim'; scrim.addEventListener('click', closeCmd);
   const box = document.createElement('div'); box.className = 'cmd'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Search');
-  box.innerHTML = `${icon('search', 'lead')}<input type="text" placeholder="${matchMedia('(max-width: 640px)').matches ? 'Search aqeelOS' : 'Search pages, chats, skills and commands'}" aria-label="Search" autocomplete="off"><kbd class="cmd-esc">Esc</kbd><button class="cmd-cancel" type="button">Cancel</button><div class="cmd-list" role="listbox"></div><div class="cmd-foot" aria-hidden="true"><span><kbd>Up Down</kbd> to move</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span></div>`;
+  box.innerHTML = `${icon('search', 'lead')}<input type="text" placeholder="${ph ? 'Search aqeelOS' : 'Search pages, chats, schedules, people and settings'}" aria-label="Search" autocomplete="off"><kbd class="cmd-esc">Esc</kbd><button class="cmd-cancel" type="button">Cancel</button><div class="cmd-list" role="listbox"></div><div class="cmd-foot" aria-hidden="true"><span><kbd>Up Down</kbd> to move</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span></div>`;
   document.body.append(scrim, box);
-  const input = box.querySelector('input'), list = box.querySelector('.cmd-list');
+  const me = cmd = { box, scrim }, input = box.querySelector('input'), list = box.querySelector('.cmd-list');
   box.querySelector('.cmd-cancel').addEventListener('click', closeCmd);
   const adm = A.isAdmin(), dark = document.documentElement.classList.contains('dark');
+  // last: it stops something for everyone or signs you out, so it is never the chosen row, and stands under every other result
   const COMMANDS = [
     { g: 'Commands', label: 'New chat', ic: 'plus', kbd: '', run: () => A.go(A.href('chat', A.curAgent ? A.curAgent() : A.agents[0], 'new')) },
-    ...(adm ? [{ g: 'Commands', label: 'Restart agents', ic: 'refresh', run: restartAll }] : []),
+    ...(adm ? [{ g: 'Commands', label: 'Restart agents', ic: 'refresh', last: 1, run: restartAll }] : []),
     { g: 'Commands', label: dark ? 'Switch to light' : 'Switch to dark', ic: 'star', run: () => A.setTheme && A.setTheme(!dark) },
     ...(adm ? [{ g: 'Commands', label: 'Check for updates', ic: 'refresh', run: () => A.go('#/box/updates') }] : []),
     ...(A.can('models') ? [{ g: 'Commands', label: 'Switch model', ic: 'cpu', run: () => A.go('#/models') }] : []),
@@ -661,44 +674,82 @@ function openCmd() {
     ...(A.phone() ? [] : [{ g: 'Commands', label: 'Keyboard shortcuts', ic: 'key', kbd: 'Ctrl /', run: () => A.shortcuts() }]),
     ...A.commands.map(c => ({ g: 'Commands', ...c })),
     ...(A.install ? [{ g: 'Commands', label: 'Add aqeelOS to this device', ic: 'plus', run: () => A.install() }] : []),
-    { g: 'Commands', label: 'Sign out', ic: 'logout', run: signOut },
-    { g: 'Commands', label: 'Sign out everywhere', ic: 'lock', run: signOutAll },
+    { g: 'Commands', label: 'Sign out', ic: 'logout', last: 1, run: signOut },
+    { g: 'Commands', label: 'Sign out everywhere', ic: 'lock', last: 1, run: signOutAll },
   ];
   const base = [
-    ...COMMANDS,
     ...A.sections().flatMap(s => s.pages && s.pages.length ? s.pages.map(p => ({ g: 'Pages', label: p.label === s.label ? p.label : `${s.label}, ${p.label}`, ic: A.pageIcon(s.id, p.id), run: () => A.go(A.href(s.id, p.id)) })) : [{ g: 'Pages', label: s.label, ic: s.ic, run: () => A.go(A.href(s.id)) }]),
     { g: 'Pages', label: 'Help', ic: 'note', run: () => A.go('#/help') },
-    ...A.agents.map(a => ({ g: 'Agents', label: A.agentName(a), av: A.av(a, 18), run: () => A.go(A.href('agents', 'profiles', a)) })),
+    // a person the agent is only shared with talks to it; its settings page is not theirs to open
+    ...A.agents.map(a => ({ g: 'Agents', label: A.agentName(a), av: A.av(a, 18), run: () => A.go(A.can('agents/profiles') && A.mayEdit(a) ? A.href('agents', 'profiles', a) : A.href('chat', a, 'new')) })),
+    ...COMMANDS.filter(c => !c.last),
     ...A.agents.map(a => ({ g: 'Actions', label: `New chat with ${A.agentName(a)}`, ic: 'plus', run: () => A.go(A.href('chat', a, 'new')) })),
   ];
-  let shown = [], act = 0, extra = [], tk = 0;
+  // this page's own buttons, from its bar: the same button is pressed, wherever the bar put it
+  const bar = [...document.querySelectorAll('#bar-extra > button, #bar-extra > a')].filter(b => !b.disabled && !b.matches('[aria-haspopup], .search')).map(b => ({ g: 'On this page', label: (b.getAttribute('aria-label') || b.title || b.textContent || '').trim().replace(/\s+/g, ' '), av: b.querySelector('.ic')?.outerHTML || icon('right'), run: () => b.click() })).filter(b => b.label && !COMMANDS.some(c => c.label.toLowerCase() === b.label.toLowerCase()));
+  let S = null, start = { needs: [], opened: [] }, places = [], extra = [], failed = false, waiting = 0, tk = 0, shown = [], act = null, moved = false;
+  const idOf = x => x.g + '|' + x.label + '|' + (x.href || '');
+  const markQ = (t, q) => (S && q ? S.mark(t, q) : esc(t));
+  const line = (x, q) => (x.sub != null
+    ? `${x.lead || ''}<span class="two"><span>${markQ(x.label, q)}</span>${x.sub ? `<small>${markQ(x.sub, q)}</small>` : ''}</span>${x.end || ''}${x.date ? `<small class="num">${esc(x.date)}</small>` : ''}`
+    : `${x.av || icon(x.ic || 'doc')}<span class="cmd-l">${markQ(x.label, q)}</span>${x.note ? `<small>${esc(x.note)}</small>` : ''}`);
   const draw = () => {
-    const q = input.value.trim().toLowerCase();
-    shown = (q ? base.filter(x => x.label.toLowerCase().includes(q)) : COMMANDS).concat(extra).slice(0, 50);
-    act = Math.min(act, Math.max(0, shown.length - 1));
+    if (cmd !== me) return;
+    const raw = input.value.trim(), q = raw.toLowerCase(), has = x => q.split(/\s+/).every(w => x.label.toLowerCase().includes(w));
+    shown = (q ? [...base.filter(has), ...places, ...extra, ...COMMANDS.filter(c => c.last && has(c))] : [...start.needs, ...start.opened, ...bar, ...COMMANDS]).slice(0, 70);
+    // Enter opens the first row until you move with the arrows, and never a "last" one by itself
+    let at = moved ? shown.findIndex(x => idOf(x) === act) : -1;
+    if (at < 0) at = shown.findIndex(x => !x.last);
+    act = at < 0 ? null : idOf(shown[at]);
     let g = '';
-    list.innerHTML = shown.length ? shown.map((x, i) => (x.g !== g ? `<div class="cmd-group">${esc((g = x.g).replace(/\.?$/, '.'))}</div>` : '') + `<button class="pop-item${i === act ? ' act' : ''}" type="button" role="option" data-i="${i}" aria-selected="${i === act}">${x.av || icon(x.ic || 'doc')}<span class="cmd-l">${esc(x.label)}</span>${x.note ? `<small>${esc(x.note)}</small>` : ''}${i === act ? '<kbd class="cmd-enter">Enter</kbd>' : x.kbd ? `<kbd class="cmd-enter">${esc(x.kbd)}</kbd>` : ''}</button>`).join('')
-      : `<div class="cmd-empty">${empty(`Nothing matches ${esc(input.value.trim())}.`, 'Try fewer letters, or a page, an agent or words from a chat.', 'search')}</div>`;
+    const busy = q && waiting > 0 ? '<p class="cmd-busy" role="status">Searching.</p>' : q && failed ? '<p class="cmd-busy">Some places did not answer, so a result may be missing.</p>' : '';
+    list.innerHTML = shown.length ? shown.map((x, i) => (x.g !== g ? `<div class="cmd-group">${esc((g = x.g).replace(/\.?$/, '.'))}</div>` : '') + `<button class="pop-item${x.sub != null ? ' cmd-hit' : ''}${i === at ? ' act' : ''}" type="button" role="option" data-i="${i}" aria-selected="${i === at}">${line(x, q)}${i === at ? '<kbd class="cmd-enter">Enter</kbd>' : x.kbd ? `<kbd class="cmd-enter">${esc(x.kbd)}</kbd>` : ''}</button>`).join('') + busy
+      : busy && waiting ? busy : `<div class="cmd-empty">${empty(`Nothing matches ${esc(raw)}.`, 'Try fewer letters, or a page, an agent or words from a chat. Help can also look for you.', 'search', null, `<button class="btn btn-dark" type="button" data-help>${icon('note')}<span>Ask Help About This</span></button>`)}${failed ? busy : ''}</div>`;
     list.querySelector('.act')?.scrollIntoView({ block: 'nearest' });
   };
+  const ready = searchPlaces().then(async m => {
+    S = { ...m.searcher(A), mark: m.mark };
+    if (cmd !== me) return;
+    start.needs = S.needs().map(x => ({ g: 'Needs you', ...x })); draw();
+    // the newest chat and the newest page, but not the one you are on
+    const last = keep(A).get('last')?.v || [], now = cur.r, c = last.find(x => x.sid && A.agents.includes(x.a) && !(now?.sec.id === 'chat' && now.arg[1] === x.sid)), p = last.find(x => x.key && x.key !== now?.key && A.can(x.key));
+    const [bad, title] = await Promise.all([S.failed(), c ? S.chat(c.a, c.sid) : '']);
+    if (cmd !== me) return;
+    start.needs.push(...bad.map(x => ({ g: 'Needs you', ...x })));
+    if (title) start.opened.push({ g: 'Opened last', label: title, sub: `Chat with ${A.agentName(c.a)}`, lead: A.av(c.a, 24), href: A.href('chat', c.a, c.sid) });
+    const [ps, pp] = (p?.key || '').split('/'), sec = ALL_SECS.find(x => x.id === ps), pg = sec?.pages?.find(x => x.id === pp);
+    if (sec) start.opened.push({ g: 'Opened last', label: (pg || sec).label + '.', sub: pg ? sec.label : '', lead: `<span class="icbox">${icon(pg ? A.pageIcon(ps, pp) : sec.ic)}</span>`, href: A.href(ps, pp) });
+    if (!input.value.trim()) draw();
+  });
+  const look = async (q, t) => {
+    await ready.catch(() => {}); if (!S || t !== tk || cmd !== me) return;
+    const got = [], add = () => { places = S.order.flatMap(g => got.filter(x => x.g === g).flatMap(x => x.hits).slice(0, 8).map(x => ({ g, ...x }))); };
+    const jobs = [...S.find(q).map(p => p.then(x => { got.push(x); if (x.failed) failed = true; })), ...(q.length < 3 ? [] : A.searchSources.map(f => f(q).then(l => { extra = extra.concat(l); }, () => {})))];
+    waiting = jobs.length; if (t === tk) draw();
+    jobs.forEach(p => p.then(() => { if (t !== tk || cmd !== me) return; waiting--; add(); draw(); }));
+  };
+  let typing = 0;
   input.addEventListener('input', () => {
-    act = 0; extra = []; draw();
-    const q = input.value.trim(), t = ++tk;
-    if (q.length < 3) return;
-    setTimeout(async () => {
-      if (t !== tk || !cmd) return;
-      const got = await Promise.all(A.searchSources.map(f => f(q).catch(() => []))).catch(() => []);
-      if (t !== tk || !cmd) return;
-      extra = got.flat(); draw();
-    }, 250);
+    const q = input.value.trim(), t = ++tk; clearTimeout(typing);
+    act = null; moved = false; places = []; extra = []; failed = false; waiting = q.length > 1 ? 1 : 0; draw();
+    if (waiting) typing = setTimeout(() => look(q, t), 200);
   });
+  const run = x => { closeCmd(); x.href ? A.go(x.href) : x.run(); };
   input.addEventListener('keydown', e => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); act = (act + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % Math.max(1, shown.length); draw(); }
-    if (e.key === 'Enter' && shown[act]) { const x = shown[act]; closeCmd(); x.run(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!shown.length) return; const i = shown.findIndex(x => idOf(x) === act), d = e.key === 'ArrowDown' ? 1 : -1; act = idOf(shown[i < 0 ? (d > 0 ? 0 : shown.length - 1) : (i + d + shown.length) % shown.length]); moved = true; draw(); }
+    if (e.key === 'Enter' && !e.isComposing) { const x = shown.find(y => idOf(y) === act); if (x) run(x); else list.querySelector('[data-help]')?.click(); }
   });
-  list.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { const x = shown[+b.dataset.i]; closeCmd(); x.run(); } });
-  cmd = { box, scrim };
+  list.addEventListener('click', e => {
+    const b = e.target.closest('[data-i]'); if (b) return run(shown[+b.dataset.i]);
+    if (e.target.closest('[data-help]')) { const q = input.value.trim(); closeCmd(); askHelp(q); }
+  });
   draw(); input.focus();
+}
+// Help opens with the question already written, not sent: you read it first
+function askHelp(q) {
+  A.go('#/help'); let n = 0;
+  const put = () => { const t = $('#hpMsg'); if (t) { if (!t.value.trim()) { t.value = `Where do I find ${q}?`; t.dispatchEvent(new Event('input', { bubbles: true })); } t.focus(); } else if (++n < 40 && cur.r?.sec.id === 'help') setTimeout(put, 150); };
+  setTimeout(put, 150);
 }
 A.openSearch = openCmd;
 document.querySelector('[data-cmd]').addEventListener('click', openCmd);
@@ -734,12 +785,12 @@ async function signOutAll() {
   if (!await A.confirm({ title: 'Sign out everywhere?', body: 'Every browser and phone signed in as you is signed out, this one too.', yes: 'Sign Out Everywhere', no: 'Cancel', danger: false })) return;
   await fetch('/auth/logout-all', { method: 'POST', headers: { 'x-hui': '1' } }).catch(() => {}); forget(); A.me = null; showApp(false); drawSignin();
 }
-A.signOutAll = signOutAll;
+A.signOutAll = signOutAll; A.restartAll = () => restartAll();
 // restart every agent (old core.js restartGateway): the engine is shared, so all of them stop for about 25 seconds
 async function restartAll() {
   const s = await A.h('/status', 'default', { fresh: true }).catch(() => null);
-  const busy = s?.active_agents > 0 ? ` ${s.active_agents === 1 ? 'One agent is' : s.active_agents + ' agents are'} working; they finish first.` : '';
-  if (s?.gateway_running && !await A.confirm({ title: 'Restart all agents?', body: 'They share one engine, so each stops for about 25 seconds and its channels reconnect. Replies in progress finish first.' + busy, yes: 'Restart All', no: 'Cancel', danger: false })) return;
+  const busy = s?.active_agents > 0 ? ` ${s.active_agents === 1 ? 'One agent is' : s.active_agents + ' agents are'} working now.` : '';
+  if (s?.gateway_running && !await A.confirm({ title: 'Restart every agent?', body: 'It takes about 25 seconds. The schedules then start on time again.', list: [['chat', 'Replies in progress finish first.' + busy], ['phone', 'Chats and channels stop for that time, then reconnect by themselves.'], ['updown', 'Every engine stops and starts again.']], yes: 'Restart All', danger: false })) return;
   const r = await A.act(null, () => A.ui('/gateway/restart', { body: {} })); if (r === undefined) return;
   const n = r?.waiting || 0;
   A.toast(n ? `Restarting as soon as ${n === 1 ? 'the reply in progress finishes' : n + ' replies in progress finish'}.` : 'Restarting the agents. They are back in about 25 seconds.');

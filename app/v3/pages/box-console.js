@@ -43,7 +43,7 @@ export async function render(A, r, el) {
     const sb = el.querySelector('[data-act="send"]'), stop = touch && s === 'running';
     inp.disabled = !(s === 'ready'); sb.disabled = s !== 'ready' && !stop;
     sb.innerHTML = icon(stop ? 'stop' : 'send'); sb.setAttribute('aria-label', stop ? 'Stop the command' : 'Run the command'); sb.title = sb.getAttribute('aria-label');
-    inp.placeholder = s === 'running' ? (touch ? 'Running. Stop ends it.' : 'Running. Ctrl C stops it.') : s === 'ready' ? (pending != null ? 'Type y to go ahead. Anything else cancels.' : 'Type a command, for example config show') : '';
+    inp.placeholder = s === 'running' ? (touch ? 'Running. Stop ends it.' : 'Running. Ctrl C stops it.') : s === 'ready' ? (pending != null ? 'Type y to go ahead. Anything else cancels.' : A.phone() ? 'Type a command' : 'Type a command, for example config show') : '';
     if (s === 'ready' && !A.phone()) inp.focus({ preventScroll: true });
   };
   const write = (t, cls = '') => {
@@ -52,7 +52,7 @@ export async function render(A, r, el) {
     while (out.childElementCount > 3000) out.firstElementChild.remove();
     if (atEnd) out.scrollTop = out.scrollHeight;
   };
-  const showAsk = msg => { askEl.innerHTML = msg ? `<div class="bx-ask">${icon('warn')}<span>${esc(conText(msg))}</span>${btn('Go Ahead', { act: 'yes' })}${btn('Cancel', { kind: 'ghost', act: 'no' })}</div>` : ''; };
+  const showAsk = msg => { askEl.innerHTML = msg ? `<div class="bx-ask">${icon('warn')}<span>${esc(conText(msg))}</span>${btn('Cancel', { kind: 'ghost', act: 'no' })}${btn('Go Ahead', { act: 'yes' })}</div>` : ''; };
   const frame = f => {
     if (f.type === 'ready') { prompt = conText(f.prompt || 'engine> ').trim() || 'engine>'; pr.textContent = prompt; if (!lostOnce) out.innerHTML = ''; write(`Connected for ${A.agentName(agent)}. Type a command and press Enter.`, 'dim'); setSt('ready'); return; }
     if (f.type === 'output') { if (f.data) write(f.data, f.stream === 'stderr' ? 'w' : ''); return; }

@@ -1,7 +1,12 @@
 /* Code (boards "Code Build", "Code Browser", "Code Live", "Code All Apps", "Code Phone"): in-page tabs, the lock with the
    downloads, the Code app in a frame with its projects beside it, the app cards and the admins' table. */
-.cd-tabs { margin-bottom: 20px; }
+.cd-tabs { margin: 0 0 20px; align-self: flex-start; }
+.page > .head:has(+ .cd-tabs) { margin-bottom: 16px; }
 .page > .cd-tabs + * { margin-top: 0; }
+.page > .cd-tabs + .nd-card { margin-bottom: 16px; }
+.page > .cd-explain { margin: -8px 0 0; }
+.page > .cd-explain + .cd-tabs { margin-top: 16px; }
+.page > .cd-foot { margin-top: 12px; }
 .cd-grid { align-items: start; }
 .cd-hint { font-size: 13px; color: var(--ink3); margin: 8px 0; line-height: 1.5; }
 .cd-in { margin-left: 28px; }
@@ -57,7 +62,7 @@
 @media (prefers-reduced-motion: reduce) { .wring { animation-duration: 2.4s; } }
 
 /* Live: one card per app */
-.cd-apps { align-items: start; }
+.cd-apps { align-items: stretch; }
 .cd-app { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .cd-app-h { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .cd-app-h b { flex: 1; min-width: 0; font-weight: 500; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -72,8 +77,9 @@
 .cd-kv div:first-child { border-top: 0; padding-top: 0; }
 .cd-kv dt { color: var(--ink2); flex: none; }
 .cd-kv dd { margin: 0; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.cd-app .cd-acts { margin-top: auto; }
+.cd-app-h .icbtn { margin: -6px -8px -6px 0; }
 .cd-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cd-grow { flex: 1; }
 .cd-vis { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink2); }
 .cd-vis .ic { width: 14px; height: 14px; }
 .cd-teams { display: flex; flex-direction: column; }
@@ -99,22 +105,25 @@
   .cd-dl .btn { flex: 1 1 100%; justify-content: center; }
   .cd-send { height: 48px; }
   .cd-mini-r { min-height: 52px; }
-  .cd-acts .btn, .cd-acts .icbtn, .cd-old-r .btn, .cd-old-r .txtbtn { height: 44px; }
-  .cd-acts .icbtn { width: 44px; }
+  .cd-acts .btn, .cd-mini-f .btn, .cd-old-r .btn, .cd-old-r .txtbtn { height: 44px; }
+  .cd-app-h .icbtn { width: 44px; height: 44px; margin: -10px -12px -10px 0; }
   .cd-filters .search { max-width: none; flex-basis: 100%; }
   .cd-filters .btn { flex: 1; justify-content: space-between; }
   .cd-flt button, .cd-p, .cd-c { min-height: 44px; }
-  .cd-kv div { flex-direction: column; gap: 2px; }
-  .cd-kv dd { text-align: left; }
-  .cd-old-r { flex-wrap: wrap; }
+  .cd-find { max-width: none; }
+  .cd-mini-f { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
+  .cd-mini-f .btn { grid-column: 1; justify-self: start; }
+  .cd-mini-f .tag { grid-column: 2; grid-row: 1 / span 2; }
 }
 .cd-form { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
-.cd-find { max-width: none; flex: none; }
+.cd-find { flex: none; }
+@media (min-width: 641px) { .cd-find { max-width: 320px; } }
 
 /* 21 Dec audit: the Build / Live switch over the project list, the browser lock beside it, plain text sizes, phone rows */
 .cd-why { font-size: 13px; color: var(--ink2); line-height: 1.5; margin: 0; }
 .cd-muted { font-size: 12px; color: var(--ink3); }
-.cd-explain { font-size: 14px; color: var(--ink2); line-height: 1.5; margin: -8px 0 16px; }
+.cd-explain { font-size: 14px; color: var(--ink2); line-height: 1.5; margin: 0; }
+.tbl:has([data-amenu]) td:first-child .two, .tbl:has([data-amenu]) td:first-child .two > small { overflow: visible; min-width: 156px; }
 .cd-sw { display: flex; width: 100%; margin-bottom: 4px; }
 .cd-sw a { flex: 1; justify-content: center; }
 .cd-browse { height: auto; min-height: 0; }
@@ -133,20 +142,23 @@
 .cd-row-x { position: absolute; top: 8px; right: 4px; width: 44px; height: 44px; }
 @media (max-width: 900px) { .cd-browse .cd-side { min-height: 0; } }
 @media (max-width: 640px) {
-  .cd-explain { margin-top: 0; }
   .cd-find input { font-size: 16px; }
 }
 
 /* round 2 audit: one tab set (Build, Live, All apps) at every width; the install card and the live apps card side by
    side at the same height, each filled, never a lone link or a half-empty card */
-.cd-tabs + .cd-build { height: calc(100dvh - 256px); }
+.cd-tabs + .cd-build { height: calc(100dvh - 248px); }
 .cd-pair { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
 .cd-pair > .card, .cd-pair > .stack, .cd-pair > .stack > .card { height: 100%; margin: 0; }
-.cd-pair .cd-lock { min-height: 360px; }
+.cd-pair .cd-lock { min-height: 0; }
+.cd-mini-f .two { flex: 1; min-width: 0; }
+.cd-mini-f .two small { white-space: normal; }
+.cd-pair .cd-mini-r { flex: 1; }
 .cd-pair > .stack > .card { display: flex; flex-direction: column; }
 .cd-pair > .stack > .card > :last-child:not(.card-head) { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.cd-pair > .stack > .card > .cd-mini, .cd-pair .cd-mini { justify-content: flex-start; }
 @media (max-width: 900px) { .cd-tabs + .cd-build { height: auto; } }
-@media (max-width: 760px) { .cd-pair { grid-template-columns: minmax(0, 1fr); } .cd-pair .cd-lock { min-height: 0; } }
+@media (max-width: 760px) { .cd-pair { grid-template-columns: minmax(0, 1fr); } }
 /* round 3: on a phone Connect Live gets its own line and a full 44 px tap, not a 30 px button squeezed beside the text */
 @media (max-width: 639px) {
   .cd-live-ban { flex-wrap: wrap; }

@@ -18,8 +18,11 @@ export async function render(A, r, el) {
   await A.css('abilities');
   const agent = abAgent(A), who = A.agentName(agent);
   const pick = agentPick(A, agent, a => { abAgent(A, a); S.pick = null; render(A, r, el); });
-  const be = bar(A, { buttons: btn('Rescan History', { icon: 'refresh', act: 'rescan' }) });
-  be.querySelector('[data-act="rescan"]').onclick = async e => { if (await A.act(e.currentTarget, () => A.h(P + '/rescan', agent, { method: 'POST', body: {} }), 'Reading old chats again.') !== undefined) render(A, r, el); };
+  // on a phone the button stands in the page with its words, not in the bar as a bare icon (23 Dec 2026)
+  const reBtn = btn('Rescan History', { icon: 'refresh', act: 'rescan' }), inPage = A.phone();
+  const be = bar(A, { buttons: inPage ? '' : reBtn });
+  const rescan = async e => { if (await A.act(e.currentTarget, () => A.h(P + '/rescan', agent, { method: 'POST', body: {} }), 'Reading old chats again.') !== undefined) render(A, r, el); };
+  be.querySelector('[data-act="rescan"]')?.addEventListener('click', rescan);
   el.innerHTML = skHead() + `<div class="card">${skLines(2)}</div><div class="ac-grid">${`<div class="card">${skLines(3)}</div>`.repeat(8)}</div>`;
   let d, rec, scan;
   try { [d, rec, scan] = await Promise.all([A.h(P + '/achievements', agent), A.h(P + '/recent-unlocks', agent).catch(() => ({ unlocks: [] })), A.h(P + '/scan-status', agent).catch(() => null)]); }
@@ -30,26 +33,27 @@ export async function render(A, r, el) {
   const got = all.filter(a => a.unlocked), total = all.length;
   const week = (rec.unlocks || []).filter(u => Date.now() / 1000 - u.unlocked_at < 7 * 86400).length;
   const kinds = [...new Set(all.map(a => a.category).filter(Boolean))].sort();
-  const ring = (a, sz = 56) => `<span class="ac-ring" style="--tier:${a.unlocked ? COL[a.tier] || 'var(--blue)' : 'var(--ring2)'};width:${sz}px;height:${sz}px">${icon(a.unlocked ? 'star' : 'lock')}</span>`;
+  const ring = (a, sz = 56, dark) => `<span class="ac-ring${dark && !a.unlocked ? ' dim' : ''}" style="--tier:${a.unlocked ? COL[a.tier] || 'var(--blue)' : dark ? '#ffffff80' : 'var(--ring2)'};width:${sz}px;height:${sz}px">${icon(a.unlocked ? 'star' : 'lock')}</span>`;
   const sub = a => a.unlocked ? `${a.tier || 'Unlocked'}, ${dm(a.unlocked_at)}` : a.next_threshold ? `${a.progress} of ${a.next_threshold}` : 'Locked';
   const badge = a => `<button type="button" class="ac-badge${a.unlocked ? '' : ' locked'}" data-badge="${esc(a.id)}">${ring(a)}<b>${esc(name(a))}</b><small>${esc(sub(a))}</small>${!a.unlocked && a.next_threshold ? `<span class="ac-bar"><i style="width:${a.progress_pct || 0}%"></i></span>` : ''}</button>`;
   const fbtn = (k, label, v) => `<button class="btn ab-pick" type="button" data-f="${k}" aria-haspopup="menu"><span>${label} ${esc(v === 'all' ? 'All' : v)}</span>${icon('down', 'chev')}</button>`;
+  const tierN = t => { const n = got.filter(a => a.tier === t).length; return n ? `${n} unlocked` : 'None yet'; };
   const paint = () => {
     const shown = all.filter(a => (S.f === 'all' || (S.f === 'got') === !!a.unlocked) && (S.tier === 'all' || a.tier === S.tier) && (S.kind === 'all' || a.category === S.kind));
     const sel = all.find(a => a.id === S.pick) || got.slice().sort((a, b) => b.unlocked_at - a.unlocked_at)[0];
     const running = scan && ['running', 'scanning'].includes(scan.state);
-    el.innerHTML = head(esc(all.length ? `${who} has unlocked ${got.length} of ${total} badges.` : `${who} has no badges yet.`), esc(`Badges come from the work in ${who}’s chats, from Copper up to Olympian.${secret ? ` ${secret === 1 ? 'One more is secret' : secret + ' more are secret'} until it unlocks.` : ''} Rescan History reads every old chat again after a new badge is added.`)) + ctl(pick.html)
+    el.innerHTML = head(esc(all.length ? `${who} has unlocked ${got.length} of ${total} badges.` : `${who} has no badges yet.`), esc(`Badges come from the work in ${who}’s chats, from Copper up to Olympian.${secret ? ` ${secret === 1 ? 'One more is secret' : secret + ' more are secret'} until it unlocks.` : ''} Rescan History reads every old chat again after a new badge is added.`)) + ctl(pick.html, inPage ? reBtn : '')
       + (all.length ? stats([{ k: 'Unlocked', v: `${got.length} of ${total}` }, { k: 'Gold or higher', v: String(got.filter(a => RANK[a.tier] >= 2).length) }, { k: 'Last 7 days', v: String(week), chg: week ? chg('+' + week, 'pos') : '' }, { k: 'Secret badges', v: String(secret) }]) : '')
       + (running ? card(null, `<div class="ac-scan"><span>${esc(`Reading old chats again${scan.done != null && scan.total ? `, ${scan.done} of ${scan.total}` : ''}.`)}</span><span class="ac-bar"><i style="width:${scan.total ? Math.round(scan.done / scan.total * 100) : 10}%"></i></span></div>`) : '')
       + (!all.length ? card(null, empty('No badges yet.', `Rescan History reads ${esc(who)}’s chats and unlocks what was earned.`, 'star')) : `<div class="ac-side"><div class="stack">
         <div class="ac-tools">${scopes('acf', [['all', 'All', all.length], ['got', 'Unlocked', got.length], ['locked', 'Locked', all.length - got.length]].filter(x => x[0] === 'all' || x[2]), S.f)}<span class="ac-filt">${fbtn('tier', 'Tier', S.tier)}${kinds.length > 1 ? fbtn('kind', 'Kind', S.kind) : ''}</span></div>
         ${shown.length ? `<div class="ac-grid">${shown.map(badge).join('')}</div>` : card(null, empty('No badge matches.', 'Pick another tier or kind.', 'filter'))}</div>
-        <div class="stack ac-aside">${card('The tiers, lowest first.', `<div class="ac-tiers">${TIERS.map(([t, c]) => `<div class="ac-tier"><i style="box-shadow:inset 0 0 0 3px ${c}"></i><span>${t}</span><small>${got.filter(a => a.tier === t).length} unlocked</small></div>`).join('')}</div>`)}
-        ${sel ? card(esc(`${name(sel)}, ${sel.unlocked ? sel.tier || 'unlocked' : 'locked'}.`), `<div class="ac-share"><div class="ac-share-pic">${ring(sel, 48)}<b>${esc(`${name(sel)}, ${sel.tier || 'locked'}.`)}</b><small>${esc(dot(sel.criteria || sel.description || ''))}</small></div>
+        <div class="stack ac-aside">${card('The tiers, lowest first.', `<div class="ac-tiers">${TIERS.map(([t, c]) => `<div class="ac-tier"><i style="box-shadow:inset 0 0 0 3px ${c}"></i><span>${t}</span><small>${tierN(t)}</small></div>`).join('')}</div>`)}
+        ${sel ? card(esc(`${name(sel)}, ${sel.unlocked ? sel.tier || 'unlocked' : 'locked'}.`), `<div class="ac-share"><div class="ac-share-pic">${ring(sel, 48, 1)}<b>${esc(`${name(sel)}, ${sel.tier || 'locked'}.`)}</b><small>${esc(dot(sel.criteria || sel.description || ''))}</small></div>
           <p class="ch-quiet">${esc(dot(sel.description || ''))}${sel.unlocked_at ? ` Unlocked ${esc(dm(sel.unlocked_at))}.` : ''}</p>
           ${sel.unlocked ? `<div class="ab-foot">${btn('Copy', { act: 'copy' })}${btn('Download', { act: 'dl' })}${btn('Post on X', { kind: 'dark', act: 'x' })}</div>` : ''}</div>`) : ''}</div></div>`);
   };
-  const paint0 = paint; const paintW = () => { paint0(); wireCtl(el, { pick }); };
+  const paint0 = paint; const paintW = () => { paint0(); wireCtl(el, { pick }); const b = el.querySelector('[data-act="rescan"]'); if (b) b.onclick = e => { e.stopPropagation(); rescan(e); }; };
   paintW();
   const picture = async a => {
     const c = document.createElement('canvas'); c.width = 1200; c.height = 630; const g = c.getContext('2d');

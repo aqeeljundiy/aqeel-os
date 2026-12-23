@@ -10,7 +10,7 @@ import { head, tag, btn, icbtn, card, empty, table, seg, scopes } from '../ui.js
 import { Count, arr, wirePick } from './lib.js';
 import { statusOf, splitNotes, agentHome, readText } from './agents-lib.js';
 import { statuses, agentState } from './box-lib.js';
-import { agentNeed, fixBtn, runAgain, footNote, groupTitle } from './needs.js';
+import { agentNeed, startReasons, fixBtn, runAgain, footNote, groupTitle } from './needs.js';
 // round 5: the state's tone as the ring on the agent's picture (cues.js picTile)
 const RING = { cau: 'you', neg: 'fail', grey: 'off', blue: 'run' };
 
@@ -61,6 +61,12 @@ async function list(A, r, el) {
   let needs = k0.needs || {};   // needs[id]: why it needs you, from the last time everyone answered
   const eng = {}, late = {}, timers = {};   // eng[id]: the agent's own /status answer (null: it failed); late[id]: none in 8 s
   let all = [], need = [], nMine = 0, nOther = 0, waiting = true;
+  // why an engine could not start, from its own log, as on Agents running and Health. The page waits two seconds for it at most
+  const why = {}; let reading = 0;
+  const readWhy = id => {
+    why[id] = ''; reading++; let done = false; const end = () => { if (!done) { done = true; reading--; if (r.alive()) refresh(); } };
+    setTimeout(end, 2000); startReasons(A, { [id]: eng[id] }).then(m => { why[id] = m[id] || ''; if (done && r.alive()) refresh(); end(); }, end);
+  };
   function build() {
     const byName = Object.fromEntries(arr(profs, 'profiles').map(p => [p.name, p]));
     const hBy = Object.fromEntries(arr(health, 'agents').filter(x => x.agent).map(x => [x.agent, x]));
@@ -69,10 +75,11 @@ async function list(A, r, el) {
       const st = !(id in eng) ? (late[id] ? NOANS : ASK) : eng[id] === null ? NOANS : statusOf(p, acc, hBy[id], setup?.agents?.[id], agentState(eng[id]));
       return { id, p, acc, st, mine: !acc.owner || acc.owner.id === A.me.id, shared: (acc.shared || []).length };
     });
-    waiting = all.some(x => x.st === ASK) || !fresh.health;
+    if (admin) for (const x of all) if (!(x.id in why) && eng[x.id] && agentState(eng[x.id]).label === 'Could not start') readWhy(x.id);
+    waiting = all.some(x => x.st === ASK) || !fresh.health || reading > 0;
     // why each one needs you (needs.js). A new answer moves a card between the two groups only once everyone has answered, so
     // cards never jump while the page fills in; the reasons are kept for the next visit's first paint
-    if (!waiting) needs = Object.fromEntries(all.map(x => [x.id, agentNeed(A, x.id, { eng: eng[x.id], health: hBy[x.id], setup: setup?.agents?.[x.id], setupSay: setupWords(setup?.agents?.[x.id]?.failed).replace(/ Press Finish Setup to try again\.$/, '') })]).filter(x => x[1]));
+    if (!waiting) needs = Object.fromEntries(all.map(x => [x.id, agentNeed(A, x.id, { eng: eng[x.id], why: why[x.id], health: hBy[x.id], setup: setup?.agents?.[x.id], setupSay: setupWords(setup?.agents?.[x.id]?.failed).replace(/ Press Finish Setup to try again\.$/, '') })]).filter(x => x[1]));
     for (const x of all) { x.need = needs[x.id] || null; if (x.need && x.st !== ASK) x.st = [x.need.tag, x.need.tone]; }
     // the headline counts problems only once everyone has answered, so it never says "every agent is online" too early
     need = waiting ? [] : all.filter(x => x.need);
@@ -120,9 +127,11 @@ async function list(A, r, el) {
     <div class="ag-desc">${x.need ? `<p class="nd-why">${esc(x.need.say)}</p>` : descHtml(x)}</div>
     <div class="ag-foot"><span class="two"><span>${esc(ownerLine(x))}</span>${x.shared ? `<small>${esc(sharedLine(x))}</small>` : ''}</span><span class="nd-acts">${btn('Chat', { icon: 'chat', kind: x.need?.fix ? 'ghost' : '', href: A.href('chat', x.id), cls: 'btn-sm' })}${fix(x)}</span></div>
   </article>`;
-  const rows = l => table([{ l: 'Agent' }, { l: 'Belongs to' }, { l: 'Status', end: true }], l.map(x => ({ a: `data-open="${esc(x.id)}" data-ag="${esc(x.id)}" tabindex="0"`, c: [
-    `<span class="who">${A.av(x.id, 24, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}</span><small${x.need ? ' class="nd-why"' : ''}>${esc(x.need?.say || A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''))}</small></span></span>`,
-    esc(ownerName(x)), `<span class="ag-stcell"><span class="ag-rt">${retry(x)}</span><span class="ag-st">${stHtml(x)}</span>${fix(x)}</span>`] })));
+  // the list view (board "Agents", 23 Dec 2026): the reason stands on its own line, and every row holds Chat and its repair in the same place
+  const rows = l => table([{ l: 'Agent' }, { l: 'Belongs to' }, { l: 'Status' }, { l: '<span class="ag-sr">Actions</span>', end: true }], l.map(x => { const t = A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''); return { a: `data-open="${esc(x.id)}" data-ag="${esc(x.id)}" tabindex="0"`, c: [
+    `<span class="who">${A.av(x.id, 24, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}${x.need && t ? `<span class="ag-role">${esc(t)}</span>` : ''}</span>${x.need || t ? `<small${x.need ? ' class="nd-why"' : ''}>${esc(x.need?.say || t)}</small>` : ''}</span></span>`,
+    esc(ownerName(x)), `<span class="ag-st">${stHtml(x)}</span>`,
+    `<span class="nd-acts"><span class="ag-rt">${retry(x)}</span>${btn('Chat', { icon: 'chat', kind: 'ghost', href: A.href('chat', x.id), cls: 'btn-sm' })}${fix(x, 'btn-sm ag-fix')}</span>`] }; }));
   const subLine = x => [A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''), (ownerLine(x) === 'Yours' ? 'yours' : 'belongs to ' + ownerName(x))].filter(Boolean).join(', ');
   const chev = x => x.st === NOANS ? retry(x, true) : icon('right', 'ag-chev');
 
@@ -198,7 +207,7 @@ async function list(A, r, el) {
   // each agent's state: asked of each agent on its own, so each card fills in as its agent answers. The answer the frame's badge
   // shares (box-lib statuses, 15 s) fills every card at once when it is already there.
   const ask = id => {
-    clearTimeout(timers[id]); late[id] = false;
+    clearTimeout(timers[id]); late[id] = false; delete why[id];
     timers[id] = setTimeout(() => { if (!(id in eng)) { late[id] = true; refresh(); } }, LATE);
     A.h('/status', id, { fresh: true }).then(v => v, () => null).then(v => { clearTimeout(timers[id]); if (!r.alive()) return; eng[id] = v; refresh(); });
   };
@@ -248,11 +257,5 @@ async function list(A, r, el) {
     const text = v.d.trim(); if (text.split(/\s+/).length < 3) { A.toast('Write at least three words.', 'neg'); return; }
     if (await A.act(null, () => A.h(`/profiles/${encodeURIComponent(id)}/description`, id, { method: 'PUT', body: { description: text } }), 'Description saved.') !== undefined) list(A, r, el);
   }
-  async function remove(id) {
-    const name = A.agentName(id);
-    const v = await A.form({ title: `Delete ${name}?`, sub: `It goes to Recently deleted for 30 days, then for good. Type ${id} to confirm.`, fields: [{ name: 'n', label: 'Internal name', required: true, placeholder: id }], yes: 'Delete' });
-    if (!v) return;
-    if (v.n.trim() !== id) { A.toast(`That is not ${id}. Nothing was deleted.`, 'neg'); return; }
-    if (await A.act(null, () => A.h(`/profiles/${encodeURIComponent(id)}`, id, { method: 'DELETE' }), `${name} deleted. It stays in Recently deleted for 30 days.`) !== undefined) location.reload();
-  }
+  const remove = async id => { if (await (await import('./agents-edit.js')).deleteAgent(A, id)) location.reload(); };
 }

@@ -19,23 +19,26 @@ test('schedule run times use one format: "Thu 24 Dec, 07:00", or today/tomorrow 
   assert.doesNotMatch(s, /'Next ' \+ dayWord/, 'the row still says "Next tomorrow"');
 });
 
-test('Save Rules uses the save icon', () => {
-  assert.match(src('automations-sched.js'), /btn\('Save Rules', \{ kind: 'dark', icon: 'save'/);
+test('Save Rules is in the save bar, which shows only when something typed is not saved', () => {
+  // 23 Dec 2026, approved board "Run rules": the dark button in the top bar is gone
+  assert.match(src('automations-sched.js'), /saveBar\(el, \{ yes: 'Save Rules'/);
 });
 
-test('Run rules keeps the limits table in the right column', () => {
+test('Run rules: posting and its limits stand together on the left, what already went out on the right', () => {
+  // 23 Dec 2026, approved board "Run rules": the limits table sits under the switch that turns it on
   const d = src('automations-sched.js');
-  assert.ok(d.indexOf('<h3>Recent posts.</h3>') < d.indexOf('<h3>Limits by hour, day, night and kind.</h3>'), 'the limits table is back in the left column');
+  assert.ok(d.indexOf('<h3>Limits by hour, day, night and kind.</h3>') < d.indexOf('<h3>Recent posts.</h3>'), 'the limits table left its switch');
 });
 
 test('a task run shows the time it ended, the time of its outcome', () => {
   assert.match(src('automations-task.js'), /when\(x\.ended_at \|\| x\.started_at\)/);
 });
 
-test('the task board opens so the last column that needs you is in full view', () => {
+// 23 Dec 2026, the new version (approved drawing): the columns that need you no longer need a scroll, they are the first two
+test('the task board opens with the columns that need you in full view', () => {
   const k = src('kanban.js'), css = src('automations.css');
-  assert.match(k, /const openAt = bd =>/);
-  assert.match(k, /c\.dataset\.col === 'blocked' \|\| c\.dataset\.col === 'review'/);
+  assert.match(k, /const ORDER = \['blocked', 'review', /);
+  assert.match(k, /bd\.scrollLeft = sx \?\? 0;/);
   assert.match(css, /@media \(min-width: 640px\) and \(max-width: 1023px\) \{ \.au-board \{ grid-auto-columns: minmax\(200px, 1fr\); \} \}/, 'tablet columns are not narrower');
 });
 
@@ -61,14 +64,16 @@ test('Runs itself no longer sends people to Access for an agent account', () => 
 test('Usage: reuse is cached over every token sent, the numbers shown under it', () => {
   const u = src('usage.js');
   assert.match(u, /sent = \(T\.read \|\| 0\) \+ \(T\.cached \|\| 0\) \+ \(T\.written \|\| 0\), reuse = sent \? \(T\.cached \|\| 0\) \/ sent/);
-  assert.match(u, /\$\{big\(T\.cached \|\| 0\)\} of \$\{big\(sent\)\} tokens came from the cache/);
-  assert.match(u, /\$\{side\.join\(''\)\}\$\{sv\}<\/div><\/div><div class="stack sy-after">\$\{schedCard\}/, 'the Usage columns are not rebalanced');
+  // 23 Dec 2026, the approved new version: "were reused" in place of the word cache, and one column with the rest folded, so no columns to balance
+  assert.match(u, /\$\{big\(T\.cached \|\| 0\)\} of \$\{big\(sent\)\} tokens were reused/);
   assert.match(src('system.css'), /\.head:has\(\+ #u-tools\) h2, \.head:has\(\+ #u-tools\) p \{ text-wrap: pretty; \}/);
 });
 
 test('Settings on a phone: no YAML button in the row, the groups are one picker', () => {
   const s = src('settings.js');
-  assert.match(s, /A\.phone\(\) \? `\$\{pick\('agent'/);
+  // 23 Dec 2026, the approved new version: the picker carries the agent's picture (agentPick)
+  assert.match(s, /A\.phone\(\) \? `\$\{agentPick\(A, agent, \{ cls: 'sy-fill' \}\)\}/);
+  assert.match(s, /A\.phone\(\) \? \[\{ label: 'Edit as YAML'/, 'on a phone it is in More');
   assert.match(s, /pick\('cat', q \? 'Pick a group' : curL/);
   assert.match(s, /label: 'Edit as YAML', icon: 'doc', run: \(\) => yaml\(A, agent, load\)/);
 });
@@ -84,8 +89,10 @@ test('an expired key says Expired; Google Sheets has its brand name', () => {
   assert.match(k, /\['Expired', 'neg'\]/); assert.match(k, /SHEETS: 'Sheets'/);
 });
 
-test('People rows that open show a chevron on a phone; Sign Out Everywhere uses the sign-out icon', () => {
+// 23 Dec 2026, the approved new version: on a phone a person is a card, and the whole card opens Edit Access
+test('People cards open on a phone; Sign Out Everywhere uses the sign-out icon', () => {
   const p = src('people.js');
-  assert.match(p, /A\.phone\(\) \? `<span class="sy-chev" aria-hidden="true">\$\{icon\('right'\)\}<\/span>`/);
+  assert.match(p, /A\.phone\(\) \? `<div class="rows" id="sy-people">\$\{all\.map\(u => prow\(/);
+  assert.match(p, /mayOpen\(u\) \? ` data-open=/, 'only a person who may be changed opens');
   assert.match(p, /label: 'Sign Out Everywhere', icon: 'logout'/);
 });

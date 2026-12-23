@@ -4,10 +4,37 @@ import { icon } from '../icons.js';
 import { esc } from '../fmt.js';
 import { toggle, btn } from '../ui.js';
 import { usd } from './lib.js';
+import { causeOf, accountHref, loginHref } from './needs.js';
 
 export const money = usd;
+// Restart Agents asks first (board "The question before Restart Agents", 23 Dec 2026): the question is app.js restartAll, the same one search asks
+export const restartAgents = A => A.restartAll();
+// "Sign In Again" for words such as "Shop asked for a new sign-in.": the login those words name, opened on Logins, or the AI accounts; null when
+// the words name no sign-in or this person may not repair one. rows: the connections, read once by the page that needs them (23 Dec 2026)
+export function signInFor(A, text, rows = []) {
+  if (causeOf(text) !== 'signin') return null;
+  if (/\b(claude|anthropic|openai|chatgpt|codex|gemini|openrouter|ai account)\b/i.test(text)) return A.can('models') ? { label: 'Sign In Again', href: accountHref(A) } : null;
+  if (!A.can('abilities/logins')) return null;
+  const said = String(text).toLowerCase(), hit = rows.filter(x => [x.label, x.name, x.service].some(n => String(n || '').length > 2 && said.includes(String(n).toLowerCase())));
+  return { label: 'Sign In Again', href: loginHref(A, (hit.find(x => x.status === 'signin') || hit[0])?.key) };
+}
+export const readLogins = A => (A.can('abilities/logins') ? A.ui('/connections').then(d => d?.rows || [], () => []) : Promise.resolve([]));
+// the word "Saved." beside a switch or a choice that saved at once; it goes away by itself
+export function saidSaved(at, within = false) {
+  if (!at) return;
+  (within ? at : at.parentElement).querySelector(':scope > .au-saved')?.remove();
+  const s = document.createElement('span'); s.className = 'au-saved'; s.setAttribute('role', 'status'); s.innerHTML = icon('check') + '<span>Saved.</span>';
+  within ? at.append(s) : at.before(s); setTimeout(() => s.remove(), 2600);
+}
 // rows of label and value, the boards' "What it does." card: [[label, html, right]]
 export const kvCard = rows => `<div class="au-kv">${rows.filter(Boolean).map(([k, v, r]) => `<div class="au-kv-r"><span class="au-kv-k">${k}</span><span class="au-kv-v">${v}</span>${r ? `<span class="au-kv-x">${r}</span>` : ''}</div>`).join('')}</div>`;
+// "Showing" and one agent with its picture, or "Showing all agents": the agent filter of every list here (23 Dec 2026). '' = all agents
+const showIn = (A, id) => `${id ? A.av(id, 18) : icon('users')}<span>${esc(id ? 'Showing ' + A.agentName(id) : 'Showing all agents')}</span>${icon('down', 'chev')}`;
+export const showing = (A, id, act = 'who') => `<button class="btn au-show" type="button" data-act="${act}" aria-haspopup="listbox">${showIn(A, id)}</button>`;
+export function showMenu(A, b, { cur, agents = A.agents, all = true, fn }) {
+  const it = id => ({ label: id ? A.agentName(id) : 'All agents', av: id ? A.av(id, 18) : '', on: id === cur, run: () => { if (b.isConnected) b.innerHTML = showIn(A, id); fn(id); } });
+  A.popover(b, [...(all ? [it(''), '-'] : []), ...agents.map(it)], { role: 'listbox', alignLeft: true });
+}
 // a switch with what it does in two lines
 export const swRow = (title, sub, on, attrs = '') => `<div class="au-sw"><span class="two"><span>${title}</span>${sub ? `<small>${sub}</small>` : ''}</span>${toggle(on, attrs, String(title).replace(/<[^>]+>/g, ''))}</div>`;
 // a dark line with a copy button (an address, a secret, a command)
@@ -50,7 +77,7 @@ export const wireSearch = fn => document.querySelectorAll('[data-q]').forEach(i 
 // on a phone and folds the others into its "⋯" sheet (frame contract, 21 Dec 2026)
 export const barBtns = (A, list) => list.filter(Boolean).map(b => b.iconOnly && !A.phone() ? `<button class="icbtn" type="button" data-act="${b.act}" aria-label="${esc(b.label)}" title="${esc(b.label)}"${b.main ? ' data-main' : ''}>${icon(b.icon)}</button>`
   : btn(b.label, { kind: b.kind, icon: b.icon, href: b.href, act: b.act, attrs: b.main || b.kind === 'dark' ? 'data-main' : '' })).join('');
-// a name as people write it: "guldbrev-ads" reads "Guldbrev ads", "rina" reads "Rina"
+// a name as people write it: "shop-ads" reads "Shop ads", "rina" reads "Rina"
 export const nameCase = n => String(n || '').replace(/[-_]+/g, ' ').trim().replace(/^./, c => c.toUpperCase());
 // a code's end time as milliseconds, whether the server sent seconds, milliseconds or a date
 export const msOf = v => (typeof v === 'number' ? (v > 1e12 ? v : v * 1000) : Date.parse(v) || 0);

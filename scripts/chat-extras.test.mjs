@@ -11,7 +11,7 @@ import {people, marks, isGroup} from '../app/v3/pages/chat-people.js';
 const PY = ['python3', 'python'].find(p => { try { execFileSync(p, ['-c', 'import sqlite3'], {stdio: 'ignore'}); return true; } catch { return false; } });
 const H = fs.mkdtempSync(path.join(os.tmpdir(), 'chatx-')), WS = path.join(H, 'ws'), REWOUND = path.join(WS, 'rewound.json');
 process.env.HERMES_HOME = H;   // the engine home the app reads; set before the module loads
-const {createChatExtras, oneLine, liveStep} = await import('../app/chat-extras.mjs');
+const {createChatExtras, oneLine, liveStep, waitingFor} = await import('../app/chat-extras.mjs');
 fs.mkdirSync(path.join(H, 'cache', 'images'), {recursive: true}); fs.mkdirSync(WS);
 fs.writeFileSync(path.join(H, 'cache', 'images', 'img_4db4b6686514d.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
 fs.writeFileSync(path.join(H, 'secret.txt'), 'no');
@@ -100,6 +100,20 @@ test('the chat list gets each chat\'s last words, only for chats the person may 
   assert.deepEqual((await last(member, {agent: 'default', sids: ['l1', 'g1']})).body, {last: {l1: 'Market A lost 18.'}});
   assert.equal((await last(member, {agent: 'other', sids: ['l1']})).status, 403);
   assert.equal(oneLine('# Only a title'), 'Only a title'); assert.equal(oneLine('<think>secret plan'), ''); assert.equal(oneLine('Done.\n\n> [!WARNING]\n> The budget is low.'), 'Done. The budget is low.');
+});
+
+test('a chat that waits for a yes says what it wants to run, only to the person whose chat it is, and no longer once answered', async () => {
+  const ask = {type: 'approval.request', command: 'rm -rf /tmp/old', reason: 'It clears the old files.', choices: ['once', 'deny'], request_id: 'r1'};
+  LIVE_NOW.set('default|w1', {user: 'm', t: 1, asking: true, runId: 'run-1', chunks: sse({type: 'run.started', run_id: 'run-1'}, ask)});
+  const mine = (await call(member, 'GET', '/ui/chat/now')).body.chats[0];
+  assert.deepEqual([mine.run, mine.req], ['run-1', {title: '', command: 'rm -rf /tmp/old', description: 'It clears the old files.', choices: ['once', 'deny'], request_id: 'r1'}]);
+  assert.deepEqual((await call(admin, 'GET', '/ui/chat/now')).body.chats, []);   // an admin does not see another person's command here
+  assert.equal(waitingFor(sse(ask, {type: 'approval.responded', choice: 'once'})), null);
+  assert.equal(waitingFor(sse(ask, {type: 'approval.responded'}, {...ask, request_id: 'r2'})).request_id, 'r2');
+  assert.equal(waitingFor([Buffer.from('data: {"type":"approval.request", broken\n\n')]), null);
+  LIVE_NOW.set('default|w1', {user: 'm', t: 1, runId: 'run-1', chunks: sse(ask)});
+  assert.equal((await call(member, 'GET', '/ui/chat/now')).body.chats[0].req, undefined);   // it went on
+  LIVE_NOW.clear();
 });
 
 test('what works right now: your own chats, at which step, and whether they wait for you', async () => {

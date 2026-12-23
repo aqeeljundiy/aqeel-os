@@ -61,6 +61,7 @@
 /* the dark log box */
 .sy-log { margin: 0; padding: 12px 16px; border-radius: var(--r-card); background: #0b1633; color: #c9d2e6; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.7; max-height: 62dvh; overflow: auto; }
 .sy-log .sy-ll { display: grid; grid-template-columns: 64px 48px 96px minmax(0, 1fr); gap: 12px; }
+.sy-log .sy-ll.one, .drawer .sy-log .sy-ll.one { grid-template-columns: minmax(0, 1fr); }
 .sy-log .sy-lm { white-space: pre-wrap; overflow-wrap: anywhere; }
 .sy-log .sy-lt, .sy-log .sy-lc { color: #8a96b3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sy-log .sy-ll.e .sy-lv, .sy-log .sy-ll.e .sy-lm { color: #ff8a80; }
@@ -114,20 +115,43 @@
 .sy-val.shown { color: var(--ink); user-select: all; }
 .sy-keyacts { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; }
 
-/* Settings: groups on the left, the group's settings on the right */
-.sy-cfg { display: grid; gap: 16px; grid-template-columns: 200px minmax(0, 1fr); align-items: start; }
-.sy-cats { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 16px; }
-.sy-cats button[data-cat] { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 8px; border-radius: var(--r-btn); font-size: 13px; color: var(--ink2); text-align: left; transition: background-color .15s, color .15s; }
-.sy-cats button[data-cat]:hover { background: var(--grey-t); color: var(--ink); }
-.sy-cats button[data-cat][aria-current="true"] { background: #0b16330f; color: var(--ink); font-weight: 500; }
+/* Settings: groups on the left with what each is set to, the group's settings on the right. The new version of 23 Dec 2026
+   keeps the two columns down to 641 px (the menu folds away under 1024 px), so the groups no longer scroll sideways */
+.sy-cfg { display: grid; gap: 24px; grid-template-columns: 248px minmax(0, 1fr); align-items: start; }
+.sy-cats { display: flex; flex-direction: column; gap: 2px; }
+.sy-cats h3 { padding: 16px 8px 4px; font-size: 12px; font-weight: 400; color: var(--ink3); }
+.sy-cats .sy-adv + h3 { padding-top: 4px; }
+.sy-cats button[data-cat] { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 6px 8px; border-radius: var(--r-btn); text-align: left; transition: background-color .15s; }
+.sy-cats button[data-cat]:hover { background: var(--grey-t); }
+.sy-cats button[data-cat][aria-current="true"] { background: var(--sunk); }
+.sy-cats .two, .sy-grps .two { flex: 1; min-width: 0; }
+.sy-cats .two > span { font-size: 13px; }
+.sy-cats .two small { font-size: 12px; font-weight: 400; color: var(--ink3); white-space: normal; }
+.sy-ch { color: var(--blue); }
+.sy-def { font-size: 12px; color: var(--ink3); white-space: nowrap; }
 .sy-cats .count { font-weight: 400; }
 .sy-cats .sy-adv { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 8px; margin-bottom: 8px; font-size: 13px; color: var(--ink2); }
-.sy-set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 280px); gap: 16px; align-items: center; padding: 14px 16px; border-top: 1px solid var(--line); }
+.sy-set { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(280px); gap: 16px; align-items: center; padding: 14px 16px; border-top: 1px solid var(--line); }
 .sy-set:first-child { border-top: 0; }
+.sy-set.in, .sy-set.fit { grid-template-columns: minmax(0, 1fr) auto; }
 .sy-set.wide { grid-template-columns: minmax(0, 1fr); }
 .sy-set > .two small { white-space: normal; }
 .sy-set .ctl { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 .sy-set .ctl .input { max-width: 280px; }
+.sy-set:not(.wide) .ctl > .input:not(.num) { width: 280px; }
+.sy-set .ctl .input.num { max-width: 120px; }
+.sy-set [data-reset] { margin-left: -8px; }
+.sy-set [data-reset]::after { inset: -8px 0; }
+.sy-set small:has([data-reset]) { overflow: visible; }
+.st-card h3:empty { display: none; }
+.sy-test { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.sy-test .field { flex: 1 1 240px; }
+.sy-test .btn { height: 36px; }
+.card-foot[hidden] { display: none; }
+.sy-steps { display: flex; flex-direction: column; gap: 16px; margin: 0 0 20px; padding-left: 20px; list-style: decimal; font-size: 13px; line-height: 20px; }
+#cf-err { margin-top: 12px; }
+.drawer .form ~ .fold { margin-top: 20px; }
+.sy-steps .btn { display: flex; width: fit-content; margin-top: 8px; }
 .sy-set.wide .ctl { justify-content: flex-start; }
 .sy-set.wide .ctl .input { max-width: none; }
 .sy-set textarea.input { height: auto; padding: 8px 10px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
@@ -135,24 +159,31 @@
 .sy-set.changed > .two > span:first-child::after { content: " Changed"; font-size: 11px; font-weight: 400; color: var(--blue); }
 .sy-sec { padding: 12px 16px; font-size: 12px; color: var(--ink3); background: var(--sunk); border-top: 1px solid var(--line); }
 .sy-yaml { width: 100%; min-height: 50dvh; padding: 12px; border: 0; border-radius: var(--r-btn); background: #0b1633; color: #c9d2e6; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.6; resize: vertical; }
-@media (max-width: 900px) {
-  .sy-cfg { grid-template-columns: minmax(0, 1fr); }
-  /* the groups scroll sideways in one row; the right edge fades so the next group shows there is more */
-  .sy-cats { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; padding-right: 32px; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
-  .sy-cats::-webkit-scrollbar { display: none; }
-  .sy-cats button[data-cat] { flex: none; }
-  .sy-cats .sy-adv { flex: none; display: flex; align-items: center; gap: 8px; padding-right: 12px; margin-right: 4px; min-height: 44px; border-right: 1px solid var(--line); } /* round 2: the Advanced switch stays on tablet and phone, first in the row */
-}
 /* Settings on a phone: the agent picker fills the tool row; the groups are one picker beside the Advanced switch */
 .sy-catrow { display: flex; align-items: center; gap: 12px; }
 .sy-catrow .sy-adv { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; color: var(--ink2); flex: none; }
 .sy-pick.sy-fill { flex: 1; min-width: 0; justify-content: space-between; }
-.sy-pick.sy-fill > span { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sy-pick.sy-fill > .av { flex: none; }
+.sy-pick.sy-fill > span:not(.av) { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 640px) {
-  .sy-cats button[data-cat] { height: 44px; }
-  .sy-set { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .sy-cfg { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .sy-set, .sy-set.fit { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .sy-set > .two small { font-size: 13px; line-height: 18px; }
+  .sy-cfg .rows.sy-mid > .r { flex-wrap: nowrap; }
+  .page > .sy-toolrow + .sy-catrow { margin-top: -8px; }
+  .page > .sy-toolrow + .nd-t, .page > .sy-catrow + .nd-t { margin-top: 20px; }
+  .page > .card + .nd-t { margin-top: 16px; }
+  .sy-set.in { grid-template-columns: minmax(0, 1fr) auto; gap: 16px; }
+  .sy-set.in .ctl .input.num { width: 96px; }
+  .sy-grps button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 16px; border-top: 1px solid var(--line); text-align: left; }
+  .sy-grps button:first-child { border-top: 0; }
+  .sy-grps .two > span { font-size: 14px; }
+  .sy-grps .two small { font-size: 13px; line-height: 18px; color: var(--ink2); white-space: normal; }
+  .sy-grps .chev { width: 16px; height: 16px; flex: none; color: var(--ink3); }
+  .sy-test .btn { flex: 1 1 100%; height: 44px; justify-content: center; }
   .sy-set .ctl { justify-content: flex-start; }
   .sy-set .ctl .input { max-width: none; }
+  .sy-set:not(.wide) .ctl > .input:not(.num) { width: 100%; }
   .sy-kv > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .sy-kv.end > div > span:last-child { text-align: left; }
   .sy-agent .sy-pick { min-width: 0; }
@@ -265,6 +296,7 @@
   .tbl.sy-keys td:nth-child(3) { grid-column: 1; text-align: left; font-size: 12px; }
   .tbl.sy-keys td:nth-child(4) { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
   .tbl.sy-keys .btn, .tbl.sy-keys .icbtn { min-height: 44px; min-width: 44px; }
+  .tbl.sy-keys td:is(:nth-child(2), :nth-child(3)) { padding-left: 32px; }
 }
 
 /* People: a level picker sits beside the agent's name and never covers it */
@@ -283,7 +315,6 @@
   .tbl.sy-agtbl td.wrap:first-child { flex: 1 1 calc(100% - 60px); order: 0; width: auto; max-width: none; min-width: 0; padding: 0; }
   .tbl.sy-agtbl td:last-child { order: 1; flex: none; padding: 0; }
   .tbl.sy-agtbl td:not(:first-child):not(:last-child) { order: 2; font-size: 12px; }
-  .tbl.sy-agtbl td[data-l]::before { content: attr(data-l) ' '; color: var(--ink3); }
   .tbl.sy-agtbl .icbtn { width: 44px; height: 44px; }
 }
 /* Keys: the raw env name is second and small, in Inter like the rest */
@@ -299,12 +330,10 @@
 @media (max-width: 640px) {
   .sy-logfilters { display: flex; flex-wrap: wrap; gap: 8px; }
   .sy-logfilters > .scopes { order: 0; flex: 0 1 auto; min-width: 0; }
-  .sy-logfilters > .grow { display: block; order: 1; flex: 1 1 0; min-width: 0; }
-  .sy-logfilters > [data-pick="lines"] { order: 2; flex: none; }
-  .sy-logfilters > [data-pick="level"] { order: 3; }
-  .sy-logfilters > [data-pick="part"] { order: 4; }
+  .sy-logfilters > .grow { display: none; }
   .sy-logfilters > .sy-pick { min-height: 44px; min-width: 0; }
-  .sy-logfilters > [data-pick="level"], .sy-logfilters > [data-pick="part"] { flex: 1 1 calc(50% - 4px); justify-content: space-between; }
+  .sy-logfilters > .scopes { flex: 1 0 100%; }
+  .sy-logfilters > .sy-pick { flex: 1 1 0; justify-content: space-between; padding: 0 10px; }
   .sy-logfilters > .sy-pick > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
@@ -316,3 +345,133 @@
 .sy-lg { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 /* round 9: Telegram and WhatsApp ids, each under its app's logo */
 .sy-ids { display: inline-flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+
+/* ---------- the new version (approved drawings, 23 Dec 2026) ---------- */
+.sy-need { padding-top: 6px; margin-bottom: 16px; }
+.sy-need > .nd-t { margin-bottom: 12px; }
+.sy-toolrow .scopes, .sy-chip-row .scopes, .sy-logfilters .scopes { gap: 8px; padding: 1px; margin: -1px; }
+.sy-chip-row { margin-bottom: 16px; }
+.sy-st { width: 1%; }
+.sy-nopic { flex: none; width: 24px; }
+.tbl.sy-agtbl td { height: 52px; }
+.tbl.sy-agtbl .who .two > span:first-child { font-weight: 500; }
+.tbl.sy-agtbl td.end { width: 1%; }
+.tbl.sy-agtbl td.end .icbtn { margin-left: auto; }
+.rows.sy-mid > .r > .sy-lead { align-self: center; margin: 0; }
+.rows.sy-mid > .r { min-height: 56px; }
+.sy-under { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.sy-folds > .fold + .fold, .sy-folds.in > .fold { border-top: 1px solid var(--line); }
+.sy-foldact { padding: 12px 16px; }
+.sy-tagline { display: flex; margin-top: 4px; }
+/* one dark button at a time: while a panel is open beside the page, only the panel has it (a phone shows the panel alone) */
+@media (min-width: 641px) {
+  html.drawer-open .sy-need .btn-dark, html.drawer-open #bar-extra .btn-dark { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--ring2); }
+  html.drawer-open .sy-need .btn-dark .ic, html.drawer-open #bar-extra .btn-dark .ic { color: var(--ink2); }
+  html.drawer-open .sy-split { grid-template-columns: minmax(0, 1fr); }
+  html.drawer-open #sy-people :is(th, td):nth-child(4) { display: none; }
+  html.drawer-open #sy-people td { padding-left: 8px; padding-right: 8px; }
+  html.drawer-open #sy-people td:first-child { padding-left: 16px; }
+}
+/* People: the person's own lines stand under the name */
+#sy-people td { padding-top: 8px; padding-bottom: 8px; }
+#sy-people td.end { width: auto; min-width: 0; max-width: none; }
+#sy-people td.end .two { align-items: flex-end; }
+.sy-ink { color: var(--ink); }
+.nd-prow[data-open] { cursor: pointer; }
+.nd-prow > .icbtn { align-self: center; }
+.drawer .form > .nd-card { margin: 0; }
+/* Activity: a problem with its repair, then what went by itself; the row opens the page it speaks of */
+.sy-act > .r { align-items: center; min-height: 48px; padding: 9px 16px; gap: 16px; }
+.sy-act > .sy-bad { min-height: 60px; }
+.sy-act > .r > .sy-lead { align-self: center; margin: 0; }
+.sy-act > .r > .two > :is(span, small) { white-space: normal; }
+.sy-act > .r > .num { margin: 0; }
+.sy-act > .r > .chev, .sy-nochev { width: 16px; height: 16px; flex: none; color: var(--ink2); }
+.sy-act > .r > .nd-acts { flex: none; }
+/* Keys: four columns of one width in every group; a value in words until its eye is pressed */
+.sy-keys .sy-val, .sy-keyline .sy-val { font-family: inherit; font-size: 12px; }
+.sy-val.shown { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; white-space: normal; }
+.sy-keyline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
+.sy-keyline .sy-raw { font-size: 12px; }
+.sy-say { margin: 0 0 12px; font-size: 13px; line-height: 20px; }
+@media (min-width: 641px) {
+  .tbl.sy-keys { table-layout: fixed; }
+  .sy-keys th:nth-child(1) { width: 30%; } .sy-keys th:nth-child(2) { width: 24%; } .sy-keys th:nth-child(4) { width: 120px; }
+  .tbl.sy-keys td { height: 48px; padding-top: 4px; padding-bottom: 4px; min-width: 0; max-width: none; width: auto; }
+  .tbl.sy-keys td:nth-child(2) { white-space: normal; }
+}
+/* typed text that waits for Save, inside the foot of its own card */
+.sy-save-in { flex: 1 0 100%; }
+.sy-save-in:empty { display: none; }
+.sy-save-in > .savebar { position: static; margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+/* Usage: a budget is set from the cell itself; on a phone each agent opens a panel */
+.txtbtn.sy-setb { color: var(--blue); }
+.tbl td > .txtbtn { margin-left: -8px; font-size: 13px; }
+#u-tbl > .rows { margin-top: 12px; border-top: 1px solid var(--line); }
+#u-tbl > .rows > .r { min-height: 56px; }
+.r.sy-open { width: 100%; text-align: left; font: inherit; color: inherit; background: none; }
+.r.sy-open > .chev { width: 16px; height: 16px; flex: none; color: var(--ink3); }
+@media (hover: hover) { .r.sy-open:hover { background: var(--sunk); } }
+.sy-panel { display: flex; flex-direction: column; gap: 20px; }
+.sy-panel p { margin: 0; font-size: 13px; }
+.sy-panel .sy-kv > div { grid-template-columns: minmax(0, 1fr) auto; }
+.sy-panel .sy-kv > div > span:last-child { text-align: right; }
+.sy-big { font-size: 24px; line-height: 32px; letter-spacing: -.01em; }
+/* the history: the day once above its rows, and the buttons in one column so the tags line up */
+.sy-hist > .r { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 13px; }
+.sy-hist > .r > .two { flex: 1; min-width: 0; }
+.sy-hist > .r > .two > span, .sy-hist > .r > .two > small { white-space: normal; }
+.sy-hist > .r > .sy-lead { align-self: center; margin: 0; }
+.sy-hist > .r > .tag { flex: none; }
+.sy-hist > .sy-day { padding: 12px 16px 8px; border-bottom: 0; border-top: 1px solid var(--line); }
+.sy-hist > .sy-day:first-child, .sy-hist > .sy-day + .r { border-top: 0; }
+.sy-col { flex: none; width: 72px; display: flex; justify-content: flex-end; }
+/* a log inside the side panel: time and words on the first line, level and part under it */
+.drawer .sy-log .sy-ll { grid-template-columns: 56px auto minmax(0, 1fr); gap: 0 8px; padding: 2px 0; }
+.drawer .sy-log .sy-lt { grid-column: 1; grid-row: 1; }
+.drawer .sy-log .sy-lm { grid-column: 2 / -1; grid-row: 1; }
+.drawer .sy-log .sy-lm:only-child { grid-column: 1 / -1; }
+.drawer .sy-log .sy-lv, .drawer .sy-log .sy-lc { display: block; grid-row: 2; font-size: 11px; }
+.drawer .sy-log .sy-lv { grid-column: 2; }
+.drawer .sy-log .sy-lc { grid-column: 3; }
+@media (max-width: 640px) {
+  .sy-nopic { width: 32px; }
+  .sy-toolrow .scopes, .sy-chip-row .scopes, .sy-logfilters .scopes { flex-wrap: wrap; overflow: visible; }
+  .sy-toolrow .scope, .sy-chip-row .scope, .sy-logfilters .scope { height: 44px; }
+  .nd-card > .rows > .r .nd-acts .btn { flex: 1; }
+  .nd-card > .rows > .r .nd-acts .btn-dark:only-child { flex: 1 1 100%; }
+  .sy-agrows .nd-n { justify-content: space-between; min-height: 22px; }
+  .sy-agrows > .nd-prow:not(:has(small)) { align-items: center; }
+  .nd-prow > .icbtn { width: 44px; height: 44px; margin: -6px -8px -6px 0; }
+  .nd-card .nd-acts .icbtn { width: 44px; height: 44px; }
+  .rows > .r.sy-open { flex-wrap: nowrap; gap: 12px; padding: 10px 16px; font-size: 14px; }
+  .rows > .r.sy-open > .two { flex: 1 1 0; }
+  .r.sy-open small { font-size: 13px; line-height: 18px; color: var(--ink2); }
+  .sy-viewseg .seg [data-v] { padding: 0 10px; }
+  .sy-need .nd-acts > .btn { order: -1; }
+  .sy-need .nd-acts > .icbtn { width: 44px; height: 44px; }
+  .sy-act > .r { flex-wrap: nowrap; padding: 12px 16px; gap: 12px; font-size: 14px; }
+  .sy-act > .r > .two { flex: 1 1 0; }
+  .sy-act > .r > .two small { font-size: 13px; line-height: 18px; color: var(--ink2); }
+  .sy-act > .sy-bad { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 2px 12px; }
+  .sy-act > .sy-bad > .sy-lead { align-self: start; margin-top: 1px; }
+  .sy-act > .sy-bad > :is(.num, .nd-acts) { grid-column: 2; justify-self: start; }
+  .sy-act > .sy-bad > .two small { color: var(--ink); }
+  .sy-act > .sy-bad > .num { font-size: 13px; line-height: 18px; color: var(--ink2); }
+  .sy-act > .sy-bad > .nd-acts { flex-wrap: wrap; margin-top: 8px; }
+  .sy-act .btn { height: 44px; font-size: 14px; }
+  .sy-act .sy-more { padding-left: 16px; }
+  .sy-hist > .r { padding: 12px 16px; gap: 12px; font-size: 14px; }
+  .sy-hist > .r > .two small { font-size: 13px; line-height: 18px; color: var(--ink2); }
+  .sy-hist > .r > .sy-lead { align-self: flex-start; margin-top: 1px; }
+  .sy-hist .btn, .sy-foldact .btn, .sy-fx .card-head .btn { height: 44px; font-size: 14px; }
+  .sy-col { width: auto; }
+  .sy-fx .sy-kv > div { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; }
+  .sy-fx .sy-kv > div > span:first-child { flex: none; }
+  .sy-fx .sy-kv > div > span:last-child { text-align: right; }
+}
+
+/* one source of a page did not load: a line above what did (Activity) */
+@media (min-width: 641px) and (max-width: 900px) { .sy-toolrow .sy-search { flex: 1 1 160px; min-width: 0; } }
+.card.sy-part { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; margin-bottom: 12px; color: var(--ink2); }
+.sy-part .btn { flex: none; }

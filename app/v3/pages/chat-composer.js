@@ -11,7 +11,7 @@ import { icon } from '../icons.js';
 import { brandLogo } from '../cues.js';
 import { esc, sentence, listWords } from '../fmt.js';
 import { meter, tag } from '../ui.js';
-import { ring, fillRing, menu, listMenu, closeMenu, dialog, upload, kindWord, clockDur, dur } from './chat-ui.js';
+import { ring, fillRing, menu, listMenu, closeMenu, dialog, upload, kindWord, clockDur, row } from './chat-ui.js';
 
 export const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 export const EFFORT_LABEL = { none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra' };
@@ -20,6 +20,8 @@ const MAX = 200 * 1048576, INLINE = 8 * 1048576;
 const store = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } } };
 export const SLASH = [['/new', 'New chat'], ['/model', 'Change the model'], ['/reasoning', 'How hard it thinks'], ['/title', 'Rename this chat'], ['/fork', 'Copy into a new chat'], ['/compress', 'Shorten the chat so far'], ['/reload', 'Load the chat again'], ['/clear', 'Clear the screen']];
 
+// what you chose for every new chat with an agent: kept with your other settings on the AI box, so it is the same on every device
+const DEF = 'hui-chat-model:';
 // what an agent's composer knows, loaded once per agent and kept while the page is open
 const CACHE = {};
 function agentInfo(A, agent) {
@@ -31,7 +33,9 @@ function agentInfo(A, agent) {
     A.h('/config', agent).catch(() => null),
     A.ui('/agent-approvals', { q: { agent } }).catch(() => null),
     A.ui('/accounts').catch(() => null),
-  ]).then(([acc, opt, cfg, ap, ai]) => {
+    A.ui('/prefs').catch(() => null),
+  ]).then(([acc, opt, cfg, ap, ai, pf]) => {
+    try { c.def = JSON.parse(pf?.prefs?.[DEF + agent] || 'null'); } catch (e) { c.def = null; }
     const list = [];
     if (acc && Array.isArray(acc.providers) && acc.providers.some(p => (p.models || []).length)) {
       for (const p of acc.providers) for (const m of p.models || []) list.push({ provider: p.provider || p.slug, group: sentence([p.name, p.account].filter(Boolean).join(' account, ') || 'Models'), id: m.id, name: m.name || m.label || m.id, efforts: m.efforts, effortIds: m.effortIds, defaultEffort: m.defaultEffort, current: !!m.current });
@@ -54,7 +58,7 @@ function agentInfo(A, agent) {
 export const forgetAgent = agent => { delete CACHE[agent]; };
 
 // ---------- the composer ----------
-// o: { agent, name, mode: 'start'|'full', sid(), running(), started(), conn(), readOnly, onSend(payload), onStop(),
+// o: { agent, name, mode: 'start'|'full', sid(), running(), conn(), readOnly, onSend(payload), onStop(),
 //      onSlash(cmd, arg), queue(), onQueue(action, i), browser(): {linked}, onBrowserOff(), placeholder }
 export function composer(A, o) {
   const agent = o.agent, name = o.name;
@@ -63,7 +67,6 @@ export function composer(A, o) {
   el.className = 'cx-dock-in';
   const draftKey = () => 'draft:' + agent + ':' + (o.sid() || 'new');
   let atts = [], tools = store.get('aq3-tools:' + (o.sid() || 'new:' + agent), []), mode = store.get('aq3-sendmode', 'steer');
-  let model = store.get('aq3-model:' + agent, null);
   let dict = null; // dictation: { t0, rec, stream, chunks, timer, cancel }
 
   if (o.readOnly) {
@@ -87,13 +90,33 @@ export function composer(A, o) {
   const phone = () => A.phone();
 
   // ---------- the row of controls ----------
+  // 23 Dec 2026 (board "The Model Menu"): a chat keeps its own model and its own effort, both sent with every message, so a
+  // choice here never changes another chat. Without one it follows what you chose for every new chat, then the agent's own
+  const ownKey = () => 'aq3-chatmodel:' + agent + ':' + (o.sid() || 'new');
+  const own = () => store.get(ownKey(), null);
+  const def = () => info.def || store.get('aq3-model:' + agent, null);
+  const chosen = () => own() || def();
   const curModel = () => {
-    const l = info.models || [];
-    return l.find(m => model && m.id === model.model && m.provider === model.provider) || l.find(m => m.current) || null;
+    const l = info.models || [], c = chosen();
+    return l.find(m => c && m.id === c.model && m.provider === c.provider) || l.find(m => m.current) || null;
   };
-  const effortKey = () => 'effort:' + agent + ':' + (curModel()?.id || '');
   const ovr = m => { const o = m && info.effortOf?.[m.id]; return o && typeof o === 'object' ? o.effort : o || null; };
-  const effort = () => store.get(effortKey(), null) || store.get('effort:' + agent, null) || ovr(curModel()) || curModel()?.defaultEffort || info.effortDefault || 'medium';
+  const is = (c, m) => !!(c && m && c.model === m.id && c.provider === m.provider);
+  // how hard a new chat with this model would think
+  const newEffort = m => (is(info.def, m) && info.def.effort) || store.get('effort:' + agent + ':' + (m?.id || ''), null) || store.get('effort:' + agent, null) || ovr(m) || m?.defaultEffort || info.effortDefault || 'medium';
+  const effort = () => { const c = own(), m = curModel(); return (c?.effort && (!m || is(c, m)) && c.effort) || newEffort(m); };
+  // is what this chat uses also what your new chats start with
+  const forAll = () => { const m = curModel(); return is(def(), m) && newEffort(m) === effort(); };
+  const setDef = v => {
+    const old = def(); info.def = v;
+    if (old) store.set('effort:' + agent + ':' + old.model, null);
+    store.set('aq3-model:' + agent, v && { provider: v.provider, model: v.model });
+    if (v) store.set('effort:' + agent + ':' + v.model, v.effort || null);
+    return A.act(null, () => A.ui('/prefs', { method: 'PUT', body: v ? { set: { [DEF + agent]: JSON.stringify(v) } } : { del: [DEF + agent] } }));
+  };
+  // a model or an effort picked for this chat; while "Use for every new chat" is on, the pick is for those too
+  const choose = v => { const all = forAll(); store.set(ownKey(), v); if (all) setDef({ ...v, effort: v.effort || effort() }); drawRow(); };
+  const setEffort = v => { const m = curModel(); if (m) choose({ provider: m.provider, model: m.id, effort: v }); else store.set('effort:' + agent, v); drawRow(); };
   const effortsOf = m => { const e = m?.efforts; return Array.isArray(e) && e.length ? e.filter(x => EFFORTS.includes(x)) : EFFORT_SHOWN; };
   // a model that cannot think first gets no word: its choice would not be sent (sendSettings)
   const effortWord = () => { const m = curModel(); if (m && !m.efforts) return ''; const e = effort(); return e === 'none' ? ', thinking off' : ', ' + (EFFORT_LABEL[e] || 'Medium').toLowerCase(); };
@@ -121,29 +144,26 @@ export function composer(A, o) {
     const plus = `<button class="icbtn" type="button" data-c="plus" aria-label="Add files and more" title="Add files and more" aria-haspopup="menu" aria-expanded="false">${icon('plus')}</button>`;
     const m = curModel(), u = usageTop(), p = PERM[permission()];
     // round 3: the button says so when the model's account is signed out, as its menu does
-    const mName = m ? m.name : model?.model || 'Model', mNote = m?.out ? 'Signed out' : '';
+    const mName = m ? m.name : chosen()?.model || 'Model', mNote = m?.out ? 'Signed out' : '';
     const full = mNote ? mName : mName + effortWord();
     const steer = `<div class="seg cx-mode" role="tablist" aria-label="While it works">${[['steer', 'Steer'], ['queue', 'Queue']].map(([v, l]) => `<button type="button" role="tab" data-mode="${v}" aria-selected="${mode === v}">${l}</button>`).join('')}</div>`;
     if (ph) {
       // Stop stands in the strip above, always in the same place; this button only sends
       left = `${plus}<button class="cx-chip${mNote ? ' has-note' : ''}" type="button" data-c="chat" aria-haspopup="menu" aria-expanded="false" aria-label="This chat: ${esc(full + (mNote ? ', signed out' : ''))}">${mNote ? icon('warn') : ''}<span>${esc(running && text ? mName : full)}</span></button>`;
-      right = `${memPill()}${running && text ? steer : ''}<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="${running ? (mode === 'queue' ? 'Queue it' : 'Steer') : 'Send'}"${text ? '' : ' disabled'}>${icon('send')}</button>`;
-    } else if (running) {
-      left = `${plus}<span class="cx-working num"></span>`;
-      right = `${steer}
-        <button class="cx-send dark" type="button" data-c="send" aria-label="${text ? (mode === 'queue' ? 'Queue it' : 'Steer') : 'Stop'}">${icon(text ? 'send' : 'stop')}</button>`;
+      right = `${running ? '' : memPill()}${running && text ? steer : ''}<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="${running ? (mode === 'queue' ? 'Queue it' : 'Steer') : 'Send'}"${text ? '' : ' disabled'}>${icon('send')}</button>`;
     } else {
-      left = `${plus}${pick(mNote ? 'warn' : '@' + [m?.id || model?.model, m?.provider || model?.provider, m?.group].join('|'), full, 'model', '', mNote)}`;
+      // while it works the row stays the same and gets Steer or Queue; Stop and the time stand in the strip above, once
+      const c = chosen();
+      left = `${plus}${pick(mNote ? 'warn' : '@' + [m?.id || c?.model, m?.provider || c?.provider, m?.group].join('|'), full, 'model', '', mNote)}`;
       // the account limit stands in the row only when it is nearly used up; otherwise it is behind plus
-      right = `${memPill()}${u && u.used_percent >= 80 ? `<button class="cx-pick cx-limit" type="button" data-c="limit" aria-label="${Math.round(u.used_percent)}% of the account limit used" aria-haspopup="dialog" aria-expanded="false">${fillRing(u.used_percent / 100)}<span class="num">${Math.round(u.used_percent)}%</span></button>` : ''}${pick(p[0], p[1], 'perm')}<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="Send"${text ? '' : ' disabled'}>${icon('send')}</button>`;
+      right = `${running ? '' : memPill()}${u && u.used_percent >= 80 ? `<button class="cx-pick cx-limit" type="button" data-c="limit" aria-label="${Math.round(u.used_percent)}% of the account limit used" aria-haspopup="dialog" aria-expanded="false">${fillRing(u.used_percent / 100)}<span class="num">${Math.round(u.used_percent)}%</span></button>` : ''}${pick(p[0], p[1], 'perm')}${running ? steer : ''}<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="${running ? (mode === 'queue' ? 'Queue it' : 'Steer') : 'Send'}"${text ? '' : ' disabled'}>${icon('send')}</button>`;
     }
     setRow(`<div class="cx-ctl">${left}</div><div class="cx-right">${right}</div>`);
-    sayTime();
     const c = o.conn(), cn = el.querySelector('.cx-hint .cx-conn');
-    if (cn) { cn.hidden = false; cn.dataset.tone = c === 'Connected' ? 'pos' : c === 'Reconnecting' ? 'blue' : 'neg'; cn.textContent = c + '.'; }
+    // offline has its own note above the box, so it is not said twice
+    if (cn) { cn.hidden = c === 'Offline'; cn.dataset.tone = c === 'Connected' ? 'pos' : c === 'Reconnecting' ? 'blue' : 'neg'; cn.textContent = c + '.'; }
     ta.placeholder = o.placeholder ? o.placeholder(running, mode) : running ? `Tell ${name} something while it works.` : `Message ${name}.`;
   };
-  const sayTime = () => { const w = crow.querySelector('.cx-working'); if (w) w.textContent = `Working, ${dur(Date.now() - (o.started() || Date.now()))}.`; };
   const drawAtts = () => {
     const b = o.browser ? o.browser() : null;
     const chips = [
@@ -189,7 +209,6 @@ export function composer(A, o) {
 
   // ---------- sending ----------
   async function send() {
-    if (o.running() && !ta.value.trim() && !atts.length) { o.onStop(); return; }
     let text = ta.value.trim();
     if (!text && !atts.some(a => a.ok || a.ready)) return;
     if (/^\/\S+/.test(text) && !atts.length) { const [cmd, ...rest] = text.split(/\s+/); if (SLASH.some(s => s[0] === cmd)) { ta.value = ''; saveDraft(); grow(); hideSlash(); o.onSlash(cmd, rest.join(' ').trim()); drawRow(); return; } }
@@ -275,9 +294,10 @@ export function composer(A, o) {
     const set = v => { store.set('cwd:' + agent, v); drawRow(); if (o.sid()) A.toast(`New chats with ${name} start in ${v ? v.name : 'Home'}. This chat keeps its folder.`); };
     open();
   }
+  // the first two are the agent's own setting, the third is this chat's: the menu says which is which (board "The Permission Menu")
   function permMenu(btn) {
-    const cur = permission();
-    listMenu(btn, Object.entries(PERM).map(([k, [ic, l, s]]) => ({ label: l, sub: s, icon: ic, on: cur === k, run: async () => {
+    const cur = permission(), may = A.mayEdit(agent), base = info.approvals === 'smart' ? 'smart' : 'ask', say = t => `<p class="cx-mnote">${t}</p>`;
+    const items = Object.entries(PERM).map(([k, [ic, l, s]]) => ({ label: l, sub: s, icon: ic, on: cur === k, disabled: k !== 'all' && !may && k !== base, run: async () => {
       const key = 'allowAll:' + (o.sid() || 'new:' + agent);
       if (k === 'all') { store.set(key, true); drawRow(); return; }
       store.set(key, null);
@@ -287,33 +307,43 @@ export function composer(A, o) {
         if (ok !== undefined) info.approvals = want;
       }
       drawRow();
-    } })), { width: 300, above: true, label: 'Permission.' });
+    } }));
+    menu(btn, `<p class="cx-mt">What ${esc(name)} may do alone.</p>${say(may ? `These two change ${esc(name)} everywhere, in every chat, channel and schedule.` : `Whoever manages ${esc(name)} chooses between these two.`)}${row(items[0], 0)}${row(items[1], 1)}<div class="pop-sep"></div>${say('This one changes only this chat.')}${row(items[2], 2)}`,
+      (m, close) => m.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { close(); items[+b.dataset.i].run(); } }), { role: 'menu', width: 320, above: true, alignLeft: false, label: `What ${name} may do alone.` });
   }
-  // withEffort: on a computer the one picker holds both, how hard it thinks first, then the models
-  const effSeg = () => { const m = curModel(), cur = effort(); return m && !m.efforts ? '' : `<div class="cx-mcard cx-effcard"><b>How hard it thinks.</b><div class="seg cx-eff" role="tablist" aria-label="How hard it thinks">${effortsOf(m).map(v => `<button type="button" role="tab" data-e="${v}" aria-selected="${v === cur}">${EFFORT_LABEL[v]}</button>`).join('')}</div></div><div class="pop-sep"></div>`; };
-  function modelMenu(btn, withEffort = false) {
+  // how hard the model thinks, for this chat
+  const effPart = () => { const m = curModel(), cur = effort(); return m && !m.efforts ? '' : `<div class="cx-eff-p"><b>How hard ${esc(m ? m.name : 'the model')} thinks.</b><div class="seg cx-eff" role="tablist" aria-label="How hard it thinks">${effortsOf(m).map(v => `<button type="button" role="tab" data-e="${v}" aria-selected="${v === cur}">${EFFORT_LABEL[v]}</button>`).join('')}</div><small>Harder thinking takes longer and uses more of the account limit.</small></div>`; };
+  const allPart = () => { const m = curModel(), on = forAll(), what = esc(m ? m.name + effortWord() : ''); return !m || m.out ? '' : `<label class="cx-tog"><span class="two"><span>Use for every new chat.</span><small>${on ? `On, so ${esc(name)} starts each new chat of yours with ${what}.` : `Off, so only this chat changes. Turn it on and ${esc(name)} starts each new chat of yours with ${what}.`}</small></span><button class="sw" type="button" role="switch" aria-checked="${on}" data-x="all" aria-label="Use for every new chat"><i></i></button></label>`; };
+  // the model, how hard it thinks, and whether new chats start with both: one menu, a sheet on a phone
+  function modelMenu(btn) {
     const draw = q => {
       const l = (info.models || []).filter(m => !q || (m.name + ' ' + m.group).toLowerCase().includes(q));
       if (!info.models) return `<p class="cx-mnote">${ring()} Loading the models.</p>`;
       if (!l.length) return `<p class="cx-mnote">${q ? 'No model has that name.' : 'No model is signed in on this AI box.'}</p>`;
       let g = '', cur = curModel();
-      return l.map(m => m.out ? (m.group !== g ? `<div class="cmd-group cx-mgh">${brandLogo([m.provider, m.group, m.id], 16)}<span>${esc((g = m.group))}</span></div><a class="pop-item cx-mout" href="#/models">${icon('warn')}<span class="two"><span>Signed out. Sign in on AI accounts.</span><small>${esc(listWords(l.filter(x => x.group === m.group).map(x => x.name)))} come back after that.</small></span></a>` : '') : (m.group !== g ? `<div class="cmd-group cx-mgh">${brandLogo([m.provider, m.group, m.id], 16)}<span>${esc((g = m.group))}</span></div>` : '') + `<button type="button" class="pop-item cx-mi" data-m="${esc(m.provider + '|' + m.id)}"${cur && cur.id === m.id && cur.provider === m.provider ? ' aria-selected="true"' : ''}><span>${esc(m.name)}</span><small class="note-r">${esc(EFFORT_LABEL[store.get('effort:' + agent + ':' + m.id, null) || (m.efforts ? ovr(m) || m.defaultEffort || info.effortDefault || 'medium' : 'none')] || '')}</small>${cur && cur.id === m.id && cur.provider === m.provider ? icon('check', 'on') : ''}</button>`).join('');
+      return l.map(m => m.out ? (m.group !== g ? `<div class="cmd-group cx-mgh">${brandLogo([m.provider, m.group, m.id], 16)}<span>${esc((g = m.group))}</span></div><a class="pop-item cx-mout" href="#/models">${icon('warn')}<span class="two"><span>Signed out. Sign in on AI accounts.</span><small>${esc(listWords(l.filter(x => x.group === m.group).map(x => x.name)))} come back after that.</small></span></a>` : '') : (m.group !== g ? `<div class="cmd-group cx-mgh">${brandLogo([m.provider, m.group, m.id], 16)}<span>${esc((g = m.group))}</span></div>` : '') + `<button type="button" class="pop-item cx-mi" data-m="${esc(m.provider + '|' + m.id)}"${is({ provider: cur?.provider, model: cur?.id }, m) ? ' aria-selected="true"' : ''}><span>${esc(m.name)}</span><small class="note-r">${esc(EFFORT_LABEL[!m.efforts ? 'none' : m === cur ? effort() : newEffort(m)] || '')}</small>${m === cur ? icon('check', 'on') : ''}</button>`).join('');
     };
-    menu(btn, `${withEffort ? effSeg() : ''}<div class="cx-msearch"><label class="search">${icon('search')}<input type="search" placeholder="Find a model" aria-label="Find a model" autofocus></label></div><div class="cx-mlist">${draw('')}</div><div class="pop-sep"></div><button type="button" class="pop-item" data-x="refresh">${icon('refresh')}<span>Refresh models</span></button><a class="pop-item" href="#/models">${icon('plus')}<span>Sign in to more accounts</span></a>`, (m, close) => {
-      m.querySelector('input[type=search]').addEventListener('input', e => { m.querySelector('.cx-mlist').innerHTML = draw(e.target.value.trim().toLowerCase()); });
+    const set = () => { const e = effPart(), a = allPart(); return (e ? '<div class="pop-sep"></div>' + e : '') + (a ? '<div class="pop-sep"></div>' + a : ''); };
+    menu(btn, `<p class="cx-mt">Model for this chat.</p><div class="cx-msearch"><label class="search">${icon('search')}<input type="search" placeholder="Find a model" aria-label="Find a model" autofocus></label></div><div class="cx-mlist cx-models">${draw('')}</div><div class="cx-mset">${set()}</div><div class="pop-sep"></div><button type="button" class="pop-item" data-x="refresh">${icon('refresh')}<span>Refresh models</span></button><a class="pop-item" href="#/models">${icon('plus')}<span>Sign in to more accounts</span></a>`, (m, close) => {
+      const find = m.querySelector('input[type=search]'), list = m.querySelector('.cx-mlist');
+      const again = () => { list.innerHTML = draw(find.value.trim().toLowerCase()); m.querySelector('.cx-mset').innerHTML = set(); };
+      find.addEventListener('input', () => { list.innerHTML = draw(find.value.trim().toLowerCase()); });
       m.addEventListener('click', e => {
         const ef = e.target.closest('[data-e]');
-        if (ef) { store.set(effortKey(), ef.dataset.e); m.querySelectorAll('[data-e]').forEach(x => x.setAttribute('aria-selected', x === ef)); m.querySelector('.cx-mlist').innerHTML = draw(m.querySelector('input[type=search]').value.trim().toLowerCase()); drawRow(); return; }   // the model's row names the same choice
+        if (ef) { setEffort(ef.dataset.e); again(); m.querySelector(`[data-e="${ef.dataset.e}"]`)?.focus(); return; }   // the model's row and the switch name the same choice
         const b = e.target.closest('[data-m]');
-        if (b) { const [provider, ...id] = b.dataset.m.split('|'); model = { provider, model: id.join('|') }; store.set('aq3-model:' + agent, model); close(); drawRow(); return; }
-        if (e.target.closest('[data-x=refresh]')) { forgetAgent(agent); const c = agentInfo(A, agent); c.ready.then(() => { Object.assign(info, c); m.querySelector('.cx-mlist').innerHTML = draw(''); drawRow(); }); m.querySelector('.cx-mlist').innerHTML = draw(''); }
+        if (b) { const [provider, ...id] = b.dataset.m.split('|'), all = forAll(); choose({ provider, model: id.join('|') }); close(); if (all) A.toast(`${name} starts your new chats with ${curModel()?.name || 'it'} too.`); return; }
+        if (e.target.closest('[data-x=all]')) {
+          e.preventDefault(); const c = curModel(), v = { provider: c.provider, model: c.id, effort: effort() };
+          store.set(ownKey(), v); setDef(forAll() ? null : v); again(); drawRow(); m.querySelector('[data-x=all]')?.focus(); return;
+        }
+        if (e.target.closest('[data-x=refresh]')) { forgetAgent(agent); const c = agentInfo(A, agent); info.models = null; again(); c.ready.then(() => { Object.assign(info, c); again(); drawRow(); }); }
         if (e.target.closest('a')) close();
       });
-    }, { width: withEffort ? 340 : 280, above: true, label: 'Model for this chat.' });
+    }, { width: 320, above: true, label: 'Model for this chat.', cls: 'cx-modelmenu' });
   }
   function effortMenu(btn) {
-    const m = curModel(), l = effortsOf(m), cur = effort();
-    menu(btn, `<div class="cx-mcard"><b>${esc(m ? m.name : 'The model')} in this chat.</b><div class="seg cx-eff" role="tablist" aria-label="How hard it thinks">${l.map(v => `<button type="button" role="tab" data-e="${v}" aria-selected="${v === cur}">${EFFORT_LABEL[v]}</button>`).join('')}</div><p>Harder thinking takes longer and uses more of the account limit. Each model keeps its own choice.</p></div>`, (el2, close) => el2.addEventListener('click', e => { const b = e.target.closest('[data-e]'); if (!b) return; store.set(effortKey(), b.dataset.e); close(); drawRow(); }), { width: 360, above: true, label: 'How hard it thinks.' });
+    menu(btn, effPart() || '<p class="cx-mnote">This model does not think before it answers.</p>', (el2, close) => el2.addEventListener('click', e => { const b = e.target.closest('[data-e]'); if (!b) return; setEffort(b.dataset.e); close(); }), { width: 360, above: true, label: 'How hard it thinks.' });
   }
   function limitMenu(btn) {
     const u = info.usage, top = usageTop(); if (!u || !top) return;
@@ -403,7 +433,7 @@ export function composer(A, o) {
       else if (c === 'dict-cancel') { if (dict) { dict.cancel = true; dict.rec.stop(); } }
       else if (c === 'dict-done') { if (dict) dict.rec.stop(); }
       else if (c === 'perm') permMenu(b);
-      else if (c === 'model') modelMenu(b, true);
+      else if (c === 'model') modelMenu(b);
       else if (c === 'limit') limitMenu(b);
       else if (c === 'mem') memMenu(b);
       else if (c === 'browser-off') o.onBrowserOff && o.onBrowserOff();
@@ -428,7 +458,6 @@ export function composer(A, o) {
   });
   ta.addEventListener('focus', () => { document.documentElement.classList.add('typing'); el.classList.add('focus'); });
   ta.addEventListener('blur', () => { document.documentElement.classList.remove('typing'); el.classList.remove('focus'); });
-  const tick = setInterval(() => { if (o.running() && !dict) sayTime(); }, 1000);
   const wide = matchMedia('(max-width: 640px)'), turned = () => drawRow(); wide.addEventListener('change', turned);
   info.ready.then(() => { if (el.isConnected) drawRow(); });
   grow(); drawRow(); drawAtts(); drawQueue();
@@ -437,17 +466,23 @@ export function composer(A, o) {
     update() { drawRow(); drawAtts(); drawQueue(); },
     focus() { ta.focus(); },
     setText(t) { ta.value = t; grow(); saveDraft(); drawRow(); ta.focus(); },
-    openModel() { modelMenu(at('model'), !phone()); },
+    openModel() { modelMenu(at('model')); },
     openEffort() { effortMenu(at('model')); },
-    setEffort(v) { store.set(effortKey(), v); drawRow(); },
+    setEffort,
+    keepText(t) { ta.value = [t, ta.value].filter(Boolean).join('\n\n'); saveDraft(); },
     sendSettings() {
       const m = curModel(), e = effort(), body = {};
       if (m) { body.model = m.effortIds && m.effortIds[e] ? m.effortIds[e] : m.id; body.provider = m.provider; body.require_model_lock = true; }
       if (e && (!m || m.efforts)) body.model_options = { reasoning_effort: e };
       return { body, modelName: m?.name || '', effort: EFFORT_LABEL[e] || '', cwd: cwd()?.path || null, allowAll: permission() === 'all' };
     },
-    moveDraft(oldKeySid) { const v = store.get('draft:' + agent + ':' + oldKeySid, null); store.set('draft:' + agent + ':' + oldKeySid, null); if (v) store.set(draftKey(), v); const t = store.get('aq3-tools:new:' + agent, null); if (t) { store.set('aq3-tools:' + o.sid(), t); store.set('aq3-tools:new:' + agent, null); } const aa = store.get('allowAll:new:' + agent, null); if (aa) { store.set('allowAll:' + o.sid(), aa); store.set('allowAll:new:' + agent, null); } },
-    destroy() { clearInterval(tick); wide.removeEventListener('change', turned); if (dict) { dict.cancel = true; try { dict.rec.stop(); } catch (e) { /* stopped */ } } closeMenu(false); },
+    moveDraft(oldKeySid) {
+      // the new chat keeps the model it starts with, also when you change what new chats start with later
+      const ck = 'aq3-chatmodel:' + agent + ':' + oldKeySid, cm = store.get(ck, null) || (def() && curModel() ? { provider: curModel().provider, model: curModel().id, effort: effort() } : null);
+      store.set(ck, null); if (cm) store.set(ownKey(), cm);
+      const v = store.get('draft:' + agent + ':' + oldKeySid, null); store.set('draft:' + agent + ':' + oldKeySid, null); if (v) store.set(draftKey(), v); const t = store.get('aq3-tools:new:' + agent, null); if (t) { store.set('aq3-tools:' + o.sid(), t); store.set('aq3-tools:new:' + agent, null); } const aa = store.get('allowAll:new:' + agent, null); if (aa) { store.set('allowAll:' + o.sid(), aa); store.set('allowAll:new:' + agent, null); }
+    },
+    destroy() { wide.removeEventListener('change', turned); if (dict) { dict.cancel = true; try { dict.rec.stop(); } catch (e) { /* stopped */ } } closeMenu(false); },
   };
 }
 export { tag };

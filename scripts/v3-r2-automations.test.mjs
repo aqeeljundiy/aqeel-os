@@ -14,9 +14,8 @@ const src = f => readFileSync(path.join(pages, f), 'utf8');
 test('the task board opens at its first column and has arrow buttons as a scroll cue', () => {
   const k = src('kanban.js'), css = src('automations.css');
   assert.doesNotMatch(k, /querySelector\('\[data-col="blocked"\]'\)/, 'the board scrolls itself to Blocked again');
-  // round 3 changed where it opens: with work that needs you it ends at Blocked and Review (v3-r3-automations.test.mjs)
-  assert.match(k, /bd\.scrollLeft = sx \?\? openAt\(bd\)/, 'the board does not open at its first column');
-  assert.match(k, /if \(!need\) return 0;/, 'with nothing to do the board does not open at its first column');
+  // 23 Dec 2026, the new version (approved drawing): Blocked and Review are the first two columns, so the board always opens at its first one
+  assert.match(k, /bd\.scrollLeft = sx \?\? 0;/, 'the board does not open at its first column');
   assert.match(k, /data-kbnav="1"/, 'no button to show more columns');
   // round 3: the arrows moved to the filter row and show by their hidden flag
   assert.match(k, /nv\[0\]\.hidden = !l_; nv\[1\]\.hidden = !r_;/, 'the arrow button does not show when columns are cut');
@@ -47,8 +46,8 @@ test('run rules: the headline matches the limits, the pause file always has its 
   assert.doesNotMatch(rules, /No file set/, 'the pause file shows "No file set" again');
   assert.match(rules, /if \(!s\.rules\.stopFile\) s\.rules\.stopFile = PAUSE/, 'no pause file is offered when none is set');
   assert.match(rules, /copyLine\('touch ' \+ R\.stopFile\)/);
-  // round 3: the save icon, not a bare check
-  assert.match(rules, /btn\('Save Rules', \{ kind: 'dark', icon: 'save', act: 'save', attrs: 'data-main' \}\)/);
+  // 23 Dec 2026, approved board "Run rules": switches save at once, and Save Rules stands in the one save bar that shows when a typed value changes
+  assert.match(rules, /saveBar\(el, \{ yes: 'Save Rules'/);
 });
 
 test('Runs itself does not repeat its headline in an empty state', () => {

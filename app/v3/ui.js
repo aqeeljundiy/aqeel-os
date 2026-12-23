@@ -72,7 +72,14 @@ export function meter(label, used, of, f, tone) {
 export const kv = rows => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
 export const note = (text, ic = 'key', tone = 'blue') => `<p class="note" data-tone="${tone}">${icon(ic)}<span>${text}</span></p>`;
 export const empty = (title, text, ic = 'archive', tone, action = '') => `<div class="empty"><span class="icbox"${tone ? ` data-tone="${tone}"` : ''}>${icon(ic)}</span><b>${title}</b>${text ? `<small>${text}</small>` : ''}${action}</div>`;
-export const failBox = (what, err) => `<div class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('warn')}</span><b>Could not load ${what}.</b><small>${esc(err?.message || err || 'The server did not answer.')} Check the connection, then try again.</small><button class="btn" type="button" data-retry>Try again</button></div></div>`;
+// "The chats did not load." the same sentence everywhere; a name keeps its own words ("Kirimdev did not load.")
+export const didNotLoad = what => { const w = String(what || 'page').trim(); return `${/^(the|this|your|its|what|who) /i.test(w) ? w[0].toUpperCase() + w.slice(1) : /^[A-Z]/.test(w) ? w : 'The ' + w} did not load.`; };
+export const tryAgain = (attrs = 'data-retry') => btn('Try Again', { icon: 'refresh', attrs });
+// one card in the place of the content, for an empty page and for one that did not load: a title, one or two sentences, its buttons
+export const stateCard = (title, text = '', buttons = '') => `<section class="card"><div class="st-card"><h3>${title}</h3>${text ? `<p>${text}</p>` : ''}${buttons ? `<div class="nd-acts">${buttons}</div>` : ''}</div></section>`;
+export const failBox = (what, err) => stateCard(esc(didNotLoad(what)), `${esc(whyFailed(err))} Check the connection, then try again.`, tryAgain());
+// why a page or a check failed, as one sentence: an error of the server's own is said as that, never as its bare words
+export const whyFailed = (e, who = 'The server') => { const m = String((typeof e === 'string' ? e : e?.message) || '').trim(); return !m ? `${who} did not answer.` : /^(server error|internal server error|bad gateway|the server answered \d+)\b/i.test(m) ? `${who} answered with an error.` : m.replace(/[.!?]?$/, '.'); };
 export const sk = (w, h) => `<span class="sk" style="width:${w}${typeof w === 'number' ? '%' : ''}${h ? `;height:${h}px` : ''}"></span>`;
 // round 12 (board "Apps9 aqeelOS R12 Preloader", owner 22 Dec 2026: "I think a preloader is better"): no grey bars. The aqeelOS
 // mark is the loader: its dots light up in turn, column by column, as on the app's opening screen. A waiting card shows a
@@ -115,3 +122,28 @@ export function wireCode(root, done) {
 export const steps = list => `<ol class="nsteps">${list.map((s, i) => `<li${s.done ? ' class="done"' : ''}><i>${s.done ? icon('check') : i + 1}</i><span>${s.say}</span></li>`).join('')}</ol>`;
 // a key hint: "Ctrl K"
 export const keys = k => `<kbd>${esc(k)}</kbd>`;
+
+// ---------- shared parts of the new version (boards "05 Before and After" and the file "aqeelOS | New Version", 23 Dec 2026) ----------
+// rare settings folded away under one row that says what is in it; the content stays in the page, so search and links still find it
+export const fold = (title, sub, body, o = {}) => `<details class="card fold"${o.id ? ` id="${o.id}"` : ''}${o.open ? ' open' : ''}><summary><span class="two"><span>${title}</span>${sub ? `<small>${sub}</small>` : ''}</span>${o.right || ''}${icon('right', 'chev')}</summary><div class="fold-body">${body}</div></details>`;
+// a table's row on a phone: picture, name with its tag, one or two small lines, buttons. Put them in <div class="rows">
+export const prow = ({ pic = '', name, tag: tg = '', lines = [], acts = '', end = '', attrs = '' }) => `<div class="nd-prow r"${attrs ? ' ' + attrs : ''}>${pic}<div class="nd-b"><span class="nd-n"><span>${name}</span>${tg}</span>${lines.filter(Boolean).map(l => `<small>${l}</small>`).join('')}${acts ? `<span class="nd-acts">${acts}</span>` : ''}</div>${end}</div>`;
+// the row above a list: search, agent, filters 8 px apart, sort, and what stands on the right (List then Grid)
+export const toolrow = (left, right = '') => `<div class="toolrow">${left}${right ? `<span class="grow"></span>${right}` : ''}</div>`;
+// typed text waits for Save: the bar shows only after a change and goes away once it is saved or discarded. Switches and single choices never use it.
+// const bar = saveBar(el, { save: async () => ok, discard: () => {} }); bar.set(true) after a change. save returns undefined when it failed (A.act)
+export function saveBar(host, { say = 'You have changes that are not saved.', yes = 'Save', save, discard }) {
+  let el = null;
+  const set = (on, words) => {
+    if (!on) { el?.remove(); el = null; return; }
+    if (!el) {
+      el = document.createElement('div'); el.className = 'savebar'; el.setAttribute('role', 'status');
+      el.innerHTML = `<span></span>${btn('Discard', { attrs: 'data-discard' })}${btn(yes, { kind: 'dark', attrs: 'data-save' })}`;
+      el.querySelector('[data-discard]').onclick = () => { set(false); discard?.(); };
+      el.querySelector('[data-save]').onclick = async e => { const b = e.currentTarget; b.disabled = true; b.classList.add('busy'); const ok = await save(b); if (el) { b.disabled = false; b.classList.remove('busy'); } if (ok !== undefined && ok !== false) set(false); };
+      host.append(el);
+    }
+    el.firstElementChild.textContent = words || say;
+  };
+  return { set, get on() { return !!el; } };
+}

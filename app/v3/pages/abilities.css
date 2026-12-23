@@ -17,7 +17,7 @@
 .ab-logo[data-tone="pos"] { background: var(--pos-t); color: var(--pos); }
 .ab-logo[data-tone="neg"] { background: var(--neg-t); color: var(--neg); }
 .ab-logo[data-tone="cau"] { background: var(--cau-t); color: var(--cau); }
-.ab-copy { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: var(--r-btn); background: var(--ink); color: #fff; min-width: 0; }
+.ab-copy { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: var(--r-btn); background: #0b1633; color: #fff; min-width: 0; }
 .ab-copy code { flex: 1; min-width: 0; font: inherit; font-size: 12px; overflow-wrap: anywhere; }
 .ab-copy .btn { flex: none; background: #ffffff1f; color: #fff; box-shadow: none; height: 28px; }
 .ab-copy .btn:hover { background: #ffffff33; }
@@ -61,6 +61,7 @@ button.hub-card:hover { box-shadow: 0 0 0 1px var(--ring2); }
 .hub-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .hub-top b { font-weight: 500; font-size: 14px; overflow-wrap: anywhere; }
 .hub-top .btn-sm { pointer-events: none; }
+.hub-top .btn-sm::after { content: none; } /* the whole card is the tap */
 .hub-say { font-size: 13px; color: var(--ink2); flex: 1; }
 .hub-card small { font-size: 12px; color: var(--ink3); }
 .hub-none { grid-column: 1 / -1; }
@@ -110,7 +111,8 @@ button.hub-card:hover { box-shadow: 0 0 0 1px var(--ring2); }
 .ac-tier span:nth-child(2) { flex: 1; }
 .ac-side { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
 .ac-share { display: flex; flex-direction: column; gap: 12px; }
-.ac-share-pic { aspect-ratio: 1200 / 630; border-radius: var(--r-btn); background: var(--ink); color: #fff; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; padding: 16px; }
+/* navy in dark mode too, as the downloaded picture is: --ink turns light there and hid the white words (23 Dec 2026) */
+.ac-share-pic { aspect-ratio: 1200 / 630; border-radius: var(--r-btn); background: #0b1633; color: #fff; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; padding: 16px; }
 .ac-share-pic b { font-weight: 500; font-size: 18px; }
 .ac-share-pic small { font-size: 12px; color: #ffffffb3; }
 .ac-share .ab-foot .btn { flex: 1; justify-content: center; }
@@ -165,7 +167,7 @@ button.hub-card:hover { box-shadow: 0 0 0 1px var(--ring2); }
 }
 
 /* the first row under a heading: pickers, search, filters (frame contract, 21 Dec 2026) */
-.ab-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; }
+.ab-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0; }
 .ab-ctl > .seg { flex: none; }
 .ab-ctl .ab-q { flex: 1 1 240px; max-width: 360px; }
 .ab-ctl .ab-q input { width: 100%; }
@@ -198,11 +200,11 @@ button.hub-card:hover { box-shadow: 0 0 0 1px var(--ring2); }
   .pl-tbl .ab-slug, .sk-tbl .ab-slug { display: none; }
 }
 @media (max-width: 640px) { .pl-tbl td:last-child .icbtn { width: 44px; height: 44px; } }
-/* Apps: every card the same height; the full description is in the Connect drawer */
-.ap-card p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: calc(2 * 1.5em); line-height: 1.5; }
+/* Apps: the whole description (23 Dec 2026; it was cut after two lines); cards of one row share a height */
+.ap-card p { line-height: 1.5; }
 /* Achievements: the filter chips are 44 px with even gaps; Tier and Kind sit together */
 .ac-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ac-tools .scopes { gap: 8px; flex: 0 1 auto; }
+.ac-tools .scopes { gap: 8px; flex: 0 1 auto; padding: 1px; margin: -1px; }
 .ac-filt { display: flex; gap: 8px; margin-left: auto; }
 @media (max-width: 640px) {
   .ac-tools .scopes { flex: 1 1 100%; }
@@ -217,7 +219,7 @@ button.hub-card:hover { box-shadow: 0 0 0 1px var(--ring2); }
 }
 /* ---- round 3 audit (abilities helper, 21 Dec 2026) ---- */
 /* Apps: Connections' apps from outside the catalog, one plain row */
-a.card.ap-extra { display: flex; flex-direction: row; align-items: center; text-align: left; gap: 12px; padding: 12px 16px; margin-bottom: 16px; color: var(--ink); text-decoration: none; min-height: 44px; }
+a.card.ap-extra { display: flex; flex-direction: row; align-items: center; text-align: left; gap: 12px; padding: 12px 16px; color: var(--ink); text-decoration: none; min-height: 44px; }
 .ap-extra > svg:first-child { color: var(--ink3); flex: none; }
 .ap-extra .two small { color: var(--ink3); }
 @media (max-width: 639px) {
@@ -232,3 +234,108 @@ a.card.ap-extra { display: flex; flex-direction: row; align-items: center; text-
 }
 /* round 9: where a plugin or skill comes from, with its logo */
 .ab-src { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+
+/* ---------- the new version (boards "Abilities and Models", approved 23 Dec 2026) ----------
+   tabs that change the page stand alone under the title; the row below them holds what works on the list */
+.ab-tabs { max-width: 100%; }
+.ab-ctl .scopes { gap: 8px; flex: 0 1 auto; padding: 1px; margin: -1px; }
+.ab-ctl .ab-q { flex: 0 1 250px; max-width: 250px; }
+.ab-letter { background: var(--sunk); color: var(--ink2); box-shadow: inset 0 0 0 1px var(--ring); }
+.ab-short { display: none; }
+.ab-swrow { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.sk-md li { overflow-wrap: break-word; }
+.ab-swrow .two { flex: 1; min-width: 0; }
+.ab-swrow .two small { white-space: normal; }
+/* beside an open panel the update button keeps to its verb, so the row stays one line */
+@container page (max-width: 860px) {
+  .sk-up .ab-long, .sk-up > svg { display: none; } .sk-up .ab-short { display: inline; }
+  .ab-ctl .ab-q { flex: 1 1 112px; min-width: 112px; }
+  .ab-ctl > .grow { display: none; }
+}
+/* connections: the state with its reason under it; beside an open panel the list keeps who it is shared with and its state */
+.ab-state { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.ab-state small { font-size: 12px; line-height: 16px; color: var(--ink2); }
+/* the drawn heights of the list, the rows that need a person, and the space above a list inside a panel */
+.ab-cxlist .tbl td { height: 52px; }
+.cn-panel > .ch-sub { margin: 0 0 -16px; }
+.cn-warn { padding: 16px 16px 0; }
+.cn-warn .note { margin: 0; }
+@media (min-width: 641px) { .cn-need > .rows > .r { min-height: 56px; padding: 8px 16px; font-size: 13px; } }
+.ab-said p { max-width: 64ch; font-size: 14px; color: var(--ink); }
+@container tbl (max-width: 780px) { .ab-cxlist .tbl :is(th, td):is(:nth-child(2), :nth-child(3)) { display: none; } }
+/* a value to paste somewhere else, and the numbered steps of a setup guide */
+.ab-cprow { display: flex; flex-direction: column; gap: 8px; }
+.ab-cprow > .ab-cp { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 8px 8px 12px; border-radius: var(--r-btn); background: var(--sunk); box-shadow: inset 0 0 0 1px var(--ring); }
+.ab-cp code { flex: 1; min-width: 0; font-family: inherit; font-size: 13px; line-height: 20px; color: var(--ink); overflow-wrap: anywhere; user-select: all; }
+.ab-lead { padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 20px; color: var(--ink2); }
+.ab-guide { display: flex; flex-direction: column; }
+.ab-gstep { display: flex; gap: 12px; padding: 16px; border-top: 1px solid var(--line); }
+.ab-gstep:first-child { border-top: 0; }
+.ab-gnum { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--sunk); color: var(--ink2); font-size: 12px; box-shadow: inset 0 0 0 1px var(--ring); }
+.ab-gbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 20px; }
+.ab-gbody > small { font-size: 13px; color: var(--ink2); }
+.ab-gacts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ab-gin { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+/* tool groups: by agent, the tags and switches line up; by tool group, every agent's column is the same width */
+@media (min-width: 641px) {
+  .ts-row .ab-end { display: grid; grid-template-columns: 96px 96px 72px; gap: 8px; align-items: center; justify-items: start; }
+  .ts-row .ab-end > * { grid-column: 2; grid-row: 1; }
+  .ts-need .ab-end > .tag:first-child { grid-column: 1; }
+  .ts-row .ab-end > :last-child { grid-column: 3; justify-self: end; }
+}
+.ts-matrix { table-layout: fixed; }
+.ts-matrix th:nth-child(2) { width: 88px; }
+.ts-matrix th.end { width: 104px; }
+.ts-matrix th.end, .ts-matrix td.end { padding-left: 8px; padding-right: 8px; text-align: center; }
+.ts-matrix td { height: 56px; }
+.ts-matrix td .two small { white-space: normal; }
+.ts-matrix tbody tr { cursor: default; }
+.ts-set { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding-right: 8px; }
+.ts-set .btn, .ts-matrix td.end .btn { height: 28px; padding: 0 12px; font-size: 12px; }
+.ts-list { padding: 0; }
+.ts-fold + .ts-fold { border-top: 1px solid var(--line); }
+.ts-fold > summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; font-size: 13px; cursor: pointer; list-style: none; }
+.ts-fold > summary::-webkit-details-marker { display: none; }
+.ts-fold > summary > .two { flex: 1; min-width: 0; }
+.ts-fold > summary > .two small { white-space: normal; }
+.ts-n, .ts-matrix .ch-meta { font-size: 12px; color: var(--ink3); }
+.ts-fold > summary > .chev { flex: none; width: 16px; height: 16px; color: var(--ink); transition: transform .15s ease; }
+.ts-fold[open] > summary > .chev { transform: rotate(180deg); }
+.ts-fold .ts-blk { padding: 0 16px; background: var(--sunk); }
+@media (hover: hover) { .ts-fold > summary:hover { background: var(--sunk); } }
+@media (prefers-reduced-motion: reduce) { .ts-fold > summary > .chev { transition: none; } }
+@media (max-width: 640px) {
+  .ab-tabs { overflow-x: auto; scrollbar-width: none; }
+  .ab-tabs .seg { display: flex; }
+  .ab-tabs .seg > * { flex: 1 0 auto; justify-content: center; padding: 0 10px; }
+  .ab-ctl .ab-q { flex: 1 1 100%; max-width: none; }
+  .ab-ctl .scopes { flex: 1 1 100%; flex-wrap: wrap; overflow: visible; }
+  .scope { min-height: 44px; }
+  .sk-up { flex: 1 1 100%; justify-content: center; }
+  .sk-up .ab-long, .sk-up > svg { display: inline-block; } .sk-up .ab-short { display: none; }
+  .sk-tbl .two small { white-space: normal; overflow: visible; }
+  .sk-tbl tr.click > td, .ab-cxlist tr.click > td { padding-top: 12px; padding-bottom: 12px; }
+  .ab-gbody, .ab-gbody > small { font-size: 14px; }
+  .ab-gstep .btn, .ab-cp .btn { height: 44px; padding: 0 12px; font-size: 14px; }
+  .cn-pick .ab-line { min-height: 64px; }
+  .ts-need .two { flex: 1 1 100%; } .ts-need .ab-end { flex: 1 1 100%; margin-left: 0; }
+  .ts-row .btn, .ts-blk .btn { height: 44px; padding: 0 12px; font-size: 14px; }
+  .ts-need .ab-end .btn { margin-left: auto; order: 3; }
+  .ts-need .ab-end > .tag:first-child { order: 2; }
+  #hub-cats { flex: 1 1 100%; }
+  .hub-tools .ab-pick { flex: 1; justify-content: flex-start; } .hub-tools .ab-pick > .chev { margin-left: auto; }
+  #hub-src { flex: 1; display: flex; } #hub-src .btn { min-height: 44px; }
+  .hub-card .btn { min-height: 44px; }
+}
+/* ---- apps, plugins and achievements, new version (23 Dec 2026) ---- */
+.nd-ic[data-tone="blue"] { background: var(--tint); color: var(--blue); }
+.ac-share-pic .ac-ring.dim { color: #fff; } /* a locked badge still shows on the dark picture */
+@media (max-width: 640px) {
+  .ap-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; }
+  .ap-card p { grid-column: 1 / -1; grid-row: 2; }
+  .ap-foot { margin: 0; }
+  .pl-gh .btn { height: 44px; justify-content: center; }
+  .ab-line > .btn { min-height: 44px; }
+}
+#hub-cats { min-width: 0; max-width: 100%; }
+#hub-cats .scopes { flex-wrap: wrap; }

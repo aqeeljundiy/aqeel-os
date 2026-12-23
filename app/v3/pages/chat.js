@@ -9,12 +9,13 @@
 import { icon } from '../icons.js';
 import { esc, when, sentence, n0, plural, listWords } from '../fmt.js';
 import { plainTitle } from './chat-people.js';
-import { empty, preCard } from '../ui.js';
+import { empty, preCard, tag, tryAgain, didNotLoad } from '../ui.js';
 import { chLogo, kindOf, kindName } from '../cues.js';
 import { AUTO, srcName, listMenu, menu, row, ring, cssReady, stepInfo } from './chat-ui.js';
-import { chatsNow, askWords, stepWords } from './needs.js';
+import { chatsNow, stepWords } from './needs.js';
+import { agentTags } from './chat-agents.js';
 import { keep } from '../snap.js';
-import { openChat, LIVE, liveSay, prefetchChat } from './chat-thread.js';
+import { openChat, LIVE, liveSay, askLine, whyNot, prefetchChat } from './chat-thread.js';
 import { openScreen, screenContext } from './chat-screen.js';
 import { renderManage } from './chat-manage.js';
 
@@ -147,7 +148,7 @@ export async function render(A, r, el) {
   const doing = s => {
     const k = s.agent + '|' + s.id, C = LIVE.get(k), mine = liveSay(C); if (mine) return mine;
     const n = NOW.get(k); if (!n || (C && !C.run)) return null;
-    return n.state === 'you' ? { state: 'you', say: askWords(n.ask, n.label) } : { state: 'run', say: stepWords(n.now, n.step, n.total, n.tool ? stepInfo(n.tool).name : '') };
+    return n.state === 'you' ? { state: 'you', say: askLine(n.ask, n.label), now: n.ask === 'approve' } : { state: 'run', say: stepWords(n.now, n.step, n.total, n.tool ? stepInfo(n.tool).name : '') };
   };
   const stateOf = s => {
     const d = doing(s); if (d) return d.state;
@@ -159,7 +160,7 @@ export async function render(A, r, el) {
     const k = s.agent + '|' + s.id, st = stateOf(s), pin = pinned().includes(k), cur = s.agent === agent && s.id === sid;
     const sn = seen()[k], unread = sn != null && s.message_count > sn && !cur ? s.message_count - sn : 0;
     const kind = kindOf(s.source || 'web');
-    const via = s.source === 'kirimdev' ? ' on Kirimdev WhatsApp' : WEB.includes(s.source || 'web') ? ' in this app' : kind && kind !== 'email' ? ' on ' + kindName(kind) : kind === 'email' ? ' by email' : ' on ' + srcName(s.source);
+    const via = s.source === 'kirimdev' ? ' on Kirimdev WhatsApp' : WEB.includes(s.source || 'web') ? '' : kind && kind !== 'email' ? ' on ' + kindName(kind) : kind === 'email' ? ' by email' : ' on ' + srcName(s.source);
     const d = st && doing(s);
     const sub = d ? d.say : s.person ? `${s.person}'s chat with ${A.agentName(s.agent)}` : s.said ? `${A.agentName(s.agent)}: ${s.said}` : `${A.agentName(s.agent)}${AUTO.includes(s.source) ? (S.scope !== 'runs' ? ', scheduled run' : '') : via}${s.kd && !s.kd.name && s.kd.phone ? '. No name saved yet' : ''}`;
     // every chat shows its agent's picture; one from another app has that app's logo on the picture's corner
@@ -168,7 +169,7 @@ export async function render(A, r, el) {
     // the pin) sits under it, beside the agent's name. On a computer ⋯ takes the time's place on hover; on a phone, press and hold.
     const mark = st === 'run' ? ring(14) : st === 'you' ? `<span class="cx-mk cau">${icon('key')}</span>` : unread ? `<span class="cx-unread num">${unread}</span>` : pin ? `<span class="cx-mk">${icon('star')}</span>` : '';
     if (renaming === k) return `<div class="cx-ren" data-k="${esc(k)}"><input class="input" value="${esc(s.title || '')}" aria-label="New name for this chat" spellcheck="false"><small>Enter saves, Esc cancels.</small></div>`;
-    return `<div class="cx-row${cur ? ' on' : ''}${st ? ' is-' + st : ''}" data-k="${esc(k)}"><a class="cx-ra" href="${A.href('chat', s.agent, s.id)}"${cur ? ' aria-current="page"' : ''}>${logo}<span class="cx-rt"><span class="cx-r1"><span class="cx-title">${esc(titleOf(s))}</span><span class="num cx-when${st === 'run' ? ' now' : ''}">${st === 'run' ? 'Now' : esc(when(s.last_active || s.started_at))}</span></span><span class="cx-r2"><span>${esc(sub)}</span><span class="cx-rm">${mark}</span></span></span></a><button class="icbtn cx-rmore" type="button" data-more aria-label="More for ${esc(titleOf(s))}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></div>`;
+    return `<div class="cx-row${cur ? ' on' : ''}${st ? ' is-' + st : ''}" data-k="${esc(k)}"><a class="cx-ra" href="${A.href('chat', s.agent, s.id)}"${cur ? ' aria-current="page"' : ''}>${logo}<span class="cx-rt"><span class="cx-r1"><span class="cx-title">${esc(titleOf(s))}</span><span class="num cx-when${st === 'run' ? ' now' : ''}">${st === 'run' || d?.now ? 'Now' : esc(when(s.last_active || s.started_at))}</span></span><span class="cx-r2"><span>${esc(sub)}</span><span class="cx-rm">${mark}</span></span></span></a><button class="icbtn cx-rmore" type="button" data-more aria-label="More for ${esc(titleOf(s))}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></div>`;
   };
   const group = s => {
     const st = stateOf(s); if (st) return st === 'you' ? 'Needs you.' : 'Working.';
@@ -202,7 +203,7 @@ export async function render(A, r, el) {
     // Manage chats holds every agent's chats: with the list on one agent, its words say so, so the total is not read as that agent's
     root.querySelector('#cx-lf-t').textContent = S.who ? "Manage every agent's chats" : 'Manage chats';
     drawWho();
-    if (S.err && !S.rows) { rowsEl.innerHTML = `<div class="cx-lempty">${empty('Could not load the chats.', esc(S.err), 'warn', 'cau', `<button class="btn" type="button" data-l="refresh">Try Again</button>`)}</div>`; return; }
+    if (S.err && !S.rows) { rowsEl.innerHTML = `<div class="cx-lempty">${empty(esc(didNotLoad('the chats')), `${esc(whyNot(S.err))} You can still start a new chat.`, 'warn', 'cau', tryAgain('data-l="refresh"'))}</div>`; return; }
     if (!S.rows) { rowsEl.innerHTML = waitLine() + preCard('Loading chats.'); return; }   // round 12: the mark, not grey rows
     const q = S.q.trim().toLowerCase();
     const pins = pinned();
@@ -262,7 +263,7 @@ export async function render(A, r, el) {
     })));
     clearTimeout(t);
     if (!r.alive() || S.wait !== w || S.scope !== scope) return;
-    if (w.failed.length === w.n && !S.rows?.length) { S.err = err?.message || 'The AI box did not answer.'; S.rows = null; drawList(); return; }
+    if (w.failed.length === w.n && !S.rows?.length) { S.err = err || {}; S.rows = null; drawList(); return; }
     S.err = null; S.at = Date.now(); S.rows = S.rows || [];
     // an agent that is gone keeps no chats in the list
     S.rows = S.rows.filter(s => A.agents.includes(s.agent));
@@ -355,35 +356,44 @@ export async function render(A, r, el) {
       else if (b.dataset.b === 'more') chatMenu(b);
     };
   };
-  // the agent menu: find an agent, the agents, then Manage agents
+  // the agent menu: find an agent, the agents, then Manage agents. On a phone it hangs on the name in the top bar and each agent
+  // also says what is wrong with it (board "New Chat", 23 Dec 2026)
   const agentMenu = b => {
-    const pick = a => { S.agent = a; ls.set('aq3-chat-agent', a); S.who = a; ls.set('aq3-chat-who', a); A.go(A.href('chat', a, 'new')); };
-    const rows = q => A.agents.filter(a => !q || (A.agentName(a) + ' ' + (A.agentTitle(a) || '')).toLowerCase().includes(q)).map(a => row({ label: A.agentName(a), sub: A.agentTitle(a) || '', on: a === agent, lead: A.av(a, 24) }, A.agents.indexOf(a))).join('') || '<p class="cx-menu-none">No agent has that name.</p>';
-    menu(b, `<label class="search cx-menu-find">${icon('search')}<input type="search" placeholder="Find an agent" aria-label="Find an agent" autocomplete="off"></label><div class="cmd-group">Chat with.</div><div class="cx-menu-rows">${rows('')}</div><div class="pop-sep"></div><div class="cmd-group">Chat list.</div>${whoRow('', 'all')}<div class="pop-sep"></div>${row({ label: 'Manage agents', icon: 'settings' }, 'manage')}`, (el, close) => {
+    const ph = A.phone(); let tags = {};
+    // what you typed for a new chat goes with you to the other agent
+    const carry = a => { const from = `draft:${agent}:new`, to = `draft:${a}:new`, t = ls.get(from, ''); if (sid || a === agent || !t) return; ls.set(to, [ls.get(to, ''), t].filter(Boolean).join('\n\n')); localStorage.removeItem(from); };
+    const pick = a => { carry(a); S.agent = a; ls.set('aq3-chat-agent', a); S.who = a; ls.set('aq3-chat-who', a); A.go(A.href('chat', a, 'new')); };
+    const rows = q => A.agents.filter(a => !q || (A.agentName(a) + ' ' + (A.agentTitle(a) || '')).toLowerCase().includes(q)).map(a => row({ label: A.agentName(a), sub: A.agentTitle(a) || '', on: a === agent, lead: A.av(a, ph ? 32 : 24), end: ph && tags[a] ? tag(tags[a].tag, tags[a].tone) : '' }, A.agents.indexOf(a))).join('') || '<p class="cx-menu-none">No agent has that name.</p>';
+    menu(b, `<label class="search cx-menu-find">${icon('search')}<input type="search" placeholder="Find an agent" aria-label="Find an agent" autocomplete="off"></label><div class="cmd-group">Chat with.</div><div class="cx-menu-rows">${rows('')}</div><div class="pop-sep"></div>${ph ? '' : `<div class="cmd-group">Chat list.</div>${whoRow('', 'all')}<div class="pop-sep"></div>`}${A.can('agents/profiles') ? row({ label: 'Manage agents', icon: 'settings' }, 'manage') : ''}${sid ? '' : '<p class="cx-mnote">What you typed stays when you change the agent.</p>'}`, (el, close) => {
       const list = el.querySelector('.cx-menu-rows'), q = el.querySelector('input');
       q.addEventListener('input', () => { list.innerHTML = rows(q.value.trim().toLowerCase()); });
       q.addEventListener('keydown', e => { if (e.key === 'Enter') { const f = list.querySelector('[data-i]'); if (f) { close(); pick(A.agents[+f.dataset.i]); } } });
       el.addEventListener('click', e => { const x = e.target.closest('[data-i]'); if (!x) return; close(); if (x.dataset.i === 'manage') A.go('#/agents'); else if (x.dataset.i === 'all') setWho(''); else pick(A.agents[+x.dataset.i]); });
-      if (!A.phone()) setTimeout(() => q.focus(), 0);
-    }, { role: 'menu', width: 280, alignLeft: false, label: 'Choose an agent' });
+      if (!ph) setTimeout(() => q.focus(), 0);
+      else agentTags(A).then(t => { tags = t; if (el.isConnected) list.innerHTML = rows(q.value.trim().toLowerCase()); }).catch(() => {});
+    }, { role: 'menu', width: 280, alignLeft: false, label: 'Choose an agent', cls: 'cx-agents' });
   };
   const chatMenu = b => {
     const s = sid && (rowOf(agent, sid) || { id: sid, agent, title: chatTitle });
+    // a phone's top bar has no room for the screen button, so the agent's screen opens from here
+    const watch = A.phone() ? [{ label: `Watch ${A.agentName(agent)} Work`, icon: 'eye', run: () => openScreen(A, 'box', { agent }) }, '-'] : [];
     listMenu(b, s ? [
+      ...(A.phone() ? [{ head: titleOf(s) }] : []), ...watch,
       { label: 'Rename', icon: 'note', run: () => actions.rename(s) },
       { label: pinned().includes(agent + '|' + sid) ? 'Unpin' : 'Pin', icon: 'star', run: () => actions.pin(s) },
       { label: 'Fork', icon: 'forward', run: () => actions.fork(s) },
       { label: 'Export JSON', icon: 'upload', run: () => actions.exportJson(s) },
       { label: 'Manage chats', icon: 'archive', run: () => A.go('#/chat/manage') },
       '-', { label: 'Delete', icon: 'trash', danger: true, run: () => actions.del(s) },
-    ] : [{ label: 'Manage chats', icon: 'archive', run: () => A.go('#/chat/manage') }], { width: 200, alignLeft: false });
+    ] : [...watch, { label: 'Manage chats', icon: 'archive', run: () => A.go('#/chat/manage') }], { width: 200, alignLeft: false });
   };
   const drawPhoneHead = () => {
     if (!(phone && a0)) { phead.hidden = true; return; }
     phead.hidden = false;
     const s = sid && rowOf(agent, sid);
-    phead.innerHTML = `<a class="icbtn" href="#/chat" aria-label="All chats">${icon('back')}</a><b>${esc(s ? titleOf(s) : chatTitle || (sid ? 'Chat' : 'New chat'))}</b><button class="icbtn" type="button" data-b="more" aria-label="More for this chat" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button>${A.bellHtml ? A.bellHtml('data-b="bell"') : ''}`;
+    phead.innerHTML = `<a class="icbtn" href="#/chat" aria-label="All chats">${icon('back')}</a>${sid || chatTitle ? `<b>${esc(s ? titleOf(s) : chatTitle || 'Chat')}</b>` : `<button class="cx-ph-a" type="button" data-b="agent" aria-haspopup="menu" aria-expanded="false" aria-label="New chat with ${esc(A.agentName(agent))}, choose another agent">${A.av(agent, 28, A.agentRing ? A.agentRing(agent) : '')}<span class="two"><span>${esc(A.agentName(agent))}${icon('down', 'chev')}</span><small>New chat</small></span></button>`}<button class="icbtn" type="button" data-b="more" aria-label="More for this chat" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button>${A.bellHtml ? A.bellHtml('data-b="bell"') : ''}`;
     phead.querySelector('[data-b=more]').onclick = e => chatMenu(e.currentTarget);
+    const ab = phead.querySelector('[data-b=agent]'); if (ab) ab.onclick = () => agentMenu(ab);
     // round 2: the open chat on a phone had no bell, unlike every other page
     phead.querySelector('[data-b=bell]').onclick = () => A.openBell?.();
   };
@@ -399,7 +409,9 @@ export async function render(A, r, el) {
       title: () => chatTitle || (sid && rowOf(agent, sid)?.title) || '',
       onCreated: (id, text) => { chatTitle = sentence(String(text || '').replace(/\s+/g, ' ').slice(0, 80)); A.crumb(chatTitle || 'Chat'); drawPhoneHead(); if (S.rows) S.rows.unshift({ id, agent, title: '', preview: text, source: 'api_server', started_at: Date.now() / 1000, last_active: Date.now() / 1000, message_count: 1 }); drawList(); setTimeout(loadList, 1500); },
       onChanged: () => { drawList(); clearTimeout(S.lt); S.lt = setTimeout(() => r.alive() && loadList(), 1200); },
+      onState: () => { drawBar(); drawPhoneHead(); },   // the ring on the agent's picture
     });
+    A.netCheck?.();   // an open chat can be read without the internet, so the frame's cover makes room for its note
     screenContext({ A, agent, sid: () => (chat ? chat.sid() : sid) || '', title: () => chatTitle || (sid && rowOf(agent, sid)?.title) || '' });
     // words sent here from another page (Custom Prompt, Ask to Retry) wait in the composer of a new chat
     if (!sid && A.takePrompt) { const t = A.takePrompt(agent); if (t) chat.setText(t); }
@@ -419,7 +431,7 @@ export async function render(A, r, el) {
   if (!S.rows || Date.now() - S.at > 5000) loadList(); else setTimeout(loadList, 400);
 
   return () => {
-    clearInterval(tick); clearInterval(steps); clearTimeout(S.lt); chat && chat.leave(); screenContext(null);
+    clearInterval(tick); clearInterval(steps); clearTimeout(S.lt); chat && chat.leave(); screenContext(null); setTimeout(() => A.netCheck?.(), 0);
     A.commands = (A.commands || []).filter(c => c !== useMine);
     const cr = document.querySelector('#crumb'); if (cr) { cr.onclick = null; cr.removeAttribute('title'); }
     // a hop to another chat keeps the layout; leaving Chat drops it only when the next page clears this one (app.js swapNow)

@@ -42,7 +42,9 @@ test('Agents says how many need you by the shared rule, and names every agent th
 
 test('Chat says the agent\'s real state, not "is ready." while it stopped', () => {
   const t = src('pages/chat-thread.js');
-  assert.match(t, /const st = A\.agentSt\?\.\(agent\), up = !st \|\| st\[1\] === 'pos';/);
+  // 23 Dec 2026: the chat reads the engine's state itself (down), says it in the title and holds what you send
+  assert.match(t, /const e = A\._eng\?\.\[agent\]; if \(e\) return e\.run && !e\.busy \? null : e; const st = A\.agentSt\?\.\(agent\); return st && st\[0\] === 'Stopped'/);
+  assert.match(t, /if \(!online\(\) \|\| down\(\)\) \{ C\.queue\.push\(p\);/);
   assert.match(src('frame.js'), /agentSt: agentState \}\);/);
 });
 
@@ -63,17 +65,19 @@ test('round 4 audit: composer note, account menu, counts, peek, Maintenance, Con
   // 23 Dec 2026, the approved boards: one picker names the model and how hard it thinks, so neither can disappear alone
   assert.match(comp, /const full = mNote \? mName : mName \+ effortWord\(\);/, 'how hard it thinks stands with the model at every width');
   assert.doesNotMatch(css, /data-c=effort/);
-  assert.match(src('frame.js'), /\{ label: 'Health', icon: 'pulse', note: A\._healthN \? \(A\._healthN === 1 \? 'One needs you'/);
+  assert.match(src('frame.js'), /\{ label: 'Health', icon: 'pulse', note: A\._healthN \? `\$\{words\(A\._healthN\)\} \$\{A\._healthN === 1 \? 'needs' : 'need'\} you` : ''/);   // 23 Dec 2026: the number in words, as on the board
   assert.match(src('app.js'), /sessionStorage\.getItem\('aq3-counts'\)/, 'menu counts paint on the first paint');
   assert.match(src('frame.js'), /poll\('board', checkBoard, 300000, 400\);/);
   assert.match(css, /\.cx-peek-l \.cx-md table \{ display: block; max-width: 100%; overflow-x: auto; \}/);
   const mt = src('pages/box-maintenance.js');
-  assert.match(mt, /scheduler_heartbeat_age_s > 200\);\n\s+if \(late\) fix\.unshift/, 'the late clock is on Maintenance, first');
-  assert.match(mt, /const title = open \? /, 'broken things lead the heading, hooks follow');
+  // 23 Dec 2026, the approved boards: what failed stands first and leads the heading, the late clock follows (order tested in v3-new-box.test.mjs)
+  assert.match(mt, /maintTitle\(/);
+  assert.match(src('pages/box-needs.js'), /scheduler_heartbeat_age_s > 200\)/, 'the late clock is on Maintenance');
   const lg = src('pages/logins.js');
   const refused = new Function(lg.match(/export const refused = (r => [^\n]+);/)[1].replace(/^/, 'return ') )();
   assert.equal(refused({ why: 'Rejected by Google.' }), true);
   assert.equal(refused({ what: 'A key or token, kept hidden on the AI box' }), false);
   assert.match(lg, /x\.kind === 'code' \? 'Each person, on their own computer' : sharedWord/);
-  assert.match(src('pages/health.js'), /`\$\{n0\(asks\)\} need you`/);
+  // 23 Dec 2026, the approved new version: what needs you is a list on top and is counted in the headline, in place of the figure
+  assert.match(src('pages/health.js'), /healthTitle\(\{ self, bad: bad\.length, need: need\.length \}\)/);
 });

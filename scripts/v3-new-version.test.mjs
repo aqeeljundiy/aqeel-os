@@ -42,7 +42,7 @@ test('each agent says why it needs you, with one repair', () => {
   assert.equal(d.tag, 'Schedule failed'); assert.equal(d.say, 'The weekly report failed today. ' + ERR); assert.equal(d.fix.label, 'Replace Key');
   const t = N.agentNeed(A, 'ads-bot', { eng: eng('degraded', { telegram: { state: 'disconnected' } }) });
   assert.equal(t.tag, 'Telegram is down'); assert.equal(t.fix.href, '#/channels/channels/add/telegram/ads-bot');
-  assert.equal(N.agentNeed(A, 'x', { eng: eng('startup_failed') }).fix.href, '#/system/logs/x');
+  assert.equal(N.agentNeed(A, 'x', { eng: eng('startup_failed') }).fix.href, '#/system/logs/x/errors');
   assert.equal(N.agentNeed(A, 'x', { eng: null }).fix.label, 'Try Again');
   assert.equal(N.agentNeed(A, 'x', { eng: eng('running', { telegram: { state: 'connected' } }), health: { problems: [] } }), null, 'a healthy agent needs nobody');
 });
@@ -59,10 +59,12 @@ test('the menu counts each problem on the page that fixes it, and a section is t
   assert.match(f, /A\.setPageCount\('automations', 'kanban', n\)/);
   assert.match(src('pages/schedules.js'), /A\.setPageCount\('automations', 'schedules', jobs\.filter\(failedNow\)\.length\)/);
 });
-test('Replace Key opens the form of the refused key, for the right agent', () => {
+// 23 Dec 2026, the approved Keys page: the address opens the Replace Key panel (key-panel.js), no longer the small form
+test('Replace Key opens the panel of the refused key, for the right agent', () => {
   const k = src('pages/keys.js');
   assert.match(k, /A\.agents\.includes\(r\.arg\?\.\[0\]\) \? r\.arg\[0\]/);
-  assert.match(k, /if \(bad\.length === 1\) edit\(A, agent, bad\[0\], load, env\[bad\[0\]\]\)/);
+  assert.match(k, /if \(replace\) \{ replace = false; const x = keyOf\(ids, agent, ''\); if \(x\) swap\(x\);/);
+  assert.match(k, /const swap = x => keyPanel\(A, \{ x, agent,/);
 });
 test('Schedules: what failed and why stands on top, with its repair, and the page has a Runs tab', () => {
   const s = src('pages/schedules.js');
@@ -100,7 +102,8 @@ test('Chat: a chat that waits or works says so in its row, in plain words', () =
 test('Chat: the message box keeps every setting it had, behind plus and "This chat."', () => {
   const c = src('pages/chat-composer.js');
   for (const x of ['Add Files or Pictures', 'Send a Secret', 'Dictate', 'Tools', 'Folder', 'Account limit', 'Model', 'How hard it thinks', 'Permission']) assert.ok(c.includes(`label: '${x}'`), x);
-  assert.match(c, /store\.set\(effortKey\(\), ef\.dataset\.e\);[^\n]*\.cx-mlist'\)\.innerHTML = draw\(/, 'the model row names the choice just made');
+  // 23 Dec 2026: the choice goes through setEffort, so a chat can have its own
+  assert.match(c, /if \(ef\) \{ setEffort\(ef\.dataset\.e\); again\(\);/, 'the model row names the choice just made');
   assert.match(c, /const setRow = h => \{ if \(h !== shownRow\)/, 'a repaint never swaps a button under a finger');
   assert.match(src('pages/chat-thread.js'), /if \(html !== runShown\)/, 'Stop stays the same button while the time counts');
   assert.doesNotMatch(src('pages/chat.css'), /\[data-rb=stop\] \{ display: none/, 'Stop is always in the strip on a phone');
@@ -125,4 +128,29 @@ test('Chat on a phone: the send arrow shows in dark mode and a message never cov
   const css = src('pages/chat.css');
   assert.match(css, /html\.dark \.cx-send\.dark \{ color: #0b1020; \}/);
   assert.match(css, /html\.cx-thread \.toasts \{ top: calc\(64px \+ env\(safe-area-inset-top\)\); bottom: auto; \}/);
+});
+
+test('Replace Key finds the key a failure means, and names it as Keys and secrets does', async () => {
+  globalThis.localStorage ??= { getItem: () => null, setItem() {} };   // the page modules read a saved choice while they load
+  const K = await import('../app/v3/pages/key-panel.js');
+  const g = { id: 'GOOGLE_SHEETS_API_KEY@1', name: 'GOOGLE_SHEETS_API_KEY', service: 'Google', status: 'rejected', agents: ['default', 'x'] }, h = { id: 'HUBSPOT_TOKEN@2', name: 'HUBSPOT_TOKEN', service: 'HubSpot', status: 'rejected', agents: ['default'] };
+  assert.equal(K.keyOf([g, h], 'default', ERR), g);
+  assert.equal(K.keyOf([g, h], 'x', 'The key was refused'), g, 'its only refused key');
+  assert.equal(K.keyOf([g, h], 'default', 'The key was refused'), null, 'two refused keys and no name: never a guess');
+  assert.equal(K.keyOf([{ ...g, status: 'works' }], 'default', ERR), null, 'a key that works is not replaced from here');
+  assert.equal(K.keyName(g), 'Google Sheets key'); assert.equal(K.keyName(h), 'HubSpot token');
+  assert.match(N.keyFix(A, 'default', ERR, 'a1').attrs, /data-replace="default".*data-again="default\|a1"/);
+});
+test('something that did not load says so once, in one sentence, with Try Again', async () => {
+  const U = await import('../app/v3/ui.js');
+  assert.equal(U.didNotLoad('the chats'), 'The chats did not load.'); assert.equal(U.didNotLoad('usage'), 'The usage did not load.');
+  assert.equal(U.didNotLoad('Kirimdev'), 'Kirimdev did not load.'); assert.equal(U.didNotLoad('this schedule'), 'This schedule did not load.');
+  assert.match(U.failBox('the chats', new Error('No answer')), /No answer\. Check the connection[\s\S]*data-retry[\s\S]*Try Again/);
+  assert.match(src('app.js'), /const failHtml = failBox;/, 'one card for every page');
+});
+
+test('Keys and secrets is only in the menu of admins, because its page and routes answer nobody else', () => {
+  const app = src('app.js'), rule = app.slice(app.indexOf('const rule = {'), app.indexOf('return !!rule[key]'));
+  assert.doesNotMatch(rule, /'system\/keys':/);
+  assert.match(app, /if \(A\.isAdmin\(\)\) return true;/);
 });

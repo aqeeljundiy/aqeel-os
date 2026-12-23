@@ -11,9 +11,10 @@
 import { icon } from '../icons.js';
 import { brandLogo, brandOf } from '../cues.js';
 import { esc, sentence, clock, when, t as tms } from '../fmt.js';
-import { tag, avatar } from '../ui.js';
+import { tag, avatar, btn, tryAgain, empty, didNotLoad } from '../ui.js';
 import { people, isGroup, marks } from './chat-people.js';
-import { askWords, stepWords } from './needs.js';
+import { askWords, stepWords, logHref, startReason } from './needs.js';
+import { agentState } from './box-lib.js';
 import { reply } from './chat-md.js';
 import { composer, EFFORT_LABEL, EFFORTS } from './chat-composer.js';
 import { ring, stepInfo, stepSum, lightbox, copy, dur, baseName, kindWord, clockDur, listMenu } from './chat-ui.js';
@@ -40,15 +41,19 @@ export function prefetchChat(A, agent, sid) {
   fetchMsgs(A, agent, sid).catch(() => {});
 }
 const keptMsgs = (agent, sid) => { const h = MSGS.get(msgKey(agent, sid)); return h?.j && Date.now() - h.at < MSG_KEEP ? h.j : null; };
+// what a waiting chat asks, on its row (board "It Needs Your Yes", 23 Dec 2026)
+export const askLine = (ask, label) => (!ask || ask === 'approve' ? 'Wants to run a command. It needs your yes.' : askWords(ask, label));
 // a running reply of this page, for its row in the list: does it wait for you, and what does it do right now
 export function liveSay(C) {
   const ai = C?.run && !C.run.done && C.run.ai; if (!ai) return null;
-  if (ai.approval && !ai.approval.resolved) return { state: 'you', say: askWords('approve') };
+  if (ai.approval && !ai.approval.resolved) return { state: 'you', say: askLine('approve'), now: true };
   if (C.secrets?.length) { const x = C.secrets[0]; return { state: 'you', say: askWords(x.kind === 'browser' ? 'browser' : 'secret', x.label) }; }
   const pg = progressOf(ai), open = [...ai.steps].reverse().find(x => !x.done);
   return { state: 'run', say: stepWords(pg?.now, Math.min((pg?.done || 0) + 1, pg?.total || 1), pg?.total || 0, open ? stepInfo(open.tool).name : ai.text ? 'Writing the reply' : '') };
 }
 const key = (agent, sid) => agent + '|' + sid;
+// why something did not load: the server's error is said as one, a silent box as one that did not answer
+export const whyNot = e => (e?.status >= 500 ? 'The server gave an error.' : e?.status ? sentence(e.message || 'The server refused it') : 'The AI box did not answer.');
 const COMPACT = /^\[(CONTEXT COMPACTION|Earlier conversation summarized)/i;
 const STEER = /^\[OUT-OF-BAND USER MESSAGE[^\]]*\]\s*/;
 const NOTE = /^\[System note from aqeelOS[^\]]*\]?\s*/;
@@ -140,9 +145,13 @@ export function openChat(A, r, host, ctx) {
   const thread = host.querySelector('.cx-thread'), tin = host.querySelector('.cx-tin'), dock = host.querySelector('.cx-dock'), runbar = host.querySelector('.cx-runbar'), offEl = host.querySelector('.cx-off');
 
   const running = () => !!(C.run && !C.run.done);
+  // the browser says whether there is a network; Try Again in the note asks the box itself, which knows better
+  let reached = false; const online = () => navigator.onLine || reached;
+  // an agent whose engine does not run cannot take a message: the message waits here and goes when it runs again
+  const down = () => { const e = A._eng?.[agent]; if (e) return e.run && !e.busy ? null : e; const st = A.agentSt?.(agent); return st && st[0] === 'Stopped' ? { label: 'Stopped', run: false } : null; };
   const comp = composer(A, {
     agent, name, mode: !sid && !C.items.length ? 'start' : 'full', sid: () => sid, readOnly: C.readOnly,
-    running, started: () => C.run?.started, fill: () => C.fill, conn: () => (!navigator.onLine ? 'Not connected' : C.run?.conn === 'reconnecting' ? 'Reconnecting' : C.run?.conn === 'lost' ? 'Not connected' : 'Connected'),
+    running, fill: () => C.fill, conn: () => (!online() ? 'Offline' : C.run?.conn === 'reconnecting' ? 'Reconnecting' : C.run?.conn === 'lost' ? 'Not connected' : 'Connected'),
     placeholder: (run, mode) => (run ? (mode === 'queue' ? 'Queue a message for after this reply.' : `Tell ${name} more.`) : `Message ${name}.`),
     onSend: payload => send(payload), onStop: () => stop(), onSlash: slash, onTell: text => tell(text),
     queue: () => C.queue, onQueue: (act, i) => { const q = C.queue.splice(i, 1)[0]; if (act === 'next' && q) { if (running()) { C.queue.unshift(q); steerNowQueue(); } else go(q); } keep(); paint(); },
@@ -152,7 +161,7 @@ export function openChat(A, r, host, ctx) {
   const keep = () => { if (!sid) return; if (running() || C.queue.length) LIVE.set(key(agent, sid), C); else LIVE.delete(key(agent, sid)); };
 
   // ---------- drawing ----------
-  const who = (at, live) => `<div class="cx-who"><b>${esc(name)}</b><span class="num">${live ? 'Now' : esc(isFinite(at) ? (when(at) === clock(at) ? clock(at) : when(at) + ', ' + clock(at)) : '')}</span>${live ? tag('Running', 'blue') : ''}</div>`;
+  const who = (at, live, asks) => `<div class="cx-who"><b>${esc(name)}</b><span class="num">${live ? 'Now' : esc(isFinite(at) ? (when(at) === clock(at) ? clock(at) : when(at) + ', ' + clock(at)) : '')}</span>${asks ? tag('Waiting for you', 'cau') : live ? tag('Running', 'blue') : ''}</div>`;
   // ---------- a channel's group chat: who said what, their pictures, the chat app's bold and struck text ----------
   const NAMES = {};
   if (A.ui) A.ui('/chat/people', { q: { agent } }).then(r => { Object.assign(NAMES, r?.names || {}); if (Object.keys(NAMES).length && C.items.some(it => it.k === 'u' && isGroup(it.text))) paint(); }).catch(() => {});
@@ -212,13 +221,13 @@ export function openChat(A, r, host, ctx) {
     const acts = mayEdit(u) ? `<div class="cx-uact"><button class="icbtn" type="button" data-x="u-copy" data-i="${i}" aria-label="Copy your message" title="Copy">${icon('copy')}</button><button class="icbtn" type="button" data-x="u-edit" data-i="${i}" aria-label="Edit and send again" title="Edit and send again">${icon('note')}</button></div>` : '';
     return `<div class="cx-u${st === 'failed' ? ' bad' : ''}${C.edit === u ? ' editing' : ''}" data-u="${i}">${utext || pics || files ? `<div class="cx-bub${pics && !utext ? ' only-pics' : ''}">${pics}${utext ? `<p>${esc(utext)}</p>` : ''}${files}${tools}</div>` : ''}${steer}${acts}</div>`;
   };
-  const fileChip = p => `<a class="cx-file" href="/hapi/files/download?profile=${encodeURIComponent(agent)}&path=${encodeURIComponent(p)}" download="${esc(baseName(p))}" title="${esc(p)}"><span class="icbox">${icon('doc')}</span><span class="two"><span>${esc(baseName(p))}</span><small>${esc(sentence(kindWord(baseName(p))).replace(/\.$/, '').replace(/^./, c => c.toUpperCase()))}</small></span>${icon('down', 'chev')}</a>`;
+  const fileChip = p => `<a class="cx-file" href="/hapi/files/download?profile=${encodeURIComponent(agent)}&path=${encodeURIComponent(p)}" download="${esc(baseName(p))}" title="${esc(p)}"><span class="icbox">${icon('doc')}</span><span class="two"><span>${esc(baseName(p))}</span><small>${esc(sentence(kindWord(baseName(p))).replace(/\.$/, '').replace(/^./, c => c.toUpperCase()))}</small></span>${icon('download', 'chev')}</a>`;
   const stepHtml = (s, i, j, live) => {
     const k = `${i}:s${j}`, open = C.open.has(k), info = stepInfo(s.tool);
     const st = s.failed ? tag('Failed', 'neg') : !s.done && live ? `<span class="cx-run">${ring()}<span>Running</span></span>` : '';
     const secsV = s.done ? s.secs : live && s.t0 ? (Date.now() - s.t0) / 1000 : null;
     const sum = s.failed && s.out ? String(s.out).split('\n')[0].slice(0, 160) : s.prog || s.sum || '';
-    return `<div class="cx-step${s.failed ? ' fail' : ''}${open ? ' open' : ''}"><button type="button" class="cx-step-h" data-fold="${k}" aria-expanded="${open}">${brandOf(s.tool) ? brandLogo(s.tool, 24) : `<span class="icbox">${icon(info.ic)}</span>`}<span class="two"><span>${esc(info.name)}</span>${sum ? `<small>${esc(sum)}</small>` : ''}</span><span class="cx-step-r">${st}${secsV != null && isFinite(secsV) ? `<span class="num">${esc(dur(secsV * 1000))}</span>` : ''}${icon(open ? 'down' : 'right', 'chev')}</span></button>
+    return `<div class="cx-step${s.failed ? ' fail' : ''}${open ? ' open' : ''}"><button type="button" class="cx-step-h" data-fold="${k}" aria-expanded="${open}">${brandOf(s.tool) ? brandLogo(s.tool, 24) : `<span class="icbox">${icon(info.ic)}</span>`}<span class="two"><span>${esc(info.name)}</span>${sum ? `<small>${esc(sum)}</small>` : ''}</span><span class="cx-step-r">${st}${secsV != null && isFinite(secsV) ? `<span class="num"${s.done ? '' : ` data-t0="${s.t0}"`}>${esc(dur(secsV * 1000))}</span>` : ''}${icon(open ? 'down' : 'right', 'chev')}</span></button>
       ${open ? `<div class="cx-step-b"><h5>What went in.</h5><pre class="cx-log">${esc(argsText(s.args))}</pre>${s.done ? `<h5>What came back.</h5><pre class="cx-log">${esc(String(s.out || 'Nothing came back.').slice(0, 6000))}</pre>` : ''}${s.callId ? `<div class="cx-step-f"><span>Call id ${esc(s.callId)}</span><button class="btn btn-ghost btn-sm" type="button" data-copy="${esc(s.callId)}">${icon('copy')}<span>Copy</span></button></div>` : ''}</div>` : ''}</div>`;
   };
   const argsText = a => { if (!a || typeof a !== 'object') return String(a ?? ''); const e = Object.entries(a); return e.length ? e.map(([k2, v]) => `${k2}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n') : 'Nothing.'; };
@@ -274,7 +283,7 @@ export function openChat(A, r, host, ctx) {
     }
     const think = a.think && C.open.has(i + ':think') ? `<div class="cx-think">${esc(a.think.slice(-8000))}</div>` : '';
     const writing = live && !a.text && !a.approval && !a.steps.some(s => !s.done) ? `<div class="cx-writing">${ring()}<span>${esc(name)} is ${a.steps.length || a.think ? 'writing' : 'thinking'}.</span></div>` : '';
-    return `<div class="cx-a" data-i="${i}">${A.av(agent, 28)}<div class="cx-ab">${who(a.at, live)}
+    return `<div class="cx-a" data-i="${i}">${A.av(agent, 28)}<div class="cx-ab">${who(a.at, live, live && !!((a.approval && !a.approval.resolved) || C.secrets.length))}
       ${folds.length ? `<div class="cx-folds">${folds.join('')}</div>` : ''}${think}
       ${shown.length ? `<div class="cx-steps">${shown.map(([s, j]) => stepHtml(s, i, j, live)).join('')}</div>` : ''}
       ${a.text ? `<div class="md cx-md">${reply(a.text)}</div>` : ''}${writing}
@@ -324,28 +333,67 @@ export function openChat(A, r, host, ctx) {
     const sug = ['What needs me today?', "Summarise yesterday's chats with customers.", 'Which schedules failed this week?'];
     // round 4 (live, 21 Dec): "Donna AI is ready." showed under "No agent is answering. They all stopped." The line uses the
     // agent's engine state, the same one as the ring on its picture and its card on Agents.
-    const st = A.agentSt?.(agent), up = !st || st[1] === 'pos';
-    const w = up ? '' : String(st[0]).toLowerCase(), said = esc(name) + (up ? ' is ready.' : /^could/.test(w) ? ` ${esc(w)}.` : /down$/.test(w) ? ` has ${esc(w)}.` : ` is ${esc(w)}.`);
-    const why = up ? (desc ? `<p>${esc(sentence(desc))}</p>` : '') : `<p>${esc(st[1] === 'blue' ? 'It answers as soon as it has started.' : 'Your message waits until it answers again. Health shows why.')}</p>`;
-    return `<div class="cx-start${up ? '' : ' off'}">${A.av(agent, 56, A.agentRing?.(agent) || '')}<h2>${said}</h2>${why}<div class="cx-sugs">${sug.map(s => `<button type="button" class="cx-sug" data-sug="${esc(s)}">${icon('chat')}<span>${esc(s)}</span>${icon('right', 'chev')}</button>`).join('')}</div></div>`;
+    const d = down(); if (d) return downHtml(d);
+    return `<div class="cx-start">${A.av(agent, 56, A.agentRing?.(agent) || '')}<h2>${esc(name)} is ready.</h2>${desc ? `<p>${esc(sentence(desc))}</p>` : ''}<div class="cx-sugs">${sug.map(s => `<button type="button" class="cx-sug" data-sug="${esc(s)}">${icon('chat')}<span>${esc(s)}</span>${icon('right', 'chev')}</button>`).join('')}</div></div>`;
   };
+  // boards "Donna Is Stopped" and "Finance Clerk Could Not Start" (23 Dec 2026): an agent that cannot answer says so, says what
+  // happens to your message, and starts from here. The buttons are only for who may use them (restart-routes.mjs)
+  let why = null, starting = 0;
+  const mayStart = () => A.isAdmin() || (agent !== 'default' && A.level(agent) === 'owner');
+  const downHtml = d => {
+    const failed = d.label === 'Could not start', box = A.can('box/running'), log = A.can('system/logs'), dark = { kind: 'dark' };
+    const busy = d.busy || starting, w = busy && d.label === 'Stopping' ? 'stopping' : 'starting';
+    const wait = `Your message waits ${failed && !busy ? 'until that is repaired' : `and is sent when ${esc(name)} runs again`}.`;
+    const start = (label, o = {}) => (mayStart() ? btn(label, { ...o, attrs: 'data-x="start"' }) : '');
+    if (failed && !why && log) readWhy();
+    const text = busy ? `It takes about a minute. ${wait}` : failed ? `${why?.say ? esc(why.say) + ' ' : ''}${wait}` : wait;
+    const acts = busy ? '' : failed ? (log ? btn('Open the Log', { ...dark, href: logHref(A, agent) }) + start('Start') : start('Start', dark)) + (A.isAdmin() ? btn('Open Health', { kind: 'ghost', href: '#/system/health' }) : '')
+      : start(`${d.label === 'Stopped' ? 'Start' : 'Restart'} ${esc(name)}`, { ...dark, icon: d.label === 'Stopped' ? 'play' : 'refresh' }) + (box ? btn('Open Agents Running', { href: '#/box/running' }) : '');
+    const title = busy ? `is ${w}` : failed ? 'could not start' : d.label === 'Stopped' ? 'is stopped' : 'is not answering';
+    return `<div class="cx-start off">${A.av(agent, 56, busy ? 'run' : failed || d.label !== 'Stopped' ? 'fail' : 'off')}<h2>${esc(name)} ${title}.</h2><p>${text}${!busy && !mayStart() ? ' An admin can start it.' : ''}</p>${acts ? `<div class="cx-start-a">${acts}</div>` : ''}</div>`;
+  };
+  // why it could not start, in its log's own words, by the reader every page shares (needs.js): no path and no key is repeated
+  const readWhy = () => {
+    why = {}; A.h('/logs', agent, { q: { file: 'errors', lines: 200 } }).then(j => {
+      why = { say: startReason((j?.lines || []).map(x => String(x?.message ?? x?.text ?? x))) }; if (why.say && r.alive() && !sid) paint();
+    }).catch(() => {});
+  };
+  // this agent's engine, asked now: the frame asks for all of them only every two minutes. An answer that fails changes nothing
+  const readEng = async () => {
+    const st = await A.h('/status', agent, { fresh: true }).catch(() => null); if (!st || !r.alive()) return;
+    const was = down()?.label; (A._eng ||= {})[agent] = agentState(st); const now = down();
+    if (!now) starting = 0;
+    if (now?.label !== was || C.queue.length) { paint(); ctx.onState?.(); }
+    if (!now) runQueue();
+  };
+  async function startAgent(b) {
+    const all = agent === 'default', d = down();
+    if (all && !await A.confirm({ title: `Start ${name}?`, body: `${name} is the main agent and runs the engine, so every agent stops for one to three minutes and reconnects. Replies in progress finish first.`, yes: `Start ${name}`, no: 'Cancel', danger: false })) return;
+    if (await A.act(b, () => A.ui('/agent/restart', { body: { agent } })) === undefined) return;
+    starting = Date.now(); if (d) paint();
+    const again = async () => { if (!r.alive() || !starting) return; if (Date.now() - starting > 300e3) { starting = 0; paint(); return; } await readEng(); if (starting) setTimeout(again, 4000); };
+    setTimeout(again, 4000);
+  }
 
   // ---------- the run bar ----------
   let runShown = '';
   const drawRun = () => {
     const st = runState();
     runbar.hidden = !st;
-    offEl.hidden = navigator.onLine; if (!navigator.onLine) offEl.innerHTML = `<p class="note" data-tone="cau">${icon('warn')}<span>Not connected. Your message waits here and sends when it is back.</span></p>`;
+    offEl.hidden = online(); if (online()) offEl.innerHTML = '';
+    else if (!offEl.innerHTML) offEl.innerHTML = `<div class="note" data-tone="cau">${icon('warn')}<span>You are offline. ${sid ? 'You can read this chat, and your' : 'Your'} message waits here until the internet is back.</span>${tryAgain('data-net')}</div>`;
     if (!st) { runbar.innerHTML = runShown = ''; return; }
     const pg = st.progress, ph = A.phone(), took = st.elapsed != null ? dur(st.elapsed) : '';
-    const right = [pg ? `<span class="cx-rb-p">${pg.done} of ${pg.total} done${pg.waiting ? `, ${pg.waiting} waiting` : ''}</span>` : '', took ? '<span class="num cx-rb-t" data-took></span>' : '', pg ? `<button class="icbtn cx-rb-x" type="button" data-rb="open" aria-expanded="${runOpen}" aria-label="${runOpen ? 'Hide' : 'Show'} ${esc(name)}'s checklist">${icon(runOpen ? 'up' : 'down')}</button>` : '', st.btn || ''].join('');
+    const right = [pg ? `<span class="cx-rb-p">${pg.done} of ${pg.total} done${pg.waiting ? `, ${pg.waiting} waiting` : ''}</span>` : '', took ? '<span class="num cx-rb-t" data-took></span>' : '', pg ? `<button class="icbtn cx-rb-x" type="button" data-rb="open" aria-expanded="${runOpen}" aria-label="${runOpen ? 'Hide' : 'Show'} ${esc(name)}'s checklist">${icon('down', runOpen ? 'cx-turn' : '')}</button>` : '', st.btn || ''].join('');
     // a phone has room for two short lines: what it does now, and the step and the time under it
     const short = ph && st.state === 'work', step = short && pg ? `Step ${Math.min(pg.done + 1, pg.total)} of ${pg.total}, ` : '';
-    const html = `<div class="cx-rb" data-state="${st.state}"><div class="cx-rb-h">${st.ic}<span class="two"><span>${esc(short ? st.detail : st.label)}</span><small>${short ? `${step}<span class="num" data-took></span>` : esc(st.detail)}</small></span><span class="cx-rb-r">${right}</span></div>
+    const html = `<div class="cx-rb" data-state="${st.state}"><div class="cx-rb-h">${st.ic}<${st.goto ? 'button type="button" data-rb="goto" aria-label="Go to it"' : 'span'} class="two"><span>${esc(short ? st.detail : st.label)}</span><small>${short ? `${step}<span class="num" data-took></span>` : esc(st.detail)}</small></${st.goto ? 'button' : 'span'}><span class="cx-rb-r">${right}</span></div>
       ${pg && runOpen ? `<div class="cx-rb-b"><p>${esc(name)}'s checklist.</p><ul>${pg.items.map(x => `<li data-s="${x.status}">${x.status === 'completed' ? icon('check', 'pos') : x.status === 'in_progress' ? ring() : '<span class="cx-todo-o"></span>'}<span>${esc(sentence(x.text))}</span></li>`).join('')}</ul></div>` : ''}</div>`;
     // only the time changes every second; Stop stays the same button, so a tap on it is never lost
     if (html !== runShown) { runShown = html; runbar.innerHTML = html; }
     runbar.querySelectorAll('[data-took]').forEach(x => { x.textContent = took; });
+    // the step that works now counts its own seconds; the reply itself is drawn again only when something arrives
+    tin.querySelectorAll('[data-t0]').forEach(x => { x.textContent = dur(Date.now() - x.dataset.t0); });
   };
   const runState = () => {
     const rn = C.run, stopBtn = `<button class="btn btn-sm" type="button" data-rb="stop">${icon('stop')}<span>Stop</span></button>`;
@@ -354,7 +402,9 @@ export function openChat(A, r, host, ctx) {
     const ai = rn.ai, elapsed = Date.now() - rn.started, progress = progressOf(ai), quiet = Date.now() - (rn.lastAct || rn.started);
     if (rn.conn === 'reconnecting') return { state: 'reconnect', ic: ring(16), label: 'Reconnecting.', detail: 'Picking up the reply where it was.', elapsed, btn: stopBtn };
     if (rn.conn === 'connecting') return { state: 'start', ic: ring(16), label: 'Starting.', detail: `Waking ${name}'s engine. The first step comes in a few seconds.`, elapsed, btn: stopBtn };
-    if ((ai.approval && !ai.approval.resolved) || C.secrets.length) return { state: 'you', ic: `<span class="cx-rb-i cau">${icon('key')}</span>`, label: 'Waiting for you.', detail: ai.approval && !ai.approval.resolved ? `${name} wants to run a command. It needs your yes.` : `${name} needs something from you below.`, progress, elapsed, btn: `<button class="btn btn-sm" type="button" data-rb="goto">Go to It</button><button class="btn btn-sm cx-rb-only" type="button" data-rb="stop" aria-label="Stop">${icon('stop')}</button>` };
+    // on a phone the strip itself goes to the question, so its row keeps room for Stop
+    const ask = ai.approval && !ai.approval.resolved, ph = A.phone();
+    if (ask || C.secrets.length) return { state: 'you', goto: ph, ic: `<span class="cx-rb-i cau">${icon('key')}</span>`, label: 'Waiting for you.', detail: ph ? (ask ? 'It wants to run a command.' : 'It needs something from you.') : ask ? `${name} wants to run a command. It needs your yes.` : `${name} needs something from you below.`, progress, elapsed, btn: (ph ? '' : '<button class="btn btn-sm" type="button" data-rb="goto">Go to It</button>') + stopBtn };
     const open = [...ai.steps].reverse().find(x => !x.done);
     if (quiet >= 180e3) return { state: 'stale', ic: `<span class="cx-rb-i cau">${icon('warn')}</span>`, label: `No updates for ${Math.floor(quiet / 60e3)} minutes.`, detail: open ? `The last step was ${stepInfo(open.tool).name.replace(/\.$/, '')}. It may be stuck.` : 'It may be stuck.', progress, elapsed, btn: stopBtn };
     const doing = progress?.now || (open ? stepInfo(open.tool).name.replace(/\.$/, '') + (open.sum ? ': ' + open.sum : '') : ai.text ? 'Writing the reply' : 'Thinking');
@@ -412,7 +462,7 @@ export function openChat(A, r, host, ctx) {
     } catch (e) {
       host.classList.remove('cx-wait');
       if (!r.alive() || (kept && e.status !== 404)) return;
-      tin.innerHTML = e.status === 404 ? `<div class="empty"><span class="icbox">${icon('chat')}</span><b>This chat is gone.</b><small>It may have been deleted. Pick another chat or start a new one.</small></div>` : A.fail('this chat', e);
+      tin.innerHTML = e.status === 404 ? `<div class="empty"><span class="icbox">${icon('chat')}</span><b>This chat is gone.</b><small>It may have been deleted. Pick another chat or start a new one.</small></div>` : `<div class="card">${empty(esc(didNotLoad('this chat')), `${esc(whyNot(e))} Check the connection, then try again.`, 'warn', 'cau', tryAgain('data-x="load"'))}</div>`;
       return;
     }
     if (!C.run && !C.readOnly) peek();
@@ -432,7 +482,7 @@ export function openChat(A, r, host, ctx) {
       if (p.mode === 'steer' && C.run.id) return steer(p);
       C.queue.push(p); keep(); comp.update(); A.toast('Queued. It goes after this reply.'); return;
     }
-    if (!navigator.onLine) { C.queue.push(p); C.paused = false; keep(); comp.update(); paint(); return; }
+    if (!online() || down()) { C.queue.push(p); C.paused = false; keep(); comp.update(); paint(); return; }
     return go(p);
   }
   async function go(p) {
@@ -520,7 +570,7 @@ export function openChat(A, r, host, ctx) {
     runQueue();
   }
   function runQueue() {
-    if (running() || C.paused || !C.queue.length || !navigator.onLine) return;
+    if (running() || C.paused || !C.queue.length || !online() || down()) return;
     const p = C.queue.shift(); keep(); go(p);
   }
   async function stop() {
@@ -578,7 +628,13 @@ export function openChat(A, r, host, ctx) {
     } catch (e) { if (C.run?.following && !ctl.signal.aborted) { C.run.conn = 'lost'; soon(); } }
     finally { C.following = false; }
   }
-  const watch = setInterval(() => { if (!document.hidden && sid && !C.run && loaded && !C.readOnly) peek(); }, 5000);
+  let engAt = Date.now();
+  const watch = setInterval(() => {
+    if (document.hidden) return;
+    if (sid && !C.run && loaded && !C.readOnly) peek();
+    // while its engine does not run: look every 15 seconds whether someone started it
+    if (down() && !starting && Date.now() - engAt > 15e3) { engAt = Date.now(); readEng(); }
+  }, 5000);
   cleanup.push(() => clearInterval(watch));
 
   // ---------- secrets asked in the chat ----------
@@ -636,7 +692,9 @@ export function openChat(A, r, host, ctx) {
     if (!x && A.phone()) { const ub = e.target.closest('.cx-u .cx-bub'), ui = ub && +ub.closest('[data-u]').dataset.u; if (ub && mayEdit(C.items[ui]) && !e.target.closest('a,button')) { userMenu(ub, C.items[ui], ui); return; } }
     if (!x) return;
     const act = x.dataset.x;
-    if (act === 'copy') copy(A, C.items[+x.dataset.i].text, 'Copied the reply.');
+    if (act === 'start') startAgent(x);
+    else if (act === 'load') load();
+    else if (act === 'copy') copy(A, C.items[+x.dataset.i].text, 'Copied the reply.');
     else if (act === 'u-copy') copy(A, C.items[+x.dataset.i].text, 'Copied your message.');
     else if (act === 'u-edit') startEdit(C.items[+x.dataset.i]);
     else if (act === 'edit-cancel') endEdit(false);
@@ -668,13 +726,24 @@ export function openChat(A, r, host, ctx) {
     else if (cmd === '/compress') go({ text: '/compress', images: [], paths: [], tools: [] });
   }
 
-  const onOnline = () => { paint(); runQueue(); };
+  const onOnline = () => { reached = false; paint(); runQueue(); };
+  offEl.addEventListener('click', async e => {
+    const b = e.target.closest('[data-net]'); if (!b) return; b.disabled = true;
+    reached = await fetch('/healthz', { cache: 'no-store' }).then(x => x.ok, () => false);
+    if (!reached) { b.disabled = false; A.toast('Still offline. Your message is kept.', 'neg'); return; }
+    A.netCheck?.(true); if (!C.items.length && sid) load(); else paint(); runQueue();
+  });
   addEventListener('online', onOnline); addEventListener('offline', onOnline);
   cleanup.push(() => { removeEventListener('online', onOnline); removeEventListener('offline', onOnline); });
   if (C.run && !C.run.done) { C.stick = true; paint(); } else load();
+  readEng();
   if (C.run && !C.run.done) secretsCheck();
   return {
-    leave() { cleanup.forEach(f => f()); comp.destroy(); cancelAnimationFrame(raf); if (C.view === view) C.view = null; },
+    leave() {
+      // a first message that still waits (no internet, or the agent does not run) has no chat yet: its words go back into the draft
+      if (!sid && C.queue.length) comp.keepText(C.queue.map(q => q.text).filter(Boolean).join('\n\n'));
+      cleanup.forEach(f => f()); comp.destroy(); cancelAnimationFrame(raf); if (C.view === view) C.view = null;
+    },
     running, sid: () => sid, stop, setText: t => { comp.setText(t); comp.focus(); },
   };
 }

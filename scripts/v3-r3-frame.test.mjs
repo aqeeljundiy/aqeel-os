@@ -30,7 +30,9 @@ test('the Agents subline groups states: "Donna and Ads Bot are partly working."'
 });
 
 test('Maintenance lists a schedule whose last run failed, as Schedules does', () => {
-  assert.match(src('pages/box-maintenance.js'), /failed its last run/);
+  // 23 Dec 2026: the row comes from needs.js, the same words and repairs as on Schedules (tested with data in v3-new-box.test.mjs)
+  assert.match(src('pages/box-maintenance.js'), /maintNeeds\(A, /);
+  assert.match(src('pages/box-needs.js'), /jobs\.filter\(failedNow\)/);
 });
 
 test('the bell counts a stuck item that is also under Needs you once', () => {

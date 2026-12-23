@@ -2,11 +2,13 @@
 // picked in the header bar. Data: GET /hapi/mcp/catalog, /hapi/mcp/servers. Connect: an app whose address the catalog
 // gives is added with POST /hapi/mcp/servers {name, url, auth, bearer_token}; others with POST /hapi/mcp/catalog/install
 // {name, env, enable}. Sign in: POST /ui/mcp/start-signin {agent, name}.
+// New version (boards "Abilities and Models", 23 Dec 2026): search first, the whole description, letters for apps without a
+// logo, Connect beside the name on a phone, and the apps from outside the catalog in a row under the grid.
 import { icon } from '../icons.js';
 import { esc, plural, wordsLow } from '../fmt.js';
 import { head, card, btn, tag, empty, skHead, skLines, scopes, field } from '../ui.js';
 import { bar, dot } from './lib.js';
-import { logo, agentPick, abAgent, drawerOf, ctl, ctlSearch, wireCtl, radios, plainName } from './abilities-kit.js';
+import { appLogo, startSignIn, agentPick, abAgent, drawerOf, ctl, ctlSearch, wireCtl, radios, plainName } from './abilities-kit.js';
 
 const S = { q: '', cat: 'all' };
 const CATS = { crm: 'Sales', sales: 'Sales', hubspot: 'Sales', notion: 'Work', linear: 'Work', slack: 'Work', github: 'Code', stripe: 'Money', shopify: 'Money', airtable: 'Work', canva: 'Design' };
@@ -39,18 +41,18 @@ export async function render(A, r, el) {
     // Apps 1, which was Code on people's computers): name them here so both pages agree
     const extra = (cx?.rows || []).filter(x => x.type === 'app' && !list.some(e => (e.ways || [e]).some(w => w.name === (x.id || x.name))));
     el.innerHTML = head(esc(n ? `${A.agentName(agent)} uses ${wordsLow(n)} of the ${plural(list.length, 'app')} in the catalog.` : `${A.agentName(agent)} uses none of the ${plural(list.length, 'app')} in the catalog yet.`), 'An app gives the agent tools inside another service, like reading a CRM or posting in Slack. Connect asks only for what the app needs.')
-      + (extra.length ? `<a class="card ap-extra" href="${A.href('abilities', 'logins', 'apps')}">${icon('link')}<span class="two ab-grow"><span>${esc(extra.length === 1 ? `Also on Connections: ${plainName(extra[0].name)}.` : `Also on Connections: ${wordsLow(extra.length)} apps from outside the catalog.`)}</span><small>${esc(extra.length === 1 && extra[0].kind === 'code' ? 'Each person connects these apps inside Code on their own computer.' : 'They were added outside the catalog.')}</small></span>${icon('right', 'chev')}</a>` : '')
-      + ctl(pick.html, cats.length > 1 ? scopes('apc', [['all', 'All', list.length], ...cats.map(c => [c, c, list.filter(e => catOf(e) === c).length])], S.cat) : '', ctlSearch('Find an app', S.q))
+      + ctl(ctlSearch('Find an app', S.q), pick.html, cats.length > 1 ? scopes('apc', [['all', 'All', list.length], ...cats.map(c => [c, c, list.filter(e => catOf(e) === c).length])], S.cat) : '')
       + (shown.length ? `<div class="ap-grid">${shown.map(e => { const s = used(e); const st = s ? (s.enabled === false ? tag('Off', 'grey') : s.auth === 'oauth' && s.signed_in === false ? tag('Needs sign-in', 'cau') : tag('Connected', 'pos')) : '';
-        return `<section class="card ap-card"><div class="ap-top">${logo(e.title || e.name, 32)}<span class="two ab-grow"><span>${esc(e.title || e.name)}</span><small>${esc(catOf(e))}</small></span>${st}</div><p>${esc(dot(e.description || ''))}</p>
-          <div class="ap-foot">${s ? (s.auth === 'oauth' && s.signed_in === false ? btn('Sign In', { attrs: `data-signin="${esc(e.name)}"` }) : btn('Manage', { href: A.href('abilities', 'logins') })) : btn('Connect', { attrs: `data-connect="${esc(e.name)}"` })}</div></section>`; }).join('')}</div>`
-        : card(null, empty(S.q ? `No app matches ${esc(S.q)}.` : 'The catalog is empty.', 'Try fewer letters, or add an app by its address.', 'search', '', btn('Add by Address', { href: A.href('abilities', 'logins', 'add', 'address') }))));
+        return `<section class="card ap-card"><div class="ap-top">${appLogo([e.title, e.name], 32)}<span class="two ab-grow"><span>${esc(e.title || e.name)}</span><small>${esc(catOf(e))}</small></span>${st}</div><p>${esc(dot(e.description || ''))}</p>
+          <div class="ap-foot">${s ? (s.auth === 'oauth' && s.signed_in === false ? btn('Sign In', { attrs: `data-signin="${esc(s.name)}"` }) : btn('Manage', { href: A.href('abilities', 'logins') })) : btn('Connect', { attrs: `data-connect="${esc(e.name)}"` })}</div></section>`; }).join('')}</div>`
+        : card(null, empty(S.q ? `No app matches ${esc(S.q)}.` : 'The catalog is empty.', 'Try fewer letters, or add an app by its address.', 'search', '', btn('Add by Address', { href: A.href('abilities', 'logins', 'add', 'address') }))))
+      + (extra.length ? `<a class="card ap-extra" href="${A.href('abilities', 'logins', 'apps')}">${icon('link')}<span class="two ab-grow"><span>${esc(extra.length === 1 ? `Also on Connections: ${plainName(extra[0].name)}.` : `Also on Connections: ${wordsLow(extra.length)} apps from outside the catalog.`)}</span><small>${esc(extra.length === 1 && extra[0].kind === 'code' ? 'Each person connects these apps inside Code on their own computer.' : 'They were added outside the catalog.')}</small></span>${icon('right', 'chev')}</a>` : '');
   };
   const paint0 = paint; paint = () => { paint0(); wireCtl(el, { pick, onSearch: q => { S.q = q; paint(); } }); };
   paint();
   el.onclick = async e => {
     const c = e.target.closest('[data-scope="apc"] [data-v]'); if (c) { S.cat = c.dataset.v; paint(); return; }
-    const si = e.target.closest('[data-signin]'); if (si) { const j = await A.act(si, () => A.ui('/mcp/start-signin', { body: { agent, name: si.dataset.signin } })); if (j?.url) window.open(j.url, '_blank', 'noopener'); return; }
+    const si = e.target.closest('[data-signin]'); if (si) { const x = list.find(y => (y.ways || [y]).some(w => w.name === si.dataset.signin)); return startSignIn(A, si, { agent, name: si.dataset.signin, label: x?.title || si.dataset.signin }, () => render(A, r, el)); }
     const b = e.target.closest('[data-connect]'); if (b) connect(A, agent, list.find(x => x.name === b.dataset.connect), () => render(A, r, el));
   };
 }
@@ -71,9 +73,11 @@ function connect(A, agent, app, done, wi = 0) {
     const miss = env.filter(v => !vals[v.name]);
     d.querySelectorAll('.field').forEach(f => f.classList.remove('bad'));
     if (miss.length) { miss.forEach(v => { const f = d.querySelector(`[name="${v.name}"]`).closest('.field'); f.classList.add('bad'); f.querySelector('.field-msg').textContent = 'Paste it first.'; }); return; }
+    // the sign-in tab opens on the click itself: opened after the wait, the browser would block it
+    const tab = e.auth_type === 'oauth' ? window.open('about:blank', '_blank') : null;
     const j = await A.act(b, () => direct ? A.h('/mcp/servers', agent, { method: 'POST', body: { name: e.name, url: e.url, auth: e.auth_type === 'oauth' ? 'oauth' : 'header' } }) : A.h('/mcp/catalog/install', agent, { method: 'POST', body: { name: e.name, env: vals, enable: true } }), `${e.title || e.name} connected.`);
-    if (j === undefined) return;
-    if (e.auth_type === 'oauth') { const s = await A.ui('/mcp/start-signin', { body: { agent, name: e.name } }).catch(() => null); if (s?.url) window.open(s.url, '_blank', 'noopener'); }
+    if (j === undefined) { tab?.close(); return; }
     A.closeDrawer?.(); done();
+    if (e.auth_type === 'oauth') startSignIn(A, null, { agent, name: e.name, label: app.title || e.title || e.name, tab }, done);
   };
 }

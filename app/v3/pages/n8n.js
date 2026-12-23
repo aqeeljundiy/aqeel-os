@@ -4,6 +4,7 @@
 // Data (old front end n8n-page.js): GET /ui/n8n/status?agent=default ({reach, ready, base, user}); GET /ui/n8n/spaces
 // ({spaces: agent, name, email, workflows, shared}, agents, canEdit, partial); POST /ui/n8n/share {space, agent, on};
 // POST /ui/n8n/base {url}; POST /ui/n8n/owner {email, password}; POST /ui/n8n/open {agent} or {owner: true} ({url}).
+// The new version (23 Dec 2026): the spaces first, the open space and the connection on the right; on a phone All Workflows is under the list.
 // Sharing is on or off, so the board's middle level ("Can find its workflows") has no server side and is left out.
 import { icon } from '../icons.js';
 import { esc, n0, words } from '../fmt.js';
@@ -62,7 +63,7 @@ export async function render(A, r, el) {
   }
 
   // ---------- connected ----------
-  if (admin) A.bar(barBtns(A, [{ label: 'All Workflows', icon: 'external', act: 'all' }]));
+  if (admin && !A.phone()) A.bar(barBtns(A, [{ label: 'All Workflows', icon: 'external', act: 'all' }]));
   try { sp = await A.ui('/n8n/spaces'); } catch (e) { if (r.alive()) el.innerHTML = failBox('the n8n spaces', e); return; }
   if (!r.alive()) return;
   const spaces = arr(sp, 'spaces'), canEdit = sp.canEdit !== false && admin;
@@ -70,22 +71,23 @@ export async function render(A, r, el) {
   const nm = s => s.name || `${A.agentName(s.agent)}'s space`;
   const users = s => [s.agent, ...(s.shared || []).filter(a => a !== s.agent)];
   let gone = false;
-  const panel = s => `<div class="card"><div class="card-head"><div class="two" style="flex:1"><h3>${esc(nm(s).replace(/\.?$/, '.'))}</h3><small>${esc(`${s.workflows == null ? 'Workflows not counted yet' : n0(s.workflows) + (s.workflows === 1 ? ' workflow' : ' workflows')}, owned by ${A.agentName(s.agent)}`)}</small></div>${A.phone() ? '' : `<button class="icbtn" type="button" data-act="x" aria-label="Close">${icon('x')}</button>`}</div>
-      ${kvCard([['Belongs to', esc(A.agentName(s.agent))], s.email ? ['n8n login', esc(s.email)] : null])}
-      <div class="card-body au-form"><p class="au-txt">${esc(`Who may use ${nm(s)}.`)}</p>
+  const countOf = s => (s.workflows == null ? 'Workflows not counted yet' : n0(s.workflows) + (s.workflows === 1 ? ' workflow' : ' workflows'));
+  const panel = s => `<div class="card"><div class="card-head"><div class="two" style="flex:1"><h3>${esc(nm(s).replace(/\.?$/, '.'))}</h3><small>${esc(countOf(s))}</small></div><button class="icbtn" type="button" data-act="x" aria-label="Close">${icon('x')}</button></div>${panelBody(s)}</div>`;
+  const panelBody = s => `${kvCard([['Belongs to', esc(A.agentName(s.agent))], s.email ? ['n8n login', esc(s.email)] : null])}
+      <div class="card-body au-form"><p class="au-txt">${esc(`Who can use ${nm(s)}.`)}</p>
         <div>${users(s).map(a => `<div class="au-row" style="padding-left:0;padding-right:0">${A.av(a, 24)}<span class="two"><span>${esc(A.agentName(a))}</span><small>${a === s.agent ? 'Its own space' : 'Can find and run its workflows'}</small></span>${a !== s.agent && canEdit ? `<button class="btn btn-ghost btn-sm" type="button" data-level="${esc(a)}" aria-haspopup="menu">${esc('Can use it')}${icon('down')}</button>` : ''}</div>`).join('')}</div>
-        <div class="au-acts">${canEdit && A.agents.some(a => !users(s).includes(a)) ? `<button class="btn btn-sm" type="button" data-act="give">${icon('plus')}<span>Give it to another agent</span>${icon('down')}</button>` : ''}${btn('Open in n8n', { kind: 'ghost', cls: 'btn-sm', icon: 'external', attrs: `data-open="${esc(s.agent)}"` })}</div></div></div>`;
+        <div class="au-acts">${canEdit && A.agents.some(a => !users(s).includes(a)) ? `<button class="btn btn-sm" type="button" data-act="give">${icon('plus')}<span>Give It to Another Agent</span>${icon('down')}</button>` : ''}${btn('Open in n8n', { cls: 'btn-sm', icon: 'external', attrs: `data-open="${esc(s.agent)}"` })}</div></div>`;
   const draw = () => {
     const cur = spaces.find(s => s.agent === pick);
-    el.innerHTML = `<div class="head"><h2>${spaces.length ? 'Every agent has its own n8n space.' : 'n8n is connected, and no space is ready yet.'}</h2><p>aqeelOS is connected to n8n, so each agent can find and run the workflows in its space.${spaces.length ? ' Click a row to see who can use it and to give it to other agents.' : ''}</p></div>
+    el.innerHTML = `<div class="head"><h2>${spaces.length ? 'Every agent has its own n8n space.' : 'n8n is connected, and no space is ready yet.'}</h2><p>Each agent can find and run the workflows in its space.${spaces.length ? ' Click a row to see who can use it and to give it to other agents.' : ''}</p></div>
       ${gone ? `<div class="au-banner" data-tone="neg">${icon('warn')}<span>That n8n space is gone. Reload the page.</span><button class="btn btn-sm" type="button" data-act="reload">Reload</button></div>` : ''}
       ${sp.partial ? `<div class="au-banner">${icon('warn')}<span>Some spaces did not answer, so their counts are missing.</span></div>` : ''}
       <div class="au-grid"><div class="au-col">
-        <div class="card"><div class="card-head">${brandLogo('n8n', 24)}<h3>The connection.</h3>${tag('Connected', 'pos')}</div>${kvCard([['Address', esc(st.base || '')], ['n8n account', esc(st.user ? `Signed in as ${st.user}.` : 'Signed in.'), admin ? btn('Change', { cls: 'btn-sm', act: 'owner' }) : '']])}</div>
         <div class="card"><div class="card-head"><h3>Spaces.</h3>${spaces.length ? `<span class="card-note">${esc(`${n0(spaces.length)} ${spaces.length === 1 ? 'space' : 'spaces'}, ${n0(total)} ${total === 1 ? 'workflow' : 'workflows'}`)}</span>` : ''}</div>
-          ${spaces.length ? `<div class="tbl-wrap"><table class="tbl au-stack"><thead><tr><th>Space</th><th class="au-ph-hide">Belongs to</th><th>Who can use</th><th class="end">Workflows</th></tr></thead><tbody>${spaces.map(s => `<tr data-space="${esc(s.agent)}" tabindex="0"${s.agent === pick ? ' class="on"' : ''}><td class="st-main">${esc(nm(s).replace(/\.?$/, '.'))}</td><td class="au-ph-hide">${esc(A.agentName(s.agent))}</td><td class="st-full st-sub st-below">${A.phone() ? 'Used by ' : ''}${esc(users(s).map(A.agentName).join(', '))}</td><td class="end">${s.workflows == null ? '<span class="muted">Not counted yet</span>' : n0(s.workflows) + (A.phone() ? (s.workflows === 1 ? ' workflow' : ' workflows') : '')}</td></tr>`).join('')}</tbody></table></div><div class="card-foot"><span class="card-note">A new agent gets its own space within a few minutes.</span></div>`
+          ${spaces.length ? `<div class="tbl-wrap"><table class="tbl au-stack"><thead><tr><th>Space</th><th class="au-ph-hide">Belongs to</th><th>Who can use</th><th class="end">Workflows</th></tr></thead><tbody>${spaces.map(s => `<tr data-space="${esc(s.agent)}" tabindex="0"${s.agent === pick ? ' class="on"' : ''}><td class="st-main">${esc(nm(s).replace(/\.?$/, '.'))}</td><td class="au-ph-hide">${esc(A.agentName(s.agent))}</td><td class="st-full st-sub st-below">${A.phone() ? 'Used by ' : ''}${esc(users(s).map(A.agentName).join(', '))}</td><td class="end">${s.workflows == null ? '<span class="muted">Not counted yet</span>' : n0(s.workflows) + (A.phone() ? (s.workflows === 1 ? ' workflow' : ' workflows') : '')}</td></tr>`).join('')}</tbody></table></div><div class="card-foot"><span class="card-note">A new agent gets its own space within a few minutes.</span></div>${admin && A.phone() ? `<div class="card-foot">${btn('All Workflows', { icon: 'external', act: 'all', cls: 'au-wide' })}</div>` : ''}`
             : `<div class="card-body"><p class="au-txt muted">A new agent gets its own space within a few minutes.</p></div>`}</div>
-      </div><div class="au-col">${cur && !A.phone() ? `<p class="au-sub">The space panel.</p>${panel(cur)}` : ''}</div></div>`;
+      </div><div class="au-col au-n8-side">${cur && !A.phone() ? panel(cur) : ''}
+        <div class="card"><div class="card-head">${brandLogo('n8n', 24)}<h3>The connection.</h3>${st.reach?.ok === false ? tag('Not reached', 'cau') : tag('Working', 'pos')}</div>${kvCard([['Address', esc(st.base || '')], ['n8n account', esc(st.user ? `Signed in as ${st.user}.` : 'Signed in.'), admin ? btn('Change', { cls: 'btn-sm', act: 'owner' }) : '']])}</div></div></div>`;
   };
   draw();
   const share = async (s, a, on, b) => {
@@ -95,9 +97,10 @@ export async function render(A, r, el) {
     A.toast(on ? `${A.agentName(a)} can use ${nm(s)} now.` : `${A.agentName(a)} can no longer use ${nm(s)}.`);
     show();
   };
-  const show = () => { if (!A.phone()) { draw(); return; } const s = spaces.find(x => x.agent === pick); if (!s) return; A.drawer({ title: esc(nm(s).replace(/\.?$/, '.')), body: panel(s).replace(/^<div class="card">/, '<div>'), onClose: () => { pick = null; } }); };
+  const show = () => { if (!A.phone()) { draw(); return; } const s = spaces.find(x => x.agent === pick); if (!s) return; A.drawer({ title: esc(nm(s).replace(/\.?$/, '.')), sub: esc(countOf(s)), body: `<div class="au-sheet">${panelBody(s)}</div>`, onClose: () => { pick = null; } }); };
   const onClick = async e => {
     const t = e.target, act = t.closest('[data-act]')?.dataset.act;
+    if (act === 'all') { open({ owner: true }, t.closest('button')); return; }
     if (act === 'x') { pick = null; draw(); return; }
     if (act === 'reload') { gone = false; render(A, r, el); return; }
     if (act === 'owner') { const v = await A.form({ title: 'Change the n8n account.', sub: 'aqeelOS signs in to n8n with this account to make and share spaces.', yes: 'Save', fields: [{ name: 'email', label: 'n8n account email', value: st.user || '', required: true }, { name: 'password', label: 'n8n account password', type: 'password', required: true }] }); if (v && await A.act(null, () => A.ui('/n8n/owner', { body: v }), 'Saved.') !== undefined) render(A, r, el); return; }

@@ -3,9 +3,23 @@
 // (the person `u` is already signed in and the x-hui header already checked) and it answers true when it handled the request.
 import {writeStore} from './store.mjs';
 import {readFile,stat,rename,readdir} from 'node:fs/promises';
-import {withFlock,readConfig,editEnv} from './agentops.mjs';
+import {withFlock,readConfig,editEnv,homeOf} from './agentops.mjs';
 import path from 'node:path';
 import {parseEnv,setEnvLine,channelWho,globalWho,removePerson,engineChange,approvedWithout} from './allowlist.mjs';
+// Test the Token (23 Dec 2026): asks the service itself who a token belongs to, with calls that read only, so nothing is saved, sent or logged.
+// Only the three services with such a call; the token goes to its own service and nowhere else, and never into an error (fetch puts the address,
+// and Telegram's address holds the token, in some of its messages).
+const TOKEN_LOOKS={telegram:/^\d+:[A-Za-z0-9_-]{30,}$/,slack:/^xoxb-[\w-]{10,}$/,discord:/^[\w.-]{50,}$/};
+async function whoseToken(pf,token,app){const ask=(url,o={})=>fetch(url,{redirect:'error',...o,signal:AbortSignal.timeout(15000)}).then(async r=>({status:r.status,j:await r.json().catch(()=>({}))}));
+ const no=message=>({ok:false,message}),busy=(n,s)=>no(s===429||s>=500?n+' is not answering right now. Try again in a moment.':n+' refused the token. Copy it again and paste the whole of it.');
+ try{
+  if(pf==='telegram'){const {status,j}=await ask('https://api.telegram.org/bot'+token+'/getMe');return j.ok?{ok:true,account:'@'+j.result?.username,message:'The token works. The bot is @'+j.result?.username+'.'}:busy('Telegram',status)}
+  if(pf==='discord'){const {status,j}=await ask('https://discord.com/api/v10/users/@me',{headers:{authorization:'Bot '+token}});return j.id?{ok:true,account:j.username||'',message:'The token works. The bot is '+j.username+'.'}:busy('Discord',status)}
+  const slack=(m,t)=>ask('https://slack.com/api/'+m,{method:'POST',headers:{authorization:'Bearer '+t}});
+  const b=await slack('auth.test',token);if(!b.j.ok)return b.status===429||b.status>=500?busy('Slack',b.status):no('Slack refused the bot token. Copy it again and paste the whole of it.');
+  if(app){const a=await slack('apps.connections.open',app);if(!a.j.ok)return a.status===429||a.status>=500?busy('Slack',a.status):no('The bot token works, but Slack refused the app token. It needs Socket Mode and connections:write.')}
+  return {ok:true,account:b.j.team||'',message:(app?'Both tokens work':'The bot token works')+(b.j.team?'. The workspace is '+b.j.team:'')+'.'}}
+ catch{return no(({telegram:'Telegram',discord:'Discord'}[pf]||'Slack')+' did not answer, so the token is not checked. Try again in a moment.')}}
 export function createChannelsRoutes({ADDED_FILE,DASH,DASH_TOKEN,HERMES_HOME,NAMES,PERSON_HELP,approvePerson,attention,channelAttention,checkChannel,editAdded,envQueue,links,listAllProfiles,pairingDir,pausedLoad,pausedSave,personId,platCache,platformsCached,readBody,relay,restartGateway,samePerson,send,stopBridges,syncNotifyTool,users,waLinking,waMapping,waPrepOff}){
  return async function handle(req,res,p,url,u){
    // approve a person on one of an agent's channels before they message it (admins, or members who may edit that agent)
@@ -22,6 +36,28 @@ export function createChannelsRoutes({ADDED_FILE,DASH,DASH_TOKEN,HERMES_HOME,NAM
     let how;try{how=await approvePerson(ag,pf,id,name)}catch(e){return send(res,500,{error:e.message}),true}
     await editAdded(all=>{all[ag+'|'+pf+'|'+id]={by:u.name||u.id,name,note,t:Date.now()}}).catch(e=>console.warn('approvals added: the mark was not saved:',e.message));
     console.log('approved by hand on',ag,pf,'('+how+') by',u.name||u.id);return send(res,200,{ok:true,id}),true}
+   // Decline one person who waits (23 Dec 2026): the engine can only clear everybody, so their entry is taken out of this agent's own waiting list,
+   // under the store's lock, every other entry kept as it is. They are not told and may ask again. The engine reads the file fresh; its answer
+   // is what counts, so "declined" is only said once it no longer lists them. Admins, or members who may edit that agent, as for approving.
+   if(p==='/ui/channels/decline-person'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const ag=String(b.agent||''),pf=String(b.platform||''),id=String(b.id??'').trim(),base=ag.split('--')[0];
+    if(ag.startsWith('.')||!(await listAllProfiles()).includes(ag))return send(res,400,{error:'Unknown agent.'}),true;
+    if(!users.isAdmin(u)&&users.gate(u,'/hapi/profiles/'+base+'/soul','PUT',new URLSearchParams(),base)!==null)return send(res,403,{error:'You can only answer people who wait for agents you may edit.'}),true;
+    if(!/^[a-z0-9_]{1,40}$/.test(pf)||!id||id.length>200)return send(res,400,{error:'Say who to decline.'}),true;
+    const home=homeOf(ag),pdir=pairingDir(home),f=path.join(pdir,pf+'-pending.json');let gone=0;
+    try{await envQueue(path.join(home,'.env'),()=>withFlock(path.join(pdir,'.lock'),async()=>{let d;try{d=JSON.parse(await readFile(f,'utf8'))}catch(e){if(e.code==='ENOENT')return;throw new Error('The waiting list could not be read, so it was left as it is.')}
+     if(!d||typeof d!=='object'||Array.isArray(d))throw new Error('The waiting list is not in the expected form, so it was left as it is.');
+     const kept=Object.fromEntries(Object.entries(d).filter(([,v])=>String(v?.user_id??'')!==id));gone=Object.keys(d).length-Object.keys(kept).length;if(gone)await writeStore(f,JSON.stringify(kept,null,2),{mode:0o600})},10))}
+    catch(e){return send(res,500,{error:e.message}),true}
+    const now=await fetch(DASH.origin+'/api/pairing?profile='+encodeURIComponent(ag),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(20000)}).then(r=>r.ok?r.json():null).catch(()=>null);
+    if(now&&(now.pending||[]).some(x=>x.platform===pf&&String(x.user_id)===id))return send(res,502,{error:'The engine still lists this person, so they were not declined. Try again in a moment.'}),true;
+    if(!now&&!gone)return send(res,502,{error:'The engine did not answer, so nobody was declined. Try again in a moment.'}),true;
+    console.log('declined on',ag,pf,'by',u.name||u.id);return send(res,200,{ok:true,already:!gone}),true}
+   // adding a channel is for admins (as the page says), so testing its token is too
+   if(p==='/ui/channels/test-token'&&req.method==='POST'){if(!users.isAdmin(u))return send(res,403,{error:"Only admins can test a channel's token."}),true;
+    let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const pf=String(b.platform||''),token=String(b.token||'').trim(),app=pf==='slack'?String(b.app||'').trim():'';
+    if(!TOKEN_LOOKS[pf])return send(res,400,{error:'This kind of channel has no token that can be tested before it is saved.'}),true;
+    if(!TOKEN_LOOKS[pf].test(token)||(app&&!/^xapp-[\w-]{10,}$/.test(app)))return send(res,400,{error:'That does not look like a whole token. Copy it again and paste all of it.'}),true;
+    return send(res,200,await whoseToken(pf,token,app)),true}
    /* Who can message (1-2 Nov 2026): read straight from the agent's own .env, config.yaml, pairing store and WhatsApp
       lid-mapping files, never from the 10-minute platforms cache (allowlist.mjs decides; it matches the engine and the
       WhatsApp bridge). GET: per channel the people who may message (one row per person, every alias; groups apart) and
