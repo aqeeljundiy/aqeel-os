@@ -4,7 +4,7 @@
 // New version 23 Dec 2026: each day starts with what went wrong and its repair, and the four kinds are chips beside the search.
 // Data (old front end activity-page.js; server news.mjs): /ui/activity {items:[{t,title,text,count,since,go,kind,icon}]}.
 import { icon } from '../icons.js';
-import { esc, clock, words, listWords, alone, plural } from '../fmt.js';
+import { esc, clock, listWords, alone, plural } from '../fmt.js';
 import { head, empty, skHead, sk, btn, scopes, tryAgain } from '../ui.js';
 import { lower } from './lib.js';
 import { box, lead } from './system-lib.js';
@@ -74,7 +74,7 @@ export async function render(A, r, el) {
     if (!found.length) { at.innerHTML = `<section class="card">${empty(q ? `Nothing matches “${esc(q)}”` : 'Nothing of this kind', 'Try another word, or show every kind', 'search', '', btn('Show Everything', { attrs: 'id="a-all"' }))}</section>`; at.querySelector('#a-all').onclick = () => { q = ''; kind = 'all'; draw(); }; return; }
     const groups = []; for (const x of found) { const d = dayOf(x.t); (groups.find(g => g[0] === d) || (groups.push([d, []]), groups[groups.length - 1]))[1].push(x); }
     first = true;
-    at.innerHTML = groups.map(([d, l]) => box(d, `<div class="rows sy-act">${problemsFirst(l).map(row).join('')}</div>`, { flush: true, right: `<span class="sy-dim sy-r">${l.length === 1 ? 'One event' : words(l.length) + ' events'}</span>` })).join('');
+    at.innerHTML = groups.map(([d, l]) => box(d, `<div class="rows sy-act">${problemsFirst(l).map(row).join('')}</div>`, { flush: true, right: `<span class="sy-dim sy-r">${plural(l.length, 'event')}</span>` })).join('');
   };
   let first = true; // only the newest repair is the dark button
   const row = x => {
@@ -82,7 +82,7 @@ export async function render(A, r, el) {
     const more = raw ? `<div class="sy-more"><div class="sy-log">${esc(x.text)}</div></div>` : '', details = raw ? btn('Details', { attrs: 'data-fold aria-expanded="false"' }) : '';
     if (k === 'fail') {
       const need = x.job ? null : channelNeed(A, x, health), fixes = x.job ? (x.job.id ? scheduleFix(A, x.job.agent, x.job.id, x.job.error) : []) : need?.fix ? [need.fix] : [];
-      const say = need ? need.say : raw ? 'It hit an error' : alone(x.text || ''), open = !fixes.length && href ? btn('Open', { href }) : '';
+      const say = need ? alone(need.say) : raw ? 'It hit an error' : alone(x.text || ''), open = !fixes.length && href ? btn('Open', { href }) : '';
       // on a phone the repair comes first, beside a wide screen's edge it stands last
       const acts = fixes.map((f, i) => { const dark = !i && first; if (dark) first = false; return fixBtn(f, dark); }), all = [...acts, open, details].filter(Boolean);
       return `<div class="r sy-bad">${lead('warn', x.job ? 'neg' : 'cau')}<span class="two"><span>${esc(alone(x.title))}</span>${say ? `<small>${esc(say)}</small>` : ''}</span><span class="num">${esc(times)}</span>${all.length ? `<span class="nd-acts">${(A.phone() ? all : all.reverse()).join('')}</span>` : ''}</div>${more}`;

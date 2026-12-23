@@ -249,7 +249,7 @@ async function admin(A, r, el) {
       </div>`) : setErr ? failBox('the Help settings', setErr) : '';
     const repCard = card('Share a support report', `<div class="hp-rows">
         <div class="hp-row"><span class="hp-k">What it holds</span><div class="hp-v"><span>The logs of the last few hours, the settings and every version. It goes to whoever helps you.</span></div></div>
-        <div class="hp-row"><span class="hp-k">Hide keys</span><div class="hp-v hp-inline"><span>Keys and passwords are blanked out before upload.</span>${toggle(redact, 'id="hsRedact"', 'Hide keys')}</div></div>
+        <div class="hp-row"><span class="hp-k">Hide keys</span><div class="hp-v hp-inline"><span>Keys and passwords are blanked out before upload</span>${toggle(redact, 'id="hsRedact"', 'Hide keys')}</div></div>
         <div class="hp-row"><span class="hp-k">Link</span><div class="hp-v"><span>It deletes itself after 6 hours</span><small>Anyone with the link can read the report until then</small></div></div>
       </div>`, { foot: `<span></span>${btn(making ? 'Making the Report' : 'Make Report', { act: 'hs-report', attrs: making ? 'disabled' : '' })}` });
     const out = report ? card('The report is uploaded', `${Object.entries(report.urls || {}).map(([l, u]) => `<div class="hp-link"><span class="hp-k">${esc(l)}</span><code>${esc(u)}</code><button class="icbtn" type="button" data-copy="${esc(u)}" aria-label="Copy the link">${icon('copy')}</button></div>`).join('')}
@@ -274,7 +274,7 @@ async function admin(A, r, el) {
         // Resolve asks once, with room for an answer in the admin's own words. If it could not be saved, the words are still there
         const who = t.who || 'the sender'; let answer = '';
         for (;;) {
-          const v = await A.form({ title: 'Resolve this ticket?', sub: `${alone(t.what)} ${who.replace(/^./, c => c.toUpperCase())} sees it in Help as resolved`, fields: [{ name: 'answer', label: `Answer for ${who}, if you want to add one`, type: 'textarea', rows: 3, value: answer, placeholder: `Say what you did, or what ${who} should do next` }], yes: 'Resolve' });
+          const v = await A.form({ title: 'Resolve this ticket?', sub: `${sentence(t.what)} ${who.replace(/^./, c => c.toUpperCase())} sees it in Help as resolved.`, fields: [{ name: 'answer', label: `Answer for ${who}, if you want to add one`, type: 'textarea', rows: 3, value: answer, placeholder: `Say what you did, or what ${who} should do next` }], yes: 'Resolve' });
           if (!v) return; answer = v.answer.trim();
           res = await decide({ how: 'done', ...(answer ? { answer } : {}) }, answer ? `Resolved. ${who.replace(/^./, c => c.toUpperCase())} sees your answer in Help.` : 'Resolved. They see it in Help.');
           if (res !== undefined || !answer) break;

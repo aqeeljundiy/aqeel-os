@@ -6,7 +6,7 @@
 // <home>/memories, /hapi/files/upload-stream to write, /hapi/memory/reset {target}, /hapi/memory and
 // /hapi/memory/provider, /hapi/memory/providers/<n>/config|setup, /hapi/dashboard/plugins/hub and plugin-providers.
 import { icon } from '../icons.js';
-import { esc, ago, bytes, alone, plural } from '../fmt.js';
+import { esc, ago, bytes, alone, plural, sentence } from '../fmt.js';
 import { head, tag, btn, icbtn, card, empty, sk, skHead, skLines, stateCard, tryAgain } from '../ui.js';
 import { arr, Count } from './lib.js';
 import { brandLogo } from '../cues.js';
@@ -66,9 +66,9 @@ export async function render(A, r, el) {
       const ps = arr(mem, 'providers'), act = mem?.active || '';
       // On or Off; what still has to happen first is a sentence beside it, not a second tag
       const first = p => (p.name === act || p.status === 'ready' ? '' : p.status === 'needs_config' ? ' It needs a key first' : ' It is not installed yet'), OFF = tag('Off', 'grey');
-      const row = (key, ttl, sub, tags, acts) => `<div class="r">${brandLogo(key, 32, key ? 'sparkle' : 'doc')}<span class="two"><span>${esc(ttl)}</span><small>${esc(sub)}</small></span><span class="ag-acts">${tags}${acts}</span></div>`;
+      const row = (key, ttl, sub, tags, acts) => `<div class="r">${brandLogo(key, 32, key ? 'sparkle' : 'doc')}<span class="two"><span>${esc(ttl)}</span><small>${esc(alone(sub))}</small></span><span class="ag-acts">${tags}${acts}</span></div>`;
       return card('Memory provider', `<div class="rows">${row('', 'Built in', 'The notes above, kept in files on the AI box', act ? OFF : tag('On', 'pos'), act ? `<button class="btn btn-sm" type="button" data-use="">Use It</button>` : '')}
-        ${ps.map(p => row(p.name, alone(pretty(p.name)), ((p.description ? alone(p.description) : '') + first(p)).trim(), p.name === act ? tag('On', 'pos') : OFF, p.name === act ? `<button class="btn btn-sm" type="button" data-setup="${esc(p.name)}">Settings</button>` : p.status === 'ready' ? `<button class="btn btn-sm" type="button" data-use="${esc(p.name)}">Use It</button>` : `<button class="btn btn-sm" type="button" data-setup="${esc(p.name)}">Set Up</button>`)).join('')}</div>`, { flush: true, right: '<span class="card-note">Another memory works next to the notes</span>' });
+        ${ps.map(p => row(p.name, alone(pretty(p.name)), ((p.description ? sentence(p.description) : '') + first(p)).trim(), p.name === act ? tag('On', 'pos') : OFF, p.name === act ? `<button class="btn btn-sm" type="button" data-setup="${esc(p.name)}">Settings</button>` : p.status === 'ready' ? `<button class="btn btn-sm" type="button" data-use="${esc(p.name)}">Use It</button>` : `<button class="btn btn-sm" type="button" data-setup="${esc(p.name)}">Set Up</button>`)).join('')}</div>`, { flush: true, right: '<span class="card-note">Another memory works next to the notes</span>' });
     };
     const ctxHtml = () => {
       const pv = hub?.providers; if (!pv) return '';

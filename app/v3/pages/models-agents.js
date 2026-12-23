@@ -262,7 +262,7 @@ export async function picturesTab({ A, r, el, tabs }) {
         <label class="field" for="mdTn"><span>Name</span><input class="input" id="mdTn" value="${esc(t.name || '')}" placeholder="Second opinion" autocomplete="off"></label>
         <div class="field"><span>Models that answer</span><div class="md-chips" id="mdChips"></div><button class="txtbtn md-addm" type="button" id="mdAddM">${icon('plus')}<span>Add a Model</span></button></div>
         <div class="field"><span>Writes the answer</span><div id="mdAgg"></div></div>
-        <div class="md-inline md-def"><span>The default team for new chats.</span>${toggle(isDef, 'id="mdDef"', 'The default team for new chats')}</div>
+        <div class="md-inline md-def"><span>The default team for new chats</span>${toggle(isDef, 'id="mdDef"', 'The default team for new chats')}</div>
         <p class="md-bad" id="mdTErr" role="alert"></p></div>`,
       foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn btn-dark" type="button" id="mdTGo">Save Team</button>' });
     const ok = () => !!dr.querySelector('#mdTn').value.trim() && t.reference_models.length >= 2 && !!t.aggregator?.model;

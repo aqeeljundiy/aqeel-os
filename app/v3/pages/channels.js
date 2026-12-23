@@ -12,7 +12,7 @@
 // not start says so; the rule of a channel has one name everywhere; one person can be declined (POST /ui/channels/decline-person); a token is
 // tested without saving it (POST /ui/channels/test-token), only Save turns a channel on.
 import { icon } from '../icons.js';
-import { esc, dmy, ago, plural, words, wordsLow, listWords, alone } from '../fmt.js';
+import { esc, dmy, ago, plural, words, wordsLow, listWords, alone, sentence } from '../fmt.js';
 import { head, card, btn, tag, table, empty, kv, note, skHead, skLines, field, steps, avatar, stateCard, saveBar, fold } from '../ui.js';
 import { Count, each, bar, dot } from './lib.js';
 import { chLogo, KINDS, GROUPS, groupOf, kindName } from '../cues.js';
@@ -41,7 +41,7 @@ const ruleWord = w => RULES.find(([k]) => k === ruleKey(w))[1];
 const isDown = c => !c.paused && STATE(c.state) === 'fail';
 // what is wrong with a channel, in the words Agents uses, then the engine's own reason
 const downWord = (c, nm) => (c.needs_link ? `${nm} logged out` : `${nm} is down`);
-const downWhy = (c, nm) => `${nm} is ${c.needs_link ? 'logged out' : 'not connected'}, so messages sent there get no answer${c.error || c.identity_error ? ' ' + alone(c.error || c.identity_error) : ''}`;
+const downWhy = (c, nm) => `${nm} is ${c.needs_link ? 'logged out' : 'not connected'}, so messages sent there get no answer${c.error || c.identity_error ? '. ' + sentence(c.error || c.identity_error) : ''}`;
 const stateOf = (c, nm) => (c.paused ? tag('Paused', 'grey') : c.state === 'pending_restart' ? tag('Restart needed', 'cau') : isDown(c) ? tag(downWord(c, nm), 'cau') : { on: tag('Working', 'pos'), wait: tag('Starting', 'blue'), off: tag('Off', 'grey') }[STATE(c.state)]);
 // the people who wait for an OK, for every agent this person may edit; null when an agent did not answer
 const pendingOf = (A, ags) => each(ags, a => A.h('/pairing', a)).then(got => ags.flatMap(a => (got[a]?.pending || []).map(p => ({ ...p, agent: a }))));
@@ -115,7 +115,7 @@ async function listView(A, r, el, tabs) {
   const nW = all ? waiting.length : 0, waitSay = nW ? `${plural(nW, 'person', 'people')} ${nW === 1 ? 'waits' : 'wait'} for your answer` : '';
   const title = down.length ? `${plural(down.length, 'channel')} ${down.length === 1 ? 'is' : 'are'} down` : waitSay || (all ? `${plural(all, 'channel')} ${all === 1 ? 'reaches' : 'reach'} your agents` : 'No channels yet');
   const line = down.length ? waitSay : nW ? `${nW === 1 ? 'Someone wants' : 'They want'} to message an agent` : all ? '' : 'Each channel belongs to 1 agent';
-  const how = all ? 'Each channel belongs to one agent. Open a row to see its account, who can send to it and what to do when it stops.' : 'A channel is a place people write to an agent, like Telegram or WhatsApp. Each channel belongs to one agent.';
+  const how = all ? 'Each channel belongs to 1 agent. Open a row to see its account, who can send to it and what to do when it stops.' : 'A channel is a place people write to an agent, like Telegram or WhatsApp. Each channel belongs to 1 agent.';
   const asks = p => `${personName(p)} wants to message ${A.agentName(p.agent)}`;
   const fixHref = c => `${base}/add/${encodeURIComponent(c.id)}/${encodeURIComponent(baseOf(c.agent))}`;
   const needs = [...down.map((c, i) => { const nm = pfName(c.id, c.name); return { tone: 'cau', icon: 'warn', title: `${possessive(A.agentName(baseOf(c.agent)))} ${downWord(c, nm)}`, text: downWhy(c, nm), acts: A.isAdmin() ? fixBtn({ label: 'Reconnect', href: fixHref(c) }, !i) : '' }; }),
@@ -135,7 +135,7 @@ async function listView(A, r, el, tabs) {
       return { a: `data-kline="${esc(a)}" tabindex="0"${i >= cut ? ' hidden data-more' : ''}`, c: [chCell('kirimdev', 'Kirimdev WhatsApp', a, [l.business || l.persona, l.phone].filter(Boolean).join(', '), kRule(l)), agCell(a), kRule(l),
         kState(l) === 'fail' ? tag('Not working', 'neg') : kState(l) === 'late' ? tag('Messages late', 'cau') : l.paused ? tag('Paused', 'grey') : l.mode === 'live' || !l.mode ? tag('Working', 'pos') : tag(l.mode === 'test' ? 'Testing' : 'Drafts only', 'blue')] };
     })]) : '';
-  const more = all > cut ? `<button class="ch-more" type="button" data-more-btn><span>${esc(`Show ${plural(all - cut, 'more channel')}.`)}</span>${icon('down')}</button>` : '';
+  const more = all > cut ? `<button class="ch-more" type="button" data-more-btn><span>${esc(`Show ${plural(all - cut, 'more channel')}`)}</span>${icon('down')}</button>` : '';
   const foot = none.length && rows.length ? `<span class="card-note">${esc(listWords(none.map(A.agentName)))} ${none.length === 1 ? 'has' : 'have'} no channel yet</span>` : '';
   const counts = id => new Set(rows.filter(c => c.id === id).map(c => baseOf(c.agent))).size;
   // six kinds (audit round 2): the five the engine connects, then Web chat, which every agent has with nothing to set up
@@ -280,7 +280,7 @@ async function whoView(A, r, el, tabs) {
     { flush: true, right: ruleBtn(k),
       foot: PAIR_HELP[c.platform] ? `<button class="txtbtn" type="button" data-add="${k}">${icon('plus')}<span>Add a Person</span></button>` : '' }));
   // the channels with nobody approved yet share one card, a row each (audit 21 Dec: eight identical empty cards)
-  const bareCard = bare.length ? card(esc(`${bare.length === 1 ? 'One channel has' : words(bare.length) + ' channels have'} nobody approved yet`), `<div class="ch-rows">${bare.map(c => { const k = chans.indexOf(c); return line(`${pfIcon(c.platform)}`, esc(`${possessive(A.agentName(c.agent))} ${pfName(c.platform)}`), esc(c.newPeople === 'ignored' ? 'Nobody can message it now' : 'New people ask first'), ruleBtn(k) + (PAIR_HELP[c.platform] ? `<button class="btn" type="button" data-add="${k}">${icon('plus')}<span>Add a Person</span></button>` : '')); }).join('')}</div>`, { flush: true, cls: 'ch-bare' }) : '';
+  const bareCard = bare.length ? card(esc(`${bare.length === 1 ? '1 channel has' : words(bare.length) + ' channels have'} nobody approved yet`), `<div class="ch-rows">${bare.map(c => { const k = chans.indexOf(c); return line(`${pfIcon(c.platform)}`, esc(`${possessive(A.agentName(c.agent))} ${pfName(c.platform)}`), esc(c.newPeople === 'ignored' ? 'Nobody can message it now' : 'New people ask first'), ruleBtn(k) + (PAIR_HELP[c.platform] ? `<button class="btn" type="button" data-add="${k}">${icon('plus')}<span>Add a Person</span></button>` : '')); }).join('')}</div>`, { flush: true, cls: 'ch-bare' }) : '';
   el.innerHTML = head(esc(head1), !waiting.length ? '' : waiting.length === 1 ? 'Someone wants to message an agent' : 'They want to message an agent', 'Approve someone before they write and the agent answers them from their first message. A rule per channel says what happens to people you have not approved.') + ctl(tabs(waiting.length), showing(A, cur === '*' ? '' : cur))
     + (failed.length ? note(esc(`${listWords(failed.map(A.agentName))} did not answer, so ${failed.length === 1 ? 'its' : 'their'} people are missing`), 'warn', 'cau') : '')
     + waitCard + (chans.length ? (chCards.length ? `<div class="grid2 ch-who">${chCards.join('')}</div>` : '') + bareCard : failed.length ? A.fail('who can message your agents', new Error('Not every agent answered')) : card(null, empty('No channel yet', 'Connect a channel first, then choose who may message it', 'forward', 'blue', A.isAdmin() ? btn('Add a Channel', { kind: 'dark', icon: 'plus', href: A.href('channels', 'channels', 'add') }) : '')));

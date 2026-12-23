@@ -55,7 +55,7 @@ async function paint(A, r, el, force) {
   const up = sys.uptime_seconds, since = Number.isFinite(up) ? Date.now() - up * 1000 : NaN;
   const strp = strip(stats([
     { k: 'CPU', v: cpu ? Math.round(sys.cpu_percent) + '% used' : cores || '—', sub: esc(cap([cpu && cores, load].filter(Boolean).join(', '))) },
-    { k: 'RAM', v: mem ? gbOf(mem.used, mem.limit) : gbOf(sm.used, sm.total), sub: mem && isFinite(memPct) ? `${Math.round(memPct * 100)}% of the box's own limit${sm.total ? ` The whole server uses ${gbOf(sm.used, sm.total)}.` : ''}` : 'The whole server', tone: memPct > 0.9 ? 'neg' : memPct > 0.85 ? 'cau' : '' },
+    { k: 'RAM', v: mem ? gbOf(mem.used, mem.limit) : gbOf(sm.used, sm.total), sub: mem && isFinite(memPct) ? `${Math.round(memPct * 100)}% of the box's own limit${sm.total ? `. The whole server uses ${gbOf(sm.used, sm.total)}.` : ''}` : 'The whole server', tone: memPct > 0.9 ? 'neg' : memPct > 0.85 ? 'cau' : '' },
     { k: 'Disk', v: gbOf(dk.used, dk.total), sub: Number.isFinite(dk.free) ? gb(dk.free) + ' free' : '', tone: diskPct > 0.9 ? 'neg' : diskPct > 0.85 ? 'cau' : '' },
     { k: 'Up for', v: upFor(up), sub: Number.isFinite(since) ? 'Since the restart on ' + dm(since) : '' }]));
 
@@ -65,7 +65,7 @@ async function paint(A, r, el, force) {
   const kills = mem && mem.oom_kills;
   const ramBody = bad(box)
     ? empty('The box did not say what uses its RAM', esc(plainErr(box.err, 'The box')), 'cpu', 'cau')
-    : parts.length ? `<div class="bx-meters"><p>Near the limit the box stops the biggest program, often a browser or a reply in progress${kills ? ` It has done that ${kills === 1 ? 'once' : kills === 2 ? 'twice' : kills + ' times'} since the box started.` : ''}</p>${parts.slice(0, 6).map(p => meter(esc(p.name), gb(p.bytes), '', of ? p.bytes / of : 0)).join('')}</div>`
+    : parts.length ? `<div class="bx-meters"><p>Near the limit the box stops the biggest program, often a browser or a reply in progress${kills ? `. It has done that ${kills === 1 ? 'once' : kills === 2 ? 'twice' : kills + ' times'} since the box started.` : ''}</p>${parts.slice(0, 6).map(p => meter(esc(p.name), gb(p.bytes), '', of ? p.bytes / of : 0)).join('')}</div>`
       // no breakdown: show the same total as the RAM tile, and say plainly why there is no list by program
       : sm.total ? `<div class="bx-meters"><p>The box sent only its total, not what each program uses. A list by program needs the box to run aqeelOS under its own memory limit.</p>${meter('In use', gb(sm.used), 'of ' + gb(sm.total), sm.used / sm.total)}${Number.isFinite(sm.available) ? meter('Free', gb(sm.available), '', sm.available / sm.total, 'pos') : ''}</div>`
       : empty('The box did not send its memory parts', 'Read the box again in a minute. aqeelOS reads them from the box\'s memory limit', 'cpu'), ramNote = mem ? gb(mem.limit) + ' of its own' : '';

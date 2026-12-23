@@ -31,7 +31,7 @@ export function agentRows(A, st, { why = {}, ram = {}, full = false } = {}) {
     const still = full ? ` It still answers in this app${a in ram ? ` and uses ${gb(ram[a])} of RAM` : ''}.` : '';
     if (!raw.length) return { kind: 'agent', tone: 'cau', agent: a, title: `${name} is slow to answer`, text: 'It runs, but its engine reports trouble. Health shows what.', acts: restart() + btn('Open Health', { kind: 'dark', href: A.href('system', 'health') }) };
     const web = /^(api_server|webhook)$/.test(raw[0]);
-    return { kind: 'agent', tone: 'cau', agent: a, title: `${own(name)} ${listWords(off)} ${off.length === 1 ? 'is' : 'are'} down`, text: `${cap(listWords(off))} ${off.length === 1 ? 'is' : 'are'} not connected, so messages sent there get no answer${web ? '' : still}`,
+    return { kind: 'agent', tone: 'cau', agent: a, title: `${own(name)} ${listWords(off)} ${off.length === 1 ? 'is' : 'are'} down`, text: `${cap(listWords(off))} ${off.length === 1 ? 'is' : 'are'} not connected, so messages sent there get no answer${web || !still ? '' : '.' + still}`,
       acts: (full ? log('See Log', 'ghost') + (web ? '' : restart('ghost')) : '') + (web ? restart() : btn('Reconnect', { href: A.href('channels', 'channels', 'add', raw[0], a), cls: 'bx-first' })) };
   }).filter(Boolean).sort((x, y) => (y.tone === 'neg') - (x.tone === 'neg'));   // an agent that does not run comes before one that lost a channel
 }
@@ -68,12 +68,12 @@ const all = n => btn(n > 1 ? 'Manage Hooks' : 'Manage Hook', { act: 'hooks' });
 export function hookRows(hooks) {
   const broken = hooks.filter(hookBroken), wait = hooks.filter(h => hookWaits(h) && !hookBroken(h)), out = [];
   if (broken.length) {
-    const h = broken[0], n = broken.length, cmd = n === 1 ? chmodOf(h) : '', say = n === 1 ? 'One shell hook does not work' : `${words(n)} shell hooks do not work`;
+    const h = broken[0], n = broken.length, cmd = n === 1 ? chmodOf(h) : '', say = n === 1 ? '1 shell hook does not work' : `${words(n)} shell hooks do not work`;
     out.push({ kind: 'hook', tone: 'neg', icon: 'terminal', title: say, lead: say, n, text: n === 1 ? `${hookWhen(h)}, the box cannot run ${h.command}. ${cmd ? `Run ${cmd} on the server.` : 'Check on the server that the file exists and may run.'}` : `The box cannot run ${listWords(broken.map(x => x.command))}. Manage Hooks says what to do for each.`,
       acts: cmd ? btn('Copy the Command', { icon: 'copy', attrs: `data-copy="${esc(cmd)}"` }) : all(n) });
   }
   if (wait.length) {
-    const h = wait[0], n = wait.length, say = n === 1 ? 'One shell hook waits for your approval' : `${words(n)} shell hooks wait for your approval`;
+    const h = wait[0], n = wait.length, say = n === 1 ? '1 shell hook waits for your approval' : `${words(n)} shell hooks wait for your approval`;
     out.push({ kind: 'hook', tone: 'cau', icon: 'terminal', title: say, lead: say, n, text: n === 1 ? `${hookWhen(h)}, the box would run ${h.command}` : `The box would run ${listWords(wait.map(x => x.command))}`,
       acts: n === 1 ? btn('Approve', { attrs: hookAttrs(h) }) : all(n) });
   }

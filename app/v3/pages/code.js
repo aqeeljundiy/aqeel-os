@@ -11,7 +11,7 @@
 // /ui/code/download/<os>?check=1, /ui/apps (+ /visibility, /online, /remove, /check, /connect, /visits),
 // /ui/team-folders, /ui/accounts/old-code (+ /import, DELETE /<provider>/<id>).
 import { icon } from '../icons.js';
-import { esc, words, wordsLow, n0, when, dm, clock, listWords, plural } from '../fmt.js';
+import { esc, words, wordsLow, n0, when, dm, clock, listWords, plural, alone } from '../fmt.js';
 import { head, card, tag, btn, icbtn, empty, skLines, skHead, failBox, avatar, table, two } from '../ui.js';
 import { brandLogo } from '../cues.js';
 import { needCard } from './needs.js';
@@ -28,7 +28,7 @@ const pubAt = t => { const w = String(when(t)); return w === clock(t) ? 'today '
 // the page's heading, then the tabs: the title is this tab's own, so it stands above them
 const top = (tabs, title, sub, say, how) => head(title, sub, how) + (say ? `<p class="cd-explain">${say}</p>` : '') + tabs;
 const failedFirst = l => [...l.filter(a => a.status === 'failed'), ...l.filter(a => a.status !== 'failed')];
-const whyNot = a => a.error || 'It stopped while starting';
+const whyNot = a => alone(a.error || 'It stopped while starting');
 // how many apps are in each state, as a sentence: "Two are live, one is publishing and one is offline."
 const inState = (apps, not) => { const n = k => apps.filter(a => a.status === k).length, l = [['live', 'live'], ['building', 'publishing'], ['offline', 'offline']].filter(x => x[0] !== not && n(x[0])).map(([k, w]) => `${wordsLow(n(k))} ${n(k) === 1 ? 'is' : 'are'} ${w}`); return l.length ? listWords(l).replace(/^./, c => c.toUpperCase()) : ''; };
 export function liveTitle(apps) {

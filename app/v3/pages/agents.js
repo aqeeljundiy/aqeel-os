@@ -108,8 +108,9 @@ async function list(A, r, el) {
   const stHtml = x => x.st === ASK ? '<span class="ag-ask" role="status"><span class="ag-spin" aria-hidden="true"></span><span>Asking</span></span>' : tag(x.st[0], x.st[1]);
   const retry = (x, small) => x.st !== NOANS ? '' : small ? icbtn('refresh', 'Try again for ' + A.agentName(x.id), { ring: true, cls: 'ag-retry', attrs: `data-retry="${esc(x.id)}"` })
     : btn('Try Again', { icon: 'refresh', cls: 'btn-sm ag-retry', attrs: `data-retry="${esc(x.id)}"` });
-  // the repair of what is wrong, the one dark button of the card
-  const fix = (x, cls = 'btn-sm') => fixBtn(x.need?.fix, true, cls);
+  // the repair of what is wrong. Only the first one on the page is the dark button (one dark button per page, 23 Dec 2026)
+  let firstFix = '';
+  const fix = (x, cls = 'btn-sm') => fixBtn(x.need?.fix, x.id === firstFix, cls);
   // round 3: every card shows its role line, as the phone rows do
   const descHtml = x => {
     const d = (x.p.description || '').trim();
@@ -120,12 +121,12 @@ async function list(A, r, el) {
     <div class="ag-top">${A.av(x.id, 40, RING[x.st[1]] || '')}<span class="ag-st">${stHtml(x)}</span><span class="grow"></span><span class="ag-rt">${retry(x)}</span>${icbtn('more', 'More for ' + A.agentName(x.id), { attrs: `data-more="${esc(x.id)}" aria-haspopup="menu"` })}</div>
     <div class="ag-name"><a href="${A.href('agents', 'profiles', x.id)}">${esc(A.agentName(x.id))}</a>${x.id === 'default' ? tag('Main agent', 'blue') : ''}</div>
     ${A.agentTitle(x.id) ? `<p class="ag-title">${esc(A.agentTitle(x.id))}</p>` : ''}
-    <div class="ag-desc">${x.need ? `<p class="nd-why">${esc(x.need.say)}</p>` : descHtml(x)}</div>
+    <div class="ag-desc">${x.need ? `<p class="nd-why">${esc(alone(x.need.say))}</p>` : descHtml(x)}</div>
     <div class="ag-foot"><span class="two"><span>${esc(ownerLine(x))}</span>${x.shared ? `<small>${esc(sharedLine(x))}</small>` : ''}</span><span class="nd-acts">${btn('Chat', { icon: 'chat', kind: x.need?.fix ? 'ghost' : '', href: A.href('chat', x.id), cls: 'btn-sm' })}${fix(x)}</span></div>
   </article>`;
   // the list view (board "Agents", 23 Dec 2026): the reason stands on its own line, and every row holds Chat and its repair in the same place
   const rows = l => table([{ l: 'Agent' }, { l: 'Belongs to' }, { l: 'Status' }, { l: '<span class="ag-sr">Actions</span>', end: true }], l.map(x => { const t = A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''); return { a: `data-open="${esc(x.id)}" data-ag="${esc(x.id)}" tabindex="0"`, c: [
-    `<span class="who">${A.av(x.id, 24, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}${x.need && t ? `<span class="ag-role">${esc(t)}</span>` : ''}</span>${x.need || t ? `<small${x.need ? ' class="nd-why"' : ''}>${esc(x.need?.say || t)}</small>` : ''}</span></span>`,
+    `<span class="who">${A.av(x.id, 24, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}${x.need && t ? `<span class="ag-role">${esc(t)}</span>` : ''}</span>${x.need || t ? `<small${x.need ? ' class="nd-why"' : ''}>${esc(alone(x.need?.say || t))}</small>` : ''}</span></span>`,
     esc(ownerName(x)), `<span class="ag-st">${stHtml(x)}</span>`,
     `<span class="nd-acts"><span class="ag-rt">${retry(x)}</span>${btn('Chat', { icon: 'chat', kind: 'ghost', href: A.href('chat', x.id), cls: 'btn-sm' })}${fix(x, 'btn-sm ag-fix')}</span>`] }; }));
   const subLine = x => [A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''), (ownerLine(x) === 'Yours' ? 'yours' : 'belongs to ' + ownerName(x))].filter(Boolean).join(', ');
@@ -155,9 +156,9 @@ async function list(A, r, el) {
     const sc = nMine && nOther ? scopes('agscope', [['all', 'All', all.length], ['mine', 'Mine', nMine], ['shared', 'Shared with me', nOther]], scope) : '';
     const phRows = l => `<section class="card"><div class="rows">${l.map(x => `<a class="r ag-prow" data-ag="${esc(x.id)}" href="${A.href('agents', 'profiles', x.id)}">${A.av(x.id, 40, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}</span><small>${esc(subLine(x))}</small></span><span class="ag-st">${stHtml(x)}</span><span class="ag-rt">${chev(x)}</span></a>`).join('')}</div></section>`;
     // on a phone the ones that need you open up: the reason, its repair and Chat, all 44 px
-    const phNeed = l => `<section class="card"><div class="rows">${l.map(x => `<div class="r nd-prow" data-ag="${esc(x.id)}" data-open="${esc(x.id)}">${A.av(x.id, 40, RING[x.st[1]] || '')}<div class="nd-b"><span class="nd-n"><a href="${A.href('agents', 'profiles', x.id)}">${esc(A.agentName(x.id))}</a><span class="ag-st">${stHtml(x)}</span></span><small>${esc(subLine(x))}</small><span class="nd-why">${esc(x.need.say)}</span><span class="nd-acts">${fix(x, '')}${btn('Chat', { href: A.href('chat', x.id) })}</span></div></div>`).join('')}</div></section>`;
+    const phNeed = l => `<section class="card"><div class="rows">${l.map(x => `<div class="r nd-prow" data-ag="${esc(x.id)}" data-open="${esc(x.id)}">${A.av(x.id, 40, RING[x.st[1]] || '')}<div class="nd-b"><span class="nd-n"><a href="${A.href('agents', 'profiles', x.id)}">${esc(A.agentName(x.id))}</a><span class="ag-st">${stHtml(x)}</span></span><small>${esc(subLine(x))}</small><span class="nd-why">${esc(alone(x.need.say))}</span><span class="nd-acts">${fix(x, '')}${btn('Chat', { href: A.href('chat', x.id) })}</span></div></div>`).join('')}</div></section>`;
     const show = (l, bad) => ph ? (bad ? phNeed(l) : phRows(l)) : view === 'grid' ? `<div class="ag-grid">${l.map(cardHtml).join('')}</div>` : `<section class="card ag-tbl">${rows(l)}</section>`;
-    const bad = shown.filter(x => x.need), good = shown.filter(x => !x.need);
+    const bad = shown.filter(x => x.need), good = shown.filter(x => !x.need); firstFix = bad.find(x => x.need.fix)?.id || '';
     const body = shown.length ? (bad.length ? groupTitle('Needs you') + show(bad, true) + (good.length ? groupTitle('No action needed') : '') : '') + (good.length ? show(good) : '')
       : `<section class="card">${empty(esc(`No agent is called ${qRaw}`), canMake ? 'Check the spelling, or make a new agent' : 'Check the spelling', 'search', null, canMake ? `<div class="empty-act">${btn('New Agent', { icon: 'plus', href: A.href('agents', 'profiles', 'new') })}</div>` : '')}</section>`;
     const find = `<label class="search ag-psearch">${icon('search')}<input type="search" id="ag-q" placeholder="Find an agent" aria-label="Find an agent" value="${esc(qRaw)}" autocomplete="off"></label>`;

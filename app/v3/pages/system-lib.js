@@ -2,7 +2,7 @@
 // dollars; /ui/fx gives the day's rate), a card with a sentence title and a right-hand part, rows inside a card, a side
 // column next to the main one, a dark log box, small selects drawn as buttons that open a menu, and the page loader.
 import { icon } from '../icons.js';
-import { esc, idr, ok, words } from '../fmt.js';
+import { esc, idr, ok, words, alone } from '../fmt.js';
 import { groupTitle, needCard } from './needs.js';
 
 // ---------- money: rupiah by default (the boards), dollars when the person picks them; the choice is kept per browser
@@ -44,7 +44,7 @@ export function logLine(l) {
   const m = LV.exec(l);
   if (!m) return `<div class="sy-ll"><span class="sy-lm">${esc(l)}</span></div>`;
   const lv = m[3], tone = /ERROR|CRITICAL|FATAL/.test(lv) ? 'e' : /WARN/.test(lv) ? 'w' : lv === 'DEBUG' ? 'd' : '';
-  return `<div class="sy-ll${tone ? ' ' + tone : ''}"><span class="sy-lt">${m[2]}</span><span class="sy-lv">${lv === 'WARNING' ? 'WARN' : lv}</span><span class="sy-lc">${esc((m[4] || '').split('.').pop())}</span><span class="sy-lm">${esc(m[5])}</span></div>`;
+  return `<div class="sy-ll${tone ? ' ' + tone : ''}"><span class="sy-lt">${m[2]}</span><span class="sy-lv">${lv === 'WARNING' ? 'WARN' : lv}</span><span class="sy-lc">${esc((m[4] || '').split('.').pop())}</span><span class="sy-lm">${esc(alone(m[5]))}</span></div>`;
 }
 
 // grey lines while a part loads, the boards' "While the history loads"

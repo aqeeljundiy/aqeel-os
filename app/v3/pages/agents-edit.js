@@ -130,6 +130,8 @@ async function identity(c, box) {
   draw();
   const refoot = () => {
     const n = changed(), t = taken(); bar.set(!!n, `${Count(n, 'change')} not saved`);
+    // while there is something to save, Save is the dark button and the repair above is a plain one
+    document.querySelectorAll('.nd-card .btn-dark, .nd-card .nd-was').forEach(b => { b.classList.toggle('btn-dark', !n); b.classList.toggle('nd-was', !!n); });
     const sv = left.querySelector('.savebar [data-save]'); if (sv) sv.disabled = !!t;
     const nf = box.querySelector('[name="name"]').closest('.field'); nf.classList.toggle('bad', !!t); nf.querySelector('.field-msg').textContent = t;
   };
@@ -228,7 +230,7 @@ async function history(c, box) {
   const items = arr(v, 'items'), events = arr(v, 'events'), props = arr(h, 'proposals'), flags = arr(h, 'flags'), vers = arr(h, 'versions');
   const self = () => {
     if (v?._err) return card(`Changes ${esc(c.name)} made to itself`, `<p class="card-note">${esc('They did not load. ' + alone(v._err.message || 'The AI box did not answer'))}</p>`);
-    const rows = [...items.map(x => ({ at: x.at, html: `<div class="r"><span class="ag-date">${esc(dm(x.at))}</span><span class="two"><span>${esc(sentence(x.what || 'Changed itself'))}</span><small>${esc(alone([x.why && sentence(x.why), x.by && `By ${x.by}.`].filter(Boolean).join(' ')))}</small></span>${x.undoneAt || x.state === 'undone' ? tag('Undone', 'grey') : x.undoable && may ? `<button class="btn btn-sm" type="button" data-undo="${esc(x.id)}">Undo</button>` : ''}</div>` })),
+    const rows = [...items.map(x => ({ at: x.at, html: `<div class="r"><span class="ag-date">${esc(dm(x.at))}</span><span class="two"><span>${esc(alone(x.what || 'Changed itself'))}</span><small>${esc(alone([x.why && sentence(x.why), x.by && `By ${x.by}.`].filter(Boolean).join(' ')))}</small></span>${x.undoneAt || x.state === 'undone' ? tag('Undone', 'grey') : x.undoable && may ? `<button class="btn btn-sm" type="button" data-undo="${esc(x.id)}">Undo</button>` : ''}</div>` })),
       ...events.map(x => ({ at: x.at, html: `<div class="r"><span class="ag-date">${esc(dm(x.at))}</span><span class="two"><span>${esc(alone(x.text || 'Put back'))}</span></span>${tag('Put back', 'grey')}</div>` }))].sort((a, b) => b.at - a.at);
     return card(`Changes ${esc(c.name)} made to itself`, rows.length ? `<div class="rows">${rows.map(x => x.html).join('')}</div>` : empty(esc(`${c.name} has not changed itself`), 'When it changes its own skills, schedules or settings, the change shows here with Undo', 'pulse'), { flush: true, right: tag('Last 30 days', 'grey') });
   };
@@ -352,7 +354,7 @@ async function sharing(c, box) {
       ${may ? `<div class="r ag-add-row"><label class="search">${icon('search')}<input list="ag-people" name="who" placeholder="Add people by name" aria-label="Add people by name" autocomplete="off"></label><datalist id="ag-people">${free.map(p => `<option value="${esc(pname(p))}"></option>`).join('')}</datalist>
         <select class="input ag-lvl" name="lvl" aria-label="Level"><option value="chat">Can chat</option><option value="edit">Can edit</option></select>${btn('Add', { kind: 'dark', attrs: 'data-add' })}</div><div id="ag-nobody"></div>` : ''}
       </div>`, { flush: true }))
-    + card(`${n === 1 ? 'One person has' : Count(n, 'person', 'people') + ' have'} access`, `<div class="rows">
+    + card(`${n === 1 ? '1 person has' : Count(n, 'person', 'people') + ' have'} access`, `<div class="rows">
       ${acc.owner ? `<div class="r"><span class="who">${avatar(ownerId, pname(acc.owner), 32)}<span class="two"><span>${esc(pname(acc.owner))}${ownerId === A.me.id ? ' (you)' : ''}</span><small>${SHARE.full[1]()}</small></span></span><span class="grow"></span>${tag('Full control', 'blue')}</div>` : ''}
       ${shared.map(s => `<div class="r"><span class="who">${avatar(s.id, pname(s), 32)}<span class="two"><span>${esc(pname(s))}${s.id === A.me.id ? ' (you)' : ''}</span><small>${esc(s.level === 'edit' ? 'Chats with it and changes its name, instructions and abilities' : SHARE.chat[1]())}</small></span></span><span class="grow"></span>${may ? `<button class="btn btn-sm" type="button" data-lvl="${esc(s.id)}" aria-haspopup="menu"><span>${LEVEL[s.level] || 'Can chat'}</span>${icon('down', 'chev')}</button>` : tag(LEVEL[s.level] || 'Can chat', 'grey')}</div>`).join('')}
       </div>`, { flush: true });
@@ -376,7 +378,7 @@ async function sharing(c, box) {
       const item = (k, run) => ({ label: SHARE[k][0], two: SHARE[k][1](nm, c.name), on: k === (s.level === 'edit' ? 'edit' : 'chat'), run });
       const full = async () => {
         const keeps = !acc.owner ? '' : ` ${ownerId === A.me.id ? 'You keep' : pname(acc.owner) + ' keeps'} Can\u00a0edit.`;
-        if (!await A.confirm({ title: `Give ${nm} full control of ${c.name}?`, body: `${nm} can then change, share and delete it${keeps}`, yes: 'Give Full Control', danger: false })) return;
+        if (!await A.confirm({ title: `Give ${nm} full control of ${c.name}?`, body: `${nm} can then change, share and delete it${keeps ? '.' + keeps : ''}`, yes: 'Give Full Control', danger: false })) return;
         if (await A.act(null, () => A.ui(`/agents/${enc(id)}/owner`, { method: 'PUT', body: { user: s.id } }), `${nm} has full control of ${c.name} now`) !== undefined) sharing(c, box).then(() => c.redrawHead());
       };
       A.popover(lb, [item('', () => put({ user: s.id, level: '' }, `${nm} no longer has access`)), item('chat', () => put({ user: s.id, level: 'chat' }, `${nm} can chat with ${c.name}`)),
@@ -404,13 +406,13 @@ async function access(c, box) {
   // the choice that is set always shows as set; one that cannot be picked now is grey
   const radio = (v, ttl, s, dis, more = '') => `<label class="ag-choice${dis && mode !== v ? ' off' : ''}"><input type="radio" name="safety" value="${v}"${mode === v ? ' checked' : dis ? ' disabled' : ''}><span class="ag-radio" aria-hidden="true"></span><span class="two"><span>${ttl}</span><small>${s}</small>${more}</span></label>`;
   const lv = to => ACC.find(x => x[0] === (g.grants?.[to] || 'none')) || ACC[0];
-  const row = a => { const n = A.agentName(a.id) || a.name, l = lv(a.id), ttl = A.agentTitle(a.id); return `<div class="r ag-acc" data-row="${esc(a.id)}"><span class="who">${A.av(a.id, 32)}<span class="two"><span>${esc(n)}</span><small>${esc((ttl ? alone(ttl) + ' ' : '') + l[2](c.name))}</small></span></span>${ro ? tag(l[1], 'grey') : `<button class="btn btn-sm" type="button" data-to="${esc(a.id)}" aria-haspopup="menu" aria-label="${esc(`What ${n} may do: ${l[1]}`)}"><span>${l[1]}</span>${icon('down', 'chev')}</button>`}</div>`; };
+  const row = a => { const n = A.agentName(a.id) || a.name, l = lv(a.id), ttl = A.agentTitle(a.id); return `<div class="r ag-acc" data-row="${esc(a.id)}"><span class="who">${A.av(a.id, 32)}<span class="two"><span>${esc(n)}</span><small>${esc(alone((ttl ? sentence(ttl) + ' ' : '') + l[2](c.name)))}</small></span></span>${ro ? tag(l[1], 'grey') : `<button class="btn btn-sm" type="button" data-to="${esc(a.id)}" aria-haspopup="menu" aria-label="${esc(`What ${n} may do: ${l[1]}`)}"><span>${l[1]}</span>${icon('down', 'chev')}</button>`}</div>`; };
   const ownWait = noUsers && mode === 'own';
   box.innerHTML = card(`What the other agents may do with ${esc(c.name)}`, others.length ? `<div class="rows">${others.map(row).join('')}</div>`
       : empty('There is no other agent yet', 'When there is, choose here what it may do with this one', 'users'), { flush: true, right: ro ? '<span class="card-note">Admins change these</span>' : '' })
     + (safety ? card('Safety', `<div class="ag-choices col" role="radiogroup" aria-label="Safety">
         ${radio('safe', 'Safe tools only', byAdmin || !why ? 'Terminal, files, code and computer use stay off on every channel' : esc(why))}
-        ${ownWait ? radio('own', `Its own user. ${tag('Not on yet', 'cau')}`, esc(`This is the choice for ${c.name}. It turns on once this command has run on the AI box. Until then ${c.name} has no terminal, files or code.`), false, `<span class="nd-acts ag-own"><code>${OWN_CMD}</code>${btn('Copy', { icon: 'copy', cls: 'btn-sm', attrs: `data-copy="${OWN_CMD}"` })}</span>`)
+        ${ownWait ? radio('own', `Its own user ${tag('Not on yet', 'cau')}`, esc(`This is the choice for ${c.name}. It turns on once this command has run on the AI box. Until then ${c.name} has no terminal, files or code.`), false, `<span class="nd-acts ag-own"><code>${OWN_CMD}</code>${btn('Copy', { icon: 'copy', cls: 'btn-sm', attrs: `data-copy="${OWN_CMD}"` })}</span>`)
           : radio('own', 'Its own user', noUsers ? `Turns on once <code>${OWN_CMD}</code> has run on the AI box. Until then it is off.` : 'Terminal, files and code in its own folder on the AI box. It cannot reach other agents or keys.', noUsers)}
         ${radio('trusted', 'Trusted', t.may ? 'It runs as the box\'s main user, so it can reach everything there: keys, sign-ins and other agents\' folders' : 'Only agents of admins can be trusted. This one belongs to a member, so it always has its own user.', !t.may && !t.trusted)}
       </div>`) : '');

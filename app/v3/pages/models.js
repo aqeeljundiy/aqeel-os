@@ -169,14 +169,14 @@ async function accountsTab({ A, r, el, tabs }) {
     const notIn = [...src.filter(s => s.ok), ...src.filter(s => !s.ok)].filter(s => !(d.priority || []).some(e => e.key === s.key) && !s.gone);
     const priCard = card('Priority', list ? `<div class="md-list" id="mdList">${list}</div>` : notIn.length ? `<div class="md-pri-hint"><p class="md-why">${notIn.length === 1 ? 'Your account is not' : notIn.length === 2 ? 'Neither account is' : 'None of the ' + wordsLow(notIn.length) + ' accounts is'} in Priority yet, so each agent stays on the account it was given and nothing moves when one runs low. Add ${notIn.length === 1 ? 'it' : 'them'} to set the order: ${esc(notIn.map(s => sentenceName(s.name)).join(', then '))}.</p>${btn(notIn.length === 1 ? 'Add to Priority' : 'Add All in This Order', { act: 'md-pri-all', cls: 'btn-sm' })}</div>` : empty('Nothing in Priority yet', 'Add an AI account first', 'sort'), {
       flush: true, right: left.length && list ? `<button class="txtbtn" type="button" data-act="md-pri-add">${icon('plus')}<span>Add to Priority</span></button>` : '',
-      foot: list ? `<span>Used from top to bottom. ${A.phone() ? 'Open the three dots on a row to move it.' : 'Drag a row to change the order.'}</span>` : '',
+      foot: list ? `<span>Used from top to bottom. ${A.phone() ? 'Open the 3 dots on a row to move it.' : 'Drag a row to change the order.'}</span>` : '',
     });
     const pctBtn = (id, v, unit) => `<button class="btn" type="button" id="${id}" aria-haspopup="menu"><span>At ${v}% ${unit}</span>${icon('down', 'chev')}</button>`;
     const lowCard = card('If an account runs low', `<div class="md-rows">
-      <div class="md-r"><span class="md-k">Switch automatically</span><div class="md-v md-inline"><span>When an account reaches its limit, its agents move to the next account that has room.</span>${toggle(auto.on, 'id="mdAuto"', 'Switch automatically')}</div></div>
+      <div class="md-r"><span class="md-k">Switch automatically</span><div class="md-v md-inline"><span>When an account reaches its limit, its agents move to the next account that has room</span>${toggle(auto.on, 'id="mdAuto"', 'Switch automatically')}</div></div>
       <div class="md-r"><span class="md-k">Which limit</span><div class="md-v"><div class="seg" role="tablist" aria-label="Which limit counts" id="mdBasis">${[['session', 'Session'], ['week', 'Week'], ['either', 'Either one']].map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${(auto.basis || 'either') === v}">${l}</button>`).join('')}</div></div></div>
       <div class="md-r"><span class="md-k">When</span><div class="md-v">${pctBtn('mdTh', +auto.threshold || 90, 'used')}<small>A reply in progress finishes on the old account first</small></div></div>
-      <div class="md-r"><span class="md-k">Go back up the list</span><div class="md-v md-inline"><span>When an account higher up has room again, agents go back to it for new chats.</span>${toggle(auto.backHome !== false, 'id="mdBack"', 'Go back up the list')}</div></div>
+      <div class="md-r"><span class="md-k">Go back up the list</span><div class="md-v md-inline"><span>When an account higher up has room again, agents go back to it for new chats</span>${toggle(auto.backHome !== false, 'id="mdBack"', 'Go back up the list')}</div></div>
     </div>`);
     // a model that stops answering: each agent's fallback models, outages and the engine's extra keys
     const fbRows = (fb?.agents || []).filter(x => x.models?.length && !x.agent.includes('--') && A.agents.includes(x.agent));

@@ -125,14 +125,14 @@ export async function render(A, r, el) {
   const row = j => {
     const [w1, w2] = (() => { const s = human(j), i = s.indexOf(' at '); return i > 0 ? [s.slice(0, i), s.slice(i + 1)] : [s, '']; })();
     const [t1, t2] = whereTo(j.deliver, info.names);
-    const desc = summaryOf(j, info) || String(j.prompt || '').split('\n')[0];
+    const desc = alone(summaryOf(j, info) || String(j.prompt || '').split('\n')[0]);
     const may = A.mayEdit(prof(j), 'schedules');
     const bad = failedNow(j), late = lateNow(j), due = late ? dayWord(j.next_run_at) : '';
     const last = j.last_run_at ? `${isFailed(j) ? 'Failed' : 'Sent'} ${dayWord(j.last_run_at)}` : 'Not run yet';
     const next = !isOn(j) ? 'Paused' : j.state === 'running' ? 'Running now' : late ? 'Late, due ' + due.replace(/^today, /, '').replace(/^(yesterday|\w+ \d+ \w+), .*/, '$1') : j.next_run_at ? dayWord(j.next_run_at, true) : 'No next run';
     return `<tr class="au-sr" data-k="${esc(key(j))}" tabindex="0"${may && !A.phone() ? ' draggable="true"' : ''}>
       <td class="c-sw">${toggle(isOn(j), `data-sw data-k="${esc(key(j))}"${may ? '' : ' disabled'}`, 'Runs on its timetable: ' + stripB(j.name))}</td>
-      <td class="c-name"><span class="two"><span class="au-nm">${esc(dot(stripB(j.name) || 'Untitled schedule'))}${bad ? ' ' + tag('Failed', 'neg') : j.state === 'running' ? ' ' + tag('Running', 'blue') : ''}</span>${desc ? `<small>${esc(desc)}</small>` : admin ? '<small><button class="lnk-btn au-add" type="button" data-act="desc">Add a description</button></small>' : ''}<small class="au-ph${bad ? ' neg' : late ? ' au-late' : ''}">${esc(bad ? alone(`${last.replace(/, [\d:]+$/, '')}. ${j.last_error ? dot(j.last_error) + ' ' : ''}${late || !j.next_run_at ? '' : `Next run ${dayWord(j.next_run_at)}.`}`) : late ? `Late, it was due ${due.replace(', ', ' at ')}` : j.next_run_at && isOn(j) && j.state !== 'running' ? 'Next run ' + dayWord(j.next_run_at) : next)}</small></span></td>
+      <td class="c-name"><span class="two"><span class="au-nm">${esc(alone(stripB(j.name) || 'Untitled schedule'))}${bad ? ' ' + tag('Failed', 'neg') : j.state === 'running' ? ' ' + tag('Running', 'blue') : ''}</span>${desc ? `<small>${esc(desc)}</small>` : admin ? '<small><button class="lnk-btn au-add" type="button" data-act="desc">Add a description</button></small>' : ''}<small class="au-ph${bad ? ' neg' : late ? ' au-late' : ''}">${esc(bad ? alone(`${last.replace(/, [\d:]+$/, '')}. ${j.last_error ? dot(j.last_error) + ' ' : ''}${late || !j.next_run_at ? '' : `Next run ${dayWord(j.next_run_at)}.`}`) : late ? `Late, it was due ${due.replace(', ', ' at ')}` : j.next_run_at && isOn(j) && j.state !== 'running' ? 'Next run ' + dayWord(j.next_run_at) : next)}</small></span></td>
       <td class="c-when"><span class="two"><span>${esc(w1)}</span><small>${esc(w2)}</small></span></td>
       <td class="c-to"><span class="au-logo">${whereLogo(j.deliver)}<span class="two"><span>${esc(t1)}</span><small>${esc(t2)}</small></span></span></td>
       <td class="c-next"><span class="two"><span${late ? ' class="au-late"' : ''}>${esc(next)}</span><small${isFailed(j) ? ' class="neg"' : ''}>${esc(last)}</small></span></td>

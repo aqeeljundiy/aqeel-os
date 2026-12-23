@@ -89,7 +89,7 @@ export async function render(A, r, el) {
         <div class="ag-photo-row"><span class="ag-photo">${pic()}</span><span class="two"><span>Picture</span><span class="ag-photo-acts">${btn('Pick a Picture', { icon: 'image', cls: 'btn-sm', attrs: 'data-picture aria-haspopup="dialog"' })}${btn('Upload Photo', { icon: 'upload', cls: 'btn-sm', attrs: 'data-photo' })}</span></span></div>
         <div class="ag-pair"><label class="field${nameErr() ? ' bad' : ''}"><span>Name</span><input class="input" name="name" value="${esc(S.name)}" autocomplete="off" maxlength="60" placeholder="Shop helper"><small class="field-msg">${esc(nameErr() || (S.name.trim() ? `Its internal name is ${slugOf(S.name)}` : ''))}</small></label>
         <label class="field"><span>Title</span><input class="input" name="title" value="${esc(S.title)}" autocomplete="off" maxlength="80" placeholder="Marketing assistant"></label></div>
-        <label class="field"><span>What this agent is for</span><textarea class="input" name="desc" rows="3" placeholder="Writes captions for the shop and checks them against the brand rules">${esc(S.desc)}</textarea><small class="field-msg">The agent reads this first in every chat. Two sentences are enough.</small></label>
+        <label class="field"><span>What this agent is for</span><textarea class="input" name="desc" rows="3" placeholder="Writes captions for the shop and checks them against the brand rules">${esc(S.desc)}</textarea><small class="field-msg">The agent reads this first in every chat. 2 sentences are enough.</small></label>
         ${admin && people.length > 1 ? `<label class="field"><span>Belongs to</span><select class="input" name="owner">${people.map(p => `<option value="${esc(p.id)}"${p.id === S.owner ? ' selected' : ''}>${esc(p.name || p.username)}</option>`).join('')}</select><small class="field-msg">This person has full control and can share it</small></label>` : ''}
       </div>`) + (A.phone() ? fold('How to start', `<span class="ag-how-say">${esc(howSay())}</span>`, how()) : card('How to start', how())),
     () => card('Model', `<div class="form"><div class="field"><span>Model</span>${modelBtn()}<small class="field-msg">${provs.length ? 'You can change it any time on Models' : 'No model account is signed in, so it uses the main agent\'s model'}</small></div>
@@ -121,7 +121,7 @@ export async function render(A, r, el) {
 
   function draw() {
     el.innerHTML = head('Start fresh or copy an agent', 'Nothing is made until you press Create', 'Start fresh, or copy an agent you have. A full copy also takes its memory. Nothing is made until you press Create.')
-      + `<div class="ag-wiz">${stepper()}${back && S.at === 0 ? `<div class="nd-note ag-draft">${icon('note')}<span>Your draft from before is back.</span>${btn('Start Over', { attrs: 'data-over' })}</div>` : ''}${panes[S.at]()}${foot()}</div>`;
+      + `<div class="ag-wiz">${stepper()}${back && S.at === 0 ? `<div class="nd-note ag-draft">${icon('note')}<span>Your draft from before is back</span>${btn('Start Over', { attrs: 'data-over' })}</div>` : ''}${panes[S.at]()}${foot()}</div>`;
     wirePick(el, '[data-seg="effort"]', v => { S.effort = v; keep(); });
   }
   const sync = () => {

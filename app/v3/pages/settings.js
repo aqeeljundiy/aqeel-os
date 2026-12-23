@@ -108,7 +108,7 @@ export async function render(A, r, el) {
     const inOwn = OWN.find(x => x[0] === cat), diff = F.filter(differs), listing = ph && list && !q;
     // one group: its name, what it is set to now, how many settings it has
     const G = [...groups.map(g => { const gf = F.filter(f => f.group === g); return [g, g, esc(groupLine(gf.map(f => [f.k, word(f.k, now(f.k))]))), gf.length, gf.some(differs)]; }), null, ...OWN.map(([id, l]) => [id, l, ownLine(id)])];
-    const two = ([, l, say, , ch]) => `<span class="two"><span>${esc(l)}</span>${say || ch ? `<small>${say}${ch ? ' <span class="sy-ch">Changed</span>' : ''}</small>` : ''}</span>`;
+    const two = ([, l, say, , ch]) => `<span class="two"><span>${esc(l)}</span>${say || ch ? `<small>${say}${ch ? `${say ? ', ' : ''}<span class="sy-ch">${say ? 'changed' : 'Changed'}</span>` : ''}</small>` : ''}</span>`;
     const half = (l, f) => l.map(x => f(x)).join(''), mine = G.slice(0, groups.length), whole = G.slice(groups.length + 1);
     const open = x => `<button type="button" data-cat="${esc(x[0])}" aria-current="${x[0] === cat && !q}">${two(x)}${x[3] ? `<span class="count">${x[3]}</span>` : ''}</button>`;
     const go = l => `<section class="card sy-grps">${half(l, x => `<button type="button" data-cat="${esc(x[0])}">${two(x)}${x[3] ? `<span class="count">${x[3]}</span>` : ''}${icon('right', 'chev')}</button>`)}</section>`;
@@ -137,7 +137,7 @@ export async function render(A, r, el) {
     else {
       const gf = F.filter(f => f.group === cat), gd = gf.filter(f => diff.includes(f));
       title = `${nm}’s ${esc(/^[A-Z][a-z]/.test(cat) ? cat[0].toLowerCase() + cat.slice(1) : cat)} settings`; sub = 'Changes save as you make them'; how = about;
-      main = box(`${esc(cat)}`, gf.map(setRow).join(''), { flush: true, foot: `<span>Changes save as you make them. ${gd.length ? `${gd.length === 1 ? 'One differs' : words(gd.length) + ' differ'} from the engine’s default.` : 'All are the engine’s default.'}</span>${gd.length ? `<span class="grow"></span>${btn('Reset All', { attrs: 'id="s-reset"' })}` : ''}` });
+      main = box(`${esc(cat)}`, gf.map(setRow).join(''), { flush: true, foot: `<span>Changes save as you make them. ${gd.length ? `${gd.length === 1 ? '1 differs' : words(gd.length) + ' differ'} from the engine’s default.` : 'All are the engine’s default.'}</span>${gd.length ? `<span class="grow"></span>${btn('Reset All', { attrs: 'id="s-reset"' })}` : ''}` });
     }
     const curL = inOwn ? inOwn[1] : cat;
     const body = listing ? `${err ? '' : `<div class="sy-catrow">${advSw()}</div>`}${groupTitle(A.agentName(agent))}${err ? failed() : go(mine)}${groupTitle('The whole install')}${go(whole)}`
@@ -278,7 +278,7 @@ function mailCard(M, m, ok) {
 }
 
 // ---------- the evening summary: one switch; the search leaves out where it goes, which it shows as another page
-const summaryRow = (N, where) => `<div class="sy-set in"><span class="two"><span>Send a summary every evening</span><small>One message with what aqeelOS did by itself that day${where ? ' It goes where alerts go, set on Teams.' : ''}</small></span><span class="ctl">${toggle(!!N.daily, 'id="n-daily"', 'Evening summary')}</span></div>`;
+const summaryRow = (N, where) => `<div class="sy-set in"><span class="two"><span>Send a summary every evening</span><small>1 message with what aqeelOS did by itself that day${where ? '. It goes where alerts go, set on Teams.' : ''}</small></span><span class="ctl">${toggle(!!N.daily, 'id="n-daily"', 'Evening summary')}</span></div>`;
 
 // ---------- the cloud fixer: the Claude accounts that repair aqeelOS's own code (cloud-fixer.mjs). An account needs a sign-in on
 // Models and one routine on claude.ai, whose id and token are pasted here once; the token never comes back to the browser.

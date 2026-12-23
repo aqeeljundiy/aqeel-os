@@ -6,7 +6,7 @@
 // /ui/usage/savings, PUT /ui/usage/budget {agent, tokens}, /ui/fx.
 import { icon } from '../icons.js';
 import { brandLogo } from '../cues.js';
-import { esc, big, pct, dm, words, n0, plural, listWords } from '../fmt.js';
+import { esc, big, pct, dm, words, n0, plural, listWords, alone } from '../fmt.js';
 import { head, seg, icbtn, btn, empty, skHead, sk, tag, field, fold, wireSort } from '../ui.js';
 import { usd } from './lib.js';
 import { box, money, cur, setCur, loadRate, stackChart, wireChart, SERIES, rows, kvRows } from './system-lib.js';
@@ -75,13 +75,13 @@ export async function render(A, r, el) {
     const f = (v, axis) => axis ? short(v) : money(v);
     const chart = box('Cost per day, by agent', stackChart(cols, series, f), { right: `<span class="sy-dim sy-r">At list prices</span>` });
 
-    const tbl = box('What it cost', `<div class="card-body" style="padding-bottom:0"><div class="sy-viewseg">${seg('view', VIEWS, view, 'View by')}</div></div><div id="u-tbl">${callTable(view)}</div>`, { flush: true, foot: L.estimatedNote ? `<span>${esc(L.estimatedNote)}</span>` : '' });
+    const tbl = box('What it cost', `<div class="card-body" style="padding-bottom:0"><div class="sy-viewseg">${seg('view', VIEWS, view, 'View by')}</div></div><div id="u-tbl">${callTable(view)}</div>`, { flush: true, foot: L.estimatedNote ? `<span>${esc(alone(L.estimatedNote))}</span>` : '' });
 
     // what stands under the table: figures worth a look now and then, each said in its own row and opened for the rest
     const used = sent ? `${big(T.cached || 0)} of ${big(sent)} tokens were reused, which is ${pct(reuse)}.` : '';
     talk = () => {
       const chats = U ? Object.values(U.byAgent || {}).reduce((s, a) => s + (a.chats || 0), 0) : null;
-      const said = `${chats ? `${plural(chats, 'chat')} made ${plural(T.calls, 'AI call')}` : `The agents made ${plural(T.calls, 'AI call')}`} ${used}`.trim();
+      const said = `${chats ? `${plural(chats, 'chat')} made ${plural(T.calls, 'AI call')}` : `The agents made ${plural(T.calls, 'AI call')}`}${used ? '. ' + used : ''}`;
       return [said, kvRows([U === undefined ? ['Chats', 'Still counting'] : chats == null ? null : ['Chats', n0(chats)], ['AI calls', n0(T.calls)], T.errors ? ['Calls that failed', n0(T.errors)] : null, T.est ? ['Calls with an estimated cost', n0(T.est)] : null, ['Tokens sent', big(sent)], ['Reused from the cache', `${big(T.cached || 0)}, ${pct(reuse)}`], ['Tokens in and out', big(T.tokens || 0)]])];
     };
     const mine = (M?.person || []).find(p => p.key === A.me.id), sv = savings(S);

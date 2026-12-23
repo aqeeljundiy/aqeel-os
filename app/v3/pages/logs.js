@@ -4,7 +4,7 @@
 // New version 23 Dec 2026: the heading counts the errors, a search filters the lines already loaded, and lines stand in order of time.
 // Data (old front end pages.js PAGES.logs): /hapi/logs?file=agent|gateway|errors&lines&level&component&profile.
 import { icon } from '../icons.js';
-import { esc, words, n0, sentence } from '../fmt.js';
+import { esc, n0, sentence, alone, plural } from '../fmt.js';
 import { head, scopes, toggle, icbtn, btn, skHead, sk, skLines, failBox, setHead } from '../ui.js';
 import { each } from './lib.js';
 import { box, rows, pick, agentPick, wireMenus, logLine, LV, copy } from './system-lib.js';
@@ -57,7 +57,7 @@ export async function render(A, r, el) {
   };
   const side = () => {
     const s = el.querySelector('#lg-side'); if (!s) return;
-    s.innerHTML = box('All agents at once', rows(A.agents.map(a => ({ tag: 'button', a: `type="button" data-ag="${esc(a)}" aria-current="${a === o.agent}"`, lead: A.av(a, 24), main: esc(A.agentName(a)), sub: errs[a] === null ? 'Its log did not load' : errs[a] === undefined ? 'Not read yet' : errs[a] ? `${errs[a] === 1 ? 'One error' : words(errs[a]) + ' errors'} in the last ${n0(o.lines)} lines` : `No errors in the last ${n0(o.lines)} lines`, right: errs[a] ? `<span class="tag" data-tone="neg">${errs[a]}</span>` : '' })), { cls: 'sy-agentlist' }), { flush: true });
+    s.innerHTML = box('All agents at once', rows(A.agents.map(a => ({ tag: 'button', a: `type="button" data-ag="${esc(a)}" aria-current="${a === o.agent}"`, lead: A.av(a, 24), main: esc(A.agentName(a)), sub: errs[a] === null ? 'Its log did not load' : errs[a] === undefined ? 'Not read yet' : errs[a] ? `${plural(errs[a], 'error')} in the last ${n0(o.lines)} lines` : `No errors in the last ${n0(o.lines)} lines`, right: errs[a] ? `<span class="tag" data-tone="neg">${errs[a]}</span>` : '' })), { cls: 'sy-agentlist' }), { flush: true });
   };
   const title = () => { setHead(el, lines.err ? `${A.agentName(o.agent)}’s log did not load` : logsTitle(A.agentName(o.agent), errs[o.agent], o.lines)); };
   // the search looks through the lines already here; it asks the engine for nothing
@@ -67,7 +67,7 @@ export async function render(A, r, el) {
     const b = el.querySelector('#lg-box'); if (!b) return;
     if (lines.err) { b.innerHTML = engineDown(A, lines.err); return; }
     const see = shown(), filtered = o.level !== 'ALL' || o.component !== 'all';
-    const head_ = `<div class="sy-loghead"><span>${o.live ? (held ? 'Live is paused while you read' : 'Live') : 'Not live'} ${!lines.length ? '' : q ? `${n0(see.length)} of ${n0(lines.length)} lines hold “${esc(q)}”.` : `${n0(lines.length)} of ${n0(o.lines)} lines shown.`}</span><span class="grow"></span>${held ? `<button class="btn" type="button" id="lg-new">${n0(held)} new ${held === 1 ? 'line' : 'lines'}. Jump to Newest</button>` : ''}${icbtn('copy', 'Copy the lines', { attrs: 'id="lg-copy"' })}</div>`;
+    const head_ = `<div class="sy-loghead"><span>${o.live ? (held ? 'Live is paused while you read' : 'Live') : 'Not live'}${!lines.length ? '' : '. '}${!lines.length ? '' : q ? `${n0(see.length)} of ${n0(lines.length)} lines hold “${esc(q)}”.` : `${n0(lines.length)} of ${n0(o.lines)} lines shown.`}</span><span class="grow"></span>${held ? `<button class="btn" type="button" id="lg-new">${n0(held)} new ${held === 1 ? 'line' : 'lines'}. Jump to Newest</button>` : ''}${icbtn('copy', 'Copy the lines', { attrs: 'id="lg-copy"' })}</div>`;
     const body = see.length ? text(see) : `<div class="sy-ll one"><span class="sy-lm ok">${lines.length ? `None of the ${n0(lines.length)} lines hold “${esc(q)}”` : o.file === 'errors' && !filtered ? `${esc(A.agentName(o.agent))} wrote no errors. Nothing failed in the last ${n0(o.lines)} lines.` : filtered ? 'Nothing matches these filters yet' : 'Nothing is written to this log yet'}</span></div>`;
     const pre = b.querySelector('.sy-log'), atEnd = !pre || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40, top = pre?.scrollTop;
     b.innerHTML = `<div class="sy-log" tabindex="0" aria-label="Log lines">${head_}${body}</div>`;

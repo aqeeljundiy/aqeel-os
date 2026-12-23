@@ -3,7 +3,7 @@
 // load says so on its own row and the others stay. A row shows only to someone who may open its page.
 // Data: /hapi/cron/jobs, /ui/connections, /hapi/skills, /ui/channels, the two notes files, /hapi/files, /ui/usage/ledger, /hapi/logs.
 import { icon } from '../icons.js';
-import { esc, words, wordsLow, listWords } from '../fmt.js';
+import { esc, words, wordsLow, listWords, alone } from '../fmt.js';
 import { btn } from '../ui.js';
 import { arr } from './lib.js';
 import { needCard, fixBtn, scheduleFix, failedNow, failedTitle, low, logHref } from './needs.js';
@@ -66,11 +66,11 @@ export function problemCard(A, id, need, { job, reason, canStart } = {}) {
   if (need.tag === 'Could not start') return needCard([{ tone: 'neg', title: `${name} could not start`, text: reason || (need.fix ? 'Nobody can chat with it. Its log says why.' : need.say.replace(/^It cannot start, so nobody/, 'Nobody')), acts: (canStart ? btn('Start', { act: 'nd-restart', attrs: `data-ag="${esc(id)}"` }) : '') + dark(need.fix) }]);
   if (job && need.tag === 'Schedule failed') {
     const f = need.fix ? scheduleFix(A, id, job.id, job.error) : [];
-    return needCard([{ tone: 'neg', title: failedTitle(job.name, job.at), text: need.say.replace(failedTitle(job.name, job.at), '').trim(), acts: f.slice(1).map(x => fixBtn(x)).join('') + dark(f[0]) }]);
+    return needCard([{ tone: 'neg', title: failedTitle(job.name, job.at), text: alone(need.say.replace(failedTitle(job.name, job.at), '').replace(/^[.\s]+/, '')), acts: f.slice(1).map(x => fixBtn(x)).join('') + dark(f[0]) }]);
   }
   // "Telegram is not connected, so messages sent there get no answer." reads as a title and a line under it
   const m = /^([^.]+?), so ([^.]+\..*)$/s.exec(need.say) || /^([^.]+)\.\s*(.*)$/s.exec(need.say) || [null, need.say.replace(/\.$/, ''), ''];
-  return needCard([{ tone: need.tone, title: m[1], text: cap(m[2]), acts: dark(need.fix) }]);
+  return needCard([{ tone: need.tone, title: m[1], text: alone(cap(m[2])), acts: dark(need.fix) }]);
 }
 
 // ---------- the card ----------

@@ -240,7 +240,7 @@ async function people(A) {
 
 // ---------------------------------------------------------------- add a connection
 const KINDS = [
-  ['catalog', 'link', 'An app from the catalog', 'Apps that connect in two clicks'], ['address', 'link', 'An app by its address', 'A web address or a command on the box'],
+  ['catalog', 'link', 'An app from the catalog', 'Apps that connect in 2 clicks'], ['address', 'link', 'An app by its address', 'A web address or a command on the box'],
   ['google', 'mail', 'A Google account', 'Gmail, Drive, Sheets and Calendar'], ['slack', 'slack', 'Slack', 'Read and post in your workspace'],
   ['microsoft', 'globe', 'Microsoft', 'Outlook, OneDrive and Teams'], ['login', 'key', 'A login it uses as you', 'Sites with no app, like Shopee'],
   ['skill', 'sparkle', 'A skill', 'Instructions from the catalog or GitHub'], ['plugin', 'bolt', 'A plugin', 'Adds tools and pages to aqeelOS'], ['key', 'lock', 'A key', 'An API key for a service']];

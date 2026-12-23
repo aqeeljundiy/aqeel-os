@@ -150,7 +150,7 @@ export async function render(A, r, el) {
     const headHtml = head(...healthTitle({ self, bad: bad.length, need: need.length }), sub) + tabs(items.filter(i => END.includes(i.state)).length || null) + needBlock(rowsNeed);
     el.innerHTML = headHtml + (ph
       ? `<div class="stack">${agCard}${fixer}${ccCard}<section class="card sy-folds">${foldIn('The parts', partSay, partRows)}${foldIn('Team escalations', esc(escSay), escRows + `<div class="sy-foldact">${btn('Open Teams', { href: A.href('system', 'teams') })}</div>`)}</section>
-        <section class="card sy-folds">${foldIn(esc(costSay), esc(costTot > 0 ? `At list prices ${topSay}` : ''), `<div class="sy-foldact">${useB}</div>`)}${foldIn('The whole server', esc(ram ? `It uses ${ram}` : boxSay), `<div class="sy-foldact">${boxB}</div>`)}${sizes ? foldIn(sizes.t, sizes.s, sizes.b) : ''}</section></div>`
+        <section class="card sy-folds">${foldIn(esc(costSay), esc(costTot > 0 ? alone(`At list prices. ${topSay}`) : ''), `<div class="sy-foldact">${useB}</div>`)}${foldIn('The whole server', esc(ram ? `It uses ${ram}` : boxSay), `<div class="sy-foldact">${boxB}</div>`)}${sizes ? foldIn(sizes.t, sizes.s, sizes.b) : ''}</section></div>`
       : `<div class="sy-split"><div class="stack">${agCard}${ccCard}<section class="card">${rows([boxRow('pulse', costSay, topSay, useB), boxRow('server', boxSay, '', boxB)], { cls: 'sy-mid' })}</section>${sizes ? fold(sizes.t, sizes.s, sizes.b) : ''}</div><div class="stack">${fixer}${box('The parts', partRows, { flush: true })}${box('Team escalations', escRows, { flush: true, right: teamsLink })}</div></div>`);
     A.crumb();
   };
