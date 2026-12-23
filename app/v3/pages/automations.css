@@ -343,3 +343,35 @@
 /* round 9: the chat app's logo in the Runs itself tabs and on trusted people */
 .seg .au-segl { display: inline-flex; align-items: center; gap: 6px; }
 .au-plat { flex: none; font-size: 12px; color: var(--ink3); }
+
+/* ---------- the new version (board "05 Before and After", 23 Dec 2026) ---------- */
+.au-late, .au-st small.au-late { color: var(--cau); }
+#s-need:empty { display: none; }
+.au-tools .au-bv { font-weight: 400; color: var(--ink); }
+.au-txt.au-when { color: var(--ink3); margin-top: 4px; }
+.au-txt.au-when:first-child { margin-top: 0; }
+#sd-last .au-acts { flex-wrap: wrap; margin-top: 16px; }
+.au-chev { color: var(--ink3); }
+/* Runs: one row per run; the name takes the room, the rest is as wide as its words */
+.au-runs td { white-space: nowrap; }
+.au-runs td.c-name { width: 100%; max-width: 0; }
+.au-runs td.c-name .two > * { overflow: hidden; text-overflow: ellipsis; }
+.au-runs small.neg, .nd-prow small.neg { color: var(--neg); }
+.au-runs tbody tr { cursor: pointer; }
+.au-runs td.end { text-align: right; }
+.au-runs td.end .nd-acts { justify-content: flex-end; }
+.au-tools .scopes { gap: 8px; padding: 1px; margin: -1px; }
+.au-more-runs { display: flex; align-items: center; gap: 12px; }
+@container page (max-width: 860px) { .au-runs .c-to, .au-runs .c-cost { display: none; } }
+@container page (max-width: 700px) { .au-runs .c-took { display: none; } }
+@media (max-width: 640px) {
+  .au-st small.au-ph { white-space: normal; }
+  #sd-last .au-acts .btn { height: 44px; font-size: 14px; }
+  .nd-prow .nd-n > a { flex: 1; min-width: 0; }
+}
+/* the search, the filters and the scopes in one row are as tall as each other, and a tablet keeps them on one line */
+@media (min-width: 641px) {
+  .au-ph-tools.au-tools .au-flt, .au-tools .scopes .scope { height: 36px; }
+  .au-ph-tools.au-tools .search { flex: 1 1 200px; max-width: 320px; }
+}
+.au-runs td.c-name .two > small.neg { white-space: normal; }

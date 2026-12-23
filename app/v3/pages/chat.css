@@ -286,24 +286,15 @@
 .cx-inrow { display: flex; align-items: flex-end; gap: 8px; }
 .cx-inrow textarea { flex: 1; min-width: 0; min-height: 36px; max-height: 240px; padding: 7px 8px; border: 0; outline: none; resize: none; background: transparent; font: inherit; font-size: 14px; line-height: 22px; color: var(--ink); }
 .cx-inrow textarea::placeholder { color: var(--ink3); }
-.cx-inrow .cx-plus-ph, .cx-inrow .cx-send-ph { display: none; }
 .cx-crow { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .cx-ctl { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: nowrap; gap: 0; }
 .cx-ctl > .icbtn, .cx-ctl > .cx-limit { flex: none; }
 .cx-limit { white-space: nowrap; }
-/* a narrow composer keeps the icons of Tools, the folder and the permission and drops their words; narrower still,
-   the green Connected word goes (a problem still shows) and the effort and limit move into their own row */
 .cx-comp { container: cxc / inline-size; }
-@container cxc (max-width: 720px) { .cx-pick:is([data-c=tools], [data-c=folder], [data-c=perm]) > span { display: none; } .cx-pick:is([data-c=tools], [data-c=folder], [data-c=perm]) { gap: 2px; } }
-@container cxc (max-width: 520px) { .cx-conn[data-tone="pos"] { display: none; } .cx-pick[data-c=model] { max-width: 120px; } .cx-pick.has-note[data-c=model] { max-width: 184px; } }
-@container cxc (max-width: 480px) { .cx-pick .chev { display: none; } .cx-pick[data-c=model] { max-width: 104px; } }
-/* round 4: "Thinks high" disappeared at 768 (the composer is 392 px there) although both fit */
-@container cxc (max-width: 340px) { .cx-pick[data-c=effort] { display: none; } }
-/* narrow: Send a secret and Dictate stay in the + menu, so the model keeps its name */
-@container cxc (max-width: 440px) { .cx-ctl > .icbtn:is([data-c=secret], [data-c=dict]) { display: none; } }
-.cx-pick:is([data-c=tools], [data-c=folder], [data-c=perm], [data-c=effort]) { flex: none; }
+@container cxc (max-width: 400px) { .cx-pick[data-c=perm] > span { display: none; } }
+.cx-pick:is([data-c=perm]) { flex: none; }
 .cx-right { display: flex; align-items: center; gap: 8px; flex: none; }
-.cx-pick { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 6px; border-radius: var(--r-btn); font-size: 13px; color: var(--ink2); max-width: 168px; min-width: 0; transition: background-color .15s, color .15s; }
+.cx-pick { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 6px; border-radius: var(--r-btn); font-size: 13px; color: var(--ink2); max-width: 260px; min-width: 0; transition: background-color .15s, color .15s; }
 .cx-pick:hover, .cx-pick[aria-expanded="true"] { background: var(--sunk); color: var(--ink); }
 .cx-pick > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* round 4: "Opus 5.5, signed ..." was cut at 1440 and 768. The note is a tag of its own that never shrinks; the name gives way */
@@ -477,20 +468,22 @@
   .cx-sug { height: 52px; font-size: 15px; }
   .cx-start h2 { font-size: 20px; }
   .cx-rb-h { min-height: 56px; padding: 6px 6px 6px 12px; }
-  .cx-rb-r .cx-rb-p, .cx-rb-r .cx-rb-t { display: none; }
-  .cx-rb-r .btn { width: 44px; height: 44px; padding: 0; justify-content: center; }
-  .cx-rb-r .btn span { display: none; }
+  .cx-rb-r .btn { height: 44px; padding: 0 14px; font-size: 14px; white-space: nowrap; }
   .cx-rb-r .btn .ic { width: 16px; height: 16px; }
-  .cx-rb-r [data-rb=stop] { display: none; }
-  .cx-rb-r .btn:not([data-rb=stop]) { width: auto; padding: 0 14px; white-space: nowrap; }
+  .cx-rb-r .btn.cx-rb-only { width: 44px; padding: 0; justify-content: center; }
+  .cx-rb-r .cx-rb-p, .cx-rb-r .cx-rb-t { display: none; }
+  .cx-rb-h .two > span { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cx-rb-h .two small { font-size: 13px; }
   .cx-rb-x { width: 44px; height: 44px; }
   .cx-comp { padding: 4px; border-radius: var(--r-dock); }
-  .cx-inrow .cx-plus-ph, .cx-inrow .cx-send-ph { display: grid; width: 44px; height: 44px; border-radius: 50%; }
-  .cx-send-ph { background: var(--ink); color: #fff; }
   .cx-inrow { align-items: flex-end; gap: 4px; }
-  .cx-inrow textarea { font-size: 16px; line-height: 24px; padding: 10px 4px; min-height: 44px; }
-  .cx-crow { display: none; }
-  .cx-crow:has(.cx-listen) { display: flex; }
+  .cx-inrow textarea { font-size: 16px; line-height: 24px; padding: 10px 12px; min-height: 44px; }
+  .cx-crow { gap: 6px; min-height: 44px; }
+  .cx-ctl { gap: 6px; }
+  .cx-ctl > .icbtn, .cx-crow .cx-send { width: 44px; height: 44px; border-radius: 50%; }
+  .cx-right { gap: 6px; }
+  .cx-crow .cx-mode button { height: 40px; padding: 0 8px; font-size: 14px; }
+  .cx-crow:has(.cx-mode) .cx-chip { padding: 0 10px; gap: 4px; }   /* the model's name stays whole beside Steer and Queue at 375 */
   .cx-crow .btn { height: 44px; }
   .cx-hint { display: none; }
   /* round 3: the chat menus open as sheets here; give them the grab handle the drawers have */
@@ -630,3 +623,25 @@
   .cx-who > :first-child { --sz: 28px; }
   .pop .pop-item.cx-who > span.cx-alltile { width: 28px; height: 28px; }
 }
+
+/* ---------- the new version (boards "05 Before and After", 23 Dec 2026) ---------- */
+/* the list: what waits for you and what works stand first, in their colours; an app's logo sits on its agent's picture */
+.cx-row.is-you .cx-r2 > span:first-child { color: var(--cau); }
+.cx-row.is-run .cx-r2 > span:first-child { color: var(--blue); }
+.cx-badge { position: relative; display: inline-flex; flex: none; }
+.cx-badge > .chl { position: absolute; right: -4px; bottom: -4px; box-shadow: 0 0 0 2px var(--card); }
+.cx-end .cau { color: var(--cau); }
+/* the phone's one setting button: the model and how hard it thinks; it opens "This chat." */
+.cx-chip { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; min-width: 0; padding: 0 12px; border-radius: 999px; box-shadow: 0 0 0 1px var(--ring); font-size: 14px; color: var(--ink2); }
+.cx-chip::before { content: ""; position: absolute; inset: -4px 0; }
+.cx-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-chip .ic { width: 14px; height: 14px; flex: none; color: var(--cau); }
+.cx-chip[aria-expanded="true"] { background: var(--sunk); color: var(--ink); }
+.cx-effcard { gap: 8px; padding: 8px; }
+.cx-mi > .chev { width: 14px; height: 14px; margin-left: 8px; color: var(--ink3); flex: none; }
+@media (min-width: 641px) { .cx-rb-only { display: none; } }
+/* dark mode: the button is light there, so its arrow is dark (as .btn-dark) */
+html.dark .cx-send.dark { color: #0b1020; }
+html.dark .cx-send.dark:hover { background: #c9d3e6; }
+/* in an open chat on a phone a short message shows under the top bar: at the bottom it covered the text being typed */
+@media (max-width: 640px) { html.cx-thread .toasts { top: calc(64px + env(safe-area-inset-top)); bottom: auto; } }

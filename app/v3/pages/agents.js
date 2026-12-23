@@ -5,11 +5,12 @@
 // Data (old front end people.js, pages.js, all-agents.js): /hapi/profiles, /ui/agents (owner, shared, private),
 // /ui/health/agents and /ui/agent-setup (admins), /ui/agent-trash, /ui/install (agentUsers).
 import { icon } from '../icons.js';
-import { esc, plural, wordsLow } from '../fmt.js';
+import { esc, plural, words, wordsLow } from '../fmt.js';
 import { head, tag, btn, icbtn, card, empty, table, seg, scopes } from '../ui.js';
 import { Count, arr, wirePick } from './lib.js';
 import { statusOf, splitNotes, agentHome, readText } from './agents-lib.js';
 import { statuses, agentState } from './box-lib.js';
+import { agentNeed, fixBtn, runAgain, footNote, groupTitle } from './needs.js';
 // round 5: the state's tone as the ring on the agent's picture (cues.js picTile)
 const RING = { cau: 'you', neg: 'fail', grey: 'off', blue: 'run' };
 
@@ -51,12 +52,13 @@ async function list(A, r, el) {
   // the bar holds only the main action (New Agent); search, Grid or List and the scopes sit on the page under the heading
   const ph = A.phone();
   let qRaw = '';
-  A.bar(canMake ? (ph ? `<a class="icbtn" data-main href="${A.href('agents', 'profiles', 'new')}" aria-label="New agent" title="New agent">${icon('plus')}</a>` : btn('New Agent', { kind: 'dark', icon: 'plus', href: A.href('agents', 'profiles', 'new'), cls: 'ag-new', attrs: 'data-main' })) : '');
+  A.bar(canMake ? (ph ? `<a class="icbtn" data-main href="${A.href('agents', 'profiles', 'new')}" aria-label="New agent" title="New agent">${icon('plus')}</a>` : btn('New Agent', { icon: 'plus', href: A.href('agents', 'profiles', 'new'), cls: 'ag-new', attrs: 'data-main' })) : '');
 
   // what is known before anyone answers: the agents (names, pictures, titles) and the last visit's descriptions and owners
   const k0 = kept();
   let profs = k0.profs ? { profiles: k0.profs } : null, access = k0.access || {}, inst = k0.inst || null, health = null, setup = null, trash = null, dead = false;
-  const fresh = { profs: false, access: false };
+  const fresh = { profs: false, access: false, health: !admin };
+  let needs = k0.needs || {};   // needs[id]: why it needs you, from the last time everyone answered
   const eng = {}, late = {}, timers = {};   // eng[id]: the agent's own /status answer (null: it failed); late[id]: none in 8 s
   let all = [], need = [], nMine = 0, nOther = 0, waiting = true;
   function build() {
@@ -67,21 +69,24 @@ async function list(A, r, el) {
       const st = !(id in eng) ? (late[id] ? NOANS : ASK) : eng[id] === null ? NOANS : statusOf(p, acc, hBy[id], setup?.agents?.[id], agentState(eng[id]));
       return { id, p, acc, st, mine: !acc.owner || acc.owner.id === A.me.id, shared: (acc.shared || []).length };
     });
-    waiting = all.some(x => x.st === ASK);
+    waiting = all.some(x => x.st === ASK) || !fresh.health;
+    // why each one needs you (needs.js). A new answer moves a card between the two groups only once everyone has answered, so
+    // cards never jump while the page fills in; the reasons are kept for the next visit's first paint
+    if (!waiting) needs = Object.fromEntries(all.map(x => [x.id, agentNeed(A, x.id, { eng: eng[x.id], health: hBy[x.id], setup: setup?.agents?.[x.id], setupSay: setupWords(setup?.agents?.[x.id]?.failed).replace(/ Press Finish Setup to try again\.$/, '') })]).filter(x => x[1]));
+    for (const x of all) { x.need = needs[x.id] || null; if (x.need && x.st !== ASK) x.st = [x.need.tag, x.need.tone]; }
     // the headline counts problems only once everyone has answered, so it never says "every agent is online" too early
-    need = waiting ? [] : all.filter(x => x.st[1] === 'neg' || x.st[1] === 'cau');
+    need = waiting ? [] : all.filter(x => x.need);
     nMine = all.filter(x => x.mine).length; nOther = all.length - nMine;
   }
   build();
 
   function headHtml() {
     const n = all.length, title = ph ? (n === 1 ? 'One agent' : Count(n, 'agent')) : n === 1 ? 'One agent works for the team' : `${Count(n, 'agent')} work for the team`;
-    // round 4 (live, 21 Dec): "Every agent is online." while every card said Stopping, and "two need you" while Health and the
-    // bell counted seven things. The headline counts agents with a problem, as Health's headline does; "needs you" is Health's
-    // count only. Every agent that is not online is named under it, in its card's word.
-    const off = all.filter(x => x.st[1] !== 'pos' && !need.includes(x));
-    const sub = waiting ? 'Asking each agent how it is. Each card fills in as its agent answers.' : need.length || off.length ? needWords([...need, ...off]) : 'Every agent is online.';
-    return head(esc(need.length ? `${title}, and ${need.length === 1 ? 'one has a problem' : wordsLow(need.length) + ' have a problem'}.` : title + (ph ? ' work for the team.' : '.')), esc(sub)).replace('<div class="head">', '<div class="head ag-head">');
+    // the new version (boards "05 Before and After", 23 Dec 2026): the headline says how many need you, the line under it names
+    // the rest in their cards' words; each one that needs you says why on its own card
+    const off = all.filter(x => x.st[1] !== 'pos' && !need.includes(x)), on = all.filter(x => x.st[1] === 'pos' && !need.includes(x));
+    const sub = waiting ? 'Asking each agent how it is. Each card fills in as its agent answers.' : need.length || off.length ? needWords([...on, ...off]) : 'Every agent is online.';
+    return head(esc(need.length ? (n === 1 ? 'Your agent needs you.' : `${words(need.length)} of ${wordsLow(n)} agents ${need.length === 1 ? 'needs' : 'need'} you.`) : title + (ph ? ' work for the team.' : '.')), esc(sub)).replace('<div class="head">', '<div class="head ag-head">');
   }
   // "Finance Clerk could not start. Donna and Ads Bot have 1 channel down." (round 5: the tag names the part that is down)
   function needWords(list) {
@@ -100,6 +105,8 @@ async function list(A, r, el) {
   const stHtml = x => x.st === ASK ? '<span class="ag-ask" role="status"><span class="ag-spin" aria-hidden="true"></span><span>Asking</span></span>' : tag(x.st[0], x.st[1]);
   const retry = (x, small) => x.st !== NOANS ? '' : small ? icbtn('refresh', 'Try again for ' + A.agentName(x.id), { ring: true, cls: 'ag-retry', attrs: `data-retry="${esc(x.id)}"` })
     : btn('Try Again', { icon: 'refresh', cls: 'btn-sm ag-retry', attrs: `data-retry="${esc(x.id)}"` });
+  // the repair of what is wrong, the one dark button of the card
+  const fix = (x, cls = 'btn-sm') => fixBtn(x.need?.fix, true, cls);
   // round 3: every card shows its role line, as the phone rows do
   const descHtml = x => {
     const d = (x.p.description || '').trim();
@@ -110,24 +117,24 @@ async function list(A, r, el) {
     <div class="ag-top">${A.av(x.id, 40, RING[x.st[1]] || '')}<span class="ag-st">${stHtml(x)}</span><span class="grow"></span><span class="ag-rt">${retry(x)}</span>${icbtn('more', 'More for ' + A.agentName(x.id), { attrs: `data-more="${esc(x.id)}" aria-haspopup="menu"` })}</div>
     <div class="ag-name"><a href="${A.href('agents', 'profiles', x.id)}">${esc(A.agentName(x.id))}</a>${x.id === 'default' ? tag('Main agent', 'blue') : ''}</div>
     ${A.agentTitle(x.id) ? `<p class="ag-title">${esc(A.agentTitle(x.id))}</p>` : ''}
-    <div class="ag-desc">${descHtml(x)}</div>
-    <div class="ag-foot"><span class="two"><span>${esc(ownerLine(x))}</span>${x.shared ? `<small>${esc(sharedLine(x))}</small>` : ''}</span>${btn('Chat', { icon: 'chat', href: A.href('chat', x.id), cls: 'btn-sm' })}</div>
+    <div class="ag-desc">${x.need ? `<p class="nd-why">${esc(x.need.say)}</p>` : descHtml(x)}</div>
+    <div class="ag-foot"><span class="two"><span>${esc(ownerLine(x))}</span>${x.shared ? `<small>${esc(sharedLine(x))}</small>` : ''}</span><span class="nd-acts">${btn('Chat', { icon: 'chat', kind: x.need?.fix ? 'ghost' : '', href: A.href('chat', x.id), cls: 'btn-sm' })}${fix(x)}</span></div>
   </article>`;
   const rows = l => table([{ l: 'Agent' }, { l: 'Belongs to' }, { l: 'Status', end: true }], l.map(x => ({ a: `data-open="${esc(x.id)}" data-ag="${esc(x.id)}" tabindex="0"`, c: [
-    `<span class="who">${A.av(x.id, 24, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}</span><small>${esc(A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''))}</small></span></span>`,
-    esc(ownerName(x)), `<span class="ag-stcell"><span class="ag-rt">${retry(x)}</span><span class="ag-st">${stHtml(x)}</span></span>`] })));
+    `<span class="who">${A.av(x.id, 24, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}</span><small${x.need ? ' class="nd-why"' : ''}>${esc(x.need?.say || A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''))}</small></span></span>`,
+    esc(ownerName(x)), `<span class="ag-stcell"><span class="ag-rt">${retry(x)}</span><span class="ag-st">${stHtml(x)}</span>${fix(x)}</span>`] })));
+  const subLine = x => [A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''), (ownerLine(x) === 'Yours' ? 'yours' : 'belongs to ' + ownerName(x))].filter(Boolean).join(', ');
   const chev = x => x.st === NOANS ? retry(x, true) : icon('right', 'ag-chev');
 
+  // an agent that cannot work on its own yet is told once, quietly, at the foot: it stops nobody today
   function panels() {
-    const out = [];
     const au = inst?.agentUsers;
-    if (au && au.ok === false) out.push(`<section class="card ag-panel" data-tone="cau"><div class="card-body"><div class="ag-panel-h">${icon('warn')}<h3>Agents can't work on their own yet.</h3></div>
-      <p>${au.seen ? 'The server part that gives each agent its own user stopped.' : 'The server part that gives each agent its own user is not installed.'} Until it runs, agents other than the main agent have no terminal, files or code of their own. The main agent works as usual.</p>
-      <div class="ag-cmd"><code>sudo aqeelos agents enable</code><button class="btn btn-sm ag-cmd-copy" type="button" data-copy="sudo aqeelos agents enable">${icon('copy')}<span>Copy</span></button></div></div></section>`);
-    return out.join('');
+    if (!au || au.ok !== false) return '';
+    const main = A.agentName('default');
+    return footNote(au.seen ? `The part that gives each agent its own terminal and files stopped, so only ${main} has them. Run this on the server to start it again.` : `Only ${main} has a terminal and files so far. Run this on the server to give every agent its own.`, 'sudo aqeelos agents enable');
   }
   function below() {
-    const out = [], items = arr(trash, 'items'), half = Object.entries(setup?.agents || {}).filter(([, v]) => (v.failed || []).length);
+    const out = [], items = arr(trash, 'items'), half = Object.entries(setup?.agents || {}).filter(([n, v]) => (v.failed || []).length && !A.agents.includes(n)); // one that is on the page has its reason and button on its own card
     if (items.length) out.push(card('Recently deleted.', `<div class="rows">${items.map(t => `<div class="r"><span class="icbox">${icon('trash')}</span><span class="two"><span>${esc(A.agentName(t.agent))}</span><small>Deleted ${esc(new Date(t.deleted).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }))}. Kept for 30 days.</small></span>
       <span class="ag-acts"><button class="btn btn-sm btn-danger-ghost" type="button" data-purge="${esc(t.file)}" data-n="${esc(t.agent)}">Delete Forever</button><button class="btn btn-sm" type="button" data-restore="${esc(t.file)}" data-n="${esc(t.agent)}">Restore</button></span></div>`).join('')}</div>`, { flush: true }));
     if (half.length) out.push(card('Setup not finished.', `<div class="rows">${half.map(([n, v]) => `<div class="r">${A.av(n, 32)}<span class="two"><span>${esc(A.agentName(n))}</span><small>${esc(setupWords(v.failed))}</small></span><button class="btn btn-sm" type="button" data-finish="${esc(n)}">Finish Setup</button></div>`).join('')}</div>`, { flush: true }));
@@ -136,18 +143,22 @@ async function list(A, r, el) {
 
   let drawnSig = '';
   // everything on the page but the states: a late answer that changes none of it redraws nothing
-  const sig = () => JSON.stringify([all.map(x => [x.p.description, x.p.description_auto, x.acc.owner, x.shared]), inst?.agentUsers, arr(trash, 'items'), setup?.agents, q, scope, view]);
+  const sig = () => JSON.stringify([all.map(x => [x.p.description, x.p.description_auto, x.acc.owner, x.shared]), inst?.agentUsers, arr(trash, 'items'), setup?.agents, needs, q, scope, view]);
   function draw() {
     drawnSig = sig();
     const shown = all.filter(x => (scope === 'all' || (scope === 'mine' ? x.mine : !x.mine)) && (!q || [A.agentName(x.id), A.agentTitle(x.id), x.id, x.p.description].join(' ').toLowerCase().includes(q)));
     const sc = nMine && nOther ? scopes('agscope', [['all', 'All', all.length], ['mine', 'Mine', nMine], ['shared', 'Shared with me', nOther]], scope) : '';
-    const phRows = l => `<section class="card"><div class="rows">${l.map(x => `<a class="r ag-prow" data-ag="${esc(x.id)}" href="${A.href('agents', 'profiles', x.id)}">${A.av(x.id, 40, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}</span><small>${esc([A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''), (ownerLine(x) === 'Yours' ? 'yours' : 'belongs to ' + ownerName(x))].filter(Boolean).join(', '))}</small></span><span class="ag-st">${stHtml(x)}</span><span class="ag-rt">${chev(x)}</span></a>`).join('')}</div></section>`;
-    const body = shown.length ? ph ? phRows(shown) : (view === 'grid' ? `<div class="ag-grid">${shown.map(cardHtml).join('')}</div>` : `<section class="card">${rows(shown)}</section>`)
+    const phRows = l => `<section class="card"><div class="rows">${l.map(x => `<a class="r ag-prow" data-ag="${esc(x.id)}" href="${A.href('agents', 'profiles', x.id)}">${A.av(x.id, 40, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}</span><small>${esc(subLine(x))}</small></span><span class="ag-st">${stHtml(x)}</span><span class="ag-rt">${chev(x)}</span></a>`).join('')}</div></section>`;
+    // on a phone the ones that need you open up: the reason, its repair and Chat, all 44 px
+    const phNeed = l => `<section class="card"><div class="rows">${l.map(x => `<div class="r nd-prow" data-ag="${esc(x.id)}" data-open="${esc(x.id)}">${A.av(x.id, 40, RING[x.st[1]] || '')}<div class="nd-b"><span class="nd-n"><a href="${A.href('agents', 'profiles', x.id)}">${esc(A.agentName(x.id))}</a><span class="ag-st">${stHtml(x)}</span></span><small>${esc(subLine(x))}</small><span class="nd-why">${esc(x.need.say)}</span><span class="nd-acts">${fix(x, '')}${btn('Chat', { href: A.href('chat', x.id) })}</span></div></div>`).join('')}</div></section>`;
+    const show = (l, bad) => ph ? (bad ? phNeed(l) : phRows(l)) : view === 'grid' ? `<div class="ag-grid">${l.map(cardHtml).join('')}</div>` : `<section class="card ag-tbl">${rows(l)}</section>`;
+    const bad = shown.filter(x => x.need), good = shown.filter(x => !x.need);
+    const body = shown.length ? (bad.length ? groupTitle('Needs you.') + show(bad, true) + (good.length ? groupTitle('No action needed.') : '') : '') + (good.length ? show(good) : '')
       : `<section class="card">${empty(esc(`No agent is called ${qRaw}.`), canMake ? 'Check the spelling, or make a new agent.' : 'Check the spelling.', 'search', null, canMake ? `<div class="empty-act">${btn('New Agent', { icon: 'plus', href: A.href('agents', 'profiles', 'new') })}</div>` : '')}</section>`;
     const find = `<label class="search ag-psearch">${icon('search')}<input type="search" id="ag-q" placeholder="Find an agent" aria-label="Find an agent" value="${esc(qRaw)}" autocomplete="off"></label>`;
-    const tools = `<div class="ag-tools">${find}${sc ? sc : ''}${ph ? '' : `<span class="grow"></span>${seg('agview', [['grid', 'Grid'], ['list', 'List']], view, 'Show as')}`}</div>`;
+    const tools = `<div class="ag-tools">${find}${sc ? sc : ''}${ph ? '' : `<span class="grow"></span>${seg('agview', [['list', 'List'], ['grid', 'Grid']], view, 'Show as')}`}</div>`;
     const had = document.activeElement?.id === 'ag-q' ? el.querySelector('#ag-q').selectionStart : null;
-    el.innerHTML = `<div class="ag-line${waiting ? ' on' : ''}" aria-hidden="true"></div>` + headHtml() + panels() + tools + body + (q ? '' : below());
+    el.innerHTML = `<div class="ag-line${waiting ? ' on' : ''}" aria-hidden="true"></div>` + headHtml() + tools + body + (q ? '' : below() + panels());
     const pq = el.querySelector('#ag-q');
     if (had != null) { pq.focus(); pq.setSelectionRange(had, had); }
     if (pq) pq.oninput = () => { qRaw = pq.value.trim(); q = qRaw.toLowerCase(); const at = pq.selectionStart; draw(); const n2 = el.querySelector('#ag-q'); n2.focus(); n2.setSelectionRange(at, at); };
@@ -171,15 +182,16 @@ async function list(A, r, el) {
     if (dead || !r.alive()) return;
     build();
     if (sig() !== drawnSig) draw(); else patch();
+    if (!waiting) keep();
   }
   draw();
 
   // the rest of what the page shows comes in on its own; each piece updates the page when it lands
   const got = (p, f) => p.then(v => { if (!r.alive() || dead) return; f(v); refresh(); });
-  const keep = () => { if (fresh.profs && fresh.access) try { localStorage.setItem(KEEP, JSON.stringify({ profs: arr(profs, 'profiles').map(p => ({ name: p.name, description: p.description, description_auto: p.description_auto })), access, inst: inst ? { agentUsers: inst.agentUsers } : null })); } catch (e) { /* private mode or full */ } };
+  const keep = () => { if (fresh.profs && fresh.access) try { localStorage.setItem(KEEP, JSON.stringify({ profs: arr(profs, 'profiles').map(p => ({ name: p.name, description: p.description, description_auto: p.description_auto })), access, needs, inst: inst ? { agentUsers: inst.agentUsers } : null })); } catch (e) { /* private mode or full */ } };
   got(A.h('/profiles').catch(e => ({ _err: e })), v => { if (v?._err) { if (!A.agents.length) { dead = true; el.innerHTML = A.fail('the agents', v._err); } return; } profs = v; fresh.profs = true; keep(); });
   got(A.ui('/agents', { q: { names: A.agents.join(',') } }).catch(() => null), v => { if (v) { access = v; fresh.access = true; keep(); } });
-  if (admin) got(A.ui('/health/agents').catch(() => null), v => { health = v; });
+  if (admin) got(A.ui('/health/agents').catch(() => null), v => { health = v; fresh.health = true; });
   if (admin) got(A.ui('/agent-setup').catch(() => null), v => { setup = v; });
   if (canMake) got(A.ui('/agent-trash').catch(() => null), v => { trash = v; });
   if (admin) got(A.ui('/install').catch(() => null), v => { if (v) { inst = v; keep(); } });
@@ -197,6 +209,11 @@ async function list(A, r, el) {
 
   el.onclick = async e => {
     const t = e.target;
+    // the repairs of needs.js: run the schedule again, restart the agent (Try Again and Finish Setup are below)
+    const job = t.closest('[data-act="nd-run"]');
+    if (job) return runAgain(A, job);
+    const rst = t.closest('[data-act="nd-restart"]');
+    if (rst) { if (await A.act(rst, () => A.ui('/agent/restart', { body: { agent: rst.dataset.ag } }), `${A.agentName(rst.dataset.ag)} is restarting. It answers again in about a minute.`) !== undefined) setTimeout(() => r.alive() && again(rst.dataset.ag), 5000); return; }
     const rt = t.closest('[data-retry]');
     if (rt) { e.preventDefault(); e.stopPropagation(); return again(rt.dataset.retry); }
     const more = t.closest('[data-more]');

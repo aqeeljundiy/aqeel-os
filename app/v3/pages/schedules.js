@@ -1,7 +1,8 @@
 // Schedules (board "Apps9 aqeelOS Automations Schedules", 21 Dec 2026): jobs an agent does at a set time and sends
 // somewhere, in folders that fold, with what each costs this month. A switch pauses a schedule, the row menu copies it to
 // another agent, runs it, edits it, moves it to a folder or deletes it; a schedule can be dragged onto a folder.
-// Sub-pages in automations-sched.js: #/automations/schedules/<agent>/<id> (details), .../<id>/edit, /new, /rules.
+// Sub-pages in automations-sched.js: #/automations/schedules/<agent>/<id> (details), .../<id>/edit, /new, /rules; the Runs
+// tab is schedules-runs.js, #/automations/schedules/runs.
 // Data (old front end schedules.js, pages.js, people.js): /hapi/cron/jobs?profile=all; /ui/schedules/info (folders,
 // colours, folds, descriptions, runs and cost per schedule, names of who it sends to, how each starts);
 // /hapi/cron/jobs/<id>/pause|resume|trigger; DELETE /hapi/cron/jobs/<id>; PUT /ui/schedules/meta {folder|summary};
@@ -11,6 +12,8 @@ import { brandLogo } from '../cues.js';
 import { esc, words, wordsLow, clock, dm, t as tms } from '../fmt.js';
 import { tag, btn, toggle, empty, sk, skHead } from '../ui.js';
 import { wireSwitch, lower, dot, arr } from './lib.js';
+import { linkTabs } from './abilities-kit.js';
+import { failedNow, failedTitle, failedText, scheduleFix, fixBtn, needCard, runAgain } from './needs.js';
 import { money, FOLDER_TONES, TONE_NAME, tools, fltBtn, wireSearch, visit, nameCase } from './automations-ui.js';
 
 const V = visit(); // this page's listeners on el and document, dropped on leaving
@@ -52,6 +55,11 @@ export const monthRuns = (info, j) => (info.runs?.[key(j)]?.runs || []).filter(x
 // a cost rounded the way money() shows it (Rp to the rb, or jt to two places; dollars to the cent), in dollars again
 const shown = v => { const q = globalThis.AQ, r = q && q.currency === 'IDR' && q.fx && q.fx.IDR; if (!v) return 0; if (!r) return v < 100 ? Math.round(v * 100) / 100 : Math.round(v); const x = v * r, st = x >= 1e9 ? 1e8 : x >= 1e6 ? 1e4 : x >= 1e3 ? 1e3 : 1; return Math.round(x / st) * st / r; };
 export const folderOf = (j, info) => info.meta?.[key(j)]?.folder || bracketOf(j.name) || 'General';
+// a run that should have started by now, on a schedule that is on and not running: two minutes of grace for the clock's tick
+export const lateNow = j => isOn(j) && j.state !== 'running' && !!j.next_run_at && tms(j.next_run_at) < Date.now() - 12e4;
+// the two tabs under the heading, and the page's buttons, the same on both
+export const schedTabs = (A, on) => { const b = A.href('automations', 'schedules'); return `<div>${linkTabs([[b, 'Schedules'], [b + '/runs', 'Runs']], on === 'runs' ? b + '/runs' : b, 'Schedule views')}</div>`; };
+export const schedButtons = (A, canMake, list = true) => (A.isAdmin() ? btn('Run Rules', { kind: 'ghost', href: A.href('automations', 'schedules', 'rules') }) + (list ? btn('New Folder', { icon: 'folder', act: 'folder' }) : '') : '') + (canMake ? btn('New Schedule', { icon: 'plus', href: A.href('automations', 'schedules', 'new'), attrs: 'data-main data-keep-ph' }) : '');
 export const summaryOf = (j, info) => info.meta?.[key(j)]?.summary || '';
 
 export async function render(A, r, el) {
@@ -62,9 +70,11 @@ export async function render(A, r, el) {
   const canMake = admin || A.agents.some(a => A.mayEdit(a, 'schedules'));
   let q = '', who = '', sort = 'next';
   const SORTS = [['next', 'Next run'], ['name', 'Name'], ['cost', 'Cost this month'], ['last', 'Last run']];
-  const filters = fltBtn('who', 'users', 'Agent', 'All') + fltBtn('sort', 'sort', 'Sort', 'Next run');
+  // the agent filter says what is on screen: "Showing all agents", or the agent's name
+  const whoWord = () => (who ? A.agentName(who) : A.phone() ? 'All agents' : 'Showing all agents');
+  const filters = fltBtn('who', 'users', '', whoWord()) + fltBtn('sort', 'sort', 'Sort', 'Next run');
   const phTools = tools(A, el, { search: 'Find a schedule', filters,
-    buttons: (admin ? btn('Run Rules', { kind: 'ghost', href: A.href('automations', 'schedules', 'rules') }) + btn('New Folder', { icon: 'folder', act: 'folder' }) : '') + (canMake ? btn('New Schedule', { kind: 'dark', icon: 'plus', href: A.href('automations', 'schedules', 'new'), attrs: 'data-main' }) : '') });
+    buttons: schedButtons(A, canMake) });
   el.innerHTML = skHead() + `<div class="card au-sk">${Array.from({ length: 6 }, () => `<div class="au-sk-row">${sk(4, 20)}${sk(40)}${sk(14)}${sk(14)}${sk(12)}</div>`).join('')}</div>`;
   const [jobsJ, info] = await Promise.all([A.h('/cron/jobs', 'default', { q: { profile: 'all' } }), A.ui('/schedules/info').catch(() => ({ meta: {}, runs: {}, names: {}, folders: [], order: [], colors: {}, folds: {}, partial: true }))]);
   if (!r.alive()) return;
@@ -77,24 +87,33 @@ export async function render(A, r, el) {
     // the month total is the sum of the folder amounts as shown, rounded once per folder, so the folders always add up to it
     // (21 Dec audit round 2: Rp 457 rb against folders that added up to Rp 458 rb)
     const byF = {}; for (const j of jobs) byF[folderOf(j, info)] = (byF[folderOf(j, info)] || 0) + cost(j);
-    const failed = jobs.filter(isFailed), off = jobs.filter(j => !isOn(j)), total = Object.values(byF).reduce((s, c) => s + shown(c), 0);
+    const failed = jobs.filter(failedNow), off = jobs.filter(j => !isOn(j)), total = Object.values(byF).reduce((s, c) => s + shown(c), 0);
     if (!jobs.length) return ['No schedules yet.', 'A schedule is a job an agent does at a set time, like a report every Monday at 06:00, and sends where you say.'];
-    const fj = failed[0], when = fj && fj.last_run_at ? (day0(tms(fj.last_run_at)) === day0(Date.now()) ? (new Date(tms(fj.last_run_at)).getHours() < 12 ? 'this morning' : 'today') : 'last time') : 'last time';
     // the headline counts every row the table shows (21 Dec audit: "Ten schedules" sat next to 11 rows); paused ones are named in the line under it
-    const h = `${words(jobs.length)} ${jobs.length === 1 ? 'schedule runs' : 'schedules run'} on ${jobs.length === 1 ? 'its' : 'their'} own${failed.length ? `, and ${wordsLow(failed.length)} failed ${when}` : ''}.`;
-    const why = fj ? ` The ${stripB(fj.name).replace(/^./, c => c.toLowerCase())} did not finish.${fj.last_error ? ' ' + dot(fj.last_error) : ''}` : '';
+    // with a failure it says how many (board "05 Before and After"); which one and why stand in the card under the tabs
+    const h = failed.length ? (jobs.length === 1 ? 'Your schedule failed last time.' : `${words(failed.length)} of ${wordsLow(jobs.length)} schedules failed last time.`) : `${words(jobs.length)} ${jobs.length === 1 ? 'schedule runs' : 'schedules run'} on ${jobs.length === 1 ? 'its' : 'their'} own.`;
     const paused = off.length ? ` ${words(off.length)} ${off.length === 1 ? 'is' : 'are'} paused.` : '';
-    return [h, `Each one is a job an agent does at a set time and sends somewhere.${why}${paused}${total ? ` This month they cost ${money(total)}.` : ''}`];
+    return [h, `Each one is a job an agent does at a set time and sends somewhere.${paused}${total ? ` This month they cost ${money(total)}.` : ''}`];
   };
-  const stale = jobs.find(j => isOn(j) && j.scheduler_heartbeat_age_s > 200); // the board's stale-clock banner
+  const stale = jobs.find(j => isOn(j) && j.scheduler_heartbeat_age_s > 200); // the schedules' clock is behind
+  // what needs you, on top: each failed schedule with its repair (three at most, the rest carry their tag in the list), then a
+  // clock that is behind
+  const needRows = () => {
+    const bad = jobs.filter(failedNow), rows = bad.slice(0, 3).map(j => ({ tone: 'neg', title: failedTitle(j.name, j.last_run_at), text: failedText(j.last_error),
+      acts: A.mayEdit(prof(j), 'schedules') ? (f => f.slice(1).map(x => fixBtn(x)).join('') + fixBtn(f[0], true))(scheduleFix(A, prof(j), j.id, j.last_error)) : '' }));
+    if (bad.length > 3) rows.push({ tone: 'neg', title: `${words(bad.length - 3)} more ${bad.length === 4 ? 'schedule' : 'schedules'} failed.`, text: 'The list below marks each one.' });
+    if (stale) { const m = Math.round(stale.scheduler_heartbeat_age_s / 60); rows.push({ tone: 'cau', icon: 'calendar', title: `Schedules start ${m} minutes late.`, text: `Their clock is behind. ${admin ? 'Restarting the agents sets it right.' : 'An admin can restart the agents to set it right.'}`, acts: admin ? btn('Restart Agents', { act: 'restart' }) : '' }); }
+    return needCard(rows);
+  };
   const page = () => {
     const [h, p] = headline();
-    el.innerHTML = `<div class="head"><h2>${esc(h)}</h2><p>${esc(p)}</p></div>` + phTools
-      + (stale ? `<div class="au-banner">${icon("warn")}<span>The schedules' clock is ${Math.round(stale.scheduler_heartbeat_age_s / 60)} minutes behind, so schedules start late. A restart sets it right.</span><button class="btn" type="button" data-act="restart">Restart Agents</button></div>` : '')
+    el.innerHTML = `<div class="head"><h2>${esc(h)}</h2><p>${esc(p)}</p></div>` + schedTabs(A, 'list') + `<div id="s-need">${needRows()}</div>` + phTools
       + (info.partial ? `<div class="au-banner" data-tone="blue">${icon('refresh')}<span>Costs and folders are still loading. They show in a moment.</span></div>` : '')
       + '<div class="card au-st-card" id="sc"></div>';
   };
   page();
+  const setN = () => A.setPageCount('automations', 'schedules', jobs.filter(failedNow).length);
+  setN();
   const box = el.querySelector('#sc');
 
   const row = j => {
@@ -102,14 +121,15 @@ export async function render(A, r, el) {
     const [t1, t2] = whereTo(j.deliver, info.names);
     const desc = summaryOf(j, info) || String(j.prompt || '').split('\n')[0];
     const may = A.mayEdit(prof(j), 'schedules');
+    const bad = failedNow(j), late = lateNow(j), due = late ? dayWord(j.next_run_at) : '';
     const last = j.last_run_at ? `${isFailed(j) ? 'Failed' : 'Sent'} ${dayWord(j.last_run_at)}` : 'Not run yet';
-    const next = !isOn(j) ? 'Paused' : j.state === 'running' ? 'Running now' : j.next_run_at ? dayWord(j.next_run_at, true) : 'No next run';
+    const next = !isOn(j) ? 'Paused' : j.state === 'running' ? 'Running now' : late ? 'Late, due ' + due.replace(/^today, /, '').replace(/^(yesterday|\w+ \d+ \w+), .*/, '$1') : j.next_run_at ? dayWord(j.next_run_at, true) : 'No next run';
     return `<tr class="au-sr" data-k="${esc(key(j))}" tabindex="0"${may && !A.phone() ? ' draggable="true"' : ''}>
       <td class="c-sw">${toggle(isOn(j), `data-sw data-k="${esc(key(j))}"${may ? '' : ' disabled'}`, 'Runs on its timetable: ' + stripB(j.name))}</td>
-      <td class="c-name"><span class="two"><span class="au-nm">${esc(dot(stripB(j.name) || 'Untitled schedule'))}${isFailed(j) ? ' ' + tag('Failed', 'neg') : j.state === 'running' ? ' ' + tag('Running', 'blue') : ''}</span>${desc ? `<small>${esc(desc)}</small>` : admin ? '<small><button class="lnk-btn au-add" type="button" data-act="desc">Add a description</button></small>' : ''}<small class="au-ph${isFailed(j) ? ' neg' : ''}">${esc((j.next_run_at && isOn(j) && j.state !== 'running' ? 'Next run ' + dayWord(j.next_run_at) : next) + (isFailed(j) ? '. The last run failed' : ''))}</small></span></td>
+      <td class="c-name"><span class="two"><span class="au-nm">${esc(dot(stripB(j.name) || 'Untitled schedule'))}${bad ? ' ' + tag('Failed', 'neg') : j.state === 'running' ? ' ' + tag('Running', 'blue') : ''}</span>${desc ? `<small>${esc(desc)}</small>` : admin ? '<small><button class="lnk-btn au-add" type="button" data-act="desc">Add a description</button></small>' : ''}<small class="au-ph${bad ? ' neg' : late ? ' au-late' : ''}">${esc(bad ? `${last.replace(/, [\d:]+$/, '')}. ${j.last_error ? dot(j.last_error) + ' ' : ''}${late || !j.next_run_at ? '' : `Next run ${dayWord(j.next_run_at)}.`}`.trim() : late ? `Late, it was due ${due.replace(', ', ' at ')}` : j.next_run_at && isOn(j) && j.state !== 'running' ? 'Next run ' + dayWord(j.next_run_at) : next)}</small></span></td>
       <td class="c-when"><span class="two"><span>${esc(w1)}</span><small>${esc(w2)}</small></span></td>
       <td class="c-to"><span class="au-logo">${whereLogo(j.deliver)}<span class="two"><span>${esc(t1)}</span><small>${esc(t2)}</small></span></span></td>
-      <td class="c-next"><span class="two"><span>${esc(next)}</span><small${isFailed(j) ? ' class="neg"' : ''}>${esc(last)}</small></span></td>
+      <td class="c-next"><span class="two"><span${late ? ' class="au-late"' : ''}>${esc(next)}</span><small${isFailed(j) ? ' class="neg"' : ''}>${esc(last)}</small></span></td>
       <td class="c-model"><span class="au-logo">${brandLogo(j.model || agentModel(prof(j)), 16, false)}<span>${esc(modelLabel(j.model || agentModel(prof(j))) || '—')}</span></span></td>
       <td class="c-cost"><span class="au-cost"><span class="num">${cost(j) ? money(cost(j)) : '—'}</span>${tag(A.agentName(prof(j)), 'grey')}</span></td>
       <td class="c-more"><button class="icbtn" type="button" data-act="menu" aria-label="More for ${esc(stripB(j.name))}" aria-haspopup="menu">${icon('more')}</button></td></tr>`;
@@ -128,7 +148,7 @@ export async function render(A, r, el) {
     const order = [...named, ...(groups.General ? ['General'] : [])];
     box.innerHTML = `<div class="tbl-wrap"><table class="tbl au-st"><thead><tr><th class="c-sw" aria-label="On"></th><th class="c-name">Schedule</th><th class="c-when">When</th><th class="c-to">Sends to</th><th class="c-next">Next and last run</th><th class="c-model">Model</th><th class="c-cost">This month</th><th class="c-more" aria-label="More"></th></tr></thead>
       ${order.map(f => {
-        const l = groups[f] || [], shut = !q && (f === 'General' ? folds[f] === true : folds[f] === true || (folds[f] !== false && order.length > 1 && !l.some(isFailed)));
+        const l = groups[f] || [], shut = !q && (f === 'General' ? folds[f] === true : folds[f] === true || (folds[f] !== false && order.length > 1 && !l.some(failedNow)));
         const c = l.reduce((s, j) => s + cost(j), 0), tone = colors[f] || '';
         return `<tbody class="au-fold" data-f="${esc(f)}"${shut ? ' data-shut' : ''}><tr class="grp au-fr" data-f="${esc(f)}"><td colspan="8"><div class="au-fr-in">
           <button type="button" class="au-fr-b" aria-expanded="${!shut}" data-act="fold">${icon('down', 'chev')}<span class="au-fi" data-tone="${tone}">${icon('folder')}</span><span class="au-fn">${esc(f === 'General' ? 'Not in a folder' : f)}.</span><span class="count">${l.length}</span></button>
@@ -195,11 +215,14 @@ export async function render(A, r, el) {
   box.addEventListener('drop', e => { const tb = e.target.closest('tbody[data-f]'); if (!dragK || !tb) return; e.preventDefault(); const j = jobOf(dragK); if (folderOf(j, info) !== tb.dataset.f) setFolder(j, tb.dataset.f); });
 
   wireSearch(v => { q = v; draw(); });
-  document.querySelector('[data-act="who"]').addEventListener('click', e => { const b = e.currentTarget; A.popover(b, [{ label: 'All agents', on: !who, run: () => { who = ''; b.querySelector('.au-bv').textContent = 'All'; draw(); } }, '-', ...[...new Set(jobs.map(prof))].map(a => ({ label: A.agentName(a), av: A.av(a, 18), on: who === a, run: () => { who = a; b.querySelector('.au-bv').textContent = A.agentName(a); draw(); } }))], { role: 'listbox' }); });
+  document.querySelector('[data-act="who"]').addEventListener('click', e => { const b = e.currentTarget; A.popover(b, [{ label: 'All agents', on: !who, run: () => { who = ''; b.querySelector('.au-bv').textContent = whoWord(); draw(); } }, '-', ...[...new Set(jobs.map(prof))].map(a => ({ label: A.agentName(a), av: A.av(a, 18), on: who === a, run: () => { who = a; b.querySelector('.au-bv').textContent = whoWord(); draw(); } }))], { role: 'listbox' }); });
   document.querySelector('[data-act="sort"]').addEventListener('click', e => { const b = e.currentTarget; A.popover(b, SORTS.map(([v, l]) => ({ label: l, on: sort === v, run: () => { sort = v; b.querySelector('.au-bv').textContent = l; draw(); } })), { role: 'listbox' }); });
   document.querySelector('#bar-extra [data-act="folder"]')?.addEventListener('click', () => newFolder(null));
-  el.querySelector('[data-act="restart"]')?.addEventListener('click', e => A.act(e.currentTarget, () => Promise.all([...new Set(jobs.map(prof))].map(a => A.ui('/agent/restart', { body: { agent: a } }))), 'The agents are restarting.'));
-  const tick = setInterval(async () => { if (document.visibilityState !== 'visible' || !jobs.some(j => j.state === 'running')) return; const n = await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null); if (n && r.alive()) { jobs = arr(n, 'jobs').filter(j => admin || A.agents.includes(prof(j))); draw(); } }, 10000);
+  const need = el.querySelector('#s-need');
+  need.addEventListener('click', e => { const b = e.target.closest('[data-act="nd-run"]'); if (b) runAgain(A, b).then(v => v !== undefined && setTimeout(fresh, 1500)); const x = e.target.closest('[data-act="restart"]'); if (x) A.act(x, () => Promise.all([...new Set(jobs.map(prof))].map(a => A.ui('/agent/restart', { body: { agent: a } }))), 'The agents are restarting.'); });
+  // while something runs the list, the card on top, the heading and the menu count follow it together
+  async function fresh() { const n = await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null); if (!n || !r.alive()) return; jobs = arr(n, 'jobs').filter(j => admin || A.agents.includes(prof(j))); draw(); need.innerHTML = needRows(); const [h, p] = headline(); el.querySelector('.head h2').textContent = h; el.querySelector('.head p').textContent = p; setN(); }
+  const tick = setInterval(() => { if (document.visibilityState === 'visible' && jobs.some(j => j.state === 'running')) fresh(); }, 10000);
   return () => { clearInterval(tick); stop(); };
 }
 

@@ -1562,3 +1562,40 @@ select[hidden] { display: none !important; }
 .page-hold.hold-out { animation: xf-out .15s ease both; }
 .xf-in { animation: xf-in .15s ease both; }
 @media (prefers-reduced-motion: reduce) { .page-hold { display: none; } .xf-in { animation: none; } }
+
+/* ---------- what needs you (boards "05 Before and After", 23 Dec 2026; pages/needs.js) ----------
+   the group titles, the card on top of a page with its reason and repair, a repair in a card, and the quiet note at the foot */
+.nd-t { font-size: 13px; font-weight: 500; color: var(--ink2); }
+.page > .nd-t:not(:first-child) { margin-top: 24px; }
+.page > .nd-t + * { margin-top: 12px; }
+.nd-card > .rows > .r { gap: 12px; min-height: 64px; }
+.nd-card > .rows > .r > .two > span, .nd-card > .rows > .r > .two > small { white-space: normal; }
+.nd-ic { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--r-btn); background: var(--neg-t); color: var(--neg); }
+.nd-ic[data-tone="cau"] { background: var(--cau-t); color: var(--cau); }
+.nd-why { font-size: 13px; line-height: 20px; color: var(--ink); }
+.tbl .two > small.nd-why { font-size: 12px; line-height: 16px; color: var(--ink2); }
+.nd-acts { display: flex; align-items: center; gap: 8px; flex: none; }
+.nd-note { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 8px 8px 16px; border-radius: var(--r-card); background: var(--sunk); font-size: 13px; color: var(--ink2); }
+.page > .nd-note { margin-top: 24px; }
+.nd-note > span { flex: 1; min-width: 0; }
+.nd-note > code { flex: none; padding: 4px 8px; border-radius: var(--r-check); background: var(--card); box-shadow: 0 0 0 1px var(--ring); font-family: inherit; font-size: 12px; color: var(--ink); white-space: nowrap; }
+.rows > .nd-prow { align-items: flex-start; gap: 12px; padding: 12px 16px; }
+.nd-prow .nd-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.nd-prow .nd-b > small { font-size: 13px; line-height: 18px; color: var(--ink2); }
+.nd-prow .nd-n { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 500; }
+.nd-prow .nd-n > .tag { font-weight: 400; }
+.nd-prow .nd-acts { margin-top: 8px; }
+@container page (max-width: 720px) { .nd-note { flex-wrap: wrap; padding: 12px 16px; } .nd-note > span { flex: 1 1 calc(100% - 28px); } }
+@media (max-width: 640px) {
+  .nd-t { font-size: 14px; }
+  .nd-card > .rows > .r { flex-wrap: wrap; align-items: flex-start; padding: 12px 16px; }
+  .nd-card > .rows > .r > .two { flex: 1 1 0; font-size: 14px; }
+  .nd-card > .rows > .r > .two > small { font-size: 13px; line-height: 18px; color: var(--ink2); }
+  .nd-card .nd-acts { flex: 1 1 100%; }
+  .nd-card .nd-acts .btn { flex: 1; justify-content: center; }
+  .nd-card .nd-acts .btn, .nd-prow .nd-acts .btn, .nd-note .btn { height: 44px; font-size: 14px; }
+  .nd-card .nd-acts .btn-dark { order: -1; }
+  .nd-note > .ic { display: none; }
+  .nd-note > span { flex-basis: 100%; }
+  .nd-note > code { flex: 1; min-width: 0; padding: 12px; font-size: 13px; }
+}

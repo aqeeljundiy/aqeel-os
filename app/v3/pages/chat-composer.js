@@ -1,6 +1,7 @@
-// The composer (boards "Composer", "Start", "Phone"): the message box with every control in one row: attach, send a
-// secret, dictate, tools, working folder, permission, model, effort and the account limit. While a reply runs it
-// turns into Steer or Queue with a stop button; it keeps a draft per chat; "/" opens the slash commands.
+// The composer (the new version, boards "05 Before and After", 23 Dec 2026): the message box with plus, one picker for the
+// model and how hard it thinks, and the permission. Files, a secret, dictation, tools, the folder and the account limit are
+// behind plus; on a phone the picker is a chip that opens "This chat." with every setting. While a reply runs it turns
+// into Steer or Queue; it keeps a draft per chat; "/" opens the slash commands.
 // Server calls (old front end chat.js and voice.js): /ui/accounts/models (models by account, efforts per model),
 // /gapi /api/model/options (fallback models and the limit windows), /hapi /config (the agent's default effort),
 // /hapi /chat/workspaces (working folders), /hapi /mcp/servers and /tools/toolsets (tools), /ui/agent-approvals
@@ -74,14 +75,12 @@ export function composer(A, o) {
       <div class="cx-atts" hidden></div>
       <div class="cx-slash" hidden></div>
       <div class="cx-inrow">
-        <button class="icbtn cx-plus-ph" type="button" data-c="plus" aria-label="Attach, tools and settings" aria-haspopup="menu" aria-expanded="false">${icon('plus')}</button>
         <textarea rows="1" aria-label="Message ${esc(name)}" spellcheck="true"></textarea>
-        <button class="cx-send cx-send-ph" type="button" data-c="send" aria-label="Send">${icon('send')}</button>
       </div>
       <div class="cx-crow"></div>
     </div>
-    <p class="cx-hint">Enter sends, Shift Enter makes a new line. Paste or drop pictures and files up to 200 MB. The draft is kept for this chat.</p>
-    <input type="file" multiple hidden data-f="files"><input type="file" accept="image/*" multiple hidden data-f="pics">`;
+    <p class="cx-hint"><span class="cx-conn" hidden></span> Enter sends, Shift Enter makes a new line. Paste or drop pictures and files up to 200 MB. The draft is kept for this chat.</p>
+    <input type="file" multiple hidden data-f="files">`;
   const comp = el.querySelector('.cx-comp'), ta = el.querySelector('textarea'), crow = el.querySelector('.cx-crow');
   const attsEl = el.querySelector('.cx-atts'), qEl = el.querySelector('.cx-qchips'), slashEl = el.querySelector('.cx-slash');
   ta.value = store.get(draftKey(), '') || '';
@@ -96,6 +95,8 @@ export function composer(A, o) {
   const ovr = m => { const o = m && info.effortOf?.[m.id]; return o && typeof o === 'object' ? o.effort : o || null; };
   const effort = () => store.get(effortKey(), null) || store.get('effort:' + agent, null) || ovr(curModel()) || curModel()?.defaultEffort || info.effortDefault || 'medium';
   const effortsOf = m => { const e = m?.efforts; return Array.isArray(e) && e.length ? e.filter(x => EFFORTS.includes(x)) : EFFORT_SHOWN; };
+  // a model that cannot think first gets no word: its choice would not be sent (sendSettings)
+  const effortWord = () => { const m = curModel(); if (m && !m.efforts) return ''; const e = effort(); return e === 'none' ? ', thinking off' : ', ' + (EFFORT_LABEL[e] || 'Medium').toLowerCase(); };
   const permission = () => (store.get('allowAll:' + (o.sid() || 'new:' + agent), false) ? 'all' : info.approvals === 'smart' ? 'smart' : 'ask');
   const PERM = { ask: ['lock', 'Ask me', 'Asks before anything that changes files or sends.'], smart: ['sparkle', 'Smart', 'Asks only for risky commands.'], all: ['bolt', 'Allow all', 'Never asks. Use it only in a test folder.'] };
   const cwd = () => store.get('cwd:' + agent, null);
@@ -103,43 +104,46 @@ export function composer(A, o) {
   // round 4: a note after the name ("signed out") is its own part, so it is never the part that gets cut off
   // ic: an icon name, or '@' and a model for its maker's logo (round 8: "whether I'm using the Claude or GPT")
   const pick = (ic, label, c, cls = '', note = '') => `<button class="cx-pick${cls}${note ? ' has-note' : ''}" type="button" data-c="${c}" aria-haspopup="dialog" aria-expanded="false"${note ? ` aria-label="${esc(label + ', ' + note)}"` : ''}>${String(ic).startsWith('@') ? brandLogo(ic.slice(1).split('|'), 16) : icon(ic)}<span>${esc(label)}</span>${note ? `<em class="cx-note">${esc(note)}</em>` : ''}${icon('down', 'chev')}</button>`;
+  // drawn again only when something in it changed: a reply repaints many times a second, and a button swapped under a
+  // finger loses the tap
+  let shownRow = '';
+  const setRow = h => { if (h !== shownRow) { shownRow = h; crow.innerHTML = h; } };
+  const dictates = () => !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
   const drawRow = () => {
-    const running = o.running();
+    const running = o.running(), ph = phone();
     const text = !!ta.value.trim() || atts.some(a => a.ok);
     comp.classList.toggle('running', running);
     if (dict) {
-      crow.innerHTML = `<span class="cx-listen">${ring(14, 'neg')}<span>Listening. <span class="num" data-dt>${clockDur(Date.now() - dict.t0)}</span> of 5:00.</span></span><span class="grow"></span><button class="btn btn-ghost" type="button" data-c="dict-cancel">Cancel</button><button class="btn" type="button" data-c="dict-done">Done</button>`;
+      setRow(`<span class="cx-listen">${ring(14, 'neg')}<span>Listening. <span class="num" data-dt>0:00</span> of 5:00.</span></span><span class="grow"></span><button class="btn btn-ghost" type="button" data-c="dict-cancel">Cancel</button><button class="btn" type="button" data-c="dict-done">Done</button>`);
       return;
     }
     let left = '', right = '';
-    const plus = `<button class="icbtn" type="button" data-c="plus" aria-label="Attach" title="Attach" aria-haspopup="menu" aria-expanded="false">${icon('plus')}</button>`;
-    if (running) {
-      left = `${plus}<span class="cx-working num">Working, ${esc(dur(Date.now() - (o.started() || Date.now())))}.</span>`;
-      right = `<div class="seg cx-mode" role="tablist" aria-label="While it works">${[['steer', 'Steer'], ['queue', 'Queue']].map(([v, l]) => `<button type="button" role="tab" data-mode="${v}" aria-selected="${mode === v}">${l}</button>`).join('')}</div>
+    const plus = `<button class="icbtn" type="button" data-c="plus" aria-label="Add files and more" title="Add files and more" aria-haspopup="menu" aria-expanded="false">${icon('plus')}</button>`;
+    const m = curModel(), u = usageTop(), p = PERM[permission()];
+    // round 3: the button says so when the model's account is signed out, as its menu does
+    const mName = m ? m.name : model?.model || 'Model', mNote = m?.out ? 'Signed out' : '';
+    const full = mNote ? mName : mName + effortWord();
+    const steer = `<div class="seg cx-mode" role="tablist" aria-label="While it works">${[['steer', 'Steer'], ['queue', 'Queue']].map(([v, l]) => `<button type="button" role="tab" data-mode="${v}" aria-selected="${mode === v}">${l}</button>`).join('')}</div>`;
+    if (ph) {
+      // Stop stands in the strip above, always in the same place; this button only sends
+      left = `${plus}<button class="cx-chip${mNote ? ' has-note' : ''}" type="button" data-c="chat" aria-haspopup="menu" aria-expanded="false" aria-label="This chat: ${esc(full + (mNote ? ', signed out' : ''))}">${mNote ? icon('warn') : ''}<span>${esc(running && text ? mName : full)}</span></button>`;
+      right = `${memPill()}${running && text ? steer : ''}<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="${running ? (mode === 'queue' ? 'Queue it' : 'Steer') : 'Send'}"${text ? '' : ' disabled'}>${icon('send')}</button>`;
+    } else if (running) {
+      left = `${plus}<span class="cx-working num"></span>`;
+      right = `${steer}
         <button class="cx-send dark" type="button" data-c="send" aria-label="${text ? (mode === 'queue' ? 'Queue it' : 'Steer') : 'Stop'}">${icon(text ? 'send' : 'stop')}</button>`;
     } else {
-      const m = curModel(), u = usageTop(), p = PERM[permission()];
-      // round 3: the button says so when the model's account is signed out, as its menu does
-      const mName = m ? m.name : model?.model || 'Model', mNote = m?.out ? 'Signed out' : '';
-      if (o.mode === 'start') left = `${plus}${pick(mNote ? 'warn' : '@' + [m?.id || model?.model, m?.provider || model?.provider, m?.group].join('|'), mName, 'model', '', mNote)}${pick('', EFFORT_LABEL[effort()] === 'Off' ? 'No extra thinking' : 'Thinks ' + (EFFORT_LABEL[effort()] || 'Medium').toLowerCase(), 'effort', ' noic')}`;
-      else left = `${plus}
-        <button class="icbtn" type="button" data-c="secret" aria-label="Send a secret" title="Send a secret">${icon('key')}</button>
-        ${navigator.mediaDevices?.getUserMedia && window.MediaRecorder ? `<button class="icbtn" type="button" data-c="dict" aria-label="Dictate" title="Dictate">${icon('mic')}</button>` : ''}
-        ${pick('bolt', 'Tools', 'tools')}
-        ${pick('folder', cwd()?.name || 'Home', 'folder')}
-        ${pick(p[0], p[1], 'perm')}
-        ${pick(mNote ? 'warn' : '@' + [m?.id || model?.model, m?.provider || model?.provider, m?.group].join('|'), mName, 'model', '', mNote)}
-        ${pick('', EFFORT_LABEL[effort()] || 'Medium', 'effort', ' noic')}
-        ${memPill()}
-        ${u ? `<button class="cx-pick cx-limit" type="button" data-c="limit" aria-label="${Math.round(u.used_percent)}% of the account limit used" aria-haspopup="dialog" aria-expanded="false">${fillRing(u.used_percent / 100)}<span class="num">${Math.round(u.used_percent)}%</span></button>` : ''}`;
-      const c = o.conn();
-      right = `${o.mode === 'start' ? '' : `<span class="cx-conn" data-tone="${c === 'Connected' ? 'pos' : c === 'Reconnecting' ? 'blue' : 'neg'}">${esc(c)}</span>`}<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="Send"${text ? '' : ' disabled'}>${icon('send')}</button>`;
+      left = `${plus}${pick(mNote ? 'warn' : '@' + [m?.id || model?.model, m?.provider || model?.provider, m?.group].join('|'), full, 'model', '', mNote)}`;
+      // the account limit stands in the row only when it is nearly used up; otherwise it is behind plus
+      right = `${memPill()}${u && u.used_percent >= 80 ? `<button class="cx-pick cx-limit" type="button" data-c="limit" aria-label="${Math.round(u.used_percent)}% of the account limit used" aria-haspopup="dialog" aria-expanded="false">${fillRing(u.used_percent / 100)}<span class="num">${Math.round(u.used_percent)}%</span></button>` : ''}${pick(p[0], p[1], 'perm')}<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="Send"${text ? '' : ' disabled'}>${icon('send')}</button>`;
     }
-    crow.innerHTML = `<div class="cx-ctl">${left}</div><div class="cx-right">${right}</div>`;
-    const ph = el.querySelector('.cx-send-ph'); ph.innerHTML = icon(running && !text ? 'stop' : 'send'); ph.classList.toggle('dark', running || text); ph.setAttribute('aria-label', running && !text ? 'Stop' : 'Send');
-    ph.disabled = !running && !text;
+    setRow(`<div class="cx-ctl">${left}</div><div class="cx-right">${right}</div>`);
+    sayTime();
+    const c = o.conn(), cn = el.querySelector('.cx-hint .cx-conn');
+    if (cn) { cn.hidden = false; cn.dataset.tone = c === 'Connected' ? 'pos' : c === 'Reconnecting' ? 'blue' : 'neg'; cn.textContent = c + '.'; }
     ta.placeholder = o.placeholder ? o.placeholder(running, mode) : running ? `Tell ${name} something while it works.` : `Message ${name}.`;
   };
+  const sayTime = () => { const w = crow.querySelector('.cx-working'); if (w) w.textContent = `Working, ${dur(Date.now() - (o.started() || Date.now()))}.`; };
   const drawAtts = () => {
     const b = o.browser ? o.browser() : null;
     const chips = [
@@ -214,19 +218,26 @@ export function composer(A, o) {
 
   // ---------- the menus ----------
   const plusItems = () => [
-    { label: 'Add files', icon: 'upload', run: () => el.querySelector('[data-f=files]').click() },
-    { label: 'Add pictures', icon: 'image', run: () => el.querySelector('[data-f=pics]').click() },
-    { label: 'Send a secret', icon: 'key', run: secret },
-    ...(phone() && !o.running() ? ['-',
-      { label: 'Tools', icon: 'bolt', note: tools.length ? String(tools.length) : '', run: () => toolsMenu(el.querySelector('.cx-plus-ph')) },
-      { label: 'Working folder', icon: 'folder', note: cwd()?.name || 'Home', run: () => folderMenu(el.querySelector('.cx-plus-ph')) },
-      { label: 'Permission', icon: PERM[permission()][0], note: PERM[permission()][1], run: () => permMenu(el.querySelector('.cx-plus-ph')) },
-      { label: 'Model', icon: 'sparkle', note: curModel()?.name || '', run: () => modelMenu(el.querySelector('.cx-plus-ph')) },
-      { label: 'How hard it thinks', icon: 'pulse', note: EFFORT_LABEL[effort()] || '', run: () => effortMenu(el.querySelector('.cx-plus-ph')) },
-      ...(navigator.mediaDevices?.getUserMedia && window.MediaRecorder ? [{ label: 'Dictate', icon: 'mic', run: dictate }] : [])] : []),
-    // round 3: a hint for a mouse and keyboard; a touch screen has nothing to drop, so it is left out there
-    ...(matchMedia('(pointer: fine)').matches ? ['-', { label: 'Paste or drop files here too', icon: 'doc', disabled: true }] : []),
+    { label: 'Add Files or Pictures', icon: 'doc', run: () => el.querySelector('[data-f=files]').click() },
+    { label: 'Send a Secret', icon: 'key', run: secret },
+    ...(dictates() ? [{ label: 'Dictate', icon: 'mic', run: dictate }] : []),
+    // on a phone the settings are behind the chip, in "This chat."
+    ...(phone() ? [] : ['-', ...setItems('plus')]),
   ];
+  // the button a menu hangs on, looked up when it opens: the row may have been drawn again since
+  const at = c => crow.querySelector(`[data-c=${c}]`) || crow.querySelector('[data-c=chat]') || crow.querySelector('[data-c=plus]');
+  const setItems = c => { const u = usageTop(); return [
+    { label: 'Tools', icon: 'bolt', note: tools.length ? `${tools.length} picked` : 'All on', more: true, run: () => toolsMenu(at(c)) },
+    { label: 'Folder', icon: 'folder', note: cwd()?.name || 'Home', more: true, run: () => folderMenu(at(c)) },
+    ...(u ? [{ label: 'Account limit', icon: 'cpu', note: `${Math.round(u.used_percent)}% used`, more: true, run: () => limitMenu(at(c)) }] : []),
+  ]; };
+  const chatItems = () => { const m = curModel(), p = PERM[permission()], [tl, fo, li] = setItems('chat'); return [
+    { head: 'This chat.' },
+    { label: 'Model', icon: m?.out ? 'warn' : 'sparkle', note: (m?.name || 'None') + (m?.out ? ', signed out' : ''), more: true, run: () => modelMenu(at('chat')) },
+    ...(m && !m.efforts ? [] : [{ label: 'How hard it thinks', icon: 'pulse', note: EFFORT_LABEL[effort()] || '', more: true, run: () => effortMenu(at('chat')) }]),
+    { label: 'Permission', icon: p[0], note: p[1], more: true, run: () => permMenu(at('chat')) },
+    fo, tl, ...(li ? [li] : []),
+  ]; };
   async function toolsMenu(btn) {
     let sets = info.tools;
     if (!sets) {
@@ -236,6 +247,7 @@ export function composer(A, o) {
       else sets = { list: [...(no(ts) ? [] : (Array.isArray(ts) ? ts : ts.toolsets || []).filter(t => t.enabled !== false).map(t => ({ key: t.name, label: t.label || sentence(String(t.name).replace(/[_-]+/g, ' ')).replace(/\.$/, '') }))), ...(no(mcp) ? [] : (Array.isArray(mcp) ? mcp : mcp.servers || []).filter(Boolean).map(s => ({ key: 'mcp:' + (s.name || s.id), label: (s.label || s.name || s.id) + ' (MCP)' })))] };
       if (!no(ts) || !no(mcp)) info.tools = sets;
     }
+    if (!btn.isConnected) btn = at('plus');   // the row was drawn again while the tools loaded
     const draw = q => sets.closed ? `<p class="cx-mnote">${esc(name)}'s tools are chosen by whoever manages it.</p>` : !sets.list.length ? `<p class="cx-mnote">No tools to pick on this AI box.</p>`
       : sets.list.filter(t => !q || t.label.toLowerCase().includes(q)).map(t => `<label class="pop-item cx-chk"><input type="checkbox" data-k="${esc(t.key)}"${tools.some(x => x.key === t.key) ? ' checked' : ''}><span>${esc(t.label)}</span></label>`).join('') || `<p class="cx-mnote">No tool has that name.</p>`;
     menu(btn, `<div class="cx-msearch"><label class="search">${icon('search')}<input type="search" placeholder="Find a tool" aria-label="Find a tool" autofocus></label></div><div class="cx-mlist">${draw('')}</div>`, m => {
@@ -248,6 +260,7 @@ export function composer(A, o) {
     const load = async scan => { ws = info.ws = await A.h('/chat/workspaces', agent, { q: scan ? { scan: 1 } : {} }).catch(e => ({ error: e })); };
     if (!ws) await load(false);
     const open = () => {
+      if (!btn.isConnected) btn = at('plus');
       const cur = cwd()?.path || null;
       const items = [{ head: `Where ${name} works.` }];
       if (ws.error) items.push({ label: 'Could not read the folders.', sub: ws.error.message, icon: 'warn', disabled: true });
@@ -276,7 +289,9 @@ export function composer(A, o) {
       drawRow();
     } })), { width: 300, above: true, label: 'Permission.' });
   }
-  function modelMenu(btn) {
+  // withEffort: on a computer the one picker holds both, how hard it thinks first, then the models
+  const effSeg = () => { const m = curModel(), cur = effort(); return m && !m.efforts ? '' : `<div class="cx-mcard cx-effcard"><b>How hard it thinks.</b><div class="seg cx-eff" role="tablist" aria-label="How hard it thinks">${effortsOf(m).map(v => `<button type="button" role="tab" data-e="${v}" aria-selected="${v === cur}">${EFFORT_LABEL[v]}</button>`).join('')}</div></div><div class="pop-sep"></div>`; };
+  function modelMenu(btn, withEffort = false) {
     const draw = q => {
       const l = (info.models || []).filter(m => !q || (m.name + ' ' + m.group).toLowerCase().includes(q));
       if (!info.models) return `<p class="cx-mnote">${ring()} Loading the models.</p>`;
@@ -284,15 +299,17 @@ export function composer(A, o) {
       let g = '', cur = curModel();
       return l.map(m => m.out ? (m.group !== g ? `<div class="cmd-group cx-mgh">${brandLogo([m.provider, m.group, m.id], 16)}<span>${esc((g = m.group))}</span></div><a class="pop-item cx-mout" href="#/models">${icon('warn')}<span class="two"><span>Signed out. Sign in on AI accounts.</span><small>${esc(listWords(l.filter(x => x.group === m.group).map(x => x.name)))} come back after that.</small></span></a>` : '') : (m.group !== g ? `<div class="cmd-group cx-mgh">${brandLogo([m.provider, m.group, m.id], 16)}<span>${esc((g = m.group))}</span></div>` : '') + `<button type="button" class="pop-item cx-mi" data-m="${esc(m.provider + '|' + m.id)}"${cur && cur.id === m.id && cur.provider === m.provider ? ' aria-selected="true"' : ''}><span>${esc(m.name)}</span><small class="note-r">${esc(EFFORT_LABEL[store.get('effort:' + agent + ':' + m.id, null) || (m.efforts ? ovr(m) || m.defaultEffort || info.effortDefault || 'medium' : 'none')] || '')}</small>${cur && cur.id === m.id && cur.provider === m.provider ? icon('check', 'on') : ''}</button>`).join('');
     };
-    menu(btn, `<div class="cx-msearch"><label class="search">${icon('search')}<input type="search" placeholder="Find a model" aria-label="Find a model" autofocus></label></div><div class="cx-mlist">${draw('')}</div><div class="pop-sep"></div><button type="button" class="pop-item" data-x="refresh">${icon('refresh')}<span>Refresh models</span></button><a class="pop-item" href="#/models">${icon('plus')}<span>Sign in to more accounts</span></a>`, (m, close) => {
+    menu(btn, `${withEffort ? effSeg() : ''}<div class="cx-msearch"><label class="search">${icon('search')}<input type="search" placeholder="Find a model" aria-label="Find a model" autofocus></label></div><div class="cx-mlist">${draw('')}</div><div class="pop-sep"></div><button type="button" class="pop-item" data-x="refresh">${icon('refresh')}<span>Refresh models</span></button><a class="pop-item" href="#/models">${icon('plus')}<span>Sign in to more accounts</span></a>`, (m, close) => {
       m.querySelector('input[type=search]').addEventListener('input', e => { m.querySelector('.cx-mlist').innerHTML = draw(e.target.value.trim().toLowerCase()); });
       m.addEventListener('click', e => {
+        const ef = e.target.closest('[data-e]');
+        if (ef) { store.set(effortKey(), ef.dataset.e); m.querySelectorAll('[data-e]').forEach(x => x.setAttribute('aria-selected', x === ef)); m.querySelector('.cx-mlist').innerHTML = draw(m.querySelector('input[type=search]').value.trim().toLowerCase()); drawRow(); return; }   // the model's row names the same choice
         const b = e.target.closest('[data-m]');
         if (b) { const [provider, ...id] = b.dataset.m.split('|'); model = { provider, model: id.join('|') }; store.set('aq3-model:' + agent, model); close(); drawRow(); return; }
         if (e.target.closest('[data-x=refresh]')) { forgetAgent(agent); const c = agentInfo(A, agent); c.ready.then(() => { Object.assign(info, c); m.querySelector('.cx-mlist').innerHTML = draw(''); drawRow(); }); m.querySelector('.cx-mlist').innerHTML = draw(''); }
         if (e.target.closest('a')) close();
       });
-    }, { width: 280, above: true, label: 'Model for this chat.' });
+    }, { width: withEffort ? 340 : 280, above: true, label: 'Model for this chat.' });
   }
   function effortMenu(btn) {
     const m = curModel(), l = effortsOf(m), cur = effort();
@@ -381,16 +398,12 @@ export function composer(A, o) {
     if (b) {
       const c = b.dataset.c;
       if (c === 'send') send();
-      else if (c === 'plus') listMenu(b, plusItems(), { width: 260, above: true, label: 'Attach.' });
-      else if (c === 'secret') secret();
-      else if (c === 'dict') dictate();
+      else if (c === 'plus') listMenu(b, plusItems(), { width: 264, above: true, label: 'Add files and more.' });
+      else if (c === 'chat') listMenu(b, chatItems(), { width: 300, above: true, label: 'This chat.' });
       else if (c === 'dict-cancel') { if (dict) { dict.cancel = true; dict.rec.stop(); } }
       else if (c === 'dict-done') { if (dict) dict.rec.stop(); }
-      else if (c === 'tools') toolsMenu(b);
-      else if (c === 'folder') folderMenu(b);
       else if (c === 'perm') permMenu(b);
-      else if (c === 'model') modelMenu(b);
-      else if (c === 'effort') effortMenu(b);
+      else if (c === 'model') modelMenu(b, true);
       else if (c === 'limit') limitMenu(b);
       else if (c === 'mem') memMenu(b);
       else if (c === 'browser-off') o.onBrowserOff && o.onBrowserOff();
@@ -415,7 +428,8 @@ export function composer(A, o) {
   });
   ta.addEventListener('focus', () => { document.documentElement.classList.add('typing'); el.classList.add('focus'); });
   ta.addEventListener('blur', () => { document.documentElement.classList.remove('typing'); el.classList.remove('focus'); });
-  const tick = setInterval(() => { if (o.running() && !dict) { const w = crow.querySelector('.cx-working'); if (w) w.textContent = `Working, ${dur(Date.now() - (o.started() || Date.now()))}.`; } }, 1000);
+  const tick = setInterval(() => { if (o.running() && !dict) sayTime(); }, 1000);
+  const wide = matchMedia('(max-width: 640px)'), turned = () => drawRow(); wide.addEventListener('change', turned);
   info.ready.then(() => { if (el.isConnected) drawRow(); });
   grow(); drawRow(); drawAtts(); drawQueue();
   return {
@@ -423,8 +437,8 @@ export function composer(A, o) {
     update() { drawRow(); drawAtts(); drawQueue(); },
     focus() { ta.focus(); },
     setText(t) { ta.value = t; grow(); saveDraft(); drawRow(); ta.focus(); },
-    openModel() { const b = crow.querySelector('[data-c=model]') || el.querySelector('.cx-plus-ph'); modelMenu(b); },
-    openEffort() { const b = crow.querySelector('[data-c=effort]') || el.querySelector('.cx-plus-ph'); effortMenu(b); },
+    openModel() { modelMenu(at('model'), !phone()); },
+    openEffort() { effortMenu(at('model')); },
     setEffort(v) { store.set(effortKey(), v); drawRow(); },
     sendSettings() {
       const m = curModel(), e = effort(), body = {};
@@ -433,7 +447,7 @@ export function composer(A, o) {
       return { body, modelName: m?.name || '', effort: EFFORT_LABEL[e] || '', cwd: cwd()?.path || null, allowAll: permission() === 'all' };
     },
     moveDraft(oldKeySid) { const v = store.get('draft:' + agent + ':' + oldKeySid, null); store.set('draft:' + agent + ':' + oldKeySid, null); if (v) store.set(draftKey(), v); const t = store.get('aq3-tools:new:' + agent, null); if (t) { store.set('aq3-tools:' + o.sid(), t); store.set('aq3-tools:new:' + agent, null); } const aa = store.get('allowAll:new:' + agent, null); if (aa) { store.set('allowAll:' + o.sid(), aa); store.set('allowAll:new:' + agent, null); } },
-    destroy() { clearInterval(tick); if (dict) { dict.cancel = true; try { dict.rec.stop(); } catch (e) { /* stopped */ } } closeMenu(false); },
+    destroy() { clearInterval(tick); wide.removeEventListener('change', turned); if (dict) { dict.cancel = true; try { dict.rec.stop(); } catch (e) { /* stopped */ } } closeMenu(false); },
   };
 }
 export { tag };

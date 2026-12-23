@@ -11,7 +11,7 @@ import {people, marks, isGroup} from '../app/v3/pages/chat-people.js';
 const PY = ['python3', 'python'].find(p => { try { execFileSync(p, ['-c', 'import sqlite3'], {stdio: 'ignore'}); return true; } catch { return false; } });
 const H = fs.mkdtempSync(path.join(os.tmpdir(), 'chatx-')), WS = path.join(H, 'ws'), REWOUND = path.join(WS, 'rewound.json');
 process.env.HERMES_HOME = H;   // the engine home the app reads; set before the module loads
-const {createChatExtras} = await import('../app/chat-extras.mjs');
+const {createChatExtras, oneLine, liveStep} = await import('../app/chat-extras.mjs');
 fs.mkdirSync(path.join(H, 'cache', 'images'), {recursive: true}); fs.mkdirSync(WS);
 fs.writeFileSync(path.join(H, 'cache', 'images', 'img_4db4b6686514d.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
 fs.writeFileSync(path.join(H, 'secret.txt'), 'no');
@@ -19,10 +19,10 @@ fs.writeFileSync(path.join(H, 'secret.txt'), 'no');
 if (PY) execFileSync(PY, ['-c', `import sqlite3,sys
 c=sqlite3.connect(sys.argv[1])
 c.executescript("create table sessions(id text,source text);create table messages(id integer primary key,session_id text,role text,content text,tool_calls text,active int)")
-c.executemany("insert into sessions values(?,?)",[('g1','telegram'),('a1','api_server')])
+c.executemany("insert into sessions values(?,?)",[('g1','telegram'),('a1','api_server'),('l1','api_server')])
 c.executemany("insert into messages(session_id,role,content,tool_calls,active) values(?,?,?,?,?)",[
  ('g1','user',"[rina|1000000001]\\n[image 'file_1593.jpg' saved at: /home/claude/.hermes/cache/images/img_4db4b6686514d.jpg]",None,1),
- ('a1','user','x'*4000,None,1),('a1','assistant','',"y"*400,1),('a1','tool','z'*3600,None,1),('a1','user','gone'*1000,None,0)])
+ ('a1','assistant','First answer.',None,0),('a1','user','x'*4000,None,1),('l1','user','Hi',None,1),('l1','assistant','Old words.',None,1),('l1','assistant','# Leads\\n\\nMarket A **lost** 18.\\n\\n| a | b |\\n|---|---|',None,1),('l1','assistant','',None,1),('l1','user','Thanks',None,1),('a1','assistant','',"y"*400,1),('a1','tool','z'*3600,None,1),('a1','user','gone'*1000,None,0)])
 c.commit()`, path.join(H, 'state.db')]);
 // a stand-in hermes_state: the turns a chat has, and what rewind was asked for
 fs.writeFileSync(path.join(WS, 'hermes_state.py'), `import json,os
@@ -38,9 +38,11 @@ class SessionDB:
 `);
 
 const users = {isAdmin: u => u.admin, gate: (u, p, m, q, a) => (u.admin || (a === 'default' && !p.includes('/sessions/g1')) ? null : 'no')};
+const sse = (...l) => l.map(e => Buffer.from('data: ' + JSON.stringify(e) + '\n\n'));
+const LIVE_NOW = new Map(), SECRETS = new Map(), BROWSERS = new Map();   // the same three maps server.mjs hands over
 const call = async (u, method, p, body) => {
   const out = {};
-  const routes = createChatExtras({engineDir: WS, users, python: async () => PY, readConfig: async () => ({c: {compression: {threshold_tokens: 4000}}}), pick: (c, k) => c.c.compression.threshold_tokens,
+  const routes = createChatExtras({LIVE: LIVE_NOW, secretAsks: SECRETS, browserAsks: BROWSERS, engineDir: WS, users, python: async () => PY, readConfig: async () => ({c: {compression: {threshold_tokens: 4000}}}), pick: (c, k) => c.c.compression.threshold_tokens,
     dashApi: async () => ({approved: [{user_id: 1000000001, user_name: 'Rina Sari'}, {user_id: 1, user_name: ''}]}),
     send: (res, status, b, headers) => Object.assign(out, {status, body: b, headers}), readBody: async () => JSON.stringify(body || {}), log: () => {}});
   const url = new URL('http://x' + p);
@@ -90,4 +92,27 @@ test('a group chat turn becomes people, pictures and the chat app\'s marks', () 
   assert.equal(marks('*Total* and 2 * 3, ~Rp500~ _hi_ snake_case <b>'), '<b>Total</b> and 2 * 3, <s>Rp500</s> <i>hi</i> snake_case &lt;b&gt;');
   // a one-to-one channel chat: no sender lines, the picture still comes out of the text
   assert.deepEqual(people("look\n[image 'a.jpg' saved at: /x/img_ab12cd.jpg]").map(x => [x.user, x.text, x.pics.length]), [['', 'look', 1]]);
+});
+
+test('the chat list gets each chat\'s last words, only for chats the person may open', {skip}, async () => {
+  const last = (u, b) => call(u, 'POST', '/ui/chat/last', b);
+  assert.deepEqual((await last(admin, {agent: 'default', sids: ['l1', 'a1', 'g1', 'none', '../x']})).body, {last: {l1: 'Market A lost 18.'}});   // the newest words; a taken-back answer never
+  assert.deepEqual((await last(member, {agent: 'default', sids: ['l1', 'g1']})).body, {last: {l1: 'Market A lost 18.'}});
+  assert.equal((await last(member, {agent: 'other', sids: ['l1']})).status, 403);
+  assert.equal(oneLine('# Only a title'), 'Only a title'); assert.equal(oneLine('<think>secret plan'), ''); assert.equal(oneLine('Done.\n\n> [!WARNING]\n> The budget is low.'), 'Done. The budget is low.');
+});
+
+test('what works right now: your own chats, at which step, and whether they wait for you', async () => {
+  const todos = i => ({todos: ['Read', 'Check the sheet', 'Write'].map((content, k) => ({content, status: k < i ? 'completed' : k === i ? 'in_progress' : 'pending'}))});
+  const chunks = sse({type: 'tool.started', tool_name: 'todo', args: todos(0)}, {type: 'tool.completed', tool_name: 'todo', result: JSON.stringify(todos(1))}, {type: 'tool.started', tool_name: 'terminal', args: {}});
+  assert.deepEqual(liveStep(chunks), {now: 'Check the sheet', step: 2, total: 3, tool: 'terminal'});
+  for (const [k, r] of [['default|c1', {user: 'm', t: 5, chunks}], ['default|c2', {user: 'o', t: 6, chunks: [], asking: true}], ['default|c3', {user: 'm', t: 7, chunks: [], done: true}]]) LIVE_NOW.set(k, r);
+  assert.deepEqual((await call(member, 'GET', '/ui/chat/now')).body.chats.map(x => [x.sid, x.state, x.step]), [['c1', 'run', 2]]);   // not another person's, not an ended one
+  assert.deepEqual((await call(admin, 'GET', '/ui/chat/now')).body.chats.map(x => [x.sid, x.state, x.ask]), [['c2', 'you', 'approve']]);
+  SECRETS.set('s1', {base: 'default', label: 'The bot token'});
+  assert.deepEqual((await call(member, 'GET', '/ui/chat/now')).body.chats.map(x => [x.state, x.ask, x.label]), [['you', 'secret', 'The bot token']]);
+  SECRETS.clear(); BROWSERS.set('b1', {base: 'default', task: 'Post the ad'});
+  const br = (await call(member, 'GET', '/ui/chat/now')).body.chats[0];
+  assert.deepEqual([br.state, br.ask, br.label], ['you', 'browser', 'Post the ad']);
+  LIVE_NOW.clear(); BROWSERS.clear();
 });

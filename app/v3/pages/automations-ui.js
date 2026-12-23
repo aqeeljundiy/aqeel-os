@@ -31,7 +31,7 @@ export function wirePick(A, btn, items, cur, fn) {
 }
 // the header bar's parts: a narrow search, a filter button that shows its value, and on phones a menu for what does not fit
 export const searchHtml = (ph, cls = '') => `<label class="search au-bsearch${cls ? ' ' + cls : ''}">${icon('search')}<input type="search" placeholder="${esc(ph)}" aria-label="${esc(ph)}" autocomplete="off" data-q></label>`;
-export const fltBtn = (act, ic, label, value) => `<button class="btn au-flt" type="button" data-act="${act}" aria-haspopup="listbox">${icon(ic)}<span><span class="muted">${esc(label)}</span> <b class="au-bv">${esc(value)}</b></span>${icon('down', 'chev')}</button>`;
+export const fltBtn = (act, ic, label, value) => `<button class="btn au-flt" type="button" data-act="${act}" aria-haspopup="listbox">${icon(ic)}<span>${label ? `<span class="muted">${esc(label)}</span> ` : ''}<b class="au-bv">${esc(value)}</b></span>${icon('down', 'chev')}</button>`;
 export const icLink = (ic, label, href) => `<a class="icbtn bd" href="${esc(href)}" aria-label="${esc(label)}" title="${esc(label)}">${icon(ic)}</a>`;
 export const icAct = (ic, label, act, dark) => `<button class="icbtn bd${dark ? ' au-icdark' : ''}" type="button" data-act="${act}" aria-label="${esc(label)}" title="${esc(label)}">${icon(ic)}</button>`;
 // search, filters and buttons: on a computer all in the header bar; on a phone the bar keeps icons and the page gets the rest

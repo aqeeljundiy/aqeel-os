@@ -1,22 +1,24 @@
 // Schedules' own pages (boards "Apps9 aqeelOS Automations Details / Edit / Rules", 21 Dec 2026), routed from schedules.js:
 //   #/automations/schedules/<agent>/<id>       what one schedule does, its last result, recent runs and its exact words
 //   #/automations/schedules/<agent>/<id>/edit  the form, filled in;  #/automations/schedules/new  the form, empty
+//   #/automations/schedules/runs               every schedule's runs (schedules-runs.js)
 //   #/automations/schedules/rules              run rules: one run at a time, posting checks and limits (admins)
 // Data: /hapi/cron/jobs?profile=all, /ui/schedules/info and /ui/schedules/detail (last result), /hapi/cron/jobs/<id>
 // (PUT {updates}), POST /hapi/cron/jobs, /hapi/cron/delivery-targets, /hapi/cron/blueprints, /hapi/skills,
 // /hapi/tools/toolsets, gateway /api/model/options; /ui/run-rules GET and PUT {agent, serial, rules}.
 import { icon } from '../icons.js';
-import { esc, clock, t as tms, wordsLow } from '../fmt.js';
+import { esc, clock, t as tms, words, wordsLow } from '../fmt.js';
 import { tag, btn, toggle, empty, sk, skHead, failBox } from '../ui.js';
 import { arr, dot } from './lib.js';
-import { money, kvCard, swRow, copyLine, wireCopy, barBtns, tools, fltBtn, visit, nameCase } from './automations-ui.js';
-import { stripB, bracketOf, prof, key, isFailed, isOn, modelLabel, human, whereTo, whereLogo, dayWord, runTs, monthRuns, folderOf, summaryOf, runNow, del, copyTo } from './schedules.js';
+import { failedNow, failedTitle, failedText, scheduleFix, fixBtn, runAgain } from './needs.js';
+import { money, kvCard, swRow, copyLine, wireCopy, tools, fltBtn, visit, nameCase } from './automations-ui.js';
+import { stripB, bracketOf, prof, key, isFailed, isOn, modelLabel, human, whereTo, whereLogo, dayWord, runTs, monthRuns, folderOf, summaryOf, runNow, lateNow, del, copyTo } from './schedules.js';
 
 const V = visit(); // this page's listeners on el and document, dropped on leaving
 
 export async function route(A, r, el) {
   const stop = V.start(), [a, b, c] = r.arg;
-  const done = await (a === 'new' ? form(A, r, el, null) : a === 'rules' ? rules(A, r, el) : c === 'edit' ? form(A, r, el, [a, b]) : details(A, r, el, a, b));
+  const done = await (a === 'new' ? form(A, r, el, null) : a === 'rules' ? rules(A, r, el) : a === 'runs' ? (await import('./schedules-runs.js')).runs(A, r, el, V) : c === 'edit' ? form(A, r, el, [a, b]) : details(A, r, el, a, b));
   return () => { if (typeof done === 'function') done(); stop(); };
 }
 const lowFirst = s => String(s || '').replace(/^./, x => x.toLowerCase());
@@ -28,9 +30,11 @@ const timeRange = x => { const s = runTs(x); return `${dayWord(s * 1000, true)}$
 
 // ---------- one schedule ----------
 async function details(A, r, el, agent, id) {
-  A.bar(barBtns(A, [{ label: 'Edit', icon: 'note', href: A.href('automations', 'schedules', agent, id, 'edit') }, { label: 'Run Now', kind: 'dark', icon: 'play', act: 'run' }, { label: 'More', icon: 'more', act: 'more', iconOnly: true }]));
+  // running it again and repairing it stand in "Last result.", next to the reason (board "05 Before and After"), so the bar has no
+  // dark button; the rest is one ⋯ menu
+  A.bar(`<button class="icbtn" type="button" data-act="more" data-main aria-haspopup="menu" aria-label="More for this schedule" title="More">${icon('more')}</button>`);
   el.innerHTML = skHead() + `<div class="au-grid"><div class="card">${Array.from({ length: 8 }, () => `<div class="au-sk-row">${sk(18)}${sk(50)}</div>`).join('')}</div><div class="au-col"><div class="card"><div class="card-body">${sk(80)}${sk(60)}</div></div><div class="card"><div class="card-body">${sk(70)}</div></div></div></div>`;
-  let j, info, det, all = [], tsets = [], every = [];
+  let j, info, all = [], tsets = [], every = [];
   try { [all, info, tsets, every] = await Promise.all([agentJobs(A, agent), A.ui('/schedules/info').catch(() => ({})), A.h('/tools/toolsets', agent).then(x => arr(x, 'toolsets')).catch(() => []), A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).then(x => arr(x, 'jobs')).catch(() => [])]); j = all.find(x => x.id === id); }
   catch (e) { if (r.alive()) el.innerHTML = failBox('this schedule', e); return; }
   if (!r.alive()) return;
@@ -44,61 +48,72 @@ async function details(A, r, el, agent, id) {
   const agentModel = (A.profiles || []).find(p => p.name === agent)?.model;
   const self = (j.context_from || []).some(x => String(x).toLowerCase() === 'self');
   const uses = (j.context_from || []).filter(x => String(x).toLowerCase() !== 'self');
-  const failed = isFailed(j), name = stripB(j.name) || 'This schedule';
-  const today = j.last_run_at && new Date(tms(j.last_run_at)).toDateString() === new Date().toDateString();
-  const h = failed ? `The ${lowFirst(name)} failed ${today ? (new Date(tms(j.last_run_at)).getHours() < 12 ? 'this morning' : 'today') : 'last time'}.`
+  const failed = failedNow(j), name = stripB(j.name) || 'This schedule';
+  const h = failed ? failedTitle(name, j.last_run_at)
     : !isOn(j) ? `${name} is paused.` : j.state === 'running' ? `${name} is running now.` : `${name} runs ${whenIn(j)}.`;
-  const p = `${A.agentName(agent)} runs it ${whenIn(j)} and sends the result to ${[t1, t2].filter(Boolean).join(' ')}.${failed && j.last_error ? ' ' + dot(j.last_error) : ''}${failed ? ' Run Now tries again.' : ''}`;
+  const p = `${A.agentName(agent)} runs it ${whenIn(j)} and sends it to ${[t1, t2].filter(Boolean).join(' ')}.`;
   const list = l => (l && l.length ? esc(l.join(', ')) : '');
+  const ph = A.phone();
+  // what a person looks up most, then everything that seldom changes
+  const where = [
+    ['When', esc(dot(human(j)))],
+    ['Sends to', `<span class="au-logo">${whereLogo(j.deliver)}<span>${esc(dot([t1, t2].filter(Boolean).join(', ')))}</span></span>`],
+    ['Next run', !isOn(j) ? 'None while it is paused.' : lateNow(j) ? `<span class="au-late">Late, it was due ${esc(dayWord(j.next_run_at).replace(', ', ' at '))}.</span>` : esc(j.next_run_at ? `${dayWord(j.next_run_at, true)}.` : 'Not set.')],
+    ['This month', esc(mruns.length ? `${money(mcost)} in ${wordsLow(mruns.length)} ${mruns.length === 1 ? 'run' : 'runs'}.` : 'No runs yet this month.')]];
+  const how = [
+    ['Summary', esc(summaryOf(j, info) || String(j.prompt || '').split('\n')[0] || 'No summary yet.')],
+    info.meta?.[key(j)]?.suggest && may ? ['Suggested title', `<span class="muted">${esc(dot(info.meta[key(j)].suggest))}</span>`, btn('Use It', { act: 'suggest', cls: 'btn-sm' })] : null,
+    ['How it runs', esc(`${self ? 'It remembers the last run' : 'A fresh chat each time'}, with ${modelLabel(j.model || agentModel) || 'the agent\'s model'}.`)],
+    ['Starts by', esc(j.no_agent ? 'Running the script only, without the agent.' : j.script ? 'Running the script first.' : 'Reading the instructions.')],
+    j.script ? ['Script', `<code>${esc(j.script)}</code>`] : null,
+    ['Skills', list((j.skills || []).map(nameCase)) || '<span class="muted">None picked.</span>'],
+    ['Tool groups', list((j.enabled_toolsets || []).map(t => tsets.find(x => x.name === t)?.label || nameCase(t))) || '<span class="muted">All the agent has.</span>'],
+    ['Remembers', esc(self ? 'The last run\'s result.' : 'Nothing from earlier runs.')],
+    uses.length ? ['Uses results of', esc(dot(uses.map(u => stripB([...all, ...every].find(x => x.id === u)?.name || 'a schedule that is gone')).join(', ')))] : null,
+    ['Works in', j.workdir ? `<code>${esc(j.workdir)}</code>` : '<span class="muted">Its usual workspace.</span>']].filter(Boolean);
+  const lines = String(j.prompt || '').split('\n').filter(x => x.trim()).length;
+  const pre = `<pre class="au-pre">${esc(j.prompt || 'No instructions: it runs its script only.')}</pre>`;
+  // the last result: why it failed or what it sent, when, and what to do about it
+  const last = (text, session) => {
+    const f = failed && may ? scheduleFix(A, agent, id, j.last_error) : [];
+    const why = failed ? failedText(j.last_error) : text;
+    return `${why ? `<p class="au-txt">${esc(why)}</p>` : ''}<p class="au-txt au-when">${esc(runs[0] ? timeRange(runs[0]) : dayWord(j.last_run_at, true))}.</p>
+      <div class="au-acts">${failed ? fixBtn(f[0], true) + f.slice(1).map(x => fixBtn(x)).join('') : may && j.state !== 'running' ? btn('Run Now', { icon: 'play', act: 'run' }) : ''}${session ? btn('Open the Chat', { kind: 'ghost', href: A.href('chat', agent, session) }) : ''}${A.can('system/logs') ? btn('Open Logs', { kind: 'ghost', href: A.href('system', 'logs', agent) }) : ''}</div>`;
+  };
   const draw = () => {
-    el.innerHTML = `<div class="head"><h2>${esc(h)}</h2><p>${esc(p)}</p></div>
-    <div class="au-grid">
-      <div class="card"><div class="card-head"><h3>What it does.</h3>${isOn(j) ? tag('On', 'pos') : tag('Paused', 'grey')}</div>
-        ${kvCard([
-          ['Summary', esc(summaryOf(j, info) || String(j.prompt || '').split('\n')[0] || 'No summary yet.')],
-          info.meta?.[key(j)]?.suggest && may ? ['Suggested title', `<span class="muted">${esc(dot(info.meta[key(j)].suggest))}</span>`, btn('Use It', { act: 'suggest', cls: 'btn-sm' })] : null,
-          ['When', esc(dot(human(j)))],
-          ['Sends to', `<span class="au-logo">${whereLogo(j.deliver)}<span>${esc(dot([t1, t2].filter(Boolean).join(', ')))}</span></span>`],
-          ['Next run', esc(!isOn(j) ? 'None while it is paused.' : j.next_run_at ? `${dayWord(j.next_run_at, true)}.` : 'Not set.')],
-          ['This month', esc(mruns.length ? `${money(mcost)} in ${wordsLow(mruns.length)} ${mruns.length === 1 ? 'run' : 'runs'}.` : 'No runs yet this month.')],
-          ['How it runs', esc(`${self ? 'It remembers the last run' : 'A fresh chat each time'}, with ${modelLabel(j.model || agentModel) || 'the agent\'s model'}.`)],
-          ['Starts by', esc(j.no_agent ? 'Running the script only, without the agent.' : j.script ? 'Running the script first.' : 'Reading the instructions.')],
-          j.script ? ['Script', `<code>${esc(j.script)}</code>`] : null,
-          ['Skills', list((j.skills || []).map(nameCase)) || '<span class="muted">None picked.</span>'],
-          ['Tool groups', list((j.enabled_toolsets || []).map(t => tsets.find(x => x.name === t)?.label || nameCase(t))) || '<span class="muted">All the agent has.</span>'],
-          ['Remembers', esc(self ? 'The last run\'s result.' : 'Nothing from earlier runs.')],
-          uses.length ? ['Uses results of', esc(dot(uses.map(u => stripB([...all, ...every].find(x => x.id === u)?.name || 'a schedule that is gone')).join(', ')))] : null,
-          ['Works in', j.workdir ? `<code>${esc(j.workdir)}</code>` : '<span class="muted">Its usual workspace.</span>']])}
-      </div>
-      <div class="au-col">
-        <div class="card"><div class="card-head"><h3>Last result.</h3>${j.state === 'running' ? tag('Running', 'blue') : !j.last_run_at ? tag('Not run yet', 'grey') : failed ? tag('Failed', 'neg') : tag('Sent', 'pos')}</div>
-          <div class="card-body" id="sd-last">${j.last_run_at ? `<p class="au-txt">${esc(runs[0] ? timeRange(runs[0]) : dayWord(j.last_run_at, true))}.${failed && j.last_error ? ' ' + esc(dot(j.last_error)) : ''}</p>${sk(70)}` : '<p class="au-txt muted">It has not run yet. The first run is ' + esc(j.next_run_at ? dayWord(j.next_run_at) : 'not set') + '.</p>'}</div></div>
-        <div class="card"><div class="card-head"><h3>Recent runs.</h3>${runs.length ? `<span class="card-note">${wordsLow(runs.length)} kept</span>` : ''}</div>
-          ${runs.length ? `<div>${runs.slice(0, 6).map(x => `<div class="au-row"><span class="two"><span>${esc(dayWord(runTs(x) * 1000, true))}</span></span><span class="num">${x.cost ? money(x.cost) : ''}</span>${x.active ? tag('Running', 'blue') : x.end === 'error' || x.end === 'failed' ? tag('Failed', 'neg') : tag('Sent', 'pos')}</div>`).join('')}</div>` : `<div class="card-body"><p class="au-txt muted">No runs kept yet.</p></div>`}</div>
-        <div class="card"><div class="card-head"><h3>The exact instructions.</h3><button class="icbtn" type="button" data-copy="${esc(j.prompt || '')}" aria-label="Copy the instructions" title="Copy">${icon('copy')}</button></div>
-          <div class="card-body"><pre class="au-pre">${esc(j.prompt || 'No instructions: it runs its script only.')}</pre></div></div>
-      </div>
-    </div>
-    <p class="au-foot">Belongs to ${esc(A.agentName(agent))}${bracketOf(j.name) || info.meta?.[key(j)]?.folder ? `, in the folder ${esc(folderOf(j, info))}` : ''}.</p>`;
+    const resC = `<div class="card"><div class="card-head"><h3>Last result.</h3>${j.state === 'running' ? tag('Running', 'blue') : !j.last_run_at ? tag('Not run yet', 'grey') : failed ? tag('Failed', 'neg') : tag('Sent', 'pos')}</div>
+          <div class="card-body" id="sd-last">${j.last_run_at ? last('', runs[0]?.id) : `<p class="au-txt muted">It has not run yet. The first run is ${esc(j.next_run_at ? dayWord(j.next_run_at) : 'not set')}.</p>${may ? `<div class="au-acts">${btn('Run Now', { icon: 'play', act: 'run' })}</div>` : ''}`}</div></div>`;
+    const runC = `<div class="card"><div class="card-head"><h3>Recent runs.</h3>${runs.length ? `<span class="card-note">${words(runs.length)} kept</span>` : ''}</div>
+          ${runs.length ? `<div>${runs.slice(0, 6).map(x => `<div class="au-row"><span class="two"><span>${esc(dayWord(runTs(x) * 1000, true))}</span></span><span class="num">${x.cost ? money(x.cost) : ''}</span>${x.active ? tag('Running', 'blue') : x.end === 'error' || x.end === 'failed' ? tag('Failed', 'neg') : tag('Sent', 'pos')}</div>`).join('')}</div>` : `<div class="card-body"><p class="au-txt muted">No runs kept yet.</p></div>`}</div>`;
+    const whereC = `<div class="card"><div class="card-head"><h3>When and where.</h3>${isOn(j) ? tag('On', 'pos') : tag('Paused', 'grey')}</div>${kvCard(where)}</div>`;
+    const foot = `<p class="au-foot">Belongs to ${esc(A.agentName(agent))}${bracketOf(j.name) || info.meta?.[key(j)]?.folder ? `, in the folder ${esc(folderOf(j, info))}` : ''}.</p>`;
+    const top = `<div class="head"><h2>${esc(h)}</h2><p>${esc(p)}</p></div>`;
+    // a phone keeps the long parts one tap away
+    el.innerHTML = top + (ph ? `<div class="au-col">${resC}${whereC}${runC}<div class="card"><div class="rows">${[['how', 'How it works.', `${how.length} settings, such as the model and skills`], ['words', 'The exact instructions.', lines ? `${words(lines)} ${lines === 1 ? 'line' : 'lines'}, with a copy button` : 'It runs its script only']].map(([v, t, s]) => `<button class="r" type="button" data-fold="${v}"><span class="two"><span>${t}</span><small>${esc(s)}</small></span>${icon('right', 'au-chev')}</button>`).join('')}</div></div></div>`
+      : `<div class="au-grid"><div class="au-col">${resC}${runC}<div class="card"><div class="card-head"><h3>The exact instructions.</h3>${j.prompt ? `<button class="icbtn" type="button" data-copy="${esc(j.prompt)}" aria-label="Copy the instructions" title="Copy">${icon('copy')}</button>` : ''}</div><div class="card-body">${pre}</div></div></div>
+        <div class="au-col">${whereC}<div class="card"><div class="card-head"><h3>How it works.</h3></div>${kvCard(how)}</div></div></div>`) + foot;
   };
   draw();
   wireCopy(A, el, V.sig);
   // the last result's words and its chat, after the page shows
-  A.ui('/schedules/detail', { q: { profile: agent, id } }).then(d => {
-    det = d; const box = el.querySelector('#sd-last'); if (!box || !r.alive()) return;
-    const last = d?.last;
-    box.innerHTML = `<p class="au-txt">${esc(runs[0] ? timeRange(runs[0]) : j.last_run_at ? dayWord(j.last_run_at, true) : '')}.${failed && j.last_error ? ' ' + esc(dot(j.last_error)) : last?.text ? ' ' + esc(String(last.text).replace(/\s+/g, ' ').slice(0, 220)) + (last.text.length > 220 ? '…' : '') : ''}</p>
-      <div class="au-acts">${last?.session ? btn('Open the Chat', { href: A.href('chat', agent, last.session), cls: 'btn-sm' }) : ''}${A.can('system/logs') ? btn('Open Logs', { kind: 'ghost', href: A.href('system', 'logs'), cls: 'btn-sm' }) : ''}</div>`;
-  }).catch(() => { const box = el.querySelector('#sd-last .sk'); box?.remove(); });
+  if (j.last_run_at) A.ui('/schedules/detail', { q: { profile: agent, id } }).then(d => {
+    const box = el.querySelector('#sd-last'); if (!box || !r.alive()) return;
+    const t = String(d?.last?.text || '').replace(/\s+/g, ' ');
+    box.innerHTML = last(t.slice(0, 220) + (t.length > 220 ? '…' : ''), d?.last?.session || runs[0]?.id);
+  }).catch(() => {});
   V.on(el, 'click', async e => {
+    const go = e.target.closest('[data-act="run"], [data-act="nd-run"]');
+    if (go) { if (go.dataset.act === 'run' ? await A.act(go, () => A.h(`/cron/jobs/${encodeURIComponent(id)}/trigger`, agent, { body: {} }), `${name} started. The result goes to ${t1}.`) !== undefined : await runAgain(A, go) !== undefined) setTimeout(() => r.alive() && details(A, r, el, agent, id), 1500); return; }
+    const fold = e.target.closest('[data-fold]')?.dataset.fold;
+    if (fold) { const d = A.drawer({ title: fold === 'how' ? 'How it works.' : 'The exact instructions.', body: fold === 'how' ? kvCard(how) : pre, foot: fold === 'words' && j.prompt ? btn('Copy', { icon: 'copy', attrs: `data-copy="${esc(j.prompt)}"` }) : fold === 'how' && may ? btn('Edit', { icon: 'note', href: A.href('automations', 'schedules', agent, id, 'edit') }) : '' }); if (!d.dataset.auCopy) { d.dataset.auCopy = '1'; wireCopy(A, d); } return; }
     if (e.target.closest('[data-act="suggest"]')) {
       const t = info.meta[key(j)].suggest, nm = (bracketOf(j.name) ? `[${bracketOf(j.name)}] ` : '') + t;
       if (await A.act(e.target.closest('button'), () => A.h(`/cron/jobs/${encodeURIComponent(id)}`, agent, { method: 'PUT', body: { updates: { name: nm } } }), 'Renamed.') !== undefined) { A.ui('/schedules/meta', { method: 'PUT', body: { profile: agent, id, dismissSuggest: true } }).catch(() => {}); details(A, r, el, agent, id); }
     }
   });
   const barEl = document.querySelector('#bar-extra');
-  barEl.querySelector('[data-act="run"]')?.addEventListener('click', e => A.act(e.currentTarget, () => A.h(`/cron/jobs/${encodeURIComponent(id)}/trigger`, agent, { body: {} }), `${name} started. The result goes to ${t1}.`));
   barEl.querySelector('[data-act="more"]')?.addEventListener('click', e => A.popover(e.currentTarget, [
+    { label: 'Edit', icon: 'note', href: A.href('automations', 'schedules', agent, id, 'edit') },
     { label: 'Copy to another agent', icon: 'copy', run: () => copyTo(A, j, () => {}) },
     { label: isOn(j) ? 'Pause' : 'Resume', icon: isOn(j) ? 'pause' : 'play', run: async () => { if (await A.act(null, () => A.h(`/cron/jobs/${encodeURIComponent(id)}/${isOn(j) ? 'pause' : 'resume'}`, agent, { body: {} }), isOn(j) ? 'Paused.' : 'It runs again.') !== undefined) details(A, r, el, agent, id); } },
     '-', { label: 'Delete', icon: 'trash', danger: true, run: () => del(A, j, () => A.go(A.href('automations', 'schedules'))) }]));

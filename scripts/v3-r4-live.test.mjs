@@ -30,10 +30,12 @@ test('Health Needs you: no file paths and no raw JSON', () => {
   assert.equal(plainLine(''), '');
 });
 
-test('Agents and Health count the same agents, and "needs you" is only Health\'s count', () => {
+// 23 Dec 2026: the new version ("Build it", boards "05 Before and After") says "Three of six agents need you." and each problem
+// is counted once, on the page that fixes it, so this no longer forbids "need you" here
+test('Agents says how many need you by the shared rule, and names every agent that is not online', () => {
   const ag = src('pages/agents.js');
-  assert.doesNotMatch(ag, /'one needs' : wordsLow\(need\.length\) \+ ' need'\} you/, 'the Agents headline no longer says "need you"');
-  assert.match(ag, /'one has a problem' : wordsLow\(need\.length\) \+ ' have a problem'/);
+  assert.match(ag, /`\$\{words\(need\.length\)\} of \$\{wordsLow\(n\)\} agents \$\{need\.length === 1 \? 'needs' : 'need'\} you\.`/);
+  assert.match(ag, /need = waiting \? \[\] : all\.filter\(x => x\.need\)/, 'the headline counts exactly the cards that show a reason');
   assert.match(ag, /const off = all\.filter\(x => x\.st\[1\] !== 'pos'/, 'an agent that is stopping or starting is named, not "Every agent is online."');
   assert.match(src('pages/health.js'), /A_\.filter\(a => a\.agent && \(!A\.agents\?\.length \|\| A\.agents\.includes\(a\.agent\)\)\)/, 'Health leaves out agents Agents does not show (the live test agent)');
 });
@@ -58,7 +60,9 @@ test('round 4 audit: composer note, account menu, counts, peek, Maintenance, Con
   const comp = src('pages/chat-composer.js'), css = src('pages/chat.css');
   assert.match(comp, /mNote = m\?\.out \? 'Signed out' : ''/, 'the signed-out note is its own tag');
   assert.match(css, /\.cx-note \{ flex: none;/, 'the note never shrinks');
-  assert.match(css, /@container cxc \(max-width: 340px\) \{ \.cx-pick\[data-c=effort\] \{ display: none; \} \}/, '"Thinks high" stays at 768');
+  // 23 Dec 2026, the approved boards: one picker names the model and how hard it thinks, so neither can disappear alone
+  assert.match(comp, /const full = mNote \? mName : mName \+ effortWord\(\);/, 'how hard it thinks stands with the model at every width');
+  assert.doesNotMatch(css, /data-c=effort/);
   assert.match(src('frame.js'), /\{ label: 'Health', icon: 'pulse', note: A\._healthN \? \(A\._healthN === 1 \? 'One needs you'/);
   assert.match(src('app.js'), /sessionStorage\.getItem\('aq3-counts'\)/, 'menu counts paint on the first paint');
   assert.match(src('frame.js'), /poll\('board', checkBoard, 300000, 400\);/);

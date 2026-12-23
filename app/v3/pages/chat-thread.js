@@ -13,6 +13,7 @@ import { brandLogo, brandOf } from '../cues.js';
 import { esc, sentence, clock, when, t as tms } from '../fmt.js';
 import { tag, avatar } from '../ui.js';
 import { people, isGroup, marks } from './chat-people.js';
+import { askWords, stepWords } from './needs.js';
 import { reply } from './chat-md.js';
 import { composer, EFFORT_LABEL, EFFORTS } from './chat-composer.js';
 import { ring, stepInfo, stepSum, lightbox, copy, dur, baseName, kindWord, clockDur, listMenu } from './chat-ui.js';
@@ -39,6 +40,14 @@ export function prefetchChat(A, agent, sid) {
   fetchMsgs(A, agent, sid).catch(() => {});
 }
 const keptMsgs = (agent, sid) => { const h = MSGS.get(msgKey(agent, sid)); return h?.j && Date.now() - h.at < MSG_KEEP ? h.j : null; };
+// a running reply of this page, for its row in the list: does it wait for you, and what does it do right now
+export function liveSay(C) {
+  const ai = C?.run && !C.run.done && C.run.ai; if (!ai) return null;
+  if (ai.approval && !ai.approval.resolved) return { state: 'you', say: askWords('approve') };
+  if (C.secrets?.length) { const x = C.secrets[0]; return { state: 'you', say: askWords(x.kind === 'browser' ? 'browser' : 'secret', x.label) }; }
+  const pg = progressOf(ai), open = [...ai.steps].reverse().find(x => !x.done);
+  return { state: 'run', say: stepWords(pg?.now, Math.min((pg?.done || 0) + 1, pg?.total || 1), pg?.total || 0, open ? stepInfo(open.tool).name : ai.text ? 'Writing the reply' : '') };
+}
 const key = (agent, sid) => agent + '|' + sid;
 const COMPACT = /^\[(CONTEXT COMPACTION|Earlier conversation summarized)/i;
 const STEER = /^\[OUT-OF-BAND USER MESSAGE[^\]]*\]\s*/;
@@ -220,6 +229,8 @@ export function openChat(A, r, host, ctx) {
     let line;
     if (r2.state === 'stopped') return `<div class="cx-end stopped">${icon('stop')}<span>You stopped it${steps ? ' after ' + steps : ''}. What it found is above.</span><button class="btn btn-sm" type="button" data-x="retry">${icon('refresh')}<span>Ask Again</span></button></div>`;
     if (r2.state === 'failed') line = `${icon('warn', 'neg')}<span>Failed${r2.steps ? ' at step ' + r2.steps : ''}${r2.ms ? ' after ' + dur(r2.ms) : ''}.</span>`;
+    // a step that failed is said in the last line too, not only behind the fold above
+    else if (r2.failed) line = `${icon('warn', 'cau')}<span>Finished, but ${r2.failed} ${r2.failed === 1 ? 'step' : 'steps'} failed.${r2.ms ? ` It took ${dur(r2.ms)}.` : ''}</span>`;
     else line = `${icon('check', 'pos')}<span>Done.${steps ? ` ${sentence(steps.replace(/^./, c => c.toUpperCase()) + (r2.ms ? ' in ' + dur(r2.ms) : ''))}` : r2.ms ? ' In ' + dur(r2.ms) + '.' : ''}</span>`;
     return `<div class="cx-end">${line}${meta ? `<span class="cx-end-m">${brandLogo(r2.model, 16, false)}<span>${esc(meta)}</span></span>` : ''}</div>
       ${!a.text && r2.state === 'failed' && last && !C.readOnly ? `<div class="cx-acts"><button class="btn btn-ghost btn-sm" type="button" data-x="retry">${icon('refresh')}<span>Retry</span></button></div>` : ''}
@@ -320,15 +331,21 @@ export function openChat(A, r, host, ctx) {
   };
 
   // ---------- the run bar ----------
+  let runShown = '';
   const drawRun = () => {
     const st = runState();
     runbar.hidden = !st;
     offEl.hidden = navigator.onLine; if (!navigator.onLine) offEl.innerHTML = `<p class="note" data-tone="cau">${icon('warn')}<span>Not connected. Your message waits here and sends when it is back.</span></p>`;
-    if (!st) { runbar.innerHTML = ''; return; }
-    const pg = st.progress;
-    const right = [pg ? `<span class="cx-rb-p">${pg.done} of ${pg.total} done${pg.waiting ? `, ${pg.waiting} waiting` : ''}</span>` : '', st.elapsed != null ? `<span class="num cx-rb-t">${esc(dur(st.elapsed))}</span>` : '', pg ? `<button class="icbtn cx-rb-x" type="button" data-rb="open" aria-expanded="${runOpen}" aria-label="${runOpen ? 'Hide' : 'Show'} ${esc(name)}'s checklist">${icon(runOpen ? 'up' : 'down')}</button>` : '', st.btn || ''].join('');
-    runbar.innerHTML = `<div class="cx-rb" data-state="${st.state}"><div class="cx-rb-h">${st.ic}<span class="two"><span>${esc(st.label)}</span><small>${esc(st.detail)}</small></span><span class="cx-rb-r">${right}</span></div>
+    if (!st) { runbar.innerHTML = runShown = ''; return; }
+    const pg = st.progress, ph = A.phone(), took = st.elapsed != null ? dur(st.elapsed) : '';
+    const right = [pg ? `<span class="cx-rb-p">${pg.done} of ${pg.total} done${pg.waiting ? `, ${pg.waiting} waiting` : ''}</span>` : '', took ? '<span class="num cx-rb-t" data-took></span>' : '', pg ? `<button class="icbtn cx-rb-x" type="button" data-rb="open" aria-expanded="${runOpen}" aria-label="${runOpen ? 'Hide' : 'Show'} ${esc(name)}'s checklist">${icon(runOpen ? 'up' : 'down')}</button>` : '', st.btn || ''].join('');
+    // a phone has room for two short lines: what it does now, and the step and the time under it
+    const short = ph && st.state === 'work', step = short && pg ? `Step ${Math.min(pg.done + 1, pg.total)} of ${pg.total}, ` : '';
+    const html = `<div class="cx-rb" data-state="${st.state}"><div class="cx-rb-h">${st.ic}<span class="two"><span>${esc(short ? st.detail : st.label)}</span><small>${short ? `${step}<span class="num" data-took></span>` : esc(st.detail)}</small></span><span class="cx-rb-r">${right}</span></div>
       ${pg && runOpen ? `<div class="cx-rb-b"><p>${esc(name)}'s checklist.</p><ul>${pg.items.map(x => `<li data-s="${x.status}">${x.status === 'completed' ? icon('check', 'pos') : x.status === 'in_progress' ? ring() : '<span class="cx-todo-o"></span>'}<span>${esc(sentence(x.text))}</span></li>`).join('')}</ul></div>` : ''}</div>`;
+    // only the time changes every second; Stop stays the same button, so a tap on it is never lost
+    if (html !== runShown) { runShown = html; runbar.innerHTML = html; }
+    runbar.querySelectorAll('[data-took]').forEach(x => { x.textContent = took; });
   };
   const runState = () => {
     const rn = C.run, stopBtn = `<button class="btn btn-sm" type="button" data-rb="stop">${icon('stop')}<span>Stop</span></button>`;
@@ -337,7 +354,7 @@ export function openChat(A, r, host, ctx) {
     const ai = rn.ai, elapsed = Date.now() - rn.started, progress = progressOf(ai), quiet = Date.now() - (rn.lastAct || rn.started);
     if (rn.conn === 'reconnecting') return { state: 'reconnect', ic: ring(16), label: 'Reconnecting.', detail: 'Picking up the reply where it was.', elapsed, btn: stopBtn };
     if (rn.conn === 'connecting') return { state: 'start', ic: ring(16), label: 'Starting.', detail: `Waking ${name}'s engine. The first step comes in a few seconds.`, elapsed, btn: stopBtn };
-    if ((ai.approval && !ai.approval.resolved) || C.secrets.length) return { state: 'you', ic: `<span class="cx-rb-i cau">${icon('key')}</span>`, label: 'Waiting for you.', detail: ai.approval && !ai.approval.resolved ? `${name} wants to run a command. It needs your yes.` : `${name} needs something from you below.`, progress, elapsed, btn: `<button class="btn btn-sm" type="button" data-rb="goto">Go to It</button>` };
+    if ((ai.approval && !ai.approval.resolved) || C.secrets.length) return { state: 'you', ic: `<span class="cx-rb-i cau">${icon('key')}</span>`, label: 'Waiting for you.', detail: ai.approval && !ai.approval.resolved ? `${name} wants to run a command. It needs your yes.` : `${name} needs something from you below.`, progress, elapsed, btn: `<button class="btn btn-sm" type="button" data-rb="goto">Go to It</button><button class="btn btn-sm cx-rb-only" type="button" data-rb="stop" aria-label="Stop">${icon('stop')}</button>` };
     const open = [...ai.steps].reverse().find(x => !x.done);
     if (quiet >= 180e3) return { state: 'stale', ic: `<span class="cx-rb-i cau">${icon('warn')}</span>`, label: `No updates for ${Math.floor(quiet / 60e3)} minutes.`, detail: open ? `The last step was ${stepInfo(open.tool).name.replace(/\.$/, '')}. It may be stuck.` : 'It may be stuck.', progress, elapsed, btn: stopBtn };
     const doing = progress?.now || (open ? stepInfo(open.tool).name.replace(/\.$/, '') + (open.sum ? ': ' + open.sum : '') : ai.text ? 'Writing the reply' : 'Thinking');
@@ -491,7 +508,7 @@ export function openChat(A, r, host, ctx) {
     rn.done = true; const ai = rn.ai; ai.live = false;
     ai.steps.forEach(s => { if (!s.done) { s.done = true; s.secs = (Date.now() - (s.t0 || Date.now())) / 1000; } });
     ai.text = ai.text.replace(/\n*\*Stopped\.\*\s*$/, '');
-    ai.result = { state: ai.stopped ? 'stopped' : ai.error ? 'failed' : 'done', ms: Date.now() - rn.started, steps: ai.steps.length, model: ai.model, effort: ai.effort };
+    ai.result = { state: ai.stopped ? 'stopped' : ai.error ? 'failed' : 'done', ms: Date.now() - rn.started, steps: ai.steps.length, failed: ai.steps.filter(s => s.failed).length, model: ai.model, effort: ai.effort };
     if (ai.approval && !ai.approval.resolved) ai.approval = null;
     const into = C.items.filter(it => it.k === 'u' && it.steer === 'delivered' && C.items.indexOf(it) > C.items.indexOf(ai));
     for (const u of into) { C.items.splice(C.items.indexOf(u), 1); C.items.splice(C.items.indexOf(ai), 0, u); }
