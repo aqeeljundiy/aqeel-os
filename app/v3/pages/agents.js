@@ -167,7 +167,7 @@ async function list(A, r, el) {
     const find = `<label class="search ag-psearch">${icon('search')}<input type="search" id="ag-q" placeholder="Find an agent" aria-label="Find an agent" value="${esc(qRaw)}" autocomplete="off"></label>`;
     const tools = `<div class="ag-tools">${find}${sc ? sc : ''}${ph ? '' : `<span class="grow"></span>${seg('agview', [['list', 'List'], ['grid', 'Grid']], view, 'Show as')}`}</div>`;
     const had = document.activeElement?.id === 'ag-q' ? el.querySelector('#ag-q').selectionStart : null;
-    el.innerHTML = `<div class="ag-line${waiting ? ' on' : ''}" aria-hidden="true"></div>` + headHtml() + tools + body + (q ? '' : below() + panels());
+    el.innerHTML = headHtml() + tools + body + (q ? '' : below() + panels());
     const pq = el.querySelector('#ag-q');
     if (had != null) { pq.focus(); pq.setSelectionRange(had, had); }
     if (pq) pq.oninput = () => { qRaw = pq.value.trim(); q = qRaw.toLowerCase(); const at = pq.selectionStart; draw(); const n2 = el.querySelector('#ag-q'); n2.focus(); n2.setSelectionRange(at, at); };
@@ -185,7 +185,6 @@ async function list(A, r, el) {
     });
     const hd = el.querySelector('.ag-head'), h = headHtml();
     if (hd && hd.outerHTML !== h) hd.outerHTML = h;
-    el.querySelector('.ag-line')?.classList.toggle('on', waiting);
   }
   function refresh() {
     if (dead || !r.alive()) return;

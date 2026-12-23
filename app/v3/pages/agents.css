@@ -343,13 +343,9 @@ select.input { padding-right: 28px; }
 .ag-spin { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 1.5px solid var(--ring2); border-top-color: var(--ink2); animation: ag-spin .9s linear infinite; }
 @keyframes ag-spin { to { transform: rotate(360deg); } }
 .ag-card .ag-top .ag-retry { flex: none; margin-top: -2px; }
-.ag-line { position: sticky; top: 0; z-index: 3; height: 0; margin: -20px -16px 20px; pointer-events: none; }
-.ag-line.on::before { content: ""; position: absolute; top: 0; left: 0; width: 30%; height: 2px; background: var(--blue); border-radius: 2px; animation: ag-line 1.1s var(--ease, ease) infinite; }
-@keyframes ag-line { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 .rows > .r.ag-prow .ag-st > *, .rows > .r.ag-prow .ag-rt > * { flex: none; }
 .rows > .r.ag-prow .ag-retry { width: 44px; height: 44px; margin: -6px -4px -6px 0; }
-@media (max-width: 640px) { .ag-line { margin: -16px -16px 16px; } }
-@media (prefers-reduced-motion: reduce) { .ag-spin { animation-duration: 2.4s; } .ag-line.on::before { animation: none; width: 100%; opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .ag-spin { animation-duration: 2.4s; } }
 
 /* the list's two groups are two tables with the same columns; a reason wraps instead of being cut (23 Dec 2026). The last
    column holds Chat and the repair, so both stand in the same place on every row */

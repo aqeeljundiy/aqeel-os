@@ -33,7 +33,6 @@ test('waiting says Asking, and the headline counts problems only once everyone a
   assert.match(list, /const stHtml = x => x\.st === ASK \? '<span class="ag-ask" role="status"><span class="ag-spin" aria-hidden="true"><\/span><span>Asking<\/span><\/span>'/);
   assert.match(list, /need = waiting \? \[\] : all\.filter/);
   assert.match(list, /const sub = waiting \? 'Asking each agent how it is\. Each card fills in as its agent answers\.'/);
-  assert.match(list, /<div class="ag-line\$\{waiting \? ' on' : ''\}" aria-hidden="true"><\/div>/);
 });
 
 test('an agent with no answer in 8 s says so on its own card, and Try Again asks only it again', () => {
@@ -48,10 +47,11 @@ test('an agent with no answer in 8 s says so on its own card, and Try Again asks
   assert.match(list, /if \(rt\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); return again\(rt\.dataset\.retry\); \}/, 'Try Again never opens the agent');
 });
 
-test('the slots and the moving line take no room, so nothing on the page moves', () => {
+// 23 Dec 2026: the line slid past the page's edge on a phone, so the page and the tab bar moved with it on every pass; and the
+// owner had already said of the other one "this loading line, I don't like it". Each card says Asking, which is enough.
+test('no moving line, and the slots take no room, so nothing on the page moves', () => {
   assert.match(css, /\.ag-st, \.ag-rt \{ display: contents; \}/);
   assert.match(css, /\.ag-ask \{ display: inline-flex; align-items: center; gap: 6px; height: 20px;/, 'Asking is as tall as a tag');
-  assert.match(css, /\.ag-line \{ position: sticky; top: 0; z-index: 3; height: 0; margin: -20px -16px 20px;/);
-  assert.match(css, /@media \(max-width: 640px\) \{ \.ag-line \{ margin: -16px -16px 16px; \} \}/);
+  assert.doesNotMatch(css + list, /ag-line/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.ag-spin \{ animation-duration: 2\.4s; \}/);
 });
