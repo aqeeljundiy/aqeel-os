@@ -72,7 +72,7 @@ Some of those blocks have moved out of the dispatcher into route modules (BACKLO
 | `signin-routes` | `/auth/login` `/auth/code` `/auth/invite` `/auth/accept` | with the other `/auth/` routes |
 | `notify-tools-routes` | `/mcp/notify/<agent>/<sig>`: the tools an agent calls from its own box (65 KB) | in the pre-auth block, loopback and signed |
 | `code-device-routes` | `/ui/code/*` called by the Code desktop app with its `Bearer aqc_` key | just before the `/ui/` gate |
-| `channels-routes` | `/ui/channels/*`: link, pause, WhatsApp pairing, approving a person on a channel | inside the `/ui/` gate |
+| `channels-routes` | `/ui/channels/*`: link, pause, WhatsApp pairing, approving or declining a person on a channel, testing a token without saving it | inside the `/ui/` gate |
 | `health-routes` | `/ui/health/*`, `/ui/teams`, `/ui/alerts`, `/ui/cloud-fixer`: issues, fixer line, cost and memory views | inside the `/ui/` gate |
 | `chat-extras` | `/ui/chat/pic`, `/ui/chat/people`, `/ui/chat/fill`, `/ui/chat/rewind`, and for the chat list `/ui/chat/now` (the person's own replies that run or wait for them, read from `LIVE`; also the number on Chat in the menu) and `/ui/chat/last` (the agent's last words per chat) | inside the `/ui/` gate, just before `connected-routes` |
 | `connected-routes` | `/ui/kirimdev`, `/ui/team-group`, `/ui/secret-links`, `/ui/automations`, `/ui/backups`, `/ui/engine-updates`, `/ui/self-runs`, `/ui/tebar`, `/ui/slack`, `/ui/microsoft`, `/ui/google`, `/ui/mcp/server` | inside the `/ui/` gate |
