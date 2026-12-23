@@ -334,6 +334,19 @@
 .sy-folds > .fold + .fold, .sy-folds.in > .fold { border-top: 1px solid var(--line); }
 .sy-foldact { padding: 12px 16px; }
 .sy-tagline { display: flex; margin-top: 4px; }
+/* Usage: a budget is set from the cell itself; on a phone each agent opens a panel */
+.txtbtn.sy-setb { color: var(--blue); }
+.tbl td > .txtbtn { margin-left: -8px; font-size: 13px; }
+#u-tbl > .rows { margin-top: 12px; border-top: 1px solid var(--line); }
+#u-tbl > .rows > .r { min-height: 56px; }
+.r.sy-open { width: 100%; text-align: left; font: inherit; color: inherit; background: none; }
+.r.sy-open > .chev { width: 16px; height: 16px; flex: none; color: var(--ink3); }
+@media (hover: hover) { .r.sy-open:hover { background: var(--sunk); } }
+.sy-panel { display: flex; flex-direction: column; gap: 20px; }
+.sy-panel p { margin: 0; font-size: 13px; }
+.sy-panel .sy-kv > div { grid-template-columns: minmax(0, 1fr) auto; }
+.sy-panel .sy-kv > div > span:last-child { text-align: right; }
+.sy-big { font-size: 24px; line-height: 32px; letter-spacing: -.01em; }
 /* the history: the day once above its rows, and the buttons in one column so the tags line up */
 .sy-hist > .r { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 13px; }
 .sy-hist > .r > .two { flex: 1; min-width: 0; }
@@ -361,6 +374,10 @@
   .sy-agrows > .nd-prow:not(:has(small)) { align-items: center; }
   .nd-prow > .icbtn { width: 44px; height: 44px; margin: -6px -8px -6px 0; }
   .nd-card .nd-acts .icbtn { width: 44px; height: 44px; }
+  .rows > .r.sy-open { flex-wrap: nowrap; gap: 12px; padding: 10px 16px; font-size: 14px; }
+  .rows > .r.sy-open > .two { flex: 1 1 0; }
+  .r.sy-open small { font-size: 13px; line-height: 18px; color: var(--ink2); }
+  .sy-viewseg .seg [data-v] { padding: 0 10px; }
   .sy-hist > .r { padding: 12px 16px; gap: 12px; font-size: 14px; }
   .sy-hist > .r > .two small { font-size: 13px; line-height: 18px; color: var(--ink2); }
   .sy-hist > .r > .sy-lead { align-self: flex-start; margin-top: 1px; }
