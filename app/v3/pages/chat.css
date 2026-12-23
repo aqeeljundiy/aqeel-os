@@ -291,7 +291,9 @@
 .cx-ctl > .icbtn, .cx-ctl > .cx-limit { flex: none; }
 .cx-limit { white-space: nowrap; }
 .cx-comp { container: cxc / inline-size; }
-@container cxc (max-width: 400px) { .cx-pick[data-c=perm] > span { display: none; } }
+/* a narrow box (the live screen beside it) drops the small arrows first; only then the words of the permission */
+@container cxc (max-width: 400px) { .cx-pick .chev { display: none; } }
+@container cxc (max-width: 300px) { .cx-pick[data-c=perm] > span { display: none; } }
 .cx-pick:is([data-c=perm]) { flex: none; }
 .cx-right { display: flex; align-items: center; gap: 8px; flex: none; }
 .cx-pick { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 6px; border-radius: var(--r-btn); font-size: 13px; color: var(--ink2); max-width: 260px; min-width: 0; transition: background-color .15s, color .15s; }
@@ -304,7 +306,6 @@
 .cx-pick .ic { width: 14px; height: 14px; flex: none; }
 .cx-pick .chev { width: 12px; height: 12px; color: var(--ink3); }
 .cx-limit .num { font-size: 12px; }
-.cx-working { font-size: 12px; color: var(--ink2); padding: 0 8px; white-space: nowrap; }
 .cx-conn { font-size: 12px; white-space: nowrap; }
 .cx-conn[data-tone="pos"] { color: var(--pos); }
 .cx-conn[data-tone="blue"] { color: var(--blue); }
@@ -343,6 +344,7 @@
 .cx-msearch { padding: 4px 4px 8px; }
 .cx-msearch .search { max-width: none; }
 .cx-mlist { max-height: 300px; overflow-y: auto; }
+.cx-mlist.cx-models { max-height: max(180px, min(400px, calc(100dvh - 440px))); }
 .cx-chk { cursor: pointer; }
 .cx-chk input { width: 16px; height: 16px; accent-color: var(--blue); flex: none; margin: 0; }
 .cx-chk > span { overflow: hidden; text-overflow: ellipsis; }
@@ -613,6 +615,7 @@
 .pop .pop-item.cx-who > span.cx-alltile { width: 24px; height: 24px; flex: 0 0 auto; display: grid; place-items: center; border-radius: var(--r-btn); background: var(--sunk); box-shadow: inset 0 0 0 1px var(--ring); color: var(--ink2); }
 .cx-alltile .ic { width: 14px; height: 14px; }
 .cx-who .note-r { color: var(--ink3); }
+.cx-menu.cx-modelmenu:not(.as-sheet) { max-height: min(560px, calc(100dvh - 160px)); }   /* Refresh and Sign in show without scrolling */
 .cx-menu.cx-kindmenu:not(.as-sheet) { max-height: min(640px, calc(100dvh - 72px)); }   /* the kinds, every agent and Refresh fit without scrolling */
 .cx-who .note-r + .on { margin-left: 12px; }
 .cx-who:not([aria-selected]) .note-r { margin-right: 28px; }   /* the numbers line up whether or not the row has the check */
@@ -637,7 +640,6 @@
 .cx-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cx-chip .ic { width: 14px; height: 14px; flex: none; color: var(--cau); }
 .cx-chip[aria-expanded="true"] { background: var(--sunk); color: var(--ink); }
-.cx-effcard { gap: 8px; padding: 8px; }
 .cx-mi > .chev { width: 14px; height: 14px; margin-left: 8px; color: var(--ink3); flex: none; }
 @media (min-width: 641px) { .cx-rb-only { display: none; } }
 /* dark mode: the button is light there, so its arrow is dark (as .btn-dark) */
@@ -645,3 +647,63 @@ html.dark .cx-send.dark { color: #0b1020; }
 html.dark .cx-send.dark:hover { background: #c9d3e6; }
 /* in an open chat on a phone a short message shows under the top bar: at the bottom it covered the text being typed */
 @media (max-width: 640px) { html.cx-thread .toasts { top: calc(64px + env(safe-area-inset-top)); bottom: auto; } }
+
+/* ---------- the new version, Chat's own pages (boards "05 Before and After", section Chat, 23 Dec 2026) ---------- */
+/* the model menu and the permission menu: a title, the choices, then what they change */
+.cx-mt { margin: 0; padding: 8px 8px 4px; font-size: 13px; font-weight: 500; }
+.cx-mt + .cx-mnote { padding-top: 0; }
+.cx-eff-p { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 8px; font-size: 13px; white-space: normal; }
+.cx-eff-p b { font-weight: 500; }
+.cx-eff-p small, .cx-tog small { font-size: 12px; line-height: 16px; color: var(--ink3); white-space: normal; }
+.cx-tog { display: flex; align-items: center; gap: 12px; padding: 8px; font-size: 13px; cursor: pointer; }
+.cx-tog .two { flex: 1; min-width: 0; }
+/* the strip above the box: the fold's arrow turns, and on a phone the words are the way to the question */
+.cx-turn { transform: rotate(180deg); }
+.cx-rb-h button.two { padding: 0; text-align: left; }
+@container cxc (max-width: 480px) { .running .cx-pick[data-c=perm] > span { display: none; } }
+/* a new chat with an agent that does not run */
+.cx-start-a { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+.cx-off .note { align-items: center; }
+.cx-off .note .ic { margin-top: 0; }
+.cx-off .note > span { flex: 1; min-width: 0; }
+.cx-off .note .btn { height: 28px; padding: 0 12px; font-size: 12px; flex: none; }
+/* Manage chats */
+.cx-mg-tools .search { flex: 0 0 250px; }
+.cx-mg-tools .scopes { gap: 8px; padding: 1px; }
+.cx-peek-l .cx-md table { display: table; width: 100%; margin: 0; overflow: visible; }
+.cx-peek-l .cx-md .tbl-wrap { width: auto; max-width: calc(100% - 2px); margin: 8px 1px; overflow-x: auto; }
+.cx-mg-ag { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.cx-mg-miss { margin-top: 0; }
+.cx-mg-t .two .cx-mg-need { color: var(--cau); }
+@media (min-width: 1280px) { .cx-mg-grid.peek .cx-mg-ag .av { display: none; } }
+@media (max-width: 640px) {
+  .cx-ph-a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px 0 0; text-align: left; }
+  .cx-ph-a .two { min-width: 0; }
+  .cx-ph-a .two > span { display: flex; align-items: center; gap: 4px; font-size: 15px; font-weight: 500; line-height: 20px; }
+  .cx-ph-a .two small { font-size: 12px; line-height: 16px; color: var(--ink3); }
+  .cx-ph-a .ic { width: 14px; height: 14px; color: var(--ink3); }
+  .pop.as-sheet.cx-agents .pop-item > span.tag:not(.two) { flex: none; }
+  .pop.as-sheet.cx-agents { max-height: 80dvh; }
+  .cx-agents .cx-menu-find { max-width: none; height: 44px; margin: 0 4px 8px; }
+  .pop.as-sheet.cx-agents .cx-menu-rows .pop-item { min-height: 56px; }
+  .cx-agents .cx-menu-rows small { font-size: 13px; }
+  .cx-agents .cx-mnote { font-size: 13px; padding: 8px 12px 0; }
+  .pop.as-sheet.cx-modelmenu { max-height: 92dvh; }
+  .cx-modelmenu .cx-mlist.cx-models { max-height: none; }
+  .cx-mt { font-size: 15px; padding: 4px 12px 8px; }
+  .cx-menu .cx-mt + .cx-mnote, .cx-menu .pop-sep + .cx-mnote { font-size: 13px; padding: 8px 12px; }
+  .cx-eff-p { padding: 8px 12px; font-size: 15px; }
+  .cx-eff-p .seg button { height: 40px; font-size: 14px; }
+  .cx-eff-p small, .cx-tog small { font-size: 13px; line-height: 18px; }
+  .cx-tog { padding: 8px 12px; font-size: 15px; }
+  .cx-start-a .btn, .cx-off .note .btn { height: 44px; padding: 0 12px; font-size: 13px; }
+  .cx-mg .head p { display: block; }
+  .cx-mg-tools .search { flex: 1 1 100%; }
+  .cx-mg-tools .scopes { order: 1; flex: 1 1 100%; }
+  .cx-mg-tools > .btn { order: 2; flex: none; padding: 0 10px; }
+  .cx-mg-tag { display: none; }
+  .cx-mg-bulk .btn, .cx-peek-a .btn { height: 44px; }
+  .cx-mg-bulk .btn { min-width: 52px; }
+  .cx-mg-bulk .btn::after { display: none; }   /* the button is 44 px itself */
+  .cx-mg-bulk { padding: 0 4px 0 12px; gap: 0; white-space: nowrap; }
+}

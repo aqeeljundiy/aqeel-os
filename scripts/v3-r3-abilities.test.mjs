@@ -30,7 +30,8 @@ test('model menu: a signed-out account keeps its group with a note and no workin
 test('effort: the model menu and Agents\u2019 models read the same per-model effort', () => {
   const c = src('chat-composer.js'), m = src('models-agents.js');
   assert.match(c, /c\.effortOf = cfg\?\.agent\?\.reasoning_overrides/);
-  assert.match(c, /m\.efforts \? ovr\(m\)/);
+  assert.match(c, /const newEffort = m => .*\|\| ovr\(m\) \|\| m\?\.defaultEffort/);   // 23 Dec 2026: this chat's own choice, then the person's, then the agent's per model
+  assert.match(c, /if \(m && !m\.efforts\) return ''/, 'a model that does not think shows no choice');
   assert.match(m, /Off\. It answers without thinking first\./);
   assert.match(m, /i\.model && !thinks\(i\.model\) \? '<span>Off<\/span>'/);
 });

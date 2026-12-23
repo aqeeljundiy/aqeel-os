@@ -78,10 +78,10 @@ function screenPanel(A, o) {
       try { f = await A.ui('/local-browser/frame', { q: { session: o.sid() || '', title: o.title() || '' } }); } catch (e) { f = { error: e.message }; }
       if (!el.isConnected || src !== 'mine') return;
       const silent = f.error || f.timeout || (f.connected && !f.none && !f.inactive && !f.data);
-      if (f.error) frame = { tag: tag('Not answering', 'cau') }, say('aqeelOS cannot be reached right now.', 'Check your internet connection. It tries again by itself.');
+      if (f.error) frame = { tag: tag('Not answering', 'neg') }, say('aqeelOS cannot be reached right now.', 'Check your internet connection. It tries again by itself.');
       else if (silent) {
         if (++quiet < 3 && !shown) { frame = { tag: tag('Connecting', 'blue') }; say('Connecting.', 'Reaching your Chrome.', '', true); }
-        else if (!shown) { frame = { tag: tag('Not answering', 'cau') }; say('Your browser is not answering.', 'Chrome is open but the helper is quiet, or Chrome is asleep.', `<button class="btn" type="button" data-s="again">${icon('refresh')}<span>Check Again</span></button>`); }
+        else if (!shown) { frame = { tag: tag('Not answering', 'neg') }; say('Your browser is not answering.', 'Chrome is open but the helper is quiet, or Chrome is asleep.', `<button class="btn" type="button" data-s="again">${icon('refresh')}<span>Check Again</span></button>`); }
       } else if (!f.connected) { quiet = 0; frame = { tag: tag('Not connected', 'neg') }; if (setup) drawSetup(); else say('Your browser is not connected.', 'The aqeelOS helper is not installed. Agents can work in your own Chrome once it is set up.', `<button class="btn btn-dark" type="button" data-s="setup">Set It Up</button>`); }
       else if (f.none) { quiet = 0; frame = { tag: tag('Nobody uses it', 'grey') }; say('No agent works in your browser now.', 'When an agent asks where to work, pick My browser. Its tab shows up here.'); }
       else if (f.inactive) { quiet = 0; frame = { tag: tag('In the background', 'grey'), url: f.url }; say('The agent’s tab is in the background.', 'Its tab is hidden, so the picture is still.', `<button class="btn" type="button" data-s="focus">Show Tab</button>`); }

@@ -19,16 +19,17 @@
 .cx-scr.drag iframe { pointer-events: none; }
 .cx-scr-in { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .cx-scr-h { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); flex: none; }
-.cx-scr-v { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; background: var(--ink); overflow: hidden; }
-.cx-scr-v iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ink); }
+.cx-scr-v { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; background: #0b1633; overflow: hidden; }
+.cx-scr-v iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #0b1633; }
 .cx-scr-v img { max-width: 100%; max-height: calc(100% - 44px); object-fit: contain; margin-top: 44px; }
 .cx-scr-addr { position: absolute; top: 8px; left: 8px; right: 8px; height: 28px; padding: 0 10px; border-radius: var(--r-btn); background: rgba(255, 255, 255, .1); color: #fff; font-size: 12px; line-height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cx-scr-say { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 320px; padding: 24px; text-align: center; color: #fff; }
 .cx-scr-say b { font-weight: 500; font-size: 14px; }
 .cx-scr-say span { font-size: 13px; color: rgba(255, 255, 255, .7); line-height: 1.5; }
 .cx-scr-say .btn { margin-top: 8px; }
-.cx-scr-say .btn-dark, .cx-scr-setup .btn-dark { background: #fff; color: var(--ink); }
-.cx-scr-say .btn-dark .ic, .cx-scr-setup .btn-dark .ic { color: var(--ink); }
+.cx-scr-say .btn > span { color: inherit; line-height: 20px; }   /* the grey of the text above made a white button's words unreadable (23 Dec 2026) */
+.cx-scr-say .btn-dark, .cx-scr-setup .btn-dark { background: #fff; color: #0b1633; }
+.cx-scr-say .btn-dark .ic, .cx-scr-setup .btn-dark .ic { color: #0b1633; }
 .cx-scr-setup { max-width: 360px; padding: 24px; color: #fff; font-size: 13px; }
 .cx-scr-setup b { font-weight: 500; font-size: 14px; }
 .cx-scr-setup ol { margin: 12px 0 16px; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; color: rgba(255, 255, 255, .8); line-height: 1.5; }

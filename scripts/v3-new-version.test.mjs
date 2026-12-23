@@ -102,7 +102,7 @@ test('Chat: a chat that waits or works says so in its row, in plain words', () =
 test('Chat: the message box keeps every setting it had, behind plus and "This chat."', () => {
   const c = src('pages/chat-composer.js');
   for (const x of ['Add Files or Pictures', 'Send a Secret', 'Dictate', 'Tools', 'Folder', 'Account limit', 'Model', 'How hard it thinks', 'Permission']) assert.ok(c.includes(`label: '${x}'`), x);
-  assert.match(c, /store\.set\(effortKey\(\), ef\.dataset\.e\);[^\n]*\.cx-mlist'\)\.innerHTML = draw\(/, 'the model row names the choice just made');
+  assert.match(c, /if \(ef\) \{ setEffort\(ef\.dataset\.e\); again\(\);/, 'the model row names the choice just made');
   assert.match(c, /const setRow = h => \{ if \(h !== shownRow\)/, 'a repaint never swaps a button under a finger');
   assert.match(src('pages/chat-thread.js'), /if \(html !== runShown\)/, 'Stop stays the same button while the time counts');
   assert.doesNotMatch(src('pages/chat.css'), /\[data-rb=stop\] \{ display: none/, 'Stop is always in the strip on a phone');

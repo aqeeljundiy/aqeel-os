@@ -12,7 +12,7 @@ test('the picker has room for a two-word agent name', () => {
 
 test('the picker shows each agent with its avatar', () => {
   assert.match(read('pages/chat-ui.js'), /\$\{x\.lead \|\| ''\}\$\{x\.icon \? icon\(x\.icon\) : ''\}/);
-  assert.match(read('pages/chat.js'), /on: a === agent, lead: A\.av\(a, 24\) \}/);
+  assert.match(read('pages/chat.js'), /on: a === agent, lead: A\.av\(a, ph \? 32 : 24\),/);
 });
 
 test('with the list on one agent, Manage chats says its total is every agent\'s', () => {
