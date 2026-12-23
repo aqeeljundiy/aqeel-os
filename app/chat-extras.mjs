@@ -39,7 +39,7 @@ print(json.dumps(o))`;
 export const oneLine=t=>{let s=String(t||'');try{const j=JSON.parse(s);if(Array.isArray(j))s=j.map(x=>x?.text||'').join('\n')}catch{}
  s=s.replace(/<think>[\s\S]*?(<\/think>|$)/g,'\n').replace(/```[\s\S]*?(```|$)/g,'\n').replace(/^\s*\|.*$/gm,'').replace(/\*Stopped\.\*/g,'');
  const body=s.replace(/^\s*#{1,6}\s.*$/gm,'');if(body.trim())s=body;
- return s.replace(/!?\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/^\s*(#{1,6}|[-*+>]|\d+[.)])\s+/gm,'').replace(/^\s*[-*_]{3,}\s*$/gm,'').replace(/\*\*|__|`|~~/g,'').replace(/\s+/g,' ').trim().slice(0,200)};
+ return s.replace(/\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gi,' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/^\s*(#{1,6}|[-*+>]|\d+[.)])\s+/gm,'').replace(/^\s*[-*_]{3,}\s*$/gm,'').replace(/\*\*|__|`|~~/g,'').replace(/\s+/g,' ').trim().slice(0,200)};
 // where a reply is, from the copy the app keeps of its events (server.mjs LIVE): the checklist's current line and its number, else the tool at work
 export function liveStep(chunks){let now='',step=0,total=0,tool='';
  const txt=Buffer.concat((chunks||[]).slice(-400).map(c=>Buffer.from(c))).toString('utf8').slice(-400000);

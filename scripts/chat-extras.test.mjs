@@ -99,7 +99,7 @@ test('the chat list gets each chat\'s last words, only for chats the person may 
   assert.deepEqual((await last(admin, {agent: 'default', sids: ['l1', 'a1', 'g1', 'none', '../x']})).body, {last: {l1: 'Market A lost 18.'}});   // the newest words; a taken-back answer never
   assert.deepEqual((await last(member, {agent: 'default', sids: ['l1', 'g1']})).body, {last: {l1: 'Market A lost 18.'}});
   assert.equal((await last(member, {agent: 'other', sids: ['l1']})).status, 403);
-  assert.equal(oneLine('# Only a title'), 'Only a title'); assert.equal(oneLine('<think>secret plan'), '');
+  assert.equal(oneLine('# Only a title'), 'Only a title'); assert.equal(oneLine('<think>secret plan'), ''); assert.equal(oneLine('Done.\n\n> [!WARNING]\n> The budget is low.'), 'Done. The budget is low.');
 });
 
 test('what works right now: your own chats, at which step, and whether they wait for you', async () => {
