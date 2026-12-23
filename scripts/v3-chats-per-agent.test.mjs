@@ -71,3 +71,11 @@ test('what a chat row says: the app it came from as a logo, whose chat it is, el
 test('the tab highlight does not throw when the frame has no More tab', () => {
   assert.match(app, /const more = \$\('#more'\); if \(more\) \{/);
 });
+
+test('a running reply can always be stopped: in the box, and in the bar above it once something is typed', () => {
+  const t = read('pages/chat-thread.js'), c = read('pages/chat-composer.js');
+  assert.match(c, /const send = running && !text \? `<button class="cx-send stop/);
+  assert.match(c, /drawRow\(\); o\.onType\?\.\(\); \}\);/); assert.match(t, /onType: \(\) => \{ if \(running\(\)\) drawRun\(\); \}/);
+  assert.match(t, /comp\.el\.querySelector\('textarea'\)\?\.value\.trim\(\) \? btn\('Stop', \{ cls: 'btn-sm', icon: 'stop', attrs: 'data-rb="stop"' \}\)/);
+  assert.match(t, /else if \(a === 'stop'\) \{ b\.disabled = true; stop\(\); \}/);
+});

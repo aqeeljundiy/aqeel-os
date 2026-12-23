@@ -155,7 +155,7 @@ export function openChat(A, r, host, ctx) {
     agent, name, mode: !sid && !C.items.length ? 'start' : 'full', sid: () => sid, readOnly: C.readOnly,
     running, fill: () => C.fill, conn: () => (!online() ? 'Offline' : C.run?.conn === 'reconnecting' ? 'Reconnecting' : C.run?.conn === 'lost' ? 'Not connected' : 'Connected'),
     placeholder: (run, mode) => (run ? (mode === 'queue' ? 'Queue a message for after this reply' : `Tell ${name} more`) : `Message ${name}`),
-    onSend: payload => send(payload), onStop: () => stop(), asks: () => asks(), onSlash: slash, onTell: text => tell(text),
+    onSend: payload => send(payload), onType: () => { if (running()) drawRun(); }, onStop: () => stop(), asks: () => asks(), onSlash: slash, onTell: text => tell(text),
     queue: () => C.queue, onQueue: (act, i) => { const q = C.queue.splice(i, 1)[0]; if (act === 'next' && q) { if (running()) { C.queue.unshift(q); steerNowQueue(); } else go(q); } keep(); paint(); },
     browser: () => browser, onBrowserOff: async () => { await A.act(null, () => A.ui('/local-browser/off', { body: { session: sid } }), 'Stopped using your browser'); browser = { linked: false }; comp.update(); },
   });
@@ -385,7 +385,9 @@ export function openChat(A, r, host, ctx) {
     else if (!offEl.innerHTML) offEl.innerHTML = `<div class="note" data-tone="cau">${icon('warn')}<span>You are offline. ${sid ? 'You can read this chat, and your' : 'Your'} message waits here until the internet is back.</span>${tryAgain('data-net')}</div>`;
     if (!st) { runbar.innerHTML = runShown = ''; return; }
     const pg = st.progress, took = st.elapsed != null ? dur(st.elapsed) : '';
-    const right = [took ? '<span class="num cx-rb-t" data-took></span>' : '', pg ? `<button class="icbtn cx-rb-x" type="button" data-rb="open" aria-expanded="${runOpen}" aria-label="${runOpen ? 'Hide' : 'Show'} ${esc(name)}'s checklist">${icon('down', runOpen ? 'cx-turn' : '')}</button>` : '', st.btn || ''].join('');
+    // Stop stands in the box while nothing is typed; with words in it Send takes that place, so Stop stands here meanwhile
+    const stopBtn = running() && st.state !== 'lost' && comp.el.querySelector('textarea')?.value.trim() ? btn('Stop', { cls: 'btn-sm', icon: 'stop', attrs: 'data-rb="stop"' }) : '';
+    const right = [took ? '<span class="num cx-rb-t" data-took></span>' : '', pg ? `<button class="icbtn cx-rb-x" type="button" data-rb="open" aria-expanded="${runOpen}" aria-label="${runOpen ? 'Hide' : 'Show'} ${esc(name)}'s checklist">${icon('down', runOpen ? 'cx-turn' : '')}</button>` : '', st.btn || stopBtn].join('');
     const html = `<div class="cx-rb" data-state="${st.state}"><div class="cx-rb-h">${st.ic}<span class="two"><span>${esc(st.label)}</span><small>${esc(st.detail)}</small></span><span class="cx-rb-r">${right}</span></div>
       ${pg && runOpen ? `<div class="cx-rb-b"><p>${esc(name)}'s checklist</p><ul>${pg.items.map(x => `<li data-s="${x.status}">${x.status === 'completed' ? icon('check', 'pos') : x.status === 'in_progress' ? ring() : '<span class="cx-todo-o"></span>'}<span>${esc(alone(x.text))}</span></li>`).join('')}</ul></div>` : ''}</div>`;
     // only the time changes every second; its button stays the same one, so a tap on it is never lost
@@ -420,6 +422,7 @@ export function openChat(A, r, host, ctx) {
     const b = e.target.closest('[data-rb]'); if (!b) return;
     const a = b.dataset.rb;
     if (a === 'open') { runOpen = !runOpen; drawRun(); }
+    else if (a === 'stop') { b.disabled = true; stop(); }
     else if (a === 'reconnect') reconnect();
     else if (a === 'cancel') { C.queue = []; C.paused = false; keep(); paint(); }
   });

@@ -449,7 +449,7 @@ export function composer(A, o) {
     const q = e.target.closest('[data-q]'); if (q) { o.onQueue(q.dataset.q, +q.dataset.i); drawQueue(); return; }
     if (e.target === comp || e.target.closest('.cx-ctl') === null && e.target.closest('.cx-comp') && !e.target.closest('button, a, input, textarea')) ta.focus();
   });
-  ta.addEventListener('input', () => { grow(); saveDraft(); slash(); drawRow(); });
+  ta.addEventListener('input', () => { grow(); saveDraft(); slash(); drawRow(); o.onType?.(); });
   ta.addEventListener('keydown', e => {
     if (!slashEl.hidden && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab')) {
       e.preventDefault(); const all = [...slashEl.querySelectorAll('[data-slash]')], i = all.findIndex(x => x.getAttribute('aria-selected') === 'true');
