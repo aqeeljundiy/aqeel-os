@@ -12,10 +12,10 @@ const hrefs = h => [...h.matchAll(/href="([^"]*)"/g)].map(m => m[1].replace(/&am
 
 test('an account that cannot answer is named the same way everywhere, with the right repair', () => {
   const acc = { key: 'claude:main', kind: 'claude', main: true, name: 'Claude Max 20x, a@b.example', short: 'Claude Max 20x', mail: 'a@b.example', status: 'out', ok: false };
-  assert.equal(M.badTitle(acc), 'The main Claude account is signed out.');
-  assert.equal(M.badTitle({ ...acc, main: false }), 'Claude Max 20x is signed out.');
-  assert.equal(M.badTitle({ key: 'p:x', short: 'xAI', name: 'xAI', status: 'rejected' }), 'xAI is not working.');
-  assert.equal(M.badTitle({ key: 'p:x', short: 'xAI', name: 'xAI', status: 'credit' }), 'xAI is out of credit.');
+  assert.equal(M.badTitle(acc), 'The main Claude account is signed out');
+  assert.equal(M.badTitle({ ...acc, main: false }), 'Claude Max 20x is signed out');
+  assert.equal(M.badTitle({ key: 'p:x', short: 'xAI', name: 'xAI', status: 'rejected' }), 'xAI is not working');
+  assert.equal(M.badTitle({ key: 'p:x', short: 'xAI', name: 'xAI', status: 'credit' }), 'xAI is out of credit');
   const a = M.repairBtn(acc, true), k = M.repairBtn({ key: 'p:x"y', short: 'xAI', name: 'xAI', status: 'rejected' }, false);
   assert.match(a, /btn-dark/); assert.match(a, />Sign In Again</); assert.match(a, /data-key="claude:main"/);
   assert.doesNotMatch(k, /btn-dark/); assert.match(k, />Replace Key</); assert.match(k, /data-key="p:x&quot;y"/);
@@ -58,7 +58,7 @@ test('the setup guides show this install\'s own addresses, from the server\'s st
   assert.ok(s.includes('https://os.test.example/slack-oauth/callback')); assert.ok(!s.includes('"<b>"'), 'the settings are escaped');
   const m = L.setupSteps.microsoft({ redirect: 'https://os.test.example/ms-oauth/callback', permissions: ['Mail.Read'] });
   assert.ok(m.includes('https://os.test.example/ms-oauth/callback')); assert.match(m, /Tick this one, /);
-  assert.match(L.setupSteps.microsoft({ permissions: ['A', 'B', 'C'] }), /Tick these three, then press Add permissions: A, B and C\./);
+  assert.match(L.setupSteps.microsoft({ permissions: ['A', 'B', 'C'] }), /Tick these 3, then press Add permissions: A, B and C\./);
   assert.doesNotMatch(src('pages/logins.js'), /example\.com\/(google|slack|ms|microsoft)-?oauth/, 'no address from the drawings');
 });
 test('secrets are typed into password fields', () => {

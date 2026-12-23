@@ -631,7 +631,7 @@ html.dark .cx-send.dark:hover { background: #c9d3e6; }
 .cx-off .note > span { flex: 1; min-width: 0; }
 .cx-off .note .btn { height: 28px; padding: 0 12px; font-size: 12px; flex: none; }
 /* Manage chats */
-.cx-mg-tools .search { flex: 0 0 250px; }
+@media (min-width: 1024px) { .cx-mg-tools .search { flex: 0 0 250px; } }   /* narrower, it has the first row to itself */
 .cx-mg-tools .scopes { gap: 8px; padding: 1px; }
 .cx-peek-l .cx-md table { display: table; width: 100%; margin: 0; overflow: visible; }
 .cx-peek-l .cx-md .tbl-wrap { width: auto; max-width: calc(100% - 2px); margin: 8px 1px; overflow-x: auto; }

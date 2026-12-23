@@ -112,7 +112,7 @@ export async function render(A, r, el) {
   };
   const pickBoard = b => A.popover(b, [{ head: 'Boards' }, ...boards.map(x => ({ label: x.name || x.slug, on: x.name === bname, run: () => { setBoard(x.slug === 'default' ? '' : x.slug); sel.clear(); render(A, r, el); } })), ...(admin ? ['-', { label: 'New board', icon: 'plus', run: newBoard }] : [])], { role: 'listbox' });
   const newBoard = async () => {
-    const v = await A.form({ title: 'A new board', sub: 'Each board has its own columns and tasks, for example one per client', yes: 'Make the Board', fields: [{ name: 'name', label: 'Name', required: true, placeholder: 'Client work' }, { name: 'description', label: 'What it is for', placeholder: 'Tasks for the six ad clients' }] });
+    const v = await A.form({ title: 'A new board', sub: 'Each board has its own columns and tasks, for example one per client', yes: 'Make the Board', fields: [{ name: 'name', label: 'Name', required: true, placeholder: 'Client work' }, { name: 'description', label: 'What it is for', placeholder: 'Tasks for the 6 ad clients' }] });
     if (!v) return; const slug = v.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'board';
     if (await A.act(null, () => A.h('/plugins/kanban/boards', 'default', { body: { slug, name: v.name.trim(), description: v.description.trim() || undefined } }), 'Board made') !== undefined) { setBoard(slug); render(A, r, el); }
   };

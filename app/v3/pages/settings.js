@@ -117,7 +117,7 @@ export async function render(A, r, el) {
     const about = 'Each agent has its own settings. Changes save as you make them; the engine picks them up on the next message.';
     if (q) {
       const has = t => lower(t).includes(q), hit = F.filter(f => has(f.k + ' ' + (f.description || '') + ' ' + f.group));
-      const inst = I && !I._err ? installRows(A, I, EU).filter(x => has(`${x.t} ${x.s}`)) : [], sum = N && !N._err && has('Send a summary every evening. One message with what aqeelOS did by itself that day.');
+      const inst = I && !I._err ? installRows(A, I, EU).filter(x => has(`${x.t} ${x.s}`)) : [], sum = N && !N._err && has('Send a summary every evening. 1 message with what aqeelOS did by itself that day.');
       const ml = M && !M._err && has(`How email goes out. Email sending mail smtp test ${M.user || ''}`), cl = CF && !CF._err && has('Cloud fixer accounts. The cloud fixer repairs aqeelOS’s own code.');
       const pages = q.length < 3 ? [] : PAGES.filter(p => A.can(p[0]) && has.call(null, `${p[2](A.agentName(agent))} ${p[5]}`));
       [title, sub] = matchTitle(esc(q), nm, hit.length, inst.length + (sum ? 1 : 0) + (ml ? 1 : 0) + (cl ? 1 : 0)); how = about;

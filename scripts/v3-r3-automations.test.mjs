@@ -27,7 +27,7 @@ test('Save Rules is in the save bar, which shows only when something typed is no
 test('Run rules: posting and its limits stand together on the left, what already went out on the right', () => {
   // 23 Dec 2026, approved board "Run rules": the limits table sits under the switch that turns it on
   const d = src('automations-sched.js');
-  assert.ok(d.indexOf('<h3>Limits by hour, day, night and kind.</h3>') < d.indexOf('<h3>Recent posts.</h3>'), 'the limits table left its switch');
+  assert.ok(d.indexOf('<h3>Limits by hour, day, night and kind</h3>') < d.indexOf('<h3>Recent posts</h3>') && d.includes('<h3>Limits by hour, day, night and kind</h3>'), 'the limits table left its switch');
 });
 
 test('a task run shows the time it ended, the time of its outcome', () => {
@@ -50,7 +50,8 @@ test('n8n says "n8n account", never owner', () => {
 
 test('webhooks: the heading follows Direct webhooks, and the sheet shows the full address', () => {
   const w = src('webhooks.js');
-  assert.match(w, /webhook passes' : 'webhooks pass'\} events from other apps straight on/);
+  assert.match(w, /one \? 'It delivers the event as it is' : 'They deliver the event as it is'/);
+  assert.match(w, /\} an agent, and \$\{direct\} \$\{direct === 1 \? 'delivers' : 'deliver'\} the event as it is`/, 'a mix says how many of each');
   assert.match(w, /<span>Address<\/span>\$\{copyLine\(link\(s\)\)\}/);
   assert.doesNotMatch(w, /copyLine\(link\(s\), short\(s\)\)/);
 });

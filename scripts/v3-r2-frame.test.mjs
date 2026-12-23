@@ -31,7 +31,7 @@ test('the body has no tabular digits, which widened every hyphen', () => {
 });
 
 test('one badge look, More carries the counts it holds, and the AI box badge uses the box pages\' rule', () => {
-  assert.match(src('aqeelos.css'), /\.tabs \.tab-n \{ background: var\(--ink\);/);
+  assert.match(src('aqeelos.css'), /\.tabs \.tab-n \{ background: #e1e6ef; color: var\(--ink\); \}/);
   assert.match(src('app.js'), /const moreN = \(\) =>/);
   assert.match(src('frame.js'), /const all = await m\.statuses\(A\);[^\n]*\n\s*const n = m\.needCount\(all\);/);
   assert.match(src('frame.js'), /if \(Object\.values\(all\)\.every\(v => !v\)\) return;/, 'one lost connection is not counted as every agent down (23 Dec 2026)');

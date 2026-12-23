@@ -43,21 +43,19 @@ test('every page opens on its kept copy, and sign out forgets them', () => {
   assert.match(snap, /\^#\\\/\?chat/);
   // a page with nothing kept shows the preloader (after 300 ms, in CSS), and offers Try Again after 12 s (round 12)
   assert.match(snap, /SLOW = 12e3, GIVE_UP = 15e3/);
-  assert.match(snap, /<span class="pg-pre-t">The AI box is slow to answer\.<\/span><span class="pg-pre-s">Still trying after \$\{SLOW \/ 1e3\} s\.<\/span><button class="btn" type="button" data-retry>Try Again<\/button>/);
+  assert.match(snap, /<span class="pg-pre-t">The AI box is slow to answer<\/span><span class="pg-pre-s">Still trying after \$\{SLOW \/ 1e3\} s<\/span><button class="btn" type="button" data-retry>Try Again<\/button>/);
   const css = src('aqeelos.css');
   assert.match(css, /\.page\.under-snap \{ display: none !important; \}/);
 });
 
-test('the chat list draws each agent as it answers, over the list kept from last time', () => {
+// 23 Dec 2026, chats per agent: the list is one agent's, so only that one is asked (v3-chats-per-agent.test.mjs)
+test('the chat list asks only the open agent, over the list kept from last time, and the last words come after it', () => {
   const js = src('pages/chat.js');
-  assert.doesNotMatch(js, /Promise\.all\(\[Promise\.all\(A\.agents\.map/, 'no longer waits for every agent at once');
-  assert.match(js, /S\.rows = \(S\.rows \|\| \[\]\)\.filter\(s => s\.agent !== a\)\.concat\(got\);/);
-  assert.match(js, /kept\.get\(key\)/);
-  assert.match(js, /if \(!w\.failed\.length\) kept\.set\(key, \{ rows: S\.rows, totals: S\.totals \}\);/);
-  assert.match(js, /\$\{w\.kept \? 'Updating the list' : 'Loading chats'\}, \$\{w\.done\} of \$\{w\.n\} agents done\./);
-  // the "did not answer" line only when one did not (it once showed with no name at all)
-  assert.match(js, /if \(!w\.failed\.length\) return '';\n    return `<div class="cx-lwait cau"/);
-  assert.match(js, /loadList\(false\); \}, 20000\)/, 'the 20 s refresh runs quietly');
+  assert.doesNotMatch(js, /Promise\.all\(\[?Promise\.all\(A\.agents\.map|A\.agents\.map\(a => A\.h\('\/sessions'/, 'no longer waits for every agent');
+  assert.match(js, /const k = fromKept && kept\.get\(key\); if \(k\?\.v\?\.rows\?\.length\) \{ L\.rows = k\.v\.rows;/);
+  assert.match(js, /kept\.set\(key, \{ rows: L\.rows, total: L\.total \}\)/);
+  assert.match(js, /save\(\); draw\(\);\n[^\n]*\n\s*Promise\.all\(\[nowP, lastWords\(A, a, got\)\]\)/, 'the rows never wait for the last words');
+  assert.match(js, /if \(document\.visibilityState === 'visible'\) loadList\(\); \}, 20000\)/, 'the 20 s refresh rests while the tab is hidden');
 });
 
 test('the top bar and the tab bar stay above the page while it changes', () => {

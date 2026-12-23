@@ -1,21 +1,23 @@
-// The agent picker after it became one choice with the list filter (owner's notes, 22 Dec 2026): "Biomarkers Support" was cut
-// to "Biomarkers Supp..." with room in the top bar, the picker's rows had no avatars unlike every other list of agents, and
-// "Manage chats 349" read as the filtered agent's count while the list showed one agent's 100 chats.
+// The agent picker (owner's notes, 22 Dec 2026): "Biomarkers Support" was cut to "Biomarkers Supp..." with room to spare, and the
+// picker's rows had no avatars unlike every other list of agents. 23 Dec: the picker stands on top of the chat list, which is one
+// agent's at a time (v3-chats-per-agent.test.mjs), and Manage chats at its foot opens that agent's chats, so its number is theirs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const read = p => readFileSync(new URL('../app/v3/' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
-test('the picker has room for a two-word agent name', () => {
-  assert.match(read('pages/chat.css'), /^\.cx-agent \{ max-width: 280px; \}/m);
+test('the picker has the whole width beside New chat, so a two-word agent name fits', () => {
+  const css = read('pages/chat.css');
+  assert.doesNotMatch(css, /\.cx-ag \{[^}]*max-width: \d/);
+  assert.match(css, /\.cx-lh > \[data-l="who"\][^{]*\{[^}]*min-width: 0/);
 });
 
 test('the picker shows each agent with its avatar', () => {
   assert.match(read('pages/chat-ui.js'), /\$\{x\.lead \|\| ''\}\$\{x\.icon \? icon\(x\.icon\) : ''\}/);
-  // 23 Dec 2026, drawing of the agent picker on a phone: the picture is 32 there
-  assert.match(read('pages/chat.js'), /on: a === agent, lead: A\.av\(a, ph \? 32 : 24\),/);
+  // the approved drawing: 28 on a computer, 32 on a phone
+  assert.match(read('pages/chat.js'), /on: a === agent, lead: A\.av\(a, ph \? 32 : 28\),/);
 });
 
-test('with the list on one agent, Manage chats says its total is every agent\'s', () => {
-  assert.match(read('pages/chat.js'), /textContent = S\.who \? "Manage every agent's chats" : 'Manage chats';/);
+test('the number beside Manage chats is this agent\'s', () => {
+  assert.match(read('pages/chat.js'), /querySelector\('#cx-total'\)\.textContent = L\.rows && L\.total \? n0\(L\.total\) : '';/);
 });

@@ -248,9 +248,9 @@ async function list(A, r, el) {
     ]);
   }
   async function describe(id) {
-    const v = await A.form({ title: `What is ${A.agentName(id)} for?`, sub: 'One or two sentences. People see it on the card.', fields: [{ name: 'd', label: 'Description', type: 'textarea', rows: 3, required: true }], yes: 'Save' });
+    const v = await A.form({ title: `What is ${A.agentName(id)} for?`, sub: '1 or 2 sentences. People see it on the card.', fields: [{ name: 'd', label: 'Description', type: 'textarea', rows: 3, required: true }], yes: 'Save' });
     if (!v) return;
-    const text = v.d.trim(); if (text.split(/\s+/).length < 3) { A.toast('Write at least three words', 'neg'); return; }
+    const text = v.d.trim(); if (text.split(/\s+/).length < 3) { A.toast('Write at least 3 words', 'neg'); return; }
     if (await A.act(null, () => A.h(`/profiles/${encodeURIComponent(id)}/description`, id, { method: 'PUT', body: { description: text } }), 'Description saved') !== undefined) list(A, r, el);
   }
   const remove = async id => { if (await (await import('./agents-edit.js')).deleteAgent(A, id)) location.reload(); };

@@ -48,7 +48,7 @@ test('each agent says why it needs you, with one repair', () => {
 });
 test('a second problem is named, never hidden behind the first', () => {
   const p = { kind: 'group', title: 'Two groups wait for an answer' };
-  assert.match(N.agentNeed(A, 'x', { eng: eng('running'), health: { problems: [p, p, p] } }).say, /Two more problems are on Health\.$/);
+  assert.match(N.agentNeed(A, 'x', { eng: eng('running'), health: { problems: [p, p, p] } }).say, /2 more problems are on Health\.$/);
 });
 test('the menu counts each problem on the page that fixes it, and a section is the sum of its pages', () => {
   const f = src('frame.js');
@@ -88,15 +88,15 @@ test('one schedule: the repair stands with the reason, and nothing that was on t
 });
 
 test('Chat: a chat that waits or works says so in its row, in plain words', () => {
-  assert.equal(N.askWords('approve'), 'It needs your yes to run a command.');
-  assert.equal(N.askWords('secret', 'The Telegram token.'), 'It asks for a secret: The Telegram token.');
-  assert.equal(N.stepWords('Check the leads sheet', 3, 4, ''), 'Check the leads sheet, step 3 of 4.');
-  assert.equal(N.stepWords('', 0, 0, 'Read a Google Sheet.'), 'Read a Google Sheet.');
-  assert.equal(N.stepWords('', 0, 0, ''), 'It is thinking.');
+  assert.equal(N.askWords('approve'), 'It needs your yes to run a command');
+  assert.equal(N.askWords('secret', 'The Telegram token.'), 'It asks for a secret: The Telegram token');
+  assert.equal(N.stepWords('Check the leads sheet', 3, 4, ''), 'Check the leads sheet, step 3 of 4');
+  assert.equal(N.stepWords('', 0, 0, 'Read a Google Sheet'), 'Read a Google Sheet');
+  assert.equal(N.stepWords('', 0, 0, ''), 'It is thinking');
   const c = src('pages/chat.js');
   assert.match(c, /const RANK = \{ you: 0, run: 1, '': 2 \};/, 'they stand first');
-  assert.match(c, /st === 'you' \? 'Needs you\.' : 'Working\.'/);
-  assert.match(c, /s\.said \? `\$\{A\.agentName\(s\.agent\)\}: \$\{s\.said\}`/, 'the last words stand under the title');
+  assert.match(c, /st === 'you' \? 'Needs you' : 'Working'/);
+  assert.match(c, /s\.person \? `\$\{s\.person\}'s chat` : s\.said/, 'the last words stand under the title; the list is one agent\'s, so they no longer start with its name');
   assert.match(src('frame.js'), /poll\('chatnow'/, 'the menu counts waiting chats on every page');
 });
 test('Chat: the message box keeps every setting it had, behind plus and "This chat."', () => {
@@ -109,7 +109,7 @@ test('Chat: the message box keeps every setting it had, behind plus and "This ch
   assert.doesNotMatch(src('pages/chat.css'), /\[data-rb=stop\] \{ display: none/, 'Stop is always in the strip on a phone');
 });
 test('Chat: a reply whose step failed says so in its last line', () => {
-  assert.match(src('pages/chat-thread.js'), /Finished, but \$\{r2\.failed\} \$\{r2\.failed === 1 \? 'step' : 'steps'\} failed\./);
+  assert.match(src('pages/chat-thread.js'), /Finished, but \$\{plural\(r2\.failed, 'step'\)\} failed/);
   assert.match(src('pages/chat-thread.js'), /failed: ai\.steps\.filter\(s => s\.failed\)\.length, model: ai\.model/, 'also right after it ran, not only after a reload');
 });
 
@@ -143,8 +143,8 @@ test('Replace Key finds the key a failure means, and names it as Keys and secret
 });
 test('something that did not load says so once, in one sentence, with Try Again', async () => {
   const U = await import('../app/v3/ui.js');
-  assert.equal(U.didNotLoad('the chats'), 'The chats did not load.'); assert.equal(U.didNotLoad('usage'), 'The usage did not load.');
-  assert.equal(U.didNotLoad('Kirimdev'), 'Kirimdev did not load.'); assert.equal(U.didNotLoad('this schedule'), 'This schedule did not load.');
+  assert.equal(U.didNotLoad('the chats'), 'The chats did not load'); assert.equal(U.didNotLoad('usage'), 'The usage did not load');
+  assert.equal(U.didNotLoad('Kirimdev'), 'Kirimdev did not load'); assert.equal(U.didNotLoad('this schedule'), 'This schedule did not load');
   assert.match(U.failBox('the chats', new Error('No answer')), /No answer\. Check the connection[\s\S]*data-retry[\s\S]*Try Again/);
   assert.match(src('app.js'), /const failHtml = failBox;/, 'one card for every page');
 });

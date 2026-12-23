@@ -49,4 +49,4 @@ export async function waitingChats(A) {
 export const YES = { once: 'Approve Once', session: 'Allow for This Chat', always: 'Always Allow' };
 export const choiceOf = req => { const c = req?.choices?.length ? req.choices : ['once', 'deny']; return { yes: ['once', 'session', 'always'].find(k => c.includes(k)) || '', no: c.includes('deny') }; };
 // the last sentence under a waiting chat: what it is for, and where it was asked
-export const askedIn = x => alone([sentence(x.req?.description), x.chat ? `Asked in ${x.chat}.` : ''].filter(Boolean).join(' '));
+export const askedIn = x => alone([sentence(x.req?.description), x.chat ? sentence(`Asked in ${x.chat}`) : ''].filter(Boolean).join(' '));

@@ -6,13 +6,13 @@ import fs from 'node:fs';
 
 const src = f => fs.readFileSync(new URL('../app/v3/' + f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
-test('the chat list head is a kind dropdown, Refresh and a compose icon, not a big button and three pills', () => {
+test('the chat list head is the agent and a compose icon, with the kind and Refresh behind one filter button', () => {
   const js = src('pages/chat.js');
   assert.doesNotMatch(js, /<span>New Chat<\/span>/);
   assert.doesNotMatch(js, /role="tablist" aria-label="Which chats"/);
   assert.match(js, /export const KINDS = \[\['chats', 'Chats'/);
   assert.match(js, /class="icbtn cx-compose"[^>]*aria-label="New chat"/);
-  assert.match(js, /row\(\{ label: 'Refresh the list', icon: 'refresh'/);   // Refresh stays, in the menu too, for phones
+  assert.match(js, /\{ label: 'Refresh the list', icon: 'refresh', note: /);   // when it last answered stands beside it
   assert.match(src('icons.js'), /^D\.compose = /m);
 });
 

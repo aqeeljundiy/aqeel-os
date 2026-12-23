@@ -20,10 +20,10 @@ test('no loading line over the page', () => {
 test('the mark is the loader: a page preloader, a card preloader and a small mark by the page name', () => {
   const ui = read('ui.js'), snap = read('snap.js'), html = read('index.html'), css = read('aqeelos.css');
   assert.match(ui, /export const preMark = \(size = 56\)/);
-  assert.match(ui, /export const skLines = \(n, note\) => preCard\(note \|\| 'Loading\.'\);/);
+  assert.match(ui, /export const skLines = \(n, note\) => preCard\(note \|\| 'Loading'\);/);
   assert.match(snap, /pre\.className = 'pg-pre'/);
-  assert.match(snap, /Loading \$\{esc\(label\)\}\./);
-  assert.match(snap, /tick\.innerHTML = preMark\(16\) \+ '<span class="bar-pre-t">Updating\.<\/span>'/);
+  assert.match(snap, /Loading \$\{esc\(label\)\}/);
+  assert.match(snap, /tick\.innerHTML = preMark\(16\) \+ '<span class="bar-pre-t">Updating<\/span>'/);
   assert.match(html, /<span class="bar-pre" id="bar-pre" role="status" hidden><\/span>/);
   // shown the moment the old page goes (240 ms, 23 Dec 2026), so a fast page never flashes it and no blank page comes between
   assert.match(css, /\.pg-pre \{[^}]*animation: pre-in \.16s ease \.24s both;/);
@@ -39,6 +39,6 @@ test('a waiting card gets the mark over its body, and it clears when its data ar
 
 test('the chat list waits with the mark, not grey rows', () => {
   const chat = read('pages/chat.js');
-  assert.match(chat, /preCard\('Loading chats\.'\)/);
+  assert.match(chat, /markIn\(rowsEl, `Loading \$\{A\.agentName\(agent\)\}'s \$\{runs \? 'scheduled runs' : 'chats'\}`\)/);
   assert.doesNotMatch(chat, /cx-sk-row/);
 });

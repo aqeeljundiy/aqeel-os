@@ -42,7 +42,7 @@ test('agents show their photo or their drawn picture, never the 3D emoji, with t
   assert.match(a, /return picTile\(picOf\(id, x\?\.pic\), size, state\);/);
   assert.doesNotMatch(a, /assets\/emoji/);
   assert.match(src('pages/agents.js'), /A\.av\(x\.id, 40, RING\[x\.st\[1\]\] \|\| ''\)/);
-  assert.match(src('pages/chat.js'), /A\.av\(agent, 24, A\.agentRing \? A\.agentRing\(agent\) : ''\)/);
+  assert.match(src('pages/chat.js'), /pic = A\.av\(a, size, A\.agentRing \? A\.agentRing\(a\) : ''\)/);
   assert.match(src('aqeelos.css'), /\.av\.st-run::after \{ border-color: transparent; background: conic-gradient/);
 });
 
@@ -84,8 +84,8 @@ test('the chat list can be made wider, and every chat shows its channel logo', (
   const c = src('pages/chat.js');
   assert.match(c, /class="cx-grip" role="separator"/);
   assert.match(c, /Math\.max\(240, Math\.min\(480,/);
-  // 23 Dec 2026, the approved boards: the agent's picture on every chat, the app's logo on its corner
-  assert.match(c, /class="cx-badge">\$\{A\.av\(s\.agent, 32\)\}\$\{chLogo\(kind, 16\)/);
+  // 23 Dec 2026, chats per agent: the list is one agent's, so its picture stands once on top and a row has only the app's logo
+  assert.match(c, /kind && !AUTO\.includes\(s\.source\) \? chLogo\(kind, 16\) : icon\(srcIcon\(s\.source\)\)/);
 });
 
 test('state words name the part that is down, and the account button shows only the person', () => {

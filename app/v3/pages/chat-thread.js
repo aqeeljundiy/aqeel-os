@@ -369,7 +369,7 @@ export function openChat(A, r, host, ctx) {
   };
   async function startAgent(b) {
     const all = agent === 'default', d = down();
-    if (all && !await A.confirm({ title: `Start ${name}?`, body: `${name} is the main agent and runs the engine, so every agent stops for one to three minutes and reconnects. Replies in progress finish first.`, yes: `Start ${name}`, no: 'Cancel', danger: false })) return;
+    if (all && !await A.confirm({ title: `Start ${name}?`, body: `${name} is the main agent and runs the engine, so every agent stops for 1 to 3 minutes and reconnects. Replies in progress finish first.`, yes: `Start ${name}`, no: 'Cancel', danger: false })) return;
     if (await A.act(b, () => A.ui('/agent/restart', { body: { agent } })) === undefined) return;
     starting = Date.now(); if (d) paint();
     const again = async () => { if (!r.alive() || !starting) return; if (Date.now() - starting > 300e3) { starting = 0; paint(); return; } await readEng(); if (starting) setTimeout(again, 4000); };

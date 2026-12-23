@@ -39,7 +39,7 @@ export function connectionsSay(rows, id) {
 export function skillsSay(list) {
   const n = list.length, b = list.filter(s => s.broken || s.error).length, o = list.filter(s => s.enabled === false).length, is = k => (k === 1 ? 'is' : 'are');
   if (!n) return { t: 'None yet' };
-  if (b) return { t: `${words(n)}. ${words(b)} ${is(b)} not working${o ? ` and ${wordsLow(o)} ${is(o)} off` : ''}`, bad: true };
+  if (b) return { t: o ? `${words(n)}, with ${b} not working and ${o} off` : `${words(n)}, and ${b} ${is(b)} not working`, bad: true };
   if (!o) return { t: `${words(n)} ${is(n)} on` };
   return { t: o === n ? `${words(n)}, and ${n === 1 ? 'it is' : 'all are'} off` : `${words(n - o)} ${is(n - o)} on, and ${wordsLow(o)} ${is(o)} off` };
 }

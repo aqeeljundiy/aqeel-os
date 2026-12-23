@@ -479,5 +479,7 @@
 /* "Their agent" under the agents a person may use: the agent's picture and name, the menu mark at the end */
 .sy-agents + .field { margin-top: 12px; }
 .field .sy-home { justify-content: flex-start; gap: 8px; padding-left: 8px; }
+.sy-home > span { font-size: 14px; }
+@media (max-width: 640px) { .sy-home > span { font-size: 16px; } }
 .sy-home > span:first-child { padding-left: 4px; }  /* words alone start where the words in a field start */
 .sy-home .chev { margin-left: auto; }

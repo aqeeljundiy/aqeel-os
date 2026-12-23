@@ -115,7 +115,7 @@ export async function render(A, r, el) {
       ]) + '<p class="card-note ag-gap-t">Nothing is made until you press Create</p>');
     },
   ];
-  const make = () => okBasics() ? `<span>You can create it now</span><small>${esc(startsWith())}</small>` : '<span>Give it a name and say what it is for</span><small>Three words are enough for now. Then you can create it, or choose its model, skills and apps first.</small>';
+  const make = () => okBasics() ? `<span>You can create it now</span><small>${esc(startsWith())}</small>` : '<span>Give it a name and say what it is for</span><small>3 words are enough for now. Then you can create it, or choose its model, skills and apps first.</small>';
   const foot = () => S.at === 0 ? `<section class="card ag-make-now"><span class="two" id="ag-make">${make()}</span><span class="ag-make-foot"><span class="card-note">Step 1 of ${STEPS.length}</span><span class="nd-acts">${btn('Choose Model, Skills and Apps', { attrs: `data-next${okBasics() ? '' : ' disabled'}` })}${btn('Create', { kind: 'dark', attrs: `data-create${okBasics() ? '' : ' disabled'}` })}</span></span></section>`
     : `<div class="ag-wiz-foot"><span class="card-note">Step ${S.at + 1} of ${STEPS.length}</span><span class="grow"></span>${btn('Back', { kind: 'ghost', attrs: 'data-back' })}${btn(S.at === STEPS.length - 1 ? 'Create' : 'Next', { kind: 'dark', attrs: S.at === STEPS.length - 1 ? 'data-create' : 'data-next' })}</div>`;
 

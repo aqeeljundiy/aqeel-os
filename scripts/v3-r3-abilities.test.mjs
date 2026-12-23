@@ -83,5 +83,5 @@ test('code: sibling tabs share one bar, Count Visits has its own icon, Connect L
 test('help: the tickets button has a label and the composer says Message Help.', () => {
   const s = src('help.js');
   assert.match(s, /btn\('Tickets', \{ icon: 'mail'/);
-  assert.match(s, /placeholder="Message Help\."/);
+  assert.match(s, /placeholder="Message Help"/);
 });

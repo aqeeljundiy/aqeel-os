@@ -25,8 +25,8 @@ test('the account menu reads the engine state and does not call every agent onli
   assert.match(f, /icon: 'logout', run: \(\) => A\.signOut\(\)/);
 });
 
-test('the Agents subline groups states: "Donna and Ads Bot are partly working."', () => {
-  assert.match(src('pages/agents.js'), /function needWords\(list\)/);
+test('the Agents subline groups states: "2 are online and 1 is starting"', () => {
+  assert.match(src('pages/agents.js'), /function countWords\(list\)/);
 });
 
 test('Maintenance lists a schedule whose last run failed, as Schedules does', () => {
@@ -39,7 +39,7 @@ test('the bell counts a stuck item that is also under Needs you once', () => {
   const f = src('frame.js');
   assert.match(f, /const stuckOnly = \(\) => stuck\.items\.filter\(x => !bell\.needs\.some/);
   assert.doesNotMatch(f, /const s = stuck\.items\.length/);
-  assert.match(f, /Open it to answer or fix it\./);
+  assert.match(f, /Open it to answer or fix it/);
 });
 
 test('Chat\'s phone header shows the same bell, with its count', () => {

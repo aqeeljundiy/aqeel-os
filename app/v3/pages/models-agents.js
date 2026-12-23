@@ -282,7 +282,7 @@ export async function picturesTab({ A, r, el, tabs }) {
     dr.querySelector('#mdTGo').addEventListener('click', () => {
       const name = dr.querySelector('#mdTn').value.trim(), err = dr.querySelector('#mdTErr');
       if (!name) { err.textContent = 'Give the team a name'; return; }
-      if (t.reference_models.length < 2) { err.textContent = 'Add at least two models that answer'; return; }
+      if (t.reference_models.length < 2) { err.textContent = 'Add at least 2 models that answer'; return; }
       if (!t.aggregator?.model) { err.textContent = 'Pick the model that writes the answer'; return; }
       const key = id || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'team';
       saveTeams(m => { m.presets[key] = { ...t, name }; if (isDef) m.default_preset = key; else if (m.default_preset === key) delete m.default_preset; }, name + ' is saved');

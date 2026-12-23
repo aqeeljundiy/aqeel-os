@@ -137,7 +137,7 @@ export const downTitle = (A, down, failed) => [down && `${down} of ${A.agents.le
 export async function startAgent(A, b, a, start) {
   const name = A.agentName(a), main = a === 'default';
   const ok = await A.confirm({ title: start ? `Start ${name}?` : `Restart ${name}?`,
-    body: main ? `${name} is the main agent and runs the engine, so every agent stops for one to three minutes and reconnects. Replies in progress finish first.`
+    body: main ? `${name} is the main agent and runs the engine, so every agent stops for 1 to 3 minutes and reconnects. Replies in progress finish first.`
       : start ? `${name} starts and connects its channels. Its schedules run again.` : `Only ${name} stops for a few seconds and reconnects its channels. The other agents keep answering.`,
     yes: start ? `Start ${name}` : main ? 'Restart All' : `Restart ${name}`, no: 'Cancel', danger: false });
   return ok ? A.act(b, () => A.ui('/agent/restart', { body: { agent: a } })) : undefined;

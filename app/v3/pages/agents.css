@@ -64,7 +64,8 @@ html.dark .ag-cmd .btn { background: #0000001a; }
 .ag-choice:has(input:checked) { box-shadow: 0 0 0 2px var(--blue); background: #0158cb08; }
 .ag-choice:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
 .ag-choice.off { opacity: .55; cursor: default; }
-.ag-choice .two > span:first-child { font-size: 13px; font-weight: 500; }
+.ag-choice .two > span:first-child { font-size: 14px; font-weight: 500; }
+@media (max-width: 640px) { .ag-choice .two > span:first-child { font-size: 15px; } }
 .ag-choice .two small { white-space: normal; line-height: 1.45; }
 .ag-radio { width: 16px; height: 16px; margin-top: 1px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ring2); background: var(--card); transition: box-shadow .15s; }
 .ag-choice:has(input:checked) .ag-radio { box-shadow: inset 0 0 0 5px var(--blue); }
@@ -391,7 +392,6 @@ select.input { padding-right: 28px; }
   .ag-tabs.more-l { mask-image: linear-gradient(90deg, transparent, #000 40px); }
   .ag-tabs.more-l.more-r { mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
   .ag-all .rows > .r { min-height: 60px; }
-  .ag-all .two > small { font-size: 14px; line-height: 20px; }
   .ag-own > code { padding: 12px; font-size: 13px; }
 }
 

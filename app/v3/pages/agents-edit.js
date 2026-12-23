@@ -75,7 +75,7 @@ export async function render(A, r, el, id) {
     const fin = e.target.closest('[data-act="nd-finish"]'); if (fin) { if (await A.act(fin, () => A.ui('/accounts/setup-agent', { body: { name: id } }), 'Setup finished') !== undefined && r.alive()) A.go(location.hash); return; }
     const go = e.target.closest('[data-act="nd-restart"]'); if (!go) return;
     // the main agent runs the engine, so starting it stops every agent for a moment: that one asks first (as Agents running does)
-    if (id === 'default' && !await A.confirm({ title: `Restart ${c.name}?`, body: `${c.name} is the main agent and runs the engine, so every agent stops for one to three minutes and reconnects. Replies in progress finish first.`, yes: 'Restart All', danger: false })) return;
+    if (id === 'default' && !await A.confirm({ title: `Restart ${c.name}?`, body: `${c.name} is the main agent and runs the engine, so every agent stops for 1 to 3 minutes and reconnects. Replies in progress finish first.`, yes: 'Restart All', danger: false })) return;
     if (await A.act(go, () => A.ui('/agent/restart', { body: { agent: id } }), `${c.name} is starting. It answers in about a minute.`) !== undefined) setTimeout(() => r.alive() && A.go(location.hash), 5000);
   };
   bb.querySelector('#ag-more').onclick = e => A.popover(e.currentTarget, [
@@ -117,7 +117,7 @@ async function identity(c, box) {
     form.innerHTML = card(`Who ${esc(c.name)} is`, `<div class="form">
       <div class="ag-photo-row"><span class="ag-photo big">${A.av(id, 64)}</span><span class="two"><span>Picture</span>${may ? `<span class="ag-photo-acts">${btn(xx.avatar ? 'Pick a Picture' : 'Change Picture', { icon: 'image', cls: 'btn-sm', attrs: 'data-picture aria-haspopup="dialog"' })}${btn(xx.avatar ? 'Change Photo' : 'Upload Photo', { icon: 'upload', cls: 'btn-sm', attrs: 'data-photo' })}${xx.avatar ? btn('Remove Photo', { kind: 'ghost', cls: 'btn-sm', attrs: 'data-unphoto' }) : ''}</span>` : '<small>Only people who can edit it change the picture</small>'}</span></div>
       <div class="ag-pair">${fld('name', 'Name', cur.name, 'maxlength="60"')}${fld('title', 'Title', cur.title, 'maxlength="80" placeholder="Chief of staff"')}</div>
-      <label class="field"><span>Description</span><textarea class="input" name="desc" rows="3"${may ? '' : ' readonly'} placeholder="What it is for, in one or two sentences">${esc(cur.desc)}</textarea>
+      <label class="field"><span>Description</span><textarea class="input" name="desc" rows="3"${may ? '' : ' readonly'} placeholder="What it is for, in 1 or 2 sentences">${esc(cur.desc)}</textarea>
         <span class="ag-desc-row">${p.description_auto && cur.desc === start.desc ? `<span class="ag-chip">${icon('sparkle')}<span>Written for you, check it</span></span>` : '<small class="field-msg">People see this on its card. The agent reads it too.</small>'}${may ? `<button class="btn btn-sm btn-soft ag-tint" type="button" data-auto>${icon('sparkle')}<span>Write It for Me</span></button>` : ''}</span></label>
       </div>`)
       + `<details class="card ag-fold"><summary>${icon('right', 'chev')}<span>Advanced</span></summary><div class="card-body">${kv([
@@ -238,7 +238,7 @@ async function history(c, box) {
   // the two pages where the lines stand, so the wrong one can be taken out (Memory opens for admins and people with full control)
   const places = f => { const w = (f.quotes || []).map(q => q.where), mem = c.owner && (!w.length || w.includes('memory')), per = !w.length || w.some(x => x !== 'memory'); return mem || per ? `<span class="nd-acts">${mem ? btn('Open Memory', { cls: 'btn-sm', href: A.href('agents', 'memory') + '?agent=' + enc(id) }) : ''}${per ? btn('Open Personality', { cls: 'btn-sm', href: A.href('agents', 'profiles', id, 'personality') }) : ''}</span>` : ''; };
   const disagree = () => h?._err ? '' : card('Disagreements', flags.length ? `<div class="rows">${flags.map(f => `<div class="r ag-flag"><span class="icbox" data-tone="cau">${icon('warn')}</span><span class="two"><span>${esc(alone(f.title))}</span><small>${esc(f.detail || '')}${(f.quotes || []).map(q => ` "${q.quote}" (${q.where === 'memory' ? 'in its memory' : 'in its instructions'})`).join('')}</small>${places(f)}</span></div>`).join('')}</div>`
-    : `<p class="card-note ag-pad">No two instructions disagree. Its instructions and memory were checked${h?.checkedAt ? ', ' + esc(ago(h.checkedAt)) : ''}.</p>`, { flush: true, right: may ? `<button class="btn btn-sm" type="button" data-check${h?.checking ? ' disabled' : ''}>${h?.checking ? 'Checking' : 'Check Again'}</button>` : '' });
+    : `<p class="card-note ag-pad">No instructions disagree. Its instructions and memory were checked${h?.checkedAt ? ', ' + esc(ago(h.checkedAt)) : ''}.</p>`, { flush: true, right: may ? `<button class="btn btn-sm" type="button" data-check${h?.checking ? ' disabled' : ''}>${h?.checking ? 'Checking' : 'Check Again'}</button>` : '' });
   const versions = () => h?._err ? card('Versions', `<p class="card-note">${esc('They did not load. ' + alone(h._err.message || 'The AI box did not answer'))}</p>`) : card('Versions', vers.length ? `<div class="rows ag-vers" role="listbox" aria-label="Versions">${vers.map((x, i) => `<button class="r" type="button" role="option" data-v="${x.v}" aria-selected="${pick === x.v}"><span class="ag-vn">${x.v}</span><span class="two"><span>${esc(alone(x.why || 'Changed'))}</span><small>${esc([x.by, x.at && ago(x.at)].filter(Boolean).join(', '))}</small></span>${i === 0 ? tag('Now', 'pos') : ''}</button>`).join('')}</div>`
     : empty('No versions yet', 'Every saved change to its instructions becomes a version you can bring back', 'note'), { flush: true });
   const draw = () => {
@@ -309,7 +309,7 @@ async function abilities(c, box) {
     if (!apOn) return '';
     const st = AP_STATE[ap?.state] || null, on = !!apOn.on;
     const line = !on ? `${c.name} cannot open AdsPower profiles` : st ? st[2] : 'The AI box did not say whether AdsPower runs';
-    return card('AdsPower profiles', `<div class="rows"><div class="r"><span class="two"><span>Browser profiles (AdsPower)</span><small>${esc(ABIL_SAY.adspower + ' ' + used(apOn.used))}</small></span>${toggle(on, 'data-ab="adspower"' + (admin ? '' : ' disabled'), 'AdsPower')}</div>
+    return card('AdsPower profiles', `<div class="rows"><div class="r"><span class="two"><span>Browser profiles (AdsPower)</span><small>${esc(alone(ABIL_SAY.adspower + ' ' + used(apOn.used)))}</small></span>${toggle(on, 'data-ab="adspower"' + (admin ? '' : ' disabled'), 'AdsPower')}</div>
       ${on ? `<div class="r"><span class="two"><span>${esc(line)}</span><small>${esc(ap?.user ? `It runs as ${ap.user}` : 'Profiles are picked inside AdsPower itself')}</small></span>${st ? tag(st[0], st[1]) : ''}${admin && ap && (ap.state === 'off') ? `<button class="btn btn-sm" type="button" data-apstart>Start</button>` : ''}</div>` : ''}</div>`, { flush: true });
   };
   box.innerHTML = (admin ? '' : lock(`Only admins change what an agent may do. Ask an admin.`))

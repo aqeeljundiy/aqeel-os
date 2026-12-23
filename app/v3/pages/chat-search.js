@@ -104,7 +104,7 @@ export function searcher(A) {
       const out = [], add = (page, label, sub, words, cat) => { if (A.can(page) && matches(q, label, sub, words)) out.push({ label, sub, lead: box('settings'), href: A.href(...page.split('/')), cat }); };
       if (A.can('system/teams')) { const d = await once('teams', () => A.ui('/teams').catch(() => ({}))), id = d?.alerts?.channel, ch = (d?.channels || []).find(c => c.id === id); add('system/teams', 'Where your alerts go', `${ch ? `They go to ${ch.name.replace(/ \(main\)$/, '')}. ` : 'No channel is picked for them yet. '}Change it in System, Teams.`, 'alert notification telegram'); }
       add('system/settings', 'Email sending', 'The mail account codes and alerts go out from', 'mail smtp', 'mail');
-      add('system/settings', 'The evening summary', 'One message a day with what the agents did', 'daily summary notification', 'summary');
+      add('system/settings', 'The evening summary', '1 message a day with what the agents did', 'daily summary notification', 'summary');
       add('system/settings', 'This install', 'Its address, time zone, automatic updates and maintenance window', 'domain timezone update', 'install');
       return out;
     }],

@@ -30,7 +30,7 @@ export function keysTitle({ agent, all, unset, bad }) {
   const no = unset ? `${plural(unset, 'key')} ${unset === 1 ? 'is' : 'are'} not set` : '', n = bad.length;
   if (n) return [`${plural(n, 'key')} ${bad.every(x => stOf(x)[0] === 'Expired') ? (n === 1 ? 'has expired' : 'have expired') : n === 1 ? 'is not working' : 'are not working'}`, no];
   // a key that is not set is not a problem by itself: the agents may pay through a signed-in account (Models)
-  return [`${plural(all - unset, 'key')} set for ${agent}`, no.replace(' key', ' more key')];
+  return all > unset ? [`${plural(all - unset, 'key')} set for ${agent}`, no.replace(' key', ' more key')] : [`No key is set for ${agent}`, no];
 }
 // who holds this very key: "All six agents have this key."
 export function holdSay(A, ids) {

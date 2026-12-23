@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { alone } from '../app/v3/fmt.js';
 
 const src = f => fs.readFileSync(new URL('../app/v3/' + f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 // a page's own pure helper, taken out of its file (the pages import the browser frame)
@@ -23,9 +24,9 @@ test('Pc ziomu: a setup step that failed in the engine is said in plain words', 
 });
 
 test('Health Needs you: no file paths and no raw JSON', () => {
-  const plainLine = fn('pages/health.js', 'plainLine', { dot: t => /[.!?…]$/.test(t) ? t : t + '.' });
-  assert.equal(plainLine('1 unclean exit(s) since the last check (~/.hermes/logs/gateway-exit-diag.log).'), '1 unclean exits since the last check.');
-  assert.equal(plainLine('fast page switching found problems (twice): js: "{\\"out\\":[\\"✗ #/automations\\"]}"'), 'fast page switching found problems (twice).');
+  const plainLine = fn('pages/health.js', 'plainLine', { dot: t => /[.!?…]$/.test(t) ? t : t + '.', alone });
+  assert.equal(plainLine('1 unclean exit(s) since the last check (~/.hermes/logs/gateway-exit-diag.log).'), '1 unclean exits since the last check');
+  assert.equal(plainLine('fast page switching found problems (twice): js: "{\\"out\\":[\\"✗ #/automations\\"]}"'), 'fast page switching found problems (twice)');
   assert.ok(plainLine('word '.repeat(80)).length <= 182);
   assert.equal(plainLine(''), '');
 });
@@ -34,7 +35,7 @@ test('Health Needs you: no file paths and no raw JSON', () => {
 // is counted once, on the page that fixes it, so this no longer forbids "need you" here
 test('Agents says how many need you by the shared rule, and names every agent that is not online', () => {
   const ag = src('pages/agents.js');
-  assert.match(ag, /`\$\{words\(need\.length\)\} of \$\{wordsLow\(n\)\} agents \$\{need\.length === 1 \? 'needs' : 'need'\} you\.`/);
+  assert.match(ag, /`\$\{words\(need\.length\)\} of \$\{wordsLow\(n\)\} agents \$\{need\.length === 1 \? 'needs' : 'need'\} you`/);
   assert.match(ag, /need = waiting \? \[\] : all\.filter\(x => x\.need\)/, 'the headline counts exactly the cards that show a reason');
   assert.match(ag, /const off = all\.filter\(x => x\.st\[1\] !== 'pos'/, 'an agent that is stopping or starting is named, not "Every agent is online."');
   assert.match(src('pages/health.js'), /A_\.filter\(a => a\.agent && \(!A\.agents\?\.length \|\| A\.agents\.includes\(a\.agent\)\)\)/, 'Health leaves out agents Agents does not show (the live test agent)');
