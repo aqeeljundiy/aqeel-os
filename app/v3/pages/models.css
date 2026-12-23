@@ -216,6 +216,12 @@ label.md-pick-r > span { flex: 1; }
 /* ---- new version (boards "Abilities and Models", 23 Dec 2026) ---- */
 .md-row .md-st { margin: 0; }
 @media (min-width: 641px) { .md-row { grid-template-columns: 16px 16px minmax(0, 1fr) auto 104px 96px 32px; } }
+/* a narrow computer: the model goes under the name, so a name and its address keep their line */
+@container page (min-width: 600px) and (max-width: 720px) {
+  .md-row { grid-template-columns: 16px 16px minmax(0, 1fr) 104px 96px 32px; row-gap: 4px; }
+  .md-row > .md-mbtn, .md-row > span:nth-child(4) { grid-column: 3; grid-row: 2; justify-self: start; margin-left: 44px; }
+}
+@container page (max-width: 720px) { .nd-card > .rows > .r:has(.nd-acts > :nth-child(3)) { flex-wrap: wrap; } .nd-card .nd-acts:has(> :nth-child(3)) { flex: 1 1 100%; justify-content: flex-end; } }
 .md-name .two small, .md-acct-h .two small { overflow-wrap: anywhere; white-space: normal; }
 .md-acct:not(:has(> .md-acct-h ~ *)) .md-acct-h { margin-bottom: 0; }
 .md-line { margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 20px; color: var(--ink2); }
@@ -229,6 +235,7 @@ label.md-pick-r > span { flex: 1; }
   .md-two { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
   .md-two .md-k { white-space: nowrap; }
 }
+@container page (max-width: 720px) { .md-two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) {
   .md-tabs a { flex: 1 0 auto; }
   /* three ways out: the repair on its own line, the two others share the next */
@@ -247,5 +254,7 @@ label.md-pick-r > span { flex: 1; }
   .md-ag .md-mbtn { width: 100%; justify-content: flex-start; }
   .md-ag .md-mbtn > .ic:last-child, .md-ag .md-mbtn > svg:last-child { margin-left: auto; }
   .md-steps + .md-open { display: flex; height: 44px; justify-content: center; }
-  .card-head .btn, .card-head .txtbtn { min-height: 44px; }
+  .page:has(> .md-tabs) .card-head :is(.btn, .txtbtn) { min-height: 44px; }
+  /* these are 44 px themselves, so the larger tap area around a small button is not needed */
+  .page:has(> .md-tabs) :is(.btn-sm, .txtbtn)::after { content: none; }
 }

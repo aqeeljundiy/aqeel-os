@@ -17,7 +17,7 @@
 .ab-logo[data-tone="pos"] { background: var(--pos-t); color: var(--pos); }
 .ab-logo[data-tone="neg"] { background: var(--neg-t); color: var(--neg); }
 .ab-logo[data-tone="cau"] { background: var(--cau-t); color: var(--cau); }
-.ab-copy { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: var(--r-btn); background: var(--ink); color: #fff; min-width: 0; }
+.ab-copy { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: var(--r-btn); background: #0b1633; color: #fff; min-width: 0; }
 .ab-copy code { flex: 1; min-width: 0; font: inherit; font-size: 12px; overflow-wrap: anywhere; }
 .ab-copy .btn { flex: none; background: #ffffff1f; color: #fff; box-shadow: none; height: 28px; }
 .ab-copy .btn:hover { background: #ffffff33; }
@@ -61,6 +61,7 @@ button.hub-card:hover { box-shadow: 0 0 0 1px var(--ring2); }
 .hub-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .hub-top b { font-weight: 500; font-size: 14px; overflow-wrap: anywhere; }
 .hub-top .btn-sm { pointer-events: none; }
+.hub-top .btn-sm::after { content: none; } /* the whole card is the tap */
 .hub-say { font-size: 13px; color: var(--ink2); flex: 1; }
 .hub-card small { font-size: 12px; color: var(--ink3); }
 .hub-none { grid-column: 1 / -1; }
@@ -110,7 +111,8 @@ button.hub-card:hover { box-shadow: 0 0 0 1px var(--ring2); }
 .ac-tier span:nth-child(2) { flex: 1; }
 .ac-side { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
 .ac-share { display: flex; flex-direction: column; gap: 12px; }
-.ac-share-pic { aspect-ratio: 1200 / 630; border-radius: var(--r-btn); background: var(--ink); color: #fff; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; padding: 16px; }
+/* navy in dark mode too, as the downloaded picture is: --ink turns light there and hid the white words (23 Dec 2026) */
+.ac-share-pic { aspect-ratio: 1200 / 630; border-radius: var(--r-btn); background: #0b1633; color: #fff; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; padding: 16px; }
 .ac-share-pic b { font-weight: 500; font-size: 18px; }
 .ac-share-pic small { font-size: 12px; color: #ffffffb3; }
 .ac-share .ab-foot .btn { flex: 1; justify-content: center; }
@@ -335,3 +337,5 @@ a.card.ap-extra { display: flex; flex-direction: row; align-items: center; text-
   .pl-gh .btn { height: 44px; justify-content: center; }
   .ab-line > .btn { min-height: 44px; }
 }
+#hub-cats { min-width: 0; max-width: 100%; }
+#hub-cats .scopes { flex-wrap: wrap; }

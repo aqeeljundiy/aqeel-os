@@ -143,6 +143,8 @@ export async function addAccount(A, o = {}) {
 
   // ---- step 2b: an API key, tested before it is saved
   function key(p, back, again) {
+    // the title names the key; a second line that only repeats it goes
+    if (again && which === p.name.split(',')[0]) panel.querySelector('.drawer-head p')?.remove();
     const slug = p.key?.slug || 'custom', title = again ? 'Replace the ' + esc(p.name.split(',')[0]) + ' key.' : 'Add an API key.';
     view(title, `<div class="form md-form">
       <label class="field"><span>Provider</span><input class="input" value="${esc(p.custom ? 'Another provider' : p.name.split(',')[0])}" disabled></label>
