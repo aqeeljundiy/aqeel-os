@@ -120,9 +120,11 @@ async function list(A, r, el) {
     <div class="ag-desc">${x.need ? `<p class="nd-why">${esc(x.need.say)}</p>` : descHtml(x)}</div>
     <div class="ag-foot"><span class="two"><span>${esc(ownerLine(x))}</span>${x.shared ? `<small>${esc(sharedLine(x))}</small>` : ''}</span><span class="nd-acts">${btn('Chat', { icon: 'chat', kind: x.need?.fix ? 'ghost' : '', href: A.href('chat', x.id), cls: 'btn-sm' })}${fix(x)}</span></div>
   </article>`;
-  const rows = l => table([{ l: 'Agent' }, { l: 'Belongs to' }, { l: 'Status', end: true }], l.map(x => ({ a: `data-open="${esc(x.id)}" data-ag="${esc(x.id)}" tabindex="0"`, c: [
-    `<span class="who">${A.av(x.id, 24, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}</span><small${x.need ? ' class="nd-why"' : ''}>${esc(x.need?.say || A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''))}</small></span></span>`,
-    esc(ownerName(x)), `<span class="ag-stcell"><span class="ag-rt">${retry(x)}</span><span class="ag-st">${stHtml(x)}</span>${fix(x)}</span>`] })));
+  // the list view (board "Agents", 23 Dec 2026): the reason stands on its own line, and every row holds Chat and its repair in the same place
+  const rows = l => table([{ l: 'Agent' }, { l: 'Belongs to' }, { l: 'Status' }, { l: '<span class="ag-sr">Actions</span>', end: true }], l.map(x => { const t = A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''); return { a: `data-open="${esc(x.id)}" data-ag="${esc(x.id)}" tabindex="0"`, c: [
+    `<span class="who">${A.av(x.id, 24, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}${x.need && t ? `<span class="ag-role">${esc(t)}</span>` : ''}</span>${x.need || t ? `<small${x.need ? ' class="nd-why"' : ''}>${esc(x.need?.say || t)}</small>` : ''}</span></span>`,
+    esc(ownerName(x)), `<span class="ag-st">${stHtml(x)}</span>`,
+    `<span class="nd-acts"><span class="ag-rt">${retry(x)}</span>${btn('Chat', { icon: 'chat', kind: 'ghost', href: A.href('chat', x.id), cls: 'btn-sm' })}${fix(x, 'btn-sm ag-fix')}</span>`] }; }));
   const subLine = x => [A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''), (ownerLine(x) === 'Yours' ? 'yours' : 'belongs to ' + ownerName(x))].filter(Boolean).join(', ');
   const chev = x => x.st === NOANS ? retry(x, true) : icon('right', 'ag-chev');
 
@@ -248,11 +250,5 @@ async function list(A, r, el) {
     const text = v.d.trim(); if (text.split(/\s+/).length < 3) { A.toast('Write at least three words.', 'neg'); return; }
     if (await A.act(null, () => A.h(`/profiles/${encodeURIComponent(id)}/description`, id, { method: 'PUT', body: { description: text } }), 'Description saved.') !== undefined) list(A, r, el);
   }
-  async function remove(id) {
-    const name = A.agentName(id);
-    const v = await A.form({ title: `Delete ${name}?`, sub: `It goes to Recently deleted for 30 days, then for good. Type ${id} to confirm.`, fields: [{ name: 'n', label: 'Internal name', required: true, placeholder: id }], yes: 'Delete' });
-    if (!v) return;
-    if (v.n.trim() !== id) { A.toast(`That is not ${id}. Nothing was deleted.`, 'neg'); return; }
-    if (await A.act(null, () => A.h(`/profiles/${encodeURIComponent(id)}`, id, { method: 'DELETE' }), `${name} deleted. It stays in Recently deleted for 30 days.`) !== undefined) location.reload();
-  }
+  const remove = async id => { if (await (await import('./agents-edit.js')).deleteAgent(A, id)) location.reload(); };
 }

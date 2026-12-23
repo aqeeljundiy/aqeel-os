@@ -3,13 +3,16 @@
 // of a reply; this page sends the page they came from and the errors in this tab, streams the answer, and shows the
 // ticket under the reply that sent it. Admins also get #/help/admin: the open tickets (Resolve, Not now), the Help model
 // and daily limit, and a support report with links that delete themselves.
+// Boards "The new version, agents" (23 Dec 2026): Tickets is a button of its own in the bar, each ticket says what happens to it,
+// a phone keeps the tickets in a fold above the conversation, and Resolve asks for an answer the sender reads here.
 // Data (old front end help.js): GET /ui/help/state, POST /ui/help/send (a stream), /ui/help/stop, /ui/help/new,
 // /ui/help/tickets (+ /decide), /ui/help/settings (GET, PUT), POST /hapi/ops/debug-share.
 import { icon } from '../icons.js';
-import { esc, clock, whenLong, dm, words } from '../fmt.js';
+import { esc, clock, whenLong, dm, words, wordsLow, sentence } from '../fmt.js';
 import { md } from '../md.js';
 import { brandLogo } from '../cues.js';
-import { head, card, tag, btn, empty, toggle, skLines, skHead, table, two, avatar, failBox, working } from '../ui.js';
+import { head, card, tag, btn, empty, toggle, skLines, skHead, table, avatar, failBox, working, fold, prow } from '../ui.js';
+import { causeOf, keyFix, fixBtn } from './needs.js';
 
 const HELP_AV = '<span class="av hp-av" style="--sz:28px">HP</span>';
 // errors in this tab since it opened, for "What went wrong just now?" (the frame may keep its own list: A.errors())
@@ -26,6 +29,32 @@ const shown = s => { s = String(s || '').replace(TICKET_RE, ''); const k = s.las
 const html = s => md(shown(s)).replace(/<a\b[^>]*href="(#\/[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (m, h, l) => `<button type="button" class="hp-go" data-go="${h}">${icon('forward')}<span>${l.replace(/<[^>]+>/g, '')}</span></button>`)
   .replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, (m, l) => `<span>${l.replace(/<[^>]+>/g, ' ').trim()}</span>`).replace(/<img\b[^>]*>/gi, '');
 
+// ---------------------------------------------------------------- tickets in words (tested on their own)
+// what happens to a ticket, for the person who sent it
+export const ticketSays = t => (t.status === 'resolved' ? `An admin resolved it${t.resolvedAt ? ' on ' + dm(t.resolvedAt) : ''}.` : 'Waiting for an admin.');
+// "One waits for an admin, and one is resolved."
+export function ticketsSay(list) {
+  const done = list.filter(t => t.status === 'resolved').length, open = list.length - done;
+  const o = open ? `${words(open)} ${open === 1 ? 'waits' : 'wait'} for an admin` : '', d = done ? `${open ? wordsLow(done) : words(done)} ${done === 1 ? 'is' : 'are'} resolved` : '';
+  return o || d ? [o, d].filter(Boolean).join(', and ') + '.' : 'None yet.';
+}
+// each fact about a ticket is its own small line: their words, what Help checked, where it came from
+export function ticketFacts(t) {
+  const c = sentence(t.checked), n = t.count || 1, from = t.page && !/^\(/.test(t.page) ? ` from ${t.page}` : '';   // "(opened Help directly)" is no page
+  return [t.said && `“${String(t.said).trim()}”`,
+    // Help writes "the schedule log and the key" or a sentence of its own; only the first reads on after "Help checked"
+    c && (/^[a-z]/.test(c) ? 'Help checked ' + c : 'What Help checked: ' + c),
+    n > 1 ? sentence(`Sent ${n} times${from}`) : from && sentence('Sent' + from),
+    t.later && 'Put off until tomorrow.'].filter(Boolean);
+}
+// the key a ticket is about: only one the service refused, and only when the ticket names it or its service. Never a guess
+export function ticketKey(t, keys) {
+  const say = [t.what, t.error, t.checked].filter(Boolean).join(' ').toLowerCase(); if (causeOf(say) !== 'key') return null;
+  const parts = k => String(k.name || '').toLowerCase().split('_').filter(w => w.length > 2 && !/^(api|key|token|secret|the)$/.test(w));
+  const hit = (keys || []).filter(k => k.status === 'rejected' && (k.agents || []).length && ((k.service && say.includes(String(k.service).toLowerCase())) || parts(k).some(w => say.includes(w))));
+  return hit.length === 1 ? hit[0] : null;
+}
+
 export async function render(A, r, el) {
   await A.css('help');
   if (r.arg[0] === 'admin' && A.isAdmin()) return admin(A, r, el);
@@ -38,7 +67,7 @@ async function conversation(A, r, el) {
   let st = null, turns = [], running = false, abort = null, draft = '';
   const pageOf = h => { const p = String(h || '').replace(/^#\/?/, '').split('/'); const s = A.sections().find(x => x.id === p[0]); if (!s) return ''; if (!s.pages) return s.label; const g = s.pages.find(x => x.id === p[1]) || s.pages[0]; return s.label + ', ' + g.label; };
   el.innerHTML = `<div class="hp">
-    <section class="hp-main"><div class="hp-scroll" id="hpScroll"><div class="hp-in">${head('Ask Help about anything in aqeelOS.', 'Help knows every page and reads the last errors. When it cannot fix something, it sends a ticket to the admins, and you see the answer here.')}<div class="hp-thread" id="hpThread">${skLines(5)}</div></div></div>
+    <section class="hp-main"><div class="hp-fold" id="hpFold"></div><div class="hp-scroll" id="hpScroll"><div class="hp-in">${head('Ask Help about anything in aqeelOS.', 'Help knows every page and reads the last errors. When it cannot fix something, it sends a ticket to the admins, and you see the answer here.')}<div class="hp-thread" id="hpThread">${skLines(5)}</div></div></div>
       <div class="hp-comp-wrap"><div class="hp-tip" id="hpTip"></div>
         <form class="hp-comp" id="hpComp"><textarea id="hpMsg" rows="1" placeholder="Message Help." aria-label="Message Help."></textarea>
           <div class="hp-comp-bar"><span id="hpAsk"></span><span class="hp-grow"></span><small class="hp-keys">Enter sends</small><button class="hp-send" type="submit" id="hpSend" aria-label="Send">${icon('up')}</button></div></form>
@@ -51,23 +80,25 @@ async function conversation(A, r, el) {
     // admins have no daily limit, so they see no count; New Conversation is the page's one action
     const left = !A.isAdmin() && st && st.left != null && st.limit ? `${st.left} of ${st.limit} left today` : '';
     const ready = st && st.ready !== false && !st.err;
-    A.bar(`${left ? `<span class="bar-note num">${esc(left)}</span>` : ''}${ready ? btn('New Conversation', { icon: 'plus', act: 'hp-new', attrs: `data-main${!turns.length || running ? ' disabled' : ''}` }) : ''}${A.isAdmin() ? btn('Tickets', { icon: 'mail', href: '#/help/admin', cls: 'hp-tk-btn', attrs: 'aria-label="Tickets and settings"' }) : ''}`)
+    // Tickets stands beside New Conversation, not behind three dots; on a phone both are in the bar's menu
+    A.bar(`${left ? `<span class="bar-note num">${esc(left)}</span>` : ''}${A.isAdmin() ? btn('Tickets', { icon: 'mail', href: '#/help/admin', attrs: `aria-label="Tickets and settings"${A.phone() ? '' : ' data-keep-wide'}` }) : ''}${ready ? btn('New Conversation', { icon: 'plus', act: 'hp-new', attrs: `data-main${!turns.length || running ? ' disabled' : ''}` }) : ''}`)
       .querySelector('[data-act="hp-new"]')?.addEventListener('click', fresh);
   };
   const drawSide = () => {
     const tk = st?.tickets || [];
-    $('#hpSide').innerHTML = `<p class="hp-label">Your tickets.</p>
-      ${tk.length ? `<ul class="hp-tks">${tk.slice(0, 12).map(t => `<li title="${esc(t.what)}"><span>${esc(t.what)}</span>${t.status === 'resolved' ? tag('Resolved', 'pos') : tag('Sent', 'blue')}</li>`).join('')}</ul>` : '<p class="hp-none">No tickets yet. Help sends one when something needs an admin.</p>'}`;
+    const list = `<ul class="hp-tks">${tk.slice(0, 12).map(t => `<li><span class="two"><span>${esc(t.what)}</span><small>${esc(ticketSays(t))}</small>${t.answer ? `<small class="hp-ans">“${esc(t.answer)}”</small>` : ''}</span>${t.status === 'resolved' ? tag('Resolved', 'pos') : tag('Sent', 'blue')}</li>`).join('')}</ul>`;
+    $('#hpSide').innerHTML = `<p class="hp-label">Your tickets.</p>${tk.length ? list : '<p class="hp-none">No tickets yet. Help sends one when something needs an admin.</p>'}`;
+    const was = $('#hpFold details')?.open; $('#hpFold').innerHTML = tk.length ? fold('Your tickets.', ticketsSay(tk), list, { open: was }) : '';
   };
 
   const ticketHtml = x => {
     if (x.error) return `<div class="hp-ticket bad">${icon('warn')}<div><b>No ticket sent.</b><small>${x.error === 'limit' ? 'You already sent today’s tickets. Tell an admin directly.' : 'Help’s ticket could not be read. Ask it again in other words.'}</small></div></div>`;
     const t = x.ticket || {}, ok = t.status === 'resolved';
-    return `<div class="hp-ticket${ok ? ' ok' : ''}">${icon(ok ? 'check' : 'up')}<div><b>${ok ? esc(t.what || 'Ticket resolved.') : x.dup ? 'The admins already have this ticket.' : 'Ticket sent to the admins.'}</b><small>${ok ? `An admin resolved it${t.resolvedAt ? ' on ' + esc(dm(t.resolvedAt)) : ''}.` : esc(t.what || '') + ' Waiting for an admin.'}</small></div>${ok ? tag('Resolved', 'pos') : tag('Sent', 'blue')}</div>`;
+    return `<div class="hp-ticket${ok ? ' ok' : ''}">${icon(ok ? 'check' : 'up')}<div><b>${ok ? esc(t.what || 'Ticket resolved.') : x.dup ? 'The admins already have this ticket.' : 'Ticket sent to the admins.'}</b><small>${ok ? esc(ticketSays(t)) : esc(sentence(t.what)) + ' Waiting for an admin.'}</small></div>${ok ? tag('Resolved', 'pos') : tag('Sent', 'blue')}</div>`;
   };
   const itemHtml = (t, last) => {
     if (t.role === 'user') return `<div class="hp-msg me"><div class="hp-bub">${esc(t.text).replace(/\n/g, '<br>')}</div></div>`;
-    if (t.role === 'notice') return `<div class="hp-notice">${icon('check')}<span>${esc(t.text)}</span>${t.at ? `<small class="num">${esc(whenLong(t.at))}</small>` : ''}</div>`;
+    if (t.role === 'notice') return `<div class="hp-notice">${icon('check')}<span>${esc(t.text)}${t.answer ? `<span class="hp-ans">The admin wrote: “${esc(t.answer)}”</span>` : ''}</span>${t.at ? `<small class="num">${esc(whenLong(t.at))}</small>` : ''}</div>`;
     const txt = shown(t.text), busy = running && last && !t.error;
     const body = txt ? `<div class="hp-text md">${html(t.text)}</div>` : busy ? `<div class="hp-working">${working(16)}<span>Help is reading the page and the logs.</span><button class="btn btn-sm" type="button" data-act="hp-stop">${icon('stop')}<span>Stop</span></button></div>` : '';
     const err = t.error ? `<div class="hp-err">${icon('warn')}<span>${esc(t.error)}</span>${last && !t.limit ? `<button class="btn" type="button" data-act="hp-retry">Try Again</button>` : ''}</div>` : '';
@@ -86,9 +117,11 @@ async function conversation(A, r, el) {
     if (jump || atEnd) sc.scrollTop = sc.scrollHeight;
     composer();
   };
+  // nothing typed, nothing to send: the button waits for the first word, and stays Stop while Help answers
+  const sendable = off => { send.disabled = !running && (!!off || !ta.value.trim()); };
   const composer = () => {
     const out = st && st.left === 0 && !running, off = !st || st.ready === false || st.err || out;
-    ta.disabled = !!off; send.disabled = !!off && !running;
+    ta.disabled = !!off; sendable(off);
     send.innerHTML = icon(running ? 'stop' : 'up'); send.setAttribute('aria-label', running ? 'Stop' : 'Send'); send.classList.toggle('stop', running);
     $('#hpAsk').innerHTML = !running && !off ? `<button class="hp-chip" type="button" data-ask="What went wrong just now?">${icon('sparkle')}<span>What went wrong just now?</span></button>` : '';
     $('#hpTip').innerHTML = out ? `<p class="note cau">${icon('warn')}<span>You used today’s ${st.limit} messages. Tell an admin directly, or ask again tomorrow.</span></p>` : '';
@@ -103,7 +136,7 @@ async function conversation(A, r, el) {
         const seen = d.seenBefore || 0, h = (d.turns || []).map(t => ({ ...t }));
         // a ticket sits under the reply that sent it (the closest one before); notices from admins where they happened
         for (const t of d.tickets || []) { const ai = [...h].reverse().find(x => x.role === 'ai' && (x.at || 0) <= t.at / 1000 + 10); if (ai && !ai.ticket) ai.ticket = { ticket: t }; }
-        const nts = (d.notices || []).filter(n => (d.session && h.length ? n.at / 1000 >= (h[0].at || 0) : n.at > seen)).map(n => ({ role: 'notice', text: n.text, at: n.at / 1000 }));
+        const nts = (d.notices || []).filter(n => (d.session && h.length ? n.at / 1000 >= (h[0].at || 0) : n.at > seen)).map(n => ({ role: 'notice', text: n.text, answer: n.answer, at: n.at / 1000 }));
         turns = [...h, ...nts].sort((a, b) => (a.at || 0) - (b.at || 0));
       }
     } catch (e) { if (!r.alive()) return; st = { ready: false, err: e, tickets: [] }; }
@@ -145,7 +178,7 @@ async function conversation(A, r, el) {
     if (res === undefined) return; turns = []; if (st) st.session = null; paint(true); ta.focus();
   }
   const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 200) + 'px'; };
-  ta.addEventListener('input', () => { draft = ta.value; fit(); });
+  ta.addEventListener('input', () => { draft = ta.value; fit(); sendable(ta.disabled); });
   ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } if (e.key === 'Escape' && running) { e.preventDefault(); stop(); } });
   $('#hpComp').addEventListener('submit', e => { e.preventDefault(); running ? stop() : go(); });
   el.addEventListener('click', e => {
@@ -155,9 +188,10 @@ async function conversation(A, r, el) {
     if (e.target.closest('[data-act="hp-retry"]')) { const u = [...turns].reverse().find(t => t.role === 'user'); if (!u || running) return; turns.splice(turns.lastIndexOf(u)); go(u.text); }
   });
   A.crumb();
+  const mq = matchMedia('(max-width: 640px)'), again = () => drawBar(); mq.addEventListener('change', again);
   drawBar(); await load();
   if (matchMedia('(pointer:fine)').matches && !ta.disabled) ta.focus();
-  return () => { abort?.abort(); };
+  return () => { mq.removeEventListener('change', again); abort?.abort(); };
 }
 
 // the engine's event stream: blank-line separated "data:" lines with JSON
@@ -177,27 +211,36 @@ async function readStream(res, on) {
 async function admin(A, r, el) {
   document.documentElement.classList.remove('full');   // this view scrolls like any page
   A.crumb('Tickets and settings');
-  A.bar(btn('Conversation', { icon: 'chat', href: '#/help' }));
+  // on a phone the way back stands in the page, under its heading; the bar keeps the title and the bell
+  const back = btn('Conversation', { icon: 'chat', href: '#/help' });
+  A.bar(A.phone() ? '' : back);
   el.innerHTML = skHead() + `<div class="wide-l"><div class="stack"><div class="card">${skLines(5)}</div><div class="card">${skLines(4)}</div></div><div class="stack"></div></div>`;
-  let items = [], set = null, setErr = null, report = null, redact = true, making = false;
+  let items = [], keys = [], set = null, setErr = null, report = null, redact = true, making = false;
   const load = async () => {
     const [tk, s] = await Promise.all([A.ui('/help/tickets').catch(e => ({ err: e })), A.ui('/help/settings').catch(e => { setErr = e; return null; })]);
     if (!r.alive()) return false;
     if (tk.err) { el.innerHTML = failBox('the tickets', tk.err); return false; }
-    items = tk.items || []; set = s; return true;
+    items = tk.items || []; set = s;
+    // a ticket about a key gets Replace Key when the service refused exactly the key it names; without the list there is no button
+    keys = items.some(t => causeOf([t.what, t.error, t.checked].filter(Boolean).join(' ')) === 'key') ? await A.ui('/keys/identity').then(j => j.items || [], () => []) : [];
+    return r.alive();
   };
   const open = () => items.filter(t => !t.later);
   const sentAt = t => { const d = new Date(t.at); return Date.now() - d < 864e5 ? clock(t.at) : dm(t.at) + ', ' + clock(t.at); };
   const modelName = (s, prov, id) => { for (const p of s.providers || []) { const m = (p.models || []).find(x => (x.id || x) === id && (!prov || p.slug === prov)); if (m) return m.label || m.id || m; } return id || ''; };
   const draw = () => {
     const n = open().length;
-    const tkCard = card('Open tickets.', items.length ? table([{ l: 'From' }, { l: 'Ticket' }, { l: 'Sent', w: 96 }, { l: '', end: 1, w: 180 }],
-      items.map(t => ({ cls: t.later ? 'hp-later' : '', c: [
-        `<span class="who">${avatar(t.who || 'x', t.who || 'Someone', 24)}<span>${esc(t.who || 'Someone')}</span></span>`,
-        { h: two(esc(t.what), [t.said ? '“' + esc(t.said) + '”' : '', t.checked ? 'Help checked: ' + esc(t.checked) : '', t.page ? 'From ' + esc(t.page) : '', t.count > 1 ? 'Sent ' + t.count + ' times' : '', t.later ? 'Put off until tomorrow' : ''].filter(Boolean).join(' ')) },
+    const fix = t => { const k = ticketKey(t, keys), ag = k && (k.agents.find(i => A.agents.includes(i)) || k.agents[0]); return k ? { ...keyFix(A, ag, t.what), attrs: keyFix(A, ag, t.what).attrs + ` data-key="${esc(k.name)}"` } : null; };
+    const at = t => `data-id="${esc(t.id)}"`, who = t => t.who || 'Someone';
+    const later = (t, cls) => (t.later ? '' : btn('Not Now', { kind: 'ghost', cls, attrs: 'data-ha="later" ' + at(t) })), done = (t, cls) => btn('Resolve', { cls, attrs: 'data-ha="done" ' + at(t) });
+    const list = A.phone()
+      ? `<div class="rows">${items.map(t => prow({ pic: avatar(who(t), who(t), 32), name: esc(t.what), lines: [`${who(t)}, ${sentAt(t)}`, ...ticketFacts(t)].map(esc), acts: fixBtn(fix(t), true) + done(t) + later(t), attrs: t.later ? 'data-later' : '' })).join('')}</div>`
+      : table([{ l: 'From' }, { l: 'Ticket' }, { l: 'Sent', w: 104 }, { l: '', end: 1, w: 272 }], items.map(t => ({ cls: 'hp-tr' + (t.later ? ' hp-later' : ''), c: [
+        `<span class="who">${avatar(who(t), who(t), 24)}<span>${esc(who(t))}</span></span>`,
+        { h: `<span class="two"><span>${esc(t.what)}</span>${ticketFacts(t).map(l => `<small>${esc(l)}</small>`).join('')}</span>` },
         `<span class="num">${esc(sentAt(t))}</span>`,
-        `<span class="hp-acts">${t.later ? '' : `<button class="txtbtn" type="button" data-ha="later" data-id="${esc(t.id)}">Not Now</button>`}<button class="btn" type="button" data-ha="done" data-id="${esc(t.id)}">Resolve</button></span>`] })))
-      : empty('No open tickets.', 'New tickets from Help show here and on the bell.', 'check', 'pos'), { flush: true, foot: items.length ? '<span>Not now hides a ticket until tomorrow.</span>' : '' });
+        `<span class="hp-acts">${later(t, 'btn-sm')}${done(t, 'btn-sm')}${fixBtn(fix(t), true, 'btn-sm')}</span>`] })));
+    const tkCard = card('Open tickets.', items.length ? list : empty('No open tickets.', 'New tickets from Help show here and on the bell.', 'check', 'pos'), { flush: true, foot: items.length ? '<span>Not Now hides a ticket until tomorrow.</span>' : '' });
     const setCard = set ? card('Help settings.', `<div class="hp-rows">
         <div class="hp-row"><span class="hp-k">Help model</span><div class="hp-v"><button class="btn" type="button" id="hsModel" aria-haspopup="menu">${(set.model && brandLogo([set.model, set.provider], 16, false)) || icon('sparkle')}<span>${esc(set.model ? modelName(set, set.provider, set.model) : 'The main agent’s model')}</span>${icon('down', 'chev')}</button>
           <small>${set.model ? 'Everyone uses this model, whatever their role.' : `${esc(A.agentName('default'))}’s model answers${set.fallback?.model ? ', now ' + esc(modelName(set, set.fallback.provider, set.fallback.model)) : ''}.`}</small></div></div>
@@ -208,11 +251,12 @@ async function admin(A, r, el) {
         <div class="hp-row"><span class="hp-k">What it holds</span><div class="hp-v"><span>The logs of the last few hours, the settings and every version. It goes to whoever helps you.</span></div></div>
         <div class="hp-row"><span class="hp-k">Hide keys</span><div class="hp-v hp-inline"><span>Keys and passwords are blanked out before upload.</span>${toggle(redact, 'id="hsRedact"', 'Hide keys')}</div></div>
         <div class="hp-row"><span class="hp-k">Link</span><div class="hp-v"><span>It deletes itself after 6 hours.</span><small>Anyone with the link can read the report until then.</small></div></div>
-      </div>`, { foot: `<span></span>${btn(making ? 'Making the Report' : 'Make Report', { kind: 'dark', act: 'hs-report', attrs: making ? 'disabled' : '' })}` });
+      </div>`, { foot: `<span></span>${btn(making ? 'Making the Report' : 'Make Report', { act: 'hs-report', attrs: making ? 'disabled' : '' })}` });
     const out = report ? card('The report is uploaded.', `${Object.entries(report.urls || {}).map(([l, u]) => `<div class="hp-link"><span class="hp-k">${esc(l)}</span><code>${esc(u)}</code><button class="icbtn" type="button" data-copy="${esc(u)}" aria-label="Copy the link">${icon('copy')}</button></div>`).join('')}
         <p class="card-note">It deletes itself in ${Math.max(1, Math.round((report.auto_delete_seconds || 21600) / 3600))} hours.${report.redacted ? ' Keys are hidden.' : ' Keys are not hidden.'}</p>`) : '';
     el.innerHTML = head(n ? `${n === 1 ? 'One ticket waits' : words(n) + ' tickets wait'} for an admin.` : 'No ticket waits for an admin.',
       'People send tickets from Help when it cannot fix something. Resolve one when it is done, and the sender sees it in Help.')
+      + (A.phone() ? `<div class="hp-back">${back}</div>` : '')
       + (out ? `<div class="wide-l"><div class="stack">${tkCard}${setCard}${repCard}</div><div class="stack">${out}</div></div>` : `<div class="stack">${tkCard}${setCard}${repCard}</div>`);
     A.wire(el);
   };
@@ -222,7 +266,20 @@ async function admin(A, r, el) {
   el.addEventListener('click', async e => {
     const h = e.target.closest('[data-ha]');
     if (h) {
-      const res = await A.act(h, () => A.ui('/help/tickets/decide', { body: { id: h.dataset.id, how: h.dataset.ha } }), h.dataset.ha === 'done' ? 'Resolved. They see it in Help.' : 'Put off until tomorrow.');
+      const t = items.find(x => x.id === h.dataset.id); if (!t) return;
+      const decide = (body, msg) => A.act(h, () => A.ui('/help/tickets/decide', { body: { id: t.id, ...body } }), msg);
+      let res;
+      if (h.dataset.ha === 'later') res = await decide({ how: 'later' }, 'Put off until tomorrow.');
+      else {
+        // Resolve asks once, with room for an answer in the admin's own words. If it could not be saved, the words are still there
+        const who = t.who || 'the sender'; let answer = '';
+        for (;;) {
+          const v = await A.form({ title: 'Resolve this ticket?', sub: `${sentence(t.what)} ${who.replace(/^./, c => c.toUpperCase())} sees it in Help as resolved.`, fields: [{ name: 'answer', label: `Answer for ${who}, if you want to add one`, type: 'textarea', rows: 3, value: answer, placeholder: `Say what you did, or what ${who} should do next.` }], yes: 'Resolve' });
+          if (!v) return; answer = v.answer.trim();
+          res = await decide({ how: 'done', ...(answer ? { answer } : {}) }, answer ? `Resolved. ${who.replace(/^./, c => c.toUpperCase())} sees your answer in Help.` : 'Resolved. They see it in Help.');
+          if (res !== undefined || !answer) break;
+        }
+      }
       if (res !== undefined && await load()) draw(); return;
     }
     if (e.target.closest('#hsModel')) {

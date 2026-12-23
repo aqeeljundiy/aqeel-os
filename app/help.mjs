@@ -10,7 +10,8 @@
 //  - a ticket is the one thing it may cause: a marker at the end of its reply ([[ticket]]{...}[[/ticket]]) that this
 //    server reads, rate-limits (TICKETS_PER_DAY) and dedupes. Admins read it on Help › Tickets and settings (Bottlenecks
 //    points there); resolving it puts a notice
-//    in the person's Help chat.
+//    in the person's Help chat. The admin may add an answer in their own words (board "Resolve", 23 Dec 2026): it is
+//    stored with the ticket and reaches nobody but the ticket's sender (their Help state) and the admins.
 // One model for everyone (Help › Tickets and settings, admins), its own daily message limit; members' model lists and
 // chat limits don't apply. Its usage shows as its own "Help" line on System › Usage.
 import {readStore,writeStore} from './store.mjs';
@@ -25,7 +26,7 @@ import {CAPS} from './users.mjs';
 const HARMLESS=new Set(['stt']);
 export const HELP_NAME='Help';
 const TICKETS_TO='admins';
-const LIMIT_DEFAULT=40,LIMITS=[20,40,80,150],TICKETS_PER_DAY=5;
+const LIMIT_DEFAULT=40,LIMITS=[20,40,80,150],TICKETS_PER_DAY=5,ANSWER_MAX=1000;
 const CTX_OPEN='<aqeelos-help-context>',CTX_CLOSE='</aqeelos-help-context>';
 const TICKET_RE=/\[\[ticket\]\]([\s\S]*?)\[\[\/ticket\]\]/i;
 
@@ -155,7 +156,7 @@ export function createHelp({DATA,root,DASH,DASH_TOKEN,GATE,API_KEY,users,listAge
   if(ticketsToday(u.id)>=TICKETS_PER_DAY)return {error:'limit'};
   const t={id:'t'+randomBytes(6).toString('hex'),key,uid:u.id,who:clip(u.name,60),role:u.role,what,checked:clip(x.checked,400),error,browser,said:clip(b.text,300),page:clip(b.page,100),pageName:clip(b.pageName,60),at:Date.now(),updated:Date.now(),status:'open',count:1};
   db.tickets.unshift(t);db.tickets=db.tickets.slice(0,500);await save();console.log('help: ticket from',u.name||u.id+':',what.slice(0,80));return {ticket:pub(t)}}
- const pub=t=>({id:t.id,what:t.what,status:t.status,at:t.at,resolvedAt:t.resolvedAt||null,count:t.count||1});
+ const pub=t=>({id:t.id,what:t.what,status:t.status,at:t.at,resolvedAt:t.resolvedAt||null,count:t.count||1,...(t.answer?{answer:t.answer}:{})});
  // Help › Tickets for admins (TICKETS_TO, 1 Nov 2026; were in Bottlenecks): every open ticket, the ones put off with Not now last
  async function tickets(u){await load();if(TICKETS_TO==='admins'&&!users.isAdmin(u))return [];const now=Date.now();
   // "Reported via Help": the person's own words, what Help checked and the browser's error text, each said apart
@@ -165,9 +166,11 @@ export function createHelp({DATA,root,DASH,DASH_TOKEN,GATE,API_KEY,users,listAge
  // Bottlenecks keeps one pointer while tickets wait (not put off): Open Help tickets
  async function items(u){const l=(await tickets(u)).filter(t=>!t.later);if(!l.length)return [];
   return [{id:'ticket|waiting',kind:'ticket',title:l.length===1?'A Help ticket is waiting: '+l[0].what:l.length+' Help tickets are waiting',text:l.length===1?'From '+l[0].who+'. Read it and resolve it on Help › Tickets.':'The newest from '+l[0].who+'. Read and resolve them on Help › Tickets.',at:l[0].at}]}
- async function decide(id,how,u){await load();if(!users.isAdmin(u))throw Object.assign(Error('Only admins.'),{status:403});const t=db.tickets.find(x=>'ticket|'+x.id===id);if(!t||t.status!=='open')throw Object.assign(Error('That one is already gone.'),{status:404});
+ async function decide(id,how,u,answer=''){await load();if(!users.isAdmin(u))throw Object.assign(Error('Only admins.'),{status:403});const t=db.tickets.find(x=>'ticket|'+x.id===id);if(!t||t.status!=='open')throw Object.assign(Error('That one is already gone.'),{status:404});
+  const said=how==='later'?'':untag(answer).replace(/[^\S\n]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+  if(said.length>ANSWER_MAX)throw Object.assign(Error('An answer can have at most '+ANSWER_MAX.toLocaleString('en-US')+' characters.'),{status:400});   // said, never cut in silence
   if(how==='later')t.snooze=Date.now()+24*3600e3;
-  else{t.status='resolved';t.resolvedAt=Date.now();t.by=u.name||u.id;person(t.uid).notices.push({at:Date.now(),ticket:t.id,text:'An admin resolved your ticket: “'+t.what+'”. If it still isn’t working, tell me what you see now.'});const pp=person(t.uid);pp.notices=pp.notices.slice(-30)}
+  else{t.status='resolved';t.resolvedAt=Date.now();t.by=u.name||u.id;if(said)t.answer=said;person(t.uid).notices.push({at:Date.now(),ticket:t.id,...(said?{answer:said}:{}),text:'An admin resolved your ticket: “'+t.what+'”. If it still isn’t working, tell me what you see now.'});const pp=person(t.uid);pp.notices=pp.notices.slice(-30)}
   await save();return {ok:true}}
 
  /* ---------- the conversation ---------- */
@@ -193,7 +196,7 @@ export function createHelp({DATA,root,DASH,DASH_TOKEN,GATE,API_KEY,users,listAge
   if(p==='/ui/help/new'&&M==='POST'){if(runs.has(u.id))return send(res,409,{error:'Wait for the answer to finish, or stop it first.'});pp.session=null;pp.ctx=null;await save();return send(res,200,{ok:true})}
   if(p==='/ui/help/stop'&&M==='POST'){const r=runs.get(u.id);if(!r)return send(res,200,{ok:true});r.stop=true;if(r.runId)await gate('/v1/runs/'+encodeURIComponent(r.runId)+'/stop',{method:'POST',body:'{}'}).catch(()=>{});return send(res,200,{ok:true})}
   if(p==='/ui/help/tickets'&&M==='GET'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins.'});return send(res,200,{items:await tickets(u)})}
-  if(p==='/ui/help/tickets/decide'&&M==='POST'){const b=await body(4096);try{return send(res,200,await decide(String(b.id||''),b.how==='later'?'later':'done',u))}catch(e){return send(res,e.status||400,{error:e.message})}}
+  if(p==='/ui/help/tickets/decide'&&M==='POST'){const b=await body(16384);try{return send(res,200,await decide(String(b.id||''),b.how==='later'?'later':'done',u,typeof b.answer==='string'?b.answer:''))}catch(e){return send(res,e.status||400,{error:e.message})}}
   if(p==='/ui/help/settings'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins.'});
    if(M==='GET'){let opts=[];try{opts=await options()}catch{}return send(res,200,{model:db.settings.model||'',provider:db.settings.provider||'',fallback:await model(),limit:limitOf(),limits:LIMITS,providers:opts})}
    if(M==='PUT'){const b=await body(4096);
