@@ -128,6 +128,7 @@ test('Chat on a phone: the send arrow shows in dark mode and a message never cov
 });
 
 test('Replace Key finds the key a failure means, and names it as Keys and secrets does', async () => {
+  globalThis.localStorage ??= { getItem: () => null, setItem() {} };   // the page modules read a saved choice while they load
   const K = await import('../app/v3/pages/key-panel.js');
   const g = { id: 'GOOGLE_SHEETS_API_KEY@1', name: 'GOOGLE_SHEETS_API_KEY', service: 'Google', status: 'rejected', agents: ['default', 'x'] }, h = { id: 'HUBSPOT_TOKEN@2', name: 'HUBSPOT_TOKEN', service: 'HubSpot', status: 'rejected', agents: ['default'] };
   assert.equal(K.keyOf([g, h], 'default', ERR), g);
