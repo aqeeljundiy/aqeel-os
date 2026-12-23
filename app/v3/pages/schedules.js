@@ -10,7 +10,7 @@
 import { icon } from '../icons.js';
 import { brandLogo } from '../cues.js';
 import { esc, words, clock, dm, t as tms, alone } from '../fmt.js';
-import { tag, btn, toggle, empty, sk, skHead, stateCard, head } from '../ui.js';
+import { tag, btn, toggle, empty, sk, skHead, stateCard, head, setHead } from '../ui.js';
 import { wireSwitch, lower, dot, arr } from './lib.js';
 import { linkTabs } from './abilities-kit.js';
 import { failedNow, failedTitle, failedText, scheduleFix, fixBtn, needCard, runAgain } from './needs.js';
@@ -229,7 +229,7 @@ export async function render(A, r, el) {
   const need = el.querySelector('#s-need');
   need.addEventListener('click', e => { const b = e.target.closest('[data-act="nd-run"]'); if (b) runAgain(A, b).then(v => v !== undefined && setTimeout(fresh, 1500)); const x = e.target.closest('[data-act="restart"]'); if (x) restartAgents(A); });
   // while something runs the list, the card on top, the heading and the menu count follow it together
-  async function fresh() { const n = await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null); if (!n || !r.alive()) return; jobs = arr(n, 'jobs').filter(j => admin || A.agents.includes(prof(j))); draw(); need.innerHTML = needRows(); const [h, p] = headline(); el.querySelector('.head h2').textContent = h; el.querySelector('.head p').textContent = p; setN(); }
+  async function fresh() { const n = await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null); if (!n || !r.alive()) return; jobs = arr(n, 'jobs').filter(j => admin || A.agents.includes(prof(j))); draw(); need.innerHTML = needRows(); setHead(el, ...headline()); setN(); }
   const tick = setInterval(() => { if (document.visibilityState === 'visible' && jobs.some(j => j.state === 'running')) fresh(); }, 10000);
   return () => { clearInterval(tick); stop(); };
 }

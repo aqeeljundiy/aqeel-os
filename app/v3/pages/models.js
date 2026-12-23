@@ -297,7 +297,7 @@ async function accountsTab({ A, r, el, tabs }) {
     const spare = src.filter(x => x.key !== s.key && x.status === 'ok'), next = (d.priority || []).map(e => spare.find(x => x.key === e.key)).find(Boolean) || spare[0];
     const want = {};
     const dr = A.drawer({
-      title: 'Agents on ' + esc(sentenceName(s.name)), sub: s.ok ? 'Takes effect on each agent’s next message' + (next ? ' Turning one off moves it to ' + esc(sentenceName(next.name)) + '.' : '') : esc(sentenceName(s.name)) + ' needs signing in first, so no agent can move onto it',
+      title: 'Agents on ' + esc(sentenceName(s.name)), sub: s.ok ? 'Takes effect on each agent’s next message' + (next ? '. Turning one off moves it to ' + esc(sentenceName(next.name)) + '.' : '') : esc(sentenceName(s.name)) + ' needs signing in first, so no agent can move onto it',
       body: ags.length ? `<div class="md-pick">${ags.map(n => { const on = routeKey(d, n) === s.key; return `<div class="md-pick-r">${A.av(n, 28)}<span class="two"><span>${esc(A.agentName(n))}</span><small>${on ? 'On this account' : 'On ' + esc(sentenceName(byKey[routeKey(d, n)]?.name || 'another account'))}</small></span>${toggle(on, `data-ag="${esc(n)}"${!s.ok || (on && !next) ? ' disabled' : ''}`, 'Use ' + s.name + ' for ' + A.agentName(n))}</div>`; }).join('')}</div>` : empty('No agents yet', '', 'users'),
       foot: `<button class="btn" type="button" data-close>Cancel</button>${s.ok ? `<button class="btn btn-dark" type="button" id="mdAgGo" disabled>Apply</button>` : `<button class="btn btn-dark" type="button" id="mdAgRe">Sign In Again</button>`}`,
     });

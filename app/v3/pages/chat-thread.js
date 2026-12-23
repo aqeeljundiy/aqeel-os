@@ -155,7 +155,7 @@ export function openChat(A, r, host, ctx) {
     agent, name, mode: !sid && !C.items.length ? 'start' : 'full', sid: () => sid, readOnly: C.readOnly,
     running, fill: () => C.fill, conn: () => (!online() ? 'Offline' : C.run?.conn === 'reconnecting' ? 'Reconnecting' : C.run?.conn === 'lost' ? 'Not connected' : 'Connected'),
     placeholder: (run, mode) => (run ? (mode === 'queue' ? 'Queue a message for after this reply' : `Tell ${name} more`) : `Message ${name}`),
-    onSend: payload => send(payload), onType: () => { if (running()) drawRun(); }, onStop: () => stop(), asks: () => asks(), onSlash: slash, onTell: text => tell(text),
+    onSend: payload => send(payload), onRow: () => { if (running()) drawRun(); }, onStop: () => stop(), asks: () => asks(), onSlash: slash, onTell: text => tell(text),
     queue: () => C.queue, onQueue: (act, i) => { const q = C.queue.splice(i, 1)[0]; if (act === 'next' && q) { if (running()) { C.queue.unshift(q); steerNowQueue(); } else go(q); } keep(); paint(); },
     browser: () => browser, onBrowserOff: async () => { await A.act(null, () => A.ui('/local-browser/off', { body: { session: sid } }), 'Stopped using your browser'); browser = { linked: false }; comp.update(); },
   });
@@ -298,7 +298,7 @@ export function openChat(A, r, host, ctx) {
     if (x.kind === 'browser') {
       const pick = x.pick || (x.suggest === 'yours' ? 'yours' : 'server');
       return `<div class="cx-ask" data-sid="${esc(x.id)}"><p class="cx-ask-t">${esc(alone(x.task || `${name} needs to sign in to a page`))}</p><p class="cx-ask-s">Pick where. Your password goes into the page, never into the chat.${x.why ? ' ' + esc(alone(x.why)) : ''}</p>
-        <div class="cx-choices"><button type="button" class="cx-choice" data-where="yours" aria-pressed="${pick === 'yours'}"><b>${icon('globe')}My browser</b><span>The page opens in your own browser, signed in as you${x.connected === false ? ' It needs the aqeelOS helper, set up once.' : ''}</span></button><button type="button" class="cx-choice" data-where="server" aria-pressed="${pick === 'server'}"><b>${icon('server')}The AI box screen</b><span>You type into ${esc(name)}'s screen on the AI box</span></button></div>
+        <div class="cx-choices"><button type="button" class="cx-choice" data-where="yours" aria-pressed="${pick === 'yours'}"><b>${icon('globe')}My browser</b><span>The page opens in your own browser, signed in as you${x.connected === false ? '. It needs the aqeelOS helper, set up once.' : ''}</span></button><button type="button" class="cx-choice" data-where="server" aria-pressed="${pick === 'server'}"><b>${icon('server')}The AI box screen</b><span>You type into ${esc(name)}'s screen on the AI box</span></button></div>
         <p class="cx-ask-err" role="alert"></p><div class="cx-ask-a"><span class="cx-exp num">${left ? `Expires in ${clockDur(left * 1000)}` : 'Expired'}</span><span class="grow"></span><button class="btn btn-ghost" type="button" data-sec="no">Not Now</button><button class="btn btn-dark" type="button" data-sec="open">${icon('external')}<span>Open the Page</span></button></div></div>`;
     }
     const where = x.mode === 'type' ? `It is typed into the field on ${name}'s screen${x.enter ? ' and sent' : ''}` : `Stored as ${x.name}`;
@@ -323,7 +323,7 @@ export function openChat(A, r, host, ctx) {
     tin.innerHTML = h;
     tin.classList.toggle('start', !sid && !C.items.length);
     if (atEnd || C.stick) { thread.scrollTop = thread.scrollHeight; C.stick = false; }
-    drawRun(); comp.update();
+    comp.update(); drawRun();
   };
   // the view on screen draws; a reply keeps running when you leave, and the next view of this chat takes it over
   const view = { soon: () => { if (!raf) raf = requestAnimationFrame(paint); }, paint: () => paint(), changed: () => ctx.onChanged && ctx.onChanged() };
@@ -347,11 +347,11 @@ export function openChat(A, r, host, ctx) {
     const wait = `Your message waits ${failed && !busy ? 'until that is repaired' : `and is sent when ${esc(name)} runs again`}.`;
     const start = (label, o = {}) => (mayStart() ? btn(label, { ...o, attrs: 'data-x="start"' }) : '');
     if (failed && !why && log) readWhy();
-    const text = busy ? `It takes about a minute. ${wait}` : failed ? alone(`${why?.say ? esc(sentence(why.say)) + ' ' : ''}${wait}`) : alone(wait);
+    const text = busy ? `It takes about a minute. ${wait}` : alone(`${failed && why?.say ? esc(sentence(why.say)) + ' ' : ''}${wait}${mayStart() ? '' : ' An admin can start it.'}`);
     const acts = busy ? '' : failed ? (log ? btn('Open the Log', { ...dark, href: logHref(A, agent) }) + start('Start') : start('Start', dark)) + (A.isAdmin() ? btn('Open Health', { kind: 'ghost', href: '#/system/health' }) : '')
       : start(`${d.label === 'Stopped' ? 'Start' : 'Restart'} ${esc(name)}`, { ...dark, icon: d.label === 'Stopped' ? 'play' : 'refresh' }) + (box ? btn('Open Agents Running', { href: '#/box/running' }) : '');
     const title = busy ? `is ${w}` : failed ? 'could not start' : d.label === 'Stopped' ? 'is stopped' : 'is not answering';
-    return `<div class="cx-start off">${A.av(agent, 56, busy ? 'run' : failed || d.label !== 'Stopped' ? 'fail' : 'off')}<h2>${esc(name)} ${title}</h2><p>${text}${!busy && !mayStart() ? ' An admin can start it.' : ''}</p>${acts ? `<div class="cx-start-a">${acts}</div>` : ''}</div>`;
+    return `<div class="cx-start off">${A.av(agent, 56, busy ? 'run' : failed || d.label !== 'Stopped' ? 'fail' : 'off')}<h2>${esc(name)} ${title}</h2><p>${text}</p>${acts ? `<div class="cx-start-a">${acts}</div>` : ''}</div>`;
   };
   // why it could not start, in its log's own words, by the reader every page shares (needs.js): no path and no key is repeated
   const readWhy = () => {
@@ -385,8 +385,8 @@ export function openChat(A, r, host, ctx) {
     else if (!offEl.innerHTML) offEl.innerHTML = `<div class="note" data-tone="cau">${icon('warn')}<span>You are offline. ${sid ? 'You can read this chat, and your' : 'Your'} message waits here until the internet is back.</span>${tryAgain('data-net')}</div>`;
     if (!st) { runbar.innerHTML = runShown = ''; return; }
     const pg = st.progress, took = st.elapsed != null ? dur(st.elapsed) : '';
-    // Stop stands in the box while nothing is typed; with words in it Send takes that place, so Stop stands here meanwhile
-    const stopBtn = running() && st.state !== 'lost' && comp.el.querySelector('textarea')?.value.trim() ? btn('Stop', { cls: 'btn-sm', icon: 'stop', attrs: 'data-rb="stop"' }) : '';
+    // Stop stands in the box while nothing is typed; with words or a file in it Send takes that place, so Stop stands here meanwhile
+    const stopBtn = needStop() && st.state !== 'lost' ? btn('Stop', { cls: 'btn-sm', icon: 'stop', attrs: 'data-rb="stop"' }) : '';
     const right = [took ? '<span class="num cx-rb-t" data-took></span>' : '', pg ? `<button class="icbtn cx-rb-x" type="button" data-rb="open" aria-expanded="${runOpen}" aria-label="${runOpen ? 'Hide' : 'Show'} ${esc(name)}'s checklist">${icon('down', runOpen ? 'cx-turn' : '')}</button>` : '', st.btn || stopBtn].join('');
     const html = `<div class="cx-rb" data-state="${st.state}"><div class="cx-rb-h">${st.ic}<span class="two"><span>${esc(st.label)}</span><small>${esc(st.detail)}</small></span><span class="cx-rb-r">${right}</span></div>
       ${pg && runOpen ? `<div class="cx-rb-b"><p>${esc(name)}'s checklist</p><ul>${pg.items.map(x => `<li data-s="${x.status}">${x.status === 'completed' ? icon('check', 'pos') : x.status === 'in_progress' ? ring() : '<span class="cx-todo-o"></span>'}<span>${esc(alone(x.text))}</span></li>`).join('')}</ul></div>` : ''}</div>`;
@@ -396,6 +396,7 @@ export function openChat(A, r, host, ctx) {
     // the step that works now counts its own seconds; the reply itself is drawn again only when something arrives
     tin.querySelectorAll('[data-t0]').forEach(x => { x.textContent = dur(Date.now() - x.dataset.t0); });
   };
+  const needStop = () => running() && !comp.el.querySelector('[data-c="stop"]');
   const runState = () => {
     const rn = C.run;
     if (rn && !rn.done && rn.conn === 'lost') return { state: 'lost', ic: `<span class="cx-rb-i neg">${icon('warn')}</span>`, label: 'Connection lost', detail: `The connection to this reply dropped. ${name} may still be working on the AI box.`, btn: `<button class="btn btn-sm" type="button" data-rb="reconnect">Reconnect</button>` };
@@ -404,7 +405,7 @@ export function openChat(A, r, host, ctx) {
     if (rn.conn === 'reconnecting') return { state: 'reconnect', ic: ring(16), label: 'Reconnecting', detail: 'Picking up the reply where it was', elapsed };
     if (rn.conn === 'connecting') return { state: 'start', ic: ring(16), label: 'Starting', detail: `Waking ${name}'s engine. The first step comes in a few seconds.`, elapsed };
     // a question stands in the chat itself with its buttons, so no bar repeats it
-    if (asks()) return null;
+    if (asks()) return needStop() ? { state: 'you', ic: `<span class="cx-rb-i cau">${icon('key')}</span>`, label: 'Waiting for you', detail: 'Its question is above' } : null;
     const open = [...ai.steps].reverse().find(x => !x.done);
     if (quiet >= 180e3) return { state: 'stale', ic: `<span class="cx-rb-i cau">${icon('warn')}</span>`, label: `No updates for ${Math.floor(quiet / 60e3)} minutes`, detail: open ? `The last step was ${stepInfo(open.tool).name.replace(/\.$/, '')}. It may be stuck.` : 'It may be stuck', progress, elapsed };
     const doing = progress?.now || (open ? stepInfo(open.tool).name.replace(/\.$/, '') + (open.sum ? ': ' + open.sum : '') : ai.text ? 'Writing the reply' : 'Thinking');
@@ -486,7 +487,7 @@ export function openChat(A, r, host, ctx) {
       try { const j = await A.g('/api/sessions', agent, { body: s.cwd ? { cwd: s.cwd } : {} }); sid = j.session?.id || j.id; }
       catch (x) { A.toast(x.message || 'Could not start a chat', 'neg'); comp.setText(p.text); return; }
       C.sid = sid; comp.moveDraft('new');
-      history.replaceState(null, '', A.href('chat', agent, sid));
+      if (r.alive()) history.replaceState(null, '', A.href('chat', agent, sid));   // you may have gone to another agent meanwhile
       ctx.onCreated && ctx.onCreated(sid, p.text);
     }
     C.items.push({ k: 'u', text: p.text, imgs: p.images || [], files: p.paths || [], tools: (p.tools || []).map(t => t.label), at: Date.now(), steer: null });

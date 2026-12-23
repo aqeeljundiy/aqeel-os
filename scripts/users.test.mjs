@@ -145,3 +145,12 @@ test('their agent: the first one shared, or the one an admin picks; never one th
  assert.equal((await me(owner)).agent,'default','the owner starts with the main agent')});
 test('their agent: a member cannot set it, for themselves or for others',async()=>{
  const tomo=await users.login('tomo','tomo-pass-1234');for(const id of [tomo.id,'owner'])assert.notEqual((await call(tomo,'PATCH','/ui/people/'+id,{agent:'shop'}))?.status,200)});
+test('their agent: a deleted agent is forgotten, comes back with Restore, and People says which agents are a person\'s own',async()=>{
+ const owner=await users.user('owner'),me=async u=>(await call(u,'GET','/ui/me')).body,row=async id=>(await call(owner,'GET','/ui/people')).body.users.find(x=>x.id===id);
+ const inv=(await call(owner,'POST','/ui/people/invite',{name:'Nia',agents:{ads:'chat',shop:'chat'},agent:'shop',noLead:true})).body,nia=await users.accept(inv.code,'Nia','nia-pass-12345');
+ assert.equal((await me(nia)).agent,'shop');await users.dropAgent('shop');assert.equal((await me(nia)).agent,'ads','the next one they can use');
+ await users.restoreAgent('shop');assert.equal((await me(nia)).agent,'shop','as it was before');
+ assert.deepEqual((await row(nia.id)).owns,[]);
+ // an admin may use every agent, so for them only this keeps a deleted one from staying
+ const ai=(await call(owner,'POST','/ui/people/invite',{name:'Zoe',role:'admin',agent:'shop'})).body,ada=await users.accept(ai.code,'Zoe','zoe-pass-123456');
+ assert.equal((await me(ada)).agent,'shop');await users.dropAgent('shop');assert.notEqual((await me(ada)).agent,'shop');await users.restoreAgent('shop');assert.equal((await me(ada)).agent,'shop')});

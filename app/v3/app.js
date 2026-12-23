@@ -6,7 +6,7 @@
 // A page is a module in ./pages exporting render(A, r, el): it draws into el (grey lines first, then the data) and may
 // return a function that runs when the page is left. r = { sec, page, arg, alive() }.
 import { picOf, picTile } from './cues.js';
-import { pageStart, holdPage, pageLeave, forget, keep } from './snap.js';
+import { pageStart, holdPage, pageLeave, forget, keep, ownDrafts } from './snap.js';
 import { createWarm } from './warm.js';
 import { steadyNav } from './nav.js';
 import { icon, mark } from './icons.js';
@@ -789,7 +789,7 @@ A.signOutAll = signOutAll; A.restartAll = () => restartAll();
 async function restartAll() {
   const s = await A.h('/status', 'default', { fresh: true }).catch(() => null);
   const busy = s?.active_agents > 0 ? ` ${s.active_agents === 1 ? '1 agent is' : s.active_agents + ' agents are'} working now.` : '';
-  if (s?.gateway_running && !await A.confirm({ title: 'Restart every agent?', body: 'It takes about 25 seconds. The schedules then start on time again.', list: [['chat', 'Replies in progress finish first' + busy], ['phone', 'Chats and channels stop for that time, then reconnect by themselves'], ['updown', 'Every engine stops and starts again']], yes: 'Restart All', danger: false })) return;
+  if (s?.gateway_running && !await A.confirm({ title: 'Restart every agent?', body: 'It takes about 25 seconds. The schedules then start on time again.', list: [['chat', 'Replies in progress finish first' + (busy && '.' + busy)], ['phone', 'Chats and channels stop for that time, then reconnect by themselves'], ['updown', 'Every engine stops and starts again']], yes: 'Restart All', danger: false })) return;
   const r = await A.act(null, () => A.ui('/gateway/restart', { body: {} })); if (r === undefined) return;
   const n = r?.waiting || 0;
   A.toast(n ? `Restarting as soon as ${n === 1 ? 'the reply in progress finishes' : n + ' replies in progress finish'}` : 'Restarting the agents. They are back in about 25 seconds.');
@@ -811,16 +811,18 @@ A.paintMe = () => {
   $('#me-name').textContent = name;
   $('#me-av').outerHTML = A.personAv ? A.personAv(me, 24).replace('<span class="av', '<span id="me-av" class="av') : `<span class="av" id="me-av" data-tone="${toneOf(name)}" style="--sz:24px">${esc(initials(name))}</span>`;
 };
+// nobody is signed in: the next person opens in their own agent, not in the last one of this tab
+const noAgent = () => { A.agent = ''; try { sessionStorage.removeItem('aq3-agent'); } catch (e) { /* private mode */ } };
 async function start() {
-  if (/^#\/?(invite|reset)\//.test(location.hash)) { showApp(false); drawSignin(); return; }
+  if (/^#\/?(invite|reset)\//.test(location.hash)) { noAgent(); showApp(false); drawSignin(); return; }
   let me;
   try {
     const r = await fetch('/auth/me', { credentials: 'same-origin', headers: { 'x-hui': '1' } });
-    if (!r.ok) { showApp(false); drawSignin(); return; }
+    if (!r.ok) { if (r.status === 401) noAgent(); showApp(false); drawSignin(); return; }
     me = await A.api('/ui/me');
   } catch (e) { if (e.status === 401) { showApp(false); drawSignin(); return; } $('#signin').innerHTML = `<div class="signin-card">${failHtml('aqeelOS', e)}</div>`; showApp(false); loader.done(); return; }
   loader.step(60);
-  A.me = me || {};
+  A.me = me || {}; ownDrafts(A.me.id);
   const admin = me.admin !== false;
   const [ids, profs] = await Promise.all([A.ui('/identities').catch(() => ({})), admin ? A.h('/profiles').catch(() => null) : null]);
   A.ids = ids || {};

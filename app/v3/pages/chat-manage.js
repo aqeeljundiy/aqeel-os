@@ -22,7 +22,10 @@ export async function renderManage(A, r, el, actions) {
   document.documentElement.classList.remove('full');
   A.crumb('Manage chats');
   // #/chat/manage is every agent's chats, #/chat/manage/<agent> one agent's; picking another keeps the address true, so Back returns to it
-  M.agent = A.agents.includes(r.arg[1]) ? r.arg[1] : '';
+  const to = A.agents.includes(r.arg[1]) ? r.arg[1] : '';
+  // another agent, or another person: nothing that was ticked, open or typed there comes along
+  if (to !== M.agent || M.of !== A.me?.id) { M.picked.clear(); M.peek = M.last = null; M.shown = 50; if (M.of !== A.me?.id) M.q = ''; }
+  M.agent = to; M.of = A.me?.id;
   const agents = () => (M.agent ? [M.agent] : A.agents), whose = () => (M.agent ? A.agentName(M.agent) + "'s " : '');
   // on a phone Import and the two ways to clean up sit in one menu, so the bar keeps its title and the page its room
   const bar = A.bar(A.phone() ? `<button class="icbtn" type="button" data-m="bar" data-main aria-label="Import chats, clear empty ones or delete old ones" title="More" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button>` : `<button class="btn" type="button" data-m="import" data-main>${icon('upload')}<span>Import</span></button>`);
@@ -35,8 +38,9 @@ export async function renderManage(A, r, el, actions) {
     if (pick.length) { const l = pick.filter(s => M.scope === 'all' || (M.scope === 'chats') !== auto(s)); return { sources: l.length ? l.join(',') : '-none-' }; }
     return M.scope === 'chats' ? { exclude_sources: AUTO.join(',') } : M.scope === 'runs' ? { sources: AUTO.join(',') } : {};
   };
+  let asked = 0;   // the newest question; an older one that answers late draws nothing
   async function load(soft) {
-    const f = filt();
+    const f = filt(), n = ++asked;
     // which of your chats wait for you: they stand first
     const nowP = chatsNow(A);
     const per = await Promise.all(agents().map(async a => {
@@ -48,7 +52,7 @@ export async function renderManage(A, r, el, actions) {
       return { a, st, list, em };
     }));
     const now = await nowP;
-    if (!r.alive()) return;
+    if (!r.alive() || n !== asked) return;
     if (now) data.need = new Map(now.filter(x => x.state === 'you').map(x => [x.agent + '|' + x.sid, x]));
     data.perAgent = {};
     const errs = per.filter(p => p.list?.error);
@@ -69,6 +73,8 @@ export async function renderManage(A, r, el, actions) {
     }
     const wait = s => (data.need.has(s.agent + '|' + s.id) ? 1 : 0);
     rows.sort((x, y) => wait(y) - wait(x) || (M.order === 'created' ? (y.started_at || 0) - (x.started_at || 0) : (y.last_active || y.started_at || 0) - (x.last_active || x.started_at || 0)));
+    // Delete Selected works on what is ticked, so a chat that is not on this list any more cannot stay ticked
+    const here = new Set(rows.map(s => s.agent + '|' + s.id)); for (const k of M.picked) if (!here.has(k)) M.picked.delete(k);
     data.stats = S; data.rows = rows; data.total = Object.values(data.perAgent).reduce((s, x) => s + (x.total || 0), 0);
     // round 2: "12 chats." over "11 of 11 chats.": the heading counts the same list the table does
     if (!M.q && Object.keys(data.perAgent).length) S.total = Math.max(data.total, rows.length);
@@ -113,7 +119,7 @@ export async function renderManage(A, r, el, actions) {
     const n = M.picked.size, all = shown.length && shown.every(s => M.picked.has(s.agent + '|' + s.id));
     return `${n ? `<div class="cx-mg-bulk"><span>${numWord(n)} ${n === 1 ? 'chat' : 'chats'} selected</span><span class="grow"></span><button class="btn btn-ghost btn-sm" type="button" data-m="clear">Clear</button><button class="btn btn-sm btn-danger-ghost" type="button" data-m="bulk">${icon('trash')}<span>Delete Selected</span></button></div>` : ''}
       <div class="tbl-wrap"><table class="tbl cx-mg-tbl"><thead><tr><th class="cx-cbc"><input type="checkbox" class="cx-cbx" data-m="all" aria-label="Select every chat shown"${all ? ' checked' : ''}></th><th>Chat</th><th class="hide-s">Agent</th><th class="hide-m">From</th><th class="end hide-m">Messages</th><th class="end">Last</th><th class="cx-mc"></th></tr></thead><tbody>
-      ${shown.map((s, i) => { const k = s.agent + '|' + s.id, on = M.picked.has(k), ask = data.need.get(k), title = s.title || s.preview || String(s.snippet || '').replace(/>>>|<<</g, '') || 'A chat with no title'; return `<tr data-k="${esc(k)}" data-i="${i}" class="${on ? 'on' : ''}${M.peek === k ? ' peeked' : ''}" tabindex="0"><td class="cx-cbc"><input type="checkbox" class="cx-cbx" data-pick="${i}" aria-label="Select ${esc(title)}"${on ? ' checked' : ''}></td><td class="cx-mg-t"><span class="two"><span>${esc(alone(title))}${ask ? ` <span class="cx-mg-tag">${tag('Needs you', 'cau')}</span>` : s.is_active ? ' ' + tag('Live', 'blue') : ''}</span>${M.q && s.snippet ? `<small class="cx-snip">${A.agentName(s.agent)}: ${snip(s.snippet)}</small>` : ask ? `<small class="show-s cx-mg-need">${esc(chatNeeds(A.agentName(s.agent), ask.ask, ask.label))}</small>` : `<small class="show-s">${esc(A.agentName(s.agent))}, ${esc(srcIn(s.source))}</small>`}</span></td><td class="hide-s"><span class="cx-mg-ag">${A.av(s.agent, 20)}<span>${esc(A.agentName(s.agent))}</span></span></td><td class="hide-m">${esc(srcName(s.source))}</td><td class="end num hide-m">${s.message_count === 0 ? 'None' : s.message_count != null ? n0(s.message_count) : ''}</td><td class="end num">${s.is_active ? 'Now' : esc(when(s.last_active || s.started_at))}</td><td class="cx-mc"><button class="icbtn" type="button" data-more="${i}" aria-label="More for ${esc(title)}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></td></tr>`; }).join('')}</tbody></table></div>
+      ${shown.map((s, i) => { const k = s.agent + '|' + s.id, on = M.picked.has(k), ask = data.need.get(k), title = s.title || s.preview || String(s.snippet || '').replace(/>>>|<<</g, '') || 'A chat with no title'; return `<tr data-k="${esc(k)}" data-i="${i}" class="${on ? 'on' : ''}${M.peek === k ? ' peeked' : ''}" tabindex="0"><td class="cx-cbc"><input type="checkbox" class="cx-cbx" data-pick="${i}" aria-label="Select ${esc(title)}"${on ? ' checked' : ''}></td><td class="cx-mg-t"><span class="two"><span>${esc(alone(title))}${ask ? ` <span class="cx-mg-tag">${tag('Needs you', 'cau')}</span>` : s.is_active ? ' ' + tag('Live', 'blue') : ''}</span>${M.q && s.snippet ? `<small class="cx-snip">${esc(A.agentName(s.agent))}: ${snip(s.snippet)}</small>` : ask ? `<small class="show-s cx-mg-need">${esc(chatNeeds(A.agentName(s.agent), ask.ask, ask.label))}</small>` : `<small class="show-s">${esc(A.agentName(s.agent))}, ${esc(srcIn(s.source))}</small>`}</span></td><td class="hide-s"><span class="cx-mg-ag">${A.av(s.agent, 20)}<span>${esc(A.agentName(s.agent))}</span></span></td><td class="hide-m">${esc(srcName(s.source))}</td><td class="end num hide-m">${s.message_count === 0 ? 'None' : s.message_count != null ? n0(s.message_count) : ''}</td><td class="end num">${s.is_active ? 'Now' : esc(when(s.last_active || s.started_at))}</td><td class="cx-mc"><button class="icbtn" type="button" data-more="${i}" aria-label="More for ${esc(title)}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></td></tr>`; }).join('')}</tbody></table></div>
       <div class="card-foot"><span>${n0(shown.length)} of ${plural(M.q ? data.rows.length : Math.max(data.total, data.rows.length), 'chat')}</span>${!M.q && (data.rows.length > M.shown || data.total > data.rows.length) ? `<button class="btn btn-sm" type="button" data-m="more">Load More</button>` : ''}</div>`;
   };
   const words = t => { t = String(t || ''); const a = t.indexOf('>>>'); let i = 0; if (a > 0 && /\S/.test(t[0])) { const sp = t.slice(0, a).search(/\s\S/); i = sp >= 0 ? sp + 1 : a; } let o = (i > 0 ? '...' : '') + t.slice(i); const z = o.lastIndexOf('<<<'); const tail = o.slice(z + 3), cut = tail.search(/\s\S*$/); if (z >= 0 && cut > 0 && tail.length > 30) o = o.slice(0, z + 3) + tail.slice(0, cut) + '...'; return o; };
@@ -143,7 +149,7 @@ export async function renderManage(A, r, el, actions) {
   // ---------- clicks ----------
   const rowOf = i => data.rows[+i];
   const changed = () => { M.picked.clear(); load(true); };
-  const pick = a => { M.agent = a; history.replaceState(null, '', a ? A.href('chat', 'manage', a) : '#/chat/manage'); changed(); };
+  const pick = a => { M.agent = a; M.peek = M.last = null; M.shown = 50; history.replaceState(null, '', a ? A.href('chat', 'manage', a) : '#/chat/manage'); changed(); };
   const onClick = async e => {
     const sc = e.target.closest('[data-scope="mg"] [data-v]');
     if (sc) { M.scope = sc.dataset.v; M.shown = 50; M.picked.clear(); load(true); return; }
@@ -169,7 +175,7 @@ export async function renderManage(A, r, el, actions) {
         const ks = [...M.picked]; if (!await A.confirm({ title: `Delete ${plural(ks.length, 'chat')}?`, body: 'They and all their messages are removed. Chats running now are kept. This cannot be undone.', yes: 'Delete Chats', no: 'Cancel', danger: false })) return;
         const by = {}; ks.forEach(k => { const [a, ...id] = k.split('|'); (by[a] = by[a] || []).push(id.join('|')); });
         const res = await A.act(b, () => Promise.all(Object.entries(by).map(([a, ids]) => A.h('/sessions/bulk-delete', a, { body: { ids, profile: a } }))));
-        if (res) { const n = res.reduce((x, y) => x + (y?.deleted ?? 0), 0) || ks.length, kept = res.reduce((x, y) => x + (y?.skipped_active?.length || 0), 0); A.toast(`Deleted ${plural(n, 'chat')}${kept ? ` ${plural(kept, 'running chat')} kept.` : ''}`); changed(); }
+        if (res) { const n = res.reduce((x, y) => x + (y?.deleted ?? 0), 0) || ks.length, kept = res.reduce((x, y) => x + (y?.skipped_active?.length || 0), 0); A.toast(`Deleted ${plural(n, 'chat')}${kept ? `, kept ${plural(kept, 'running chat')}` : ''}`); changed(); }
         break;
       }
       case 'more': { M.shown += 50; if (M.shown > data.rows.length) await loadMore(); draw(true); break; }
@@ -188,8 +194,9 @@ export async function renderManage(A, r, el, actions) {
     }
   };
   const loadMore = async () => {
-    const f = filt();
+    const f = filt(), n = asked;
     const more = await Promise.all(Object.entries(data.perAgent).filter(([, x]) => x.total > x.got).map(([a, x]) => A.h('/sessions', a, { q: { limit: 100, offset: x.got, order: M.order === 'created' ? 'created' : 'recent', ...f } }).then(j => { x.got += (j.sessions || []).length; return (j.sessions || []).map(s2 => ({ ...s2, agent: a, title: strip(s2.title), preview: strip(s2.preview) })); }).catch(() => [])));
+    if (n !== asked) return;
     const seen = new Set(data.rows.map(x => x.agent + '|' + x.id));
     data.rows.push(...more.flat().filter(x => !seen.has(x.agent + '|' + x.id)));
   };

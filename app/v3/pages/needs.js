@@ -111,7 +111,7 @@ function needOf(A, id, { eng, health, setup, setupSay, why }) {
     const pf = p.channel?.id || '', n = cap(platformName(pf));
     return { tag: p.channel?.needs_link ? `${n} logged out` : `${n} is down`, tone: 'cau', say: `${n} is ${p.channel?.needs_link ? 'logged out' : 'not connected'}, so messages sent there get no answer.` + rest, fix: reconnect(A, id, pf) };
   }
-  if (p.kind === 'signin') return { tag: 'Needs sign-in', tone: 'cau', say: `${alone(cap(p.title))} ${alone(p.text)}`.trim() + rest, fix: A.can('abilities/logins') ? { label: 'Sign In', href: A.href('abilities', 'logins') } : null };
+  if (p.kind === 'signin') return { tag: 'Needs sign-in', tone: 'cau', say: alone(`${sentence(cap(p.title))} ${p.text ? sentence(p.text) : ''}${rest}`), fix: A.can('abilities/logins') ? { label: 'Sign In', href: A.href('abilities', 'logins') } : null };
   return { tag: 'Has a problem', tone: 'cau', say: alone(bare(p.title)) + rest, fix: A.isAdmin() ? { label: 'Open Health', href: A.href('system', 'health') } : null };
 }
 

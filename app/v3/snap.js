@@ -16,6 +16,15 @@ export const keep = A => ({
   set(k, v) { try { const s = JSON.stringify({ at: Date.now(), v }); if (s.length <= MAX) localStorage.setItem(P + who(A) + ':' + k, s); } catch (e) { /* full, or private mode */ } },
   drop(k) { try { localStorage.removeItem(P + who(A) + ':' + k); } catch (e) { /* private mode */ } },
 });
+// What a person typed and set for their chats on this browser is theirs: when somebody else signs in it is put aside, and it is back
+// when they return. The words themselves have no name in their key, so aq3-draft-of says whose they are.
+const OWN = /^(draft:|aq3-tools:|aq3-chatmodel:|allowAll:)/;
+export const ownDrafts = id => { try {
+  const L = localStorage, K = 'aq3-draft-of', was = L.getItem(K); if (!id || was === id) return;
+  if (was) { const o = {}; for (const k of Object.keys(L).filter(k => OWN.test(k))) { o[k] = L.getItem(k); L.removeItem(k); } if (Object.keys(o).length) L.setItem('aq3-drafts:' + was, JSON.stringify(o)); }
+  for (const [k, v] of Object.entries(JSON.parse(L.getItem('aq3-drafts:' + id) || '{}'))) L.setItem(k, v);
+  L.removeItem('aq3-drafts:' + id); L.setItem(K, id);
+} catch (e) { /* private mode */ } };
 export const forget = () => { try { Object.keys(localStorage).filter(k => k.startsWith(P)).forEach(k => localStorage.removeItem(k)); } catch (e) { /* private mode */ } };
 
 // a page is drawn when it holds something and no loading bar (.sk); a failure card (Try again) is never kept

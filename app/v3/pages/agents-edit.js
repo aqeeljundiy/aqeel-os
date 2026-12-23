@@ -323,7 +323,7 @@ async function abilities(c, box) {
     const label = t ? CAN.find(x => x[0] === t)[1].replace(/\.$/, '').toLowerCase() : k ? d.abilities[k].label : appName(app);
     if (on && (t === 'terminal' || k) && !await A.confirm({ title: t ? `Let ${c.name} ${label}?` : `Let ${c.name} use ${label}?`, body: k === 'adspower' ? ABIL_SAY.adspower : `${c.name} can do it in every chat from its next message. You can turn it off here at any time.`, yes: 'Turn On', no: 'Cancel', danger: false })) return;
     sw.setAttribute('aria-checked', on); sw.disabled = true;
-    const ok = await A.act(null, () => t ? A.h('/tools/toolsets/' + enc(t), id, { method: 'PUT', body: { enabled: on } }) : A.ui('/optins', { method: 'PUT', body: k ? { agent: id, kind: k, on } : { agent: id, kind: 'app', name: app, on } }), `${on ? 'On' : 'Off'} for ${c.name}${k === 'adspower' && on ? ' AdsPower starts within a minute.' : ''}`);
+    const ok = await A.act(null, () => t ? A.h('/tools/toolsets/' + enc(t), id, { method: 'PUT', body: { enabled: on } }) : A.ui('/optins', { method: 'PUT', body: k ? { agent: id, kind: k, on } : { agent: id, kind: 'app', name: app, on } }), `${on ? 'On' : 'Off'} for ${c.name}${k === 'adspower' && on ? '. AdsPower starts within a minute.' : ''}`);
     if (ok === undefined) sw.setAttribute('aria-checked', !on);
     sw.disabled = false;
     if (k && ok !== undefined) { apOn.on = on; abilities(c, box); }

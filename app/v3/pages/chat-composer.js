@@ -132,6 +132,7 @@ export function composer(A, o) {
   let shownRow = '';
   const setRow = h => { if (h !== shownRow) { shownRow = h; crow.innerHTML = h; } };
   const dictates = () => !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+  let ready = false;   // the page can follow the row once it has this composer
   const drawRow = () => {
     const running = o.running(), ph = phone();
     const text = !!ta.value.trim() || atts.some(a => a.ok);
@@ -164,6 +165,7 @@ export function composer(A, o) {
     const c = o.conn(), bad = c !== 'Connected' && c !== 'Offline', hint = el.querySelector('.cx-hint');
     hint.hidden = !bad && !ta.value.trim(); hint.dataset.tone = !bad ? '' : c === 'Reconnecting' ? 'blue' : 'neg';
     hint.textContent = bad ? c : 'Enter to send, Shift Enter for a new line';
+    if (ready) o.onRow?.();
     ta.placeholder = o.placeholder ? o.placeholder(running, mode) : running ? `Tell ${name} something while it works` : `Message ${name}`;
   };
   const drawAtts = () => {
@@ -449,7 +451,7 @@ export function composer(A, o) {
     const q = e.target.closest('[data-q]'); if (q) { o.onQueue(q.dataset.q, +q.dataset.i); drawQueue(); return; }
     if (e.target === comp || e.target.closest('.cx-ctl') === null && e.target.closest('.cx-comp') && !e.target.closest('button, a, input, textarea')) ta.focus();
   });
-  ta.addEventListener('input', () => { grow(); saveDraft(); slash(); drawRow(); o.onType?.(); });
+  ta.addEventListener('input', () => { grow(); saveDraft(); slash(); drawRow(); });
   ta.addEventListener('keydown', e => {
     if (!slashEl.hidden && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab')) {
       e.preventDefault(); const all = [...slashEl.querySelectorAll('[data-slash]')], i = all.findIndex(x => x.getAttribute('aria-selected') === 'true');
@@ -464,6 +466,7 @@ export function composer(A, o) {
   const wide = matchMedia('(max-width: 640px)'), turned = () => drawRow(); wide.addEventListener('change', turned);
   info.ready.then(() => { if (el.isConnected) drawRow(); });
   grow(); drawRow(); drawAtts(); drawQueue();
+  ready = true;
   return {
     el,
     update() { drawRow(); drawAtts(); drawQueue(); },

@@ -50,7 +50,8 @@ test('the switcher: your agent first, then the others with their pictures; one a
   assert.match(chat, /on: a === agent, lead: A\.av\(a, ph \? 32 : 28\)/, 'a picture, never a first letter');
   assert.match(chat, /placeholder="Find an agent"/);
   assert.match(chat, /waits\(a\) \? \{ tag: 'Needs you', tone: 'cau' \} : tags\[a\]/, 'a chat that waits with another agent is said in the switcher');
-  assert.match(chat, /carry\(a\); A\.setAgent\(a\);/, 'what you typed goes along to the agent you pick');
+  assert.match(chat, /if \(!sid\) A\.carryDraft\(agent, a\);[^\n]*\n\s*A\.setAgent\(a\);/, 'what you typed goes along to the agent you pick');
+  assert.match(frame, /A\.carryDraft\(id, a\); A\.setAgent\(a\); A\.toast\('Now talking to '/, 'also from the account menu');
   assert.match(css, /\.cx-ag > span:not\(\.av\) \{[^}]*text-overflow: ellipsis/, 'a long name is cut with dots');
 });
 
@@ -75,7 +76,27 @@ test('the tab highlight does not throw when the frame has no More tab', () => {
 test('a running reply can always be stopped: in the box, and in the bar above it once something is typed', () => {
   const t = read('pages/chat-thread.js'), c = read('pages/chat-composer.js');
   assert.match(c, /const send = running && !text \? `<button class="cx-send stop/);
-  assert.match(c, /drawRow\(\); o\.onType\?\.\(\); \}\);/); assert.match(t, /onType: \(\) => \{ if \(running\(\)\) drawRun\(\); \}/);
-  assert.match(t, /comp\.el\.querySelector\('textarea'\)\?\.value\.trim\(\) \? btn\('Stop', \{ cls: 'btn-sm', icon: 'stop', attrs: 'data-rb="stop"' \}\)/);
+  assert.match(c, /if \(ready\) o\.onRow\?\.\(\);/); assert.match(t, /onRow: \(\) => \{ if \(running\(\)\) drawRun\(\); \}/);
+  // whatever hides it in the box (words, a file, a question that waits), the bar has it
+  assert.match(t, /const needStop = \(\) => running\(\) && !comp\.el\.querySelector\('\[data-c="stop"\]'\);/);
+  assert.match(t, /needStop\(\) && st\.state !== 'lost' \? btn\('Stop', \{ cls: 'btn-sm', icon: 'stop', attrs: 'data-rb="stop"' \}\)/);
+  assert.match(t, /if \(asks\(\)\) return needStop\(\) \? \{ state: 'you'/);
   assert.match(t, /else if \(a === 'stop'\) \{ b\.disabled = true; stop\(\); \}/);
+});
+
+test('Manage chats: what is ticked for one agent can never be deleted from another\'s list', () => {
+  assert.match(manage, /if \(to !== M\.agent \|\| M\.of !== A\.me\?\.id\) \{ M\.picked\.clear\(\);/, 'another agent or another person starts with nothing ticked');
+  assert.match(manage, /for \(const k of M\.picked\) if \(!here\.has\(k\)\) M\.picked\.delete\(k\);/, 'and only a chat on the list can stay ticked');
+  assert.equal((manage.match(/if \((?:!r\.alive\(\) \|\| )?n !== asked\) return;/g) || []).length, 2, 'a late answer about another agent draws nothing');
+});
+
+test('what one person typed is put aside when another signs in on the same browser, and is back when they return', async () => {
+  const L = new Map(), ls = { getItem: k => L.get(k) ?? null, setItem: (k, v) => { L.set(k, String(v)); ls[k] = 1; }, removeItem: k => { L.delete(k); delete ls[k]; } };
+  for (const k of ['getItem', 'setItem', 'removeItem']) Object.defineProperty(ls, k, { enumerable: false });
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'); Object.defineProperty(globalThis, 'localStorage', { value: ls, configurable: true, writable: true });
+  const { ownDrafts } = await import('../app/v3/snap.js');
+  ls.setItem('draft:ads:new', '"from before"'); ownDrafts('ana'); assert.equal(L.get('draft:ads:new'), '"from before"', 'the first person here keeps what is there');
+  ls.setItem('allowAll:new:ads', 'true'); ownDrafts('ben'); assert.equal(L.get('draft:ads:new'), undefined); assert.equal(L.get('allowAll:new:ads'), undefined, 'nor what they allowed');
+  ls.setItem('draft:ads:new', '"by Ben"'); ownDrafts('ana'); assert.equal(L.get('draft:ads:new'), '"from before"'); ownDrafts('ben'); assert.equal(L.get('draft:ads:new'), '"by Ben"');
+  if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage;
 });

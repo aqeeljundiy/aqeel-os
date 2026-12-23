@@ -133,7 +133,7 @@ export async function render(A, r, el) {
     for (const t of tm?.teams || []) for (const a of t.agents || []) if ((t.members || []).length) goes[a] = [...new Set([...(goes[a] || []), ...t.members.map(m => m.name).filter(Boolean)])];
     for (const [a, e] of Object.entries(esc_.agents || {})) if (!goes[a]?.length) goes[a] = [String(typeof e === 'string' ? e : e.to || e.note || '').replace(/^Problems go to /, '').replace(/\.$/, '')].filter(Boolean);
     const eA = Object.entries(goes).filter(([, l]) => l.length), wk = a => esc_.agents?.[a]?.thisWeek || 0;
-    const escRows = eA.length ? rows(eA.map(([a, l]) => ({ lead: A.av(a, 24), main: esc(A.agentName(a)), sub: esc(`Problems go to ${listWords(l)}${wk(a) ? ` ${plural(wk(a), 'message')} about it this week.` : ''}`) }))) : `<p class="sy-empty-line">${esc(dot(esc_.note || 'No team gets problems yet'))} Set it on Teams.</p>`;
+    const escRows = eA.length ? rows(eA.map(([a, l]) => ({ lead: A.av(a, 24), main: esc(A.agentName(a)), sub: esc(`Problems go to ${listWords(l)}${wk(a) ? `, ${plural(wk(a), 'message')} about it this week` : ''}`) }))) : `<p class="sy-empty-line">${esc(dot(esc_.note || 'No team gets problems yet'))} Set it on Teams.</p>`;
     const escSay = eA.length ? eA.slice(0, 3).map(([a, l], i) => `${A.agentName(a)}${i ? '' : ' goes'} to ${listWords(l)}`).join(', ') + (eA.length > 3 ? `, and ${wordsLow(eA.length - 3)} more` : '') : 'No team gets problems yet';
     const teamsLink = `<a class="lnk" href="${A.href('system', 'teams')}">Teams</a>`;
 

@@ -220,7 +220,7 @@ async function form(A, r, el, ids) {
   // what the last run did, and its repair when it failed: the same words and button as on Schedules
   const ago = v => { const w = dayWord(v); return /^(today|yesterday)/.test(w) ? w : 'on ' + w; };
   const lastRun = () => {
-    if (!j.last_run_at) return `<p class="au-txt">It has not run yet${j.next_run_at ? ` The first run is ${esc(dayWord(j.next_run_at))}.` : ''}</p>`;
+    if (!j.last_run_at) return `<p class="au-txt">It has not run yet${j.next_run_at ? `. The first run is ${esc(dayWord(j.next_run_at))}.` : ''}</p>`;
     const bad = failedNow(j), next = j.next_run_at && isOn(j) ? ` Next run ${dayWord(j.next_run_at)}.` : '', f = bad ? scheduleFix(A, prof(j), j.id, j.last_error)[0] : null;
     return `<p class="au-txt">${esc(alone((isFailed(j) ? `The last run failed ${ago(j.last_run_at)}.${j.last_error ? ' ' + dot(String(j.last_error).trim().replace(/^./, c => c.toUpperCase())) : ' Its log says why.'}` : `The last run went out ${ago(j.last_run_at)}.`) + next))}</p>${f ? `<div class="au-acts">${fixBtn(f, false, 'btn-sm')}</div>` : ''}`;
   };

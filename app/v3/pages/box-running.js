@@ -72,7 +72,7 @@ export async function render(A, r, el) {
     const name = others.length === all.length ? 'Every agent\'s engine' : others.length === 1 ? 'The other engine' : `The other ${words(others.length).toLowerCase()} engines`;
     el.innerHTML = head(esc(title), esc(line), how) + `<div class="bx-side" id="bx-job"></div>` + need + sharedNote
       + card(others.length ? name : 'All engines at once', !others.length ? '' : A.phone() ? `<div class="bx-alist">${rows.join('')}</div>` : table([{ l: 'Agent', sort: 'text', cls: 'bx-c-agent' }, { l: 'State', sort: 'text', cls: 'bx-c-state' }, { l: 'Channels', mid: 1 }, ...(hasRam ? [{ l: 'RAM', end: 1, sort: 'num', cls: 'bx-c-ram' }] : []), { l: '', end: 1, cls: 'bx-c-acts' }], rows, { cls: 'bx-run' }),
-        { flush: true, right: `<span class="bx-acts">${btn('Restart All', { icon: 'refresh', act: 'restart-all', cls: 'btn-sm' })}${icbtn('more', 'Stop every agent', { act: 'all-more' })}</span>`, foot: `<span>Schedules wait while an agent is stopped and run when it starts again${hasRam ? '' : ' The box did not send how much RAM each agent uses.'}</span>` }) + migrate;
+        { flush: true, right: `<span class="bx-acts">${btn('Restart All', { icon: 'refresh', act: 'restart-all', cls: 'btn-sm' })}${icbtn('more', 'Stop every agent', { act: 'all-more' })}</span>`, foot: `<span>Schedules wait while an agent is stopped and run when it starts again${hasRam ? '' : '. The box did not send how much RAM each agent uses.'}</span>` }) + migrate;
     A.wire(el);
     // while an agent starts or stops, read again every 4 seconds
     clearTimeout(watch);

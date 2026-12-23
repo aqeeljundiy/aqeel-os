@@ -101,10 +101,11 @@ export async function render(A, r, el) {
     html.classList.remove('cx-on', 'cx-thread');
     return renderManage(A, r, el, chatActions(A));
   }
-  if (S.of !== A.me?.id) { S.of = A.me?.id; S.by = {}; S.q = ''; }   // another person signed in here
+  if (S.of !== A.me?.id) { S.of = A.me?.id; S.by = {}; S.q = ''; S.top = null; }   // another person signed in here
   // the address names the agent; without one it is the agent you talk to now, and at first your own
   let agent = a0 && A.agents.includes(a0) ? a0 : A.curAgent();
   if (a0 && agent !== A.agent) A.setAgent(agent);
+  if (S.top !== agent) S.q = '';   // what you looked for in one agent's chats does not filter another's
   const sid = a0 === agent && a1 && a1 !== 'new' ? a1 : null;
   const phone = A.phone();
   const showThread = !phone || !!a0;
@@ -216,7 +217,7 @@ export async function render(A, r, el) {
   const loadList = async (fromKept = true) => {
     const a = agent, scope = S.scope, L = listOf(a, scope), key = `chats:${a}:${scope}`, mine = () => r.alive() && agent === a && S.scope === scope;
     if (!L.rows) { const k = fromKept && kept.get(key); if (k?.v?.rows?.length) { L.rows = k.v.rows; L.total = k.v.total || 0; } L.err = null; drawList(); }
-    const ask = ++L.ask, namesP = kdNames(A), nowP = loadNow(A);
+    const ask = ++L.ask, me = A.me?.id, namesP = kdNames(A), nowP = loadNow(A);
     const draw = () => { if (mine() && !renaming) drawList(); };
     try {
       const j = await A.h('/sessions', a, { q: { limit: 60, offset: 0, order: 'recent', ...(scope === 'chats' ? { exclude_sources: AUTO.join(',') } : scope === 'runs' ? { sources: AUTO.join(',') } : {}) } });
@@ -225,7 +226,7 @@ export async function render(A, r, el) {
       for (const s of got) if (KD.test(s.title || '')) { s.kd = names[a]?.[s.title] || {}; s.source = 'kirimdev'; }
       if (L.ask !== ask) return;
       Object.assign(L, { rows: got, total: j.total ?? got.length, at: Date.now(), err: null });
-      const save = () => { if (A.me) kept.set(key, { rows: L.rows, total: L.total }); };
+      const save = () => { if (me && A.me?.id === me) kept.set(key, { rows: L.rows, total: L.total }); };
       save(); draw();
       // the last words and what works now come after the rows, so the list never waits for them
       Promise.all([nowP, lastWords(A, a, got)]).then(() => { if (L.ask !== ask) return; save(); draw(); });
@@ -308,11 +309,10 @@ export async function render(A, r, el) {
   // switch agent: your own agent, the others, each with what is wrong with it, then every agent's chats in one place (for admins)
   const agentMenu = b => {
     const ph = A.phone(), home = A.homeAgent(); let tags = {};
-    // what you typed for a new chat goes with you to the other agent
-    const carry = a => { const from = `draft:${agent}:new`, to = `draft:${a}:new`, t = ls.get(from, ''); if (sid || a === agent || !t) return; ls.set(to, [ls.get(to, ''), t].filter(Boolean).join('\n\n')); localStorage.removeItem(from); };
     const pick = a => {
       if (a === agent) return;
-      carry(a); A.setAgent(a); S.q = '';
+      if (!sid) A.carryDraft(agent, a);   // what you typed for a new chat goes with you
+      A.setAgent(a); S.q = '';
       if (phone && !a0) { agent = S.top = a; root.querySelector('#cx-q').value = ''; rowsEl.scrollTop = 0; drawHead(); drawList(); loadList(); } else A.go(A.href('chat', a, 'new'));   // a phone stays on the list
     };
     // a chat of another agent that waits for you comes before that agent's own trouble: its list is not on the screen
@@ -372,7 +372,7 @@ export async function render(A, r, el) {
     chat = openChat(A, r, host, {
       agent, sid, row: sid ? rowOf(agent, sid) : null, actions,
       title: () => chatTitle || (sid && rowOf(agent, sid)?.title) || '',
-      onCreated: (id, text) => { chatTitle = alone(String(text || '').replace(/\s+/g, ' ').slice(0, 80)); crumb(chatTitle || 'Chat'); drawPhoneHead(); for (const k of ['chats', 'all']) { const L = listOf(agent, k); if (L.rows) { L.rows.unshift({ id, agent, title: '', preview: text, source: 'api_server', started_at: Date.now() / 1000, last_active: Date.now() / 1000, message_count: 1 }); L.total++; } } drawList(); setTimeout(() => loadList(), 1500); },
+      onCreated: (id, text) => { chatTitle = alone(String(text || '').replace(/\s+/g, ' ').slice(0, 80)); if (r.alive()) { crumb(chatTitle || 'Chat'); drawPhoneHead(); } for (const k of ['chats', 'all']) { const L = listOf(agent, k); if (L.rows) { L.rows.unshift({ id, agent, title: '', preview: text, source: 'api_server', started_at: Date.now() / 1000, last_active: Date.now() / 1000, message_count: 1 }); L.total++; } } drawList(); setTimeout(() => loadList(), 1500); },
       onChanged: () => { drawList(); clearTimeout(S.lt); S.lt = setTimeout(() => r.alive() && loadList(), 1200); },
       onState: () => { drawHead(); drawPhoneHead(); },   // the ring on the agent's picture
     });

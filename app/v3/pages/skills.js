@@ -5,7 +5,7 @@
 // Changes: PUT /hapi/skills/toggle|content, POST /hapi/skills, POST /hapi/skills/hub/{install,uninstall,update},
 // PUT /hapi/tools/toolsets/<name>, PUT /hapi/tools/toolsets/<name>/{env,provider}.
 import { icon } from '../icons.js';
-import { esc, plural, wordsLow, words, dmy, alone } from '../fmt.js';
+import { esc, plural, wordsLow, words, dmy, alone, sentence } from '../fmt.js';
 import { head, card, btn, tag, empty, note, skHead, skLines, table, toggle, scopes, seg, kv, field, setHead } from '../ui.js';
 import { bar, dot, Count } from './lib.js';
 import { linkTabs, pageTabs, wideBar, titleCase, agentPick, abAgent, radios, wireFolds, line, drawerOf, remark, ctl, ctlSearch, wireCtl, friendly, nameWithSlug, sharedWord } from './abilities-kit.js';
@@ -79,7 +79,7 @@ function installed(A, r, el, agent, list, pol, tabsHtml, pick) {
   const title = !list.length ? `${name} has no skills yet` : bad.length ? `${plural(bad.length, 'skill')} ${bad.length === 1 ? 'is' : 'are'} not working${ups ? `, ${upSay}` : ''}` : `${plural(list.length, 'skill')}, ${ups ? upSay : off ? `${off} ${off === 1 ? 'is' : 'are'} off` : 'all on'}`;
   const how = `A skill is a set of instructions the agent reads when a task needs it. ${!own.length ? 'All came with the engine.' : own.length === list.length ? `All ${list.length === 1 ? 'was' : 'were'} added on this OS.` : `${words(list.length - own.length)} came with the engine and ${wordsLow(own.length)} ${own.length === 1 ? 'was' : 'were'} added on this OS.`} Learn a Skill turns a chat that went well into a new one.`;
   // a broken skill: its own reason when the engine gives one, and the button that opens it
-  const badRows = bad.slice(0, 3).map((s, i) => ({ tone: 'neg', title: `${friendly(s.name)} is not working`, text: `${typeof s.error === 'string' && s.error ? alone(s.error) + ' ' : ''}${name} cannot use it until it is fixed. Check its instructions${builtIn(s) ? '' : ', or uninstall it'}.`, acts: btn('Open the Skill', { kind: i ? '' : 'dark', act: 'open-bad', attrs: `data-sk="${esc(s.name)}"` }) }));
+  const badRows = bad.slice(0, 3).map((s, i) => ({ tone: 'neg', title: `${friendly(s.name)} is not working`, text: `${typeof s.error === 'string' && s.error ? sentence(s.error) + ' ' : ''}${name} cannot use it until it is fixed. Check its instructions${builtIn(s) ? '' : ', or uninstall it'}.`, acts: btn('Open the Skill', { kind: i ? '' : 'dark', act: 'open-bad', attrs: `data-sk="${esc(s.name)}"` }) }));
   const one = upd[0] && titleCase(friendly(upd[0].name)), upWord = ups === 1 ? `Update ${one.length > 28 ? 'the Skill' : one}` : `Update All ${ups}`;
   const pool = S.scope === 'own' ? own : S.scope === 'built' ? list.filter(builtIn) : list;
   const shown = pool.filter(s => !S.q || (s.name + ' ' + (s.description || '') + ' ' + (s.category || '')).toLowerCase().includes(S.q));

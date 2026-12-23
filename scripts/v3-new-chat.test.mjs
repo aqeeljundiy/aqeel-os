@@ -80,5 +80,5 @@ test('the bell names what is wrong in plain words', () => {
 test('a chat keeps its own model, and the words you typed go along to another agent', () => {
   const c = src('pages/chat-composer.js'), p = src('pages/chat.js');
   assert.match(c, /Model for this chat/); assert.match(c, /Use for every new chat/);
-  assert.match(p, /const pick = a => \{\n      if \(a === agent\) return;\n      carry\(a\);/);
+  assert.match(p, /const pick = a => \{\n      if \(a === agent\) return;\n      if \(!sid\) A\.carryDraft\(agent, a\);/);
 });
