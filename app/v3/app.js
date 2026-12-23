@@ -491,10 +491,10 @@ function popover(btn, items, o = {}) {
   const el = document.createElement('div');
   el.className = 'pop' + (o.cls ? ' ' + o.cls : ''); el.setAttribute('role', o.role || 'menu');
   // an item: icon or av, label (and a second line, it.two), then on the right a note, a key (it.kbd), a check when on
-  // (o.checks) or a chevron for a submenu (it.sub). o.search puts a filter box on top.
+  // (o.checks) or a chevron for a submenu (it.sub). o.search puts a filter box on top. it.html is a part drawn by the caller, not a choice.
   const tail = it => `${it.note ? `<small>${esc(it.note)}</small>` : ''}${it.kbd ? `<kbd>${esc(it.kbd)}</kbd>` : ''}${it.on ? icon('check', 'pop-check') : ''}${it.sub ? icon('right', 'pop-chev') : ''}`;
   const lab = it => it.two ? `<span class="two"><span>${esc(it.label)}</span><small>${esc(it.two)}</small></span>` : `<span>${esc(it.label)}</span>`;
-  el.innerHTML = (o.search ? `<label class="search pop-search">${icon('search')}<input type="search" placeholder="${esc(o.search === true ? 'Filter' : o.search)}" aria-label="${esc(o.search === true ? 'Filter' : o.search)}" autocomplete="off"></label>` : '') + items.map((it, i) => it === '-' ? '<div class="pop-sep"></div>' : it.head ? `<div class="cmd-group">${esc(it.head)}</div>` : it.href
+  el.innerHTML = (o.search ? `<label class="search pop-search">${icon('search')}<input type="search" placeholder="${esc(o.search === true ? 'Filter' : o.search)}" aria-label="${esc(o.search === true ? 'Filter' : o.search)}" autocomplete="off"></label>` : '') + items.map((it, i) => it === '-' ? '<div class="pop-sep"></div>' : it.html ? it.html : it.head ? `<div class="cmd-group">${esc(it.head)}</div>` : it.href
     ? `<a class="pop-item${it.two ? ' tall' : ''}" role="menuitem" href="${esc(it.href)}"${it.on ? ' aria-selected="true"' : ''}${it.blank ? ' target="_blank" rel="noopener"' : ''}>${it.icon ? icon(it.icon) : ''}${it.av || ''}${lab(it)}${tail(it)}</a>`
     : `<button class="pop-item${it.danger ? ' neg' : ''}${it.two ? ' tall' : ''}" type="button" role="${o.role === 'listbox' ? 'option' : 'menuitem'}" data-i="${i}"${it.on ? ' aria-selected="true"' : ''}${it.disabled ? ' disabled' : ''}>${it.icon ? icon(it.icon) : ''}${it.av || ''}${lab(it)}${tail(it)}</button>`).join('');
   if (phone() && o.title && items[0]?.head !== o.title) el.insertAdjacentHTML('afterbegin', `<div class="cmd-group sheet-t">${esc(o.title)}</div>`);

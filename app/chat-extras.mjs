@@ -5,7 +5,8 @@
 //  - POST /ui/chat/rewind {agent,sid,turns,text}   take back your own message and what came after, to send it again
 //  - GET  /ui/chat/fill?agent=&sid=                about how much of the agent's memory the chat fills
 // and two for the chat list (the new version, 23 Dec 2026):
-//  - GET  /ui/chat/now                             your own chats that work right now or wait for your answer, and at which step
+//  - GET  /ui/chat/now                             your own chats that work right now or wait for your answer, and at which step;
+//                                                   one that waits for a yes also says what it wants to run (run, req), so the bell can answer
 //  - POST /ui/chat/last {agent,sids}               the agent's last words in each chat, for the line under its title
 // The engine writes each picture a channel sends to <agent home>/cache/images and puts only "[image 'x' saved at: path]"
 // in the text; it has no route to show one. The rewind is the engine's own (SessionDB.rewind_to_message, the write
@@ -50,6 +51,13 @@ export function liveStep(chunks){let now='',step=0,total=0,tool='';
   const L=(Array.isArray(r?.todos)?r.todos:[]).filter(x=>x?.status!=='cancelled');if(!L.length)continue;
   const i=L.findIndex(x=>x.status==='in_progress');total=L.length;step=i>=0?i+1:Math.min(total,L.filter(x=>x.status==='completed').length+1);now=i>=0?String(L[i].content||L[i].text||'').slice(0,160):''}
  return {now,step,total,tool:tool.slice(0,80)}}
+// what a reply that waits for a yes wants to run: the last approval.request of the same copy, unless it was answered since
+export function waitingFor(chunks){let got=null;const s=(v,n)=>typeof v==='string'?v.slice(0,n):'';
+ const txt=Buffer.concat((chunks||[]).slice(-400).map(c=>Buffer.from(c))).toString('utf8').slice(-400000);
+ for(const l of txt.split('\n')){if(!l.startsWith('data:')||!/"approval\.(request|responded)"/.test(l))continue;let e;try{e=JSON.parse(l.slice(5))}catch{continue}
+  if(e.type==='approval.responded')got=null;
+  else if(e.type==='approval.request')got={title:s(e.title,200),command:s(e.command,4000),description:s(e.description||e.reason,600),choices:(Array.isArray(e.choices)?e.choices:[]).filter(c=>typeof c==='string').slice(0,8).map(c=>c.slice(0,20)),request_id:s(e.request_id,200)}}
+ return got}
 
 // the engine's own rewind, after checking the turn it would take back is the one the person picked
 const REWIND_PY=`import sys,json,re
@@ -95,7 +103,7 @@ export function createChatExtras({LIVE=new Map(),secretAsks=new Map(),browserAsk
   // your own replies only (the same rule as /ui/live). An agent's request for a secret carries no chat, so it marks your running chat with that agent
   if(req.method==='GET'&&p==='/ui/chat/now'){const ask=asks().filter(x=>mayAgent(u,x.base)),out=[];
    for(const [k,r] of live()){if(r.done||r.user!==u.id)continue;const i=k.indexOf('|'),ag=k.slice(0,i),sid=k.slice(i+1),sec=ask.find(x=>x.base===ag.split('--')[0]);
-    out.push({agent:ag,sid,state:r.asking||sec?'you':'run',ask:r.asking?'approve':sec?sec.kind||'secret':'',label:sec&&!r.asking?String(sec.label||'').slice(0,140):'',since:r.t,...liveStep(r.chunks)})}
+    out.push({agent:ag,sid,state:r.asking||sec?'you':'run',ask:r.asking?'approve':sec?sec.kind||'secret':'',label:sec&&!r.asking?String(sec.label||'').slice(0,140):'',since:r.t,...liveStep(r.chunks),...(r.asking&&r.runId?{run:r.runId,req:waitingFor(r.chunks)}:{})})}
    return send(res,200,{chats:out}),true}
   if(req.method==='POST'&&p==='/ui/chat/last'){let b={};try{b=JSON.parse(await readBody(req,16384)||'{}')}catch{}
    const ag=String(b.agent||'');if(!await isAgent(ag)||!mayAgent(u,ag))return send(res,403,{error:'Not your agent.'}),true;

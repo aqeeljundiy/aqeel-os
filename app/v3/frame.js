@@ -2,12 +2,16 @@
 // stuck, the bell, search, light or dark), the banner under the bar, the account menu with Preferences and Switch agent,
 // your profile, and the menu counts. Everything comes from the server; nothing is shown that it did not say.
 //   Things stuck: /ui/bottlenecks, only what truly needs a person (bottlenecks.mjs), each with the one button that does it.
-//   The bell: /ui/news, "Needs you" (the same items) and "You started it" (runs you asked for that finished).
+//   The bell: /ui/news, "Needs you" (the same items) and "You started it" (runs you asked for that finished), and before them your
+//   chats that wait for a yes (/ui/chat/now), which you can answer here (23 Dec 2026, boards "Notifications").
 import { brandLogo, brandOf } from './cues.js';
 import { icon } from './icons.js';
 import { forget } from './snap.js';
-import { esc, ago, plural, initials, toneOf, listWords } from './fmt.js';
+import { esc, ago, plural, initials, toneOf, listWords, words } from './fmt.js';
 import { empty, skLines, tag, toggle, field, codeBoxes, wireCode, steps as stepList, banner } from './ui.js';
+import { needWords, waitingChats, choiceOf, askedIn, YES } from './pages/chat-bell.js';
+import { accountHref, loginHref, low } from './pages/needs.js';
+import { agentTags } from './pages/chat-agents.js';
 
 let A, $, emojis = null, noBoard = false;   // noBoard: the task board plugin is not installed, so it is not asked again
 const later = new Map();   // poll timers
@@ -30,19 +34,21 @@ function actions(x) {
   const short = n => { n = String(n || '').replace(/^\[[^\]]*\]\s*/, ''); return n.length <= 26 ? n : n.slice(0, 26).replace(/\s+\S*$/, ''); };
   const k = x.kind;
   if (k === 'question') return null;   // drawn as choices
-  if (k === 'account') { const s = x.account?.state; return s === 'exhausted' || s === 'credit' ? [['Add an Account', away('#/models'), true]] : [[s === 'rejected' ? 'Paste a New Key' : 'Sign In Again', away('#/models'), true]]; }
+  if (k === 'account') { const s = x.account?.state; return s === 'exhausted' || s === 'credit' ? [['Add an Account', away('#/models'), true]] : [s === 'rejected' ? ['Paste a New Key', away('#/models'), true] : ['Sign In Again', away(accountHref(A, x.account?.key)), true]]; }
   if (k === 'google_api') return [['Switch On the Google APIs', () => { if (x.data?.link) window.open(x.data.link, '_blank', 'noopener'); }, true]];
   if (k === 'github_token') return [['Paste the Token', c => wordsField(c, { ph: 'github_pat_', go: 'Save', secret: true }, async v => { await post('/health/fixer-token', { token: v }); A.toast('Saved. The fixer opens its pull requests.'); }), true]];
-  if (x.acts?.length && ['report', 'alerts', 'apps'].includes(k)) return x.acts.map((a, i) => [a.label, () => needAct(a, x), i === 0, a.step ? { step: a.step, say: a.say, done: a.do === 'done' } : null]);
+  const retry = first => ['Ask ' + (A.agentName(x.agent) || 'the agent') + ' to Retry', async () => { await done(); A.prompt_(x.agent, 'That should be fixed now: ' + needWords(x, A.agentName).title.replace(/\.$/, '') + '. Please try again.'); return 'away'; }, first, { btn: true }];
+  // what repairs it comes first, then asking the agent to go on (board "Things Stuck", 23 Dec 2026: Ask to Retry stood alone)
+  if (x.acts?.length && ['report', 'alerts', 'apps'].includes(k)) return [...x.acts.map((a, i) => [a.label, () => needAct(a, x), i === 0, a.step ? { step: a.step, say: a.say, done: a.do === 'done' } : null]), ...(k === 'report' ? [retry(false)] : [])];
   if (k === 'instructions') return [['Read the Changes', away(A.href('agents', 'profiles', x.agent || 'default')), true]];
-  if (k === 'signin') return [['Sign In Again', away('#/abilities/logins'), true]];
+  if (k === 'signin') return [['Sign In Again', away(loginHref(A, x.signin?.name)), true]];
   if (k === 'cadence') return (x.jobs || []).flatMap(j => { const n = x.jobs.length > 1 ? ', ' + short(j.name) : ''; return [...(j.suggest ? [['Add a Check' + n, async () => { await post('/run-gates/decide', { agent: x.agent, job: j.job, choice: 'check' }); A.toast('Check added.'); }, true]] : []), ['Keep Every ' + j.every + ' Min' + n, async () => { await post('/run-gates/decide', { agent: x.agent, job: j.job, choice: 'keep' }); A.toast('Kept as it is.'); }, !j.suggest]]; });
   if (k === 'design') return (x.jobs || []).flatMap(j => { const n = x.jobs.length > 1 ? ', ' + short(j.name) : ''; return [...(j.mechanical ? [[(j.label || 'Apply It') + n, async () => { await post('/design-guard/decide', { agent: x.agent, job: j.job, choice: 'apply' }); A.toast('Done.'); }, true]] : []), ['Keep as It Is' + n, async () => { await post('/design-guard/decide', { agent: x.agent, job: j.job, choice: 'keep' }); A.toast('Kept as it is.'); }, !j.mechanical]]; });
   if (k === 'conflict') return [...(x.sides || []).map(s => [s.label.slice(0, 48), async () => { await post('/conflicts/decide', { cid: x.cid, choice: s.key }); A.toast('Done. The other versions are removed.'); }, false]), ['Keep This One', null, false]].filter(a => a[1]);
   if (k === 'access') return A.isAdmin() ? [['Allow', async () => { await post('/access/decide', { rid: x.rid, ok: true }); A.toast('Allowed. It is ready in about a minute.'); }, true], ['Decline', async () => { await post('/access/decide', { rid: x.rid, ok: false }); A.toast('Declined.'); }, false]] : [];
   if (k === 'schedule') return [['Run Again', async () => { await A.h('/cron/jobs/' + encodeURIComponent(x.job.id) + '/trigger', x.agent, { method: 'POST', body: {} }); await done(); A.toast('Running again.'); }, true], ['Open Schedules', away('#/automations/schedules'), false]];
   if (k === 'invite') return [['Make a New Link', async () => { const i = x.invite; const r = await post('/people/invite', { name: i.name, role: i.role, roleId: i.roleId, caps: i.caps, agents: i.agents, ownAgent: i.ownAgent }); await navigator.clipboard.writeText(location.origin + '/#invite/' + r.code).catch(() => {}); await done(); A.toast('A new link is copied. It works for 7 days.'); }, true]];
-  if (k === 'report') return [['Ask ' + (A.agentName(x.agent) || 'the agent') + ' to Retry', async () => { await done(); A.prompt_(x.agent, 'That should be fixed now: ' + String(x.title || '').replace(/^.*? is blocked: /, '') + '. Please try again.'); return 'away'; }, true]];
+  if (k === 'report') return [retry(true)];
   if (k === 'accounts') { const id = x.data?.account; return id ? [['Keep It', async () => { await post('/connected-accounts/approve', { id }); await done(); A.toast('Kept. It shows under Connections.'); }, true], ['Disconnect', async () => { if (!await A.confirm({ title: 'Disconnect ' + (x.data.label || 'this login') + '?', body: 'Every agent loses it at once. To use it again, someone has to sign in again.', yes: 'Disconnect', no: 'Keep' })) return 'kept'; await post('/connected-accounts/disconnect', { id }); await done(); A.toast('Disconnected.'); }, false]] : [['Open Connections', away('#/abilities/logins'), true]]; }
   if (k === 'apps') return [['Open Apps', away('#/abilities/mcp'), true]];
   if (k === 'channel') { const c = x.channel || {}; return [[c.id === 'whatsapp' && c.needs_link ? 'Link WhatsApp Again' : 'Reconnect It', c.id === 'whatsapp' && c.needs_link ? away('#/channels/channels') : async () => { await post('/channels/reconnect', { agent: c.agent, platform: String(c.id).split('-')[0] }); A.toast('Reconnecting.'); }, true]]; }
@@ -59,7 +65,9 @@ function actions(x) {
 // a need the server worked out a button for (need-action.mjs)
 function needAct(a, x) {
   switch (a.do) {
-    case 'signin-app': case 'signin-account': case 'google': return away('#/abilities/logins')();
+    case 'signin-app': return away(loginHref(A, a.name))();
+    case 'signin-account': return away(accountHref(A, a.key))();
+    case 'google': return away('#/abilities/logins')();
     case 'screen': return away(A.href('chat', a.agent || x.agent || 'default'))();
     case 'copy': return navigator.clipboard.writeText(a.cmd).then(() => A.toast('Copied. Run it on the AI box, then press Check Again.'));
     case 'go': return away('#' + String(a.to || '/system/health').replace(/^#?\/?/, '/'))();
@@ -74,12 +82,18 @@ function needAct(a, x) {
 function wordsField(c, o, save) {
   const { box, back } = c;
   box.innerHTML = `<div class="st-in">${o.rows ? `<label class="field"><span>${esc(o.label || 'Tell the agent what to do instead')}</span><textarea class="input" rows="3" maxlength="400" placeholder="${esc(o.ph || '')}"></textarea></label>` : `<input class="input" type="${o.secret ? 'password' : 'text'}" autocomplete="off" spellcheck="false" placeholder="${esc(o.ph || '')}" aria-label="${esc(o.ph || o.go)}">`}<div class="st-acts"><button class="btn btn-sm btn-ghost" type="button" data-no>Cancel</button><button class="btn btn-sm btn-dark" type="button" data-ok>${esc(o.go)}</button></div></div>`;
-  const inp = box.querySelector('input,textarea'); inp.focus();
+  const inp = box.querySelector('input,textarea'); inp.focus(); oneDark(box.closest('.drawer-body'));
   box.querySelector('[data-no]').onclick = back;
   const go = async () => { const v = inp.value.trim(); if (!v) return inp.focus(); const b = box.querySelector('[data-ok]'); b.disabled = true; try { await save(v); c.after(); } catch (e) { b.disabled = false; A.toast(e.message || 'That did not work.', 'neg'); } };
   box.querySelector('[data-ok]').onclick = go;
   inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } });
   return 'field';
+}
+// one dark button in the panel: the first thing that repairs something (23 Dec 2026; every item's was the same white)
+function oneDark(root) {
+  if (!root) return;
+  root.querySelectorAll('.btn-dark[data-mainb]').forEach(b => b.classList.remove('btn-dark'));
+  if (!root.querySelector('.st-in')) root.querySelector('[data-mainb]')?.classList.add('btn-dark');
 }
 // the buttons of one item: the one main button, then Remind Me Later and Custom Prompt as quiet links
 function paintActs(box, x, after) {
@@ -87,12 +101,13 @@ function paintActs(box, x, after) {
   const ids = [x.id, ...(x.also || [])];
   const done = () => Promise.all(ids.map(id => post('/bottlenecks/done', { id })));
   const remind = () => Promise.all(ids.map(id => post('/bottlenecks/later', { id }))).then(() => A.toast('It comes back tomorrow.'));
-  const c = { box, back: () => paintActs(box, x, after), after };
+  const root = box.closest('.drawer-body');
+  const c = { box, back: () => { paintActs(box, x, after); oneDark(root); }, after };
   let acts = actions(x);
   if (x.kind === 'question') {
     const opts = [...(x.options || [])].sort((p, q) => (q.recommended ? 1 : 0) - (p.recommended ? 1 : 0));
     let pick = opts[0]?.key;
-    box.innerHTML = `<div class="st-opts" role="radiogroup" aria-label="${esc(x.title)}">${opts.map((o, i) => `<button type="button" role="radio" class="st-opt" data-k="${esc(o.key)}" aria-checked="${i === 0}"><span class="two"><span>${esc(o.label)}</span>${o.text ? `<small>${esc(o.text)}</small>` : ''}</span>${o.recommended ? tag('Recommended', 'blue') : ''}</button>`).join('')}</div><div class="st-acts"><button class="btn btn-sm" type="button" data-choose>Choose</button><span class="grow"></span><button class="txtbtn" type="button" data-later>Remind Me Later</button>${x.allowOther !== false ? '<button class="txtbtn" type="button" data-custom>Custom Prompt</button>' : ''}</div>`;
+    box.innerHTML = `<div class="st-opts" role="radiogroup" aria-label="${esc(x.title)}">${opts.map((o, i) => `<button type="button" role="radio" class="st-opt" data-k="${esc(o.key)}" aria-checked="${i === 0}"><span class="two"><span>${esc(o.label)}</span>${o.text ? `<small>${esc(o.text)}</small>` : ''}</span>${o.recommended ? tag('Recommended', 'blue') : ''}</button>`).join('')}</div><div class="st-acts"><button class="btn btn-sm" type="button" data-choose data-mainb>Choose</button><span class="st-q"><button class="txtbtn" type="button" data-later>Remind Me Later</button>${x.allowOther !== false ? '<button class="txtbtn" type="button" data-custom>Custom Prompt</button>' : ''}</span></div>`;
     box.querySelectorAll('.st-opt').forEach(b => b.onclick = () => { pick = b.dataset.k; box.querySelectorAll('.st-opt').forEach(o => o.setAttribute('aria-checked', o === b)); });
     box.querySelector('[data-choose]').onclick = e => A.act(e.currentTarget, async () => { const o = opts.find(y => y.key === pick); if (o?.go) { A.closeDrawer(); A.go('#' + o.go.replace(/^#?\/?/, '/')); return; } const r = await post('/questions/answer', { qid: x.qid, choice: pick }); A.toast('Answered: ' + (r.answer || o?.label) + '.'); after(); });
     box.querySelector('[data-later]').onclick = e => A.act(e.currentTarget, async () => { await remind(); after(); });
@@ -103,15 +118,16 @@ function paintActs(box, x, after) {
   const stepped = acts.filter(a => a[3]?.step);
   if (stepped.length > 1) box.insertAdjacentHTML('beforeend', stepList(stepped.map(a => ({ say: esc(a[3].say || a[0]), done: a[3].done }))));
   const row = document.createElement('div'); row.className = 'st-acts';
+  let into = row;
   const mk = (label, run, kind) => {
-    const b = document.createElement('button'); b.type = 'button'; b.className = kind === 'main' ? 'btn btn-sm' : 'txtbtn'; b.textContent = label;
+    const b = document.createElement('button'); b.type = 'button'; b.className = kind === 'link' || !kind ? 'txtbtn' : 'btn btn-sm'; b.textContent = label; if (kind === 'main') b.dataset.mainb = '';
     b.onclick = async () => { b.disabled = true; let r; try { r = await run(c); } catch (e) { A.toast(e.message || 'That did not work.', 'neg'); } finally { if (b.isConnected) b.disabled = false; } if (r !== 'away' && r !== 'field' && r !== 'kept') after(); };
-    row.append(b);
+    into.append(b);
   };
   let main = false;
-  for (const a of acts) { if (!a[1] || (a[3]?.done)) continue; if (stepped.length > 1 && a[3]?.step && a !== stepped.find(y => !y[3].done && y[1])) continue; mk(a[0], a[1], !main && a[2] ? 'main' : 'link'); if (a[2]) main = true; }
+  for (const a of acts) { if (!a[1] || (a[3]?.done)) continue; if (stepped.length > 1 && a[3]?.step && a !== stepped.find(y => !y[3].done && y[1])) continue; mk(a[0], a[1], !main && a[2] ? 'main' : a[3]?.btn ? 'btn' : 'link'); if (a[2]) main = true; }
   if (x.kind !== 'system') {
-    row.insertAdjacentHTML('beforeend', '<span class="grow"></span>');
+    into = document.createElement('span'); into.className = 'st-q'; row.append(into);
     mk('Remind Me Later', async () => { await remind(); });
     if (x.kind !== 'access') mk('Custom Prompt', c2 => wordsField(c2, { rows: true, go: 'Send', ph: '' }, async v => { await done(); A.prompt_(x.agent || 'default', 'About: ' + String(x.title || '') + (x.ask ? ' (' + x.ask + ')' : '') + '\n\n' + v); }));
   }
@@ -125,7 +141,16 @@ function paintActs(box, x, after) {
 // round 8: a note about an outside app or account shows that app's logo; the app's own notes keep their icons
 const BRAND_KINDS = new Set(['google_api', 'github_token', 'kirimdev', 'channel', 'account', 'signin']);
 const noteMark = x => { if (!BRAND_KINDS.has(x.kind)) return ''; const names = [x.kind === 'kirimdev' ? 'kirimdev' : '', x.platform, x.provider, x.kind.replace(/_.*/, ''), x.title]; return brandOf(...names) || names.some(n => n === 'kirimdev') ? brandLogo(names, 28, false) : ''; };
-const itemHtml = (x, i, when) => `<div class="st-item" data-i="${i}">${noteMark(x) || `<span class="icbox" data-tone="${KIND_TONE[x.kind] || 'cau'}">${icon(KIND_IC[x.kind] || 'warn')}</span>`}<div class="st-body"><div class="st-top"><b>${esc(dotEnd(x.title))}</b>${when ? `<small class="num">${esc(when)}</small>` : ''}</div>${x.ask || x.text ? `<p>${esc(dotEnd(x.ask || x.text))}</p>` : ''}<div class="st-box"></div></div></div>`;
+const itemHtml = (x, i, when) => { const w = needWords(x, A.agentName), t = w.tone || KIND_TONE[x.kind] || 'cau'; return `<div class="st-item" data-i="${i}">${(!w.tone && noteMark(x)) || `<span class="icbox" data-tone="${t}">${icon(KIND_IC[x.kind] || 'warn')}</span>`}<div class="st-body"><div class="st-top"><b>${esc(w.title)}</b>${when ? `<small class="num">${esc(when)}</small>` : ''}</div>${w.text ? `<p>${esc(w.text)}</p>` : ''}<div class="st-box"></div></div></div>`; };
+// a flag stays in one piece at the end of a line ("--all", not "--" and "all")
+const cmdHtml = c => esc(c).replace(/(^|\s)(--?[a-z][\w-]{0,24})(?=\s|$)/gi, '$1<span class="nb">$2</span>');
+// a chat that waits for a yes: what it wants to run, said in full, and the answer here (the same call the open chat makes)
+const waitHtml = (x, i) => {
+  const { yes, no } = choiceOf(x.req), can = x.ask === 'approve' && x.run && x.req, p = askedIn(x);
+  return `<div class="st-item st-wait" data-w="${i}"><span class="icbox" data-tone="cau">${icon('key')}</span><div class="st-body"><div class="st-top"><b>${esc(x.title)}</b><small class="num">Now</small></div>${p ? `<p>${esc(p)}</p>` : ''}${x.req?.command ? `<pre class="st-req">${cmdHtml(x.req.command)}</pre>` : ''}<div class="st-acts">${can && yes ? `<button class="btn btn-sm" type="button" data-say="${yes}" data-mainb>${YES[yes]}</button>` : ''}<button class="btn btn-sm" type="button" data-openchat${can && yes ? '' : ' data-mainb'}>Open the Chat</button>${can && no ? '<span class="grow"></span><button class="btn btn-sm btn-danger-ghost" type="button" data-say="deny">Deny</button>' : ''}</div></div></div>`;
+};
+// what stops an agent stands before what can wait
+const urgent = l => [...l].sort((p, q) => (needWords(q).tone === 'neg') - (needWords(p).tone === 'neg'));
 const dotEnd = s => { s = String(s || '').trim(); return !s || /[.!?]$/.test(s) ? s : s + '.'; };
 // 10:42 today, 12 Dec before that: one format in light and dark (21 Dec 2026 audit: "Sun" next to "21 Dec")
 const hhmm = t => { if (!t) return ''; const d = new Date(t > 1e12 ? t : t * 1000), now = new Date(); if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
@@ -137,9 +162,10 @@ function openStuck() {
   const draw = () => {
     const n = stuck.items.length;
     const el = A.drawer({ title: 'Things stuck.', sub: !stuck.loaded ? 'Loading.' : n ? `${plural(n, 'thing waits', 'things wait')} for you.` : 'Nothing waits for you.', label: 'Things stuck',
-      body: !stuck.loaded ? skLines(6) : n ? `<div class="st-list">${stuck.items.map((x, i) => itemHtml({ ...x, title: x.kind === 'report' ? A.agentName(x.agent) + ' is blocked: ' + x.missing : x.title }, i)).join('')}</div>`
+      body: !stuck.loaded ? skLines(6) : n ? `<div class="st-list">${stuck.items.map((x, i) => itemHtml(x, i)).join('')}</div>`
         : empty('Nothing is stuck.', 'Only what needs you shows up here. Everything else is fixed by itself and shows on Health.', 'check', 'pos') });
     el.querySelectorAll('.st-item').forEach(it => paintActs(it.querySelector('.st-box'), stuck.items[+it.dataset.i], async () => { await loadStuck().catch(() => {}); if (document.documentElement.classList.contains('drawer-open')) draw(); }));
+    oneDark(el);
   };
   draw();
   if (!stuck.loaded) loadStuck().then(draw, e => A.drawer({ title: 'Things stuck.', body: A.fail('things stuck', e) }));
@@ -147,32 +173,50 @@ function openStuck() {
 }
 
 // ---------------------------------------------------------------- the bell
-const bell = { items: [], needs: [], loaded: false };
+const bell = { items: [], needs: [], waits: [], loaded: false };
+const said = new Set();   // answered here a moment ago: not shown again while the engine takes the answer in
+async function loadWaits() { if (!A.can('chat')) return; const l = await waitingChats(A).catch(() => null); if (!l) return; bell.waits = l.filter(x => !said.has(x.id)); paintTools(); }
 // something you started that finished while you were here gets a toast with Open (board Notifications)
 async function loadBell() {
   const d = await A.ui('/news'), was = bell.loaded ? new Set(bell.items.map(x => String(x.id))) : null;
-  bell.items = Array.isArray(d.items) ? d.items : []; bell.needs = Array.isArray(d.needs) ? d.needs : []; bell.loaded = true; paintTools();
+  bell.items = Array.isArray(d.items) ? d.items : []; bell.needs = Array.isArray(d.needs) ? urgent(d.needs) : bell.needs; bell.loaded = true; paintTools();
   const fresh = was ? bell.items.filter(x => !x.read && !was.has(String(x.id))) : [];
   if (fresh.length === 1 && !document.documentElement.classList.contains('drawer-open')) { const x = fresh[0]; A.toast(dotEnd(x.title), null, x.go ? { label: x.label || 'Open', run: () => A.go('#' + String(x.go).replace(/^#?\/?/, '/')) } : null); }
   return d;
 }
-const bellCount = () => bell.needs.length + bell.items.filter(x => !x.read).length;
+const needN = () => bell.waits.length + bell.needs.length;
+// one number: what needs you, dark; only when nothing does, the updates you have not seen, light blue (23 Dec 2026)
+const bellCount = () => needN() || bell.items.filter(x => !x.read).length;
 // a thing stuck that the bell already lists under Needs you (same id, like a signed-out account) is counted once, in the bell
 const stuckOnly = () => stuck.items.filter(x => !bell.needs.some(n => String(n.id) === String(x.id)));
 function openBell() {
   const draw = () => {
-    const nn = bell.needs.length, l = bell.items;
+    const W = bell.waits, nn = needN(), l = bell.items;
+    const un = l.filter(x => !x.read).length, sn = phone() ? stuckOnly().length : 0;
+    const stuckCard = sn ? `<button class="st-item nt-stuck" type="button" data-stuck><span class="icbox" data-tone="cau">${icon('warn')}</span><span class="st-body"><b>${plural(sn, 'thing is', 'things are')} stuck.</b><small>${sn === 1 ? 'Open it to answer or fix it.' : 'Open them to answer or fix them.'}</small></span>${icon('right')}</button>` : '';
     let body;
     if (!bell.loaded) body = `<div class="nt-load">${skLines(6)}</div>`;
-    else if (!nn && !l.length) body = empty('Nothing needs you.', 'What needs a yes, a sign-in or an answer shows up here.', 'bell');
-    else body = (nn ? `<div class="nt-group nt-needs"><div class="nt-h">Needs you.</div>${bell.needs.map((x, i) => itemHtml(x, i, hhmm(x.at || x.t))).join('')}</div>` : '')
-      + (l.length ? `<div class="nt-group"><div class="nt-h"><span>You started it.</span><button class="txtbtn" type="button" data-clear>Clear</button></div>${l.map(x => `<div class="st-item nt-mine${x.read ? '' : ' unread'}" data-id="${esc(x.id)}"><span class="icbox" data-tone="${x.kind === 'warn' || x.kind === 'neg' ? 'cau' : 'pos'}">${icon(x.kind === 'warn' || x.kind === 'neg' ? 'warn' : 'check')}</span><div class="st-body"><div class="st-top"><b>${esc(dotEnd(x.title))}</b><small class="num">${esc(hhmm(x.t || x.at))}</small></div>${x.text ? `<p>${esc(dotEnd(x.text))}</p>` : ''}${x.go ? `<div class="st-acts"><button class="btn btn-sm" type="button" data-go>${esc(x.label || 'Open')}</button></div>` : ''}</div><button class="icbtn nt-x" type="button" data-x aria-label="Clear">${icon('x')}</button></div>`).join('')}</div>` : '');
-    const un = l.filter(x => !x.read).length, sn = phone() ? stuckOnly().length : 0;
-    if (sn) body = `<button class="st-item nt-stuck" type="button" data-stuck><span class="icbox" data-tone="cau">${icon('warn')}</span><span class="st-body"><b>${plural(sn, 'thing is', 'things are')} stuck.</b><small>${sn === 1 ? 'Open it to answer or fix it.' : 'Open them to answer or fix them.'}</small></span>${icon('right')}</button>` + body;
+    else if (!nn && !l.length && !sn) body = empty('Nothing needs you.', 'What needs a yes, a sign-in or an answer shows up here.', 'bell');
+    else {
+      const need = nn ? `<div class="nt-group nt-needs"><div class="nt-h">Needs you.</div>${W.map(waitHtml).join('')}${bell.needs.map((x, i) => itemHtml(x, i, hhmm(x.at || x.t))).join('')}</div>` : '', mine = l.length ? `<div class="nt-group"><div class="nt-h"><span>You started it.</span><button class="txtbtn" type="button" data-clear>Clear</button></div>${l.map(x => `<div class="st-item nt-mine${x.read ? '' : ' unread'}" data-id="${esc(x.id)}"><span class="icbox" data-tone="${x.kind === 'warn' || x.kind === 'neg' ? 'cau' : 'pos'}">${icon(x.kind === 'warn' || x.kind === 'neg' ? 'warn' : 'check')}</span><div class="st-body"><div class="st-top"><b>${esc(dotEnd(x.title))}</b><small class="num">${esc(hhmm(x.t || x.at))}</small></div>${x.text ? `<p>${esc(dotEnd(x.text))}</p>` : ''}${x.go ? `<div class="st-acts"><button class="btn btn-sm" type="button" data-go>${esc(x.label || 'Open')}</button></div>` : ''}</div><button class="icbtn nt-x" type="button" data-x aria-label="Clear">${icon('x')}</button></div>`).join('')}</div>` : '';
+      // an agent that waits for a yes stands before the things that are stuck, everything else after them
+      body = W.length ? need + stuckCard + mine : stuckCard + need + mine;
+    }
     const el = A.drawer({ title: 'Notifications.', sub: bell.loaded ? [nn ? `${plural(nn, 'thing needs', 'things need')} you.` : sn ? '' : 'Nothing needs you.', sn ? `${plural(sn, 'thing is', 'things are')} stuck.` : '', un ? `${plural(un, 'new update')}.` : ''].filter(Boolean).join(' ') : 'Loading.', label: 'Notifications', body,
       foot: `<a class="txtbtn" href="#/system/activity">${icon('right')}<span>Open Activity</span></a>` });
     el.querySelector('[data-stuck]')?.addEventListener('click', () => { A.closeDrawer(); openStuck(); });
     el.querySelectorAll('.nt-needs .st-item[data-i]').forEach(it => paintActs(it.querySelector('.st-box'), bell.needs[+it.dataset.i], async () => { await loadBell().catch(() => {}); draw(); }));
+    el.querySelectorAll('.st-wait').forEach(it => {
+      const x = W[+it.dataset.w], name = A.agentName(x.agent);
+      it.querySelector('[data-openchat]').onclick = () => { A.closeDrawer(); A.go(x.href); };
+      it.querySelectorAll('[data-say]').forEach(b => b.onclick = async () => {
+        const no = b.dataset.say === 'deny';
+        const ok = await A.act(b, () => A.g(`/v1/runs/${encodeURIComponent(x.run)}/approval`, x.agent, { body: { choice: b.dataset.say, ...(x.req.request_id ? { request_id: x.req.request_id } : {}) } }), no ? `Denied. ${name} goes on without it.` : `Approved. ${name} goes on.`);
+        if (ok !== undefined) { said.add(x.id); bell.waits = bell.waits.filter(y => y.id !== x.id); paintTools(); }
+        await loadWaits(); if (el.contains(it)) draw();
+      });
+    });
+    oneDark(el);
     el.querySelector('[data-clear]')?.addEventListener('click', async () => { const all = bell.items; bell.items = []; draw(); paintTools(); await Promise.all(all.map(x => post('/news/hide', { id: x.id }).catch(() => {}))); });
     el.querySelectorAll('.nt-mine').forEach(it => {
       const x = l.find(y => String(y.id) === it.dataset.id);
@@ -184,7 +228,7 @@ function openBell() {
     if (unread.length) setTimeout(() => { post('/news/read', { ids: unread }).catch(() => {}); l.forEach(x => { x.read = true; }); paintTools(); }, 3000);
   };
   draw();
-  loadBell().then(draw, e => { if (!bell.loaded) A.drawer({ title: 'Notifications.', body: A.fail('notifications', e) }); });
+  Promise.all([loadBell(), loadWaits()]).then(draw, e => { if (!bell.loaded) A.drawer({ title: 'Notifications.', body: A.fail('notifications', e) }); });
 }
 
 // ---------------------------------------------------------------- the top bar's own buttons
@@ -199,7 +243,7 @@ let scr = null; const scrMod = () => (scr ||= import('./pages/chat-screen.js'));
 // the bell with its one number; Chat's phone header shows the same button (A.bellHtml), repainted here
 function bellHtml(attr) {
   const s = stuckOnly().length, ph = phone(), n = (ph ? s : 0) + bellCount();
-  return `<button class="tb-btn tb-bell${n ? '' : ' none'}" type="button" ${attr} aria-label="${n ? plural(n, 'notification') : 'Notifications'}" title="Notifications">${icon('bell')}${n ? `<span class="tb-n${ph && s ? '' : ' blue'}">${nfmt(n)}</span>` : ''}</button>`;
+  return `<button class="tb-btn tb-bell${n ? '' : ' none'}" type="button" ${attr} aria-label="${n ? plural(n, 'notification') : 'Notifications'}" title="Notifications">${icon('bell')}${n ? `<span class="tb-n${(ph && s) || needN() ? '' : ' blue'}">${nfmt(n)}</span>` : ''}</button>`;
 }
 function paintTools() {
   document.querySelectorAll('#page [data-b="bell"]').forEach(x => { x.outerHTML = bellHtml('data-b="bell"'); });
@@ -312,18 +356,24 @@ function paintAccount() {
   // person; the agent's state is the ring on its picture in the chat header and on Agents
   delete btn.dataset.state; btn.querySelector('.acct-st')?.remove();
 }
+// the account menu starts with you (board "Your Menu", 23 Dec 2026): your picture, name and role. The agent you talk to, its model
+// and what is wrong with it moved from the heading into Switch agent, where they matter
+const ROLE = { owner: 'Main admin', admin: 'Admin' };
+const lowTag = t => (/ is down$| logged out$/.test(t) ? t : low(t));
 function openAccount(e) {
-  const btn = e.currentTarget, id = A.curAgent(), st = agentState(id), p = (A.profiles || []).find(x => x.name === id), adm = A.isAdmin();
-  const active = A._active || 0;
-  A.popover(btn, [
-    { head: `${A.agentName(id)}, ${st ? st[0].toLowerCase() : 'state unknown'}${p?.model ? ', ' + modelName(p.model) : ''}.` },
+  const btn = e.currentTarget, id = A.curAgent(), st = agentState(id), p = (A.profiles || []).find(x => x.name === id), adm = A.isAdmin(), me = A.me || {};
+  const active = A._active || 0, line = w => [A.agentName(id), p?.model ? modelName(p.model) : '', w].filter(Boolean).join(', ');
+  const el = A.popover(btn, [
+    { html: `<div class="acc-me">${personAv(me, 32)}<span class="two"><span>${esc(me.name || me.username || 'You')}</span><small>${esc(ROLE[me.role] || (adm ? 'Admin' : 'Member'))}</small></span></div>` },
     { label: 'Your chats', icon: 'chat', note: active ? `${active} active now` : '', href: '#/chat' },
     { label: 'Your profile', icon: 'applicants', run: openProfile },
-    { label: 'Switch agent', icon: 'forward', sub: true, run: () => setTimeout(() => openSwitch(btn)) },
+    { label: 'Switch agent', two: line(st ? lowTag(st[0]) : ''), icon: 'users', sub: true, run: () => setTimeout(() => openSwitch(btn)) },
     { label: 'Preferences', icon: 'settings', sub: true, run: () => setTimeout(() => openPrefs(btn)) },
-    ...(adm ? [/* round 4: "Agent heal..." was cut against its note */ { label: 'Health', icon: 'pulse', note: A._healthN ? (A._healthN === 1 ? 'One needs you' : A._healthN + ' need you') : '', href: '#/system/health' }] : []),
+    ...(adm ? [/* round 4: "Agent heal..." was cut against its note */ { label: 'Health', icon: 'pulse', note: A._healthN ? `${words(A._healthN)} ${A._healthN === 1 ? 'needs' : 'need'} you` : '', href: '#/system/health' }] : []),
     '-', { label: 'Sign out', icon: 'logout', run: () => A.signOut() },
-  ], { alignLeft: true });
+  ], { alignLeft: true, cls: 'pop-acc' });
+  // what is wrong with the agent in the words Agents uses ("Schedule failed", not the engine's "Online")
+  if (el) agentTags(A).then(t => { const s = t[id], sm = el.isConnected && el.querySelector('.pop-item .two small'); if (s && sm) sm.textContent = line(lowTag(s.tag)); }).catch(() => {});
 }
 function openSwitch(btn) {
   const id = A.curAgent();
@@ -534,17 +584,22 @@ export function initFrame(app) {
   $('#account').addEventListener('click', openAccount);
   // Rupiah unless the person picked dollars (21 Dec 2026: the boards are in Rp, and US dollars was ticked while pages showed Rp)
   A.currency = (() => { try { return localStorage.getItem('hui-currency') || ''; } catch (e) { return ''; } })() || 'IDR';
-  A.openProfile = openProfile; A.openStuck = openStuck; A.openBell = openBell; A.bellHtml = bellHtml; A.foldBar = () => { foldBar(); setTimeout(foldBar, 250); setTimeout(foldBar, 900); }; document.fonts?.ready.then(() => foldBar());
+  A.openProfile = openProfile; A.openStuck = openStuck; A.openBell = openBell; A.bellHtml = bellHtml; A.needsNow = () => ({ waits: bell.waits, needs: bell.needs }); A.foldBar = () => { foldBar(); setTimeout(foldBar, 250); setTimeout(foldBar, 900); }; document.fonts?.ready.then(() => foldBar());
   // aqeelOS installs as an app (board Phone Install): the browser offers it once; More and search then list Add to Home Screen
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); A.install = async () => { e.prompt(); await e.userChoice.catch(() => {}); A.install = null; }; });
   addEventListener('appinstalled', () => { A.install = null; });
-  // offline: a note over the page until the connection is back (board Phone Offline)
+  // offline: a note over the page until the connection is back (board Phone Offline). An open chat says it itself, above its
+  // message box, so what was said can still be read (board "When Something Does Not Load", 23 Dec 2026). reached: the server answered
+  // although the browser says there is no internet
   const off = $('#offline');
-  const net = () => { off.hidden = navigator.onLine; off.innerHTML = navigator.onLine ? '' : `<div class="card">${empty('You are offline.', 'aqeelOS needs the internet to reach your agents. Your draft is kept on this device.', 'globe', null, '<button class="btn" type="button" data-retry-net>' + icon('refresh') + '<span>Try Again</span></button>')}</div>`; off.querySelector('[data-retry-net]')?.addEventListener('click', () => location.reload()); };
-  addEventListener('online', net); addEventListener('offline', net); net();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && A.me) { loadStuck().catch(() => {}); loadBell().catch(() => {}); } });
+  const net = reached => { const hide = navigator.onLine || reached === true || !!document.querySelector('#page .cx-off'); off.hidden = hide; off.innerHTML = hide ? '' : `<div class="card">${empty('You are offline.', 'aqeelOS needs the internet to reach your agents. Your draft is kept on this device.', 'globe', null, '<button class="btn" type="button" data-retry-net>' + icon('refresh') + '<span>Try Again</span></button>')}</div>`; off.querySelector('[data-retry-net]')?.addEventListener('click', () => location.reload()); };
+  A.netCheck = net;
+  addEventListener('online', () => net()); addEventListener('offline', () => net()); net();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && A.me) { loadStuck().catch(() => {}); loadBell().catch(() => {}); loadWaits(); } });
 }
 export async function startFrame() {
+  // another person may have signed in on this same page: nothing of the last one stays in the bell (23 Dec 2026)
+  Object.assign(bell, { items: [], needs: [], waits: [], loaded: false }); Object.assign(stuck, { items: [], loaded: false });
   // preferences saved on the account (old Prefs: hui-theme, hui-currency)
   A.ui('/prefs').then(({ prefs = {} }) => {
     if (prefs['hui-currency'] && !localStorage.getItem('hui-currency')) A.currency = prefs['hui-currency'];
@@ -558,7 +613,7 @@ export async function startFrame() {
   poll('banners', async () => { await checkBanners(); paintAccount(); }, 120000, 1200);
   poll('board', checkBoard, 300000, 400);
   // chats that wait for your answer count on Chat on every page, not only after Chat was opened
-  if (A.can('chat')) poll('chatnow', async () => { const m = await import('./pages/needs.js'); await m.chatsNow(A); }, 30000, 500);
+  if (A.can('chat')) poll('chatnow', loadWaits, 30000, 500);
 }
 
 // Replace Key opens its panel on the page you are on (pages/key-panel.js); its address, Keys and secrets, is where it leads when
