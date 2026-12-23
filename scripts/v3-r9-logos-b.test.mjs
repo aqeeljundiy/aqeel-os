@@ -40,9 +40,10 @@ test('AI box: the channels cell shows each connected app as its logo, and web ge
 test('system: keys, health, model pickers, memory providers and Teams ids carry logos', () => {
   const keys = read('pages/keys.js'), health = read('pages/health.js'), set = read('pages/settings.js'), ppl = read('pages/people.js');
   const help = read('pages/help.js'), mem = read('pages/memory.js'), teams = read('pages/teams.js');
-  for (const f of [keys, health, set, ppl, help, mem, teams]) assert.match(f, IMP);
+  // 23 Dec 2026, the approved new version: on Health a signed-out account is said in words with a warning sign, as every row of Needs you
+  for (const f of [keys, set, ppl, help, mem, teams]) assert.match(f, IMP);
   assert.match(keys, /<span class="sy-lg">\$\{brandLogo\(\[v\.provider_label, k, String\(k\)\.split\('_'\)\[0\]\.toLowerCase\(\)\], 24, 'key'\)\}/);
-  assert.match(health, /lead: \(p\.kind === 'account' && p\.account \? brandLogo\(/);
+  assert.match(health, /selfTitle\(p\)/);
   assert.match(set, /label: m\.label \|\| m\.id, av: brandLogo\(\[m\.id, m\.from\], 16, false\)/);   // menu items
   assert.match(set, /'aria-expanded="false">' \+ \(v \?\? d \? brandLogo\(/);                         // the button
   assert.match(ppl, /prov: p\.slug \|\| p\.name/);

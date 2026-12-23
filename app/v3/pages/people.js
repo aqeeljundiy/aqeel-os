@@ -24,7 +24,7 @@ const link = code => location.origin + '/#invite/' + code;
 
 // "Four people use aqeelOS, and Putra’s link to join has expired." The suspended do not use it; a link that stopped comes before one still open
 export function peopleTitle({ on, waiting = [], expired = [] }) {
-  const use = `${words(on)} ${on === 1 ? 'person uses' : 'people use'} aqeelOS`, some = l => `${listWords(l.slice(0, 2))}${l.length > 2 ? ' and others' : ''}`;
+  const use = `${words(on)} ${on === 1 ? 'person uses' : 'people use'} aqeelOS`, some = l => listWords(l.length > 2 ? [...l.slice(0, 2), 'others'] : l);
   if (expired.length === 1) return `${use}, and ${expired[0] ? expired[0] + '’s link to join' : 'a link to join'} has expired.`;
   if (expired.length) return `${use}, and ${words(expired.length).toLowerCase()} links to join have expired.`;
   return waiting.length ? `${use}, and ${some(waiting)} ${waiting.length === 1 ? 'has' : 'have'} not joined yet.` : `${use}.`;

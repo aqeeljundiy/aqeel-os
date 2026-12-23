@@ -3,7 +3,6 @@
 // column next to the main one, a dark log box, small selects drawn as buttons that open a menu, and the page loader.
 import { icon } from '../icons.js';
 import { esc, idr, ok, words } from '../fmt.js';
-import { usd } from './lib.js';
 import { groupTitle, needCard } from './needs.js';
 
 // ---------- money: rupiah by default (the boards), dollars when the person picks them; the choice is kept per browser
@@ -14,6 +13,9 @@ export async function loadRate(A) {
   try { const r = await A.ui('/fx'); if (ok(r?.IDR)) { RATE = r.IDR; localStorage.setItem('aq3-idr', String(r.IDR)); } } catch (e) { /* the last rate stays */ }
   return RATE;
 }
+// US dollars here means dollars: lib.js usd() follows the account's own choice, so the switch on Usage did nothing for a person whose
+// account shows Rupiah (found 23 Dec 2026)
+const usd = v => (v === 0 ? '$0' : v < 0.01 ? '< $0.01' : v < 100 ? '$' + v.toFixed(2) : '$' + Math.round(v).toLocaleString('en-US'));
 export const money = v => (!ok(v) ? '—' : cur() === 'USD' ? usd(v) : idr(v * RATE));
 
 // ---------- a card: title (a sentence), what sits right of it, the body; flush keeps rows edge to edge

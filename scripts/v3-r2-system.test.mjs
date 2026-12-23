@@ -30,12 +30,13 @@ test('What uses RAM agrees with the RAM tile when the box sends no breakdown', (
   assert.match(s, /meter\('In use', gb\(sm\.used\)/);
 });
 
-test('Health: Problems now is the sum of the Problems column, and the table stacks on a phone', () => {
+// 23 Dec 2026, the approved new version: no figures row and no Problems column any more; each problem is a line with its repair in the agent's
+// own row, and the headline counts the agents (healthTitle, tested in v3-new-system.test.mjs)
+test('Health: every problem of an agent is a line in its row, and the table stacks on a phone', () => {
   const s = page('health.js');
-  assert.match(s, /const errToday = agents\.reduce\(\(s, a\) => s \+ a\.problems\.length, 0\);/);
+  assert.match(s, /return \[first, \.\.\.rest\]\.filter\(Boolean\)/);
   assert.match(s, /class="tbl sy-agtbl"/);
-  assert.match(s, /data-l="Problems"/);
-  assert.match(page('system.css'), /\.tbl\.sy-agtbl td\[data-l\]::before/);
+  assert.match(page('system.css'), /\.tbl\.sy-agtbl, \.tbl\.sy-agtbl tbody \{ display: block; \}/);
 });
 
 test('Keys: the heading counts the listed keys, Used by shows at every width, raw names second and in Inter', () => {
@@ -82,18 +83,21 @@ test('Usage: tabs scroll in one row, schedules by name, a small rise is neutral'
   const s = page('usage.js');
   assert.doesNotMatch(s, /schedule names not recorded/);
   assert.match(s, /jobsOf\(s\.agent\)/);
-  assert.match(s, /Math\.abs\(ch\) < 0\.1 \? ''/);
+  // 23 Dec 2026, the approved new version: the change is words in the headline, without a colour, so it is neutral at any size
+  assert.match(s, /\$\{pct\(Math\.abs\(ch\)\)\} \$\{ch > 0 \? 'more' : 'less'\} than/);
   assert.doesNotMatch(s, /n0\(tokens\) \+ ' tokens'/);
   const css = page('system.css');
   assert.match(css, /\.sy-viewseg \.seg \{ display: inline-flex; flex-wrap: nowrap;/);
   assert.doesNotMatch(css, /\.sy-viewseg \.seg \{ display: grid/);
 });
 
-test('Settings: no raw keys or model ids as labels, and the group tabs fade at the edge', () => {
+// 23 Dec 2026, the approved new version: the groups are a list with their values beside the settings down to 641 px, so nothing scrolls sideways or fades
+test('Settings: no raw keys or model ids as labels, and the groups never scroll sideways', () => {
   const s = page('settings.js');
   assert.doesNotMatch(s, /<span class="key">\$\{esc\(f\.k\)\}<\/span>/);
   assert.match(s, /Reset to \$\{esc\(fmtVal\(word\(f\.k, d\)\)\)\}/);
-  assert.match(page('system.css'), /\.sy-cats \{ position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; padding-right: 32px; -webkit-mask-image/);
+  assert.match(page('system.css'), /\.sy-cats \{ display: flex; flex-direction: column;/);
+  assert.doesNotMatch(page('system.css'), /\.sy-cats \{[^}]*overflow-x: auto/);
 });
 
 test('Updates and Backups: one button style per row, no dead greyed button', () => {

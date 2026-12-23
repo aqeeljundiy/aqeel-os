@@ -139,9 +139,9 @@ export async function render(A, r, el) {
       title = `${esc(cat)} settings for ${nm}.`; sub = about;
       main = box(`${esc(cat)}.`, gf.map(setRow).join(''), { flush: true, foot: `<span>Changes save as you make them. ${gd.length ? `${gd.length === 1 ? 'One differs' : words(gd.length) + ' differ'} from the engine’s default.` : 'All are the engine’s default.'}</span>${gd.length ? `<span class="grow"></span>${btn('Reset All', { attrs: 'id="s-reset"' })}` : ''}` });
     }
-    const curL = q ? 'Pick a group' : inOwn ? inOwn[1] : cat;
+    const curL = inOwn ? inOwn[1] : cat;
     const body = listing ? `${err ? '' : `<div class="sy-catrow">${advSw()}</div>`}${groupTitle(A.agentName(agent) + '.')}${err ? failed() : go(mine)}${groupTitle('The whole install.')}${go(whole)}`
-      : ph ? `<div class="sy-cfg"><div class="sy-catrow">${pick('cat', curL, { cls: 'sy-fill', attrs: 'aria-label="Setting group"' })}${advSw()}</div><div class="stack">${main}</div></div>`
+      : ph ? `<div class="sy-cfg"><div class="sy-catrow">${pick('cat', q ? 'Pick a group' : curL, { cls: 'sy-fill', attrs: 'aria-label="Setting group"' })}${advSw()}</div><div class="stack">${main}</div></div>`
       : `<div class="sy-cfg"><nav class="sy-cats" aria-label="Setting groups">${advSw()}<h3>${nm}.</h3>${err ? `<button type="button" data-cat="-" aria-current="${!inOwn && !q}"><span class="two"><span>All settings</span></span></button>` : half(mine, open)}<h3>The whole install.</h3>${half(whole, open)}</nav><div class="stack">${main}</div></div>`;
     el.innerHTML = head(title, sub) + tools(!!inOwn && !q && !listing) + body;
     A.crumb(inOwn && !q && !listing ? inOwn[1] : null);
@@ -290,7 +290,7 @@ function cloudCard(A, CF) {
     const [say, t] = { works: [`${n} is signed in. It takes fixes for aqeelOS’s own code.`, tag('Working', 'pos')], limit: [`${n} is at its limit until ${esc(when(x.until))}. It takes fixes again after that.`, tag('At its limit', 'cau')], bad: [`${n} takes no fixes. ${esc(dot(x.why || 'The last test failed.'))}`, tag('Not working', 'neg')],
       connect: [`${n} is not connected yet, so it takes no fixes.`, tag('Not connected', 'grey')], signin: [`${n} is not signed in, so it takes no fixes.`, tag('Needs sign-in', 'cau')] }[k];
     const act = k === 'signin' ? btn('Sign In', { href: accountHref(A, x.id) }) : k === 'connect' ? btn('Connect', { attrs: `data-cfjoin="${esc(x.id)}"` }) : x.trigId ? icbtn('more', `More for ${x.label || x.id}`, { attrs: `data-cfmenu="${esc(x.id)}"` }) : '';
-    return `<div class="sy-set${/^<a|^<button class="btn/.test(act) ? '' : ' in'}"><span class="two"><span>${l.length > 1 && NTH[i] ? NTH[i] + ' fixer' : 'Fixer'} account.</span><small>${say}</small></span><span class="ctl">${t}${act}</span></div>`; }).join('')}</section>`;
+    return `<div class="sy-set${/^<a|^<button class="btn/.test(act) ? ' fit' : ' in'}"><span class="two"><span>${l.length > 1 && NTH[i] ? NTH[i] + ' fixer' : 'Fixer'} account.</span><small>${say}</small></span><span class="ctl">${t}${act}</span></div>`; }).join('')}</section>`;
 }
 // the routines the server keeps, as a save wants them: an empty token keeps the saved one
 const cfKeep = (CF, skip) => (CF.routines || []).filter(x => x.account !== skip).map(x => ({ account: x.account, trigId: x.trigId, token: '' }));

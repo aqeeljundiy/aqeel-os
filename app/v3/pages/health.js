@@ -78,7 +78,7 @@ export async function render(A, r, el) {
     const job = key ? (agents.find(a => a.agent === id)?.problems || []).find(p => p.kind === 'schedule' && p.job && causeOf(p.job.error) === 'key')?.job : null;
     const text = job ? `${i.agentName}’s ${failedTitle(job.name, job.at).replace(/^The /, '').replace(/\.$/, '')} because of it. Replace the key, then press Check Again.` : plainLine([i.agentName, ask].filter(Boolean).join('. '));
     const opts = i.question?.options || [];
-    const fix = key ? fixBtn(keyFix(A, id, said, job?.id)) : opts.length ? btn('Answer', { attrs: `data-answer="${esc(i.id)}"` }) : '';
+    const fix = key ? fixBtn(keyFix(A, id, [i.title, i.missing, ask].find(t => causeOf(t) === 'key') || said, job?.id)) : opts.length ? btn('Answer', { attrs: `data-answer="${esc(i.id)}"` }) : '';
     const more = icbtn('more', 'More', { attrs: `data-imenu="${esc(i.id)}"` }), again = btn('Check Again', { attrs: `data-retry="${esc(i.id)}"` });
     return { tone: 'neg', icon: 'warn', title: ttl(i), text, acts: A.phone() ? fix + again + more : more + again + fix };
   };

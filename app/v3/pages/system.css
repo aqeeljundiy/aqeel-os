@@ -132,6 +132,7 @@
 .sy-cats .sy-adv { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 8px; margin-bottom: 8px; font-size: 13px; color: var(--ink2); }
 .sy-set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 280px); gap: 16px; align-items: center; padding: 14px 16px; border-top: 1px solid var(--line); }
 .sy-set:first-child { border-top: 0; }
+.sy-set.in, .sy-set.fit { grid-template-columns: minmax(0, 1fr) auto; }
 .sy-set.wide { grid-template-columns: minmax(0, 1fr); }
 .sy-set > .two small { white-space: normal; }
 .sy-set .ctl { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
@@ -146,6 +147,8 @@
 .sy-test .btn { height: 36px; }
 .card-foot[hidden] { display: none; }
 .sy-steps { display: flex; flex-direction: column; gap: 16px; margin: 0 0 20px; padding-left: 20px; list-style: decimal; font-size: 13px; line-height: 20px; }
+#cf-err { margin-top: 12px; }
+.drawer .form ~ .fold { margin-top: 20px; }
 .sy-steps .btn { display: flex; width: fit-content; margin-top: 8px; }
 .sy-set.wide .ctl { justify-content: flex-start; }
 .sy-set.wide .ctl .input { max-width: none; }
@@ -162,7 +165,7 @@
 .sy-pick.sy-fill > span:not(.av) { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 640px) {
   .sy-cfg { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .sy-set { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .sy-set, .sy-set.fit { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .sy-set > .two small { font-size: 13px; line-height: 18px; }
   .sy-cfg .rows.sy-mid > .r { flex-wrap: nowrap; }
   .page > .sy-toolrow + .sy-catrow { margin-top: -8px; }

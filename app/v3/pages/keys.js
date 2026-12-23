@@ -74,7 +74,7 @@ export async function render(A, r, el) {
   const idOf = k => ids.find(x => x.name === k && (x.agents || []).includes(agent)) || ids.find(x => x.name === k);
   // the keys of this agent that their service refuses
   const refused = () => ids.filter(x => x.status === 'rejected' && (x.agents || []).includes(agent) && env[x.name]?.is_set);
-  const swap = x => keyPanel(A, { x, agent, why: x.detail || '', done: load });
+  const swap = x => keyPanel(A, { x, agent, why: x.status === 'rejected' ? x.detail || '' : '', done: load });
   const draw = () => {
     // the heading counts the keys the page lists (advanced ones only while Show advanced is on), so the two agree
     const all = Object.entries(env).filter(keep).filter(([, v]) => adv || !v.advanced || v.is_set);

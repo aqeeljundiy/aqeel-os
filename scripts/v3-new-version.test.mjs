@@ -59,10 +59,12 @@ test('the menu counts each problem on the page that fixes it, and a section is t
   assert.match(f, /A\.setPageCount\('automations', 'kanban', n\)/);
   assert.match(src('pages/schedules.js'), /A\.setPageCount\('automations', 'schedules', jobs\.filter\(failedNow\)\.length\)/);
 });
-test('Replace Key opens the form of the refused key, for the right agent', () => {
+// 23 Dec 2026, the approved Keys page: the address opens the Replace Key panel (key-panel.js), no longer the small form
+test('Replace Key opens the panel of the refused key, for the right agent', () => {
   const k = src('pages/keys.js');
   assert.match(k, /A\.agents\.includes\(r\.arg\?\.\[0\]\) \? r\.arg\[0\]/);
-  assert.match(k, /if \(bad\.length === 1\) edit\(A, agent, bad\[0\], load, env\[bad\[0\]\]\)/);
+  assert.match(k, /if \(replace\) \{ replace = false; const x = keyOf\(ids, agent, ''\); if \(x\) swap\(x\);/);
+  assert.match(k, /const swap = x => keyPanel\(A, \{ x, agent,/);
 });
 test('Schedules: what failed and why stands on top, with its repair, and the page has a Runs tab', () => {
   const s = src('pages/schedules.js');
