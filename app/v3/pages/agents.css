@@ -121,9 +121,6 @@ select.input { padding-right: 28px; }
 .btn.ag-tint { background: var(--tint); color: var(--blue); box-shadow: none; }
 .btn.ag-tint .ic { color: var(--blue); }
 .btn.ag-tint:hover { background: #0158cb24; }
-.ag-model { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: var(--r-btn); background: var(--sunk); font-size: 13px; color: var(--ink2); }
-.ag-model > span { flex: 1; min-width: 0; }
-.ag-model > .ic { color: var(--ink3); }
 .ag-fold > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; font-size: 13px; cursor: pointer; list-style: none; }
 .ag-fold > summary::-webkit-details-marker { display: none; }
 .ag-fold > summary .chev { color: var(--ink3); transition: transform .2s var(--ease); }
@@ -165,11 +162,11 @@ select.input { padding-right: 28px; }
 .ag-add-row { flex-wrap: wrap; }
 .ag-add-row .search { max-width: none; flex: 1 1 200px; }
 .ag-lvl { width: auto; height: 32px; flex: none; }
-.ag-nobody { background: var(--sunk); }
+.ag-nobody { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.ag-nobody > .two { flex: 1; }
+.ag-nobody > .two > * { white-space: normal; }
+.ag-nobody > .btn { flex: none; }
 #ag-nobody:empty { display: none; }
-.ag-explain { padding: 0 4px; line-height: 1.55; }
-.ag-acc { flex-wrap: wrap; }
-.ag-seg[aria-disabled="true"] { pointer-events: none; opacity: .6; }
 
 /* pictures */
 .ag-emo-q { max-width: none; margin-bottom: 12px; }
@@ -284,8 +281,6 @@ select.input { padding-right: 28px; }
   .ag-hide-s { display: none; }
   /* phones: the save bar sits after the fields, never over them (audit 21 Dec) */
   .ag-save { position: static; margin-top: 16px; box-shadow: 0 0 0 1px var(--ring); }
-  /* round 3: a wider fade says more tabs wait to the right (Access was hidden at 375 with no cue) */
-  .ag-tabs { mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent); padding-right: 40px; }
   .ag-show > span { max-width: 120px; }
   .ag-show .ag-show-k { display: none; }
   .ag-emo-b { height: 48px; }
@@ -359,7 +354,6 @@ select.input { padding-right: 28px; }
 .ag-spin { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 1.5px solid var(--ring2); border-top-color: var(--ink2); animation: ag-spin .9s linear infinite; }
 @keyframes ag-spin { to { transform: rotate(360deg); } }
 .ag-card .ag-top .ag-retry { flex: none; margin-top: -2px; }
-.ag-stcell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .ag-line { position: sticky; top: 0; z-index: 3; height: 0; margin: -20px -16px 20px; pointer-events: none; }
 .ag-line.on::before { content: ""; position: absolute; top: 0; left: 0; width: 30%; height: 2px; background: var(--blue); border-radius: 2px; animation: ag-line 1.1s var(--ease, ease) infinite; }
 @keyframes ag-line { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
@@ -368,9 +362,52 @@ select.input { padding-right: 28px; }
 @media (max-width: 640px) { .ag-line { margin: -16px -16px 16px; } }
 @media (prefers-reduced-motion: reduce) { .ag-spin { animation-duration: 2.4s; } .ag-line.on::before { animation: none; width: 100%; opacity: .4; } }
 
-/* the list's two groups are two tables with the same columns; a reason wraps instead of being cut (23 Dec 2026) */
+/* the list's two groups are two tables with the same columns; a reason wraps instead of being cut (23 Dec 2026). The last
+   column holds Chat and the repair, so both stand in the same place on every row */
 .ag-tbl .tbl { table-layout: fixed; }
-.ag-tbl .tbl th:nth-child(2) { width: 18%; }
-.ag-tbl .tbl th:nth-child(3) { width: 280px; }
-.ag-tbl .tbl td { height: 56px; padding-top: 8px; padding-bottom: 8px; }
-.ag-tbl .tbl .two > small { white-space: normal; }
+.ag-tbl .tbl th:nth-child(2) { width: 120px; }
+.ag-tbl .tbl th:nth-child(3) { width: 152px; }
+.ag-tbl .tbl th:nth-child(4) { width: 232px; }
+.ag-tbl .tbl td { height: 44px; padding-top: 4px; padding-bottom: 4px; }
+.ag-tbl .tbl .two > small { white-space: normal; line-height: 16px; }
+.ag-tbl .tbl .two > small.nd-why { color: var(--ink); }
+.ag-tbl .nd-acts { justify-content: flex-end; }
+.ag-role { margin-left: 8px; font-weight: 400; color: var(--ink3); }
+.btn.ag-fix { min-width: 112px; justify-content: center; }
+.ag-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@container page (max-width: 720px) {
+  .ag-tbl .tbl th:nth-child(2), .ag-tbl .tbl td:nth-child(2) { display: none; }
+  .ag-tbl .tbl th:nth-child(3) { width: 136px; }
+}
+
+/* ---------- one agent in the new version (board "Agents", 23 Dec 2026) ---------- */
+.ag-prof + .nd-card { margin-bottom: 16px; }
+.ag-tab.ag-split { display: grid; grid-template-columns: minmax(0, 1fr) 368px; gap: 16px; align-items: start; max-width: none; }
+.ag-side-l { min-width: 0; }
+.ag-all .rows > .r { gap: 12px; min-height: 52px; padding: 8px 12px 8px 16px; }
+.ag-all .r > .ic { flex: none; width: 16px; height: 16px; color: var(--ink3); }
+.ag-all .r > .chev { width: 14px; height: 14px; }
+.ag-all .two > span { font-size: 12px; color: var(--ink3); }
+.ag-all .two > small { font-size: 13px; line-height: 18px; color: var(--ink); white-space: normal; }
+.ag-all .cau .two > small { color: var(--cau); }
+@container page (max-width: 860px) { .ag-tab.ag-split { grid-template-columns: minmax(0, 1fr); } .ag-split > .ag-all { order: -1; } }
+/* menus as wide as their longest line, so none is cut */
+.pop.ag-menu:not(.as-sheet) { min-width: 248px; }
+.pop.ag-levels:not(.as-sheet) { min-width: 340px; }
+.pop.ag-notes-menu:not(.as-sheet) { min-width: 268px; }
+.rows > .r.ag-flag { align-items: flex-start; }
+.ag-flag .nd-acts { margin-top: 8px; overflow: visible; }
+.ag-acc { gap: 12px; }
+.ag-acc > .who { flex: 1; min-width: 0; }
+.ag-choice .two > span:first-child > .tag { margin-left: 4px; font-weight: 400; }
+.ag-own { flex-wrap: wrap; margin-top: 8px; overflow: visible !important; }
+.ag-own > code { padding: 6px 8px; border-radius: var(--r-check); background: var(--card); box-shadow: 0 0 0 1px var(--ring); font-family: inherit; font-size: 12px; color: var(--ink); white-space: nowrap; }
+@media (max-width: 640px) {
+  .ag-tabs.more-r { mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+  .ag-tabs.more-l { mask-image: linear-gradient(90deg, transparent, #000 40px); }
+  .ag-tabs.more-l.more-r { mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
+  .ag-all .rows > .r { min-height: 60px; }
+  .ag-all .two > span { font-size: 13px; }
+  .ag-all .two > small { font-size: 14px; line-height: 20px; }
+  .ag-own > code { padding: 12px; font-size: 13px; }
+}

@@ -5,5 +5,3 @@
 .ag-mpick > span:not(.chl) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-mpick > .ic { width: 16px; height: 16px; color: var(--ink3); flex: none; }
 .ag-mpick > .chl { margin-left: -2px; }
-/* the model line on an agent's page leads with its maker's logo, which keeps its size (agents.css lets that line's spans grow) */
-.ag-model > span.chl { flex: none; }

@@ -10,11 +10,15 @@
 import { icon } from '../icons.js';
 import { esc, plural, ago as ago0, dm, whenLong, sentence } from '../fmt.js';
 const ago = v => ago0(v).replace(/^1 days ago$/, '1 day ago');   // fmt.ago says "1 days ago"
-import { tag, btn, icbtn, card, empty, sk, skLines, toggle, kv, note, seg, avatar } from '../ui.js';
+import { tag, btn, icbtn, card, empty, sk, skLines, toggle, kv, note, avatar, saveBar } from '../ui.js';
 import { Count, arr } from './lib.js';
 import { agentState } from './box-lib.js';
-import { statusOf, modelName, providerName, agentHome, byteLen, pickPhoto, pickPicture } from './agents-lib.js';
-import { brandLogo } from '../cues.js';
+import { statusOf, agentHome, byteLen, pickPhoto, pickPicture } from './agents-lib.js';
+import { brandLogo, brandName } from '../cues.js';
+import { friendly } from './abilities-kit.js';
+import { agentNeed, runAgain } from './needs.js';
+import { setupWords } from './agents.js';
+import { problemCard, everything, readErrors, startReason } from './agents-all.js';
 
 const TABS = [['identity', 'Identity'], ['personality', 'Personality'], ['history', 'History'], ['abilities', 'Abilities'], ['sharing', 'Sharing'], ['access', 'Access']];
 const BUDGET = 24 * 1024;   // the instructions budget the boards show: more costs more on every message and is followed less well
@@ -43,34 +47,53 @@ export async function render(A, r, el, id) {
   const p = arr(profs, 'profiles').find(x => x.name === id) || A.profiles?.find(x => x.name === id) || { name: id };
   const c = { A, r, id, p, acc: accAll?.[id] || {}, admin: A.isAdmin(), get name() { return A.agentName(id); } };
   c.owner = c.admin || c.acc.access === 'owner' || A.level(id) === 'owner';
+  // why it needs you, in the words and with the repair the Agents page uses (needs.js, 23 Dec 2026); one that could not start
+  // also says the reason its own log gives
+  const hRow = arr(health, 'agents').find(x => x.agent === id), sRow = setup?.agents?.[id];
+  c.need = agentNeed(A, id, { eng: eng || null, health: hRow, setup: sRow, setupSay: setupWords(sRow?.failed).replace(/ Press Finish Setup to try again\.$/, '') });
+  if (tab === 'identity' && c.need?.tag === 'Could not start' && A.can('system/logs')) c.errors = await readErrors(A, id).catch(() => null);
+  if (!r.alive()) return;
 
   const headHtml = () => {
-    const st = statusOf(p, c.acc, arr(health, 'agents').find(x => x.agent === id), setup?.agents?.[id], eng === undefined ? null : agentState(eng)), sh = (c.acc.shared || []).length, ttl = A.agentTitle(id);
+    const st = c.need ? [c.need.tag, c.need.tone] : statusOf(p, c.acc, hRow, sRow, eng ? agentState(eng) : null), sh = (c.acc.shared || []).length, ttl = A.agentTitle(id);
     const line = ttl || '';
     const mine = !c.acc.owner || c.acc.owner.id === A.me.id || c.acc.owner.name === A.me.name;
     const who = `${mine ? 'Yours' : `Belongs to ${c.acc.owner.name}`}${sh ? `, shared with ${plural(sh, 'person', 'people')}` : ''}.`;
     return `<div class="ag-prof"><span class="ag-prof-av">${A.av(id, 48)}</span><div class="ag-prof-t"><div class="ag-prof-n"><h2>${esc(c.name)}</h2>${id === 'default' ? tag('Main agent', 'blue') : ''}${tag(st[0], st[1])}</div><p>${esc(line ? sentence(line) + ' ' : '')}${esc(who)}</p></div></div>`;
   };
   c.redrawHead = () => { el.querySelector('.ag-prof').outerHTML = headHtml(); A.crumb(c.name); const cb = bb.querySelector('.btn span'); if (cb) cb.textContent = 'Chat With ' + c.name; };
-  el.innerHTML = headHtml() + `<nav class="ag-tabs" aria-label="${esc(name)}">${TABS.map(([t, l]) => `<a href="${A.href('agents', 'profiles', id, t === 'identity' ? '' : t)}"${t === tab ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav><div class="ag-tab" id="ag-tab"></div>`;
+  // the problem and its repair stand on Identity, the tab that opens first; every tab shows the state in its tag
+  const trouble = tab === 'identity' ? problemCard(A, id, c.need, { job: hRow?.problems?.[0]?.job, reason: startReason(c.errors), canStart: c.owner && (c.admin || id !== 'default') }) : '';
+  el.innerHTML = headHtml() + trouble + `<nav class="ag-tabs" aria-label="${esc(name)}">${TABS.map(([t, l]) => `<a href="${A.href('agents', 'profiles', id, t === 'identity' ? '' : t)}"${t === tab ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav><div class="ag-tab" id="ag-tab"></div>`;
   const box = el.querySelector('#ag-tab');
   // on a phone the tab row scrolls: bring the open tab into view so it is never cut at the edge
-  { const nav = el.querySelector('.ag-tabs'), on = nav.querySelector('[aria-current]'); if (on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = Math.max(0, on.offsetLeft - nav.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2); }
+  { const nav = el.querySelector('.ag-tabs'), on = nav.querySelector('[aria-current]'); if (on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = Math.max(0, on.offsetLeft - nav.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2);
+    // a tab fades only on the side where more tabs wait
+    const cut = () => { nav.classList.toggle('more-l', nav.scrollLeft > 4); nav.classList.toggle('more-r', nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 4); }; cut(); nav.addEventListener('scroll', cut, { passive: true }); }
+  el.onclick = async e => {
+    const job = e.target.closest('[data-act="nd-run"]'); if (job) return runAgain(A, job);
+    const fin = e.target.closest('[data-act="nd-finish"]'); if (fin) { if (await A.act(fin, () => A.ui('/accounts/setup-agent', { body: { name: id } }), 'Setup finished.') !== undefined && r.alive()) A.go(location.hash); return; }
+    const go = e.target.closest('[data-act="nd-restart"]'); if (!go) return;
+    // the main agent runs the engine, so starting it stops every agent for a moment: that one asks first (as Agents running does)
+    if (id === 'default' && !await A.confirm({ title: `Restart ${c.name}?`, body: `${c.name} is the main agent and runs the engine, so every agent stops for one to three minutes and reconnects. Replies in progress finish first.`, yes: 'Restart All', danger: false })) return;
+    if (await A.act(go, () => A.ui('/agent/restart', { body: { agent: id } }), `${c.name} is starting. It answers in about a minute.`) !== undefined) setTimeout(() => r.alive() && A.go(location.hash), 5000);
+  };
   bb.querySelector('#ag-more').onclick = e => A.popover(e.currentTarget, [
     { label: 'Chat with it', icon: 'chat', href: A.href('chat', id) },
     ...(c.admin ? [{ label: 'Use it on the command line', icon: 'terminal', run: () => A.act(null, () => A.h('/profiles/active', 'default', { body: { name: id } }), `The command line now uses ${c.name}.`) }] : []),
     { label: 'Copy setup command', icon: 'copy', run: () => A.act(null, async () => { const j = await A.h(`/profiles/${enc(id)}/setup-command`, id); await navigator.clipboard.writeText(j.command); }, 'Setup command copied.') },
-    ...(id !== 'default' && c.owner ? ['-', { label: 'Delete', icon: 'trash', danger: true, run: () => remove(c) }] : []),
-  ]);
+    ...(id !== 'default' && c.owner ? ['-', { label: 'Delete', icon: 'trash', danger: true, run: async () => { if (await deleteAgent(A, id)) { A.agents = A.agents.filter(a => a !== id); A.go(A.href('agents', 'profiles')); } } }] : []),
+  ], { cls: 'ag-menu' });
   return ({ identity, personality, history, abilities, sharing, access })[tab](c, box);
 }
 
-async function remove(c) {
-  const { A, id } = c;
-  const v = await A.form({ title: `Delete ${c.name}?`, sub: `It goes to Recently deleted for 30 days, then for good. Type ${id} to confirm.`, fields: [{ name: 'n', label: 'Internal name', required: true, placeholder: id }], yes: 'Delete' });
-  if (!v) return;
-  if (v.n.trim() !== id) { A.toast(`That is not ${id}. Nothing was deleted.`, 'neg'); return; }
-  if (await A.act(null, () => A.h(`/profiles/${enc(id)}`, id, { method: 'DELETE' }), `${c.name} deleted. It stays in Recently deleted for 30 days.`) !== undefined) { A.agents = A.agents.filter(a => a !== id); A.go(A.href('agents', 'profiles')); }
+// the question before an agent is deleted, the same from its page and from the list: red, and off until its name is typed
+export async function deleteAgent(A, id) {
+  const name = A.agentName(id), ask = A.form({ title: `Delete ${name}?`, sub: `It goes to Recently deleted for 30 days, then for good. Type ${id} to confirm.`, fields: [{ name: 'n', label: 'Internal name', required: true, placeholder: id }], yes: 'Delete' });
+  const box = [...document.querySelectorAll('form.dialog')].pop(), yes = box.querySelector('[type="submit"]'), inp = box.querySelector('[name="n"]');
+  yes.className = 'btn btn-danger'; yes.disabled = true; inp.addEventListener('input', () => { yes.disabled = inp.value.trim() !== id; });
+  const v = await ask; if (!v || v.n.trim() !== id) return false;
+  return await A.act(null, () => A.h(`/profiles/${enc(id)}`, id, { method: 'DELETE' }), `${name} deleted. It stays in Recently deleted for 30 days.`) !== undefined;
 }
 const lock = text => note(esc(text), 'lock', 'grey');
 // a sticky foot with "N changes not saved.", Discard and Save
@@ -79,39 +102,35 @@ const saveFoot = (msg, dirty) => `<div class="ag-save"><span class="ag-save-t">$
 // ================================================================ Identity
 async function identity(c, box) {
   const { A, id, p } = c, may = A.mayEdit(id);
-  box.innerHTML = card(null, skLines(6));
-  A.css('agents-logos');
-  const [opts, cfg] = await Promise.all([A.g('/api/model/options').catch(() => null), A.h('/config', id).catch(() => null)]);
-  if (!c.r.alive()) return;
   const x = () => A.ids[id] || {};
   const start = { name: c.name, title: A.agentTitle(id), desc: p.description || '' }, cur = { ...start };
   const keys = ['name', 'title', 'desc'], changed = () => keys.filter(k => cur[k].trim() !== start[k].trim()).length;
   const taken = () => { const n = cur.name.trim().toLowerCase(); return n && A.agents.some(a => a !== id && A.agentName(a).toLowerCase() === n) ? `${cur.name.trim()} is taken. Pick another name.` : !n ? 'Give it a name.' : ''; };
-  const eff = cfg?.agent?.reasoning_effort, model = p.model || cfg?.model?.default || cfg?.model;
-  // round 9 (21 Dec 2026): the model line leads with its maker's logo, each sign-in app with its own (owner: "everything is text")
-  const mline = model ? `Model: ${modelName(typeof model === 'string' ? model : '', opts)}${eff ? `, ${eff} effort` : ''}${p.provider ? `, on the ${providerName(p.provider, opts)} account` : ''}.` : 'Model: the same as the main agent.';
   const fld = (n, l, v, o = '') => `<label class="field"><span>${l}</span><input class="input" name="${n}" value="${esc(v)}" autocomplete="off" ${o}${may ? '' : ' readonly'}><small class="field-msg"></small></label>`;
-  const draw = () => {
+  // the form on the left and everything it has on the right; on a phone what it has comes first (board "Agents", 23 Dec 2026)
+  const all = everything(A, id, c);
+  box.classList.add('ag-split'); box.innerHTML = '<div class="ag-side-l"></div>' + all.html; all.fill(box);
+  const left = box.querySelector('.ag-side-l'), form = document.createElement('div'); form.className = 'stack'; left.append(form);
+  const bar = saveBar(left, { save: save, discard: () => { Object.assign(cur, start); draw(); } });
+  function draw() {
     const xx = x();
-    box.innerHTML = card(`Who ${esc(c.name)} is.`, `<div class="form">
+    form.innerHTML = card(`Who ${esc(c.name)} is.`, `<div class="form">
       <div class="ag-photo-row"><span class="ag-photo big">${A.av(id, 64)}</span><span class="two"><span>Picture.</span>${may ? `<span class="ag-photo-acts">${btn(xx.avatar ? 'Pick a Picture' : 'Change Picture', { icon: 'image', cls: 'btn-sm', attrs: 'data-picture aria-haspopup="dialog"' })}${btn(xx.avatar ? 'Change Photo' : 'Upload Photo', { icon: 'upload', cls: 'btn-sm', attrs: 'data-photo' })}${xx.avatar ? btn('Remove Photo', { kind: 'ghost', cls: 'btn-sm', attrs: 'data-unphoto' }) : ''}</span>` : '<small>Only people who can edit it change the picture.</small>'}</span></div>
       <div class="ag-pair">${fld('name', 'Name', cur.name, 'maxlength="60"')}${fld('title', 'Title', cur.title, 'maxlength="80" placeholder="Chief of staff"')}</div>
       <label class="field"><span>Description</span><textarea class="input" name="desc" rows="3"${may ? '' : ' readonly'} placeholder="What it is for, in one or two sentences.">${esc(cur.desc)}</textarea>
         <span class="ag-desc-row">${p.description_auto && cur.desc === start.desc ? `<span class="ag-chip">${icon('sparkle')}<span>Written for you, check it.</span></span>` : '<small class="field-msg">People see this on its card. The agent reads it too.</small>'}${may ? `<button class="btn btn-sm btn-soft ag-tint" type="button" data-auto>${icon('sparkle')}<span>Write It for Me</span></button>` : ''}</span></label>
-      <div class="ag-model">${brandLogo(model ? [typeof model === 'string' ? model : '', p.provider] : '', 16, 'cpu')}<span>${esc(mline)}</span>${A.can('models') ? btn('Change', { cls: 'btn-sm', href: A.href('models') }) : ''}</div>
       </div>`)
       + `<details class="card ag-fold"><summary>${icon('right', 'chev')}<span>Advanced.</span></summary><div class="card-body">${kv([
         ['Internal name', `<span class="ag-code">${esc(id)}</span><small class="card-note">It never changes.</small>`],
         ['Folder', `<span class="ag-code">${esc(agentHome(A, id))}</span>`],
         ['Setup command', `<span class="ag-code" id="ag-setup">${c.admin ? '<button class="lnk-btn" type="button" data-setup>Show it</button>' : 'Admins see it.'}</span>`],
       ])}</div></details>`
-      + (may ? saveFoot(changed() ? `${Count(changed(), 'change')} not saved.` : 'No changes.', changed() && !taken()) : lock(`Only the owner and people who can edit ${c.name} change who it is.`));
-  };
+      + (may ? '' : lock(`Only people with full control and people who can edit ${c.name} change who it is.`));
+  }
   draw();
   const refoot = () => {
-    const n = changed(), t = taken(), f = box.querySelector('.ag-save'); if (!f) return;
-    f.querySelector('.ag-save-t').textContent = n ? `${Count(n, 'change')} not saved.` : 'No changes.';
-    f.querySelector('[data-save]').disabled = !n || !!t; f.querySelector('[data-discard]').disabled = !n;
+    const n = changed(), t = taken(); bar.set(!!n, `${Count(n, 'change')} not saved.`);
+    const sv = left.querySelector('.savebar [data-save]'); if (sv) sv.disabled = !!t;
     const nf = box.querySelector('[name="name"]').closest('.field'); nf.classList.toggle('bad', !!t); nf.querySelector('.field-msg').textContent = t;
   };
   box.oninput = e => { const n = e.target.name; if (keys.includes(n)) { cur[n] = e.target.value; refoot(); } };
@@ -134,17 +153,16 @@ async function identity(c, box) {
     }
     if (t.closest('[data-setup]')) { const j = await A.act(null, () => A.h(`/profiles/${enc(id)}/setup-command`, id)); if (j?.command) box.querySelector('#ag-setup').innerHTML = `${esc(j.command)} <button class="lnk-btn" type="button" data-copy="${esc(j.command)}">Copy</button>`; return; }
     const cp = t.closest('[data-copy]'); if (cp) { navigator.clipboard?.writeText(cp.dataset.copy); A.toast('Copied.'); return; }
-    if (t.closest('[data-discard]')) { Object.assign(cur, start); draw(); return; }
-    const sv = t.closest('[data-save]');
-    if (sv) {
-      const ok = await A.act(sv, async () => {
-        if (cur.name.trim() !== start.name.trim() || cur.title.trim() !== start.title.trim()) await A.ui('/identities/' + enc(id), { method: 'PUT', body: { name: cur.name.trim(), title: cur.title.trim() } });
-        if (cur.desc.trim() !== start.desc.trim()) await A.h(`/profiles/${enc(id)}/description`, id, { method: 'PUT', body: { description: cur.desc.trim() } });
-        A.ids = await A.ui('/identities').catch(() => A.ids); return true;
-      }, 'Saved.');
-      if (ok) { if (cur.desc.trim() !== start.desc.trim()) { p.description = cur.desc.trim(); p.description_auto = false; } Object.keys(start).forEach(k => { start[k] = cur[k] = cur[k].trim(); }); draw(); c.redrawHead(); }
-    }
   };
+  async function save() {
+    const ok = await A.act(null, async () => {
+      if (cur.name.trim() !== start.name.trim() || cur.title.trim() !== start.title.trim()) await A.ui('/identities/' + enc(id), { method: 'PUT', body: { name: cur.name.trim(), title: cur.title.trim() } });
+      if (cur.desc.trim() !== start.desc.trim()) await A.h(`/profiles/${enc(id)}/description`, id, { method: 'PUT', body: { description: cur.desc.trim() } });
+      A.ids = await A.ui('/identities').catch(() => A.ids); return true;
+    }, 'Saved.');
+    if (ok) { if (cur.desc.trim() !== start.desc.trim()) { p.description = cur.desc.trim(); p.description_auto = false; } Object.keys(start).forEach(k => { start[k] = cur[k] = cur[k].trim(); }); draw(); c.redrawHead(); }
+    return ok;
+  }
 }
 
 // ================================================================ Personality
@@ -165,7 +183,7 @@ async function personality(c, box) {
     box.innerHTML = `<div id="ag-warn">${warn()}</div>`
       + card(`How ${esc(c.name)} introduces itself.`, `<p class="ag-quote">${esc(il || `Its instructions do not start with who it is.`)}</p>${may ? `<div class="ag-row-end">${btn('Update How It Introduces Itself', { cls: 'btn-sm', attrs: 'data-intro' })}</div>` : ''}`)
       + card('Instructions.', `<textarea class="input ag-soul" name="soul" rows="18" spellcheck="false"${may ? '' : ' readonly'} aria-label="Instructions">${esc(cur)}</textarea>${may ? `<label class="field ag-why"><span>Why you changed it</span><input class="input" name="why" autocomplete="off" placeholder="For example: it should ask before it spends money."><small class="field-msg">Kept with the version in History.</small></label>` : ''}`, { right: sizeHtml() })
-      + (may ? saveFoot(footMsg(), cur !== saved) : lock(`Only the owner and people who can edit ${c.name} change its instructions.`));
+      + (may ? saveFoot(footMsg(), cur !== saved) : lock(`Only people with full control and people who can edit ${c.name} change its instructions.`));
   };
   draw();
   const refoot = () => {
@@ -214,13 +232,15 @@ async function history(c, box) {
       ...events.map(x => ({ at: x.at, html: `<div class="r"><span class="ag-date">${esc(dm(x.at))}</span><span class="two"><span>${esc(sentence(x.text || 'Put back'))}</span></span>${tag('Put back', 'grey')}</div>` }))].sort((a, b) => b.at - a.at);
     return card(`Changes ${esc(c.name)} made to itself.`, rows.length ? `<div class="rows">${rows.map(x => x.html).join('')}</div>` : empty(esc(`${c.name} has not changed itself.`), 'When it changes its own skills, schedules or settings, the change shows here with Undo.', 'pulse'), { flush: true, right: tag('Last 30 days', 'grey') });
   };
-  const waiting = () => !props.length ? card('Instructions waiting for approval.', `<p class="card-note ag-pad">${esc(`Nothing waits. When ${c.name} writes new instructions for itself, they wait here until ${decide ? 'you approve them' : 'the owner approves them'}.`)}</p>`, { flush: true }) : card('Instructions waiting for approval.', props.map(x => `<div class="ag-prop" data-p="${esc(x.id)}"><p>${esc(sentence(x.why || 'No reason given'))}</p><small class="card-note">${esc([x.by && `Written by ${x.by}`, x.at && whenLong(x.at)].filter(Boolean).join(', '))}.</small><div class="ag-ba" data-ba><div class="ag-ba-col"><span>Before</span><div class="ag-ba-box">${sk(80)}${sk(60)}</div></div><div class="ag-ba-col"><span>After</span><div class="ag-ba-box">${sk(70)}${sk(50)}</div></div></div>${decide ? `<div class="ag-row-end"><button class="btn btn-ghost" type="button" data-no>Decline</button><button class="btn btn-dark" type="button" data-yes>Approve</button></div>` : `<p class="card-note">The owner approves it.</p>`}</div>`).join(''), { right: tag(`${props.length} waiting`, 'cau') });
-  const disagree = () => h?._err ? '' : card('Disagreements.', flags.length ? `<div class="rows">${flags.map(f => `<div class="r ag-flag"><span class="icbox" data-tone="cau">${icon('warn')}</span><span class="two"><span>${esc(sentence(f.title))}</span><small>${esc(f.detail || '')}${(f.quotes || []).map(q => ` "${q.quote}" (${q.where === 'memory' ? 'in its memory' : 'in its instructions'}).`).join('')}</small></span></div>`).join('')}</div>`
+  const waiting = () => !props.length ? card('Instructions waiting for approval.', `<p class="card-note ag-pad">${esc(`Nothing waits. When ${c.name} writes new instructions for itself, they wait here until ${decide ? 'you approve them' : 'someone with full control approves them'}.`)}</p>`, { flush: true }) : card('Instructions waiting for approval.', props.map(x => `<div class="ag-prop" data-p="${esc(x.id)}"><p>${esc(sentence(x.why || 'No reason given'))}</p><small class="card-note">${esc([x.by && `Written by ${x.by}`, x.at && whenLong(x.at).replace(/^[TY]/, l => (x.by ? l.toLowerCase() : l))].filter(Boolean).join(', '))}.</small><div class="ag-ba" data-ba><div class="ag-ba-col"><span>Before</span><div class="ag-ba-box">${sk(80)}${sk(60)}</div></div><div class="ag-ba-col"><span>After</span><div class="ag-ba-box">${sk(70)}${sk(50)}</div></div></div>${decide ? `<div class="ag-row-end"><button class="btn btn-ghost" type="button" data-no>Decline</button><button class="btn btn-dark" type="button" data-yes>Approve</button></div>` : `<p class="card-note">Someone with full control approves it.</p>`}</div>`).join(''), { right: tag(`${props.length} waiting`, 'cau') });
+  // the two pages where the lines stand, so the wrong one can be taken out (Memory opens for admins and people with full control)
+  const places = f => { const w = (f.quotes || []).map(q => q.where), mem = c.owner && (!w.length || w.includes('memory')), per = !w.length || w.some(x => x !== 'memory'); return mem || per ? `<span class="nd-acts">${mem ? btn('Open Memory', { cls: 'btn-sm', href: A.href('agents', 'memory') + '?agent=' + enc(id) }) : ''}${per ? btn('Open Personality', { cls: 'btn-sm', href: A.href('agents', 'profiles', id, 'personality') }) : ''}</span>` : ''; };
+  const disagree = () => h?._err ? '' : card('Disagreements.', flags.length ? `<div class="rows">${flags.map(f => `<div class="r ag-flag"><span class="icbox" data-tone="cau">${icon('warn')}</span><span class="two"><span>${esc(sentence(f.title))}</span><small>${esc(f.detail || '')}${(f.quotes || []).map(q => ` "${q.quote}" (${q.where === 'memory' ? 'in its memory' : 'in its instructions'}).`).join('')}</small>${places(f)}</span></div>`).join('')}</div>`
     : `<p class="card-note ag-pad">No two instructions disagree. Its instructions and memory were checked${h?.checkedAt ? ', ' + esc(ago(h.checkedAt)) : ''}.</p>`, { flush: true, right: may ? `<button class="btn btn-sm" type="button" data-check${h?.checking ? ' disabled' : ''}>${h?.checking ? 'Checking.' : 'Check Again'}</button>` : '' });
   const versions = () => h?._err ? card('Versions.', `<p class="card-note">${esc(h._err.message)}</p>`) : card('Versions.', vers.length ? `<div class="rows ag-vers" role="listbox" aria-label="Versions">${vers.map((x, i) => `<button class="r" type="button" role="option" data-v="${x.v}" aria-selected="${pick === x.v}"><span class="ag-vn">${x.v}</span><span class="two"><span>${esc(sentence(x.why || 'Changed'))}</span><small>${esc([x.by, x.at && ago(x.at)].filter(Boolean).join(', '))}.</small></span>${i === 0 ? tag('Now', 'pos') : ''}</button>`).join('')}</div>`
     : empty('No versions yet.', 'Every saved change to its instructions becomes a version you can bring back.', 'note'), { flush: true });
   const draw = () => {
-    box.innerHTML = `<div class="two-col ag-hist"><div class="stack">${self()}${waiting()}${disagree()}</div><div class="stack">${versions()}<div id="ag-vdiff"></div></div></div>`;
+    box.innerHTML = `<div class="two-col ag-hist"><div class="stack">${waiting()}${disagree()}${self()}</div><div class="stack">${versions()}<div id="ag-vdiff"></div></div></div>`;
     loadBA();
   };
   const diffHtml = d => { const keep = new Set(); d.forEach((x, i) => { if (x[0] !== ' ') for (let k = i - 2; k <= i + 2; k++) keep.add(k); }); let out = '', gap = 0; const fl = () => { if (gap) out += `<div class="ag-dgap">${plural(gap, 'line')} the same.</div>`; gap = 0; };
@@ -269,6 +289,7 @@ const CAN = [
   ['image_gen', 'Make pictures.', 'Draws pictures with the picture model on Models.'],
   ['delegation', 'Hand work to helpers.', 'Starts short helper runs for parts of a job.'],
 ];
+const appName = n => brandName(n) || friendly(n);   // google-drive reads "Google Drive"
 const AP_STATE = { running: ['Running', 'pos', 'AdsPower is running.'], starting: ['Starting', 'blue', 'AdsPower is starting.'], 'signed-out': ['Signed out', 'cau', 'AdsPower is open but not signed in.'], off: ['Stopped', 'grey', 'AdsPower is closed on the AI box, so it cannot open profiles.'], missing: ['Not installed', 'grey', 'AdsPower is not installed on the AI box.'] };
 async function abilities(c, box) {
   const { A, id } = c;
@@ -292,12 +313,12 @@ async function abilities(c, box) {
   box.innerHTML = (admin ? '' : lock(`Only admins change what an agent may do. Ask an admin.`))
     + card(`What ${esc(c.name)} may do.`, can.length ? `<div class="rows">${can.map(([k, t, sub]) => swRow(t, sub, sets[k].enabled !== false, `data-ts="${k}"`)).join('')}</div>` : empty('The AI box did not list what it may do.', 'Try again in a minute.', 'sparkle'), { flush: true, right: '<span class="card-note">Admins change these.</span>' })
     + apCard()
-    + card('Sign-in apps.', apps.length ? `<div class="rows">${apps.map(x => `<div class="r">${brandLogo(x.name, 32, 'key')}<span class="two"><span>${esc(sentence(x.name))}</span><small>${esc(used(x.used))}</small></span>${toggle(x.on, `data-app="${esc(x.name)}"` + (admin ? '' : ' disabled'), x.name)}</div>`).join('')}</div>` : empty('No sign-in app is set up.', 'Apps that sign in for it, such as Gmail, show here once they are connected on Connections.', 'key', null, A.can('abilities/logins') ? `<div class="empty-act">${btn('Open Connections', { href: A.href('abilities', 'logins') })}</div>` : ''), { flush: true });
+    + card('Sign-in apps.', apps.length ? `<div class="rows">${apps.map(x => `<div class="r">${brandLogo(x.name, 32, 'key')}<span class="two"><span>${esc(sentence(appName(x.name)))}</span><small>${esc(used(x.used))}</small></span>${toggle(x.on, `data-app="${esc(x.name)}"` + (admin ? '' : ' disabled'), appName(x.name))}</div>`).join('')}</div>` : empty('No sign-in app is set up.', 'Apps that sign in for it, such as Gmail, show here once they are connected on Connections.', 'key', null, A.can('abilities/logins') ? `<div class="empty-act">${btn('Open Connections', { href: A.href('abilities', 'logins') })}</div>` : ''), { flush: true });
   box.onclick = async e => {
     if (e.target.closest('[data-apstart]')) { if (await A.act(e.target.closest('[data-apstart]'), () => A.ui(`/screens/${enc(id)}/adspower/start`, { body: {} }), 'AdsPower is starting.') !== undefined) abilities(c, box); return; }
     const sw = e.target.closest('.sw'); if (!sw || sw.disabled) return;
     const on = sw.getAttribute('aria-checked') !== 'true', k = sw.dataset.ab, app = sw.dataset.app, t = sw.dataset.ts;
-    const label = t ? CAN.find(x => x[0] === t)[1].replace(/\.$/, '').toLowerCase() : k ? d.abilities[k].label : app;
+    const label = t ? CAN.find(x => x[0] === t)[1].replace(/\.$/, '').toLowerCase() : k ? d.abilities[k].label : appName(app);
     if (on && (t === 'terminal' || k) && !await A.confirm({ title: t ? `Let ${c.name} ${label}?` : `Let ${c.name} use ${label}?`, body: k === 'adspower' ? ABIL_SAY.adspower : `${c.name} can do it in every chat from its next message. You can turn it off here at any time.`, yes: 'Turn On', no: 'Cancel', danger: false })) return;
     sw.setAttribute('aria-checked', on); sw.disabled = true;
     const ok = await A.act(null, () => t ? A.h('/tools/toolsets/' + enc(t), id, { method: 'PUT', body: { enabled: on } }) : A.ui('/optins', { method: 'PUT', body: k ? { agent: id, kind: k, on } : { agent: id, kind: 'app', name: app, on } }), `${on ? 'On' : 'Off'} for ${c.name}.${k === 'adspower' && on ? ' AdsPower starts within a minute.' : ''}`);
@@ -308,7 +329,9 @@ async function abilities(c, box) {
 }
 
 // ================================================================ Sharing
-const LEVEL = { chat: 'Can chat', edit: 'Can edit' };
+// the four levels in the words a person reads (23 Dec 2026); the server keeps its own: '' | chat | edit, and the one it belongs to
+const SHARE = { '': ['No access', (n, a) => `${n} cannot open ${a}.`], chat: ['Can chat', () => 'Chats with it and sees its answers.'], edit: ['Can edit', () => 'Also changes its name, instructions and abilities.'], full: ['Full control', () => 'Changes, shares and deletes it.'] };
+const LEVEL = { chat: SHARE.chat[0], edit: SHARE.edit[0] };
 async function sharing(c, box) {
   const { A, id } = c;
   box.innerHTML = card(null, skLines(5));
@@ -320,17 +343,18 @@ async function sharing(c, box) {
   const free = all.filter(p => !inList.has(p.id));
   const pname = p => p.name || p.username || p.id;
   const n = shared.length + (acc.owner ? 1 : 0);
-  box.innerHTML = (may ? '' : lock(`Only the owner and admins share ${c.name}.`))
+  box.innerHTML = (may ? '' : lock(`Only admins and people with full control share ${c.name}.`))
     + card(`Who can use ${esc(c.name)}.`, `<div class="rows">
       ${acc.canPrivate || acc.private ? `<div class="r"><span class="two"><span>Private.</span><small>${esc(acc.private ? `Only the people below see ${c.name}. Admins see that it exists, not what it says.` : `Everyone with access to aqeelOS can find ${c.name}. Turn this on to keep it to the people below.`)}</small></span>${toggle(acc.private, `data-private${may && acc.canPrivate ? '' : ' disabled'}`, 'Private')}</div>` : ''}
       ${may ? `<div class="r ag-add-row"><label class="search">${icon('search')}<input list="ag-people" name="who" placeholder="Add people by name" aria-label="Add people by name" autocomplete="off"></label><datalist id="ag-people">${free.map(p => `<option value="${esc(pname(p))}"></option>`).join('')}</datalist>
         <select class="input ag-lvl" name="lvl" aria-label="Level"><option value="chat">Can chat</option><option value="edit">Can edit</option></select>${btn('Add', { kind: 'dark', attrs: 'data-add' })}</div><div id="ag-nobody"></div>` : ''}
       </div>`, { flush: true })
     + card(`${n === 1 ? 'One person has' : Count(n, 'person', 'people') + ' have'} access.`, `<div class="rows">
-      ${acc.owner ? `<div class="r"><span class="who">${avatar(ownerId, pname(acc.owner), 32)}<span class="two"><span>${esc(pname(acc.owner))}${ownerId === A.me.id ? ' (you)' : ''}</span><small>Changes everything, shares it and deletes it.</small></span></span><span class="grow"></span>${tag('Owner', 'blue')}</div>` : ''}
-      ${shared.map(s => `<div class="r"><span class="who">${avatar(s.id, pname(s), 32)}<span class="two"><span>${esc(pname(s))}${s.id === A.me.id ? ' (you)' : ''}</span><small>${esc(s.level === 'edit' ? 'Chats with it and changes its name, instructions and abilities.' : 'Chats with it and sees its answers.')}</small></span></span><span class="grow"></span>${may ? `<button class="btn btn-sm" type="button" data-lvl="${esc(s.id)}" aria-haspopup="menu"><span>${LEVEL[s.level] || 'Can chat'}</span>${icon('down', 'chev')}</button>` : tag(LEVEL[s.level] || 'Can chat', 'grey')}</div>`).join('')}
-      </div>`, { flush: true })
-    + `<p class="card-note ag-explain">Can chat: talks to ${esc(c.name)} and sees its answers. Can edit: also changes its name, instructions and abilities. The owner also shares it, and deletes it.</p>`;
+      ${acc.owner ? `<div class="r"><span class="who">${avatar(ownerId, pname(acc.owner), 32)}<span class="two"><span>${esc(pname(acc.owner))}${ownerId === A.me.id ? ' (you)' : ''}</span><small>${SHARE.full[1]()}</small></span></span><span class="grow"></span>${tag('Full control', 'blue')}</div>` : ''}
+      ${shared.map(s => `<div class="r"><span class="who">${avatar(s.id, pname(s), 32)}<span class="two"><span>${esc(pname(s))}${s.id === A.me.id ? ' (you)' : ''}</span><small>${esc(s.level === 'edit' ? 'Chats with it and changes its name, instructions and abilities.' : SHARE.chat[1]())}</small></span></span><span class="grow"></span>${may ? `<button class="btn btn-sm" type="button" data-lvl="${esc(s.id)}" aria-haspopup="menu"><span>${LEVEL[s.level] || 'Can chat'}</span>${icon('down', 'chev')}</button>` : tag(LEVEL[s.level] || 'Can chat', 'grey')}</div>`).join('')}
+      </div>`, { flush: true });
+  // Add is off while the name is one nobody has; typing again turns it on
+  box.oninput = e => { if (e.target.name === 'who' && may) { box.querySelector('#ag-nobody').innerHTML = ''; box.querySelector('[data-add]').disabled = false; } };
   const put = (body, msg) => A.act(null, () => A.ui(`/agents/${enc(id)}/share`, { method: 'PUT', body }), msg).then(v => { if (v !== undefined) sharing(c, box).then(() => c.redrawHead()); });
   box.onclick = async e => {
     const t = e.target;
@@ -340,24 +364,28 @@ async function sharing(c, box) {
       const q = box.querySelector('[name="who"]').value.trim(), lvl = box.querySelector('[name="lvl"]').value, out = box.querySelector('#ag-nobody');
       if (!q) return;
       const p = free.find(x => [x.name, x.username, x.id].some(v => String(v || '').toLowerCase() === q.toLowerCase()));
-      if (!p) { out.innerHTML = `<div class="r ag-nobody"><span class="two"><span>${esc(`Nobody called ${q} is on aqeelOS yet.`)}</span><small>Invite them on People first, then share ${esc(c.name)} with them.</small></span>${A.can('system/people') ? btn('Open People', { cls: 'btn-sm', href: A.href('system', 'people') }) : ''}</div>`; return; }
+      if (!p) { out.innerHTML = `<div class="r ag-nobody"><span class="two"><span>${esc(`Nobody called ${q} is on aqeelOS yet.`)}</span><small>Invite them on People first, then share ${esc(c.name)} with them.</small></span>${A.can('system/people') ? btn('Open People', { cls: 'btn-sm', href: A.href('system', 'people') }) : ''}</div>`; t.closest('[data-add]').disabled = true; return; }
       return put({ user: p.id, level: lvl }, `${pname(p)} ${lvl === 'edit' ? 'can edit' : 'can chat with'} ${c.name}.`);
     }
     const lb = t.closest('[data-lvl]');
     if (lb) {
       const s = shared.find(x => x.id === lb.dataset.lvl), nm = pname(s);
-      A.popover(lb, [
-        { label: 'Can chat', on: s.level !== 'edit', run: () => put({ user: s.id, level: 'chat' }, `${nm} can chat with ${c.name}.`) },
-        { label: 'Can edit', on: s.level === 'edit', run: () => put({ user: s.id, level: 'edit' }, `${nm} can edit ${c.name}.`) },
-        { label: 'Make owner', run: async () => { if (await A.confirm({ title: `Make ${nm} the owner?`, body: `${nm} gets every right on ${c.name}, sharing and deleting too. ${acc.owner ? pname(acc.owner) + ' keeps Can edit.' : ''}`, yes: 'Make Owner', danger: false })) A.act(null, () => A.ui(`/agents/${enc(id)}/owner`, { method: 'PUT', body: { user: s.id } }), `${nm} owns ${c.name} now.`).then(v => { if (v !== undefined) sharing(c, box).then(() => c.redrawHead()); }); } },
-        '-', { label: 'Remove access', danger: true, run: () => put({ user: s.id, level: '' }, `${nm} no longer has access.`) },
-      ]);
+      const item = (k, run) => ({ label: SHARE[k][0], two: SHARE[k][1](nm, c.name), on: k === (s.level === 'edit' ? 'edit' : 'chat'), run });
+      const full = async () => {
+        const keeps = !acc.owner ? '' : ` ${ownerId === A.me.id ? 'You keep' : pname(acc.owner) + ' keeps'} Can\u00a0edit.`;
+        if (!await A.confirm({ title: `Give ${nm} full control of ${c.name}?`, body: `${nm} can then change, share and delete it.${keeps}`, yes: 'Give Full Control', danger: false })) return;
+        if (await A.act(null, () => A.ui(`/agents/${enc(id)}/owner`, { method: 'PUT', body: { user: s.id } }), `${nm} has full control of ${c.name} now.`) !== undefined) sharing(c, box).then(() => c.redrawHead());
+      };
+      A.popover(lb, [item('', () => put({ user: s.id, level: '' }, `${nm} no longer has access.`)), item('chat', () => put({ user: s.id, level: 'chat' }, `${nm} can chat with ${c.name}.`)),
+        item('edit', () => put({ user: s.id, level: 'edit' }, `${nm} can edit ${c.name}.`)), item('full', full)], { title: `What ${nm} may do.`, cls: 'ag-levels' });
     }
   };
 }
 
 // ================================================================ Access
-const ACC = [['none', 'No access'], ['viewer', 'Viewer'], ['editor', 'Editor'], ['manager', 'Manager']];
+// what one agent may do with another, in words a person reads; the server's levels stay none, viewer, editor and manager
+const ACC = [['none', 'No access', n => `It cannot see ${n}.`], ['viewer', 'Can read', () => 'Reads its chats and settings.'], ['editor', 'Can edit', () => 'Reads it and changes its instructions, skills and schedules.', 'Also changes its instructions, skills and schedules.'], ['manager', 'Full control', () => 'Changes, shares, starts and stops it.']];
+const OWN_CMD = 'sudo aqeelos agents enable';
 async function access(c, box) {
   const { A, id } = c;
   box.innerHTML = card(null, skLines(5));
@@ -368,24 +396,30 @@ async function access(c, box) {
   if (g._err && g._err.status === 403) { box.innerHTML = lock(`Only an admin or ${c.name}'s owner sees which agents may look after it.`); return; }
   if (g._err) { box.innerHTML = A.fail('the access levels', g._err); return; }
   const others = arr(g, 'agents'), ro = !c.admin;
-  const why = locks?.[id] || '', byAdmin = /^An admin locked/.test(why), t = trust?.[id] || {};
+  const why = String(locks?.[id] || '').replace(/^Its owner (?=isn)/, 'The person it belongs to ').replace(/^Its owner /, ''), byAdmin = /^An admin locked/.test(why), t = trust?.[id] || {};
   const mode = why ? 'safe' : t.trusted ? 'trusted' : 'own';
-  const radio = (v, ttl, s, dis) => `<label class="ag-choice${dis ? ' off' : ''}"><input type="radio" name="safety" value="${v}"${mode === v && !dis ? ' checked' : ''}${dis ? ' disabled' : ''}><span class="ag-radio" aria-hidden="true"></span><span class="two"><span>${ttl}</span><small>${s}</small></span></label>`;
-  box.innerHTML = card(`What the other agents may do with ${esc(c.name)}.`, others.length ? `<div class="rows">${others.map(a => `<div class="r ag-acc"><span class="who">${A.av(a.id, 32)}<span class="two"><span>${esc(A.agentName(a.id) || a.name)}</span><small>${esc(A.agentTitle(a.id))}</small></span></span><span class="grow"></span>${seg('acc-' + a.id, ACC, g.grants?.[a.id] || 'none', `What ${A.agentName(a.id)} may do`).replace('class="seg"', `class="seg ag-seg" data-to="${esc(a.id)}"${ro ? ' aria-disabled="true"' : ''}`)}</div>`).join('')}</div>`
+  // the choice that is set always shows as set; one that cannot be picked now is grey
+  const radio = (v, ttl, s, dis, more = '') => `<label class="ag-choice${dis && mode !== v ? ' off' : ''}"><input type="radio" name="safety" value="${v}"${mode === v ? ' checked' : dis ? ' disabled' : ''}><span class="ag-radio" aria-hidden="true"></span><span class="two"><span>${ttl}</span><small>${s}</small>${more}</span></label>`;
+  const lv = to => ACC.find(x => x[0] === (g.grants?.[to] || 'none')) || ACC[0];
+  const row = a => { const n = A.agentName(a.id) || a.name, l = lv(a.id), ttl = A.agentTitle(a.id); return `<div class="r ag-acc" data-row="${esc(a.id)}"><span class="who">${A.av(a.id, 32)}<span class="two"><span>${esc(n)}</span><small>${esc((ttl ? sentence(ttl) + ' ' : '') + l[2](c.name))}</small></span></span>${ro ? tag(l[1], 'grey') : `<button class="btn btn-sm" type="button" data-to="${esc(a.id)}" aria-haspopup="menu" aria-label="${esc(`What ${n} may do: ${l[1]}`)}"><span>${l[1]}</span>${icon('down', 'chev')}</button>`}</div>`; };
+  const ownWait = noUsers && mode === 'own';
+  box.innerHTML = card(`What the other agents may do with ${esc(c.name)}.`, others.length ? `<div class="rows">${others.map(row).join('')}</div>`
       : empty('There is no other agent yet.', 'When there is, choose here what it may do with this one.', 'users'), { flush: true, right: ro ? '<span class="card-note">Admins change these.</span>' : '' })
-    + card('What each level allows.', kv([['No access', `It cannot see ${esc(c.name)}.`], ['Viewer', 'Reads its chats and settings.'], ['Editor', 'Also changes its instructions, skills and schedules.'], ['Manager', 'Also starts it, stops it and shares it.']]))
     + (safety ? card('Safety.', `<div class="ag-choices col" role="radiogroup" aria-label="Safety">
         ${radio('safe', 'Safe tools only.', byAdmin || !why ? 'Terminal, files, code and computer use stay off on every channel.' : esc(why))}
-        ${radio('own', 'Its own user.', noUsers ? 'Turns on once <code>sudo aqeelos agents enable</code> has run on the AI box. Until then it is off.' : 'Terminal, files and code in its own folder on the AI box. It cannot reach other agents or keys.', noUsers)}
+        ${ownWait ? radio('own', `Its own user. ${tag('Not on yet', 'cau')}`, esc(`This is the choice for ${c.name}. It turns on once this command has run on the AI box. Until then ${c.name} has no terminal, files or code.`), false, `<span class="nd-acts ag-own"><code>${OWN_CMD}</code>${btn('Copy', { icon: 'copy', cls: 'btn-sm', attrs: `data-copy="${OWN_CMD}"` })}</span>`)
+          : radio('own', 'Its own user.', noUsers ? `Turns on once <code>${OWN_CMD}</code> has run on the AI box. Until then it is off.` : 'Terminal, files and code in its own folder on the AI box. It cannot reach other agents or keys.', noUsers)}
         ${radio('trusted', 'Trusted.', t.may ? 'It runs as the box\'s main user, so it can reach everything there: keys, sign-ins and other agents\' folders.' : 'Only agents of admins can be trusted. This one belongs to a member, so it always has its own user.', !t.may && !t.trusted)}
       </div>`) : '');
-  box.onclick = async e => {
-    const b = e.target.closest('.ag-seg [data-v]'); if (!b || ro) return;
-    const sg = b.closest('.ag-seg'), to = sg.dataset.to, level = b.dataset.v, prev = g.grants?.[to] || 'none';
-    if (level === prev) return;
-    sg.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-selected', x === b));
-    const ok = await A.act(null, () => A.ui('/agent-access', { body: { agent: id, to, level } }), `${A.agentName(to)}: ${ACC.find(x => x[0] === level)[1]}.`);
-    if (ok === undefined) sg.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-selected', x.dataset.v === prev)); else (g.grants = g.grants || {})[to] = level;
+  box.onclick = e => {
+    const cp = e.target.closest('[data-copy]'); if (cp) { e.preventDefault(); navigator.clipboard?.writeText(cp.dataset.copy); A.toast('Command copied.'); return; }
+    const b = e.target.closest('[data-to]'); if (!b || ro) return;
+    const to = b.dataset.to, prev = g.grants?.[to] || 'none', n = A.agentName(to);
+    A.popover(b, ACC.map(([level, label, say, also]) => ({ label, two: also || say(c.name), on: level === prev, run: async () => {
+      if (level === prev) return;
+      if (await A.act(null, () => A.ui('/agent-access', { body: { agent: id, to, level } }), `${n}: ${label}.`) === undefined) return;
+      (g.grants = g.grants || {})[to] = level; const o = others.find(x => x.id === to), at = box.querySelector(`[data-row="${CSS.escape(to)}"]`); if (o && at) at.outerHTML = row(o);
+    } })), { title: `What ${n} may do.`, cls: 'ag-levels' });
   };
   box.onchange = async e => {
     if (e.target.name !== 'safety') return;

@@ -18,13 +18,13 @@ test('the names these pages pass find the right maker, and the rest get a plain 
   assert.equal(brandLogo('someone-new', 16, false), '');
 });
 
-test('an agent\'s page: the model line and each sign-in app show their logo', () => {
+// 23 Dec 2026: the approved board "Agents" moved the model line into the card "Everything of <agent>.", whose nine rows all lead
+// with a line icon, so the maker's logo is no longer in it; the sign-in apps keep theirs
+test('an agent\'s page: the model is a row of what it has, and each sign-in app shows its logo', () => {
   const s = src('pages/agents-edit.js');
-  assert.match(s, /import \{ brandLogo \} from '\.\.\/cues\.js';/);
-  assert.match(s, /<div class="ag-model">\$\{brandLogo\(model \? \[typeof model === 'string' \? model : '', p\.provider\] : '', 16, 'cpu'\)\}/);
-  assert.doesNotMatch(s, /<div class="ag-model">\$\{icon\('cpu'\)\}/);
-  assert.match(s, /A\.css\('agents-logos'\);\n  const \[opts, cfg\]/);
-  assert.match(src('pages/agents-logos.css'), /\.ag-model > span\.chl \{ flex: none; \}/);
+  assert.match(s, /import \{ brandLogo, brandName \} from '\.\.\/cues\.js';/);
+  assert.doesNotMatch(s, /ag-model/);
+  assert.match(src('pages/agents-all.js'), /\['Model', 'cpu', true,/);
   assert.match(s, /\$\{apps\.map\(x => `<div class="r">\$\{brandLogo\(x\.name, 32, 'key'\)\}<span class="two">/);
 });
 
