@@ -84,3 +84,45 @@ test('one schedule: the repair stands with the reason, and nothing that was on t
   for (const x of ['Edit', 'Copy to another agent', 'Delete']) assert.ok(d.includes(`label: '${x}'`), x + ' is still in the menu');
   assert.match(d, /failed \? fixBtn\(f\[0\], true\)/);
 });
+
+test('Chat: a chat that waits or works says so in its row, in plain words', () => {
+  assert.equal(N.askWords('approve'), 'It needs your yes to run a command.');
+  assert.equal(N.askWords('secret', 'The Telegram token.'), 'It asks for a secret: The Telegram token.');
+  assert.equal(N.stepWords('Check the leads sheet', 3, 4, ''), 'Check the leads sheet, step 3 of 4.');
+  assert.equal(N.stepWords('', 0, 0, 'Read a Google Sheet.'), 'Read a Google Sheet.');
+  assert.equal(N.stepWords('', 0, 0, ''), 'It is thinking.');
+  const c = src('pages/chat.js');
+  assert.match(c, /const RANK = \{ you: 0, run: 1, '': 2 \};/, 'they stand first');
+  assert.match(c, /st === 'you' \? 'Needs you\.' : 'Working\.'/);
+  assert.match(c, /s\.said \? `\$\{A\.agentName\(s\.agent\)\}: \$\{s\.said\}`/, 'the last words stand under the title');
+  assert.match(src('frame.js'), /poll\('chatnow'/, 'the menu counts waiting chats on every page');
+});
+test('Chat: the message box keeps every setting it had, behind plus and "This chat."', () => {
+  const c = src('pages/chat-composer.js');
+  for (const x of ['Add Files or Pictures', 'Send a Secret', 'Dictate', 'Tools', 'Folder', 'Account limit', 'Model', 'How hard it thinks', 'Permission']) assert.ok(c.includes(`label: '${x}'`), x);
+  assert.match(c, /store\.set\(effortKey\(\), ef\.dataset\.e\);[^\n]*\.cx-mlist'\)\.innerHTML = draw\(/, 'the model row names the choice just made');
+  assert.match(c, /const setRow = h => \{ if \(h !== shownRow\)/, 'a repaint never swaps a button under a finger');
+  assert.match(src('pages/chat-thread.js'), /if \(html !== runShown\)/, 'Stop stays the same button while the time counts');
+  assert.doesNotMatch(src('pages/chat.css'), /\[data-rb=stop\] \{ display: none/, 'Stop is always in the strip on a phone');
+});
+test('Chat: a reply whose step failed says so in its last line', () => {
+  assert.match(src('pages/chat-thread.js'), /Finished, but \$\{r2\.failed\} \$\{r2\.failed === 1 \? 'step' : 'steps'\} failed\./);
+  assert.match(src('pages/chat-thread.js'), /failed: ai\.steps\.filter\(s => s\.failed\)\.length, model: ai\.model/, 'also right after it ran, not only after a reload');
+});
+
+test('Agents: a member never gets a repair button that leads nowhere, and reads who can repair it', () => {
+  const M = { ...A, isAdmin: () => false, me: { agents: { 'ads-bot': 'chat', 'support-desk': 'edit' } } };
+  const eng = st => ({ gateway_state: st, gateway_platforms: { telegram: { state: 'disconnected' } } });
+  const chat = N.agentNeed(M, 'ads-bot', { eng: eng('degraded') }), edit = N.agentNeed(M, 'support-desk', { eng: eng('degraded') });
+  assert.equal(chat.fix, null); assert.match(chat.say, /An admin can repair it\.$/);
+  assert.equal(edit.fix.label, 'Reconnect'); assert.doesNotMatch(edit.say, /admin/);
+  assert.equal(N.agentNeed(M, 'ads-bot', { eng: null }).fix.label, 'Try Again', 'asking again is open to everyone');
+  const slow = N.agentNeed(M, 'support-desk', { eng: { gateway_state: 'degraded', gateway_platforms: {} } });
+  assert.equal(slow.fix, null, "a member's Health page does not show the engine");
+});
+
+test('Chat on a phone: the send arrow shows in dark mode and a message never covers the text field', () => {
+  const css = src('pages/chat.css');
+  assert.match(css, /html\.dark \.cx-send\.dark \{ color: #0b1020; \}/);
+  assert.match(css, /html\.cx-thread \.toasts \{ top: calc\(64px \+ env\(safe-area-inset-top\)\); bottom: auto; \}/);
+});

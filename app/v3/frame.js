@@ -557,4 +557,6 @@ export async function startFrame() {
   poll('bell', loadBell, 60000, 900);
   poll('banners', async () => { await checkBanners(); paintAccount(); }, 120000, 1200);
   poll('board', checkBoard, 300000, 400);
+  // chats that wait for your answer count on Chat on every page, not only after Chat was opened
+  if (A.can('chat')) poll('chatnow', async () => { const m = await import('./pages/needs.js'); await m.chatsNow(A); }, 30000, 500);
 }

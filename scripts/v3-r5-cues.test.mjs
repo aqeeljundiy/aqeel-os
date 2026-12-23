@@ -84,7 +84,8 @@ test('the chat list can be made wider, and every chat shows its channel logo', (
   const c = src('pages/chat.js');
   assert.match(c, /class="cx-grip" role="separator"/);
   assert.match(c, /Math\.max\(240, Math\.min\(480,/);
-  assert.match(c, /kind === 'web' \? A\.av\(s\.agent, 32\) : kind \? chLogo\(kind, 32\)/);
+  // 23 Dec 2026, the approved boards: the agent's picture on every chat, the app's logo on its corner
+  assert.match(c, /class="cx-badge">\$\{A\.av\(s\.agent, 32\)\}\$\{chLogo\(kind, 16\)/);
 });
 
 test('state words name the part that is down, and the account button shows only the person', () => {

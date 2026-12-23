@@ -11,9 +11,10 @@ import { esc, when, sentence, n0, plural, listWords } from '../fmt.js';
 import { plainTitle } from './chat-people.js';
 import { empty, preCard } from '../ui.js';
 import { chLogo, kindOf, kindName } from '../cues.js';
-import { AUTO, srcName, listMenu, menu, row, ring, cssReady } from './chat-ui.js';
+import { AUTO, srcName, listMenu, menu, row, ring, cssReady, stepInfo } from './chat-ui.js';
+import { chatsNow, askWords, stepWords } from './needs.js';
 import { keep } from '../snap.js';
-import { openChat, LIVE, prefetchChat } from './chat-thread.js';
+import { openChat, LIVE, liveSay, prefetchChat } from './chat-thread.js';
 import { openScreen, screenContext } from './chat-screen.js';
 import { renderManage } from './chat-manage.js';
 
@@ -26,6 +27,17 @@ const KD = /^kirimdev-[a-f0-9]{64}$/;
 let NAMES = null, namesAt = 0;
 const kdNames = async A => { if (!A.isAdmin()) return {}; if (NAMES && Date.now() - namesAt < 120e3) return NAMES; NAMES = (await A.ui('/kirimdev', { q: { names: '1' } }).catch(() => null))?.names || NAMES || {}; namesAt = Date.now(); return NAMES; };
 const pinned = () => ls.get('aq3-pinned', []);
+// the new version (board "05 Before and After", 23 Dec 2026): under each title the agent's last words, asked for again only when
+// the chat has new messages; and which of your chats work or wait, from the box (the same answer as the menu's number)
+const LAST = new Map(); let NOW = new Map();
+const lastWords = async (A, a, rows) => {
+  const ask = rows.filter(s => LAST.get(a + '|' + s.id)?.n !== (s.message_count ?? s.last_active)).slice(0, 80);
+  const r = ask.length ? await A.ui('/chat/last', { body: { agent: a, sids: ask.map(s => s.id) } }).catch(() => null) : null;
+  if (r?.last) for (const s of ask) LAST.set(a + '|' + s.id, { n: s.message_count ?? s.last_active, t: r.last[s.id] || '' });
+  for (const s of rows) s.said = LAST.get(a + '|' + s.id)?.t || s.said || '';
+  return !!r?.last;
+};
+const loadNow = async A => { const l = await chatsNow(A); if (l) NOW = new Map(l.map(x => [x.agent + '|' + x.sid, x])); return !!l; };
 const seen = () => ls.get('aq3-seen', {});
 
 // what you can do to a chat, from its row, its menu or Manage chats
@@ -131,9 +143,14 @@ export async function render(A, r, el) {
 
   // ---------- the list ----------
   const rowOf = (ag, id) => (S.rows || []).find(x => x.agent === ag && x.id === id);
+  // what a chat does right now: from this page's own reply, else from the box
+  const doing = s => {
+    const k = s.agent + '|' + s.id, C = LIVE.get(k), mine = liveSay(C); if (mine) return mine;
+    const n = NOW.get(k); if (!n || (C && !C.run)) return null;
+    return n.state === 'you' ? { state: 'you', say: askWords(n.ask, n.label) } : { state: 'run', say: stepWords(n.now, n.step, n.total, n.tool ? stepInfo(n.tool).name : '') };
+  };
   const stateOf = s => {
-    const C = LIVE.get(s.agent + '|' + s.id);
-    if (C?.run && !C.run.done) return C.run.ai?.approval && !C.run.ai.approval.resolved ? 'you' : 'run';
+    const d = doing(s); if (d) return d.state;
     return s.is_active && Date.now() / 1000 - (s.last_active || 0) < 180 ? 'run' : '';
   };
   // round 3: no source tile (it was the same globe on every row); a chat from another channel says so in its subline
@@ -143,16 +160,18 @@ export async function render(A, r, el) {
     const sn = seen()[k], unread = sn != null && s.message_count > sn && !cur ? s.message_count - sn : 0;
     const kind = kindOf(s.source || 'web');
     const via = s.source === 'kirimdev' ? ' on Kirimdev WhatsApp' : WEB.includes(s.source || 'web') ? ' in this app' : kind && kind !== 'email' ? ' on ' + kindName(kind) : kind === 'email' ? ' by email' : ' on ' + srcName(s.source);
-    const sub = s.person ? `${s.person}'s chat with ${A.agentName(s.agent)}` : `${A.agentName(s.agent)}${st === 'you' ? ', waiting for you' : AUTO.includes(s.source) ? (S.scope !== 'runs' ? ', scheduled run' : '') : via}${s.kd && !s.kd.name && s.kd.phone ? '. No name saved yet' : ''}`;
-    // a chat in this app shows its agent's picture (a column of identical web tiles said nothing); another app's chat its logo
-    const logo = AUTO.includes(s.source) ? `<span class="cx-src">${icon('calendar')}</span>` : kind === 'web' ? A.av(s.agent, 32) : kind ? chLogo(kind, 32) : `<span class="cx-src">${icon('chat')}</span>`;
+    const d = st && doing(s);
+    const sub = d ? d.say : s.person ? `${s.person}'s chat with ${A.agentName(s.agent)}` : s.said ? `${A.agentName(s.agent)}: ${s.said}` : `${A.agentName(s.agent)}${AUTO.includes(s.source) ? (S.scope !== 'runs' ? ', scheduled run' : '') : via}${s.kd && !s.kd.name && s.kd.phone ? '. No name saved yet' : ''}`;
+    // every chat shows its agent's picture; one from another app has that app's logo on the picture's corner
+    const logo = AUTO.includes(s.source) ? `<span class="cx-src">${icon('calendar')}</span>` : kind === 'web' || !kind ? A.av(s.agent, 32) : `<span class="cx-badge">${A.av(s.agent, 32)}${chLogo(kind, 16).replace('class="chl', 'class="chl sm')}</span>`;
     // round 7 (board "R7 Chat Row"): the time sits top right, beside the title; the unread count (or the working ring, the key,
     // the pin) sits under it, beside the agent's name. On a computer ⋯ takes the time's place on hover; on a phone, press and hold.
     const mark = st === 'run' ? ring(14) : st === 'you' ? `<span class="cx-mk cau">${icon('key')}</span>` : unread ? `<span class="cx-unread num">${unread}</span>` : pin ? `<span class="cx-mk">${icon('star')}</span>` : '';
     if (renaming === k) return `<div class="cx-ren" data-k="${esc(k)}"><input class="input" value="${esc(s.title || '')}" aria-label="New name for this chat" spellcheck="false"><small>Enter saves, Esc cancels.</small></div>`;
-    return `<div class="cx-row${cur ? ' on' : ''}" data-k="${esc(k)}"><a class="cx-ra" href="${A.href('chat', s.agent, s.id)}"${cur ? ' aria-current="page"' : ''}>${logo}<span class="cx-rt"><span class="cx-r1"><span class="cx-title">${esc(titleOf(s))}</span><span class="num cx-when${st === 'run' ? ' now' : ''}">${st === 'run' ? 'Now' : esc(when(s.last_active || s.started_at))}</span></span><span class="cx-r2"><span>${esc(sub)}</span><span class="cx-rm">${mark}</span></span></span></a><button class="icbtn cx-rmore" type="button" data-more aria-label="More for ${esc(titleOf(s))}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></div>`;
+    return `<div class="cx-row${cur ? ' on' : ''}${st ? ' is-' + st : ''}" data-k="${esc(k)}"><a class="cx-ra" href="${A.href('chat', s.agent, s.id)}"${cur ? ' aria-current="page"' : ''}>${logo}<span class="cx-rt"><span class="cx-r1"><span class="cx-title">${esc(titleOf(s))}</span><span class="num cx-when${st === 'run' ? ' now' : ''}">${st === 'run' ? 'Now' : esc(when(s.last_active || s.started_at))}</span></span><span class="cx-r2"><span>${esc(sub)}</span><span class="cx-rm">${mark}</span></span></span></a><button class="icbtn cx-rmore" type="button" data-more aria-label="More for ${esc(titleOf(s))}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></div>`;
   };
   const group = s => {
+    const st = stateOf(s); if (st) return st === 'you' ? 'Needs you.' : 'Working.';
     if (pinned().includes(s.agent + '|' + s.id)) return 'Pinned.';
     const t0 = new Date(); t0.setHours(0, 0, 0, 0);
     const d = new Date((s.last_active || s.started_at || 0) * 1000); d.setHours(0, 0, 0, 0);
@@ -167,7 +186,18 @@ export async function render(A, r, el) {
     o.hidden = false;
     o.innerHTML = `${A.av(S.who, 20)}<span class="cx-only-t">Only ${esc(nm)}'s ${n > 0 ? plural(n, kindWord()) : kindWord() + 's'}.</span><button class="cx-all" type="button" data-l="all">Show All Agents</button>`;
   };
+  // chats that wait for you stand first, then the ones at work, then the pinned ones and the days
+  const RANK = { you: 0, run: 1, '': 2 };
+  let drawn = '';
+  const states = () => (S.rows || []).map(s => stateOf(s)).join();
+  // while something works, only its line changes; the list is drawn again when a chat starts, ends or waits
+  const stepTick = () => {
+    if (!S.rows || renaming || document.hidden) return;
+    if (states() !== drawn) { drawList(); return; }
+    rowsEl.querySelectorAll('.cx-row.is-run, .cx-row.is-you').forEach(n => { const s = rowFor(n), d = s && doing(s), t = n.querySelector('.cx-r2 > span'); if (d && t && t.textContent !== d.say) t.textContent = d.say; });
+  };
   const drawList = () => {
+    drawn = states();
     root.querySelector('#cx-total').textContent = S.rows ? n0(S.totals) : '';
     // Manage chats holds every agent's chats: with the list on one agent, its words say so, so the total is not read as that agent's
     root.querySelector('#cx-lf-t').textContent = S.who ? "Manage every agent's chats" : 'Manage chats';
@@ -177,7 +207,7 @@ export async function render(A, r, el) {
     const q = S.q.trim().toLowerCase();
     const pins = pinned();
     const rows = S.rows.filter(s => (!S.who || s.agent === S.who) && (!q || (titleOf(s) + ' ' + A.agentName(s.agent)).toLowerCase().includes(q)))
-      .sort((a, b) => { const pa = pins.indexOf(a.agent + '|' + a.id), pb = pins.indexOf(b.agent + '|' + b.id); if (pa >= 0 || pb >= 0) return (pa < 0 ? 1e9 : pa) - (pb < 0 ? 1e9 : pb); return (b.last_active || b.started_at || 0) - (a.last_active || a.started_at || 0); });
+      .sort((a, b) => { const ra = RANK[stateOf(a)], rb = RANK[stateOf(b)]; if (ra !== rb) return ra - rb; const pa = pins.indexOf(a.agent + '|' + a.id), pb = pins.indexOf(b.agent + '|' + b.id); if (pa >= 0 || pb >= 0) return (pa < 0 ? 1e9 : pa) - (pb < 0 ? 1e9 : pb); return (b.last_active || b.started_at || 0) - (a.last_active || a.started_at || 0); });
     if (!rows.length && S.who && !q) {
       const nm = esc(A.agentName(S.who)), runs = S.scope === 'runs';
       rowsEl.innerHTML = waitLine() + `<div class="cx-lempty">${empty(runs ? `${nm} has no scheduled runs yet.` : `${nm} has no chats yet.`, runs ? `Runs that ${nm}'s schedules open show here.` : 'Start one with New chat.', runs ? 'calendar' : 'chat', '', `<button class="btn" type="button" data-l="all">Show All Agents</button>`)}</div>`;
@@ -211,7 +241,8 @@ export async function render(A, r, el) {
     const w = S.wait = { n: A.agents.length, done: 0, left: A.agents.length, failed: [], show: false, kept: fromKept };
     const t = shown && setTimeout(() => { if (S.wait === w && w.left) { w.show = true; if (!renaming) drawList(); } }, 600);
     if (shown) drawList();
-    const totals = {}, namesP = kdNames(A);
+    const totals = {}, namesP = kdNames(A), saids = [];
+    const nowP = loadNow(A);
     let err = null;
     await Promise.all(A.agents.map(a => A.h('/sessions', a, { q }).then(async j => {
       const names = await namesP;
@@ -219,7 +250,9 @@ export async function render(A, r, el) {
       for (const s of got) if (KD.test(s.title || '')) { s.kd = names[s.agent]?.[s.title] || {}; s.source = 'kirimdev'; }
       totals[a] = j.total ?? got.length;
       if (!r.alive() || S.wait !== w || S.scope !== scope) return;
+      for (const s of got) s.said = LAST.get(a + '|' + s.id)?.t || (S.rows || []).find(x => x.agent === a && x.id === s.id)?.said || '';
       S.rows = (S.rows || []).filter(s => s.agent !== a).concat(got);
+      saids.push(lastWords(A, a, got));
     }).catch(e => { err = e; w.failed.push(a); }).finally(() => {
       w.done++; w.left--;
       if (!r.alive() || S.wait !== w || S.scope !== scope) return;
@@ -234,13 +267,16 @@ export async function render(A, r, el) {
     // an agent that is gone keeps no chats in the list
     S.rows = S.rows.filter(s => A.agents.includes(s.agent));
     for (const a of w.failed) delete S.per[a];   // no answer, no number
-    if (!w.failed.length) kept.set(key, { rows: S.rows, totals: S.totals });
+    const save = () => { if (!w.failed.length) kept.set(key, { rows: S.rows, totals: S.totals }); };
+    save();
     if (!w.failed.length) kept.set('per:' + scope, S.per);
     if (!renaming) drawList();
-    A.setCount('chat', S.rows.filter(s => stateOf(s) === 'you').length, true);
+    // the last words and what works now come after the rows, so the list never waits for them
+    Promise.all([nowP, ...saids]).then(() => { if (!r.alive() || S.wait !== w || S.scope !== scope) return; save(); if (!renaming) drawList(); });
     if (sid) { const s = rowOf(agent, sid); if (s) { const m = seen(); m[agent + '|' + sid] = s.message_count; ls.set('aq3-seen', m); setCrumb(); } }
   };
   const tick = setInterval(() => { if (document.visibilityState === 'visible') loadList(false); }, 20000);
+  const steps = setInterval(stepTick, 1500);
 
   // ---------- list clicks: scopes, refresh, row menus, renaming in place ----------
   const actions = chatActions(A, {
@@ -383,7 +419,7 @@ export async function render(A, r, el) {
   if (!S.rows || Date.now() - S.at > 5000) loadList(); else setTimeout(loadList, 400);
 
   return () => {
-    clearInterval(tick); clearTimeout(S.lt); chat && chat.leave(); screenContext(null);
+    clearInterval(tick); clearInterval(steps); clearTimeout(S.lt); chat && chat.leave(); screenContext(null);
     A.commands = (A.commands || []).filter(c => c !== useMine);
     const cr = document.querySelector('#crumb'); if (cr) { cr.onclick = null; cr.removeAttribute('title'); }
     // a hop to another chat keeps the layout; leaving Chat drops it only when the next page clears this one (app.js swapNow)

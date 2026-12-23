@@ -60,7 +60,9 @@ test('round 4 audit: composer note, account menu, counts, peek, Maintenance, Con
   const comp = src('pages/chat-composer.js'), css = src('pages/chat.css');
   assert.match(comp, /mNote = m\?\.out \? 'Signed out' : ''/, 'the signed-out note is its own tag');
   assert.match(css, /\.cx-note \{ flex: none;/, 'the note never shrinks');
-  assert.match(css, /@container cxc \(max-width: 340px\) \{ \.cx-pick\[data-c=effort\] \{ display: none; \} \}/, '"Thinks high" stays at 768');
+  // 23 Dec 2026, the approved boards: one picker names the model and how hard it thinks, so neither can disappear alone
+  assert.match(comp, /const full = mNote \? mName : mName \+ effortWord\(\);/, 'how hard it thinks stands with the model at every width');
+  assert.doesNotMatch(css, /data-c=effort/);
   assert.match(src('frame.js'), /\{ label: 'Health', icon: 'pulse', note: A\._healthN \? \(A\._healthN === 1 \? 'One needs you'/);
   assert.match(src('app.js'), /sessionStorage\.getItem\('aq3-counts'\)/, 'menu counts paint on the first paint');
   assert.match(src('frame.js'), /poll\('board', checkBoard, 300000, 400\);/);

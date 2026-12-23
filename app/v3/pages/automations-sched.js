@@ -83,7 +83,7 @@ async function details(A, r, el, agent, id) {
   const draw = () => {
     const resC = `<div class="card"><div class="card-head"><h3>Last result.</h3>${j.state === 'running' ? tag('Running', 'blue') : !j.last_run_at ? tag('Not run yet', 'grey') : failed ? tag('Failed', 'neg') : tag('Sent', 'pos')}</div>
           <div class="card-body" id="sd-last">${j.last_run_at ? last('', runs[0]?.id) : `<p class="au-txt muted">It has not run yet. The first run is ${esc(j.next_run_at ? dayWord(j.next_run_at) : 'not set')}.</p>${may ? `<div class="au-acts">${btn('Run Now', { icon: 'play', act: 'run' })}</div>` : ''}`}</div></div>`;
-    const runC = `<div class="card"><div class="card-head"><h3>Recent runs.</h3>${runs.length ? `<span class="card-note">${wordsLow(runs.length)} kept</span>` : ''}</div>
+    const runC = `<div class="card"><div class="card-head"><h3>Recent runs.</h3>${runs.length ? `<span class="card-note">${words(runs.length)} kept</span>` : ''}</div>
           ${runs.length ? `<div>${runs.slice(0, 6).map(x => `<div class="au-row"><span class="two"><span>${esc(dayWord(runTs(x) * 1000, true))}</span></span><span class="num">${x.cost ? money(x.cost) : ''}</span>${x.active ? tag('Running', 'blue') : x.end === 'error' || x.end === 'failed' ? tag('Failed', 'neg') : tag('Sent', 'pos')}</div>`).join('')}</div>` : `<div class="card-body"><p class="au-txt muted">No runs kept yet.</p></div>`}</div>`;
     const whereC = `<div class="card"><div class="card-head"><h3>When and where.</h3>${isOn(j) ? tag('On', 'pos') : tag('Paused', 'grey')}</div>${kvCard(where)}</div>`;
     const foot = `<p class="au-foot">Belongs to ${esc(A.agentName(agent))}${bracketOf(j.name) || info.meta?.[key(j)]?.folder ? `, in the folder ${esc(folderOf(j, info))}` : ''}.</p>`;

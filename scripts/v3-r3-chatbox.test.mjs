@@ -30,7 +30,10 @@ test('composer menu: Dictate is a microphone, the drop hint is for a mouse only,
   const js = src('chat-composer.js');
   assert.doesNotMatch(js, /Dictate[^\n]*icon\('pulse'\)|'Dictate', icon: 'pulse'/);
   assert.match(js, /\{ label: 'Dictate', icon: 'mic', run: dictate \}/);
-  assert.match(js, /matchMedia\('\(pointer: fine\)'\)\.matches \? \['-', \{ label: 'Paste or drop files here too'/);
+  // 23 Dec 2026, the approved boards: the hint left the menu; it stands once, in the line under the box, which a phone does not show
+  assert.doesNotMatch(js, /label: 'Paste or drop files here too'/);
+  assert.match(js, /class="cx-hint">[^\n]*Paste or drop pictures and files/);
+  assert.match(src('chat.css'), /@media \(max-width: 640px\)[\s\S]*\.cx-hint \{ display: none; \}/);
   assert.match(src('chat.css'), /\.cx-menu\.as-sheet::before \{ content: ""/);
 });
 

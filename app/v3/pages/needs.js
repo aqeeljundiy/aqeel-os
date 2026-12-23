@@ -52,10 +52,16 @@ const restart = (A, id) => (A.isAdmin() ? { label: 'Restart', act: 'nd-restart',
 
 // why one agent needs you, or null: { tag, tone, say, fix }. eng is its raw /status, health its row of /ui/health/agents,
 // setup its row of /ui/agent-setup with the words for it
-export function agentNeed(A, id, { eng, health, setup, setupSay }) {
+// someone the agent is only shared with for chatting cannot repair it: they read who can, and get no button that leads nowhere
+export function agentNeed(A, id, x) {
+  const n = needOf(A, id, x); if (!n) return n;
+  if (n.fix?.act !== 'nd-ask' && !A.isAdmin() && !['edit', 'owner'].includes(A.me?.agents?.[id])) n.fix = null;
+  return n.fix || A.isAdmin() ? n : { ...n, say: n.say + ' An admin can repair it.' };
+}
+function needOf(A, id, { eng, health, setup, setupSay }) {
   const s = agentState(eng), probs = health?.problems || [];
   // what else is wrong with it, so one reason never hides another
-  const more = n => (n > 0 && A.can('system/health') ? ` ${cap(wordsLow(n))} more ${n === 1 ? 'problem is' : 'problems are'} on Health.` : '');
+  const more = n => (n > 0 && A.isAdmin() ? ` ${cap(wordsLow(n))} more ${n === 1 ? 'problem is' : 'problems are'} on Health.` : '');
   if (s.needs && !s.run) {
     if (!eng) return { tag: 'Not answering', tone: 'neg', say: 'It does not answer.', fix: { label: 'Try Again', act: 'nd-ask', attrs: `data-retry="${esc(id)}"` } };
     if (s.label === 'Could not start') return { tag: s.label, tone: 'neg', say: 'It cannot start, so nobody can chat with it. Its log says why.' + more(probs.length), fix: A.can('system/logs') ? { label: 'Open the Log', href: A.href('system', 'logs', id) } : null };
@@ -67,7 +73,7 @@ export function agentNeed(A, id, { eng, health, setup, setupSay }) {
     if (raw.length) return { tag: raw.length === 1 ? `${cap(platformName(raw[0]))} is down` : s.label, tone: 'cau',
       say: `${off.length === 1 ? off[0] : off.slice(0, -1).join(', ') + ' and ' + off[off.length - 1]} ${off.length === 1 ? 'is' : 'are'} not connected, so messages sent there get no answer.` + more(probs.filter(p => p.kind !== 'channel').length),
       fix: /^(api_server|webhook)$/.test(raw[0]) ? restart(A, id) : reconnect(A, id, raw[0]) };
-    return { tag: s.label, tone: 'cau', say: 'It runs, but its engine reports trouble.', fix: A.can('system/health') ? { label: 'Open Health', href: A.href('system', 'health') } : null };
+    return { tag: s.label, tone: 'cau', say: 'It runs, but its engine reports trouble.', fix: A.isAdmin() ? { label: 'Open Health', href: A.href('system', 'health') } : null };
   }
   const p = probs[0]; if (!p) return null;
   const rest = more(probs.length - 1);
@@ -79,7 +85,7 @@ export function agentNeed(A, id, { eng, health, setup, setupSay }) {
     return { tag: p.channel?.needs_link ? `${n} logged out` : `${n} is down`, tone: 'cau', say: `${n} is ${p.channel?.needs_link ? 'logged out' : 'not connected'}, so messages sent there get no answer.` + rest, fix: reconnect(A, id, pf) };
   }
   if (p.kind === 'signin') return { tag: 'Needs sign-in', tone: 'cau', say: `${dot(cap(p.title))} ${dot(p.text)}`.trim() + rest, fix: A.can('abilities/logins') ? { label: 'Sign In', href: A.href('abilities', 'logins') } : null };
-  return { tag: 'Has a problem', tone: 'cau', say: dot(bare(p.title)) + rest, fix: A.can('system/health') ? { label: 'Open Health', href: A.href('system', 'health') } : null };
+  return { tag: 'Has a problem', tone: 'cau', say: dot(bare(p.title)) + rest, fix: A.isAdmin() ? { label: 'Open Health', href: A.href('system', 'health') } : null };
 }
 
 // ---------- the parts ----------
@@ -91,3 +97,13 @@ export const needCard = rows => (rows.length ? `<section class="card nd-card"><d
 export const footNote = (text, cmd) => `<div class="nd-note">${icon('terminal')}<span>${esc(text)}</span><code>${esc(cmd)}</code><button class="btn" type="button" data-copy="${esc(cmd)}">${icon('copy')}<span>Copy</span></button></div>`;
 export const groupTitle = t => `<h3 class="nd-t">${esc(t)}</h3>`;
 export const needTag = n => tag(n.tag, n.tone);
+
+// ---------- your chats that work right now or wait for your answer (GET /ui/chat/now): the menu's number on Chat and the list's two first groups ----------
+export async function chatsNow(A) {
+  const r = await A.ui('/chat/now').catch(() => null); if (!r || !Array.isArray(r.chats)) return null;
+  A.setCount('chat', r.chats.filter(x => x.state === 'you').length, true);
+  return r.chats;
+}
+// what a waiting chat asks, and what a working chat does, in the words its row shows
+export const askWords = (ask, label) => ask === 'browser' ? 'It asks where to open a page.' : ask === 'secret' ? `It asks for a secret${label ? ': ' + String(label).replace(/\.$/, '') : ''}.` : 'It needs your yes to run a command.';
+export const stepWords = (now, step, total, tool) => { const w = String(now || tool || '').trim().replace(/[.\s]+$/, ''); return w ? w + (now && total > 1 ? `, step ${step} of ${total}.` : '.') : 'It is thinking.'; };
