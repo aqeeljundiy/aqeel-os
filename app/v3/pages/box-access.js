@@ -4,7 +4,7 @@
 // PUT { fp, protected }; PUT { user }; DELETE { fp }. The server keeps no date a key was added or last used.
 import { esc, words } from '../fmt.js';
 import { head, card, btn, tag, table, two, empty } from '../ui.js';
-import { settle, bad, facts, command, wireCopy, skel, memberLock, barBtn, loop } from './box-lib.js';
+import { settle, bad, facts, command, wireCopy, loading, memberLock, barBtn, loop } from './box-lib.js';
 
 // a Linux user name, as the box would send it; anything else (a Windows account, nothing) is not the box's
 const linuxUser = u => /^[a-z_][a-z0-9_-]{0,31}$/.test(String(u || ''));
@@ -13,7 +13,7 @@ const short = fp => { const s = String(fp || ''); return s.length > 22 ? s.slice
 
 export async function render(A, r, el) {
   await A.css('box');
-  if (!A.isAdmin()) { A.bar(''); el.innerHTML = head('Only the owner manages access.', '') + memberLock('Only the owner can open this page.', 'The owner adds and removes the keys that reach the AI box.'); return; }
+  if (!A.isAdmin()) { A.bar(''); el.innerHTML = head('Only the main admin manages access.', '') + memberLock('Only the main admin can open this page.', 'The main admin adds and removes the keys that reach the AI box.'); return; }
   const ac = new AbortController(), sig = { signal: ac.signal };
   let d = null;
   const draw = async () => {
@@ -22,8 +22,8 @@ export async function render(A, r, el) {
     if (bad(got)) {
       A.bar('');
       el.innerHTML = got.err?.status === 403
-        ? head('Only the owner manages access.', 'SSH keys reach the whole AI box, so only the owner of this aqeelOS sees and changes them.') + memberLock('Only the owner can open this page.', 'Ask the owner to give your device access.')
-        : head('The keys did not load.', '') + A.fail('the SSH keys', got.err);
+        ? head('Only the main admin manages access.', 'SSH keys reach the whole AI box, so only the main admin of this aqeelOS sees and changes them.') + memberLock('Only the main admin can open this page.', 'Ask the main admin to give your device access.')
+        : head('Access.') + A.fail('the SSH keys', got.err);
       return;
     }
     d = got;
@@ -65,7 +65,7 @@ export async function render(A, r, el) {
     const x = e.target.closest('[data-del]');
     if (x) {
       const name = nice(x.dataset.n);
-      if (!await A.confirm({ title: `Remove ${name}?`, body: 'That device can no longer reach the AI box. Its AI tools lose access too.', yes: 'Remove', no: 'Keep' })) return;
+      if (!await A.confirm({ title: `Remove ${name}?`, body: 'That device can no longer reach the AI box. Its AI tools lose access too.', yes: 'Remove', no: 'Cancel' })) return;
       if (await A.act(x, () => A.ui('/ssh-keys', { method: 'DELETE', body: { fp: x.dataset.del } }), `${name} removed.`) !== undefined) draw();
       return;
     }
@@ -78,7 +78,7 @@ export async function render(A, r, el) {
     }
   }, sig);
   wireCopy(A, el, sig);
-  el.innerHTML = skel(1);
+  el.innerHTML = loading('Access.', 'Reading the keys.');
   await draw();
   return () => ac.abort();
 }

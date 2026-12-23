@@ -1,42 +1,63 @@
-// AI box, Backups (board "Apps9 aqeelOS Box Backups"): the last backup, where backups go, the files they skip, the restore test
-// and the backup key; Settings, Restore and Back Up Now in the bar. A restore is prepared first and shows what changes before
-// anything does; while a job runs, its phase and how much of how much.
-// Data: /ui/backups (last, test, google, settings, accounts, running, restoring, testing, preparing, progress, skipped, hasKey,
-// keyError, where, local, prepared); POST /ui/backups/run, /test, /prepare { id }, /cancel, /restore; GET /ui/backups/list;
-// GET and POST /ui/backups/key; PUT /ui/backups/settings { hour, keep, folder, account }.
-import { esc, plural, words } from '../fmt.js';
-import { head, card, btn, empty, table, two } from '../ui.js';
-import { gb, settle, bad, row, rows, sub, banner, ask, facts, command, wireCopy, skel, memberLock, relAt, dayAt, dayTime, took, track, ring, cap, barBtn } from './box-lib.js';
+// AI box, Backups (boards "05 Before and After", section AI box, approved 23 Dec 2026): is the last backup safe, the days you can go
+// back to with Restore on each, and how backups work (where they go, the files they skip, the restore test, the backup key, how long
+// they take, and Settings). A restore is prepared first and shows what changes before anything does; while a job runs, its phase and
+// how much of how much, and Back Up Now and Restore wait.
+// Data, all for admins only (app/connected-routes.mjs): /ui/backups (last, test, google, settings, accounts, running, restoring,
+// testing, preparing, progress, skipped, hasKey, keyError, where, local, prepared, restore); GET /ui/backups/list (read when the page
+// opens and after a job, not at every look: it asks Google); POST /ui/backups/run, /test, /prepare { id }, /cancel, /restore; GET and
+// POST /ui/backups/key; PUT /ui/backups/settings { hour, keep, folder, account }.
+import { esc, plural, words, clock, sentence } from '../fmt.js';
+import { head, card, btn, stateCard, preCard } from '../ui.js';
+import { gb, settle, bad, row, rows, sub, ask, facts, command, wireCopy, loading, memberLock, dayAt, dayTime, dayLong, took, track, ring, cap, barBtn, whyFailed } from './box-lib.js';
+import { needCard } from './needs.js';
 
 const PH = { scanning: 'Looking at the files.', 'reading media': 'Reading new media.', 'packing media': 'Packing new media.', 'uploading media': 'Uploading new media.', packing: 'Packing the night\'s archive.', uploading: 'Uploading the night\'s archive.', downloading: 'Downloading the backup.', comparing: 'Comparing the backup with the box.', copying: 'Putting the files back.' };
+const SHOWN = 7;   // days shown before Show Every Backup
+// when a backup was made, from its own name (the server writes it in Jakarta time, app/backup.mjs nameOf); Drive's date is the end of the upload
+export const nameAt = n => { const m = /^aqeelos-(\d{4}-\d\d-\d\d)-(\d\d)-(\d\d)\.tar\.gz/.exec(n || ''); return m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:00+07:00`) : NaN; };
+const long = v => (dayLong(v) ? `${dayLong(v)}, ${clock(v)}` : '');
+// inside a sentence: "the backup from Sunday 20 December, 03:00", or the copy the box keeps of itself before each restore
+export function backupSay(n, at) {
+  const m = /^aqeelos-before-restore-(\d{4}-\d\d-\d\d)-(\d\d)-(\d\d)-(\d\d)\.tar\.gz$/.exec(n || '');
+  if (m) return `the copy from before the restore of ${long(Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`))}`;
+  const d = long(Number.isFinite(nameAt(n)) ? nameAt(n) : at); return d ? `the backup from ${d}` : n ? 'the backup ' + n : 'the backup';
+}
 const hh = h => String(h ?? 3).padStart(2, '0') + ':00';
 
 export async function render(A, r, el) {
   await A.css('box');
   if (!A.isAdmin()) { A.bar(''); el.innerHTML = head('Only admins see the backups.', '') + memberLock(); return; }
   const ac = new AbortController(), sig = { signal: ac.signal };
-  let d = null, again = 0;
-  // Back Up Now is the main action; Settings and Restore fold into the frame's ⋯ on a phone. Round 3: Restore is in the bar
-  // only once a backup exists. A disabled Restore went into the ⋯ sheet under its "none yet" title and did nothing when
-  // tapped. Back Up Now has the archive icon (the upload arrow read as Share); Restore has download, as it fetches one back.
-  let hasRestore = null;
-  const setBar = any => { if (any !== hasRestore) { hasRestore = any; A.bar(barBtn(A, 'Settings', { icon: 'settings', act: 'settings' }) + (any ? barBtn(A, 'Restore', { icon: 'download', act: 'restore' }) : '') + barBtn(A, 'Back Up Now', { kind: 'dark', icon: 'archive', act: 'run', main: true })); } return document.querySelector('#bar-extra'); };
-  const bar = setBar(false);
-  bar.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) act(b.dataset.act, b); }, sig);
-  el.innerHTML = skel(1);
+  // list: null while it is read; seen: the state it was read for, so it is asked again only after a backup or a restore
+  let d = null, again = 0, list = null, seen = '', every = false;
+  A.bar('').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) act(b.dataset.act, b); }, sig);
+  el.innerHTML = loading('Backups.', 'Reading the backups.');
 
+  const readList = async () => {
+    list = null; const l = await settle(A.ui('/backups/list', { fresh: true })); if (!r.alive()) return;
+    list = l; if (d) paint();
+  };
   const draw = async () => {
     const got = await settle(A.ui('/backups', { fresh: true }));
     if (!r.alive()) return;
-    if (bad(got)) { el.innerHTML = head('The backups did not load.', '') + A.fail('the backups', got.err); return; }
+    if (bad(got)) { A.bar(''); el.innerHTML = head('Backups.') + A.fail('the backups', got.err); return; }
     d = got;
-    setBar(!!(d.last && d.last.ok) || !!d.prepared);
-    const g = d.google || {}, s = d.settings || {}, last = d.last, busy = d.running || d.testing || d.preparing || d.restoring;
-    const where = g.connected ? 'Google Drive' : 'this box';
-    const title = d.restoring ? 'A restore is running.' : !last || !last.at ? 'No backup yet.' : !last.ok ? 'The last backup did not finish.'
-      : `${relAt(last.at).includes('today') || relAt(last.at).startsWith('yesterday') ? 'Last night\'s' : 'The last'} backup is safe in ${where}.`;
-    const line = g.connected ? `Every night at ${hh(s.hour)} aqeelOS sends an encrypted copy of every agent to Google Drive and keeps the newest ${s.keep || 7}. A restore shows what changes before anything does.`
-      : `Every night at ${hh(s.hour)} aqeelOS keeps an encrypted copy of every agent on this box, the newest ${d.local?.keep || 3}. Connect Google to keep them off the box.`;
+    const key = [d.last?.at, d.last?.ok, !!d.restoring, !!d.google?.connected].join();
+    if (key !== seen) { seen = key; readList(); }
+    paint();
+    clearTimeout(again);
+    if (d.running || d.testing || d.preparing || d.restoring) again = setTimeout(() => r.alive() && draw(), 4000);
+  };
+
+  const paint = () => {
+    const g = d.google || {}, s = d.settings || {}, last = d.last && d.last.at ? d.last : null, busy = d.running || d.testing || d.preparing || d.restoring;
+    const inDrive = !!g.connected && !last?.local, where = inDrive ? 'in Google Drive' : 'on this box', items = list && !bad(list) ? list.items || [] : [];
+    // the headline names the day (23 Dec 2026: "Last night's backup" was also said of one made at noon)
+    const title = d.restoring ? 'A restore is running.' : d.running ? (last?.ok ? 'A backup is running, and the last one is safe.' : 'A backup is running.')
+      : !last ? 'No backup yet.' : !last.ok ? 'The last backup did not finish.' : `The backup from ${dayLong(last.at)} is safe ${where}.`;
+    const line = d.running && last?.ok ? `The last one is from ${dayLong(last.at)} at ${clock(last.at)} and is ${where}.`
+      : g.connected ? `Every night at ${hh(s.hour)} aqeelOS sends an encrypted copy of every agent to Google Drive and keeps the newest ${s.keep || 7}. A restore shows what changes before anything does.`
+        : `Every night at ${hh(s.hour)} aqeelOS keeps an encrypted copy of every agent on this box, the newest ${d.local?.keep || 3}. Connect Google to keep them off the box.`;
 
     // what runs now
     const p = d.progress;
@@ -44,32 +65,54 @@ export async function render(A, r, el) {
       + (p && p.total ? `${track((p.done || 0) / p.total)}<small class="num">${gb(p.done || 0)} of ${gb(p.total)}${p.bps ? ', ' + (p.bps / 1e6).toFixed(1).replace('.0', '') + ' MB/s' : ''}${p.parts > 1 ? `, pack ${p.part} of ${p.parts}` : ''}</small>` : '')
       + (d.restoring ? '<small>The agents stop for a few minutes and start again by themselves.</small>' : '') + '</section>' : '';
 
-    // a prepared restore waits for a yes
-    const ready = d.prepared && !d.restoring ? card('A backup is ready to restore.', `<span class="bx-line"><span class="bx-text">${esc(bkName(d.prepared.name))} is ${d.google?.connected ? 'downloaded and ' : ''}compared with the box. Nothing has changed yet.</span><span class="bx-acts">${btn('Throw It Away', { act: 'cancel' })}${btn('See What Changes', { kind: 'dark', act: 'preview' })}</span></span>`) : '';
+    // what waits for you: a prepared restore, a backup or a restore that failed, Google that is not connected
+    const need = [], pr = d.prepared && !d.restoring ? d.prepared : null, rs = d.restore;
+    if (pr) need.push({ tone: 'cau', icon: 'archive', title: cap(backupSay(pr.name)) + ' is ready to restore.', text: `It was ${g.connected && !pr.local ? 'downloaded and ' : ''}compared with the box. Nothing has changed yet.`, acts: btn('Throw It Away', { act: 'cancel' }) + btn('See What Changes', { kind: 'dark', act: 'preview' }) });
+    // a restore that stopped used to leave no word on this page; it is said for a day
+    if (!pr && !busy && rs?.phase === 'failed' && Date.now() - rs.at < 864e5) need.push({ tone: 'neg', icon: 'warn', title: `Restoring ${backupSay(rs.name)} did not finish.`, text: sentence(rs.error || 'The box did not say why') });
+    if (last && !last.ok && !d.running) need.push({ tone: 'neg', icon: 'warn', title: cap(backupSay('', last.at)) + ' did not finish.', text: sentence(cap(last.error || 'The box did not say why')) });
+    if (!g.connected) need.push({ tone: 'cau', icon: 'folder', title: 'Backups stay on this box only.', text: 'Google is not connected. Connect it to keep a copy off the box.', acts: btn('Connect Google', { kind: pr ? '' : 'dark', href: A.href('abilities', 'logins') }) });
 
-    const connect = !g.connected ? banner('cau', 'folder', 'Connect Google first. Until then backups stay on this box only.', btn('Connect Google', { href: A.href('abilities', 'logins') })) : '';
-    const lastRow = !last || !last.at ? row('Last backup', '<span>None yet.</span>' + sub(`The first one runs tonight at ${hh(s.hour)}.`))
-      : last.ok ? row('Last backup', `<span>${esc(cap(dayAt(last.at)))}. A ${gb(last.size)} archive${last.media?.packBytes ? ` and ${gb(last.media.packBytes)} of new media` : ''}.${Number.isFinite(last.secs) ? ` It took ${took(last.secs)}.` : ''}</span>${timeWent(last)}`)
-        : row('Last backup', `<span class="bx-bad">${esc(cap(dayAt(last.at)))}. ${esc(String(last.error || 'It did not finish').replace(/\.?$/, '.'))}</span>`);
-    const sk = d.skipped;
-    const t = d.test;
-    const card1 = card('This box\'s backups.', rows([
-      lastRow,
+    // the days to go back to
+    const newest = x => last?.ok && x.name === last.name, at = x => (newest(x) ? last.at : Number.isFinite(nameAt(x.name)) ? nameAt(x.name) : x.at);
+    const dayRow = x => {
+      const from = x.local ? 'On this box, from before a restore' : 'In Google Drive', media = newest(x) && last.media?.packBytes ? `, with ${gb(last.media.packBytes)} of new media` : '';
+      return `<div class="bx-day"><span class="two"><span>${esc(long(at(x)) || x.name)}</span><small><span class="bx-ph">${gb(x.size)}, </span>${A.phone() ? from[0].toLowerCase() + from.slice(1) : from}${media}</small></span><span class="bx-sz num">${gb(x.size)}</span>${btn('Restore', { cls: 'btn-sm', attrs: `data-prep="${esc(x.id)}" data-at="${esc(at(x) || '')}"${x.local ? ' data-local="1"' : ''}${busy ? ' disabled' : ''}` })}</div>`;
+    };
+    const failed = list && (bad(list) || (list.error && g.connected)), hidden = items.length > SHOWN && !every;
+    const wait = d.running ? 'You can restore once the backup that runs now has finished.' : d.testing ? 'You can restore once the test has finished.' : d.restoring ? 'You can restore again once this one has finished.' : d.preparing ? 'You can pick another day once this one is ready.' : 'Restore gets the backup and compares it with the box first. Nothing changes until you say so.';
+    const days = !list ? card('Go back to an earlier day.', preCard('Reading the backups.'))
+      : failed ? stateCard('The list of backups did not load.', esc(whyFailed(list.err || list.error)) + ' Check the connection, then try again.', btn('Try Again', { icon: 'refresh', act: 'list' }))
+        : items.length ? card('Go back to an earlier day.', `<div>${(hidden ? items.slice(0, SHOWN) : items).map(dayRow).join('')}</div>`, { flush: true, foot: `<span>${wait}</span>${hidden ? btn('Show Every Backup', { act: 'every' }) : ''}` })
+          : last?.ok ? card('Go back to an earlier day.', `<p class="bx-text">${g.connected ? 'Google Drive holds no backup in this folder yet.' : 'This page restores the backups in Google Drive. Connect Google, and the next one shows here.'}</p>`) : '';
+    const first = !last && !d.running ? stateCard(`The first backup runs tonight at ${hh(s.hour)}.`, 'You can also make one now. Each backup then shows here with its day, its size and Restore.', btn('Back Up Now', { icon: 'archive', act: 'run', attrs: busy ? 'disabled' : '' })) : '';
+
+    const sk = d.skipped, t = d.test, listed = !list || items.some(newest);
+    const how = card('How backups work.', rows([
+      // the first row of the list has the day, the size and the media; when the list has no such row they stand here
+      last?.ok && !listed ? row('Last backup', `<span>${esc(cap(dayAt(last.at)))}. A ${gb(last.size)} archive${last.media?.packBytes ? ` and ${gb(last.media.packBytes)} of new media` : ''}.</span>`) : '',
       row('Where', `<span>${g.connected ? `Google Drive, folder ${esc(s.folder || d.where || 'aqeelOS Backups')}, account ${esc(g.email || s.account || '')}.` : 'This box.'}</span>${!g.connected && /^\//.test(d.local?.dir || '') ? sub('In ' + esc(d.local.dir) + '.') : ''}`),
       sk && sk.count ? row('Skipped files', `<span>${plural(sk.count, 'file')} cannot be read and ${sk.count === 1 ? 'is' : 'are'} left out${sk.since ? ', since ' + esc(dayAt(sk.since).replace(/ at .*/, '')) : ''}.</span>${sub(esc((sk.reasons || []).map(x => `${x.n} ${String(x.reason).replace(/\.$/, '')}`).join(', ')) + (sk.reasons?.length ? '. ' : '') + 'The box still has them.')}`) : '',
       row('Restore test', `<span>${t && t.at ? (t.ok ? `${esc(cap(dayAt(t.at)))}. ${esc(String(t.detail || 'Every agent, memory and setting was found').replace(/\.?$/, '.'))}` : `<span class="bx-bad">${esc(cap(dayAt(t.at)))}. ${esc(String(t.error || 'It failed').replace(/\.?$/, '.'))}</span>`) : 'Not tested yet.'}</span>${sub('It unpacks the newest backup into a scratch folder. Nothing on the box changes.')}${busy || !last?.ok ? sub(busy ? 'You can test once the backup that runs now has finished.' : 'You can test once a backup has finished.') : `<span class="bx-acts">${btn('Test a Restore', { act: 'test' })}</span>`}`),
-      row('Backup key', `<span>${d.keyError ? `<span class="bx-bad">${esc(d.keyError)}</span>` : d.hasKey ? 'It opens every backup. Keep a copy outside the AI box, in your password manager.' : 'No key yet. The first backup makes one.'}</span><span class="bx-acts">${d.hasKey ? btn('Show Key', { act: 'key' }) : ''}${btn(d.hasKey ? 'Enter Another Key' : 'Enter a Key', { act: 'enter-key' })}</span>`)]), { flush: true });
+      row('Backup key', `<span>${d.keyError ? `<span class="bx-bad">${esc(d.keyError)}</span>` : d.hasKey ? 'It opens every backup. Keep a copy outside the AI box, in your password manager.' : 'No key yet. The first backup makes one.'}</span><span class="bx-acts">${d.hasKey ? btn('Show Key', { act: 'key' }) : ''}${btn(d.hasKey ? 'Enter Another Key' : 'Enter a Key', { act: 'enter-key' })}</span>`),
+      last?.ok && Number.isFinite(last.secs) ? row('Time it took', `<span>The last backup took ${took(last.secs)}.</span>${timeWent(last)}`) : '']), { flush: true, right: btn('Settings', { icon: 'settings', act: 'settings', cls: 'btn-sm' }) });
 
-    el.innerHTML = head(esc(title), esc(line)) + now + ready + connect + card1;
-    clearTimeout(again);
-    if (busy) again = setTimeout(() => r.alive() && draw(), 4000);
+    // Back Up Now: in the top bar of a computer, full width under the headline on a phone; quiet when another button is the main one
+    const o = { kind: pr || !g.connected ? '' : 'dark', icon: 'archive', act: 'run', attrs: busy ? 'disabled' : '' }, main = last || d.running;
+    A.bar(main && !A.phone() ? barBtn(A, 'Back Up Now', { ...o, main: true }) : '');
+    el.innerHTML = head(esc(title), esc(line)) + (main && A.phone() ? btn('Back Up Now', { ...o, cls: 'bx-main' }) : '') + now + needCard(need) + first + days + how;
   };
   const timeWent = l => {
     const p = l.parts || {};
     const bits = [['looking at the files', p.scan], ['reading and packing new media', (p.read || 0) + (p.pack || 0)], ['uploading new media', p.uploadMedia], ['packing the archive', p.archive], ['uploading', p.upload]].filter(x => x[1] >= 1);
-    return bits.length ? sub('Where the time went: ' + bits.map(([k, s]) => `${k} ${took(s)}`).join(', ') + '.') : '';
+    return bits.length ? sub(cap(bits.map(([k, s]) => `${k} ${took(s)}`).join(', ')) + '.') : '';
   };
-  const bkName = n => { const m = /^aqeelos-before-restore-(\d{4}-\d\d-\d\d)-(\d\d)-(\d\d)-(\d\d)\.tar\.gz$/.exec(n || ''); return m ? 'The agents before the restore of ' + dayTime(m[1] + 'T' + m[2] + ':' + m[3] + ':' + m[4] + 'Z') : n ? 'The backup ' + n : 'The backup'; };
+  // Restore on a day: gets that backup and compares it; nothing on the box changes before the second question
+  const prepare = async pb => {
+    const drive = !!d?.google?.connected && !pb.dataset.local;
+    if (!await A.confirm({ title: `Get the backup from ${dayTime(+pb.dataset.at) || 'that night'} ready?`, body: drive ? 'It is downloaded and compared with the box. Nothing on the box changes yet.' : 'It is unpacked next to the agents and compared with them. Nothing on the box changes yet.', yes: 'Prepare', no: 'Cancel', danger: false })) return;
+    if (await A.act(pb, () => A.ui('/backups/prepare', { body: { id: pb.dataset.prep } }), 'Getting it ready. Nothing on the box changes.') !== undefined) draw();
+  };
 
   const act = async (what, b) => {
     if (what === 'run') { if (await A.act(b, () => A.ui('/backups/run', { body: {} }), 'The backup started.') !== undefined) draw(); }
@@ -97,44 +140,30 @@ export async function render(A, r, el) {
       if (!f) return;
       if (await A.act(null, () => A.ui('/backups/settings', { method: 'PUT', body: { hour: Number(f.hour), keep: Number(f.keep), folder: f.folder.trim(), ...(f.account ? { account: f.account } : {}) } }), 'Saved.') !== undefined) draw();
     }
-    if (what === 'restore') {
-      const drive = !!d?.google?.connected;
-      const dr = A.drawer({ title: 'Restore a backup.', sub: drive ? 'Pick one. It is downloaded and compared with the box first, and nothing changes until you say so.' : 'Pick one. It is compared with the box first, and nothing changes until you say so.', body: `<div class="bx-drawer-stack">${skLines()}</div>` });
-      const l = await settle(A.ui('/backups/list'));
-      if (!dr.isConnected) return;
-      const items = bad(l) ? [] : l.items || [];
-      dr.querySelector('.drawer-body').innerHTML = bad(l) || l.error ? empty('The backups could not be listed.', esc(l.error || l.err?.message || ''), 'folder', 'cau')
-        : !items.length ? empty('No backups yet.', 'The first one runs tonight.', 'folder')
-          : table([{ l: 'Backup' }, { l: 'Size', end: 1 }, { l: '', end: 1 }], items.map(x => ({ c: [two(esc(cap(dayTime(x.at) || x.name)), x.local ? 'On this box' : 'In Google Drive'), gb(x.size), btn('Prepare', { attrs: `data-prep="${esc(x.id)}" data-at="${esc(x.at || '')}"` })] })));
-      dr.querySelector('.drawer-body').onclick = async e => {
-        const pb = e.target.closest('[data-prep]'); if (!pb) return;
-        if (!await A.confirm({ title: `Get the backup from ${dayTime(pb.dataset.at) || 'that night'} ready?`, body: drive ? 'It is downloaded and compared with the box. Nothing on the box changes yet.' : 'It is unpacked next to the agents and compared with them. Nothing on the box changes yet.', yes: 'Prepare', no: 'Cancel', danger: false })) return;
-        if (await A.act(pb, () => A.ui('/backups/prepare', { body: { id: pb.dataset.prep } }), 'Getting it ready. Nothing on the box changes.') !== undefined) { A.closeDrawer(); draw(); }
-      };
-    }
+    if (what === 'list') { b.disabled = true; readList(); }
+    if (what === 'every') { every = true; paint(); }
     if (what === 'cancel') {
-      if (!await A.confirm({ title: 'Throw the prepared backup away?', body: 'The downloaded copy is deleted. The backup itself stays where it is.', yes: 'Throw It Away', no: 'Keep It' })) return;
+      if (!await A.confirm({ title: 'Throw the prepared backup away?', body: 'The downloaded copy is deleted. The backup itself stays where it is.', yes: 'Throw It Away', no: 'Cancel' })) return;
       if (await A.act(b, () => A.ui('/backups/cancel', { body: {} }), 'Thrown away. Nothing on the box changed.') !== undefined) draw();
     }
     if (what === 'preview') {
       const p = d?.prepared; if (!p || !p.preview) { draw(); return; }
       const v = p.preview, ag = v.agents || { both: [], back: [], stay: [] }, names = l => l.map(A.agentName).join(', ');
-      const pick = await ask(A, { title: `Restore from ${bkName(p.name).replace(/^The backup /, '')}?`, body: d.google?.connected ? 'The backup was downloaded and compared with the box.' : 'The backup was compared with the box.',
+      const pick = await ask(A, { title: `Restore ${backupSay(p.name)}?`, body: `It was ${d.google?.connected && !p.local ? 'downloaded and ' : ''}compared with the box. This is what changes.`,
         html: facts([
-          ['Agents', `${words(ag.both.length)} go${ag.both.length === 1 ? 'es' : ''} back`],
+          ['Agents that go back to that day', ag.both.length ? words(ag.both.length) : 'None'],
           ag.back.length && ['Come back', esc(names(ag.back))],
-          ag.stay.length && ['Made since, stay', esc(names(ag.stay))],
+          ag.stay.length && ['Agents made later, kept', esc(names(ag.stay))],
           ['Files replaced', (v.change || 0).toLocaleString()],
           ['Files that come back', (v.add || 0).toLocaleString()],
           ['Files not in the backup, kept', (v.stay || 0).toLocaleString()]])
-          + `<p class="note" data-tone="blue">What the agents have now is kept on the box first. The agents stop for a few minutes.</p>`,
-        buttons: [['Cancel', '', 'ghost'], ['Restore Now', 'go', 'dark']] });
+          + `<p class="note" data-tone="blue">What the agents have now is kept on the box first. The agents stop for a few minutes.</p>${p.name ? `<p class="bx-raw">File: ${esc(p.name)}</p>` : ''}`,
+        buttons: [['Cancel', ''], ['Restore Now', 'go', 'dark']] });
       if (pick !== 'go') return;
       if (await A.act(null, () => A.ui('/backups/restore', { body: {} }), 'Restoring. The agents stop for a few minutes.') !== undefined) draw();
     }
   };
-  el.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) act(b.dataset.act, b); }, sig);
+  el.addEventListener('click', e => { const pb = e.target.closest('[data-prep]'); if (pb) { prepare(pb); return; } const b = e.target.closest('[data-act]'); if (b) act(b.dataset.act, b); }, sig);
   await draw();
   return () => { ac.abort(); clearTimeout(again); };
 }
-const skLines = () => '<span class="sk" style="width:70%"></span><span class="sk" style="width:55%"></span><span class="sk" style="width:82%"></span>';

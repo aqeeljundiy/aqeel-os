@@ -267,3 +267,35 @@
   .bx-need .nd-acts .bx-last-act { order: 1; }
   .bx-again .btn { height: 44px; }
 }
+/* one full-width main button under the headline of a phone page */
+.bx-main { width: 100%; height: 44px; justify-content: center; font-size: 14px; }
+@media (max-width: 640px) { .head.bx-say p { display: block; font-size: 14px; line-height: 20px; } }
+/* Maintenance: what a job does to the box stands where its last result comes; delete stays quiet until the question */
+.bx-kind { color: var(--ink2); font-size: 13px; }
+.bx-hook-n { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bx-hook { align-items: flex-start; padding: 12px 0; }
+.bx-hook:first-child { padding-top: 0; }
+.bx-hook .two small { white-space: normal; line-height: 18px; }
+.bx-hook .two small.bx-bad { font-family: inherit; color: var(--neg); }
+.drawer-foot > .grow { flex: 1; }
+@media (max-width: 640px) { .bx-row.bx-job-row .bx-last { margin-top: -4px; } .bx-del { position: relative; left: -12px; } }
+/* the console, on its dark card: Cancel, the picker's arrow and the hint in the field have to be readable */
+.bx-con .bx-ask .btn-ghost { color: #fff; box-shadow: 0 0 0 1px #ffffff66; }
+.bx-con .bx-ask .btn-ghost:hover { background: #ffffff1a; }
+.bx-con-top .btn .chev { color: #fff; opacity: 1; }
+.bx-in input::placeholder { color: #a9b4cc; opacity: 1; }
+/* Backups: one row per day, its size and Restore on the right; on a phone the size stands under the day */
+.bx-day { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; }
+.bx-day:first-child { border-top: 0; }
+.bx-day > .two { flex: 1; min-width: 0; }
+.bx-day .two small { white-space: normal; }
+.bx-day .bx-sz { color: var(--ink2); min-width: 64px; text-align: right; }
+.bx-day .bx-ph { display: none; }
+.dialog .bx-raw { font-size: 12px; color: var(--ink3); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .bx-day { font-size: 14px; gap: 12px; min-height: 64px; }
+  .bx-day .two small { font-size: 13px; }
+  .bx-day .bx-ph { display: inline; }
+  .bx-day .bx-sz { display: none; }
+  .bx-day .btn { height: 44px; }
+}

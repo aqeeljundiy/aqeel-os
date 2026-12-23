@@ -15,10 +15,10 @@ const bare = n => String(n || 'Untitled').replace(/^\s*\[[^\]]*\]\s*/, '').repla
 // ---------- the card: one row per problem, the agent's own picture when the problem is one agent's ----------
 // row: { tone: neg | cau, agent, icon, title, text, acts: html, lead: the title inside a longer sentence, kind }
 export const needRows = (A, list) => (list.length ? `<section class="card nd-card bx-need"><div class="rows">${list.map(r => `<div class="r">${r.agent
-  ? `<span class="bx-pic">${A.av(r.agent, 32, r.tone === 'neg' ? 'fail' : 'you')}</span>` : `<span class="nd-ic" data-tone="${r.tone}">${icon(r.icon || 'warn')}</span>`}<span class="two"><span>${esc(r.title)}</span>${r.text ? `<small>${esc(r.text)}</small>` : ''}</span>${r.acts ? `<span class="nd-acts">${r.acts}</span>` : ''}</div>`).join('')}</div></section>` : '');
+  ? `<span class="bx-pic"${A.agentTitle(r.agent) ? ` title="${esc(A.agentTitle(r.agent))}"` : ''}>${A.av(r.agent, 32, r.tone === 'neg' ? 'fail' : 'you')}</span>` : `<span class="nd-ic" data-tone="${r.tone}">${icon(r.icon || 'warn')}</span>`}<span class="two"><span>${esc(r.title)}</span>${r.text ? `<small>${esc(r.text)}</small>` : ''}</span>${r.acts ? `<span class="nd-acts">${r.acts}</span>` : ''}</div>`).join('')}</div></section>` : '');
 
 // ---------- why an engine did not start: its own log's last word about it ----------
-// "... ERROR gateway: The engine could not start: the config file has a mistake on line 41." gives "The settings file has a mistake on line 41."
+// "... ERROR gateway: The engine could not start: the config file has a mistake on line 41." gives "Its settings file has a mistake on line 41."
 // A line that is long, holds a path or looks like it holds a key is not repeated here: the log itself is one button away.
 export function startReason(lines) {
   let best = null;
@@ -28,7 +28,7 @@ export function startReason(lines) {
     if (!best || at >= best.at) best = { at, say: m[1].trim() };
   }
   if (!best || best.say.length > 140 || /[A-Za-z0-9_-]{24,}|[/\\{}<>]|\bsk-|\btoken=/i.test(best.say)) return '';
-  return dot(cap(best.say.replace(/\bconfig(uration)? file\b/gi, 'settings file')));
+  return dot(cap(best.say.replace(/\bconfig(uration)? file\b/gi, 'settings file').replace(/^the settings file/i, 'its settings file')));
 }
 // { agent: reason } for the agents that could not start; an agent whose log does not say why is left out
 export async function startReasons(A, st) {
@@ -42,16 +42,15 @@ export async function startReasons(A, st) {
 export function agentRows(A, st, { why = {}, ram = {}, full = false } = {}) {
   return A.agents.map(a => {
     const eng = st[a], s = agentState(eng), name = A.agentName(a); if (!s.needs) return null;
-    const role = full && A.agentTitle(a) ? ` Its role is ${low(A.agentTitle(a))}.` : '';
     const start = kind => btn('Start', { kind, act: 'bx-start', attrs: `data-ag="${esc(a)}"` }), restart = kind => btn('Restart', { kind, act: 'bx-restart', attrs: `data-ag="${esc(a)}"` }), log = (l, kind) => btn(l, { kind, href: logHref(A, a) });
-    if (!eng) return { kind: 'agent', tone: 'neg', agent: a, title: `${name} does not answer.`, text: 'aqeelOS asked its engine and got no answer. Try again in a minute.' + role, acts: log('See Log') + btn('Try Again', { kind: 'dark', act: 'bx-again' }) };
-    if (s.label === 'Could not start') return { kind: 'agent', tone: 'neg', agent: a, title: `${name} could not start.`, text: (why[a] ? `${why[a]} Correct it, then press Start.` : 'Nobody can chat with it. Its log says why.') + role, acts: start() + log('Open the Log', 'dark') };
-    if (!s.run) return { kind: 'agent', tone: 'neg', agent: a, title: `${name} stopped responding.`, text: 'A restart usually sets it right.' + role, acts: log('See Log') + restart('dark') };
+    if (!eng) return { kind: 'agent', tone: 'neg', agent: a, title: `${name} does not answer.`, text: 'aqeelOS asked its engine and got no answer. Try again in a minute.', acts: log('See Log') + btn('Try Again', { kind: 'dark', act: 'bx-again' }) };
+    if (s.label === 'Could not start') return { kind: 'agent', tone: 'neg', agent: a, title: `${name} could not start.`, text: (why[a] ? `${why[a]} Correct it, then press Start.` : 'Nobody can chat with it. Its log says why.'), acts: start() + log('Open the Log', 'dark') };
+    if (!s.run) return { kind: 'agent', tone: 'neg', agent: a, title: `${name} stopped responding.`, text: 'A restart usually sets it right.', acts: log('See Log') + restart('dark') };
     const raw = Object.entries(eng.gateway_platforms || eng.platforms || {}).filter(([, v]) => (v?.state || v) !== 'connected').map(([k]) => k), off = channels(eng).off.map(n => (n === 'web' ? 'web chat' : n));
     const still = full ? ` It still answers in this app${a in ram ? ` and uses ${gb(ram[a])} of RAM` : ''}.` : '';
-    if (!raw.length) return { kind: 'agent', tone: 'cau', agent: a, title: `${name} is slow to answer.`, text: 'It runs, but its engine reports trouble. Health shows what.' + role, acts: restart() + btn('Open Health', { kind: 'dark', href: A.href('system', 'health') }) };
+    if (!raw.length) return { kind: 'agent', tone: 'cau', agent: a, title: `${name} is slow to answer.`, text: 'It runs, but its engine reports trouble. Health shows what.', acts: restart() + btn('Open Health', { kind: 'dark', href: A.href('system', 'health') }) };
     const web = /^(api_server|webhook)$/.test(raw[0]);
-    return { kind: 'agent', tone: 'cau', agent: a, title: `${own(name)} ${listWords(off)} ${off.length === 1 ? 'is' : 'are'} down.`, text: `${cap(listWords(off))} ${off.length === 1 ? 'is' : 'are'} not connected, so messages sent there get no answer.${web ? '' : still}${role}`,
+    return { kind: 'agent', tone: 'cau', agent: a, title: `${own(name)} ${listWords(off)} ${off.length === 1 ? 'is' : 'are'} down.`, text: `${cap(listWords(off))} ${off.length === 1 ? 'is' : 'are'} not connected, so messages sent there get no answer.${web ? '' : still}`,
       acts: (full ? log('See Log', 'ghost') + (web ? '' : restart('ghost')) : '') + (web ? restart() : btn('Reconnect', { href: A.href('channels', 'channels', 'add', raw[0], a), cls: 'bx-first' })) };
   }).filter(Boolean).sort((x, y) => (y.tone === 'neg') - (x.tone === 'neg'));   // an agent that does not run comes before one that lost a channel
 }
