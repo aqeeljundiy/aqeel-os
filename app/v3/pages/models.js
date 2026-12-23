@@ -6,16 +6,20 @@
 // Data (old front end accounts-page.js, connect.js): GET /ui/accounts (?fresh=1), PUT /ui/accounts/priority,
 // /ui/accounts/group-mode, /ui/accounts/auto, /ui/accounts/label, POST /ui/accounts/use, /ui/accounts/forget,
 // DELETE /ui/accounts/<id>, /ui/models/fallbacks, /hapi/credentials/pool, /gapi/api/model/options.
+// New version (boards "Abilities and Models", 23 Dec 2026): the headline names what is wrong and one row under the tabs says
+// what it stops and repairs it; an account shows its name, then its address. #/models/accounts/signin/<account id> opens the
+// sign-in panel of that account at once (no id: of the one that is signed out); other pages' Sign In Again buttons use it.
 import { icon } from '../icons.js';
 import { brandLogo } from '../cues.js';
 import { esc, words, wordsLow, when, clock, listWords, plural } from '../fmt.js';
 import { head, card, tag, btn, icbtn, empty, toggle, skLines, skHead, failBox, avatar } from '../ui.js';
-import { addAccount } from './models-add.js';
+import { needCard } from './needs.js';
+import { addAccount, provName } from './models-add.js';
 import { agentsTab, picturesTab } from './models-agents.js';
 
 const TABS = [['', 'AI accounts'], ['agents', 'Agents’ models'], ['pictures', 'Pictures and teams']];
 // one status, said the same way everywhere (old ACCT_WORD)
-export const WORD = { ok: 'Connected', out: 'Needs sign-in', dead: 'Sign-in stopped working', limit: 'At its limit', rejected: 'Key rejected', credit: 'Out of credit', checking: 'Checking' };
+export const WORD = { ok: 'Connected', out: 'Needs sign-in', dead: 'Needs sign-in', limit: 'At its limit', rejected: 'Not working', credit: 'Out of credit', checking: 'Checking' };
 // a model's name for people: claude-opus-5-5 is Opus 5.5, gpt-5.5 is GPT 5.5
 export const mid = m => (typeof m === 'string' ? m : m?.id || '');
 const LABELS = {};
@@ -42,6 +46,8 @@ export async function render(A, r, el) {
   await A.css('models');
   const tab = ['agents', 'pictures'].includes(r.arg[0]) ? r.arg[0] : '';
   A.crumb(TABS.find(t => t[0] === tab)[1]);
+  // the first tab is the section itself, so on a phone there is nothing to go back to
+  if (!tab) { const c = document.querySelector('#crumb'); c?.querySelector('.crumb-back')?.remove(); c?.classList.remove('deep'); }
   const tabs = `<nav class="seg seg-nav md-tabs" aria-label="Models">${TABS.map(([id, l]) => `<a href="${id ? A.href('models', id) : A.href('models')}"${id === tab ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
   if (!A.isAdmin()) {
     A.bar('');
@@ -65,14 +71,16 @@ export function sources(d, claudeModels = [], me = null) {
     const ws = [['Session (5 h)', u.session, 'account'], ['This week', u.week, 'account'], ['This week, Opus', u.opus, 'model'], ['This week, Sonnet', u.sonnet, 'model']].filter(([, w]) => w).map(([label, w, scope]) => ({ label, used: w.used, resets: w.resets, scope }));
     const owner = a.ownerName || (me && me.name && a.email && me.email && me.email === a.email ? me.name : '');
     // plan and person (audit round 2): "Claude Max 20x, Aqeel’s"; with no name known, the address it signed in with
-    const name = L['claude:' + a.id] || (a.label && !GENERIC.test(a.label) ? a.label : planName(a) + (owner ? ', ' + poss(owner) : a.email ? ', ' + a.email : ''));
-    return { key: 'claude:' + a.id, id: a.id, kind: 'claude', main: !!a.main, name, sub: a.email ? 'Signed in as ' + a.email : 'Claude', models: claudeModels, status: status('claude:' + a.id, a.partial ? 'checking' : a.signedIn ? 'ok' : 'out'), windows: ws, note: a.usage ? '' : a.usageError || '' };
+    const own = L['claude:' + a.id] || (a.label && !GENERIC.test(a.label) ? a.label : ''), name = own || planName(a) + (owner ? ', ' + poss(owner) : a.email ? ', ' + a.email : '');
+    // short: the name alone, for a line that shows the address under it (mail)
+    const short = own || planName(a) + (owner ? ', ' + poss(owner) : '');
+    return { key: 'claude:' + a.id, id: a.id, kind: 'claude', main: !!a.main, name, short, mail: a.email || '', sub: a.email ? 'Signed in as ' + a.email : 'Claude', models: claudeModels, status: status('claude:' + a.id, a.partial ? 'checking' : a.signedIn ? 'ok' : 'out'), windows: ws, note: a.usage ? '' : a.usageError || '' };
   });
   const prov = (d.providers || []).map(p => {
     const key = 'p:' + p.slug, kind = /antigravity/.test(p.slug) ? 'google' : /openai-codex/.test(p.slug) ? 'chatgpt' : 'key';
-    return { key, kind, extra: p.slug.includes('#'), name: L[key] || p.label || (p.name + (p.email ? ', ' + p.email : '')), sub: p.email ? 'Signed in as ' + p.email : p.name, models: (p.models || []).map(mid), status: status(key, /^(rejected|credit)$/.test(d.keys?.[key]?.state) ? d.keys[key].state : 'ok'), keyNote: d.keys?.[key]?.message || '', windows: (p.windows || []).map(w => ({ label: w.scope === 'image' ? 'Pictures' : w.label, used: w.used, resets: w.resets, scope: w.scope || 'account' })), details: p.details || [] };
+    return { key, kind, extra: p.slug.includes('#'), name: L[key] || p.label || (p.name + (p.email ? ', ' + p.email : '')), short: L[key] || p.label || p.name, mail: p.email || '', sub: p.email ? 'Signed in as ' + p.email : p.name, models: (p.models || []).map(mid), status: status(key, /^(rejected|credit)$/.test(d.keys?.[key]?.state) ? d.keys[key].state : 'ok'), keyNote: d.keys?.[key]?.message || '', windows: (p.windows || []).map(w => ({ label: w.scope === 'image' ? 'Pictures' : w.label, used: w.used, resets: w.resets, scope: w.scope || 'account' })), details: p.details || [] };
   });
-  const gone = (d.signedOut || []).filter(x => x.key.startsWith('p:') && !prov.some(p => p.key === x.key)).map(x => ({ key: x.key, kind: 'key', name: L[x.key] || x.name, sub: x.name, models: [], status: 'out', windows: [], gone: true, since: x.since }));
+  const gone = (d.signedOut || []).filter(x => x.key.startsWith('p:') && !prov.some(p => p.key === x.key)).map(x => ({ key: x.key, kind: 'key', name: L[x.key] || x.name, short: L[x.key] || x.name, mail: '', sub: x.name, models: [], status: 'out', windows: [], gone: true, since: x.since }));
   const out = [...claude, ...prov, ...gone];
   for (const s of out) {
     const own = s.windows.filter(w => w.scope === 'account'), a = own.length ? own : s.windows.filter(w => w.scope === 'model');
@@ -81,16 +89,24 @@ export function sources(d, claudeModels = [], me = null) {
   }
   return out;
 }
+// what is wrong with an account that cannot answer: its key (Replace Key) or its sign-in (Sign In Again)
+export const isKey = s => s.status === 'rejected' || s.status === 'credit';
+export const nameShort = s => sentenceName(s.short || s.name);
+// the line under an account's name: its address, else the provider when the name does not say it already
+const under = s => s.mail || (s.sub && s.kind !== 'claude' && sentenceName(s.sub) !== nameShort(s) ? s.sub : '');
+// one account that cannot answer, as a headline (AI accounts and Agents' models say the same)
+export const badTitle = s => (s.status === 'credit' ? `${nameShort(s)} is out of credit.` : isKey(s) ? `${nameShort(s)} is not working.` : s.kind === 'claude' && s.main ? 'The main Claude account is signed out.' : `${nameShort(s)} is signed out.`);
+export const repairBtn = (s, dark) => btn(isKey(s) ? 'Replace Key' : 'Sign In Again', { kind: dark ? 'dark' : '', act: 'md-re', attrs: `data-key="${esc(s.key)}" aria-label="${esc((isKey(s) ? 'Replace the key of ' : 'Sign in again to ') + nameShort(s))}"` });
 const kindOf = key => (key.startsWith('claude:') ? 'claude' : /antigravity/.test(key) ? 'google' : /openai-codex/.test(key) ? 'chatgpt' : 'other');
 const MORE_OF = { claude: 'Claude', google: 'Google AI Pro', chatgpt: 'ChatGPT' };
 
 // ------------------------------------------------------------------ AI accounts
 async function accountsTab({ A, r, el, tabs }) {
   let fresh = false;
-  const bar = A.bar(btn('Add Account', { kind: 'dark', icon: 'plus', act: 'md-add', attrs: 'data-main' }));
+  const bar = A.bar(btn('Add Account', { icon: 'plus', act: 'md-add', attrs: 'data-main' }));
   bar.querySelector('[data-act="md-add"]').addEventListener('click', () => addAccount(A, { done: load }));
-  el.innerHTML = tabs + skHead() + `<div class="wide-l"><div class="stack"><div class="card">${skLines(6)}</div><div class="card">${skLines(4)}</div></div><div class="stack"><div class="card">${skLines(4)}</div><div class="card">${skLines(4)}</div></div></div>`;
-  let d, src, byKey, opts, groups;
+  el.innerHTML = skHead() + tabs + `<div class="wide-l"><div class="stack"><div class="card">${skLines(6)}</div><div class="card">${skLines(4)}</div></div><div class="stack"><div class="card">${skLines(4)}</div><div class="card">${skLines(4)}</div></div></div>`;
+  let d, src, byKey, opts, groups, asked = r.arg[0] === 'accounts' && r.arg[1] === 'signin';
 
   async function load() {
     let fb, pool;
@@ -106,21 +122,28 @@ async function accountsTab({ A, r, el, tabs }) {
     groups = (d.groups || pri.map(e => ({ id: e.key + '|' + e.model, kind: e.key, model: e.model, pool: false, alone: false, members: [e] })))
       .map(g => ({ ...g, members: g.members.filter(e => byKey[e.key]) })).filter(g => g.members.length);
     draw(fb, pool);
+    if (asked) { asked = false; openAsked(r.arg[2]); }
+  }
+  // the address other pages' Sign In Again buttons go to: that account's panel, or the one that is signed out
+  function openAsked(id) {
+    const tidy = () => { if (/\/accounts\/signin(\/|$)/.test(location.hash)) history.replaceState(null, '', A.href('models')); };
+    const s = id ? byKey[id] || byKey['claude:' + id] || byKey['p:' + id] || src.find(x => x.id === id) : src.find(x => !x.ok && !isKey(x)) || src.find(x => !x.ok);
+    if (s) addAccount(A, { again: s, done: load, closed: tidy }); else { tidy(); A.toast(id ? 'That AI account is not here any more.' : 'Every AI account is signed in.'); }
   }
   const usedBy = k => Object.keys(d.route || {}).filter(n => routeKey(d, n) === k);
-  const stateTag = s => s.status === 'out' || s.status === 'dead' ? tag(WORD[s.status], 'neg') : s.status === 'rejected' || s.status === 'credit' ? tag(WORD[s.status], 'neg')
+  const stateTag = s => s.status === 'out' || s.status === 'dead' ? tag(WORD[s.status], 'cau') : s.status === 'rejected' || s.status === 'credit' ? tag(WORD[s.status], 'neg')
     : s.status === 'limit' ? tag('At its limit', 'cau') : s.status === 'checking' ? tag('Checking', 'grey') : s.used != null && s.used >= 80 ? tag('Near its limit', 'cau') : usedBy(s.key).length ? tag('In use', 'pos') : tag('Ready', 'grey');
   const barHtml = s => `<span class="md-bar${s.used == null ? ' none' : ''}" data-tone="${s.used >= 90 ? 'neg' : s.used >= 80 ? 'cau' : 'blue'}"><i style="--f:${s.used == null ? 0 : Math.min(1, s.used / 100)}"></i></span><span class="md-pct num">${s.used != null ? s.used + '%' : s.ok ? (s.kind === 'key' ? 'No limits' : 'Unknown') : 'Unknown'}</span>`;
   // round 8: every account and model shows its maker's logo (owner, 21 Dec 2026: "everything is text")
   const mark = (s, size) => brandLogo([s.kind, s.key, s.name, s.sub], size, 'key');
   const modelBtn = (gi, mi, model, s) => `<button class="btn md-mbtn" type="button" data-pm="${gi}:${mi}" aria-haspopup="menu">${model ? brandLogo([model, s?.kind], 16, false) : ''}<span>${esc(model ? mname(model) : 'Each agent’s model')}</span>${icon('down', 'chev')}</button>`;
-  const who = s => { const u = usedBy(s.key); return u.length ? 'In use by ' + listWords(u.map(n => A.agentName(n))) : s.ok ? 'Ready, no agent on it now' : s.status === 'out' || s.status === 'dead' ? 'Signed out' + (s.since ? ' at ' + clock(s.since) : '') : WORD[s.status]; };
+  const who = s => { const u = usedBy(s.key); if (isKey(s) && !u.length) return 'No agent uses it now.'; return u.length ? 'In use by ' + listWords(u.map(n => A.agentName(n))) : s.ok ? 'Ready, no agent on it now' : s.status === 'out' || s.status === 'dead' ? 'Signed out' + (s.since ? ' at ' + clock(s.since) : '') : WORD[s.status]; };
 
   const row = (g, gi, e, mi, n) => {
     const s = byKey[e.key];
     return `<div class="md-row" draggable="${mi == null || !g.pool ? 'true' : 'false'}" data-g="${gi}"${mi != null ? ` data-m="${mi}"` : ''}>
       <span class="md-grip" aria-hidden="true">${icon('grip')}</span><span class="md-n num">${n}</span>
-      <span class="md-name md-nl">${mark(s, 32)}<span class="two"><span>${esc(sentenceName(s.name))}.</span><small>${esc(s.status === 'dead' ? WORD.dead : s.sub)}</small></span></span>
+      <span class="md-name md-nl">${mark(s, 32)}<span class="two"><span>${esc(nameShort(s))}.</span>${under(s) ? `<small>${esc(under(s))}</small>` : ''}</span></span>
       ${s.models.length ? modelBtn(gi, mi ?? 0, e.model, s) : '<span></span>'}
       <span class="md-use">${barHtml(s)}</span>
       <span class="md-st">${stateTag(s)}</span>
@@ -136,7 +159,6 @@ async function accountsTab({ A, r, el, tabs }) {
 
   function draw(fb, pool) {
     const outs = [...(d.signedOut || []), ...src.filter(s => s.status === 'dead' && !(d.signedOut || []).some(x => x.key === s.key)).map(s => ({ key: s.key, name: s.name, state: 'dead' }))];
-    const nOut = src.filter(s => !s.ok).length;
     const auto = d.auto || {};
     let n = 0;
     const list = groups.map((g, gi) => { if (g.members.length > 1) { n++; return `<div class="md-grp">${poolHead(g, gi)}${g.members.map((e, mi) => row(g, gi, e, mi, n)).join('')}</div>`; } n++; return row(g, gi, g.members[0], null, n); }).join('');
@@ -145,7 +167,7 @@ async function accountsTab({ A, r, el, tabs }) {
     const notIn = [...src.filter(s => s.ok), ...src.filter(s => !s.ok)].filter(s => !(d.priority || []).some(e => e.key === s.key) && !s.gone);
     const priCard = card('Priority.', list ? `<div class="md-list" id="mdList">${list}</div>` : notIn.length ? `<div class="md-pri-hint"><p class="md-why">${notIn.length === 1 ? 'Your account is not' : notIn.length === 2 ? 'Neither account is' : 'None of the ' + wordsLow(notIn.length) + ' accounts is'} in Priority yet, so each agent stays on the account it was given and nothing moves when one runs low. Add ${notIn.length === 1 ? 'it' : 'them'} to set the order: ${esc(notIn.map(s => sentenceName(s.name)).join(', then '))}.</p>${btn(notIn.length === 1 ? 'Add to Priority' : 'Add All in This Order', { act: 'md-pri-all', cls: 'btn-sm' })}</div>` : empty('Nothing in Priority yet.', 'Add an AI account first.', 'sort'), {
       flush: true, right: left.length && list ? `<button class="txtbtn" type="button" data-act="md-pri-add">${icon('plus')}<span>Add to Priority</span></button>` : '',
-      foot: list ? '<span>Used from top to bottom. Drag a row to change the order.</span>' : '',
+      foot: list ? `<span>Used from top to bottom. ${A.phone() ? 'Open the three dots on a row to move it.' : 'Drag a row to change the order.'}</span>` : '',
     });
     const pctBtn = (id, v, unit) => `<button class="btn" type="button" id="${id}" aria-haspopup="menu"><span>At ${v}% ${unit}</span>${icon('down', 'chev')}</button>`;
     const lowCard = card('If an account runs low.', `<div class="md-rows">
@@ -164,16 +186,17 @@ async function accountsTab({ A, r, el, tabs }) {
     const fbCard = card('When a model stops answering.', `<div class="md-rows">
       <div class="md-r"><span class="md-k">Fallbacks</span><div class="md-v">${fb == null ? '<span>The fallback models could not be read right now.</span>' : !fbRows.length ? '<span>No agent has a fallback yet. Add a second AI account, another provider works best, and the next check fills them in.</span>'
         : same ? `<span>${chainHtml(fbRows[0])}.</span><small>The same for every agent.</small>` : `<ul class="md-fb">${fbRows.map(x => `<li>${A.av(x.agent, 20)}<b>${esc(A.agentName(x.agent))}</b><span>${chainHtml(x)}.</span></li>`).join('')}</ul>`}</div></div>
-      <div class="md-r"><span class="md-k">Outages</span><div class="md-v"><span>${(fb?.outages || []).length ? fb.outages.map(o => `<span class="md-lm">${brandLogo(o.brand, 16, false)}${esc(o.brand)}</span> keeps failing${o.since ? ' since ' + esc(when(o.since)) : ''}, so ${esc(listWords(o.moved || []) || 'its agents')} use ${esc(listWords(o.to || []) || 'their fallback')} until it works again.`).join(' ') : 'No provider failed lately.'}</span></div></div>
-      <div class="md-r"><span class="md-k">Extra keys</span><div class="md-v md-inline"><span>${keys.length ? listWords(keys.map(([p, c]) => `<span class="md-lm">${brandLogo(p, 16, 'key')}${esc(plural(c, p + ' key'))}</span>`)) + ' the engine moves through when one hits its limit.' : 'No extra keys. Add one and the engine moves to it when a key hits its limit.'}</span><button class="btn btn-sm" type="button" data-act="md-xkey">${icon('plus')}<span>Add a Key</span></button></div></div>
+      <div class="md-r"><span class="md-k">Outages</span><div class="md-v"><span>${(fb?.outages || []).length ? fb.outages.map(o => `<span class="md-lm">${brandLogo(o.brand, 16, false)}${esc(o.brand)}</span> keeps failing${o.since ? ' since ' + esc(when(o.since)) : ''}, so ${esc(listWords(o.moved || []) || 'its agents')} ${(o.moved || []).length === 1 ? 'uses' : 'use'} ${esc(listWords(o.to || []) || 'their fallback')} until it works again.`).join(' ') : 'No provider failed lately.'}</span></div></div>
+      <div class="md-r"><span class="md-k">Extra keys</span><div class="md-v md-inline"><span>${keys.length ? listWords(keys.map(([p, c]) => `<span class="md-lm">${brandLogo(p, 16, 'key')}${esc(plural(c, provName(p) + ' key'))}</span>`)) + ' the engine moves through when one hits its limit.' : 'No extra keys. Add one and the engine moves to it when a key hits its limit.'}</span><button class="btn btn-sm" type="button" data-act="md-xkey">${icon('plus')}<span>Add a Key</span></button></div></div>
     </div>`);
     // every account's limits, one card each
     const acctCard = s => {
       const u = usedBy(s.key), out = !s.ok;
-      const body = out ? `<p class="md-why">${esc(s.status === 'dead' ? 'The provider refused this sign-in. Reconnect it to use this account and see its limits.' : s.status === 'rejected' || s.status === 'credit' ? (s.keyNote ? s.keyNote.replace(/\.?$/, '. ') : '') + 'Reconnect it with a new key.' : 'Sign it in again to use this account and see its limits.')}</p><div>${btn('Sign In Again', { act: 'md-re', attrs: `data-key="${esc(s.key)}"`, cls: 'btn-sm' })}</div>`
+      // the repair itself stands once, on top of the page; the card says what is missing
+      const body = out ? (isKey(s) ? '' : '<p class="md-why">Sign it in again to use this account and see its limits.</p>')
         : s.windows.length ? `<div class="md-meters">${s.windows.map(w => `<div class="meter"><div class="meter-top"><span>${esc(w.label)}</span><span class="num">${w.used}%</span></div><span class="meter-bar" data-tone="${w.used >= 90 ? 'neg' : w.used >= 80 ? 'cau' : 'blue'}"><i style="--f:${Math.max(0.01, Math.min(1, w.used / 100))}"></i></span></div>`).join('')}</div>${s.windows[0].resets ? `<p class="md-why">The ${esc(s.windows[0].label.toLowerCase().replace(/ \(.*\)/, ''))} limit resets at ${esc(clock(s.windows[0].resets))}.</p>` : ''}`
           : `<p class="md-why">${esc(s.note || (s.kind === 'key' ? 'This provider does not report limits, so the key is used in your order.' : 'Its limits show after its first check.'))}</p>`;
-      return `<section class="card md-acct"><div class="md-acct-h">${mark(s, 32)}<span class="two"><span>${esc(sentenceName(s.name))}.</span><small>${esc(who(s))}</small></span>${s.ok && !(s.used >= 80) ? '' : stateTag(s)}<button class="icbtn" type="button" data-menu="${esc(s.key)}" aria-label="More for ${esc(s.name)}">${icon('more')}</button></div>${body}${(s.details || []).map(x => `<p class="md-why">${esc(x)}</p>`).join('')}</section>`;
+      return `<section class="card md-acct"><div class="md-acct-h">${mark(s, 32)}<span class="two"><span>${esc(nameShort(s))}.</span>${s.mail ? `<small>${esc(s.mail)}</small>` : ''}<small>${esc(who(s))}</small></span>${s.ok && !(s.used >= 80) ? '' : stateTag(s)}<button class="icbtn" type="button" data-menu="${esc(s.key)}" aria-label="More for ${esc(s.name)}">${icon('more')}</button></div>${body}${(s.details || []).map(x => `<p class="md-why">${esc(x)}</p>`).join('')}</section>`;
     };
     const signedClaude = src.some(s => s.kind === 'claude'); // a signed-out Claude account has its own Sign In Again, so no second sign-in card
     const claudeCard = signedClaude ? '' : card('Sign in with a Claude account.', `<p class="md-why">A Claude Pro or Max account gives your agents Opus and Sonnet. aqeelOS opens claude.ai and you paste back the code it shows.</p><div>${btn('Sign In with Claude', { act: 'md-claude', cls: 'btn-sm' })}</div>`, { cls: 'md-claude' });
@@ -192,10 +215,27 @@ async function accountsTab({ A, r, el, tabs }) {
     const lead = !pri.length ? 'Each agent stays on the account it was given. Add the accounts to Priority to set an order.'
       : auto.on ? 'Agents use the accounts from the top of Priority down. When one runs low they move to the next' + (auto.backHome !== false ? ', and they go back up when it has room again.' : '.')
       : 'Agents use the accounts from the top of Priority down. Switch automatically is off, so an agent stays on its account when it runs low.';
-    el.innerHTML = tabs + head(src.length ? (nOut ? `${words(src.length)} AI ${src.length === 1 ? 'account is' : 'accounts are'} set up, and ${wordsLow(nOut)} ${nOut === 1 ? 'is' : 'are'} signed out.` : `${words(src.length)} AI ${src.length === 1 ? 'account works' : 'accounts work'} for your agents.`) : 'No AI account yet.', lead)
-      + outs.map(x => `<div class="banner md-out" data-tone="neg">${icon('warn')}<span>${esc(outWhy(x))}</span>${btn('Sign In Again', { act: 'md-re', attrs: `data-key="${esc(x.key)}"`, cls: 'btn-sm' })}</div>`).join('')
-      + (src.length ? `<div class="wide-l md-grid"><div class="stack">${priCard}${lowCard}${fbCard}</div><div class="stack"><div class="md-cap md-cap-r"><span>Every account’s limits${readAt ? ', read ' + esc(String(when(readAt)).replace(/^[A-Z]/, c => c.toLowerCase())) : ''}.</span><button class="txtbtn" type="button" data-act="md-refresh">${icon('refresh')}<span>Read Again</span></button></div>${src.map(acctCard).join('')}${claudeCard}</div></div>`
+    // what is wrong, on top: signed-out accounts first, then keys a provider refused. The first repair is the page's dark button
+    const bad = [...outs.map(x => byKey[x.key] || { key: x.key, name: x.name, status: x.state === 'dead' ? 'dead' : 'out' }), ...src.filter(isKey)], keys0 = bad.filter(isKey), solo = bad.length === 1 && !keys0.length;
+    const setUp = `${words(src.length)} AI ${src.length === 1 ? 'account is' : 'accounts are'} set up`;
+    const keyWord = n0 => (keys0.every(x => x.status === 'rejected') ? `${n0 === 1 ? 'one key was' : wordsLow(n0) + ' keys were'} rejected` : keys0.every(x => x.status === 'credit') ? `${wordsLow(n0)} ${n0 === 1 ? 'is' : 'are'} out of credit` : `${wordsLow(n0)} keys do not work`);
+    const title = !src.length ? 'No AI account yet.' : !bad.length ? `${words(src.length)} AI ${src.length === 1 ? 'account works' : 'accounts work'} for your agents.` : solo ? badTitle(bad[0])
+      : keys0.length === bad.length ? `${setUp}, and ${keyWord(keys0.length)}.` : !keys0.length ? `${setUp}, and ${wordsLow(bad.length)} are signed out.` : `${setUp}, and ${wordsLow(bad.length)} need you.`;
+    // alone, the headline has said which account it is, so its row says what that stops; several name themselves
+    const needOf = x => {
+      if (isKey(x)) return [badTitle(x), `${x.keyNote ? sentenceName(x.keyNote) + '. ' : ''}${x.status === 'credit' ? 'Add credit at the provider, or replace the key.' : 'Replace it with a new key.'}`];
+      if (!solo) return [`${nameShort(x)} needs a sign-in.`, outWhy(x)];
+      const u = usedBy(x.key), nx = nextOk(x.key), acc = `The account is ${sentenceName(x.name)}.`;
+      if (!u.length) return ['No agent uses it now.', `${acc} Sign in again to use it.`];
+      if (nx) return [`Its agents use ${sentenceName(nx.name)} until you sign in.`, acc];
+      return ['Agents that use it cannot answer until you sign in.', `${acc} ${auto.on ? 'No other account in Priority works.' : 'Switch automatically is off, so agents stay on it.'}`];
+    };
+    bar.querySelector('[data-act="md-add"]')?.classList.toggle('btn-dark', !bad.length);
+    el.innerHTML = head(esc(title), (solo ? setUp + '. ' : '') + lead) + tabs
+      + needCard(bad.map((x, i) => { const [t, w] = needOf(x); return { tone: 'neg', title: t, text: w, acts: repairBtn(x, i === 0) }; }))
+      + (src.length ? `<div class="wide-l md-grid"><div class="stack">${priCard}${lowCard}${fbCard}</div><div class="stack"><div class="md-cap md-cap-r"><span>Every account’s limits${readAt ? ', read ' + esc(String(when(readAt)).replace(/^[A-Z]/, c => c.toLowerCase())) : ''}.</span><button class="txtbtn" type="button" data-act="md-refresh">${icon('refresh')}<span>Check Again</span></button></div>${src.map(acctCard).join('')}${claudeCard}</div></div>`
         : `<div class="card">${empty('No AI account yet.', 'Agents need one account to answer. Sign in or paste a key.', 'key', '', btn('Add Account', { act: 'md-add2' }))}</div>`);
+    showTab(el);
     wire();
   }
 
@@ -218,7 +258,7 @@ async function accountsTab({ A, r, el, tabs }) {
     const gi = groups.findIndex(g => g.members.some(e => e.key === s.key)), more = MORE_OF[s.kind];
     const items = [
       ...(more ? [{ label: 'Add another ' + more + ' account', icon: 'plus', run: () => addAccount(A, { provider: s.kind === 'claude' ? 'claude' : s.kind === 'google' ? 'antigravity-subscription' : 'openai-codex', done: load }) }, '-'] : []),
-      { label: 'Reconnect', icon: 'refresh', disabled: !!s.extra, run: () => addAccount(A, { again: s, done: load }) },
+      { label: isKey(s) ? 'Replace key' : s.ok ? 'Reconnect' : 'Sign in again', icon: 'refresh', disabled: !!s.extra, run: () => addAccount(A, { again: s, done: load }) },
       { label: 'Rename', icon: 'note', run: () => rename(s) },
       { label: 'Choose agents', icon: 'users', run: () => chooseAgents(s) }, '-',
       ...(gi < 0 ? [{ label: 'Add to Priority', icon: 'plus', run: () => savePri([...copy(), { members: [{ key: s.key, model: '' }] }], s.name + ' is at the bottom of Priority.') }]
@@ -280,7 +320,7 @@ async function accountsTab({ A, r, el, tabs }) {
       const re = e.target.closest('[data-act="md-re"]'); if (re) { const s = byKey[re.dataset.key] || { key: re.dataset.key, name: (d.signedOut || []).find(x => x.key === re.dataset.key)?.name || 'this account', kind: kindOf(re.dataset.key) }; addAccount(A, { again: s, done: load }); return; }
       if (e.target.closest('[data-act="md-claude"]')) { addAccount(A, { provider: 'claude', done: load }); return; }
       if (e.target.closest('[data-act="md-add2"]')) { addAccount(A, { done: load }); return; }
-      const rf = e.target.closest('[data-act="md-refresh"]'); if (rf) { fresh = true; rf.disabled = true; rf.querySelector('span').textContent = 'Reading'; load(); return; }
+      const rf = e.target.closest('[data-act="md-refresh"]'); if (rf) { fresh = true; rf.disabled = true; rf.querySelector('span').textContent = 'Checking'; load(); return; }
       if (e.target.closest('[data-act="md-pri-all"]')) { const l = [...src.filter(s => s.ok), ...src.filter(s => !s.ok)].filter(s => !s.gone && !(d.priority || []).some(e2 => e2.key === s.key)); savePri([...copy(), ...l.map(s => ({ members: [{ key: s.key, model: '' }] }))], 'Priority saved. Agents use the accounts from the top down.'); return; }
       if (e.target.closest('[data-act="md-xkey"]')) { extraKey(); return; }
       const pm = e.target.closest('[data-pool-mode]');

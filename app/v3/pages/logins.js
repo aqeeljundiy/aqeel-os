@@ -7,10 +7,13 @@
 // /hapi/mcp/servers, POST|DELETE /ui/addons/block.
 import { brandLogo } from '../cues.js';
 import { icon } from '../icons.js';
-import { esc, plural, wordsLow, words, ago, dm } from '../fmt.js';
-import { head, card, btn, tag, empty, note, skHead, skLines, table, scopes, seg, kv, field } from '../ui.js';
+import { esc, plural, wordsLow, words, ago } from '../fmt.js';
+import { head, card, btn, tag, empty, note, skHead, skLines, table, scopes, seg, kv, field, tryAgain } from '../ui.js';
 import { bar, dot, Count } from './lib.js';
-import { logo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, remark, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord } from './abilities-kit.js';
+import { keyFix, fixBtn, causeOf, onDay, low } from './needs.js';
+import { keyOf, keyName } from './key-panel.js';
+import { nice } from './keys.js';
+import { logo, appLogo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, remark, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord, copyRow, guide, said, wideBar, startSignIn } from './abilities-kit.js';
 
 const TYPES = [['need', 'Needs you'], ['all', 'All'], ['app', 'Apps'], ['account', 'Logins'], ['skill', 'Skills'], ['plugin', 'Plugins'], ['key', 'Keys']];
 // round 8: the plain icon a connection shows when its app has no logo of its own
@@ -21,101 +24,189 @@ const LV = { read: 'Read only', edit: 'Can edit', draft: 'Ask first', full: 'Can
 // own words say the service refused it is not working, and it needs a person.
 export const refused = r => /\b(rejected|revoked|expired|invalid|unauthori[sz]ed|refused)\b/i.test([r.why, r.what, r.error, r.state].filter(Boolean).join(' '));
 const needs = r => !r.busy && (r.registered === false || r.status === 'signin' || refused(r));
-const stTag = r => r.status === 'signin' ? tag('Needs sign-in', 'cau') : refused(r) ? tag('Not working', 'cau') : r.status === 'paused' ? tag('Paused', 'grey') : r.status === 'off' ? tag('Off', 'grey') : r.registered === false ? tag('Not approved', 'cau') : r.type === 'key' ? tag('Saved', 'pos') : r.type === 'skill' || r.type === 'plugin' ? tag('On', 'pos') : tag('Working', 'pos');
-const nameOf = r => r.type === 'key' && /^[A-Z][A-Z0-9_]*$/.test(r.name || '') ? r.name.split('_').filter(Boolean).map((w, i) => ['API', 'URL', 'ID', 'AI', 'MCP'].includes(w) ? w : i ? w.toLowerCase() : w[0] + w.slice(1).toLowerCase()).join(' ') : r.type === 'skill' || r.type === 'plugin' ? friendly(r.id || r.name) : plainName(r.name);
+// Google and the rest say "expired" in the key check's own words (GET /ui/keys/identity, admins); without them it is "Not working"
+const expired = (r, id) => /expired/i.test([r.why, r.what, r.error, id?.detail].filter(Boolean).join(' '));
+const stTag = (r, id) => r.status === 'signin' ? tag('Needs sign-in', 'cau') : refused(r) ? tag(expired(r, id) ? 'Expired' : 'Not working', 'neg') : r.status === 'paused' ? tag('Paused', 'grey') : r.status === 'off' ? tag('Off', 'grey') : r.registered === false ? tag('Not approved', 'cau') : r.type === 'key' ? tag('Saved', 'pos') : r.type === 'skill' || r.type === 'plugin' ? tag('On', 'pos') : tag('Working', 'pos');
+const envOf = r => String(r.id || '').split('@')[0];
+// a key is called by its service, "Google Sheets", or by the name a person gave it; a slug is written for people
+const nameOf = r => r.type === 'key' ? (r.labelled || !/^[A-Z][A-Z0-9_]*$/.test(envOf(r)) ? plainName(r.name) : nice(envOf(r)).replace(/ key$/, '')) : r.type === 'skill' || r.type === 'plugin' ? friendly(r.id || r.name) : plainName(r.name);
+// what it is, in one line; for a refused key who refused it
+const sayOf = r => { if (r.type === 'key' && /refused this key/.test(r.why || '')) return r.why; const m = r.type === 'key' && /^Rejected by ([^·]+?)\s*(?:·|$)/.exec(r.what || ''); return m ? `${m[1]} refused this key.` : dot(plainName(r.what || r.service || '')); };
+// an app or a login without a logo of its own shows its first letter; Code, skills, plugins and keys keep their plain icon
+const picOf = r => (r.type === 'app' && r.kind !== 'code' ? appLogo([r.service, nameOf(r)], 28) : logo([r.service, nameOf(r)], 28, KIND_IC[r.type] || 'bolt'));
+const maySign = (A, r) => A.isAdmin() || !!r.may?.level;
+// it signed in before and that ended, or nobody ever signed in
+const signWord = r => (r.why || r.lastUsed || (r.users || []).some(u => u.signed !== false) ? 'Sign In Again' : 'Sign In');
 const S = { t: 'all', q: '' };
 // the address picks the chip: #/abilities/logins opens on Logins (audit round 2), #/abilities/logins/<kind> on that kind
 const URL_T = { all: 'all', apps: 'app', logins: 'account', skills: 'skill', plugins: 'plugin', keys: 'key', need: 'need' };
 const T_URL = Object.fromEntries(Object.entries(URL_T).map(([k, v]) => [v, k]));
 
+const ABOUT = 'Everything an agent can reach: apps, logins it uses as you, skills, plugins and keys.';
+const list3 = l => (l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]);
+// "All six agents use it.", "Donna and Ads Bot use it."
+const whoUses = (A, users, total) => { const u = (users || []).filter(y => y.level !== 'off'), n = u.length; return !n ? 'No agent uses it now.' : n === 1 ? `${A.agentName(u[0].id)} uses it.` : n === total ? `All ${wordsLow(n)} agents use it.` : n < 4 ? `${list3(u.map(y => A.agentName(y.id)))} use it.` : `${words(n)} agents use it.`; };
+
 export async function render(A, r, el) {
   await A.css('abilities'); await A.css('channels');
   if (r.arg[0] === 'add') return addPage(A, r, el);
-  const be = bar(A, { buttons: (A.isAdmin() ? btn('Added by People', { icon: 'users', act: 'people' }) : '') + btn('Check Now', { icon: 'refresh', act: 'check' }) + btn('Add', { kind: 'dark', icon: 'plus', href: A.href('abilities', 'logins', 'add'), attrs: 'data-main' }) });
+  const path = [A.href('abilities', 'logins', 'add')];
+  let d, ids = [], stopped = [], paint = () => {};
+  const load = async q => {
+    d = await A.ui('/connections', { q });
+    // admins: which key it is, whether it expired, and the schedules that stopped because of it
+    ids = A.isAdmin() && (d.rows || []).some(x => x.type === 'key') ? await A.ui('/keys/identity').then(j => j.items || [], () => []) : [];
+    // a key a person named keeps their words, so the row alone does not say the service refused it
+    for (const x of d.rows || []) { const i = idOf(x); if (i?.status === 'rejected' && !refused(x)) x.why = `${i.service || 'The service'} refused this key.`; }
+  };
+  const idOf = x => (x.type === 'key' ? ids.find(i => i.id === x.id) : null);
+  const drawBar = (state = '') => {
+    const be = bar(A, { buttons: (A.isAdmin() ? btn('Added by People', { icon: 'users', act: 'people', attrs: 'data-wide' }) : '') + btn('Check Again', { icon: 'refresh', act: 'check', attrs: 'data-wide' })
+      + (state === 'empty' ? '' : btn('Add', { kind: state ? '' : 'dark', icon: 'plus', href: path[0], attrs: 'data-main data-keep-ph aria-label="Add a Connection"' })) });
+    wideBar();
+    be.querySelector('[data-act="check"]').onclick = async e => { if (await A.act(e.currentTarget, () => load({ check: 1 }), 'Checked.') !== undefined && r.alive()) paint(); };
+    be.querySelector('[data-act="people"]')?.addEventListener('click', () => people(A));
+  };
+  drawBar('load'); // plain until it is known that nothing needs a repair
   el.innerHTML = skHead() + `<div class="card">${skLines(3)}</div><div class="card">${skLines(8)}</div>`;
-  let d, paint = () => {};
-  const load = async q => { d = await A.ui('/connections', { q }); };
-  try { await load(); } catch (e) { if (r.alive()) el.innerHTML = A.fail('the connections', e); return; }
-  if (!r.alive()) return;
-  be.querySelector('[data-act="check"]').onclick = async e => { if (await A.act(e.currentTarget, () => load({ check: 1 }), 'Checked.') !== undefined) paint(); };
-  be.querySelector('[data-act="people"]')?.addEventListener('click', () => people(A));
   S.t = URL_T[r.arg[0]] || 'account';
+  if (r.arg[0] === 'open') S.t = 'all';
   paint = () => {
-    const rows = d.rows || [], need = rows.filter(needs), cnt = k => k === 'all' ? rows.length : k === 'need' ? need.length : rows.filter(x => x.type === k).length;
+    const rows = d.rows || [], need = rows.filter(needs), cnt = k => k === 'all' ? rows.length : k === 'need' ? need.length : rows.filter(x => x.type === k).length, total = (d.agents || A.agents).length;
+    drawBar(!rows.length ? 'empty' : need.length ? 'need' : '');
+    const part = d.partial === true || d.partial?.length ? `<div class="cn-note">${note('Some agents did not answer, so this list may miss a few of their connections.', 'warn', 'cau')}</div>` : '';
+    if (!rows.length) { el.innerHTML = head('No connections found yet.', `${ABOUT} Open one to choose which agents may use it and how much.`) + part + said('Add an app, a login or a key to start.', btn('Add a Connection', { kind: 'dark', icon: 'plus', href: path[0] })); return; }
     // a chip with nothing in it is not shown, so the page never opens on one
     if (S.t !== 'all' && !cnt(S.t)) S.t = 'all';
-    const pool = (S.t === 'all' ? rows : S.t === 'need' ? need : rows.filter(x => x.type === S.t)).filter(x => !S.q || [nameOf(x), x.service, x.what, x.ownerName, A.agentName(x.owner)].join(' ').toLowerCase().includes(S.q));
+    const pool = (S.t === 'all' ? rows : S.t === 'need' ? need : rows.filter(x => x.type === S.t)).filter(x => !S.q || [nameOf(x), x.name, x.service, x.what, x.ownerName, A.agentName(x.owner)].join(' ').toLowerCase().includes(S.q));
     // round 4: the table said Nobody for Code on people's computers while the drawer said Each person; one wording for both
-    const shared = x => x.kind === 'code' ? 'Each person, on their own computer' : sharedWord(A, x.users, (d.agents || A.agents).length);
+    const shared = x => x.kind === 'code' ? 'Each person, on their own computer' : sharedWord(A, x.users, total);
     const title = need.length ? `${words(need.length)} ${need.length === 1 ? 'connection needs' : 'connections need'} you.` : `${Count(rows.length, 'connection')}, and none needs you.`;
-    const sub = 'Everything an agent can reach: apps, logins it uses as you, skills, plugins and keys. Open one to choose which agents may use it and how much.';
     const tbl = pool.length ? table([{ l: 'Connection' }, { l: 'Kind', mid: 1 }, { l: 'Belongs to', mid: 1 }, { l: 'Shared with', mid: 1 }, { l: 'State', end: 1 }],
-      pool.map(x => ({ a: `data-open="${esc(x.key)}" tabindex="0"`, cls: 'click', c: [`<span class="who">${logo([x.service, nameOf(x)], 28, KIND_IC[x.type] || 'bolt')}<span class="two"><span>${esc(nameOf(x))}</span><small>${esc(dot(plainName(x.what || x.service || '')).replace(/\.$/, ''))}</small></span></span>`, KIND[x.type] || esc(x.type), esc(x.owner ? A.agentName(x.owner) : x.ownerName || 'Nobody'), esc(shared(x)), stTag(x)] })))
-      : `<div class="card-body">${empty(S.q ? `Nothing matches ${esc(S.q)}.` : 'Nothing here yet.', S.q ? 'Try fewer letters.' : 'Add an app, a login or a key to start.', 'link')}</div>`;
-    el.innerHTML = head(esc(title), sub)
-      + ctl(scopes('cx', TYPES.filter(([k]) => k === 'all' || cnt(k)).map(([k, l]) => [k, l, cnt(k)]), S.t), ctlSearch('Find a connection', S.q))
-      + (need.length ? card('Needs you.', `<div class="ch-rows">${need.map(x => line(logo([x.service, nameOf(x)], 28, KIND_IC[x.type] || 'bolt'), esc(x.status === 'signin' ? `${nameOf(x)} needs a new sign-in.` : refused(x) ? `${nameOf(x)} is not working.` : `${nameOf(x)} waits for your OK.`), esc(dot(plainName(x.why || x.what || '')))
-        , x.status === 'signin' ? btn('Sign In', { attrs: `data-signin="${esc(x.key)}"` }) : btn('Open', { attrs: `data-open="${esc(x.key)}"` }))).join('')}</div>`, { flush: true, right: `<span class="count">${need.length}</span>` }) : '')
-      + (d.partial ? `<div class="cn-note">${note('Some agents did not answer, so this list may miss a few of their connections.', 'warn', 'cau')}</div>` : '')
-      + card('Every connection.', tbl, { flush: true, right: `<span class="ch-meta">${pool.length} of ${rows.length}</span>`, cls: 'ab-cxlist' });
+      pool.map(x => ({ a: `data-open="${esc(x.key)}" tabindex="0"`, cls: 'click', c: [`<span class="who">${picOf(x)}<span class="two"><span>${esc(nameOf(x))}</span><small>${esc(sayOf(x).replace(/\.$/, ''))}</small></span></span>`, KIND[x.type] || esc(x.type), esc(x.owner ? A.agentName(x.owner) : x.ownerName || 'Nobody'), esc(shared(x)), stTag(x, idOf(x))] })))
+      : `<div class="card-body">${empty(`Nothing matches ${esc(S.q)}.`, 'Try fewer letters.', 'link')}</div>`;
+    el.innerHTML = head(esc(title), `${ABOUT} Open one to choose which agents may use it and how much.`)
+      + (need.length ? needRows(A, need, { idOf, stopped, total }) : '')
+      + ctl(ctlSearch('Find a connection', S.q), scopes('cx', TYPES.filter(([k]) => k === 'all' || cnt(k)).map(([k, l]) => [k, l, cnt(k)]), S.t))
+      + part + card('Every connection.', tbl, { flush: true, right: `<span class="ch-meta">${pool.length} of ${rows.length}</span>`, cls: 'ab-cxlist' });
   };
   const paint0 = paint; paint = () => { paint0(); wireCtl(el, { onSearch: q => { S.q = q; paint(); } }); remark(el); };
+  try { await load(); } catch (e) {
+    if (!r.alive()) return;
+    drawBar('fail'); el.innerHTML = head('The connections did not load.', ABOUT) + said(`${esc(/^(internal )?server error\.?$/i.test(e.message || '') ? 'The server had an error.' : dot(e.message || 'The server did not answer'))} Check the connection, then try again.`, tryAgain());
+    return;
+  }
+  if (!r.alive()) return;
   paint();
+  // the schedules a refused key stopped, from the agents' own problems (GET /ui/health/agents); the page does not wait for them
+  if (ids.some(i => i.status === 'rejected')) A.ui('/health/agents').then(h => {
+    stopped = (h.agents || []).flatMap(a => (a.problems || []).filter(p => p.kind === 'schedule' && p.job && causeOf(p.job.error) === 'key').map(p => ({ agent: a.id || a.agent, ...p.job, key: keyOf(ids, a.id || a.agent, p.job.error)?.id }))).filter(j => j.key);
+    if (stopped.length && r.alive()) paint();
+  }).catch(() => {});
+  const openRow = key => panel(A, key, async () => { await load({ fresh: 1 }).catch(() => {}); if (r.alive()) paint(); }, el, idOf);
+  // #/abilities/logins/open/<id>: buttons on other pages open that connection's panel at once (its key, its id or its name)
+  if (r.arg[0] === 'open') {
+    const id = r.arg.slice(1).join('/'), low1 = id.toLowerCase(), x = !id ? (d.rows || []).find(needs) : d.rows.find(y => y.key === id) || d.rows.find(y => [y.id, envOf(y), y.caId].includes(id)) || d.rows.find(y => [y.name, y.service, nameOf(y)].some(n => String(n || '').toLowerCase() === low1));
+    if (x) openRow(x.key); else { tidy(A); if (id) A.toast('That connection is not here any more.', 'neg'); }
+  }
   el.onclick = async e => {
     const sc = e.target.closest('[data-scope="cx"] [data-v]'); if (sc) { S.t = sc.dataset.v; history.replaceState(null, '', A.href('abilities', 'logins', T_URL[S.t])); paint(); return; }
-    const si = e.target.closest('[data-signin]'); if (si) return signIn(A, si, d.rows.find(x => x.key === si.dataset.signin));
-    const o = e.target.closest('[data-open]'); if (o) panel(A, o.dataset.open, async () => { await load({ fresh: 1 }).catch(() => {}); if (r.alive()) paint(); }, el);
+    const si = e.target.closest('[data-signin]'); if (si) return signIn(A, si, d.rows.find(x => x.key === si.dataset.signin), async () => { await load({ check: 1 }).catch(() => {}); if (r.alive()) paint(); });
+    const ap = e.target.closest('[data-approve]'); if (ap) return approve(A, ap, d.rows.find(x => x.key === ap.dataset.approve), async () => { await load({ fresh: 1 }).catch(() => {}); if (r.alive()) paint(); });
+    const o = e.target.closest('[data-open]'); if (o) openRow(o.dataset.open);
   };
   el.onkeydown = e => { if (e.key === 'Enter' && e.target.matches('tr[data-open]')) e.target.click(); };
 }
+const tidy = A => { if (/\/logins\/open(\/|$)/.test(location.hash)) history.replaceState(null, '', A.href('abilities', 'logins', 'all')); };
 
-async function signIn(A, b, x) {
-  if (!x) return;
-  const j = await A.act(b, () => A.ui('/mcp/start-signin', { body: { agent: x.owner || 'default', name: x.id || x.name } }));
-  if (j?.url) window.open(j.url, '_blank', 'noopener'); else if (j) A.toast('Sign in on the AI box’s screen. The agent never sees the password.');
+// what needs a person: the reason, who it stops, and the button that repairs it. The first repair is the page's dark button.
+function needRows(A, need, { idOf, stopped, total }) {
+  let dark = true; const one = () => { const k = dark ? 'dark' : ''; dark = false; return k; };
+  const row = (pic, title, text, acts) => `<div class="r">${pic}<span class="two"><span>${esc(title)}</span>${text ? `<small>${esc(text)}</small>` : ''}</span>${acts ? `<span class="nd-acts">${acts}</span>` : ''}</div>`;
+  const warn = `<span class="nd-ic" data-tone="neg">${icon('warn')}</span>`;
+  return card('Needs you.', `<div class="rows">${need.map(x => {
+    const look = (kind, label = 'Look at It') => btn(label, { kind, attrs: `data-open="${esc(x.key)}"` });
+    if (x.status === 'signin') return row(picOf(x), `${nameOf(x)} needs a ${signWord(x) === 'Sign In' ? '' : 'new '}sign-in.`, dot(plainName(x.why || x.what || '')), signBtn(A, x, one) || look());
+    if (x.type === 'key') {
+      const id = idOf(x), who = (x.users || []).filter(u => u.level !== 'off'), jobs = stopped.filter(j => j.key === x.id), nm = id ? keyName(id) : keyName({ name: envOf(x) });
+      const say = whoUses(A, who, total) + (jobs.length === 1 ? ` The ${low(plainName(jobs[0].name).replace(/^\s*\[[^\]]*\]\s*/, '')).replace(/\.$/, '')} stopped ${onDay(jobs[0].at) || 'last time'} because of it.` : jobs.length ? ` ${words(jobs.length)} schedules stopped because of it.` : '');
+      const can = A.isAdmin() && A.can('system/keys') && who.length, f = can && keyFix(A, jobs[0]?.agent || who[0].id, id?.detail || 'The service refused the key.', jobs.length === 1 ? jobs[0].id : '');
+      return row(warn, `The ${nm} ${expired(x, id) ? 'has expired' : 'is not working'}.`, say + (A.isAdmin() ? '' : ' An admin can replace it.'), f ? fixBtn({ ...f, attrs: `${f.attrs} data-key="${esc(envOf(x))}"` }, one()) : look());
+    }
+    if (refused(x)) return row(warn, `${nameOf(x)} is not working.`, dot(plainName(x.why || x.what || '')), signBtn(A, x, one) || look());
+    // 23 Dec 2026: the drawing said "No agent can use it until you approve it.", but the server lets the agent use a login it
+    // made by itself while it asks (connected-accounts.mjs askAbout); the row says what is true
+    return row(picOf(x), `${nameOf(x)} waits for your OK.`, `${dot(plainName(x.why || x.what || ''))} It can already be used. ${A.isAdmin() ? 'Approve it if you meant it.' : 'An admin can approve it.'}`.trim(), look('ghost') + (mayApprove(A, x) ? btn('Approve', { attrs: `data-approve="${esc(x.key)}"` }) : ''));
+  }).join('')}</div>`, { flush: true, right: `<span class="count">${need.length}</span>`, cls: 'nd-card cn-need' });
+}
+// the server keeps approving to admins (POST /ui/connected-accounts/approve), and only a login it found by itself waits
+const mayApprove = (A, x) => A.isAdmin() && x.registered === false && !!x.caId;
+async function approve(A, b, x, done) {
+  if (x && await A.act(b, () => A.ui('/connected-accounts/approve', { body: { id: x.caId } }), `${nameOf(x)} is approved.`) !== undefined) return done();
 }
 
-async function panel(A, key, done, root) {
-  const dr = drawerOf(A, { title: 'Connection.', body: skLines(6), mark: root && [root, 'data-open', key] });
+// the way in differs per kind: a Google account on its own page, an app on its own sign-in page
+function signBtn(A, x, one = () => 'dark') {
+  if (!maySign(A, x)) return '';
+  if (x.kind === 'google') return btn(signWord(x), { kind: one(), href: A.href('abilities', 'logins', 'add', 'google') });
+  return btn(signWord(x), { kind: one(), attrs: `data-signin="${esc(x.key)}"` });
+}
+async function signIn(A, b, x, done) {
+  if (!x) return;
+  if (x.kind !== 'mcp' && x.auth !== 'oauth') return A.toast('Sign in on the AI box’s screen. The agent never sees the password.');
+  return startSignIn(A, b, { agent: x.owner || 'default', name: x.id || x.name, label: nameOf(x) }, done);
+}
+
+async function panel(A, key, done, root, idOf = () => null) {
+  const dr = drawerOf(A, { title: 'Connection.', body: skLines(6), mark: root && [root, 'data-open', key], onClose: () => tidy(A) });
   const body = dr.querySelector('.drawer-body'), foot = dr.querySelector('.drawer-foot');
   let x;
   try { x = await A.ui('/connections/detail', { q: { key } }); } catch (e) { body.innerHTML = A.fail('this connection', e); return; }
-  const h = dr.querySelector('.drawer-head h3'); if (h) h.textContent = nameOf(x);
+  const h = dr.querySelector('.drawer-head h3'), hp = dr.querySelector('.drawer-head p'); if (h) h.textContent = dot(nameOf(x));
+  if (hp) { hp.textContent = x.type === 'key' ? 'A key or token, kept hidden on the AI box.' : dot(plainName(x.what || '')); hp.hidden = !hp.textContent; }
   const lv = x.levels === 'onoff' ? ['on', 'off'] : x.kind === 'google' ? ['read', 'edit', 'draft', 'full'] : ['read', 'draft', 'full'];
+  // the state, and under it the reason in small words
+  const stateSay = y => { const why = refused(y) && y.type === 'key' ? sayOf(y) : needs(y) ? dot(plainName(y.why || '')) : ''; return `<span class="ab-state">${stTag(y, idOf(y))}${why ? `<small>${esc(why)}</small>` : ''}</span>`; };
   const paint = () => {
     const may = x.may || {};
     // round 3: Shared with on every connection; Code on people's computers says what it really is, with its computers
     const code = x.kind === 'code', devs = x.code?.devices || [];
     const sharedWith = code ? 'Each person, on their own computer' : sharedWord(A, x.users, A.agents.length);
-    body.innerHTML = `<div class="ab-form">${kv([['State', stTag(x)], ['Kind', KIND[x.type] || esc(x.type)], ['Belongs to', esc(x.owner ? A.agentName(x.owner) : x.ownerName || 'Nobody')], ['Shared with', esc(sharedWith)], x.account ? ['Account', esc(x.account)] : null, x.lastUsed ? ['Last used', esc(ago(x.lastUsed))] : null])}
+    body.innerHTML = `<div class="ab-form cn-panel">${kv([['State', stateSay(x)], ['Kind', KIND[x.type] || esc(x.type)], ['Belongs to', esc(x.owner ? A.agentName(x.owner) : x.ownerName || 'Nobody')], ['Shared with', esc(sharedWith)], x.account ? ['Account', esc(x.account)] : null, x.lastUsed ? ['Last used', esc(ago(x.lastUsed))] : null])}
       ${code ? `<h4 class="ch-sub">Computers.</h4>${devs.length ? `<div class="ch-rows">${devs.map(v => line('', esc(plainName(v.name || v.label || v.id || 'A computer')), esc(v.person || v.owner ? 'Used by ' + (v.person || v.owner) + '.' : ''))).join('')}</div>` : '<p class="ch-quiet">No computer is connected to Code yet. Each person connects apps inside Code on their own computer, and they show here.</p>'}
         <p class="ch-quiet">${x.code?.live?.connected ? 'Code Live is connected.' : 'Code Live is not connected.'}</p>` : ''}
       ${x.levels !== 'none' ? `<h4 class="ch-sub">Who can use it.</h4><div class="ch-rows">${(x.users || []).map(u => line(A.av(u.id, 24), esc(A.agentName(u.id)), '', may.level ? `<button class="btn ab-pick" type="button" data-lv="${esc(u.id)}" aria-haspopup="menu"><span>${esc(LV[u.level] || u.level)}</span>${icon('down', 'chev')}</button>` : esc(LV[u.level] || u.level))).join('') || '<p class="ch-quiet">No agent uses it yet.</p>'}</div>
         ${may.add ? `<div>${btn('Give It to an Agent', { kind: 'ghost', icon: 'plus', act: 'add' })}</div>` : ''}` : ''}
-      ${x.what && !code ? `<p class="ch-quiet">${esc(dot(x.what))}</p>` : ''}
       ${(x.recent || []).length ? `<h4 class="ch-sub">Recent actions.</h4><div class="ch-rows">${x.recent.slice(0, 8).map(a => line(A.av(a.agent, 20), esc(dot(a.text)), esc(`${A.agentName(a.agent)}, ${ago(a.at)}.`))).join('')}</div>` : ''}</div>`;
     // the board's actions: Test, Edit, Pause or Resume, Reconnect, Disconnect; each only where the server has a way to do it
     const ca = x.caId || (String(x.key).startsWith('ca:') ? String(x.key).slice(3) : '');
-    const oauth = x.kind === 'mcp' || x.auth === 'oauth';
+    const oauth = (x.kind === 'mcp' || x.auth === 'oauth') && maySign(A, x);
     // Disconnect only where the server can (an app added by address, not one that lives in its own place): never a dead button
     const canDisc = A.isAdmin() && x.type === 'app' && x.kind === 'mcp' && !x.own;
+    const bad = x.type === 'key' && refused(x) && A.isAdmin() && x.users?.length, f = bad && keyFix(A, x.users[0].id, idOf(x)?.detail || 'The service refused the key.');
     foot.innerHTML = `${canDisc ? btn('Disconnect', { kind: 'danger-ghost', act: 'disc' }) : ''}<span class="grow"></span>`
-      + (x.type === 'skill' ? btn('Edit', { href: A.href('abilities', 'skills') }) : x.type === 'key' ? btn('Edit', { href: A.href('system', 'keys') }) : code ? btn('Open Code', { href: A.href('code') }) : '')
+      + (x.type === 'skill' ? btn('Edit', { href: A.href('abilities', 'skills') }) : x.type === 'key' && A.can('system/keys') ? btn('Edit', { href: A.href('system', 'keys') }) : code ? btn('Open Code', { href: A.href('code') }) : '')
       + (ca && A.isAdmin() ? btn(x.status === 'paused' ? 'Resume' : 'Pause', { act: 'pause' }) : '')
       + (x.type !== 'skill' && !code ? btn('Test', { act: 'test' }) : '')
-      + (x.status === 'signin' ? btn('Sign In', { kind: 'dark', act: 'signin' }) : oauth ? btn('Reconnect', { act: 'signin' }) : '');
+      + (mayApprove(A, x) ? btn('Approve', { kind: 'dark', act: 'approve' }) : '')
+      + (bad ? fixBtn({ ...f, attrs: `${f.attrs} data-key="${esc(envOf(x))}"` }, true) : x.status === 'signin' ? signBtn(A, x) : oauth ? btn('Reconnect', { attrs: `data-signin="${esc(key)}"` }) : '');
   };
   paint();
   dr.onclick = async e => {
     const l = e.target.closest('[data-lv]');
     if (l) return A.popover(l, lv.map(k => ({ label: LV[k], run: async () => { if (await A.act(null, () => A.ui('/connections/level', { body: { key, agent: l.dataset.lv, level: k } }), 'Saved.') !== undefined) { x.users.find(u => u.id === l.dataset.lv).level = k; paint(); done(); } } })).concat(['-', { label: 'Take it away', danger: true, run: async () => { if (await A.act(null, () => A.ui('/connections/remove', { body: { key, agent: l.dataset.lv } }), 'Taken away.') !== undefined) { x.users = x.users.filter(u => u.id !== l.dataset.lv); paint(); done(); } } }]));
+    const si = e.target.closest('[data-signin]'); if (si) return signIn(A, si, x, async () => { x = await A.ui('/connections/detail', { q: { key, fresh: 1 } }).catch(() => x); paint(); done(); });
     const b = e.target.closest('[data-act]'); if (!b) return;
+    if (b.dataset.act === 'approve') return approve(A, b, x, () => { x = { ...x, registered: true }; paint(); return done(); });
     if (b.dataset.act === 'add') { const others = A.agents.filter(a => !(x.users || []).some(u => u.id === a)); if (!others.length) return A.toast('Every agent has it already.'); A.popover(b, others.map(a => ({ label: A.agentName(a), av: A.av(a, 18), run: async () => { if (await A.act(null, () => A.ui('/connections/add', { body: { key, agent: a } }), 'Given.') !== undefined) { x.users = [...(x.users || []), { id: a, level: lv[0] }]; paint(); done(); } } }))); }
-    if (b.dataset.act === 'signin') signIn(A, b, x);
     if (b.dataset.act === 'test') {
+      // 23 Dec 2026: Test asks the thing itself (an app its tools, a key its service), it no longer only reads the row again
       const ca = x.caId || (String(x.key).startsWith('ca:') ? String(x.key).slice(3) : '');
-      const j = await A.act(b, async () => { if (ca && A.isAdmin()) await A.ui('/connected-accounts/check', { body: { id: ca } }); return A.ui('/connections/detail', { q: { key, fresh: 1 } }); });
-      if (j) { x = j; paint(); A.toast(x.status === 'signin' ? 'It needs a new sign-in.' : x.status === 'off' ? 'It is off.' : 'Checked. It answers.', x.status === 'signin' ? 'neg' : undefined); }
+      const j = await A.act(b, async () => {
+        const t = ca && A.isAdmin() ? await A.ui('/connected-accounts/check', { body: { id: ca } }) : x.kind === 'mcp' ? await A.h(`/mcp/servers/${encodeURIComponent(x.id)}/test`, x.owner || 'default', { method: 'POST', body: {} }) : x.type === 'key' && A.isAdmin() ? await A.ui('/keys/identity/check', { body: { id: x.id } }) : null;
+        const y = await A.ui('/connections/detail', { q: { key, fresh: 1 } }); return { t, y };
+      });
+      if (j) { x = j.y; paint(); done(); const no = j.t?.ok === false ? dot(j.t.error || 'It does not answer') : x.status === 'signin' ? 'It needs a new sign-in.' : refused(x) ? 'The service still refuses it.' : ''; A.toast(no || (x.status === 'off' ? 'It is off.' : 'Checked. It answers.'), no ? 'neg' : undefined); }
     }
     if (b.dataset.act === 'pause') {
       const ca = x.caId || String(x.key).slice(3), on = x.status !== 'paused';
@@ -159,22 +250,30 @@ async function addPage(A, r, el) {
   let agent = abAgent(A);
   const pick = agentPick(A, agent, a => { abAgent(A, a); addPage(A, r, el); });
   A.bar('');
-  const kind = r.arg[1] || 'address';
+  // only what this person can finish: a login is an admin's to add, and the other kinds lead to pages they may open
+  const NEED = { catalog: 'abilities/mcp', skill: 'abilities/skills', plugin: 'abilities/plugins', key: 'system/keys' };
+  const kinds = KINDS.filter(([k]) => (k === 'login' ? A.isAdmin() : !NEED[k] || A.can(NEED[k])));
+  const ph = A.phone(), asked = kinds.some(([k]) => k === r.arg[1]) && !NEED[r.arg[1]] ? r.arg[1] : '', kind = asked || (ph ? '' : 'address');
   const go = k => ({ catalog: A.href('abilities', 'mcp'), skill: A.href('abilities', 'skills', 'find'), plugin: A.href('abilities', 'plugins', 'browse'), key: A.href('system', 'keys') })[k] || A.href('abilities', 'logins', 'add', k);
-  el.innerHTML = head(esc(`Pick what ${A.agentName(agent)} should connect to.`), 'Each kind asks only for what it needs. The connection belongs to the agent, and you choose which agents may use it.')
-    + ctl(pick.html) + `<div class="cn-add"><section class="card cn-kinds"><div class="card-head"><h3>What do you want to connect?</h3></div>${KINDS.map(([k, ic, t, s]) => `<a class="cn-kind" href="${go(k)}"${k === kind ? ' aria-current="page"' : ''}>${['google', 'slack', 'microsoft'].includes(k) ? brandLogo(k, 32) : `<span class="icbox">${icon(ic)}</span>`}<span class="two ab-grow"><span>${t}</span><small>${s}</small></span>${icon('right', 'chev')}</a>`).join('')}</section>
-      <div class="stack" id="cx-form">${`<div class="card">${skLines(5)}</div>`}</div></div>`;
-  const box = el.querySelector('#cx-form');
+  const pic = (k, ic) => (['google', 'slack', 'microsoft'].includes(k) ? brandLogo(k, 32) : `<span class="icbox">${icon(ic)}</span>`), who = A.agentName(agent);
+  const HEAD = { google: `Connect ${who} to Google.`, slack: `Connect ${who} to Slack.`, microsoft: `Connect ${who} to Microsoft.`, address: ph ? `Connect ${who} to an app.` : '', login: ph ? `Give ${who} a login.` : '' };
+  const SUB = 'Each kind asks only for what it needs. The connection belongs to the agent, and you choose which agents may use it.';
+  const list = `<section class="card cn-kinds"><div class="card-head"><h3>What do you want to connect?</h3></div>${kinds.map(([k, ic, t, s]) => `<a class="cn-kind" href="${go(k)}"${k === kind ? ' aria-current="page"' : ''}>${pic(k, ic)}<span class="two ab-grow"><span>${t}</span><small>${s}</small></span>${icon('right', 'chev')}</a>`).join('')}</section>`;
+  // on a phone the choice folds to one row, so its form stands right under it
+  const c = kinds.find(([k]) => k === kind), chosen = c && `<section class="card cn-pick">${line(pic(c[0], c[1]), c[2], c[3], btn('Change', { href: A.href('abilities', 'logins', 'add') }))}</section>`;
+  el.innerHTML = `<div id="cn-head">${head(esc(HEAD[kind] || `Pick what ${who} should connect to.`), SUB)}</div>`
+    + ctl(pick.html) + `<div class="cn-add">${ph && kind ? chosen : list}${kind ? `<div class="stack" id="cx-form"><div class="card">${skLines(5)}</div></div>` : ''}</div>`;
+  const box = el.querySelector('#cx-form'), title = t => { const h = el.querySelector('#cn-head h2'); if (h) h.textContent = t; };
   wireCtl(el, { pick });
   if (kind === 'address') return byAddress(A, box, agent);
   if (kind === 'login') return loginForm(A, box, agent);
-  if (['google', 'slack', 'microsoft'].includes(kind)) return accountKind(A, box, agent, kind);
+  if (kind) return accountKind(A, box, agent, kind, title);
 }
 
 function byAddress(A, box, agent) {
   let how = 'url';
   const paint = () => {
-    box.innerHTML = card(null, `<div class="ab-form">${seg('how', [['url', 'Web address'], ['cmd', 'Command']], how, 'How it runs')}
+    box.innerHTML = card('Connect an app by its address.', `<div class="ab-form">${seg('how', [['url', 'Web address'], ['cmd', 'Command']], how, 'How it runs')}
       ${how === 'url' ? field({ name: 'url', label: 'Address', placeholder: 'https://mcp.example.com/sse' }) : field({ name: 'cmd', label: 'Command', placeholder: 'npx -y @notionhq/notion-mcp-server', hint: 'It runs on the AI box.' })}
       ${field({ name: 'name', label: 'Name', placeholder: 'elkiya-crm', hint: 'Letters, numbers, dashes and underscores.' })}
       ${how === 'url' ? field({ name: 'token', label: 'Sign-in header', type: 'password', placeholder: 'Bearer ...', hint: 'Only if the app asks for one. It is kept in Keys and secrets.' }) : ''}
@@ -206,10 +305,10 @@ function byAddress(A, box, agent) {
 }
 
 function loginForm(A, box, agent) {
-  box.innerHTML = card(null, `<div class="ab-form">${field({ name: 'label', label: 'Site', placeholder: 'seller.shopee.co.id' })}
+  box.innerHTML = card('Give it a login it uses as you.', `<div class="ab-form">${field({ name: 'label', label: 'Site', placeholder: 'seller.shopee.co.id' })}
     ${pickField({ name: 'agent', label: 'Which agent', value: agent, options: A.agents.map(a => [a, A.agentName(a)]) })}
     ${field({ name: 'where', label: 'Where the sign-in is kept on the AI box', placeholder: '~/workspaces/sales/shopee-login.json', hint: 'The agent that made it can tell you. It never sees the password.' })}
-    ${field({ name: 'note', label: 'What it is for', placeholder: 'Orders and chats with buyers' })}</div>`, { foot: `${btn('Open the Screen', { href: A.href('box', 'console') })}<span class="grow"></span>${btn('Add Login', { kind: 'dark', act: 'go' })}` });
+    ${field({ name: 'note', label: 'What it is for', placeholder: 'Orders and chats with buyers' })}</div>`, { foot: `${A.can('box/console') ? btn('Open the Screen', { href: A.href('box', 'console') }) : ''}<span class="grow"></span>${btn('Add Login', { kind: 'dark', act: 'go' })}` });
   wireSelects(A, box, { agent: A.agents.map(a => [a, A.agentName(a)]) });
   box.onclick = async e => {
     const b = e.target.closest('[data-act="go"]'); if (!b) return;
@@ -219,37 +318,89 @@ function loginForm(A, box, agent) {
   };
 }
 
+// ---- setting up Google, Slack and Microsoft (boards "Set up Google once" and its two siblings, 23 Dec 2026)
+// An admin does it once for the install: numbered steps, each with the button that opens the exact page and what to do
+// there, and this install's own addresses with Copy. The links, the permissions and the addresses are the ones the older
+// front end uses (google-setup.js, slack-connect.js, microsoft-connect.js); the addresses come from the server's own state.
+const LEAD = n => `You do this once for everyone. It is free and takes about ${n} minutes.`;
+const GC = 'https://console.cloud.google.com/', AZ = 'https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade';
+const openAt = (label, href) => btn(label, { href, blank: 1, icon: 'external', cls: 'btn-sm' });
+const andList = l => (l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]);
+export const setupSteps = {
+  google: s => guide([
+    { title: 'Make a Google Cloud project.', say: 'It is free, and no card is needed. Any name works, for example aqeelOS.', acts: openAt('Open Google Cloud', GC + 'projectcreate') },
+    { title: 'Set up the sign-in screen.', say: 'People see it when they sign in with Google. Pick External.', acts: openAt('Open the Sign-In Screen', GC + 'auth/overview') },
+    { title: 'Add your links.', say: `Google asks for them before it lets you publish the app. Paste them under App domain${s.site?.domain ? ' and Authorised domains' : ''}, then press Save.${s.site?.domain ? '' : s.site?.local ? ' This aqeelOS runs on this computer, so leave Authorised domains empty.' : ' This aqeelOS has no domain name yet, and Google needs one. Set its address in Settings first.'}`, acts: openAt('Open the Links', GC + 'auth/branding'),
+      body: copyRow('Application home page', s.site?.home || '') + copyRow('Privacy policy link', s.site?.home || '') + copyRow('Terms of service link', s.site?.home || '') + (s.site?.domain ? copyRow('Authorised domain', s.site.domain) : '') },
+    { title: 'Publish the app.', say: 'Under Publishing status, press Publish app, then Confirm. On Testing, Google ends every sign-in after 7 days.', acts: openAt('Open Publishing', GC + 'auth/audience') },
+    { title: 'Make the sign-in client.', say: 'Pick Web application. Under Authorised redirect URIs, press Add URI and paste the address below. Press Create, then Download JSON at once, because Google shows the secret only once.', acts: openAt('Open the Client', GC + 'auth/clients/create'), body: copyRow('Return address', s.redirect || '') },
+    { title: 'Turn on the Google services.', say: `Open ${esc(andList((s.apis || []).map(a => a.label)) || 'each service')}, and press Enable on each one.`, acts: openAt('Open the Services', GC + 'apis/library') },
+    { title: 'Paste the file here.', body: field({ name: 'json', label: 'Google client file', type: 'textarea', rows: 6, placeholder: '{"web": {"client_id": ...}}', hint: 'From Google Cloud, APIs and services, Credentials. Paste the whole file.' }) }]),
+  slack: s => guide([
+    { title: 'Make the app.', say: 'This opens Slack with everything filled in. Pick your workspace, press Next, then Create.', acts: (s.createUrl ? openAt('Make the Slack App', s.createUrl) : '') + (s.manifest ? btn('Copy the App Settings', { kind: 'ghost', icon: 'copy', cls: 'btn-sm', attrs: `data-abcopy="${esc(s.manifest)}"` }) : '') },
+    { title: 'Install it.', say: 'On the app’s page, open Install App and press Install to Workspace, then Allow. If your workspace needs approval, a Slack admin approves it.' },
+    { title: 'Copy its keys and paste them here.', say: 'Open Basic Information. Under App Credentials, copy the Client ID. Then press Show next to Client Secret and copy that.', body: field({ name: 'id', label: 'Client ID' }) + field({ name: 'sec', label: 'Client secret', type: 'password' }) },
+    { plain: 1, title: 'If you made the app by hand.', say: `Add ${(s.redirects || []).length > 1 ? 'these addresses' : 'this address'} under OAuth &amp; Permissions, Redirect URLs.`, body: (s.redirects || []).map(u => copyRow('Return address', u)).join('') }]),
+  microsoft: s => guide([
+    { title: 'Register the app.', say: 'Open App registrations in the Azure portal and press New registration. Name it aqeelOS. Under Supported account types, pick accounts in any organizational directory and personal Microsoft accounts.', acts: openAt('Open the Azure Portal', AZ) },
+    { title: 'Give it the return address.', say: 'Under Redirect URI, pick Web and paste this address. Then press Register.', body: copyRow('Return address', s.redirect || '') },
+    { title: 'Let it read and send for you.', say: `Open API permissions, Add a permission, Microsoft Graph, Delegated permissions. Tick ${(s.permissions || []).length === 1 ? 'this one' : 'these ' + wordsLow((s.permissions || []).length)}, then press Add permissions: ${esc(andList(s.permissions || []))}.` },
+    { title: 'Make a secret.', say: 'Open Certificates &amp; secrets and press New client secret. Pick 24 months and press Add. Copy its Value right away, because it is hidden later.' },
+    { title: 'Paste both here.', say: 'The Application (client) ID is on the app’s Overview page.', body: field({ name: 'id', label: 'Client ID' }) + field({ name: 'sec', label: 'Client secret', type: 'password' }) + field({ name: 'ten', label: 'Tenant', placeholder: 'common', hint: 'Leave it empty to let any work, school or personal account sign in.' }) }])
+};
+const MINS = { google: 10, slack: 3, microsoft: 5 };
+
 // Google, Microsoft and Slack: the install's app once (admins), then accounts per agent, signed in on the provider's page
-async function accountKind(A, box, agent, kind) {
+async function accountKind(A, box, agent, kind, title) {
   const NAME = { google: 'Google', microsoft: 'Microsoft', slack: 'Slack' }[kind];
-  let s;
-  const load = async () => { s = await A.ui(`/${kind}/state`); };
+  let s, acc = [];
+  const load = async () => {
+    s = await A.ui(`/${kind}/state`);
+    acc = kind === 'slack' ? (s.agents || []).filter(a => a.slack?.has).map(a => ({ agent: a.id, name: a.slack.name, ok: !!a.slack.signedIn })) : (s.accounts || []).map(a => ({ ...a, ok: null }));
+  };
   const paint = () => {
     if (!s.client) {
-      box.innerHTML = card(esc(`Set up ${NAME} once.`), s.canSetUp === false ? `<p class="ch-quiet">An admin sets up ${NAME} for this aqeelOS once. Ask one, then connect your account here.</p>`
-        : `<div class="ab-form">${kind === 'google' ? field({ name: 'json', label: 'Google client file', type: 'textarea', rows: 6, placeholder: '{"web": {"client_id": ...}}', hint: 'From Google Cloud, APIs and services, Credentials. Paste the whole file.' })
-          : `${kind === 'slack' && s.createUrl ? `<div>${btn('Make the Slack App', { href: s.createUrl, blank: 1, icon: 'external' })}</div>` : ''}${field({ name: 'id', label: 'Client ID' })}${field({ name: 'sec', label: 'Client secret', type: 'password' })}${kind === 'microsoft' ? field({ name: 'ten', label: 'Tenant', placeholder: 'common' }) : ''}`}</div>`,
-        { right: tag('Step 1 of 2', 'blue'), foot: s.canSetUp === false ? '' : `<span class="grow"></span>${btn('Save', { kind: 'dark', act: 'client' })}` });
+      if (s.canSetUp === false) { box.innerHTML = card(esc(`Set up ${NAME} once.`), `<p class="ch-quiet">An admin sets up ${NAME} for this aqeelOS once. Ask one, then connect your account here.</p>`); return; }
+      const bad = kind === 'google' ? s.site?.issue : s.https === false ? `${NAME} only sends people back to an https address. Give this aqeelOS one in Settings first.` : '';
+      box.innerHTML = `<section class="card"><div class="card-head"><h3>${esc(`Set up ${NAME} once.`)}</h3></div><p class="ab-lead">${LEAD(MINS[kind])}</p>${bad ? `<div class="cn-warn">${note(esc(dot(bad)), 'warn', 'cau')}</div>` : ''}${setupSteps[kind](s)}<div class="card-foot"><span class="grow"></span>${btn('Save', { kind: 'dark', act: 'client' })}</div></section>`;
       return;
     }
-    const acc = kind === 'slack' ? (s.agents || []).filter(a => a.slack?.has).map(a => ({ agent: a.id, name: a.slack.name, email: a.slack.signedIn ? 'Signed in' : 'Not signed in yet', bad: !a.slack.signedIn })) : (s.accounts || []);
-    // board Add a connection: each account with who may use it, Working or Reconnect, then Connect Another
-    const users = a => { const l = a.users || a.agents || (a.agent ? [a.agent] : []); return l.length ? l.map(x => A.agentName(x.id || x)).join(', ') : 'Nobody yet'; };
-    box.innerHTML = `<p class="cn-cap">${esc(`${kind === 'google' ? 'A Google account' : NAME}, with who may use it.`)}</p>` + card(null, acc.length ? `<div class="ch-rows">${acc.map(a => line('', esc(a.email || a.name || NAME), esc(users(a)),
-      a.bad ? btn(kind === 'slack' ? 'Sign In' : 'Reconnect', { attrs: `data-conn="${esc(a.agent)}" data-n="${esc(a.name || '')}"` }) : tag('Working', 'pos'))).join('')}</div>`
+    const n = new Set(acc.map(a => a.agent)).size, out = acc.filter(a => a.ok === false).length;
+    title(!acc.length ? `Connect ${A.agentName(agent)} to ${NAME}.` : `${words(n)} ${n === 1 ? 'agent uses' : 'agents use'} ${NAME}${out ? `, and ${wordsLow(out)} ${out === 1 ? 'needs' : 'need'} a sign-in` : ''}.`);
+    let dark = true; const say = a => kind === 'slack' ? (a.ok ? 'Signed in to Slack.' : 'Not signed in yet, so it cannot read or post.') : a.ok === false ? dot(String(a.why || `Its sign-in ended`).replace(/\s*Press Reconnect\.?/, '')) : a.email ? `Signed in as ${a.email}.` : `Signed in to ${NAME}.`;
+    const end = a => { if (a.ok === null) return tag('Checking', 'grey'); if (a.ok) return tag('Working', 'pos'); const k = dark ? 'dark' : ''; dark = false; return tag(a.quiet ? 'Not checked' : 'Needs sign-in', a.quiet ? 'grey' : 'cau') + btn(kind === 'slack' ? 'Sign In' : 'Sign In Again', { kind: k, attrs: `data-conn="${esc(a.agent)}" data-n="${esc(a.name || '')}" data-re="1"` }); };
+    box.innerHTML = card(esc(`${NAME} accounts.`), acc.length ? `<div class="ch-rows cn-acc">${acc.map(a => line(A.av(a.agent, 32), esc(A.agentName(a.agent)), esc(say(a)), end(a))).join('')}</div>`
       : `<div class="card-body">${empty(`No ${NAME} account yet.`, `Connect one and ${A.agentName(agent)} can use it.`, 'link')}</div>`,
     { flush: true, foot: `<button class="txtbtn" type="button" data-conn="${esc(agent)}" data-n="">${icon('plus')}<span>${esc(acc.length ? `Connect Another ${NAME} Account` : `Connect a ${NAME} Account`)}</span></button>` });
   };
-  try { await load(); } catch (e) { box.innerHTML = card(null, A.fail(`the ${NAME} settings`, e)); return; }
-  paint();
+  // Google and Microsoft are asked about each account, so "Working" is what they said and not a guess
+  const check = () => { if (kind !== 'slack') for (const a of acc) A.ui(`/${kind}/check`, { body: { agent: a.agent, name: a.name } }).then(j => { a.ok = j.ok !== false; a.why = j.why || j.error; }, () => { a.ok = false; a.quiet = true; a.why = `${NAME} could not be asked about it`; }).then(() => { if (box.isConnected) paint(); }); };
+  try { await load(); } catch (e) { box.innerHTML = A.fail(`the ${NAME} settings`, e); return; }
+  if (!box.isConnected) return;
+  paint(); wireCopy(A, box); if (s.client) check();
   box.onclick = async e => {
     const c = e.target.closest('[data-conn]');
-    if (c) { const w = window.open('about:blank', '_blank'); const j = await A.act(c, () => A.ui(`/${kind}/connect`, { body: { agent: c.dataset.conn, name: c.dataset.n || undefined, reconnect: !!c.dataset.n } })); if (j?.url && w) { w.opener = null; w.location.href = j.url; A.toast(`Finish on ${NAME}’s page, then come back.`); } else w?.close(); return; }
-    const k = e.target.closest('[data-check]');
-    if (k) { const j = await A.act(k, () => A.ui(`/${kind}/check`, { body: { agent: k.dataset.check, name: k.dataset.n } })); if (j) A.toast(j.ok === false ? dot(j.error || j.why || 'It does not answer') : 'It works.', j.ok === false ? 'neg' : ''); return; }
+    if (c) {
+      let name = c.dataset.n, re = !!c.dataset.re;
+      // an agent's second account needs a short name of its own, or the server cannot tell them apart
+      if (!re && kind !== 'slack' && acc.some(a => a.agent === agent && !a.name)) { name = await A.prompt({ title: `Name this ${NAME} account.`, label: 'A short name, like work', yes: 'Connect' }); if (!name) return; }
+      const w = window.open('about:blank', '_blank');
+      const j = await A.act(c, () => A.ui(`/${kind}/connect`, { body: { agent: c.dataset.conn, name: name || undefined, reconnect: re } }));
+      if (j?.url && /^https?:\/\//i.test(j.url) && w) { w.opener = null; w.location.href = j.url; A.toast(`Finish on ${NAME}’s page, then come back.`); } else { w?.close(); if (j && !w) A.toast('Your browser blocked the sign-in page. Allow pop-ups for this site, then try again.', 'neg'); }
+      return;
+    }
     const b = e.target.closest('[data-act="client"]'); if (!b) return;
     const v = n => box.querySelector(`[name="${n}"]`)?.value.trim() || '';
+    const bad = (n, m) => { const f = box.querySelector(`[name="${n}"]`).closest('.field'); f.classList.add('bad'); f.querySelector('.field-msg').textContent = m; box.querySelector(`[name="${n}"]`).focus(); };
+    box.querySelectorAll('.field.bad').forEach(f => f.classList.remove('bad'));
+    if (kind === 'google' && !v('json')) return bad('json', 'Paste the file from step 5 first.');
+    if (kind !== 'google' && !v('id')) return bad('id', 'Paste the client ID first.');
+    if (kind !== 'google' && !v('sec')) return bad('sec', 'Paste the client secret first.');
     const body = kind === 'google' ? { json: v('json') } : { client_id: v('id'), client_secret: v('sec'), ...(kind === 'microsoft' ? { tenant: v('ten') } : {}) };
-    if (await A.act(b, () => A.ui(`/${kind}/client`, { body }), 'Saved.') !== undefined) { await load().catch(() => {}); paint(); }
+    // the file is checked against this install's own return address before it is kept, as the older front end does
+    const j = await A.act(b, async () => { if (kind === 'google') await A.ui('/google/client/check', { body }); return A.ui(`/${kind}/client`, { body }); }, 'Saved.');
+    if (j === undefined) return;
+    if (kind === 'google') A.ui('/google/client/check', { body: { test: true } }).then(t => { if (t.google?.ok === false) A.toast(dot(t.google.why || 'Google does not take this client yet'), 'neg'); }, () => {});
+    await load().catch(() => {}); if (box.isConnected) { paint(); if (s.client) check(); }
   };
 }
