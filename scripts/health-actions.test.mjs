@@ -39,6 +39,7 @@ const SAMPLES={
  alerts:[{kind:'alerts',id:'event|e',title:'Needs a person',text:'issue i0a1b2c3d'},{kind:'alerts',id:'event|e',title:'Needs a person',text:'What is needed: do it'}],
  channel:[{kind:'channel',id:'channel|a|whatsapp|1',channel:{agent:'a',id:'whatsapp',needs_link:true}},{kind:'channel',id:'channel|a|telegram|1',channel:{agent:'a',id:'telegram',needs_link:false}}],
  group:[{kind:'group',id:'event|g',agent:'a',title:'Removed from the Telegram group Team'}],
+ wagroup:[{kind:'wagroup',id:'event|w',agent:'a',title:'WhatsApp still blocks an allowed group: Team'}],
  report:[{kind:'report',id:'report|r',agent:'a',agentName:'A',title:'A is blocked: x',missing:'x'}],
  apps:[{kind:'apps',id:'report|r',agent:'a',title:'Notion and Slack need a sign-in',acts:[{do:'signin-app',agent:'a',name:'notion',label:'Sign in to Notion'},{do:'signin-app',agent:'a',name:'slack',label:'Sign in to Slack'}]}],
  schedule:[{kind:'schedule',id:'sched|a|j|1',agent:'a',title:'x',job:{id:'j',name:'J'}}],
@@ -66,7 +67,7 @@ test('the labels say what the button does',()=>{
  const lab=x=>B.actions(x).filter(r=>r[2]).map(r=>r[0])[0];
  assert.equal(lab(acct('signedout')),'Sign in again');assert.equal(lab(acct('rejected')),'Paste a new key');assert.equal(lab(acct('exhausted')),'Add an account');
  assert.equal(lab(SAMPLES.signin[0]),'Sign in to Higgsfield');assert.equal(lab(SAMPLES.google_api[0]),'Switch on the Google APIs');assert.equal(lab(SAMPLES.github_token[0]),'Paste the token');assert.equal(lab(SAMPLES.question[0]),'Roll back');
- assert.equal(lab(SAMPLES.apps[0]),'Sign in to Notion');assert.equal(lab(SAMPLES.channel[0]),'Link again');assert.equal(lab(SAMPLES.channel[1]),'Reconnect it');
+ assert.equal(lab(SAMPLES.apps[0]),'Sign in to Notion');assert.equal(lab(SAMPLES.channel[0]),'Link again');assert.equal(lab(SAMPLES.channel[1]),'Reconnect it');assert.equal(lab(SAMPLES.wagroup[0]),'Reconnect WhatsApp');
  assert.equal(lab(SAMPLES.instructions[0]),'Read the changes');assert.equal(lab(SAMPLES.ticket[0]),'Answer the tickets');assert.equal(lab(SAMPLES.schedule[0]),'Run again');
  assert.equal(lab({kind:'report',id:'r',agent:'a',agentName:'Sesa',title:'x',missing:'x'}),'Ask Sesa to retry');
  assert.equal(lab({kind:'report',id:'r',agent:'a',agentName:'Sesa',title:'x',missing:'x',acts:[{do:'signin-app',agent:'sesa',name:'higgsfield',app:'Higgsfield',label:'Sign in to Higgsfield',step:1}]}),'Sign in to Higgsfield')});

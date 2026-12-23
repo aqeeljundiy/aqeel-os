@@ -73,6 +73,7 @@ export function personNeed(x){const k=x?.kind,t=[x?.title,x?.missing,x?.text].fi
   case 'alerts':{if(/box is overloaded|night[’']?s page checks|is ready to install|points to \d*\s*files? that|came back after its fix|backup restore test|self-runs yesterday/i.test(t)&&!PERSON_TEXT.test(t))return null;
    const m=/What is needed(?: from you)?: ([^\n]+)/i.exec(String(x.text||''));return /needs a person|What is needed|could not fix this by itself/i.test(t)?(m?m[1].trim():'Do what the message asks.'):null}
   case 'channel':return x.channel?.needs_link?'Link WhatsApp again: scan the QR code with the phone of that number.':null;
+  case 'wagroup':return 'Reconnect WhatsApp for this agent on the Channels page. If it stays blocked, restart the agents on System › Health.';
   case 'group':return 'Add the bot back to this Telegram group (a bot cannot add itself). If the agent no longer works there, remove the group from its settings.';
   // an agent's system report is an issue for the fixer at once (server.mjs): if it needs a person, the fixer sends
   // the one message. A report about the agent's own work counts when what it is missing is a person's thing.

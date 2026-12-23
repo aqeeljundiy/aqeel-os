@@ -8,6 +8,7 @@
 //   - stopped: an agent's schedules stopped running (its scheduler's heartbeat, cron/ticker_last_success, is old) or one
 //     schedule is long past its time;
 //   - group: a Telegram bot was removed from a group it works in (asked from Telegram: getChatMember);
+//   - wagroup: WhatsApp refuses messages in a group that is on the agent's list (asked from its running process);
 //   - twice: the same script of an agent runs two or more times at once (a loop started again by a keep-alive while
 //     the old one still ran, so everything it does happens twice);
 //   - skill: one of an agent's skills points to a file that is not there (skill-check.mjs), checked hourly;
@@ -121,7 +122,7 @@ export function overview(agents,items,drops,nameOf=a=>a){const rows=agents.map(a
  for(const r of rows)r.ok=!r.problems.length;const list=[...rows.filter(r=>!r.ok),...rows.filter(r=>r.ok)];if(sys.problems.length)list.unshift({...sys,ok:false});return list}
 
 const SELF_PER_HOUR=3;   // self-runs one agent may start from Health in an hour (9 Dec 2026)
-export function createAgentHealth({postingLine=async()=>null,pluginLine=()=>null,DATA,HERMES_HOME,bottlenecks,items,listAgents,nameOf,botToken,engineUp,python,tellOwner=null,link,quiet=()=>null,fixFirst=null,fileIssue=null,healthGone=null,customerTools=null,kirimdevAgents=async()=>[],memInfo=readMem,ps=readPs,fwFile=null,fwScript=ROOT_SCRIPT,fetchJson=(u,o)=>fetch(u,{...o,signal:AbortSignal.timeout(15000)}).then(r=>r.json())}){
+export function createAgentHealth({waGroups=null,postingLine=async()=>null,pluginLine=()=>null,DATA,HERMES_HOME,bottlenecks,items,listAgents,nameOf,botToken,engineUp,python,tellOwner=null,link,quiet=()=>null,fixFirst=null,fileIssue=null,healthGone=null,customerTools=null,kirimdevAgents=async()=>[],memInfo=readMem,ps=readPs,fwFile=null,fwScript=ROOT_SCRIPT,fetchJson=(u,o)=>fetch(u,{...o,signal:AbortSignal.timeout(15000)}).then(r=>r.json())}){
  const FILE=path.join(DATA,'agent-health.json');let st=null;
  const load=async()=>{if(!st){st=await readStore(FILE);st.told||={};st.seen||={};st.groups||={}}return st};
  const save=async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(st,null,1))};
@@ -199,6 +200,8 @@ print(json.dumps(out))`;
   const pr=customerProblem(a,{listed,registered,logged:now.at!=null});if(pr)found.push({...pr,agent:a,kind:'customer'})}await keep('customer',found)}
  async function checkFailing(agents){const found=[];for(const a of agents){let jobs=[];try{const d=JSON.parse(await readFile(path.join(home(a),'cron','jobs.json'),'utf8'));jobs=Array.isArray(d)?d:d.jobs||[]}catch{}
   for(const x of failingJobs(a,jobs))found.push({...x,agent:a,kind:'stopped'})}await keep('failing',found)}
+ // allowed WhatsApp groups that WhatsApp still refuses (wa-groups.mjs). One agent's WhatsApp not answering keeps what was known
+ async function checkWaGroups(){if(!waGroups)return;const found=(await Promise.all((await listAgents()).map(a=>waGroups.problems(a)))).flat();await keep('wagroup',found)}
  async function checkMemory(){await keep('memory',memProblems(await memInfo()).map(x=>({...x,kind:'memory'})))}
  // the root script's status of the browser port rules (fwProblems); none on an install without the root script
  async function checkFirewall(){let s=null,appSum=null,appMtime=0;try{s=JSON.parse(await readFile(fwFile||path.join(path.dirname(HERMES_HOME),FW_STATUS),'utf8'))}catch{}
@@ -207,7 +210,7 @@ print(json.dumps(out))`;
  // every 5 minutes on the live app: the checks, then the alert for what is new
  let running=null;
  async function tick(){if(running)return running;running=(async()=>{const agents=(await listAgents()).filter(a=>!a.includes('--'));
-  for(const [n,f] of [['schedules',checkSchedules],['messages',checkDrops],['groups',checkGroups],['processes',checkTwice],['skills',checkSkillFiles],['engine',checkEngine],['tools',checkTools],['customer',checkCustomer],['failing',checkFailing],['memory',checkMemory],['firewall',checkFirewall]])await f(agents).catch(e=>console.warn('health check',n,e.message));
+  for(const [n,f] of [['schedules',checkSchedules],['messages',checkDrops],['groups',checkGroups],['processes',checkTwice],['skills',checkSkillFiles],['engine',checkEngine],['tools',checkTools],['customer',checkCustomer],['failing',checkFailing],['whatsapp groups',checkWaGroups],['memory',checkMemory],['firewall',checkFirewall]])await f(agents).catch(e=>console.warn('health check',n,e.message));
   await load();const all=await items();const {send,logged,fixed,state}=alertPlan(st,all,Date.now(),{quiet});st.told=state.told;st.seen=state.seen;st.about=state.about||{};st.muted=state.muted||{};
   if(logged.length)console.log('health: not told (restart hold):',logged.map(x=>alertKey(x)+' '+String(x.title||'').slice(0,80)).join(' | '));
   // 7 Nov 2026 (owner: "agents fix themselves"; "people are messaged only when a fix needs a human"): Health tells

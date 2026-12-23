@@ -600,3 +600,20 @@ copies of the files they touch, each on top of the ones before it. And a copy ma
 folder it is at least) is tried before the original, which can still apply there and be wrong (admission-conflict-bound above);
 on v0.22.5 no copy is that old, so nothing changes there. The engine's version comes from its git tags; `engine-sim.sh`'s copy
 has none, so the sim names it (`AQ_ENGINE_SIM_VERSION`) (`scripts/engine-patch-layers.test.mjs`).
+
+## 2026-12-23-whatsapp-live-access.patch (23 Dec 2026, applied by step 17b, layered on the earlier WhatsApp patches)
+
+An allowed WhatsApp group stayed blocked from 22 to 23 Dec. The list of people and groups was read once by the engine at its start
+and once by the bridge at its own, and an engine that starts again adopts a running bridge: three restarts kept one from 6 Dec.
+Now who may write is live, with no restart and no reconnect:
+- `plugins/platforms/whatsapp/adapter.py` `_check_access`, on every pass of the poll loop: looks at the agent's `.env` every 5
+  seconds. A changed list (`WHATSAPP_ALLOWED_USERS`, `WHATSAPP_GROUP_ALLOW_FROM`, `WHATSAPP_GROUP_ALLOWED_USERS`) that reads the
+  same twice goes into the adapter, the agent's settings (the process's own for the main agent, its secret scope for another) and
+  `platforms/whatsapp/access.json` (mode 600). The same file is written when a bridge is started or adopted.
+- `scripts/whatsapp-bridge/live_access.js`, used by `bridge.js`: reads that file (`WHATSAPP_ACCESS_FILE`) again when it changed. A
+  missing or broken file changes nothing. `GET /allowed/<group>` answers whether a message in that group gets in right now, with
+  the check made at intake; `app/wa-groups.mjs` asks it.
+- A changed policy (`WHATSAPP_GROUP_POLICY`, `WHATSAPP_DM_POLICY`) still waits for a restart: the start-up guard refuses an open one.
+The new code runs from the next engine restart. Engine tests in the patch: `scripts/whatsapp-bridge/live_access.test.mjs` (2) and
+`tests/gateway/test_aqeelos_whatsapp_live_access.py` (6); the engine's WhatsApp tests on a Linux copy: 168 pass without it, 174
+with it. aqeelOS test: `scripts/whatsapp-live-access-patch.test.mjs`.
