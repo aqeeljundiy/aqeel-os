@@ -7,14 +7,8 @@ import { usd } from './lib.js';
 import { causeOf, accountHref, loginHref } from './needs.js';
 
 export const money = usd;
-// Restart Agents asks first (board "The question before Restart Agents", 23 Dec 2026): what stops, for how long, and what comes back by
-// itself; Cancel has the focus. The question itself is app.js restartAll; until the frame hands it out as A.restartAll it is asked here in the same words.
-export async function restartAgents(A) {
-  if (A.restartAll) return A.restartAll();
-  if (!await A.confirm({ title: 'Restart every agent?', body: 'It takes about 25 seconds. The schedules then start on time again.', list: [['chat', 'Replies in progress finish first.'], ['phone', 'Chats and channels stop for that time, then reconnect by themselves.'], ['updown', 'Every engine stops and starts again.']], yes: 'Restart All', danger: false })) return;
-  const r = await A.act(null, () => A.ui('/gateway/restart', { body: {} })); if (r === undefined) return;
-  A.toast(r?.waiting ? `Restarting as soon as ${r.waiting === 1 ? 'the reply in progress finishes' : r.waiting + ' replies in progress finish'}.` : 'Restarting the agents. They are back in about 25 seconds.');
-}
+// Restart Agents asks first (board "The question before Restart Agents", 23 Dec 2026): the question is app.js restartAll, the same one search asks
+export const restartAgents = A => A.restartAll();
 // "Sign In Again" for words such as "Shop asked for a new sign-in.": the login those words name, opened on Logins, or the AI accounts; null when
 // the words name no sign-in or this person may not repair one. rows: the connections, read once by the page that needs them (23 Dec 2026)
 export function signInFor(A, text, rows = []) {

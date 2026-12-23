@@ -13,7 +13,7 @@ import { brandLogo, brandOf } from '../cues.js';
 import { esc, sentence, clock, when, t as tms } from '../fmt.js';
 import { tag, avatar, btn, tryAgain, empty, didNotLoad } from '../ui.js';
 import { people, isGroup, marks } from './chat-people.js';
-import { askWords, stepWords, logHref } from './needs.js';
+import { askWords, stepWords, logHref, startReason } from './needs.js';
 import { agentState } from './box-lib.js';
 import { reply } from './chat-md.js';
 import { composer, EFFORT_LABEL, EFFORTS } from './chat-composer.js';
@@ -352,12 +352,10 @@ export function openChat(A, r, host, ctx) {
     const title = busy ? `is ${w}` : failed ? 'could not start' : d.label === 'Stopped' ? 'is stopped' : 'is not answering';
     return `<div class="cx-start off">${A.av(agent, 56, busy ? 'run' : failed || d.label !== 'Stopped' ? 'fail' : 'off')}<h2>${esc(name)} ${title}.</h2><p>${text}${!busy && !mayStart() ? ' An admin can start it.' : ''}</p>${acts ? `<div class="cx-start-a">${acts}</div>` : ''}</div>`;
   };
-  // why it could not start, in its log's own words
+  // why it could not start, in its log's own words, by the reader every page shares (needs.js): no path and no key is repeated
   const readWhy = () => {
     why = {}; A.h('/logs', agent, { q: { file: 'errors', lines: 200 } }).then(j => {
-      const l = (j?.lines || []).map(x => String(x?.message ?? x?.text ?? x)).reverse().find(x => /could not start|failed to start|startup/i.test(x)); if (!l) return;
-      const m = l.replace(/^.*?\b(?:ERROR|CRITICAL|WARNING)\b[\s:\]]*(?:[\w.]+:\s+)?/, '').replace(/^.*?(?:could not start|failed to start|startup failed)[:.]?\s*/i, '').trim();
-      why = { say: m ? sentence(m.slice(0, 200).replace(/^./, c => c.toUpperCase())) : '' }; if (r.alive() && !sid) paint();
+      why = { say: startReason((j?.lines || []).map(x => String(x?.message ?? x?.text ?? x))) }; if (why.say && r.alive() && !sid) paint();
     }).catch(() => {});
   };
   // this agent's engine, asked now: the frame asks for all of them only every two minutes. An answer that fails changes nothing

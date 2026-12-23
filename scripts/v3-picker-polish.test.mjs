@@ -12,6 +12,7 @@ test('the picker has room for a two-word agent name', () => {
 
 test('the picker shows each agent with its avatar', () => {
   assert.match(read('pages/chat-ui.js'), /\$\{x\.lead \|\| ''\}\$\{x\.icon \? icon\(x\.icon\) : ''\}/);
+  // 23 Dec 2026, drawing of the agent picker on a phone: the picture is 32 there
   assert.match(read('pages/chat.js'), /on: a === agent, lead: A\.av\(a, ph \? 32 : 24\),/);
 });
 

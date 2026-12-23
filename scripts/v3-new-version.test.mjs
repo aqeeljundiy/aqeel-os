@@ -102,6 +102,7 @@ test('Chat: a chat that waits or works says so in its row, in plain words', () =
 test('Chat: the message box keeps every setting it had, behind plus and "This chat."', () => {
   const c = src('pages/chat-composer.js');
   for (const x of ['Add Files or Pictures', 'Send a Secret', 'Dictate', 'Tools', 'Folder', 'Account limit', 'Model', 'How hard it thinks', 'Permission']) assert.ok(c.includes(`label: '${x}'`), x);
+  // 23 Dec 2026: the choice goes through setEffort, so a chat can have its own
   assert.match(c, /if \(ef\) \{ setEffort\(ef\.dataset\.e\); again\(\);/, 'the model row names the choice just made');
   assert.match(c, /const setRow = h => \{ if \(h !== shownRow\)/, 'a repaint never swaps a button under a finger');
   assert.match(src('pages/chat-thread.js'), /if \(html !== runShown\)/, 'Stop stays the same button while the time counts');
@@ -146,4 +147,10 @@ test('something that did not load says so once, in one sentence, with Try Again'
   assert.equal(U.didNotLoad('Kirimdev'), 'Kirimdev did not load.'); assert.equal(U.didNotLoad('this schedule'), 'This schedule did not load.');
   assert.match(U.failBox('the chats', new Error('No answer')), /No answer\. Check the connection[\s\S]*data-retry[\s\S]*Try Again/);
   assert.match(src('app.js'), /const failHtml = failBox;/, 'one card for every page');
+});
+
+test('Keys and secrets is only in the menu of admins, because its page and routes answer nobody else', () => {
+  const app = src('app.js'), rule = app.slice(app.indexOf('const rule = {'), app.indexOf('return !!rule[key]'));
+  assert.doesNotMatch(rule, /'system\/keys':/);
+  assert.match(app, /if \(A\.isAdmin\(\)\) return true;/);
 });

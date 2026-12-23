@@ -80,7 +80,7 @@ A.can = key => {
     'automations/schedules': has('schedules'), 'automations/webhooks': edits,
     'channels/channels': edits,
     'abilities/skills': has('skills'), 'abilities/mcp': has('mcp'), 'abilities/plugins': owns, 'abilities/logins': has('mcp'),
-    'system/usage': has('usage'), 'system/health': edits, 'system/activity': edits, 'system/keys': edits,
+    'system/usage': has('usage'), 'system/health': edits, 'system/activity': edits,   // Keys and secrets is for admins: its page and its routes answer nobody else (23 Dec 2026)
   };
   return !!rule[key];
 };
@@ -785,7 +785,7 @@ async function signOutAll() {
   if (!await A.confirm({ title: 'Sign out everywhere?', body: 'Every browser and phone signed in as you is signed out, this one too.', yes: 'Sign Out Everywhere', no: 'Cancel', danger: false })) return;
   await fetch('/auth/logout-all', { method: 'POST', headers: { 'x-hui': '1' } }).catch(() => {}); forget(); A.me = null; showApp(false); drawSignin();
 }
-A.signOutAll = signOutAll;
+A.signOutAll = signOutAll; A.restartAll = () => restartAll();
 // restart every agent (old core.js restartGateway): the engine is shared, so all of them stop for about 25 seconds
 async function restartAll() {
   const s = await A.h('/status', 'default', { fresh: true }).catch(() => null);

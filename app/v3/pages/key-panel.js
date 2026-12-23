@@ -33,7 +33,7 @@ export function keyPanel(A, { x, agent, why = '', again = '', done }) {
     body: `<form class="kp" id="kp">${field({ name: 'value', label: 'New key', type: 'password', placeholder: 'Paste the new key', hint: 'It is kept on the AI box and never shown in full again.', attrs: 'required' })}
       ${kv([['Key in use now', `${last}${x.status === 'rejected' ? ' ' + tag(old, 'neg') : ''}`]])}
       <div><p class="nd-t">${words(n)} ${n === 1 ? 'agent uses' : 'agents use'} this key.</p><div class="kp-who">${who.map(i => `<span>${A.av(i, 24)}<span>${esc(A.agentName(i))}</span></span>`).join('')}</div></div>
-      <p class="card-note">${n === 1 ? `Saving replaces the key for ${esc(A.agentName(who[0]))}.` : `Saving replaces the key for all ${wordsLow(n)}.`}${rid ? ` ${esc(A.agentName(ra))} then runs the schedule again.` : ''}</p></form>`,
+      <p class="note" data-tone="grey">${n === 1 ? `Saving replaces the key for ${esc(A.agentName(who[0]))}.` : `Saving replaces the key for all ${wordsLow(n)}.`}${rid ? ` ${esc(A.agentName(ra))} then runs the schedule again.` : ''}</p></form>`,
     foot: `<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn(yes, { kind: 'dark', attrs: 'data-kp disabled' })}` });
   const f = d.querySelector('#kp'), go = d.querySelector('[data-kp]'), inp = f.elements.value;
   inp.addEventListener('input', () => { go.disabled = !inp.value.trim(); }); inp.focus();

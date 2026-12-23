@@ -12,7 +12,10 @@ test('Restart Agents asks first, in one place, and never restarts agents one by 
   const s = src('schedules.js'), u = src('automations-ui.js');
   assert.match(s, /if \(x\) restartAgents\(A\);/);
   assert.doesNotMatch(s, /agent\/restart/, 'the page restarts without asking again');
-  const f = u.slice(u.indexOf('export async function restartAgents'));
+  // 23 Dec 2026: the question lives once, in app.js, for Schedules and for search
+  assert.match(u, /export const restartAgents = A => A\.restartAll\(\);/);
+  const app = readFileSync(path.join(v3, 'app.js'), 'utf8'), f = app.slice(app.indexOf('async function restartAll()')); assert.match(app, /A\.restartAll = \(\) => restartAll\(\);/);
+  assert.ok(f.includes('A.confirm(') && f.includes("A.ui('/gateway/restart'"));
   assert.ok(f.indexOf('A.confirm(') < f.indexOf("A.ui('/gateway/restart'"), 'the question comes before the restart');
 });
 test('beside an open panel the schedules list hides the model and cost columns', () => {
