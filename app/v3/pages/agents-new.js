@@ -7,7 +7,7 @@
 // an owner other than you to /ui/agents/<n>/owner, skills left out to /hapi/skills/toggle, effort to /hapi/config.
 import { icon } from '../icons.js';
 import { esc, plural, sentence, wordsLow, listWords } from '../fmt.js';
-import { head, btn, card, sk, skHead, seg, kv, working, fold } from '../ui.js';
+import { head, btn, card, sk, skHead, seg, kv, working, fold, stateCard } from '../ui.js';
 import { arr, wirePick } from './lib.js';
 import { modelName, slugOf, NAME_OK, pickPhoto, pickPicture } from './agents-lib.js';
 import { picOf, picTile, brandLogo } from '../cues.js';
@@ -37,6 +37,8 @@ export function useDraft(S, d, { agents, people, models, skills, apps }) {
 
 export async function render(A, r, el) {
   A.crumb('New agent');
+  // the address alone opens nothing to someone who may not make agents: the server would refuse at the very end
+  if (!A.isAdmin() && !A.me.canMake && !(A.me.caps || []).includes('create')) { el.innerHTML = stateCard('You cannot make agents yet.', 'An admin can give you that right on People.', btn('All Agents', { href: A.href('agents', 'profiles') })); return; }
   A.css('agents-logos');
   A.noTabs?.(true);   // the phone tab bar hides in the wizard (the frame resets it on the next page)
   A.bar(A.phone() ? '' : btn('Cancel', { kind: 'ghost', href: A.href('agents', 'profiles'), attrs: 'data-main' }));
@@ -85,9 +87,9 @@ export async function render(A, r, el) {
   const panes = [
     () => card('Basics.', `<div class="form">
         <div class="ag-photo-row"><span class="ag-photo">${pic()}</span><span class="two"><span>Picture.</span><span class="ag-photo-acts">${btn('Pick a Picture', { icon: 'image', cls: 'btn-sm', attrs: 'data-picture aria-haspopup="dialog"' })}${btn('Upload Photo', { icon: 'upload', cls: 'btn-sm', attrs: 'data-photo' })}</span></span></div>
-        <div class="ag-pair"><label class="field${nameErr() ? ' bad' : ''}"><span>Name</span><input class="input" name="name" value="${esc(S.name)}" autocomplete="off" maxlength="60" placeholder="Sari's helper"><small class="field-msg">${esc(nameErr() || (S.name.trim() ? `Its internal name is ${slugOf(S.name)}.` : ''))}</small></label>
+        <div class="ag-pair"><label class="field${nameErr() ? ' bad' : ''}"><span>Name</span><input class="input" name="name" value="${esc(S.name)}" autocomplete="off" maxlength="60" placeholder="Shop helper"><small class="field-msg">${esc(nameErr() || (S.name.trim() ? `Its internal name is ${slugOf(S.name)}.` : ''))}</small></label>
         <label class="field"><span>Title</span><input class="input" name="title" value="${esc(S.title)}" autocomplete="off" maxlength="80" placeholder="Marketing assistant"></label></div>
-        <label class="field"><span>What this agent is for</span><textarea class="input" name="desc" rows="3" placeholder="Writes captions for Continue and checks them against the brand rules.">${esc(S.desc)}</textarea><small class="field-msg">The agent reads this first in every chat. Two sentences are enough.</small></label>
+        <label class="field"><span>What this agent is for</span><textarea class="input" name="desc" rows="3" placeholder="Writes captions for the shop and checks them against the brand rules.">${esc(S.desc)}</textarea><small class="field-msg">The agent reads this first in every chat. Two sentences are enough.</small></label>
         ${admin && people.length > 1 ? `<label class="field"><span>Belongs to</span><select class="input" name="owner">${people.map(p => `<option value="${esc(p.id)}"${p.id === S.owner ? ' selected' : ''}>${esc(p.name || p.username)}</option>`).join('')}</select><small class="field-msg">This person has full control and can share it.</small></label>` : ''}
       </div>`) + (A.phone() ? fold('How to start.', `<span class="ag-how-say">${esc(howSay())}</span>`, how()) : card('How to start.', how())),
     () => card('Model.', `<div class="form"><div class="field"><span>Model</span>${modelBtn()}<small class="field-msg">${provs.length ? 'You can change it any time on Models.' : 'No model account is signed in, so it uses the main agent\'s model.'}</small></div>

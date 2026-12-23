@@ -62,7 +62,7 @@
 .hp-chip { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: var(--r-btn); box-shadow: 0 0 0 1px var(--ring2); font-size: 12px; white-space: nowrap; transition: background-color .15s; }
 .hp-chip:hover { background: var(--sunk); }
 .hp-chip .ic { width: 14px; height: 14px; color: var(--ink2); }
-.hp-send { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--r-btn); background: var(--ink); color: #fff; transition: opacity .15s; }
+.hp-send { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--r-btn); background: var(--ink); color: var(--card); transition: opacity .15s; }
 .hp-send:disabled { opacity: .35; cursor: default; }
 .hp-send .ic { width: 14px; height: 14px; }
 
@@ -74,7 +74,7 @@
 .hp-tks li { display: flex; align-items: flex-start; gap: 8px; min-height: 32px; padding: 4px 8px; border-radius: var(--r-btn); font-size: 13px; }
 .hp-tks li > .two { flex: 1; min-width: 0; }
 .hp-tks li > .two > span, .hp-tks li > .two > small { white-space: normal; overflow-wrap: anywhere; }
-.hp-ans { white-space: pre-line; overflow-wrap: anywhere; }
+.hp-ans, .hp-tks li > .two > .hp-ans { white-space: pre-line; overflow-wrap: anywhere; }
 .hp-notice .hp-ans { display: block; margin-top: 4px; color: var(--ink); }
 /* where the column does not fit (tablet, phone) the same list is a fold above the conversation */
 .hp-fold { display: none; flex: none; }
@@ -100,12 +100,13 @@
 .hp-v .btn span { overflow: hidden; text-overflow: ellipsis; }
 .hp-inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; }
 .hp-inline > span { padding-top: 0; }
-.hp-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px 8px 8px 12px; border-radius: var(--r-btn); background: var(--ink); color: #fff; }
+.hp-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px 8px 8px 12px; border-radius: var(--r-btn); background: var(--ink); color: var(--card); }
 .hp-link + .hp-link { margin-top: 8px; }
 .hp-link .hp-k { display: none; }
 .hp-link code { font: inherit; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hp-link .icbtn { color: #fff; }
+.hp-link .icbtn { color: var(--card); }
 .hp-link .icbtn:hover { background: #ffffff1f; }
+html.dark .hp-link .icbtn:hover { background: #0000001f; }
 
 @media (max-width: 1100px) { .hp { grid-template-columns: minmax(0, 1fr); } .hp-side { display: none; } .hp-fold:not(:empty) { display: block; padding: 12px 24px 0; max-width: 760px; width: 100%; margin: 0 auto; } }
 @media (max-width: 640px) {
