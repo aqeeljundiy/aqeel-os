@@ -153,3 +153,48 @@
 .ch-pk small { color: var(--ink3); font-size: 12px; }
 .ch-pk small.pos { color: var(--pos); }
 @media (max-width: 640px) { .ch-addrow small, .ch-pk small { font-size: 13px; } }
+
+/* ---- the new version, 23 Dec 2026 ---- */
+.ch-need { margin-bottom: 16px; }
+.ch-st { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ch-ph-fix { display: none; }
+.ch-list .tbl td:nth-child(4):has(.ch-st) { padding-top: 0; padding-bottom: 0; }
+html.drawer-open .ch-need .btn-dark { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--ring2); }
+@media (min-width: 641px) { html.drawer-open .ch-list :is(th, td):nth-child(2) { display: none; } } /* the panel names the agent */
+.ch-down { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px; margin-bottom: 16px; border-radius: var(--r-btn); background: var(--cau-t); color: var(--cau); font-size: 13px; line-height: 20px; }
+.ch-rulef { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ch-rulef > .field { width: 100%; }
+.ch-link { font-size: 13px; line-height: 20px; color: var(--blue); }
+.ab-ctl .au-show .chev { width: 14px; height: 14px; color: var(--ink3); }
+.ch-flow { display: flex; flex-direction: column; gap: 16px; }
+.ch-flow .ch-form { margin-top: 0; }
+.ch-flow .ch-sub, .ch-flow .nsteps { margin: 0; padding: 0; }
+.ch-flow .ch-pick-grid { border-top: 0; }
+.ch-ags { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ch-ag { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; border-radius: var(--r-btn); box-shadow: inset 0 0 0 1px var(--ring); color: var(--ink); text-align: left; transition: background-color .15s var(--ease); }
+.ch-ag:hover { background: var(--sunk); }
+.ch-ag[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--blue); background: var(--tint); }
+.ch-ag > .two { flex: 1; min-width: 0; }
+.ch-ag > .two > small { white-space: normal; }
+.ch-ag > .ic { flex: none; width: 16px; height: 16px; color: var(--blue); }
+.ch-agnote { margin-top: 12px; }
+.ch-tokrow { display: flex; gap: 8px; }
+.ch-tokrow .input { flex: 1; min-width: 0; }
+.ch-tokrow .btn { flex: none; height: 36px; }
+.ch-me { display: flex; align-items: center; gap: 12px; padding: 16px; }
+.ch-me > .two { flex: 1; min-width: 0; }
+@media (max-width: 640px) {
+  .ch-ph-fix { display: flex; margin-top: 8px; padding: 1px; overflow: visible; }
+  .ch-ph-fix .btn { height: 44px; font-size: 14px; }
+  .ch-st { display: contents; }
+  .ch-st > .btn { display: none; }
+  .ch-ags { grid-template-columns: minmax(0, 1fr); }
+  .ch-link { display: flex; align-items: center; min-height: 44px; }
+  .ch-down .btn, .ch-tokrow .btn, .ch-me .btn, .ch-foot .btn { height: 44px; font-size: 14px; }
+  .ch-me .btn { font-size: 13px; } /* the agent's name keeps one line beside it */
+  /* a person who waits: both buttons under the words, each half the row */
+  .ch-rows .ab-line:is([data-wait], [data-star]) { align-items: flex-start; }
+  .ch-rows .ab-line:is([data-wait], [data-star]) .ab-end { flex: 1 1 100%; margin: 0; padding-left: 44px; }
+  .ch-rows .ab-line:is([data-wait], [data-star]) .ab-end .btn { flex: 1; height: 44px; font-size: 14px; justify-content: center; }
+  .ab-ctl .au-show { height: 44px; font-size: 14px; }
+}
