@@ -1,7 +1,7 @@
 // One chat (boards "Thread", "Replies", "Run", "Secrets", "Start", "Formatting", "Phone"): your messages on the right,
-// the agent's reply column with its thinking and earlier steps folded, tool cards that open to what went in and what
-// came back, the run bar above the composer with the agent's checklist, approvals, secrets asked in the chat, and how
-// each reply ended. Behaviour and server calls follow the old front end (chat.js, run-status.js):
+// the agent's reply column with one line above each answer for what it did (its thoughts and steps, which open there), the run
+// bar above the message box with the agent's checklist, approvals, secrets asked in the chat, and how a stopped or failed
+// reply ended. Behaviour and server calls follow the old front end (chat.js, run-status.js):
 //   messages   /hapi /sessions/<id>/messages?limit=150&order=latest, /ui/thinking?session=, /hapi /sessions/<id>/latest-descendant
 //   a new chat /gapi /api/sessions {cwd}; the reply /gapi /api/sessions/<id>/chat/stream (server-sent events)
 //   while it runs /gapi /v1/runs/<run>/stop, /steer {text}, /approval {choice, request_id}
@@ -10,14 +10,14 @@
 //   my browser /ui/local-browser/status?session=, /ui/local-browser/off {session}
 import { icon } from '../icons.js';
 import { brandLogo, brandOf } from '../cues.js';
-import { esc, sentence, clock, when, t as tms, alone } from '../fmt.js';
+import { esc, sentence, clock, when, plural, t as tms, alone } from '../fmt.js';
 import { tag, avatar, btn, tryAgain, empty, didNotLoad } from '../ui.js';
 import { people, isGroup, marks } from './chat-people.js';
 import { askWords, stepWords, logHref, startReason } from './needs.js';
 import { agentState } from './box-lib.js';
 import { reply } from './chat-md.js';
 import { composer, EFFORT_LABEL, EFFORTS } from './chat-composer.js';
-import { ring, stepInfo, stepSum, lightbox, copy, dur, baseName, kindWord, clockDur, listMenu } from './chat-ui.js';
+import { ring, markIn, stepInfo, stepSum, lightbox, copy, dur, baseName, kindWord, clockDur, listMenu } from './chat-ui.js';
 
 // chats with a reply running or messages waiting, kept while you move between chats and pages
 export const LIVE = new Map();
@@ -145,6 +145,8 @@ export function openChat(A, r, host, ctx) {
   const thread = host.querySelector('.cx-thread'), tin = host.querySelector('.cx-tin'), dock = host.querySelector('.cx-dock'), runbar = host.querySelector('.cx-runbar'), offEl = host.querySelector('.cx-off');
 
   const running = () => !!(C.run && !C.run.done);
+  // does this reply wait for you: a command that needs your yes, or something only you can give
+  const asks = () => running() && !!((C.run.ai.approval && !C.run.ai.approval.resolved) || C.secrets.length);
   // the browser says whether there is a network; Try Again in the note asks the box itself, which knows better
   let reached = false; const online = () => navigator.onLine || reached;
   // an agent whose engine does not run cannot take a message: the message waits here and goes when it runs again
@@ -153,7 +155,7 @@ export function openChat(A, r, host, ctx) {
     agent, name, mode: !sid && !C.items.length ? 'start' : 'full', sid: () => sid, readOnly: C.readOnly,
     running, fill: () => C.fill, conn: () => (!online() ? 'Offline' : C.run?.conn === 'reconnecting' ? 'Reconnecting' : C.run?.conn === 'lost' ? 'Not connected' : 'Connected'),
     placeholder: (run, mode) => (run ? (mode === 'queue' ? 'Queue a message for after this reply' : `Tell ${name} more`) : `Message ${name}`),
-    onSend: payload => send(payload), onStop: () => stop(), onSlash: slash, onTell: text => tell(text),
+    onSend: payload => send(payload), onStop: () => stop(), asks: () => asks(), onSlash: slash, onTell: text => tell(text),
     queue: () => C.queue, onQueue: (act, i) => { const q = C.queue.splice(i, 1)[0]; if (act === 'next' && q) { if (running()) { C.queue.unshift(q); steerNowQueue(); } else go(q); } keep(); paint(); },
     browser: () => browser, onBrowserOff: async () => { await A.act(null, () => A.ui('/local-browser/off', { body: { session: sid } }), 'Stopped using your browser'); browser = { linked: false }; comp.update(); },
   });
@@ -161,7 +163,9 @@ export function openChat(A, r, host, ctx) {
   const keep = () => { if (!sid) return; if (running() || C.queue.length) LIVE.set(key(agent, sid), C); else LIVE.delete(key(agent, sid)); };
 
   // ---------- drawing ----------
-  const who = (at, live, asks) => `<div class="cx-who"><b>${esc(name)}</b><span class="num">${live ? 'Now' : esc(isFinite(at) ? (when(at) === clock(at) ? clock(at) : when(at) + ', ' + clock(at)) : '')}</span>${asks ? tag('Waiting for you', 'cau') : live ? tag('Running', 'blue') : ''}</div>`;
+  const said = (t, live) => live ? 'Now' : esc(isFinite(t) ? (when(t) === clock(t) ? clock(t) : when(t) + ', ' + clock(t)) : '');
+  // fold: an answer with no steps has no line under the name, so its time opens to how long it took and the model
+  const who = (t, live, fold, open) => `<div class="cx-who"><b>${esc(name)}</b>${fold ? `<button class="num" type="button" data-fold="${fold}" aria-expanded="${open}" title="How long it took and the model">${said(t, live)}</button>` : `<span class="num">${said(t, live)}</span>`}</div>`;
   // ---------- a channel's group chat: who said what, their pictures, the chat app's bold and struck text ----------
   const NAMES = {};
   if (A.ui) A.ui('/chat/people', { q: { agent } }).then(r => { Object.assign(NAMES, r?.names || {}); if (Object.keys(NAMES).length && C.items.some(it => it.k === 'u' && isGroup(it.text))) paint(); }).catch(() => {});
@@ -224,26 +228,23 @@ export function openChat(A, r, host, ctx) {
   const fileChip = p => `<a class="cx-file" href="/hapi/files/download?profile=${encodeURIComponent(agent)}&path=${encodeURIComponent(p)}" download="${esc(baseName(p))}" title="${esc(p)}"><span class="icbox">${icon('doc')}</span><span class="two"><span>${esc(baseName(p))}</span><small>${esc(alone(kindWord(baseName(p))).replace(/\.$/, '').replace(/^./, c => c.toUpperCase()))}</small></span>${icon('download', 'chev')}</a>`;
   const stepHtml = (s, i, j, live) => {
     const k = `${i}:s${j}`, open = C.open.has(k), info = stepInfo(s.tool);
-    const st = s.failed ? tag('Failed', 'neg') : !s.done && live ? `<span class="cx-run">${ring()}<span>Running</span></span>` : '';
+    const st = s.failed ? tag('Failed', 'neg') : !s.done && live ? ring() : '';
     const secsV = s.done ? s.secs : live && s.t0 ? (Date.now() - s.t0) / 1000 : null;
     const sum = s.failed && s.out ? String(s.out).split('\n')[0].slice(0, 160) : s.prog || s.sum || '';
-    return `<div class="cx-step${s.failed ? ' fail' : ''}${open ? ' open' : ''}"><button type="button" class="cx-step-h" data-fold="${k}" aria-expanded="${open}">${brandOf(s.tool) ? brandLogo(s.tool, 24) : `<span class="icbox">${icon(info.ic)}</span>`}<span class="two"><span>${esc(info.name)}</span>${sum ? `<small>${esc(sum)}</small>` : ''}</span><span class="cx-step-r">${st}${secsV != null && isFinite(secsV) ? `<span class="num"${s.done ? '' : ` data-t0="${s.t0}"`}>${esc(dur(secsV * 1000))}</span>` : ''}${icon(open ? 'down' : 'right', 'chev')}</span></button>
+    return `<div class="cx-step${s.failed ? ' fail' : ''}${open ? ' open' : ''}"><button type="button" class="cx-step-h" data-fold="${k}" aria-expanded="${open}">${brandOf(s.tool) ? brandLogo(s.tool, 20) : `<span class="cx-step-i">${icon(info.ic)}</span>`}<span class="two"><span>${esc(info.name)}</span>${sum ? `<small>${esc(sum)}</small>` : ''}</span><span class="cx-step-r">${st}${secsV != null && isFinite(secsV) ? `<span class="num"${s.done ? '' : ` data-t0="${s.t0}"`}>${esc(dur(secsV * 1000))}</span>` : ''}${icon(open ? 'down' : 'right', 'chev')}</span></button>
       ${open ? `<div class="cx-step-b"><h5>What went in</h5><pre class="cx-log">${esc(argsText(s.args))}</pre>${s.done ? `<h5>What came back</h5><pre class="cx-log">${esc(String(s.out || 'Nothing came back').slice(0, 6000))}</pre>` : ''}${s.callId ? `<div class="cx-step-f"><span>Call id ${esc(s.callId)}</span><button class="btn btn-ghost btn-sm" type="button" data-copy="${esc(s.callId)}">${icon('copy')}<span>Copy</span></button></div>` : ''}</div>` : ''}</div>`;
   };
   const argsText = a => { if (!a || typeof a !== 'object') return String(a ?? ''); const e = Object.entries(a); return e.length ? e.map(([k2, v]) => `${k2}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n') : 'Nothing'; };
+  // how a reply ended is said only when something went wrong; a good answer has its line of what was done above it (didHtml)
+  const act = (x, ic, label, i) => `<button class="icbtn" type="button" data-x="${x}"${i == null ? '' : ` data-i="${i}"`} aria-label="${label}" title="${label}">${icon(ic)}</button>`;
   const endHtml = (a, i, last) => {
     const r2 = a.result; if (!r2) return '';
-    const steps = r2.steps ? `${r2.steps} ${r2.steps === 1 ? 'step' : 'steps'}` : '';
-    const meta = [r2.model, r2.effort ? 'effort ' + r2.effort : ''].filter(Boolean).join(', ');
-    let line;
+    const steps = r2.steps ? plural(r2.steps, 'step') : '';
     if (r2.state === 'stopped') return `<div class="cx-end stopped">${icon('stop')}<span>You stopped it${steps ? ' after ' + steps : ''}. What it found is above.</span><button class="btn btn-sm" type="button" data-x="retry">${icon('refresh')}<span>Ask Again</span></button></div>`;
-    if (r2.state === 'failed') line = `${icon('warn', 'neg')}<span>Failed${r2.steps ? ' at step ' + r2.steps : ''}${r2.ms ? ' after ' + dur(r2.ms) : ''}</span>`;
-    // a step that failed is said in the last line too, not only behind the fold above
-    else if (r2.failed) line = `${icon('warn', 'cau')}<span>Finished, but ${r2.failed} ${r2.failed === 1 ? 'step' : 'steps'} failed${r2.ms ? ` It took ${dur(r2.ms)}.` : ''}</span>`;
-    else line = `${icon('check', 'pos')}<span>Done${steps ? ` ${alone(steps.replace(/^./, c => c.toUpperCase()) + (r2.ms ? ' in ' + dur(r2.ms) : ''))}` : r2.ms ? ' In ' + dur(r2.ms) + '.' : ''}</span>`;
-    return `<div class="cx-end">${line}${meta ? `<span class="cx-end-m">${brandLogo(r2.model, 16, false)}<span>${esc(meta)}</span></span>` : ''}</div>
-      ${!a.text && r2.state === 'failed' && last && !C.readOnly ? `<div class="cx-acts"><button class="btn btn-ghost btn-sm" type="button" data-x="retry">${icon('refresh')}<span>Retry</span></button></div>` : ''}
-      ${a.text ? `<div class="cx-acts"><button class="btn btn-ghost btn-sm" type="button" data-x="copy" data-i="${i}">${icon('copy')}<span>Copy</span></button>${last && !C.readOnly ? `<button class="btn btn-ghost btn-sm" type="button" data-x="retry">${icon('refresh')}<span>Retry</span></button><button class="btn btn-ghost btn-sm" type="button" data-x="fork">${icon('forward')}<span>Fork</span></button>` : ''}</div>` : ''}`;
+    const line = r2.state === 'failed' ? `${icon('warn', 'neg')}<span>Failed${r2.steps ? ' at step ' + r2.steps : ''}${r2.ms ? ' after ' + dur(r2.ms) : ''}</span>`
+      : r2.failed ? `${icon('warn', 'cau')}<span>Finished, but ${plural(r2.failed, 'step')} failed</span>` : '';
+    const again = last && !C.readOnly, acts = a.text ? act('copy', 'copy', 'Copy', i) + (again ? act('retry', 'refresh', 'Retry') + act('fork', 'forward', 'Fork') : '') : r2.state === 'failed' && again ? act('retry', 'refresh', 'Retry') : '';
+    return `${line ? `<div class="cx-end">${line}</div>` : ''}${acts ? `<div class="cx-acts">${acts}</div>` : ''}`;
   };
   const apprHtml = (ap, i) => {
     if (ap.resolved) {
@@ -265,27 +266,27 @@ export function openChat(A, r, host, ctx) {
     if (upd) return `<div class="cx-err">${icon('refresh')}<span>aqeelOS was updated. Reload to keep chatting.</span><button class="btn btn-sm" type="button" data-x="reload">Reload</button></div>`;
     return `<div class="cx-err">${icon('terminal')}<span class="two"><span>The engine stopped with an error${a.steps.length ? ' at step ' + a.steps.length : ''}</span><small>${esc(alone(m.slice(0, 240)))}</small></span><a class="btn btn-sm" href="#/system/logs">Open Logs</a></div>`;
   };
+  // what the agent did is one line above its answer: its thoughts, its steps and the time. It opens to the thoughts, every step and
+  // the model that answered. While it works, the last two steps stand under it by themselves
+  const didHtml = (a, i, live, open) => {
+    const r2 = a.result || {}, n = a.steps.length, done = r2.state === 'done' && r2.ms, l = [];
+    if (live) {
+      if (a.think) l.push(a.thinkSecs ? `Thought for ${dur(a.thinkSecs * 1000)}` : 'Thoughts');
+      if (n > 2) l.push(`${n - 2} earlier ${n === 3 ? 'step' : 'steps'}`);
+    } else if (n) l.push(plural(n, 'step') + (done ? ' in ' + dur(r2.ms) : ''));
+    else if (a.think) l.push(done ? 'Thought for ' + dur(r2.ms) : 'Thoughts');
+    if (!l.length) return '';
+    return `<button type="button" class="cx-did" data-fold="${i}:did" aria-expanded="${open}"><span>${esc(l.join(', '))}</span>${icon(open ? 'down' : 'right', 'chev')}</button>`;
+  };
   const aiHtml = (a, i, last) => {
-    const live = !!a.live;
-    const folds = [];
-    if (a.think) folds.push(`<button type="button" class="cx-fold" data-fold="${i}:think" aria-expanded="${C.open.has(i + ':think')}">${icon('sparkle')}<span>${a.thinkSecs ? `Thought for ${esc(dur(a.thinkSecs * 1000))}` : live && !a.text && !a.steps.length ? 'Thinking' : 'Thoughts'}</span>${icon(C.open.has(i + ':think') ? 'down' : 'right', 'chev')}</button>`);
-    const n = a.steps.length, failed = a.steps.filter(s => s.failed).length, stepsOpen = C.open.has(i + ':steps');
-    let shown = [];
-    if (n) {
-      if (live) {
-        const hidden = Math.max(0, n - 2);
-        if (hidden) folds.push(`<button type="button" class="cx-fold" data-fold="${i}:steps" aria-expanded="${stepsOpen}">${icon('bolt')}<span>${hidden} earlier ${hidden === 1 ? 'step' : 'steps'}</span>${icon(stepsOpen ? 'down' : 'right', 'chev')}</button>`);
-        shown = a.steps.map((s, j) => [s, j]).slice(stepsOpen ? 0 : hidden);
-      } else {
-        folds.push(`<button type="button" class="cx-fold" data-fold="${i}:steps" aria-expanded="${stepsOpen}">${icon('bolt')}<span>Ran ${n} ${n === 1 ? 'step' : 'steps'}${failed ? `, ${failed} failed` : ''}</span>${icon(stepsOpen ? 'down' : 'right', 'chev')}</button>`);
-        shown = stepsOpen ? a.steps.map((s, j) => [s, j]) : a.steps.map((s, j) => [s, j]).filter(([s]) => s.failed);
-      }
-    }
-    const think = a.think && C.open.has(i + ':think') ? `<div class="cx-think">${esc(a.think.slice(-8000))}</div>` : '';
+    const live = !!a.live, open = C.open.has(i + ':did'), r2 = a.result || {};
+    const all = a.steps.map((s, j) => [s, j]), shown = open ? all : live ? all.slice(-2) : all.filter(([s]) => s.failed);
+    const did = didHtml(a, i, live, open), facts = live ? '' : [!did && r2.ms ? 'Answered in ' + dur(r2.ms) : '', r2.model, r2.effort ? 'effort ' + r2.effort : ''].filter(Boolean).join(', '), meta = open ? facts : '';
     const writing = live && !a.text && !a.approval && !a.steps.some(s => !s.done) ? `<div class="cx-writing">${ring()}<span>${esc(name)} is ${a.steps.length || a.think ? 'writing' : 'thinking'}</span></div>` : '';
-    return `<div class="cx-a" data-i="${i}">${A.av(agent, 28)}<div class="cx-ab">${who(a.at, live, live && !!((a.approval && !a.approval.resolved) || C.secrets.length))}
-      ${folds.length ? `<div class="cx-folds">${folds.join('')}</div>` : ''}${think}
+    return `<div class="cx-a" data-i="${i}">${A.av(agent, 28)}<div class="cx-ab">${who(a.at, live, !did && facts ? i + ':did' : '', open)}
+      ${did}${open && a.think ? `<div class="cx-think">${esc(a.think.slice(-8000))}</div>` : ''}
       ${shown.length ? `<div class="cx-steps">${shown.map(([s, j]) => stepHtml(s, i, j, live)).join('')}</div>` : ''}
+      ${meta ? `<div class="cx-did-m">${brandLogo(r2.model, 16, false)}<span>${esc(meta)}</span></div>` : ''}
       ${a.text ? `<div class="md cx-md">${reply(a.text)}</div>` : ''}${writing}
       ${a.approval ? apprHtml(a.approval, i) : ''}${errHtml(a, i)}
       ${a.made && a.made.length && !live ? `<div class="cx-files">${a.made.map(fileChip).join('')}</div>` : ''}
@@ -383,32 +384,29 @@ export function openChat(A, r, host, ctx) {
     offEl.hidden = online(); if (online()) offEl.innerHTML = '';
     else if (!offEl.innerHTML) offEl.innerHTML = `<div class="note" data-tone="cau">${icon('warn')}<span>You are offline. ${sid ? 'You can read this chat, and your' : 'Your'} message waits here until the internet is back.</span>${tryAgain('data-net')}</div>`;
     if (!st) { runbar.innerHTML = runShown = ''; return; }
-    const pg = st.progress, ph = A.phone(), took = st.elapsed != null ? dur(st.elapsed) : '';
-    const right = [pg ? `<span class="cx-rb-p">${pg.done} of ${pg.total} done${pg.waiting ? `, ${pg.waiting} waiting` : ''}</span>` : '', took ? '<span class="num cx-rb-t" data-took></span>' : '', pg ? `<button class="icbtn cx-rb-x" type="button" data-rb="open" aria-expanded="${runOpen}" aria-label="${runOpen ? 'Hide' : 'Show'} ${esc(name)}'s checklist">${icon('down', runOpen ? 'cx-turn' : '')}</button>` : '', st.btn || ''].join('');
-    // a phone has room for two short lines: what it does now, and the step and the time under it
-    const short = ph && st.state === 'work', step = short && pg ? `Step ${Math.min(pg.done + 1, pg.total)} of ${pg.total}, ` : '';
-    const html = `<div class="cx-rb" data-state="${st.state}"><div class="cx-rb-h">${st.ic}<${st.goto ? 'button type="button" data-rb="goto" aria-label="Go to it"' : 'span'} class="two"><span>${esc(short ? st.detail : st.label)}</span><small>${short ? `${step}<span class="num" data-took></span>` : esc(st.detail)}</small></${st.goto ? 'button' : 'span'}><span class="cx-rb-r">${right}</span></div>
+    const pg = st.progress, took = st.elapsed != null ? dur(st.elapsed) : '';
+    const right = [took ? '<span class="num cx-rb-t" data-took></span>' : '', pg ? `<button class="icbtn cx-rb-x" type="button" data-rb="open" aria-expanded="${runOpen}" aria-label="${runOpen ? 'Hide' : 'Show'} ${esc(name)}'s checklist">${icon('down', runOpen ? 'cx-turn' : '')}</button>` : '', st.btn || ''].join('');
+    const html = `<div class="cx-rb" data-state="${st.state}"><div class="cx-rb-h">${st.ic}<span class="two"><span>${esc(st.label)}</span><small>${esc(st.detail)}</small></span><span class="cx-rb-r">${right}</span></div>
       ${pg && runOpen ? `<div class="cx-rb-b"><p>${esc(name)}'s checklist</p><ul>${pg.items.map(x => `<li data-s="${x.status}">${x.status === 'completed' ? icon('check', 'pos') : x.status === 'in_progress' ? ring() : '<span class="cx-todo-o"></span>'}<span>${esc(alone(x.text))}</span></li>`).join('')}</ul></div>` : ''}</div>`;
-    // only the time changes every second; Stop stays the same button, so a tap on it is never lost
+    // only the time changes every second; its button stays the same one, so a tap on it is never lost
     if (html !== runShown) { runShown = html; runbar.innerHTML = html; }
     runbar.querySelectorAll('[data-took]').forEach(x => { x.textContent = took; });
     // the step that works now counts its own seconds; the reply itself is drawn again only when something arrives
     tin.querySelectorAll('[data-t0]').forEach(x => { x.textContent = dur(Date.now() - x.dataset.t0); });
   };
   const runState = () => {
-    const rn = C.run, stopBtn = `<button class="btn btn-sm" type="button" data-rb="stop">${icon('stop')}<span>Stop</span></button>`;
+    const rn = C.run;
     if (rn && !rn.done && rn.conn === 'lost') return { state: 'lost', ic: `<span class="cx-rb-i neg">${icon('warn')}</span>`, label: 'Connection lost', detail: `The connection to this reply dropped. ${name} may still be working on the AI box.`, btn: `<button class="btn btn-sm" type="button" data-rb="reconnect">Reconnect</button>` };
-    if (!running()) return C.queue.length && C.paused ? { state: 'queued', ic: '<span class="cx-todo-o big"></span>', label: 'Queued', detail: `${C.queue.length === 1 ? 'One message waits' : C.queue.length + ' messages wait'}. Send Next sends it now.`, btn: `<button class="btn btn-sm" type="button" data-rb="cancel">Cancel</button>` } : null;
+    if (!running()) return C.queue.length && C.paused ? { state: 'queued', ic: '<span class="cx-todo-o big"></span>', label: 'Queued', detail: `${C.queue.length === 1 ? '1 message waits' : C.queue.length + ' messages wait'}. Send Next sends it now.`, btn: `<button class="btn btn-sm" type="button" data-rb="cancel">Cancel</button>` } : null;
     const ai = rn.ai, elapsed = Date.now() - rn.started, progress = progressOf(ai), quiet = Date.now() - (rn.lastAct || rn.started);
-    if (rn.conn === 'reconnecting') return { state: 'reconnect', ic: ring(16), label: 'Reconnecting', detail: 'Picking up the reply where it was', elapsed, btn: stopBtn };
-    if (rn.conn === 'connecting') return { state: 'start', ic: ring(16), label: 'Starting', detail: `Waking ${name}'s engine. The first step comes in a few seconds.`, elapsed, btn: stopBtn };
-    // on a phone the strip itself goes to the question, so its row keeps room for Stop
-    const ask = ai.approval && !ai.approval.resolved, ph = A.phone();
-    if (ask || C.secrets.length) return { state: 'you', goto: ph, ic: `<span class="cx-rb-i cau">${icon('key')}</span>`, label: 'Waiting for you', detail: ph ? (ask ? 'It wants to run a command' : 'It needs something from you') : ask ? `${name} wants to run a command. It needs your yes.` : `${name} needs something from you below`, progress, elapsed, btn: (ph ? '' : '<button class="btn btn-sm" type="button" data-rb="goto">Go to It</button>') + stopBtn };
+    if (rn.conn === 'reconnecting') return { state: 'reconnect', ic: ring(16), label: 'Reconnecting', detail: 'Picking up the reply where it was', elapsed };
+    if (rn.conn === 'connecting') return { state: 'start', ic: ring(16), label: 'Starting', detail: `Waking ${name}'s engine. The first step comes in a few seconds.`, elapsed };
+    // a question stands in the chat itself with its buttons, so no bar repeats it
+    if (asks()) return null;
     const open = [...ai.steps].reverse().find(x => !x.done);
-    if (quiet >= 180e3) return { state: 'stale', ic: `<span class="cx-rb-i cau">${icon('warn')}</span>`, label: `No updates for ${Math.floor(quiet / 60e3)} minutes`, detail: open ? `The last step was ${stepInfo(open.tool).name.replace(/\.$/, '')}. It may be stuck.` : 'It may be stuck', progress, elapsed, btn: stopBtn };
+    if (quiet >= 180e3) return { state: 'stale', ic: `<span class="cx-rb-i cau">${icon('warn')}</span>`, label: `No updates for ${Math.floor(quiet / 60e3)} minutes`, detail: open ? `The last step was ${stepInfo(open.tool).name.replace(/\.$/, '')}. It may be stuck.` : 'It may be stuck', progress, elapsed };
     const doing = progress?.now || (open ? stepInfo(open.tool).name.replace(/\.$/, '') + (open.sum ? ': ' + open.sum : '') : ai.text ? 'Writing the reply' : 'Thinking');
-    return { state: 'work', ic: ring(16), label: 'Working on it', detail: alone(doing.length > 120 ? doing.slice(0, 117) + '...' : doing), progress, elapsed, btn: stopBtn };
+    return { state: 'work', ic: ring(16), label: progress ? `Working, step ${Math.min(progress.done + 1, progress.total)} of ${progress.total}` : 'Working', detail: alone(doing.length > 120 ? doing.slice(0, 117) + '...' : doing), progress, elapsed };
   };
   const tick = setInterval(() => {
     if (running() || C.secrets.length) {
@@ -422,10 +420,8 @@ export function openChat(A, r, host, ctx) {
     const b = e.target.closest('[data-rb]'); if (!b) return;
     const a = b.dataset.rb;
     if (a === 'open') { runOpen = !runOpen; drawRun(); }
-    else if (a === 'stop') stop();
     else if (a === 'reconnect') reconnect();
     else if (a === 'cancel') { C.queue = []; C.paused = false; keep(); paint(); }
-    else if (a === 'goto') (tin.querySelector('.cx-appr, .cx-ask') || tin.lastElementChild)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 
   // ---------- loading the chat ----------
@@ -444,23 +440,19 @@ export function openChat(A, r, host, ctx) {
       C.more = msgs.length >= C.limit;
       loaded = true; C.stick = true; paint();
     };
-    // kept messages show at once; otherwise the page keeps its name, agent and message box, and a thin line moves under
-    // the bar until the messages arrive (no grey shapes); after 8 s a line says the box is slow
+    // kept messages show at once; otherwise the chat keeps its name and its message box, and the mark waits where the messages come
     if (kept) show(kept);
-    else if (!C.run) {
-      tin.innerHTML = ''; host.classList.add('cx-wait');
-      setTimeout(() => { if (host.classList.contains('cx-wait') && r.alive() && !tin.querySelector('.cx-slow-say')) tin.innerHTML = '<p class="cx-slow-say" role="status">Still opening. The AI box is slow to answer right now.</p>'; }, 8000);
-    }
+    else if (!C.run) { tin.classList.add('wait'); markIn(tin, 'Opening the chat'); }
     try {
       const j = await (C.limit === 150 ? fetchMsgs(A, agent, sid, C.limit) : A.h(`/sessions/${encodeURIComponent(sid)}/messages`, agent, { q: { limit: C.limit, order: 'latest' } }));
-      host.classList.remove('cx-wait', 'cx-slow');
+      tin.classList.remove('wait');
       if (!r.alive()) return;
       const same = kept && (kept.messages || []).length === (j.messages || []).length && JSON.stringify((kept.messages || []).slice(-1)) === JSON.stringify((j.messages || []).slice(-1));
       if (!same) { const keepScroll = kept ? C.stick : true; show(j); C.stick = keepScroll; }
       A.ui('/thinking', { q: { session: sid } }).then(t => { let n = 0; for (const x of t?.items || []) { const u = C.items.findIndex(it => it.k === 'u' && it.text && x.u && it.text.trim() === String(x.u).trim()); const a = u >= 0 ? C.items.slice(u + 1).find(it => it.k === 'a') : null; if (a && !a.think && x.think) { a.think = x.think; n++; } } if (n && r.alive()) paint(); }).catch(() => {});
       A.h(`/sessions/${encodeURIComponent(sid)}/latest-descendant`, agent).then(d => { const id = d?.id || d?.session_id || d?.session?.id; if (id && id !== sid && r.alive()) { C.newer = id; paint(); } }).catch(() => {});
     } catch (e) {
-      host.classList.remove('cx-wait');
+      tin.classList.remove('wait');
       if (!r.alive() || (kept && e.status !== 404)) return;
       tin.innerHTML = e.status === 404 ? `<div class="empty"><span class="icbox">${icon('chat')}</span><b>This chat is gone</b><small>It may have been deleted. Pick another chat or start a new one.</small></div>` : `<div class="card">${empty(esc(didNotLoad('this chat')), `${esc(whyNot(e))} Check the connection, then try again.`, 'warn', 'cau', tryAgain('data-x="load"'))}</div>`;
       return;

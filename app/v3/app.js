@@ -777,18 +777,18 @@ A.act = async (btn, fn, done) => {
 
 // ---------- sign-in (the screens are in signin.js) ----------
 function showApp(on) { $('#app').hidden = !on; $('#tabs').hidden = !on; $('#signin').hidden = on; }
-function signedOut() { if (!A.me) return; forget(); A.me = null; showApp(false); drawSignin(); }
-async function signOut() { try { await A.api('/auth/logout', { method: 'POST' }); } catch (e) { /* signed out anyway */ } forget(); A.me = null; showApp(false); drawSignin(); }
+function signedOut() { if (!A.me) return; forget(); A.me = null; A.setAgent?.(''); showApp(false); drawSignin(); }
+async function signOut() { try { await A.api('/auth/logout', { method: 'POST' }); } catch (e) { /* signed out anyway */ } forget(); A.me = null; A.setAgent?.(''); showApp(false); drawSignin(); }
 A.signOut = signOut;
 async function signOutAll() {
   if (!await A.confirm({ title: 'Sign out everywhere?', body: 'Every browser and phone signed in as you is signed out, this one too', yes: 'Sign Out Everywhere', no: 'Cancel', danger: false })) return;
-  await fetch('/auth/logout-all', { method: 'POST', headers: { 'x-hui': '1' } }).catch(() => {}); forget(); A.me = null; showApp(false); drawSignin();
+  await fetch('/auth/logout-all', { method: 'POST', headers: { 'x-hui': '1' } }).catch(() => {}); forget(); A.me = null; A.setAgent?.(''); showApp(false); drawSignin();
 }
 A.signOutAll = signOutAll; A.restartAll = () => restartAll();
 // restart every agent (old core.js restartGateway): the engine is shared, so all of them stop for about 25 seconds
 async function restartAll() {
   const s = await A.h('/status', 'default', { fresh: true }).catch(() => null);
-  const busy = s?.active_agents > 0 ? ` ${s.active_agents === 1 ? 'One agent is' : s.active_agents + ' agents are'} working now.` : '';
+  const busy = s?.active_agents > 0 ? ` ${s.active_agents === 1 ? '1 agent is' : s.active_agents + ' agents are'} working now.` : '';
   if (s?.gateway_running && !await A.confirm({ title: 'Restart every agent?', body: 'It takes about 25 seconds. The schedules then start on time again.', list: [['chat', 'Replies in progress finish first' + busy], ['phone', 'Chats and channels stop for that time, then reconnect by themselves'], ['updown', 'Every engine stops and starts again']], yes: 'Restart All', danger: false })) return;
   const r = await A.act(null, () => A.ui('/gateway/restart', { body: {} })); if (r === undefined) return;
   const n = r?.waiting || 0;

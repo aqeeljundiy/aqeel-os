@@ -3,11 +3,18 @@
 // progress, and tool names in plain words. Shared parts that other pages may want later are marked "shared".
 import { icon } from '../icons.js';
 import { esc, alone } from '../fmt.js';
-import { working } from '../ui.js';
+import { working, preMark } from '../ui.js';
 
 // ---------- shared: the working ring (a turning arc), 14 px unless told otherwise ----------
 // the working ring from the part sheets (ui.js working), at the size the board shows
 export const ring = (size = 14) => working(size);
+// the one way Chat waits: the aqeelOS mark in the middle with what loads under it; after 8 seconds it says why it takes long
+export function markIn(box, words) {
+  const had = box.querySelector('.cx-hold'); if (had?.dataset.w === words) return;
+  box.innerHTML = `<div class="pre-card cx-hold" role="status" data-w="${esc(words)}">${preMark(40)}<span>${esc(words)}</span></div>`;
+  const el = box.firstElementChild;
+  setTimeout(() => { if (el.isConnected) el.lastElementChild.textContent = `${words}. The AI box is slow to answer right now.`; }, 8000);
+}
 // a ring that shows how full something is (the account limit): f from 0 to 1
 export const fillRing = (f, size = 16) => {
   const r = 6.5, c = 2 * Math.PI * r, v = Math.max(0, Math.min(1, f || 0));

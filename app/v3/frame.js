@@ -332,9 +332,11 @@ async function checkBoard() {
 
 // ---------------------------------------------------------------- the account menu, Preferences, Switch agent
 const STATE = { online: ['Online', 'pos'], starting: ['Starting', 'blue'], stopped: ['Stopped', 'grey'], offline: ['Offline', 'grey'] };
-const F_agent = (() => { try { return localStorage.getItem('aq3-agent') || ''; } catch (e) { return ''; } })();
-const F_setAgent = id => { A.agent = id; try { localStorage.setItem('aq3-agent', id); } catch (e) { /* private mode */ } paintAccount(); };
-const F_curAgent = () => (A.agent && A.agents.includes(A.agent) ? A.agent : A.agents[0] || 'default');
+// the agent you talk to: the one picked in this tab, and until then your own (People, Their agent), so everyone opens in theirs
+const F_agent = (() => { try { return sessionStorage.getItem('aq3-agent') || ''; } catch (e) { return ''; } })();
+const F_setAgent = id => { A.agent = id; try { id ? sessionStorage.setItem('aq3-agent', id) : sessionStorage.removeItem('aq3-agent'); } catch (e) { /* private mode */ } paintAccount(); };
+const F_homeAgent = () => (A.agents.includes(A.me?.agent) ? A.me.agent : A.agents[0] || 'default');
+const F_curAgent = () => (A.agent && A.agents.includes(A.agent) ? A.agent : F_homeAgent());
 // a chat that should open with words already typed (Custom Prompt, Ask to Retry): Chat takes them with A.takePrompt(agent)
 const F_prompt_ = (agent, text) => { A.closeDrawer(); try { sessionStorage.setItem('aq3-prompt', JSON.stringify({ agent: agent || 'default', text })); } catch (e) { /* private mode */ } A.go(A.href('chat', agent || 'default', 'new')); };
 const F_takePrompt = agent => { try { const p = JSON.parse(sessionStorage.getItem('aq3-prompt') || 'null'); if (p && (!agent || p.agent === agent)) { sessionStorage.removeItem('aq3-prompt'); return p.text; } } catch (e) { /* none */ } return ''; };
@@ -574,7 +576,7 @@ function watchBar() {
 export const searchPlaces = () => import('./pages/chat-search.js');
 export function initFrame(app) {
   A = app; $ = s => document.querySelector(s);
-  Object.assign(A, { setTheme: F_setTheme, agent: F_agent, setAgent: F_setAgent, curAgent: F_curAgent, prompt_: F_prompt_, takePrompt: F_takePrompt, personAv: F_personAv, agentRing: F_agentRing, agentSt: agentState });
+  Object.assign(A, { setTheme: F_setTheme, agent: F_agent, setAgent: F_setAgent, curAgent: F_curAgent, homeAgent: F_homeAgent, prompt_: F_prompt_, takePrompt: F_takePrompt, personAv: F_personAv, agentRing: F_agentRing, agentSt: agentState });
   $('#bar-tools').addEventListener('click', e => {
     const b = e.target.closest('[data-tb]'); if (!b) return;
     const v = b.dataset.tb; if (v === 'box' || v === 'mine') { scrMod().then(m => m.toggleScreen(A, v)); return; }

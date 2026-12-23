@@ -2,7 +2,7 @@
 // Every place is asked through the route its own page uses, and only when the person may open that page, so nobody finds what
 // they may not open. Lists are read once per opening of the window; chats and the skill catalog are asked per word.
 //   Channels   /ui/channels                          People     /ui/people, /hapi/pairing (people who wait)
-//   Chats      the kept chat list, /hapi/sessions/search per agent
+//   Chats      each agent's kept chat list, /hapi/sessions/search per agent
 //   Task board /hapi/plugins/kanban/board            Schedules  /hapi/cron/jobs?profile=all
 //   Apps       /hapi/mcp/catalog                     Skills     /hapi/skills/hub/search
 //   Settings   the settings people look for, by name; where alerts go is read from /ui/teams
@@ -39,7 +39,7 @@ export function snip(s) {
   if (/^[a-z,;:)]/.test(t) && t.includes(' ')) t = '... ' + t.replace(/^\S+\s/, '');
   return !t || /[.!?)]$/.test(t) ? t : t.replace(/\s\S*$/, '') + ' ...';
 }
-const titleOf = s => alone(plainTitle(s.title) || plainTitle(s.preview) || 'A chat with no title');
+const titleOf = s => alone(plainTitle(s.title) || plainTitle(s.preview) || 'Untitled chat');
 const each = (l, f) => Promise.all(l.map(a => Promise.resolve(f(a)).catch(() => null)));
 const list = (j, k) => (Array.isArray(j) ? j : j?.[k] || []);
 const DOWN = /^(startup_failed|fatal|retrying|disconnected|offline|error|failed)$/;
@@ -50,11 +50,12 @@ export function searcher(A) {
   const here = A.curAgent ? A.curAgent() : A.agents[0];
   const chans = () => once('ch', () => A.ui('/channels').then(d => list(d, 'channels').map(c => ({ ...c, ag: String(c.agent).split('--')[0] })).filter(c => A.agents.includes(c.ag))));
   const jobs = () => once('jobs', () => A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).then(j => list(j, 'jobs').filter(x => A.isAdmin() || A.agents.includes(prof(x)))));
-  // the list Chat drew last on this device, for the titles; nothing kept yet: the newest hundred of each agent
-  const chats = () => once('chats', async () => {
-    const kept = keep(A).get('chats:chats')?.v?.rows; if (kept?.length) return kept.filter(s => A.agents.includes(s.agent));
-    return (await each(A.agents, a => A.h('/sessions', a, { q: { limit: 100, offset: 0, order: 'recent' } }).then(j => list(j, 'sessions').map(s => ({ ...s, agent: a }))))).flat().filter(Boolean);
+  // each agent's list as Chat drew it last on this device, for the titles; an agent with none kept: its newest hundred
+  const chatsOf = a => once('chats:' + a, async () => {
+    const kept = keep(A).get(`chats:${a}:chats`)?.v?.rows; if (kept?.length) return kept;
+    return list(await A.h('/sessions', a, { q: { limit: 100, offset: 0, order: 'recent' } }), 'sessions').map(s => ({ ...s, agent: a }));
   });
+  const chats = async () => (await each(A.agents, chatsOf)).flat().filter(Boolean);
   const schedHref = j => A.href('automations', 'schedules', prof(j), j.id);
 
   const PLACES = [
@@ -119,9 +120,9 @@ export function searcher(A) {
         ? { label: x.chat || x.title, sub: x.chat ? x.title : `Chat with ${A.agentName(x.agent)}`, lead: A.av(x.agent, 24), href: x.href }
         : { label: w(x).title, sub: w(x).text, lead: box(x.kind === 'account' ? 'key' : x.kind === 'question' ? 'sparkle' : 'warn', w(x).tone || (x.kind === 'question' ? 'blue' : 'cau')), ...(x.kind === 'account' && A.can('models') ? { href: accountHref(A, x.account?.key) } : { run: () => A.openBell?.() }) }));
     },
-    failed: async () => (A.can('automations/schedules') ? (await jobs().catch(() => [])).filter(failedNow).slice(0, 4).map(j => ({ label: alone(up(stripB(j.name))), sub: `It failed ${onDay(j.last_run_at) || 'last time'} ${j.last_error ? alone(up(j.last_error)) : ''}`.trim(), lead: box('calendar', 'neg'), href: schedHref(j) })) : []),
+    failed: async () => (A.can('automations/schedules') ? (await jobs().catch(() => [])).filter(failedNow).slice(0, 4).map(j => ({ label: alone(up(stripB(j.name))), sub: alone(`It failed ${onDay(j.last_run_at) || 'last time'}. ${up(j.last_error || '')}`), lead: box('calendar', 'neg'), href: schedHref(j) })) : []),
     // the title of a chat you had open, from the kept list; '' when it is not there (deleted, or an agent no longer shared)
-    chat: async (a, sid) => { const s = (await chats().catch(() => [])).find(x => x.agent === a && x.id === sid); return s ? titleOf(s) : ''; },
+    chat: async (a, sid) => { const s = (A.agents.includes(a) ? await chatsOf(a).catch(() => []) : []).find(x => x.id === sid); return s ? titleOf(s) : ''; },
   };
 }
 const face = n => `<span class="av" data-tone="grey" style="--sz:24px">${esc(initials(n))}</span>`;

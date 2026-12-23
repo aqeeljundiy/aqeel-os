@@ -21,7 +21,8 @@ const strip = s => plainTitle(String(s || '').replace(/^\[Use these tools for th
 export async function renderManage(A, r, el, actions) {
   document.documentElement.classList.remove('full');
   A.crumb('Manage chats');
-  if (M.agent && !A.agents.includes(M.agent)) M.agent = '';
+  // #/chat/manage is every agent's chats, #/chat/manage/<agent> one agent's; picking another keeps the address true, so Back returns to it
+  M.agent = A.agents.includes(r.arg[1]) ? r.arg[1] : '';
   const agents = () => (M.agent ? [M.agent] : A.agents), whose = () => (M.agent ? A.agentName(M.agent) + "'s " : '');
   // on a phone Import and the two ways to clean up sit in one menu, so the bar keeps its title and the page its room
   const bar = A.bar(A.phone() ? `<button class="icbtn" type="button" data-m="bar" data-main aria-label="Import chats, clear empty ones or delete old ones" title="More" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button>` : `<button class="btn" type="button" data-m="import" data-main>${icon('upload')}<span>Import</span></button>`);
@@ -122,7 +123,7 @@ export async function renderManage(A, r, el, actions) {
   async function drawPeek() {
     const side = root().querySelector('.cx-mg-side'), wide = matchMedia('(min-width: 1280px)').matches;
     const s = data.rows.find(x => x.agent + '|' + x.id === M.peek); if (!s) return;
-    const title = alone(s.title || s.preview || 'A chat with no title');
+    const title = alone(s.title || s.preview || 'Untitled chat');
     const shell = body => `<div class="card cx-peek"><div class="card-head"><h3>${esc(title)}</h3><button class="icbtn" type="button" data-m="unpeek" aria-label="Close the peek">${icon('x')}</button></div><div class="cx-peek-b"><p class="cx-peek-sub">${esc([A.agentName(s.agent), srcIn(s.source), s.message_count ? plural(s.message_count, 'message') : s.message_count === 0 ? 'no messages' : ''].filter(Boolean).join(', '))}</p>${body}</div><div class="cx-peek-a"><button class="btn btn-danger-ghost" type="button" data-m="p-delete">Delete</button><span class="grow"></span><button class="btn btn-ghost" type="button" data-m="p-rename">Rename</button><button class="btn btn-ghost" type="button" data-m="p-export">Export</button><a class="btn btn-dark" href="${A.href('chat', s.agent, s.id)}">Open</a></div></div>`;
     const put = h => { if (wide && side) side.innerHTML = h; else A.drawer({ title: esc(title), body: h.replace(/<div class="card-head">[\s\S]*?<\/div><div class="cx-peek-b">/, '<div class="cx-peek-b">').replace(/^<div class="card cx-peek">/, '<div class="cx-peek flat">'), onClose: () => { if (!matchMedia('(min-width: 1280px)').matches) { M.peek = null; root().querySelector('.peeked')?.classList.remove('peeked'); } } }); };
     put(shell(`<div class="cx-peek-l">${sk(70)}${sk(90)}${sk(50)}</div>`));
@@ -142,6 +143,7 @@ export async function renderManage(A, r, el, actions) {
   // ---------- clicks ----------
   const rowOf = i => data.rows[+i];
   const changed = () => { M.picked.clear(); load(true); };
+  const pick = a => { M.agent = a; history.replaceState(null, '', a ? A.href('chat', 'manage', a) : '#/chat/manage'); changed(); };
   const onClick = async e => {
     const sc = e.target.closest('[data-scope="mg"] [data-v]');
     if (sc) { M.scope = sc.dataset.v; M.shown = 50; M.picked.clear(); load(true); return; }
@@ -171,7 +173,7 @@ export async function renderManage(A, r, el, actions) {
         break;
       }
       case 'more': { M.shown += 50; if (M.shown > data.rows.length) await loadMore(); draw(true); break; }
-      case 'agent': listMenu(b, [{ label: 'All agents', icon: 'users', on: !M.agent, run: () => { M.agent = ''; changed(); } }, '-', ...A.agents.map(a => ({ label: A.agentName(a), lead: A.av(a, 24), on: M.agent === a, run: () => { M.agent = a; changed(); } }))], { width: 240, label: 'Whose chats' }); break;
+      case 'agent': listMenu(b, [{ label: 'All agents', icon: 'users', on: !M.agent, run: () => pick('') }, '-', ...A.agents.map(a => ({ label: A.agentName(a), lead: A.av(a, 24), on: M.agent === a, run: () => pick(a) }))], { width: 240, label: 'Whose chats' }); break;
       case 'src': {
         const src = Object.entries(data.stats?.by || {}).sort((x, y) => y[1] - x[1]);
         listMenu(b, [{ label: 'Every channel', icon: 'globe', on: !M.sources.length, run: () => { M.sources = []; changed(); } }, '-', ...src.map(([k, v]) => ({ label: srcName(k), note: n0(v), on: M.sources.includes(k), run: () => { M.sources = M.sources.includes(k) ? M.sources.filter(x => x !== k) : [...M.sources, k]; changed(); } }))], { width: 240, alignLeft: false });

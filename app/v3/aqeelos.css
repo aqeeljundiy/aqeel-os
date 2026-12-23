@@ -103,7 +103,7 @@ kbd { font: inherit; font-size: 11px; color: var(--ink3); padding: 0 4px; border
 
 /* ---------- page head ---------- */
 .head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 20px; }
-.head h2 { font-size: 22px; line-height: 28px; letter-spacing: -.012em; }
+.head h2 { font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -.012em; }
 .head p { font-size: 14px; line-height: 20px; color: var(--ink2); }
 /* the headline says the state in a few words; how the page works waits behind the small i */
 .head-t { display: flex; align-items: flex-start; }
@@ -1679,7 +1679,7 @@ html:has(.cmd .btn-dark) :is(.bar, .page) .btn-dark .ic, html.drawer-open:has(.d
 .more-sheet > .ms-find { height: 44px; max-width: none; margin: 0 4px 8px; text-align: left; font-size: 15px; color: var(--ink3); }
 .more-sheet > .ms-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .ms-scroll > * { flex: none; }
-.more-sheet .pop-item > span.ms-n:not(.two):not(.av) { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--ink); color: var(--card); font-size: 12px; font-weight: 500; }
+.more-sheet .pop-item > span.ms-n:not(.two):not(.av) { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--ink); color: var(--card); font-size: 13px; font-weight: 400; }
 /* the one search: a result has a picture, a title, the line that says why it is here, and its state or date */
 .cmd-list { max-height: min(700px, calc(88dvh - 100px)); }
 .cmd .cmd-hit { height: auto; min-height: 48px; padding-top: 4px; padding-bottom: 4px; gap: 12px; }

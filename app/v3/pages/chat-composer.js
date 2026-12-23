@@ -59,7 +59,7 @@ export const forgetAgent = agent => { delete CACHE[agent]; };
 
 // ---------- the composer ----------
 // o: { agent, name, mode: 'start'|'full', sid(), running(), conn(), readOnly, onSend(payload), onStop(),
-//      onSlash(cmd, arg), queue(), onQueue(action, i), browser(): {linked}, onBrowserOff(), placeholder }
+//      asks() (does the reply wait for you), onSlash(cmd, arg), queue(), onQueue(action, i), browser(): {linked}, onBrowserOff(), placeholder }
 export function composer(A, o) {
   const agent = o.agent, name = o.name;
   const info = agentInfo(A, agent);
@@ -82,7 +82,7 @@ export function composer(A, o) {
       </div>
       <div class="cx-crow"></div>
     </div>
-    <p class="cx-hint"><span class="cx-conn" hidden></span> Enter sends, Shift Enter makes a new line. Paste or drop pictures and files up to 200 MB. The draft is kept for this chat.</p>
+    <p class="cx-hint" hidden></p>
     <input type="file" multiple hidden data-f="files">`;
   const comp = el.querySelector('.cx-comp'), ta = el.querySelector('textarea'), crow = el.querySelector('.cx-crow');
   const attsEl = el.querySelector('.cx-atts'), qEl = el.querySelector('.cx-qchips'), slashEl = el.querySelector('.cx-slash');
@@ -146,22 +146,24 @@ export function composer(A, o) {
     // round 3: the button says so when the model's account is signed out, as its menu does
     const mName = m ? m.name : chosen()?.model || 'Model', mNote = m?.out ? 'Signed out' : '';
     const full = mNote ? mName : mName + effortWord();
+    // while it works and nothing is typed, Stop stands where Send was; typed words go in as Steer or Queue
+    const send = running && !text ? `<button class="cx-send stop${o.asks?.() ? ' quiet' : ''}" type="button" data-c="stop" aria-label="Stop" title="Stop"><i></i></button>`
+      : `<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="${running ? (mode === 'queue' ? 'Queue it' : 'Steer') : 'Send'}"${text ? '' : ' disabled'}>${icon('send')}</button>`;
     const steer = `<div class="seg cx-mode" role="tablist" aria-label="While it works">${[['steer', 'Steer'], ['queue', 'Queue']].map(([v, l]) => `<button type="button" role="tab" data-mode="${v}" aria-selected="${mode === v}">${l}</button>`).join('')}</div>`;
     if (ph) {
-      // Stop stands in the strip above, always in the same place; this button only sends
       left = `${plus}<button class="cx-chip${mNote ? ' has-note' : ''}" type="button" data-c="chat" aria-haspopup="menu" aria-expanded="false" aria-label="This chat: ${esc(full + (mNote ? ', signed out' : ''))}">${mNote ? icon('warn') : ''}<span>${esc(running && text ? mName : full)}</span></button>`;
-      right = `${running ? '' : memPill()}${running && text ? steer : ''}<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="${running ? (mode === 'queue' ? 'Queue it' : 'Steer') : 'Send'}"${text ? '' : ' disabled'}>${icon('send')}</button>`;
+      right = `${running ? '' : memPill()}${running && text ? steer : ''}${send}`;
     } else {
-      // while it works the row stays the same and gets Steer or Queue; Stop and the time stand in the strip above, once
       const c = chosen();
       left = `${plus}${pick(mNote ? 'warn' : '@' + [m?.id || c?.model, m?.provider || c?.provider, m?.group].join('|'), full, 'model', '', mNote)}`;
       // the account limit stands in the row only when it is nearly used up; otherwise it is behind plus
-      right = `${running ? '' : memPill()}${u && u.used_percent >= 80 ? `<button class="cx-pick cx-limit" type="button" data-c="limit" aria-label="${Math.round(u.used_percent)}% of the account limit used" aria-haspopup="dialog" aria-expanded="false">${fillRing(u.used_percent / 100)}<span class="num">${Math.round(u.used_percent)}%</span></button>` : ''}${pick(p[0], p[1], 'perm')}${running ? steer : ''}<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="${running ? (mode === 'queue' ? 'Queue it' : 'Steer') : 'Send'}"${text ? '' : ' disabled'}>${icon('send')}</button>`;
+      right = `${running ? '' : memPill()}${u && u.used_percent >= 80 ? `<button class="cx-pick cx-limit" type="button" data-c="limit" aria-label="${Math.round(u.used_percent)}% of the account limit used" aria-haspopup="dialog" aria-expanded="false">${fillRing(u.used_percent / 100)}<span class="num">${Math.round(u.used_percent)}%</span></button>` : ''}${pick(p[0], p[1], 'perm')}${running && text ? steer : ''}${send}`;
     }
     setRow(`<div class="cx-ctl">${left}</div><div class="cx-right">${right}</div>`);
-    const c = o.conn(), cn = el.querySelector('.cx-hint .cx-conn');
-    // offline has its own note above the box, so it is not said twice
-    if (cn) { cn.hidden = c === 'Offline'; cn.dataset.tone = c === 'Connected' ? 'pos' : c === 'Reconnecting' ? 'blue' : 'neg'; cn.textContent = c; }
+    // under the box: a connection that dropped, else the keys while you type. Offline has its own note above the box
+    const c = o.conn(), bad = c !== 'Connected' && c !== 'Offline', hint = el.querySelector('.cx-hint');
+    hint.hidden = !bad && !ta.value.trim(); hint.dataset.tone = !bad ? '' : c === 'Reconnecting' ? 'blue' : 'neg';
+    hint.textContent = bad ? c : 'Enter to send, Shift Enter for a new line';
     ta.placeholder = o.placeholder ? o.placeholder(running, mode) : running ? `Tell ${name} something while it works` : `Message ${name}`;
   };
   const drawAtts = () => {
@@ -308,7 +310,7 @@ export function composer(A, o) {
       }
       drawRow();
     } }));
-    menu(btn, `<p class="cx-mt">What ${esc(name)} may do alone</p>${say(may ? `These two change ${esc(name)} everywhere, in every chat, channel and schedule` : `Whoever manages ${esc(name)} chooses between these two`)}${row(items[0], 0)}${row(items[1], 1)}<div class="pop-sep"></div>${say('This one changes only this chat')}${row(items[2], 2)}`,
+    menu(btn, `<p class="cx-mt">What ${esc(name)} may do alone</p>${say(may ? `These 2 change ${esc(name)} everywhere, in every chat, channel and schedule` : `Whoever manages ${esc(name)} chooses between these two`)}${row(items[0], 0)}${row(items[1], 1)}<div class="pop-sep"></div>${say('This one changes only this chat')}${row(items[2], 2)}`,
       (m, close) => m.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { close(); items[+b.dataset.i].run(); } }), { role: 'menu', width: 320, above: true, alignLeft: false, label: `What ${name} may do alone` });
   }
   // how hard the model thinks, for this chat
@@ -428,6 +430,7 @@ export function composer(A, o) {
     if (b) {
       const c = b.dataset.c;
       if (c === 'send') send();
+      else if (c === 'stop') { b.disabled = true; o.onStop(); }
       else if (c === 'plus') listMenu(b, plusItems(), { width: 264, above: true, label: 'Add files and more' });
       else if (c === 'chat') listMenu(b, chatItems(), { width: 300, above: true, label: 'This chat' });
       else if (c === 'dict-cancel') { if (dict) { dict.cancel = true; dict.rec.stop(); } }

@@ -25,7 +25,7 @@ export function needWords(x, name = id => id) {
   if (x.kind === 'account') { const w = accountWords(x.account); if (w) return w; }
   if (x.kind === 'report' && x.missing) {
     const m = String(x.missing).trim().replace(/\.$/, '').replace(/([^\s]+) expired$/i, (t, w) => (/^(has|have|had|is|are|was|were|it)$/i.test(w) ? t : w + ' has expired')), who = name(x.agent || 'default');
-    return { title: SAYS.test(m) ? up(m) : `${who} needs ${m}`, text: `${who} is blocked${x.ask || x.text ? ' ' + alone(x.ask || x.text) : ''}`, tone: 'neg' };
+    return { title: SAYS.test(m) ? up(m) : `${who} needs ${m}`, text: alone(`${who} is blocked. ${x.ask || x.text || ''}`), tone: 'neg' };
   }
   if (x.kind === 'invite') return { title: x.invite?.name ? `${x.invite.name}’s invite link has expired` : 'An invite link has expired', text: alone(x.ask || x.text), tone: '' };
   return { title: alone(x.title), text: alone(x.ask || x.text), tone: '' };
