@@ -61,14 +61,16 @@ test('Runs itself no longer sends people to Access for an agent account', () => 
 test('Usage: reuse is cached over every token sent, the numbers shown under it', () => {
   const u = src('usage.js');
   assert.match(u, /sent = \(T\.read \|\| 0\) \+ \(T\.cached \|\| 0\) \+ \(T\.written \|\| 0\), reuse = sent \? \(T\.cached \|\| 0\) \/ sent/);
-  assert.match(u, /\$\{big\(T\.cached \|\| 0\)\} of \$\{big\(sent\)\} tokens came from the cache/);
-  assert.match(u, /\$\{side\.join\(''\)\}\$\{sv\}<\/div><\/div><div class="stack sy-after">\$\{schedCard\}/, 'the Usage columns are not rebalanced');
+  // 23 Dec 2026, the approved new version: "were reused" in place of the word cache, and one column with the rest folded, so no columns to balance
+  assert.match(u, /\$\{big\(T\.cached \|\| 0\)\} of \$\{big\(sent\)\} tokens were reused/);
   assert.match(src('system.css'), /\.head:has\(\+ #u-tools\) h2, \.head:has\(\+ #u-tools\) p \{ text-wrap: pretty; \}/);
 });
 
 test('Settings on a phone: no YAML button in the row, the groups are one picker', () => {
   const s = src('settings.js');
-  assert.match(s, /A\.phone\(\) \? `\$\{pick\('agent'/);
+  // 23 Dec 2026, the approved new version: the picker carries the agent's picture (agentPick)
+  assert.match(s, /A\.phone\(\) \? `\$\{agentPick\(A, agent, \{ cls: 'sy-fill' \}\)\}/);
+  assert.match(s, /A\.phone\(\) \? \[\{ label: 'Edit as YAML'/, 'on a phone it is in More');
   assert.match(s, /pick\('cat', q \? 'Pick a group' : curL/);
   assert.match(s, /label: 'Edit as YAML', icon: 'doc', run: \(\) => yaml\(A, agent, load\)/);
 });
@@ -84,8 +86,10 @@ test('an expired key says Expired; Google Sheets has its brand name', () => {
   assert.match(k, /\['Expired', 'neg'\]/); assert.match(k, /SHEETS: 'Sheets'/);
 });
 
-test('People rows that open show a chevron on a phone; Sign Out Everywhere uses the sign-out icon', () => {
+// 23 Dec 2026, the approved new version: on a phone a person is a card, and the whole card opens Edit Access
+test('People cards open on a phone; Sign Out Everywhere uses the sign-out icon', () => {
   const p = src('people.js');
-  assert.match(p, /A\.phone\(\) \? `<span class="sy-chev" aria-hidden="true">\$\{icon\('right'\)\}<\/span>`/);
+  assert.match(p, /A\.phone\(\) \? `<div class="rows" id="sy-people">\$\{all\.map\(u => prow\(/);
+  assert.match(p, /mayOpen\(u\) \? ` data-open=/, 'only a person who may be changed opens');
   assert.match(p, /label: 'Sign Out Everywhere', icon: 'logout'/);
 });

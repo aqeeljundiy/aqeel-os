@@ -2,8 +2,8 @@
 // dollars; /ui/fx gives the day's rate), a card with a sentence title and a right-hand part, rows inside a card, a side
 // column next to the main one, a dark log box, small selects drawn as buttons that open a menu, and the page loader.
 import { icon } from '../icons.js';
-import { esc, idr, ok } from '../fmt.js';
-import { usd } from './lib.js';
+import { esc, idr, ok, words } from '../fmt.js';
+import { groupTitle, needCard } from './needs.js';
 
 // ---------- money: rupiah by default (the boards), dollars when the person picks them; the choice is kept per browser
 export const cur = () => (localStorage.getItem('aq3-cur') === 'USD' ? 'USD' : 'IDR');
@@ -13,6 +13,9 @@ export async function loadRate(A) {
   try { const r = await A.ui('/fx'); if (ok(r?.IDR)) { RATE = r.IDR; localStorage.setItem('aq3-idr', String(r.IDR)); } } catch (e) { /* the last rate stays */ }
   return RATE;
 }
+// US dollars here means dollars: lib.js usd() follows the account's own choice, so the switch on Usage did nothing for a person whose
+// account shows Rupiah (found 23 Dec 2026)
+const usd = v => (v === 0 ? '$0' : v < 0.01 ? '< $0.01' : v < 100 ? '$' + v.toFixed(2) : '$' + Math.round(v).toLocaleString('en-US'));
 export const money = v => (!ok(v) ? '—' : cur() === 'USD' ? usd(v) : idr(v * RATE));
 
 // ---------- a card: title (a sentence), what sits right of it, the body; flush keeps rows edge to edge
@@ -26,7 +29,7 @@ export const kvRows = list => `<div class="sy-kv">${list.filter(Boolean).map(([k
 export const side = (main, aside) => `<div class="sy-split"><div class="stack">${main}</div><div class="stack">${aside}</div></div>`;
 
 // a select drawn as a button: the board's "Asia/Jakarta, UTC+7" and "Can chat" pickers. Wire with wireMenus.
-export const pick = (name, label, o = {}) => `<button type="button" class="btn sy-pick${o.cls ? ' ' + o.cls : ''}" data-pick="${esc(name)}"${o.attrs ? ' ' + o.attrs : ''}${o.disabled ? ' disabled' : ''} aria-haspopup="menu" aria-expanded="false">${o.icon ? icon(o.icon) : ''}<span>${esc(label)}</span>${icon('down', 'chev')}</button>`;
+export const pick = (name, label, o = {}) => `<button type="button" class="btn sy-pick${o.cls ? ' ' + o.cls : ''}" data-pick="${esc(name)}"${o.attrs ? ' ' + o.attrs : ''}${o.disabled ? ' disabled' : ''} aria-haspopup="menu" aria-expanded="false">${o.pic || (o.icon ? icon(o.icon) : '')}<span>${esc(label)}</span>${icon('down', 'chev')}</button>`;
 // items(name, button) => popover items; each item's run is called as usual
 export function wireMenus(A, root, items) {
   root.addEventListener('click', e => {
@@ -36,7 +39,7 @@ export function wireMenus(A, root, items) {
 }
 
 // ---------- a log box, dark as the boards draw it: time, level, part, message
-const LV = /^(\d{4}-\d{2}-\d{2}[ T])?(\d{2}:\d{2}:\d{2})[,.\d]*\s+(?:-\s+)?(DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL|FATAL)\s+(?:-\s+)?([\w.\-]+)?(?::|\s+-)?\s*(.*)$/;
+export const LV = /^(\d{4}-\d{2}-\d{2}[ T])?(\d{2}:\d{2}:\d{2})[,.\d]*\s+(?:-\s+)?(DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL|FATAL)\s+(?:-\s+)?([\w.\-]+)?(?::|\s+-)?\s*(.*)$/;
 export function logLine(l) {
   const m = LV.exec(l);
   if (!m) return `<div class="sy-ll"><span class="sy-lm">${esc(l)}</span></div>`;
@@ -79,3 +82,13 @@ export function wireChart(root, cols, series, f) {
 export const SERIES = ['var(--s1)', 'var(--s2)', 'var(--s3)', '#c4cad6'];
 // horizontal bars: [[label, value, sub]], f formats the value
 export const hbars = (list, f) => { const m = Math.max(...list.map(x => x[1]), 0) || 1; return `<div class="sy-dist">${list.map(([l, v, sub], i) => `<div class="sy-hb"><div><span>${l}</span><span class="num">${f(v)}</span></div><span class="sy-hbar"><i style="width:${Math.max(1, (v / m) * 100).toFixed(1)}%;background:${SERIES[Math.min(i, 3)]}"></i></span>${sub ? `<small>${sub}</small>` : ''}</div>`).join('')}</div>`; };
+
+// ---------- the new version (23 Dec 2026): what needs a person stands on top of every System page ----------
+// "Needs you." and its card; nothing at all when nothing waits. rows as needs.js needCard takes them, or a finished card
+export const needBlock = x => { const c = Array.isArray(x) ? needCard(x) : x; return c ? `<div class="sy-need">${groupTitle('Needs you.')}${c}</div>` : ''; };
+// one dark button at a time: with a repair on top or a panel open, the page bar's own button steps back
+export const quietBar = on => document.querySelectorAll('#bar-extra [data-main]').forEach(b => b.classList.toggle('btn-dark', !on));
+// the agent picker shows the agent's own picture, so nobody reads the wrong agent's page
+export const agentPick = (A, agent, o = {}) => pick('agent', 'Showing ' + A.agentName(agent), { ...o, pic: A.av(agent, 20) });
+// what a save bar says: "One change is not saved." or "Three changes are not saved."
+export const changesSay = n => `${words(n)} ${n === 1 ? 'change is' : 'changes are'} not saved.`;

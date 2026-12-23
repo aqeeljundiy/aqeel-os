@@ -1,12 +1,13 @@
-// System › Teams (board "Apps9 aqeelOS System Teams"): who the owner is on each channel, which team looks after which
-// agents and who among them hears about problems, where alerts for the owner go (with a test and a pause), the fixer
+// System › Teams (board "Apps9 aqeelOS System Teams"): who you are on each channel, which team looks after which
+// agents and who among them hears about problems, where your alerts go (with a test and a pause), the fixer
 // (which agent runs it, how many runs a day, minutes per run) and test agents nobody is alerted about.
+// New version 23 Dec 2026: the fixer's three numbers wait for Save, as all typed text does; the switch and the agent save at once.
 // Data (old front end teams-page.js; server health-routes.mjs): /ui/teams, PUT /ui/teams {teams, owner},
 // PUT /ui/teams/fixer, PUT /ui/teams/test {agent, on}, PUT /ui/alerts {channel}, POST /ui/alerts/test, PUT /ui/alerts/pause.
 import { icon } from '../icons.js';
 import { esc, words, wordsLow, listWords, n0, dm, clock } from '../fmt.js';
-import { head, tag, btn, toggle, empty, skHead, sk } from '../ui.js';
-import { box, rows, kvRows, pick, wireMenus, lead } from './system-lib.js';
+import { head, btn, toggle, saveBar, skHead, sk } from '../ui.js';
+import { box, rows, kvRows, pick, wireMenus, changesSay, quietBar } from './system-lib.js';
 import { brandLogo } from '../cues.js';
 
 // round 9: the ids sit under their app's logo instead of the app's name
@@ -18,7 +19,7 @@ const youOf = (A, D) => { const nm = D?.owner?.name, me = A.me?.role === 'owner'
 export async function render(A, r, el) {
   await A.css('system');
   const admin = A.isAdmin();
-  let D;
+  let D, typed = {}, bar; // typed: the fixer's numbers that are not saved yet
   if (admin) A.bar(btn('New Team', { kind: 'dark', icon: 'plus', attrs: 'id="t-new" data-main', cls: 'sy-barbtn' })).querySelector('#t-new').addEventListener('click', () => team(A, D, null, load));
   el.innerHTML = skHead() + `<div class="sy-split"><div class="stack">${['Contact for alerts.', 'Teams.'].map(t => `<section class="card"><div class="card-head"><h3>${t}</h3></div><div class="card-body">${sk(60)}${sk(45)}</div></section>`).join('')}</div><div></div></div>`;
   const load = async () => {
@@ -53,16 +54,24 @@ export async function render(A, r, el) {
     const fixerCard = box('The fixer.', `<div class="sy-fixgrid">
       <span>On</span><span style="justify-self:end">${toggle(fx.on, `id="fx-on"${admin ? '' : ' disabled'}`, 'The fixer is on')}</span>
       <span>Runs as</span>${pick('fx-agent', name(fx.agent || 'default'), { disabled: !admin })}
-      <span>Runs a day, at most</span><input class="input num" id="fx-cap" inputmode="numeric" value="${esc(String(fx.cap ?? 20))}"${admin ? '' : ' disabled'}>
-      <span>Minutes per run</span><input class="input num" id="fx-min" inputmode="numeric" value="${esc(String(fx.minutes ?? 25))}"${admin ? '' : ' disabled'}>
-      <span>Minutes per proof run</span><input class="input num" id="fx-proof" inputmode="numeric" value="${esc(String(fx.proof_minutes ?? 15))}"${admin ? '' : ' disabled'}></div>`, { foot: '<span>Runs a day go from 1 to 100; minutes from 5 to 60. Saved when you leave a field.</span>' });
+      <span>Runs a day, at most</span><input class="input num" id="fx-cap" inputmode="numeric" value="${esc(String(typed.cap ?? fx.cap ?? 20))}"${admin ? '' : ' disabled'}>
+      <span>Minutes per run</span><input class="input num" id="fx-min" inputmode="numeric" value="${esc(String(typed.minutes ?? fx.minutes ?? 25))}"${admin ? '' : ' disabled'}>
+      <span>Minutes per proof run</span><input class="input num" id="fx-proof" inputmode="numeric" value="${esc(String(typed.proof_minutes ?? fx.proof_minutes ?? 15))}"${admin ? '' : ' disabled'}></div>`, { foot: '<span>Runs a day go from 1 to 100; minutes from 5 to 60.</span><div class="sy-save-in" id="fx-save"></div>' });
     const tests = new Set(D.tests || []);
-    const testCard = box('Test agents.', `<p class="card-note" style="margin:0 0 8px">Nobody is alerted about a test agent, and Health leaves it out.</p><div class="sy-caps">${D.agents.map(a => `<label class="sy-cap"><span class="who">${A.av(a.id, 24)}${esc(a.name)}</span>${toggle(tests.has(a.id), `data-test="${esc(a.id)}"${admin ? '' : ' disabled'}`, 'Test agent')}</label>`).join('')}</div>`);
-    el.innerHTML = head(title, sub) + (admin ? '' : `<p class="note" data-tone="blue">Only admins can change teams.</p>`)
+    const testCard = box('Test agents.', `<p class="card-note" style="margin:0 0 8px">Nobody is alerted about a test agent. Health still lists it.</p><div class="sy-caps">${D.agents.map(a => `<label class="sy-cap"><span class="who">${A.av(a.id, 24)}${esc(a.name)}</span>${toggle(tests.has(a.id), `data-test="${esc(a.id)}"${admin ? '' : ' disabled'}`, 'Test agent')}</label>`).join('')}</div>`);
+    el.innerHTML = head(esc(title), sub) + (admin ? '' : `<p class="note" data-tone="blue">Only admins can change teams.</p>`)
       + `<div class="sy-split sy-wide"><div class="stack">${ownerCard}${teamCards}${testCard}</div><div class="stack">${alertCard}${fixerCard}</div></div>`;
-    A.crumb();
+    A.crumb(); bar = saveBar(el.querySelector('#fx-save'), { save: b => saveNumbers(b), discard: () => { typed = {}; draw(); } }); mark();
   };
-  const saveFixer = async (ch, x) => { const v = await A.act(x, () => A.ui('/teams/fixer', { method: 'PUT', body: ch }), ch.on === true ? 'The fixer is on.' : ch.on === false ? 'The fixer is off. Issues wait on Health.' : 'Saved.'); if (v) { D.fixer = v.fixer || { ...D.fixer, ...ch }; draw(); } };
+  const NUM = { 'fx-cap': ['cap', 1, 100], 'fx-min': ['minutes', 5, 60], 'fx-proof': ['proof_minutes', 5, 60] };
+  // the bar shows only while a number differs from what is saved
+  const mark = () => { const n = Object.keys(typed).length; bar.set(n > 0, changesSay(n)); quietBar(n > 0); };
+  const saveNumbers = async b => {
+    const ch = {};
+    for (const [k, lo, hi] of Object.values(NUM)) if (k in typed) { const v = Number(typed[k]); if (!Number.isInteger(v) || v < lo || v > hi) { A.toast(`${{ cap: 'Runs a day', minutes: 'Minutes per run', proof_minutes: 'Minutes per proof run' }[k]}: use a whole number from ${lo} to ${hi}.`, 'neg'); return; } ch[k] = v; }
+    return saveFixer(ch, b, () => { typed = {}; });
+  };
+  const saveFixer = async (ch, x, then) => { const v = await A.act(x, () => A.ui('/teams/fixer', { method: 'PUT', body: ch }), ch.on === true ? 'The fixer is on.' : ch.on === false ? 'The fixer is off. Issues wait on Health.' : 'Saved.'); if (v) { D.fixer = v.fixer || { ...D.fixer, ...ch }; then?.(); draw(); } return v; };
   el.addEventListener('click', async e => {
     if (!admin) return;
     const t = e.target;
@@ -72,11 +81,12 @@ export async function render(A, r, el) {
     const on = t.closest('#fx-on'); if (on) return saveFixer({ on: on.getAttribute('aria-checked') !== 'true' }, on);
     const ts = t.closest('[data-test]'); if (ts) { const now = ts.getAttribute('aria-checked') !== 'true'; const v = await A.act(ts, () => A.ui('/teams/test', { method: 'PUT', body: { agent: ts.dataset.test, on: now } }), now ? `${name(ts.dataset.test)} is a test agent. Nobody is alerted about it.` : `${name(ts.dataset.test)} is a normal agent again.`); if (v) { D.tests = v.tests || D.tests; ts.setAttribute('aria-checked', now); } }
   });
-  el.addEventListener('change', e => {
-    const m = { 'fx-cap': ['cap', 1, 100], 'fx-min': ['minutes', 5, 60], 'fx-proof': ['proof_minutes', 5, 60] }[e.target.id]; if (!m) return;
-    const v = Math.round(+e.target.value); if (!(v >= m[1] && v <= m[2])) { A.toast(`Use a number from ${m[1]} to ${m[2]}.`, 'neg'); e.target.value = D.fixer[m[0]]; return; }
-    saveFixer({ [m[0]]: v }, e.target);
+  el.addEventListener('input', e => {
+    const m = NUM[e.target.id]; if (!m) return;
+    const v = e.target.value.trim(); if (v === String(D.fixer?.[m[0]] ?? e.target.defaultValue)) delete typed[m[0]]; else typed[m[0]] = v;
+    mark();
   });
+  el.addEventListener('keydown', e => { if (e.key === 'Enter' && NUM[e.target.id] && Object.keys(typed).length) el.querySelector('#fx-save [data-save]')?.click(); });
   wireMenus(A, el, (n, b) => {
     if (n === 'fx-agent') return D.agents.map(a => ({ label: a.name, on: a.id === D.fixer.agent, run: () => a.id !== D.fixer.agent && saveFixer({ agent: a.id }, b) }));
     if (n === 'alerts') {
@@ -113,7 +123,7 @@ function team(A, D, i, again) {
     <div class="field"><span>Members</span><div class="stack" id="tm-ms">${members.map(memberHtml).join('')}</div>${btn('Add a Member', { icon: 'plus', attrs: 'id="tm-add"' })}</div>
     <div class="field"><span>Problems go to</span>${pick('contact', t.contact || nobody)}<small class="card-note">Hears when a fix for one of these agents needs a person.</small></div></div>`;
   const d = A.drawer({ title: isNew ? 'A new team.' : `Edit ${esc(t.name)}.`, body: body(),
-    foot: `${isNew ? '' : btn('Remove Team', { kind: 'danger', attrs: 'id="tm-del"' })}<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn('Save', { kind: 'dark', attrs: 'id="tm-save"' })}` });
+    foot: `${isNew ? '' : btn('Remove Team', { kind: 'danger-ghost', attrs: 'id="tm-del"' })}<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn('Save', { kind: 'dark', attrs: 'id="tm-save"' })}` });
   const grab = () => { d.querySelectorAll('.sy-member').forEach(x => { const k = +x.dataset.m; members[k] = { ...members[k], ...readPerson(x) }; }); t.name = d.querySelector('#tm-n').value; };
   const redraw = () => { d.querySelector('.drawer-body').innerHTML = body(); };
   d.querySelector('.drawer-body').onclick = e => {

@@ -76,5 +76,6 @@ test('round 4 audit: composer note, account menu, counts, peek, Maintenance, Con
   assert.equal(refused({ why: 'Rejected by Google.' }), true);
   assert.equal(refused({ what: 'A key or token, kept hidden on the AI box' }), false);
   assert.match(lg, /x\.kind === 'code' \? 'Each person, on their own computer' : sharedWord/);
-  assert.match(src('pages/health.js'), /`\$\{n0\(asks\)\} need you`/);
+  // 23 Dec 2026, the approved new version: what needs you is a list on top and is counted in the headline, in place of the figure
+  assert.match(src('pages/health.js'), /healthTitle\(\{ self, bad: bad\.length, need: need\.length \}\)/);
 });
