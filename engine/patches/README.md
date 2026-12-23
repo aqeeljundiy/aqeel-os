@@ -34,6 +34,8 @@ Listed skills are visible only to the listed agents; unlisted skills are univers
 tier (fails closed, nothing private leaks). An agent's own copy always wins over the shared one, and
 `skill_manage` on a shared skill first copies it into the agent's own `skills/` (copy-on-write), so the shared
 skill is never changed by another agent. `skills.shared: false` in an agent's config turns the tier off.
+Since 23 Dec 2026 aqeelOS keeps this tier off: it puts `skills-scope.json` aside (`agent-defaults.mjs`), because nothing kept that
+file in step with `skills-policy.json` and agents could read skills they were not given. Agents get their skills as copies only.
 Tests: `tests/agent/test_shared_skills.py`.
 
 ## 2026-11-11: what the live engines had beyond these patches (applied by step 17b)
