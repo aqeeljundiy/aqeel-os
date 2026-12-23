@@ -79,7 +79,9 @@ test('help: no dead greyed control and no engine words', () => {
 test('code: one tab set at every width, no lone All apps link, the cards side by side', () => {
   const js = src('code.js');
   assert.doesNotMatch(js, /cd-sw|sideFoot/);
-  assert.match(js, /tabs \+ head\('Code opens only in the aqeelOS app\.'/);
-  assert.match(js, /el\.innerHTML = tabs \+ `<div class="cd-build">/);
+  // 23 Dec 2026: the approved boards "Agents" put the heading above the tab row on every Code tab, so top() draws both, in that order
+  assert.match(js, /const top = \(tabs, [^)]*\) =>[^\n]*head\([^\n]*tabs/);
+  assert.match(js, /top\(tabs, 'Code opens only in the aqeelOS app\.'/);
+  assert.match(js, /el\.innerHTML = top\(tabs, 'Code on this computer\.'\) \+ `<div class="cd-build">/);
   assert.match(src('code.css'), /\.cd-pair \{ display: grid;[^}]*align-items: stretch;/);
 });
