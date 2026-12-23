@@ -100,3 +100,10 @@ test('what one person typed is put aside when another signs in on the same brows
   ls.setItem('draft:ads:new', '"by Ben"'); ownDrafts('ana'); assert.equal(L.get('draft:ads:new'), '"from before"'); ownDrafts('ben'); assert.equal(L.get('draft:ads:new'), '"by Ben"');
   if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage;
 });
+
+test('the loading line starts at the divider and stays in the chat, never over the chat list (owner, 23 Dec 2026)', () => {
+  const css = readFileSync(new URL('../app/v3/pages/chat.css', import.meta.url), 'utf8');
+  const rule = /\.cx-host:has\(\.cx-tin\.wait\)::before \{([^}]*)\}/.exec(css)?.[1] || '';
+  assert.match(rule, /left: 0; right: 0;/, 'as wide as the chat'); assert.doesNotMatch(rule, /transform|width: \d/);
+  assert.match(css, /@keyframes cx-line \{ from \{ background-position: -43% 0; \} to \{ background-position: 143% 0; \} \}/, 'only the colour in it moves');
+});

@@ -92,7 +92,7 @@ test('opening a chat says so with the spinner and the agent picture, and scrollb
   // I don't really like that") the line went too: the aqeelOS mark waits in the middle, and after 8 seconds it says why
   assert.match(t, /markIn\(tin, 'Opening the chat'\)/);
   assert.match(read('pages/chat-ui.js'), /`\$\{words\}\. The AI box is slow to answer right now\.`; \}, 8000\)/);
-  assert.doesNotMatch(t + read('pages/chat.css'), /@keyframes cx-line|cx-slow-say/, 'the thin line is back');
+  assert.doesNotMatch(t + read('pages/chat.css'), /cx-slow-say/); // the line itself is in the chat only: v3-chats-per-agent.test.mjs
   assert.match(css, /\* \{ scrollbar-width: thin; scrollbar-color: var\(--ring2\) transparent; \}/);
 });
 

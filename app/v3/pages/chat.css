@@ -80,6 +80,12 @@
 .cx-thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; outline: none; }
 .cx-tin { width: 100%; max-width: calc(var(--cx-col) + 48px); margin: 0 auto; padding: 24px 24px 16px; display: flex; flex-direction: column; gap: 32px; }
 .cx-tin.wait { min-height: 100%; }
+/* the loading line belongs to the chat: it starts at the divider and never runs over the chat list (owner, 23 Dec 2026). The strip is
+   exactly as wide as the chat and only the colour in it moves, so it cannot leave it */
+.cx-host:has(.cx-tin.wait) { position: relative; }
+.cx-host:has(.cx-tin.wait)::before { content: ""; position: absolute; z-index: 2; top: 0; left: 0; right: 0; height: 2px; pointer-events: none; background: linear-gradient(var(--blue), var(--blue)) no-repeat 0 0 / 30% 100%; animation: cx-line 1.2s var(--ease, ease) infinite; }
+@keyframes cx-line { from { background-position: -43% 0; } to { background-position: 143% 0; } }
+@media (prefers-reduced-motion: reduce) { .cx-host:has(.cx-tin.wait)::before { animation: none; background-size: 100% 100%; opacity: .4; } }
 .cx-hold { gap: 12px; animation-delay: .15s; }
 .cx-tin.start { min-height: 100%; justify-content: center; }
 .cx-dock { width: 100%; max-width: calc(var(--cx-col) + 48px); margin: 0 auto; padding: 0 24px 16px; flex: none; }
