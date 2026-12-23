@@ -1,0 +1,166 @@
+diff --git a/gateway/session_local.py b/gateway/session_local.py
+--- a/gateway/session_local.py
++++ b/gateway/session_local.py
+@@ -43,8 +43,13 @@ class LocalSessionAdapter(BasePlatformAdapter):
+         if saved is None:
+             return False
+         original, identity = saved
+-        return (source is original and self._identity(source) == identity
+-                and any(live.source is source for live in self.authority.sessions.values()))
++        if source is not original or self._identity(source) != identity:
++            return False
++        # aqeelos:start-recovery-fast: a local session's id is its chat id, so it is looked up first;
++        # reading every open session for each of them took half of a start with 26,000 saved chats.
++        live = self.authority.sessions.get(source.chat_id)
++        return ((live is not None and live.source is source)
++                or any(live.source is source for live in self.authority.sessions.values()))
+ 
+     @staticmethod
+     def _identity(source):
+diff --git a/gateway/session_local_recovery.py b/gateway/session_local_recovery.py
+--- a/gateway/session_local_recovery.py
++++ b/gateway/session_local_recovery.py
+@@ -467,9 +467,33 @@ def local_receipt_ids(authority):
+     return authority_persistence(authority).bindings.boot_session_ids()
+ 
+ 
++def _aq_unfinished_sessions(authority, sids):
++    """aqeelos:start-recovery-fast (24 Dec 2026): the *sids* a scheduling pass still has work for.
++
++    A start restores every saved chat when it builds the authority, then again here once the adapters
++    are up, on the loop and without a pause. With 26,000 saved chats on a busy server that second pass
++    outlasted the loop's liveness watchdog, which ended the engine in the middle of its start. A chat
++    that is already open under this owner's adapter and has no input waiting is done: only the others
++    are restored (and scheduled) again."""
++    waiting = authority_persistence(authority).admissions.pending_targets(
++        statuses=frozenset({'queued', 'started', 'unknown'}))
++    adapter = local_adapter_map(authority).get(Platform.LOCAL)
++    if getattr(adapter, 'authority', None) is not authority:
++        return set(sids)
++    def open_here(sid):
++        live = authority.sessions.get(sid)
++        return live is not None and live.source is not None and adapter.authorize_source(live.source)
++    return {sid for sid in sids if sid in waiting or not open_here(sid)}
++
++
+ def recover_local_sessions(authority, *, schedule=False):
+     orphans = []
+-    for sid in local_receipt_ids(authority):
++    sids = local_receipt_ids(authority)
++    unfinished = _aq_unfinished_sessions(authority, sids) if schedule else None
++    for sid in sids:
++        if unfinished is not None and sid not in unfinished:
++            orphans.append(sid)  # aqeelos:start-recovery-fast: open, and nothing is waiting in it
++            continue
+         try:
+             ref = restore_local_session(authority, sid)
+             pending = authority_persistence(authority).admissions.list(session_id=sid)
+diff --git a/tests/gateway/test_aqeelos_start_recovery_fast.py b/tests/gateway/test_aqeelos_start_recovery_fast.py
+new file mode 100644
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_start_recovery_fast.py
+@@ -0,0 +1,104 @@
++"""aqeelOS, 24 Dec 2026: the scheduling pass of a start restores only the chats it has work for.
++
++A gateway restored every saved chat when it built the authority and again once its adapters were up.
++With 26,000 saved chats the second pass outlasted the loop's liveness watchdog, which ended the engine
++in the middle of its start (gateway/session_local_recovery.py, ``aqeelos:start-recovery-fast``)."""
++from types import SimpleNamespace
++
++import pytest
++
++from gateway import session_local_recovery as recovery
++
++
++async def _authority(tmp_path, monkeypatch, instance_id, persistence=None):
++    from gateway import run
++    from gateway.config import GatewayConfig
++    from gateway.session import SessionStore
++    from gateway.session_authority import initialize_session_authority
++    root = tmp_path / '.hermes'
++    root.mkdir(mode=0o700, exist_ok=True)
++    monkeypatch.setenv('HERMES_HOME', str(root))
++    monkeypatch.setattr(run, '_load_gateway_config', lambda: {'platform_toolsets': {'cli': []}})
++    store = SessionStore(tmp_path / 'sessions', GatewayConfig())
++    runner = SimpleNamespace(session_store=store, _session_db=persistence or store.persistence, adapters={}, _draining=False)
++    authority = await initialize_session_authority(runner, profile_id=str(root), instance_id=instance_id,
++                                                   persistence=persistence)
++    scheduled = []
++    monkeypatch.setattr(authority, '_schedule', lambda ref: scheduled.append(ref.session_id))
++    return authority, scheduled
++
++
++def _handle(authority):
++    from gateway.session_persistence import authority_persistence
++    return authority_persistence(authority)
++
++
++def _chats(authority, tmp_path, names):
++    from gateway.session_contract import SessionActor
++    from gateway.session_local import create_local_session
++    actor = SessionActor('owner', authority.profile_id, frozenset({'session:create', 'session:read'}), 'socket')
++    return [create_local_session(authority, actor, {'request_id': name, 'source': 'gui', 'cwd': str(tmp_path),
++                                                    'model': 'frozen', 'toolsets': []}).session_id for name in names]
++
++
++def _wait_for_input(authority, sid):
++    from gateway.session_persistence import authority_persistence
++    authority_persistence(authority).admissions.admit(epoch=authority.epoch, principal_id='owner', session_id=sid,
++                                                      request_id='waiting', payload={'text': 'hello'})
++
++
++def _restores(monkeypatch):
++    seen, restore = [], recovery.restore_local_session
++    monkeypatch.setattr(recovery, 'restore_local_session', lambda authority, sid: seen.append(sid) or restore(authority, sid))
++    return seen
++
++
++@pytest.mark.asyncio
++async def test_the_scheduling_pass_restores_only_chats_with_input_waiting(tmp_path, monkeypatch):
++    first, _ = await _authority(tmp_path, monkeypatch, 'first')
++    sids = _chats(first, tmp_path, ['one', 'two', 'three'])
++    _wait_for_input(first, sids[1])
++
++    restarted, scheduled = await _authority(tmp_path, monkeypatch, 'second', persistence=_handle(first))
++    assert set(sids) <= set(restarted.sessions)  # the first pass still opens every saved chat
++    seen = _restores(monkeypatch)
++    recovery.recover_local_sessions(restarted, schedule=True)
++    assert seen == [sids[1]]
++    assert scheduled == [sids[1]]
++
++
++@pytest.mark.asyncio
++async def test_a_chat_that_is_not_open_is_restored_by_the_scheduling_pass(tmp_path, monkeypatch):
++    authority, scheduled = await _authority(tmp_path, monkeypatch, 'first')
++    sids = _chats(authority, tmp_path, ['one', 'two'])
++    del authority.sessions[sids[0]]
++    seen = _restores(monkeypatch)
++    recovery.recover_local_sessions(authority, schedule=True)
++    assert seen == [sids[0]]
++    assert sids[0] in authority.sessions and scheduled == []
++
++
++@pytest.mark.asyncio
++async def test_without_this_owners_adapter_every_chat_is_checked_again(tmp_path, monkeypatch):
++    from gateway.config import Platform
++    authority, _ = await _authority(tmp_path, monkeypatch, 'first')
++    sids = _chats(authority, tmp_path, ['one', 'two'])
++    del authority.runner.adapters[Platform.LOCAL]
++    seen = _restores(monkeypatch)
++    recovery.recover_local_sessions(authority, schedule=True)
++    assert sorted(seen) == sorted(sids)
++
++
++@pytest.mark.asyncio
++async def test_a_source_is_authorized_by_its_own_session_and_never_by_a_copy(tmp_path, monkeypatch):
++    from dataclasses import replace
++    from gateway.config import Platform
++    authority, _ = await _authority(tmp_path, monkeypatch, 'first')
++    one, two = _chats(authority, tmp_path, ['one', 'two'])
++    adapter = authority.runner.adapters[Platform.LOCAL]
++    source = authority.sessions[one].source
++    assert adapter.authorize_source(source) is True
++    assert adapter.authorize_source(replace(source)) is False  # equal, but not the open session's own
++    assert adapter.authorize_source(replace(source, chat_id='local-unknown')) is False
++    authority.sessions[one].source = authority.sessions[two].source
++    assert adapter.authorize_source(source) is False  # its session no longer serves it
