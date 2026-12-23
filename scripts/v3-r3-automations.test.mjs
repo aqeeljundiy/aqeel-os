@@ -19,13 +19,15 @@ test('schedule run times use one format: "Thu 24 Dec, 07:00", or today/tomorrow 
   assert.doesNotMatch(s, /'Next ' \+ dayWord/, 'the row still says "Next tomorrow"');
 });
 
-test('Save Rules uses the save icon', () => {
-  assert.match(src('automations-sched.js'), /btn\('Save Rules', \{ kind: 'dark', icon: 'save'/);
+test('Save Rules is in the save bar, which shows only when something typed is not saved', () => {
+  // 23 Dec 2026, approved board "Run rules": the dark button in the top bar is gone
+  assert.match(src('automations-sched.js'), /saveBar\(el, \{ yes: 'Save Rules'/);
 });
 
-test('Run rules keeps the limits table in the right column', () => {
+test('Run rules: posting and its limits stand together on the left, what already went out on the right', () => {
+  // 23 Dec 2026, approved board "Run rules": the limits table sits under the switch that turns it on
   const d = src('automations-sched.js');
-  assert.ok(d.indexOf('<h3>Recent posts.</h3>') < d.indexOf('<h3>Limits by hour, day, night and kind.</h3>'), 'the limits table is back in the left column');
+  assert.ok(d.indexOf('<h3>Limits by hour, day, night and kind.</h3>') < d.indexOf('<h3>Recent posts.</h3>'), 'the limits table left its switch');
 });
 
 test('a task run shows the time it ended, the time of its outcome', () => {

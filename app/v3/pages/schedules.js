@@ -10,11 +10,11 @@
 import { icon } from '../icons.js';
 import { brandLogo } from '../cues.js';
 import { esc, words, wordsLow, clock, dm, t as tms } from '../fmt.js';
-import { tag, btn, toggle, empty, sk, skHead } from '../ui.js';
+import { tag, btn, toggle, empty, sk, skHead, stateCard } from '../ui.js';
 import { wireSwitch, lower, dot, arr } from './lib.js';
 import { linkTabs } from './abilities-kit.js';
 import { failedNow, failedTitle, failedText, scheduleFix, fixBtn, needCard, runAgain } from './needs.js';
-import { money, FOLDER_TONES, TONE_NAME, tools, fltBtn, wireSearch, visit, nameCase } from './automations-ui.js';
+import { money, FOLDER_TONES, TONE_NAME, tools, fltBtn, wireSearch, visit, nameCase, restartAgents } from './automations-ui.js';
 
 const V = visit(); // this page's listeners on el and document, dropped on leaving
 
@@ -88,7 +88,7 @@ export async function render(A, r, el) {
     // (21 Dec audit round 2: Rp 457 rb against folders that added up to Rp 458 rb)
     const byF = {}; for (const j of jobs) byF[folderOf(j, info)] = (byF[folderOf(j, info)] || 0) + cost(j);
     const failed = jobs.filter(failedNow), off = jobs.filter(j => !isOn(j)), total = Object.values(byF).reduce((s, c) => s + shown(c), 0);
-    if (!jobs.length) return ['No schedules yet.', 'A schedule is a job an agent does at a set time, like a report every Monday at 06:00, and sends where you say.'];
+    if (!jobs.length) return [canMake ? 'Give an agent its first job.' : 'No agent has a schedule yet.', 'A schedule is a job an agent does at a set time, like a report every Monday at 06:00, and sends where you say.'];
     // the headline counts every row the table shows (21 Dec audit: "Ten schedules" sat next to 11 rows); paused ones are named in the line under it
     // with a failure it says how many (board "05 Before and After"); which one and why stand in the card under the tabs
     const h = failed.length ? (jobs.length === 1 ? 'Your schedule failed last time.' : `${words(failed.length)} of ${wordsLow(jobs.length)} schedules failed last time.`) : `${words(jobs.length)} ${jobs.length === 1 ? 'schedule runs' : 'schedules run'} on ${jobs.length === 1 ? 'its' : 'their'} own.`;
@@ -106,8 +106,14 @@ export async function render(A, r, el) {
     return needCard(rows);
   };
   const page = () => {
-    const [h, p] = headline();
-    el.innerHTML = `<div class="head"><h2>${esc(h)}</h2><p>${esc(p)}</p></div>` + schedTabs(A, 'list') + `<div id="s-need">${needRows()}</div>` + phTools
+    const [h, p] = headline(), top = `<div class="head"><h2>${esc(h)}</h2><p>${esc(p)}</p></div>`;
+    // nothing to find yet: one card with the one button, so the bar's New Schedule and the search row wait (board "No schedules yet", 23 Dec 2026)
+    if (!jobs.length) {
+      A.bar(schedButtons(A, false));
+      el.innerHTML = top + schedTabs(A, 'list') + stateCard('No schedules yet.', canMake ? 'Ask an agent in a chat, or make one here.' : 'One shows here as soon as an agent you use has it.', canMake ? btn('New Schedule', { kind: 'dark', icon: 'plus', href: A.href('automations', 'schedules', 'new') }) : '');
+      return;
+    }
+    el.innerHTML = top + schedTabs(A, 'list') + `<div id="s-need">${needRows()}</div>` + phTools
       + (info.partial ? `<div class="au-banner" data-tone="blue">${icon('refresh')}<span>Costs and folders are still loading. They show in a moment.</span></div>` : '')
       + '<div class="card au-st-card" id="sc"></div>';
   };
@@ -135,11 +141,12 @@ export async function render(A, r, el) {
       <td class="c-more"><button class="icbtn" type="button" data-act="menu" aria-label="More for ${esc(stripB(j.name))}" aria-haspopup="menu">${icon('more')}</button></td></tr>`;
   };
   const draw = () => {
+    if (!box) return;
     const list = jobs.filter(j => (!who || prof(j) === who) && (!q || lower(j.name + ' ' + j.prompt + ' ' + summaryOf(j, info) + ' ' + A.agentName(prof(j))).includes(q)));
     const by = { next: (a, b) => (tms(a.next_run_at) || 9e15) - (tms(b.next_run_at) || 9e15), name: (a, b) => stripB(a.name).localeCompare(stripB(b.name)), cost: (a, b) => cost(b) - cost(a), last: (a, b) => (tms(b.last_run_at) || 0) - (tms(a.last_run_at) || 0) }[sort];
     list.sort(by);
     if (!list.length) {
-      box.innerHTML = q || who ? empty('No schedule matches.', 'Try other words or all agents.', 'search') : empty('No schedules yet.', 'Ask an agent in a chat, or make one here.', 'calendar', '', canMake ? `<a class="btn" href="${A.href('automations', 'schedules', 'new')}">New Schedule</a>` : '');
+      box.innerHTML = empty('No schedule matches.', 'Try other words or all agents.', 'search');
       return;
     }
     const groups = {};
@@ -167,6 +174,7 @@ export async function render(A, r, el) {
     if (await A.act(null, () => A.ui('/schedules/folder', { body: { create: n } }), j ? undefined : 'Folder made.') === undefined) return;
     if (j) setFolder(j, n); else reload();
   };
+  if (!jobs.length) { document.querySelector('#bar-extra [data-act="folder"]')?.addEventListener('click', () => newFolder(null)); return stop; }
   wireSwitch(A, box, (sw, on) => { const j = jobOf(sw.dataset.k); return A.h(`/cron/jobs/${encodeURIComponent(j.id)}/${on ? 'resume' : 'pause'}`, prof(j), { body: {} }).then(() => { j.enabled = on; j.state = on ? 'scheduled' : 'paused'; A.toast(on ? `${stripB(j.name)} runs again.` : `${stripB(j.name)} is paused.`); return true; }); });
 
   const menu = (b, j) => {
@@ -219,7 +227,7 @@ export async function render(A, r, el) {
   document.querySelector('[data-act="sort"]').addEventListener('click', e => { const b = e.currentTarget; A.popover(b, SORTS.map(([v, l]) => ({ label: l, on: sort === v, run: () => { sort = v; b.querySelector('.au-bv').textContent = l; draw(); } })), { role: 'listbox' }); });
   document.querySelector('#bar-extra [data-act="folder"]')?.addEventListener('click', () => newFolder(null));
   const need = el.querySelector('#s-need');
-  need.addEventListener('click', e => { const b = e.target.closest('[data-act="nd-run"]'); if (b) runAgain(A, b).then(v => v !== undefined && setTimeout(fresh, 1500)); const x = e.target.closest('[data-act="restart"]'); if (x) A.act(x, () => Promise.all([...new Set(jobs.map(prof))].map(a => A.ui('/agent/restart', { body: { agent: a } }))), 'The agents are restarting.'); });
+  need.addEventListener('click', e => { const b = e.target.closest('[data-act="nd-run"]'); if (b) runAgain(A, b).then(v => v !== undefined && setTimeout(fresh, 1500)); const x = e.target.closest('[data-act="restart"]'); if (x) restartAgents(A); });
   // while something runs the list, the card on top, the heading and the menu count follow it together
   async function fresh() { const n = await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null); if (!n || !r.alive()) return; jobs = arr(n, 'jobs').filter(j => admin || A.agents.includes(prof(j))); draw(); need.innerHTML = needRows(); const [h, p] = headline(); el.querySelector('.head h2').textContent = h; el.querySelector('.head p').textContent = p; setN(); }
   const tick = setInterval(() => { if (document.visibilityState === 'visible' && jobs.some(j => j.state === 'running')) fresh(); }, 10000);

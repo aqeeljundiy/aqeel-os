@@ -6,8 +6,30 @@ import { toggle, btn } from '../ui.js';
 import { usd } from './lib.js';
 
 export const money = usd;
+// Restart Agents asks first (board "The question before Restart Agents", 23 Dec 2026): what stops, for how long, and what comes back by
+// itself; Cancel has the focus. The question itself is app.js restartAll; until the frame hands it out as A.restartAll it is asked here in the same words.
+export async function restartAgents(A) {
+  if (A.restartAll) return A.restartAll();
+  if (!await A.confirm({ title: 'Restart every agent?', body: 'It takes about 25 seconds. The schedules then start on time again.', list: [['chat', 'Replies in progress finish first.'], ['phone', 'Chats and channels stop for that time, then reconnect by themselves.'], ['updown', 'Every engine stops and starts again.']], yes: 'Restart All', danger: false })) return;
+  const r = await A.act(null, () => A.ui('/gateway/restart', { body: {} })); if (r === undefined) return;
+  A.toast(r?.waiting ? `Restarting as soon as ${r.waiting === 1 ? 'the reply in progress finishes' : r.waiting + ' replies in progress finish'}.` : 'Restarting the agents. They are back in about 25 seconds.');
+}
+// the word "Saved." beside a switch or a choice that saved at once; it goes away by itself
+export function saidSaved(at, within = false) {
+  if (!at) return;
+  (within ? at : at.parentElement).querySelector(':scope > .au-saved')?.remove();
+  const s = document.createElement('span'); s.className = 'au-saved'; s.setAttribute('role', 'status'); s.innerHTML = icon('check') + '<span>Saved.</span>';
+  within ? at.append(s) : at.before(s); setTimeout(() => s.remove(), 2600);
+}
 // rows of label and value, the boards' "What it does." card: [[label, html, right]]
 export const kvCard = rows => `<div class="au-kv">${rows.filter(Boolean).map(([k, v, r]) => `<div class="au-kv-r"><span class="au-kv-k">${k}</span><span class="au-kv-v">${v}</span>${r ? `<span class="au-kv-x">${r}</span>` : ''}</div>`).join('')}</div>`;
+// "Showing Donna" with its picture, or "Showing all agents": the agent filter of every list here (23 Dec 2026). '' = all agents
+const showIn = (A, id) => `${id ? A.av(id, 18) : icon('users')}<span>${esc(id ? 'Showing ' + A.agentName(id) : 'Showing all agents')}</span>${icon('down', 'chev')}`;
+export const showing = (A, id, act = 'who') => `<button class="btn au-show" type="button" data-act="${act}" aria-haspopup="listbox">${showIn(A, id)}</button>`;
+export function showMenu(A, b, { cur, agents = A.agents, all = true, fn }) {
+  const it = id => ({ label: id ? A.agentName(id) : 'All agents', av: id ? A.av(id, 18) : '', on: id === cur, run: () => { if (b.isConnected) b.innerHTML = showIn(A, id); fn(id); } });
+  A.popover(b, [...(all ? [it(''), '-'] : []), ...agents.map(it)], { role: 'listbox', alignLeft: true });
+}
 // a switch with what it does in two lines
 export const swRow = (title, sub, on, attrs = '') => `<div class="au-sw"><span class="two"><span>${title}</span>${sub ? `<small>${sub}</small>` : ''}</span>${toggle(on, attrs, String(title).replace(/<[^>]+>/g, ''))}</div>`;
 // a dark line with a copy button (an address, a secret, a command)

@@ -20,7 +20,7 @@
 // Limits per kind: rules.subjects = {comment:{perDay,perHour,gapMin,...},dm:{...},thread:{...},reply:{...}}; each inherits the agent's rule for
 // what it does not set. With no subjects the one rule governs every kind, as before. A kind without a rule may not post.
 import {readStore,writeStore,atomicWrite} from './store.mjs';
-import {readFile,writeFile,mkdir,rename,stat,mkdtemp,rm,chmod} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,rename,stat,lstat,realpath,unlink,mkdtemp,rm,chmod} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -29,6 +29,7 @@ import {silentPosting} from './silent-ok.mjs';import {createRelayHeal} from './r
 
 export const DEFAULTS={on:false,perDay:20,perHour:3,gapMin:10,perRun:2,quietFrom:1,quietTo:5,quietPerHour:1,hotShare:0,afterMissingPerHour:2,afterMissingHours:6,
  stopFile:'',checkUrl:'',alert:'',tz:'',recheckMin:30,subject:'',unrecordedSec:600,subjects:{},jobs:{}};   // subject: what the limits govern (thread, comment or dm); '' = read from the pause file and page   // '' = the box's zone (tz.mjs)
+const PAUSE_FILE='.tools/PAUSE_POSTS';   // the pause file when an agent's rules name none yet (Run rules offers the same name)
 export const KINDS=['comment','dm','thread','reply'];   // reply: an answer in a chat the other person started
 export const KIND_NAME={comment:'comments',dm:'DMs',thread:'own threads',reply:'DM answers'};
 const SUBJ_NUM=['perDay','perHour','gapMin','perRun','quietFrom','quietTo','quietPerHour'];
@@ -361,9 +362,19 @@ export function createPostingLimits({DATA,WORK,HERMES_HOME,PORT,live=true,reconn
   // give a running agent record_post (11 Nov): the tool is now listed for every agent from the start (server.mjs tools/list)
   if(b.rules){await load();const was=!!db.agents[a]?.on;const r=clean({...(db.agents[a]||{}),...b.rules});db.agents[a]=r;await save();if(r.on){await writeGate(a);await guardFile(a)}if(r.on!==was&&live)await reconnect(a).catch(e=>log('posting: tool reconnect '+a+': '+e.message))}
   return view(a)}
+ // Pause Posting (23 Dec 2026): the pause file made and removed from Run rules, the same file people made by hand. The agent owns its folder, so a
+ // folder link that leads out of it is refused, and a file with something in it is never deleted: the name is typed by hand and could be a real file.
+ async function pause(a,on){await load();const file=(await rulesOf(a))?.stopFile||PAUSE_FILE,root=path.join(WORK,a),f=path.join(root,file);
+  const home=await realpath(root).catch(()=>{throw Error('This agent has no folder on the box yet.')});let d=path.dirname(f),real;while(!(real=await realpath(d).catch(()=>null)))d=path.dirname(d);
+  if(real!==home&&!real.startsWith(home+path.sep))throw Error('The pause file is outside the agent’s folder. Give it another name under Advanced.');
+  if(on){await mkdir(path.dirname(f),{recursive:true});await writeFile(f,'',{flag:'wx'}).catch(e=>{if(e.code!=='EEXIST')throw e});
+   if(!(await rulesOf(a))?.stopFile){db.agents[a]=clean({...(db.agents[a]||{}),stopFile:file});await save()}}
+  else{const s=await lstat(f).catch(()=>null);if(s){if(s.isDirectory()||s.size>1024)throw Error('The pause file has something in it, so aqeelOS does not delete it. Remove it on the box.');await unlink(f)}}
+  if(!!(await stat(f).catch(()=>null))!==!!on)throw Error('The pause file could not be '+(on?'made':'removed')+'. Nothing changed.');
+  return view(a)}
  // gate scripts for every agent with limits on (a restored box, a new port)
  async function ensure(){await load();for(const a of Object.keys(db.agents))if(db.agents[a].on){await writeGate(a).catch(e=>log('posting gate '+a+': '+e.message));await guardFile(a)}
   // every other signature in the agents' folders too (relay-heal.mjs), so none of them can go stale after a key rotation
   if(live&&heal){const r=await heal.sweep().catch(e=>({changed:[],failed:[],err:e.message}));if(r.changed.length)log('relay keys: '+r.changed.length+' file(s) in the agents folders carried an old signature and were made again')}}
  const usesLimits=async a=>!!(await rulesOf(a))?.on;
- return {gate,noRun,allowNow,guard,mark,record,withdraw,line,tick,view,set,ensure,staleKey,usesLimits,gateName,silence:async a=>{silenceAt.delete(a);const r=await rulesOf(a);if(r?.on)await silence(a,r,await entries(a))}}}
+ return {gate,noRun,allowNow,guard,mark,record,withdraw,line,tick,view,set,pause,ensure,staleKey,usesLimits,gateName,silence:async a=>{silenceAt.delete(a);const r=await rulesOf(a);if(r?.on)await silence(a,r,await entries(a))}}}

@@ -375,3 +375,30 @@
   .au-ph-tools.au-tools .search { flex: 1 1 200px; max-width: 320px; }
 }
 .au-runs td.c-name .two > small.neg { white-space: normal; }
+
+/* ---------- the new version, the other pages (approved 23 Dec 2026) ---------- */
+/* beside an open panel the list keeps its names, times and places; the model and cost columns wait (board "Replace Key") */
+@media (min-width: 641px) { html.drawer-open .au-st .c-model, html.drawer-open .au-st .c-cost { display: none; } }
+.au-draft { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 4px 4px 12px; border-radius: var(--r-btn); background: var(--sunk); font-size: 13px; color: var(--ink2); }
+.au-draft > span { flex: 1; min-width: 0; }
+.au-saved { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 12px; color: var(--pos); white-space: nowrap; }
+.au-saved .ic { width: 14px; height: 14px; }
+.field > span > .au-saved { margin-left: 8px; }
+.au-sw > .two { flex: 1; min-width: 0; }
+.au-row > .au-sw { flex: 1; min-width: 0; }
+.au-show .chev { width: 14px; height: 14px; color: var(--ink3); }
+.pop.au-times { max-height: min(480px, 80dvh); }
+#rr-cmds .au-code { margin-top: 8px; }
+.au-form .au-pick:disabled { color: var(--ink2); background: var(--sunk); }
+.au-form .au-pick:disabled .ic { display: none; }
+.au-txt + .au-acts > .btn-sm { flex: none; }
+@media (max-width: 640px) {
+  .au-draft { min-height: 52px; padding-left: 16px; font-size: 14px; }
+  .au-show { height: 44px; font-size: 14px; }
+  .pop.as-sheet.au-times { max-height: 88dvh; }
+  .au-col > .au-form-foot { padding: 0; }
+  .au-col > .au-form-foot .btn { flex: 1; justify-content: center; height: 44px; }
+  .au-rule-tbl tbody td { height: 60px; }
+  .au-rule-tbl tbody td.num { padding-left: 4px; padding-right: 4px; }
+  .au-rule-tbl th:last-child, .au-rule-tbl tbody td.num:last-child { padding-right: 16px; text-align: right; }
+}

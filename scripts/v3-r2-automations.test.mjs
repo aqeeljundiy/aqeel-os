@@ -47,8 +47,8 @@ test('run rules: the headline matches the limits, the pause file always has its 
   assert.doesNotMatch(rules, /No file set/, 'the pause file shows "No file set" again');
   assert.match(rules, /if \(!s\.rules\.stopFile\) s\.rules\.stopFile = PAUSE/, 'no pause file is offered when none is set');
   assert.match(rules, /copyLine\('touch ' \+ R\.stopFile\)/);
-  // round 3: the save icon, not a bare check
-  assert.match(rules, /btn\('Save Rules', \{ kind: 'dark', icon: 'save', act: 'save', attrs: 'data-main' \}\)/);
+  // 23 Dec 2026, approved board "Run rules": switches save at once, and Save Rules stands in the one save bar that shows when a typed value changes
+  assert.match(rules, /saveBar\(el, \{ yes: 'Save Rules'/);
 });
 
 test('Runs itself does not repeat its headline in an empty state', () => {
