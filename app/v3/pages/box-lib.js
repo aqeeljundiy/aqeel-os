@@ -153,7 +153,6 @@ export const strip = html => `<div class="bx-stats">${html}</div>`;
 export const barBtn = (A, label, o = {}) => btn(label, { ...o, attrs: [o.attrs, o.main ? 'data-main' : ''].filter(Boolean).join(' ') });
 // a loopback address is the dev machine, never the box: callers fall back to the box's own name
 export const loop = h => !h || /^(localhost|127\.|0\.0\.0\.0|::1|\[::1\])/i.test(String(h));
-// why a page or a check failed, as one sentence: an error of the server's own is said as that, never as its bare words
-export const whyFailed = (e, who = 'The server') => { const m = String((typeof e === 'string' ? e : e?.message) || '').trim(); return !m ? `${who} did not answer.` : /^(server error|internal server error|bad gateway|the server answered \d+)\b/i.test(m) ? `${who} answered with an error.` : m.replace(/[.!?]?$/, '.'); };
+export { whyFailed } from '../ui.js';
 // a server's error in plain words: never a bare "Not Found" or a status code
 export const plainErr = (e, what = 'It') => { const m = String(e?.message || e || ''); return !m || /^(not found|internal server error|bad gateway|forbidden)\.?$/i.test(m.trim()) || /^\d{3}\b/.test(m) ? `${what} did not answer. Try again in a minute.` : m.replace(/\s*\(\d{3,4}\)/g, ''); };

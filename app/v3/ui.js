@@ -77,8 +77,9 @@ export const didNotLoad = what => { const w = String(what || 'page').trim(); ret
 export const tryAgain = (attrs = 'data-retry') => btn('Try Again', { icon: 'refresh', attrs });
 // one card in the place of the content, for an empty page and for one that did not load: a title, one or two sentences, its buttons
 export const stateCard = (title, text = '', buttons = '') => `<section class="card"><div class="st-card"><h3>${title}</h3>${text ? `<p>${text}</p>` : ''}${buttons ? `<div class="nd-acts">${buttons}</div>` : ''}</div></section>`;
-export const failBox = (what, err) => stateCard(esc(didNotLoad(what)), `${esc(sentence(err?.message || err || 'The server did not answer'))} Check the connection, then try again.`, tryAgain());
-const sentence = s => { s = String(s).trim(); return /[.!?]$/.test(s) ? s : s + '.'; };
+export const failBox = (what, err) => stateCard(esc(didNotLoad(what)), `${esc(whyFailed(err))} Check the connection, then try again.`, tryAgain());
+// why a page or a check failed, as one sentence: an error of the server's own is said as that, never as its bare words
+export const whyFailed = (e, who = 'The server') => { const m = String((typeof e === 'string' ? e : e?.message) || '').trim(); return !m ? `${who} did not answer.` : /^(server error|internal server error|bad gateway|the server answered \d+)\b/i.test(m) ? `${who} answered with an error.` : m.replace(/[.!?]?$/, '.'); };
 export const sk = (w, h) => `<span class="sk" style="width:${w}${typeof w === 'number' ? '%' : ''}${h ? `;height:${h}px` : ''}"></span>`;
 // round 12 (board "Apps9 aqeelOS R12 Preloader", owner 22 Dec 2026: "I think a preloader is better"): no grey bars. The aqeelOS
 // mark is the loader: its dots light up in turn, column by column, as on the app's opening screen. A waiting card shows a
