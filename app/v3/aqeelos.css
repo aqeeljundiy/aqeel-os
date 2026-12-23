@@ -14,7 +14,7 @@
   --ring: #0b163317; --ring2: #0b163326; --line: #0b163312;
   --blue: #0158cb; --deep: #0a3f8f; --tint: #0158cb14;
   --pos: #117a3b; --neg: #c0352b; --cau: #a8540a;
-  --pos-t: #117a3b14; --neg-t: #c0352b14; --cau-t: #a8540a14; --grey-t: #0b16330a;
+  --pos-t: #117a3b14; --neg-t: #c0352b14; --cau-t: #a8540a14; --grey-t: #0b16330a; --nav-on: #0b163312;
   --dot-pale: #dce5f3;
   --s1: #0158cb; --s2: #a9c8ff; --s3: #12a594;
   --sh-card: 0 2px 6px #0b16330d;
@@ -76,11 +76,11 @@ html.ld-out .main { animation: rise .5s var(--ease) both; }
 kbd { font: inherit; font-size: 11px; color: var(--ink3); padding: 0 4px; border-radius: 4px; box-shadow: 0 0 0 1px var(--ring); line-height: 18px; }
 .nav { position: relative; display: flex; flex-direction: column; gap: 4px; padding-top: 8px; }
 .nav-label { font-size: 12px; color: var(--ink3); padding: 12px 8px 4px; }
-.nav-item { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 8px; border-radius: var(--r-btn); font-size: 13px; color: var(--ink2); transition: color .15s, background-color .15s; }
+.nav-item { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 8px; border-radius: var(--r-btn); font-size: 13px; color: var(--ink2); }
 .nav-item:hover { color: var(--ink); background: var(--grey-t); }
-.nav-item[aria-current="page"] { color: var(--ink); background: transparent; }
+/* the chosen row is lit itself, and looks the same under the pointer: one row, one shade (nav.js, 23 Dec 2026) */
+.nav-item[aria-current="page"], .nav-item[aria-current="page"]:hover { color: var(--ink); background: var(--nav-on); }
 .nav-item .count { margin-left: auto; font-size: 12px; color: var(--ink3); }
-.nav-pill { position: absolute; z-index: 0; left: 0; right: 0; top: 0; height: 32px; border-radius: var(--r-btn); background: #0b16330f; transition: transform .25s var(--ease), opacity .15s; pointer-events: none; }
 .side-foot { margin-top: auto; padding-top: 8px; }
 .account { display: flex; align-items: center; gap: 12px; width: 100%; height: 40px; padding: 0 8px; border-radius: var(--r-btn); font-size: 13px; transition: background-color .15s; }
 .account:hover { background: var(--grey-t); }
@@ -288,7 +288,7 @@ a.card:hover { box-shadow: 0 0 0 1px var(--ring2), var(--sh-pop); transform: tra
   .nav-label { display: block; height: 8px; padding: 0; font-size: 0; }
   .nav-item { width: 40px; height: 40px; justify-content: center; padding: 0; }
   .nav-item .ic { width: 18px; height: 18px; }
-  .nav-pill { width: 40px; height: 40px; left: 50%; margin-left: -20px; }
+  .nav-item[data-here], .nav-item[data-here]:hover { color: var(--ink); background: var(--nav-on); }   /* its pages are hidden here */
   .nav-item[data-count]::after { content: attr(data-count); position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--neg); color: #fff; font-size: 10px; font-weight: 500; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
   .account { width: 40px; justify-content: center; padding: 0; }
 }
@@ -326,7 +326,6 @@ a.card:hover { box-shadow: 0 0 0 1px var(--ring2), var(--sh-pop); transform: tra
   .side.sheet::before { content: ""; display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--ring2); margin: 0 auto 4px; flex: none; }
   .side.sheet .brand { display: none; }
   .side.sheet .nav-item { height: 44px; font-size: 15px; }
-  .side.sheet .nav-pill { height: 44px; }
   .side.sheet .side-search { height: 44px; padding: 0 12px; font-size: 15px; gap: 12px; }
   .side.sheet .side-search .ic { width: 18px; height: 18px; }
   .side.sheet .account { height: 48px; }
@@ -706,12 +705,12 @@ select.input { appearance: none; padding-right: 32px; background: var(--card) ur
 .nav { gap: 2px; }
 .nav-item .count { min-width: 16px; text-align: right; }
 .nav-item .count.hot, .nav-sub .count.hot { color: var(--ink); background: var(--line); }   /* a count chip with its number, never a red blob (21 Dec 2026) */
-.nav-sub { position: relative; z-index: 1; display: flex; align-items: center; height: 28px; padding: 0 8px 0 36px; border-radius: var(--r-btn); font-size: 13px; color: var(--ink2); transition: color .15s, background-color .15s; }
+.nav-sub { position: relative; z-index: 1; display: flex; align-items: center; height: 28px; padding: 0 8px 0 36px; border-radius: var(--r-btn); font-size: 13px; color: var(--ink2); }
 .nav-sub:hover { color: var(--ink); background: var(--grey-t); }
-.nav-sub[aria-current="page"] { color: var(--ink); font-weight: 500; }
+.nav-sub[aria-current="page"], .nav-sub[aria-current="page"]:hover { color: var(--ink); font-weight: 500; background: var(--nav-on); }
 .nav-sub .count { margin-left: auto; font-size: 12px; color: var(--ink3); }
 .nav-subs { display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
-.nav-sec[aria-expanded="true"] { color: var(--ink); }
+.nav-sec[data-here] { color: var(--ink); }
 .nav-item[aria-current="page"] { font-weight: 500; }
 .side-foot { display: flex; flex-direction: column; gap: 2px; }
 .account .av { box-shadow: none; }
@@ -985,7 +984,7 @@ html.dark {
   --ring: #ffffff17; --ring2: #ffffff29; --line: #ffffff12;
   --blue: #6ea5ff; --deep: #9cc2ff; --tint: #6ea5ff1f;
   --pos: #52c58a; --neg: #ff7f73; --cau: #f2a64a;
-  --pos-t: #52c58a1f; --neg-t: #ff7f731f; --cau-t: #f2a64a1f; --grey-t: #ffffff0d;
+  --pos-t: #52c58a1f; --neg-t: #ff7f731f; --cau-t: #f2a64a1f; --grey-t: #ffffff0d; --nav-on: #ffffff17;
   --dot-pale: #24304a;
   --sh-card: 0 2px 6px #00000033; --sh-pop: 0 2px 6px #00000033, 0 12px 32px #00000059;
   color-scheme: dark;
@@ -999,7 +998,6 @@ html.dark .toast { background: #26324d; color: var(--ink); box-shadow: 0 0 0 1px
 html.dark .scrim { background: #00000080; }
 html.dark .sw i { background: #e7ecf6; }
 html.dark .tab-n { box-shadow: 0 0 0 2px var(--card); }
-html.dark .nav-pill { background: #ffffff12; }
 html.dark .bnr-x:hover { background: #ffffff14; }
 
 /* a small button for rows, drawers and banners (24 to 28 px) */
@@ -1104,7 +1102,7 @@ html.dark .bnr-x:hover { background: #ffffff14; }
   html.rail .nav { align-items: center; }
   html.rail .nav-item { width: 40px; height: 40px; justify-content: center; padding: 0; }
   html.rail .nav-item .ic { width: 18px; height: 18px; }
-  html.rail .nav-pill { width: 40px; height: 40px; left: 50%; margin-left: -20px; }
+  html.rail .nav-item[data-here], html.rail .nav-item[data-here]:hover { color: var(--ink); background: var(--nav-on); }
   html.rail .nav-item[data-count]::after { content: attr(data-count); position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--ink); color: var(--card); font-size: 10px; font-weight: 500; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--sunk); }
   html.rail .account { width: 40px; justify-content: center; padding: 0; }
 }

@@ -36,10 +36,9 @@ test('a detail page shows a back arrow and no dropdown on a phone', () => {
   assert.match(read('aqeelos.css'), /\.crumb\.deep > :not\(\.cur\):not\(\.crumb-back\) \{ display: none; \}/);
 });
 
-test('the menu highlight is measured against the menu, and the loader leaves without animation frames', () => {
+// 23 Dec 2026: the highlight is the chosen row itself, so it can never stand on another row (nav.js)
+test('the loader leaves without animation frames', () => {
   const a = read('app.js');
-  assert.match(a, /cur\.getBoundingClientRect\(\)\.top - nav\.getBoundingClientRect\(\)\.top/);
-  assert.doesNotMatch(a, /translateY\(\$\{cur\.offsetTop\}px\)/);
   assert.match(a, /done\(\) \{ if \(!finished\) setTimeout\(kill, 1500\)/);
 });
 

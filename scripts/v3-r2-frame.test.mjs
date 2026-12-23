@@ -21,8 +21,9 @@ test('on wider screens buttons fold into ⋯ while they would cut the title, and
   assert.match(src('aqeelos.css'), /\.bar-more\.fit-on \{ display: grid;/);
 });
 
-test('the menu pill jumps into place right after load instead of sliding', () => {
-  assert.match(src('app.js'), /const snap = jump === true \|\| !pillAt \|\| performance\.now\(\) - pillAt < 600/);
+// 23 Dec 2026: the highlight no longer slides at all, and a menu opening for the first time is not animated (nav.js)
+test('the menu shows its open section at once on the first paint', () => {
+  assert.match(src('nav.js'), /patch\(nav, box, !first\); first = false;/);
 });
 
 test('the body has no tabular digits, which widened every hyphen', () => {

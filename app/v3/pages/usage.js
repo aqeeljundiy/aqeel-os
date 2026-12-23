@@ -32,25 +32,32 @@ export async function render(A, r, el) {
     if (e.target.closest('#u-re')) load();
   });
   const loading = () => { el.innerHTML = skHead() + tools() + `<div class="stack"><section class="card"><div class="card-head"><h3>Cost per day, by agent.</h3></div><div class="card-body">${sk(100, 200)}</div></section><section class="card"><div class="card-head"><h3>What it cost.</h3></div><div class="card-body">${sk(80)}${sk(60)}${sk(70)}</div></section></div><p class="sk-note" data-loading>Reading the usage ledger.</p>`; };
-  let L, P, U, S, M, J = [], top = [], per = {};
+  let L, P, U, S, M, J = [], top = [], per = {}, turn = 0, talk = null;
   const load = async () => {
-    loading();
+    // only the newest load draws: a slow answer for 7 days never lands on the 30 days picked after it
+    const my = ++turn, mine = () => r.alive() && my === turn;
+    loading(); talk = null; U = undefined;
+    // the count of chats can take a minute after the server restarts (it reads every chat again), and only one row under the
+    // table uses it: the page never waits for it, the row fills in when it comes (23 Dec 2026). undefined: still counting
+    A.ui('/usage', { q: { days } }).catch(() => null).then(v => { if (!mine()) return; U = v; const d = talk && el.querySelector('#u-talk'); if (d) { const [sub, body] = talk(); d.querySelector('summary small').innerHTML = esc(sub); d.querySelector('.card-body').innerHTML = body; } });
     try {
-      [L, P, U, S] = await Promise.all([A.ui('/usage/ledger', { q: { days } }), A.ui('/usage/ledger', { q: { days: days * 2 } }), A.ui('/usage', { q: { days } }).catch(() => null), A.ui('/usage/savings').catch(() => null), loadRate(A)]);
-      M = await A.ui('/usage/ledger', { q: { days: 1 } }).catch(() => null);
-      // the schedules' names, as Activity shows them, for runs whose name the ledger did not keep
-      J = await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).then(j => (Array.isArray(j) ? j : j?.jobs) || [], () => []);
+      const got = await Promise.all([A.ui('/usage/ledger', { q: { days } }), A.ui('/usage/ledger', { q: { days: days * 2 } }), A.ui('/usage/savings').catch(() => null), A.ui('/usage/ledger', { q: { days: 1 } }).catch(() => null),
+        // the schedules' names, as Activity shows them, for runs whose name the ledger did not keep
+        A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).then(j => (Array.isArray(j) ? j : j?.jobs) || [], () => []), loadRate(A)]);
+      if (!mine()) return;
+      [L, P, S, M, J] = got;
       top = (L.agent || []).slice().sort((a, b) => b.usd - a.usd).slice(0, 3).map(a => a.key);
-      per = Object.fromEntries(await Promise.all(top.map(a => A.ui('/usage/ledger', { q: { days, agent: a } }).then(j => [a, j], () => [a, null]))));
-    } catch (e) { if (r.alive()) el.innerHTML = A.fail('usage', e); return; }
-    if (r.alive()) draw();
+      const each = Object.fromEntries(await Promise.all(top.map(a => A.ui('/usage/ledger', { q: { days, agent: a } }).then(j => [a, j], () => [a, null]))));
+      if (!mine()) return;
+      per = each;
+    } catch (e) { if (mine()) el.innerHTML = A.fail('usage', e); return; }
+    draw();
   };
   const draw = () => {
     // the ledger counts today as well: a 7-day chart shows exactly the last 7 days
     if ((L.days || []).length > days) L.days = L.days.slice(-days);
     const T = L.total || {}, prev = (P.days || []).slice(0, Math.max(0, (P.days || []).length - (L.days || []).length)).reduce((s, d) => s + (d.usd || 0), 0);
     const ch = prev > 0 ? (T.usd - prev) / prev : null;
-    const chats = U ? Object.values(U.byAgent || {}).reduce((s, a) => s + (a.chats || 0), 0) : null;
     // reuse is the cached share of every token sent, the same split the table's "Where tokens go" shows, so it is the two
     // numbers under it divided (21 Dec audit round 3: 79% over 71,3 jt of 92,9 jt, which is 77%)
     const sent = (T.read || 0) + (T.cached || 0) + (T.written || 0), reuse = sent ? (T.cached || 0) / sent : 0;
@@ -72,12 +79,16 @@ export async function render(A, r, el) {
 
     // what stands under the table: figures worth a look now and then, each said in its own row and opened for the rest
     const used = sent ? `${big(T.cached || 0)} of ${big(sent)} tokens were reused, which is ${pct(reuse)}.` : '';
-    const said = `${chats ? `${plural(chats, 'chat')} made ${plural(T.calls, 'AI call')}.` : `The agents made ${plural(T.calls, 'AI call')}.`} ${used}`.trim();
+    talk = () => {
+      const chats = U ? Object.values(U.byAgent || {}).reduce((s, a) => s + (a.chats || 0), 0) : null;
+      const said = `${chats ? `${plural(chats, 'chat')} made ${plural(T.calls, 'AI call')}.` : `The agents made ${plural(T.calls, 'AI call')}.`} ${used}`.trim();
+      return [said, kvRows([U === undefined ? ['Chats', 'Still counting.'] : chats == null ? null : ['Chats', n0(chats)], ['AI calls', n0(T.calls)], T.errors ? ['Calls that failed', n0(T.errors)] : null, T.est ? ['Calls with an estimated cost', n0(T.est)] : null, ['Tokens sent', big(sent)], ['Reused from the cache', `${big(T.cached || 0)}, ${pct(reuse)}`], ['Tokens in and out', big(T.tokens || 0)]])];
+    };
     const mine = (M?.person || []).find(p => p.key === A.me.id), sv = savings(S);
-    const more = [['Chats and tokens.', said, kvRows([chats == null ? null : ['Chats', n0(chats)], ['AI calls', n0(T.calls)], T.errors ? ['Calls that failed', n0(T.errors)] : null, T.est ? ['Calls with an estimated cost', n0(T.est)] : null, ['Tokens sent', big(sent)], ['Reused from the cache', `${big(T.cached || 0)}, ${pct(reuse)}`], ['Tokens in and out', big(T.tokens || 0)]])],
+    const more = [['Chats and tokens.', ...talk(), { id: 'u-talk' }],
       ['You today.', mine ? `You made ${plural(mine.calls, 'AI call')}, which cost ${money(mine.usd)}.` : 'You made no AI calls today.', mine ? kvRows([['Cost', money(mine.usd)], ['AI calls', n0(mine.calls)], ['Tokens', big(mine.tokens)]]) : '<p class="sy-empty-line" style="padding:0">Your chats with an agent count here, from midnight.</p>'],
       ...(sv ? [['Token savings, for every agent on this server.', sv.say, sv.body]] : [])];
-    el.innerHTML = head(title, sub) + tools() + `<div class="stack">${chart}${tbl}<section class="card sy-folds">${more.map(([t, s1, body]) => fold(t, esc(s1), `<div class="card-body">${body}</div>`).replace('class="card fold"', 'class="fold"')).join('')}</section></div>`;
+    el.innerHTML = head(title, sub) + tools() + `<div class="stack">${chart}${tbl}<section class="card sy-folds">${more.map(([t, s1, body, o]) => fold(t, esc(s1), `<div class="card-body">${body}</div>`, o).replace('class="card fold"', 'class="fold"')).join('')}</section></div>`;
     wireChart(el, cols, series, v => money(v));
     wireSort(el);
     A.crumb();

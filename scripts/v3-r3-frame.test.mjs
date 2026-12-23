@@ -47,10 +47,22 @@ test('Chat\'s phone header shows the same bell, with its count', () => {
   assert.match(src('pages/chat.js'), /A\.bellHtml\('data-b="bell"'\)/);
 });
 
-test('the menu pill jumps on resize, and the rail lights the section of a hidden page', () => {
-  const a = src('app.js');
-  assert.match(a, /placePill\(true\); placeTabPill\(\);/);
-  assert.match(a, /if \(cur && !cur\.offsetHeight\) cur = /);
+// 23 Dec 2026 (owner: "the highlight and the hover flicker sometimes changing between labels"): no highlight that slides over
+// the rows between, no menu built again on every click, and nothing moves under the pointer
+test('the chosen row is lit itself, also under the pointer, and the rail lights the section of a hidden page', () => {
+  const a = src('app.js'), css = src('aqeelos.css');
+  assert.doesNotMatch(a + css, /nav-pill|navPill|placePill/);
+  for (const k of ['nav-item', 'nav-sub']) assert.match(css, new RegExp(`\\.${k}\\[aria-current="page"\\], \\.${k}\\[aria-current="page"\\]:hover \\{[^}]*background: var\\(--nav-on\\); \\}`));
+  assert.match(css, /\n  \.nav-item\[data-here\], \.nav-item\[data-here\]:hover \{[^}]*var\(--nav-on\)/);
+  assert.match(css, /html\.rail \.nav-item\[data-here\], html\.rail \.nav-item\[data-here\]:hover \{[^}]*var\(--nav-on\)/);
+});
+
+test('menu rows are written in place, and a section left behind stays open until the pointer has gone', () => {
+  const a = src('app.js'), n = src('nav.js');
+  assert.doesNotMatch(a, /\$\('#nav'\)\.innerHTML/);
+  assert.match(a, /const paintNav = steadyNav\(\$\('#nav'\), isOpen => \{/);
+  assert.match(n, /if \(now && inside\(\)\) stay\.add\(now\);/);
+  assert.match(n, /nav\.addEventListener\('pointerleave'/);
 });
 
 test('no search icon in the top bar; the phone search sheet has Cancel and no keyboard shortcuts', () => {
