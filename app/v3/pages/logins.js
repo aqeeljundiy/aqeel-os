@@ -136,7 +136,7 @@ function needRows(A, need, { idOf, stopped, total }) {
     if (refused(x)) return row(warn, `${nameOf(x)} is not working.`, dot(plainName(x.why || x.what || '')), signBtn(A, x, one) || look());
     // 23 Dec 2026: the drawing said "No agent can use it until you approve it.", but the server lets the agent use a login it
     // made by itself while it asks (connected-accounts.mjs askAbout); the row says what is true
-    return row(picOf(x), `${nameOf(x)} waits for your OK.`, `${dot(plainName(x.why || x.what || ''))} It can already be used. ${A.isAdmin() ? 'Approve it if you meant it.' : 'An admin can approve it.'}`.trim(), look('ghost') + (mayApprove(A, x) ? btn('Approve', { attrs: `data-approve="${esc(x.key)}"` }) : ''));
+    return row(picOf(x), `${nameOf(x)} waits for your OK.`, `${dot(plainName(x.why || x.what || ''))} It can already be used. ${mayApprove(A, x) ? 'Approve it if you meant it.' : A.isAdmin() ? 'Look at what it may do.' : 'An admin can approve it.'}`.trim(), look('ghost') + (mayApprove(A, x) ? btn('Approve', { attrs: `data-approve="${esc(x.key)}"` }) : ''));
   }).join('')}</div>`, { flush: true, right: `<span class="count">${need.length}</span>`, cls: 'nd-card cn-need' });
 }
 // the server keeps approving to admins (POST /ui/connected-accounts/approve), and only a login it found by itself waits
