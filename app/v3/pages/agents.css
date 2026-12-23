@@ -186,10 +186,8 @@ select.input { padding-right: 28px; }
 .ag-notes-edit { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .ag-note-ed { display: flex; gap: 4px; align-items: flex-start; width: 100%; }
 .ag-note-ed textarea { flex: 1; }
-.ag-mem .card-foot .card-acts { gap: 8px; }
 .ag-ctx { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.ag-ctx > .two { flex: 1 1 240px; }
-.ag-ctx > .two > span:first-child { font-size: 13px; }
+.ag-ctx-say { flex: 1 1 240px; font-size: 13px; line-height: 20px; }
 .ag-ctx-sel { width: auto; max-width: 100%; flex: 0 1 320px; }
 
 /* ---------- Files ---------- */
@@ -201,16 +199,14 @@ select.input { padding-right: 28px; }
 .ag-pl > span { overflow: hidden; text-overflow: ellipsis; }
 .ag-pl-sep { margin: 8px 8px 4px; font-size: 11px; color: var(--ink3); }
 .ag-fmain { position: relative; }
-.ag-ftop { padding: 12px 16px 0; }
+.ag-ftop { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
 .ag-path { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; min-width: 0; }
 .ag-path .lnk-btn { font-size: 13px; }
 .ag-path .sl { color: var(--ink3); }
 .ag-path [aria-current] { font-weight: 500; overflow-wrap: anywhere; }
-.ag-ftools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.ag-ftools .search { flex: 1 1 180px; max-width: 280px; }
 .ag-sort { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink3); }
 .ag-sort .input { height: 36px; width: auto; font-size: 14px; }
-.ag-hid { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); margin-left: auto; }
+.ag-hid { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); }
 .ag-fname { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ag-fname .lnk-btn { font-size: 13px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .ag-fname .lnk-btn:hover { color: var(--blue); }
@@ -242,7 +238,8 @@ select.input { padding-right: 28px; }
 .ag-pv-head > .two > span:first-child { font-weight: 500; }
 .ag-pv-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ag-stage { min-height: 320px; display: grid; place-items: center; background: var(--sunk); }
-.ag-stage[data-k="md"], .ag-stage[data-k="code"] { display: block; background: var(--card); }
+.ag-stage[data-k="md"], .ag-stage[data-k="code"] { display: block; place-items: normal; background: var(--card); }   /* browsers now centre a block's children too (justify-items) */
+.ag-pv-doc .tbl-wrap { margin-bottom: 16px; }
 .ag-pv-img { max-width: 100%; max-height: 72vh; object-fit: contain; display: block; }
 .ag-pv-media { width: 100%; max-height: 72vh; background: #000; }
 .ag-pv-audio { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 16px; }
@@ -275,8 +272,6 @@ select.input { padding-right: 28px; }
   .ag-check input { width: 20px; height: 20px; }
   .ag-pl { height: 44px; }
   .ag-lvl, .ag-sort .input { height: 44px; }
-  .ag-ftools .search { max-width: none; flex-basis: 100%; }
-  .ag-hid { margin-left: 0; }
   .ag-col-s { display: none; }
   .ag-hide-s { display: none; }
   /* phones: the save bar sits after the fields, never over them (audit 21 Dec) */
@@ -324,17 +319,10 @@ select.input { padding-right: 28px; }
 .ag-ftbl td:last-child .icbtn, .ag-tile-t .icbtn { margin: -2px -8px -2px 0; }
 @media (max-width: 640px) { .ag-ftbl td:last-child .icbtn, .ag-tile-t .icbtn { margin: -6px -8px -6px 0; } }
 @media (max-width: 640px) {
-  /* the preview toolbar stays on one row: Prev and Next and Download become icons */
-  .ag-pv-acts { flex-wrap: nowrap; gap: 4px; }
-  .ag-pv-acts .icbtn { width: 44px; height: 44px; }
-  /* Sort and Show hidden files each get their own row */
-  .ag-sort, .ag-hid { flex: 1 1 100%; justify-content: space-between; }
-  .ag-sort .input { flex: 0 1 200px; }
-}
-@media (max-width: 640px) {
-  .ag-pv-head { flex-wrap: nowrap; }
-  .ag-pv-head > .two { flex: 1 1 0; min-width: 0; }
-  .ag-pv-head > .two > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* the preview's name stays whole; its buttons (icons) get a row of their own */
+  .ag-pv-acts { flex-wrap: nowrap; }
+  .ag-pv-head > .two { min-width: 0; }
+  .ag-pv-head > .two > * { white-space: normal; overflow-wrap: anywhere; }
 }
 .ag-mem .card-head h3 { flex: 1 1 200px; min-width: 0; }
 .ag-note-ed textarea { field-sizing: content; min-height: 44px; }   /* each note shows whole, at any width */
@@ -422,4 +410,37 @@ select.input { padding-right: 28px; }
   .ag-make-foot .nd-acts { flex-direction: column-reverse; align-items: stretch; }
   .ag-make-foot .btn { height: 44px; justify-content: center; font-size: 14px; }
   .ag-draft > span { flex-basis: auto !important; }
+}
+
+/* Files: one row to find a file, the folder's own actions on its card, hidden files in the foot */
+.ag-ftl { gap: 8px; }
+.ag-fmain .card-foot { display: flex; align-items: center; gap: 12px; }
+@media (max-width: 640px) {
+  .ag-tools.ag-ft1 { flex-wrap: nowrap; gap: 8px; margin-bottom: 8px; }
+  .ag-tools.ag-ft1 .search { flex: 1 1 0; min-width: 0; }
+  .ag-tools.ag-ft1 .search input { min-width: 0; width: 100%; }
+  .ag-tools.ag-ft2 { flex-wrap: nowrap; gap: 8px; }
+  .ag-ft2 .ag-show { min-width: 0; height: 44px; }
+  .ag-ft2 .ag-show > span { max-width: 170px; }
+  .ag-ft2 .ag-show-k { display: inline; }
+  .ag-ft2 [data-sortm] { flex: 1 1 0; justify-content: space-between; padding-left: 10px; }
+  .ag-places { flex-wrap: wrap; gap: 4px; padding: 4px; }
+  .ag-ftop { padding: 12px 16px; justify-content: space-between; }
+  .ag-ftop > .grow { display: none; }
+  .ag-ftbl thead { display: none; }
+  .ag-ftbl td { padding-top: 10px; padding-bottom: 10px; }
+  .ag-fname .two { flex: 1; }
+  .ag-fname .two small { font-size: 13px; }
+  .ag-fname .lnk-btn { display: block; height: auto; min-height: 0; padding: 0; font-size: 14px; line-height: 20px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .ag-fgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
+  .ag-pv-acts { flex: 1 1 100%; gap: 4px; }
+  .ag-pv-acts .icbtn { width: 44px; height: 44px; border-radius: var(--r-btn); box-shadow: 0 0 0 1px var(--ring); }
+}
+
+/* Memory: the picker and the three dots on one line, the word Showing on a phone too */
+@media (max-width: 640px) {
+  .ag-mtools { gap: 8px; }
+  .ag-mtools .ag-show { max-width: calc(100% - 52px); }
+  .ag-mtools .ag-show-k { display: inline; }
+  .ag-mtools .icbtn { width: 44px; height: 44px; }
 }

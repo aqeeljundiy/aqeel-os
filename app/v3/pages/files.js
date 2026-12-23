@@ -2,11 +2,12 @@
 // box. Places (its workspace, memory and skills, then the box's shared folders), the path, Grid or List, find in this
 // folder, sort, hidden files, a menu per file, drop to upload; #/agents/files/view/<path> previews a file (pictures,
 // video, audio, PDF, Markdown, code) with Prev, Next, Download and Delete.
+// 23 Dec 2026, board "Agents": what finds a file (search, agent, sort, List or Grid) is one row under the heading, what changes
+// the folder is on the folder's own card; on a phone that is the three dots of the top bar, and Upload stands beside the search.
 // Data (old front end files.js): /hapi/files?path=, /hapi/files/read, /hapi/files/download, /hapi/files/stream,
 // /hapi/files/mkdir, /hapi/files/upload-stream, DELETE /hapi/files {path, recursive}.
 import { icon } from '../icons.js';
-import { esc, ago as ago0, bytes, plural, n0, whenLong } from '../fmt.js';
-const ago = v => ago0(v).replace(/^1 days ago$/, '1 day ago');   // fmt.ago says "1 days ago"
+import { esc, ago, bytes as size, plural, n0, whenLong, wordsLow } from '../fmt.js';
 import { head, btn, icbtn, card, empty, seg, sk, skHead, skLines, toggle } from '../ui.js';
 import { arr, wirePick } from './lib.js';
 import { md } from '../md.js';
@@ -26,6 +27,10 @@ const url = (A, id, p, kind = 'download') => A.qs('/hapi/files/' + kind, { path:
 // a download arrow (icons.js has only the upload one): the same tray, the arrow pointing down
 const dlIcon = () => icon('upload').replace(/<path[\s\S]*<\/svg>$/, '<path d="M9 3 L9 12"/><path d="M5.5 8.5 L9 12 L12.5 8.5"/><path d="M3 11.5 L3 15 L15 15 L15 11.5"/></svg>');
 const dlBtn = (href, small, iconOnly) => iconOnly ? `<a class="icbtn" href="${esc(href)}" aria-label="Download" title="Download">${dlIcon()}</a>` : `<a class="btn${small ? ' btn-sm' : ''}" href="${esc(href)}">${dlIcon()}<span>Download</span></a>`;
+const bytes = b => size(b).replace(',', '.');   // 1.1 MB in every language, like the rest of the page
+// "The reports folder in Donna's workspace holds six items."; a place itself is named by its own name
+export const folderSays = (where, folder, n) => `${folder ? `The ${folder} folder${where ? ` in ${where}` : ''}` : where.replace(/^./, c => c.toUpperCase())} ${n ? `holds ${wordsLow(n)} ${n === 1 ? 'item' : 'items'}` : 'is empty'}.`;
+const holds = n => (n ? plural(n, 'item') : 'Empty');
 const COUNT = new Map();   // folder path -> how many items it holds, for the Size column
 const fwhen = s => (s ? new Date(s * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
@@ -43,12 +48,18 @@ export async function render(A, r, el) {
   async function page(keepQ) {
     const name = A.agentName(id), path = V.path[id] || places()[0][1];
     if (!keepQ) V.q = '';
-    // the bar holds only Upload; the Showing picker and the folder actions sit on the page under the heading (21 Dec)
     const ph = A.phone();
-    const bb = A.bar(ph ? `<button class="icbtn" type="button" data-main data-upload aria-label="Upload" title="Upload">${icon('upload')}</button>` : btn('Upload', { kind: 'dark', icon: 'upload', attrs: 'data-main data-upload' }));
-    bb.onclick = e => { if (e.target.closest('[data-upload]')) pick(); };
-    const toolsRow = () => `<div class="ag-tools">${showingBtn(A, id)}<span class="grow"></span>${ph ? icbtn('more', 'Folder actions', { attrs: 'data-fmore aria-haspopup="menu"' })
-      : icbtn('refresh', 'Refresh this folder', { attrs: 'data-refresh' }) + btn('Go to Folder', { icon: 'search', attrs: 'data-goto' }) + btn('New Folder', { icon: 'folder', attrs: 'data-mkdir' })}</div>`;
+    const bb = A.bar(ph ? icbtn('more', 'Folder actions', { attrs: 'data-main data-fmore aria-haspopup="menu"' }) : btn('Upload', { kind: 'dark', icon: 'upload', attrs: 'data-main data-upload' }));
+    bb.onclick = e => {
+      if (e.target.closest('[data-upload]')) pick();
+      const fm = e.target.closest('[data-fmore]');
+      if (fm) A.popover(fm, [{ label: 'Show hidden files', icon: 'eye', note: V.hidden ? 'On' : 'Off', run: hidden }, { label: 'Check Again', icon: 'refresh', run: again }, { label: 'Go to a folder', icon: 'search', run: goto }, { label: 'New folder', icon: 'folder', run: mkdir }]);
+    };
+    const find = () => `<label class="search">${icon('search')}<input type="search" id="ag-fq" placeholder="Find in this folder" aria-label="Find in this folder" value="${esc(V.q)}" autocomplete="off"></label>`;
+    const view = () => seg('fview', [['list', 'List'], ['grid', 'Grid']], V.view, 'Show as');
+    const toolsRow = () => (ph
+      ? `<div class="ag-tools ag-ft1">${find()}${btn('Upload', { kind: 'dark', icon: 'upload', attrs: 'data-upload' })}</div><div class="ag-tools ag-ft2">${showingBtn(A, id)}<button class="btn ag-show" type="button" data-sortm aria-haspopup="menu"><span><span class="ag-show-k">Sorted by </span>${SORTS.find(x => x[0] === V.sort)?.[1] || 'Changed'}</span>${icon('down', 'chev')}</button></div>`
+      : `<div class="ag-tools ag-ftl">${find()}${showingBtn(A, id)}<label class="ag-sort"><span>Sort</span><select class="input" id="ag-sort" aria-label="Sort by">${SORTS.map(([v, l2]) => `<option value="${v}"${V.sort === v ? ' selected' : ''}>${l2}</option>`).join('')}</select></label><span class="grow"></span>${btn('Check Again', { kind: 'ghost', icon: 'refresh', attrs: 'data-refresh' })}${view()}</div>`);
     el.innerHTML = skHead() + `<div class="ag-files"><nav class="card ag-places">${skLines(5)}</nav><div class="stack">${card(null, skLines(6))}</div></div>`;
     let d;
     try { d = await A.h('/files', id, { q: { path } }); }
@@ -63,35 +74,36 @@ export async function render(A, r, el) {
     const root = on ? on[1] : '';
     const crumbs = on ? [[on[0], on[1]], ...cur.slice(root.length).split('/').filter(Boolean).map((s, i, a) => [s, root + '/' + a.slice(0, i + 1).join('/')])] : cur.split('/').filter(Boolean).map((s, i, a) => [s, (cur.startsWith('/') ? '/' : '') + a.slice(0, i + 1).join('/')]);
     const all = arr(d, 'entries');
-    const cmp = { name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }), mtime: (a, b) => (b.mtime || 0) - (a.mtime || 0), size: (a, b) => (b.size || 0) - (a.size || 0), kind: (a, b) => kindOf(a).localeCompare(kindOf(b)) || a.name.localeCompare(b.name) }[V.sort] || ((a, b) => 0);
-    const items = () => all.filter(f => (V.hidden || !f.name.startsWith('.')) && (!V.q || f.name.toLowerCase().includes(V.q))).sort((a, b) => (b.is_directory - a.is_directory) || cmp(a, b));
-    const placeLabel = on ? (on[0] === 'Workspace' ? `${name}'s workspace` : on[0] === 'Memory' ? `${name}'s memory` : on[0] === 'Skills' ? `${name}'s skills folder` : on[0]) : cur.split('/').pop() || 'The top of the box';
-    const here = cur === root ? placeLabel : `${placeLabel.replace(/^./, c => c.toUpperCase())}, ${cur.split('/').pop()},`;
+    const cmps = { name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }), mtime: (a, b) => (b.mtime || 0) - (a.mtime || 0), size: (a, b) => (b.size || 0) - (a.size || 0), kind: (a, b) => kindOf(a).localeCompare(kindOf(b)) || a.name.localeCompare(b.name) };
+    const items = () => all.filter(f => (V.hidden || !f.name.startsWith('.')) && (!V.q || f.name.toLowerCase().includes(V.q))).sort((a, b) => (b.is_directory - a.is_directory) || (cmps[V.sort] || cmps.mtime)(a, b));
+    const placeLabel = on ? (on[0] === 'Workspace' ? `${name}'s workspace` : on[0] === 'Memory' ? `${name}'s memory` : on[0] === 'Skills' ? `${name}'s skills folder` : on[0] === 'My files' ? 'your own folder' : on[0]) : cur.split('/').pop() ? '' : 'the top of the box';
+    const inner = cur === root || !cur.split('/').pop() ? '' : cur.split('/').pop(), here = inner ? `the ${inner} folder${placeLabel ? ` in ${placeLabel}` : ''}` : placeLabel;
 
-    const nameCell = (f, i) => `<span class="ag-fname"><span class="ag-fk" data-k="${kindOf(f)}">${icon(KIC[kindOf(f)])}</span><button class="lnk-btn" type="button" data-open="${i}">${esc(f.name)}</button></span>`;
+    // what a file or folder is, in one line: "1.1 MB, 3 days ago", or how many items a folder holds
+    const sizeOf = f => (f.is_directory ? (COUNT.has(f.path) ? holds(COUNT.get(f.path)) : '') : bytes(f.size)), whenOf = f => (f.mtime ? ago(f.mtime) : '');
+    const about = f => `<small${f.is_directory ? ` data-cnt="${esc(f.path)}" data-w="${esc(whenOf(f))}"` : ''}>${esc([sizeOf(f) || (f.is_directory ? 'Folder' : ''), whenOf(f)].filter(Boolean).join(', '))}</small>`;
+    const nameCell = (f, i) => { const b = `<button class="lnk-btn" type="button" data-open="${i}">${esc(f.name)}</button>`; return `<span class="ag-fname"><span class="ag-fk" data-k="${kindOf(f)}">${icon(KIC[kindOf(f)])}</span>${ph ? `<span class="two">${b}${about(f)}</span>` : b}</span>`; };
+    const moreBtn = (f, i) => icbtn('more', 'More for ' + f.name, { attrs: `data-menu="${i}" aria-haspopup="menu"` });
     const tableHtml = l => `<div class="tbl-wrap"><table class="tbl ag-ftbl"><thead><tr><th>Name</th><th class="end ag-col-s">Size</th><th class="ag-col-s">Changed</th><th class="end" style="width:48px" aria-label="More"></th></tr></thead><tbody>
-      ${l.map((f, i) => `<tr data-row="${i}"><td>${nameCell(f, i)}</td><td class="end ag-col-s"${f.is_directory ? ` data-cnt="${esc(f.path)}"` : ''}>${f.is_directory ? (COUNT.has(f.path) ? esc(plural(COUNT.get(f.path), 'item')) : '') : esc(bytes(f.size))}</td><td class="ag-col-s" title="${esc(fwhen(f.mtime))}">${f.mtime ? esc(ago(f.mtime)) : ''}</td><td class="end">${icbtn('more', 'More for ' + f.name, { attrs: `data-menu="${i}" aria-haspopup="menu"` })}</td></tr>`).join('')}</tbody></table></div>`;
-    const gridHtml = l => `<div class="ag-fgrid">${l.map((f, i) => `<div class="ag-tile" data-row="${i}"><button class="ag-thumb" type="button" data-open="${i}" aria-label="Open ${esc(f.name)}">${kindOf(f) === 'image' && (f.size || 0) < 6e6 ? `<img src="${esc(url(A, id, f.path))}" alt="" loading="lazy">` : `<span class="ag-fk big" data-k="${kindOf(f)}">${icon(KIC[kindOf(f)])}</span>`}</button><div class="ag-tile-t"><span class="two"><span>${esc(f.name)}</span><small${f.is_directory ? ` data-cnt="${esc(f.path)}"` : ''}>${f.is_directory ? (COUNT.has(f.path) ? esc(plural(COUNT.get(f.path), 'item')) : 'Folder') : esc(bytes(f.size))}${f.mtime ? ', ' + esc(ago(f.mtime)) : ''}</small></span>${icbtn('more', 'More for ' + f.name, { attrs: `data-menu="${i}" aria-haspopup="menu"` })}</div></div>`).join('')}</div>`;
+      ${l.map((f, i) => `<tr data-row="${i}"><td>${nameCell(f, i)}</td><td class="end ag-col-s"${f.is_directory ? ` data-cnt="${esc(f.path)}"` : ''}>${esc(sizeOf(f))}</td><td class="ag-col-s" title="${esc(fwhen(f.mtime))}">${esc(whenOf(f))}</td><td class="end">${moreBtn(f, i)}</td></tr>`).join('')}</tbody></table></div>`;
+    const gridHtml = l => `<div class="ag-fgrid">${l.map((f, i) => `<div class="ag-tile" data-row="${i}"><button class="ag-thumb" type="button" data-open="${i}" aria-label="Open ${esc(f.name)}">${kindOf(f) === 'image' && (f.size || 0) < 6e6 ? `<img src="${esc(url(A, id, f.path))}" alt="" loading="lazy">` : `<span class="ag-fk big" data-k="${kindOf(f)}">${icon(KIC[kindOf(f)])}</span>`}</button><div class="ag-tile-t"><span class="two"><span>${esc(f.name)}</span>${about(f)}</span>${moreBtn(f, i)}</div></div>`).join('')}</div>`;
     function draw() {
       const l = items(), tot = l.reduce((s, f) => s + (f.is_directory ? 0 : f.size || 0), 0);
       const body = d.err ? empty(esc(d.err.status === 403 ? `${name}'s user cannot open this folder.` : d.err.status === 404 ? 'This folder does not exist.' : `Could not open this folder.`), esc(d.err.status === 403 ? 'It belongs to another user on the AI box.' : d.err.status === 404 ? 'It may have been moved or deleted.' : 'The AI box did not answer. Try again in a minute.'), 'warn', 'cau', `<div class="empty-act">${btn('Try Again', { attrs: 'data-again' })}${on && cur !== on[1] ? btn('Back to ' + esc(on[0]), { kind: 'ghost', attrs: `data-cd="${esc(on[1])}"` }) : ''}</div>`)
         : !l.length ? (V.q ? empty(esc(`Nothing here is called ${V.q}.`), 'This looks only in this folder. Open a folder to look inside it.', 'search') : empty('This folder is empty.', 'Drop files here, or upload them.', 'folder', null, `<div class="empty-act">${btn('Upload', { icon: 'upload', attrs: 'data-upload' })}</div>`))
           : V.view === 'grid' ? gridHtml(l) : tableHtml(l);
-      el.innerHTML = head(esc(d.err ? `Could not open ${here.replace(/,$/, '')}.` : `${here.replace(/^./, c => c.toUpperCase())} holds ${plural(all.filter(f => V.hidden || !f.name.startsWith('.')).length, 'item')}.`), esc(admin ? 'Every agent shares Home, Apps and Code projects. Workspace, Memory and Skills are the chosen agent\'s own.' : 'You see your own folder and the workspaces of agents you own or edit.'))
-        + toolsRow() + `<div class="ag-files"><nav class="card ag-places" aria-label="Places">${pl.map(x => x === '-' ? '<span class="ag-pl-sep">Shared by every agent.</span>' : `<button class="ag-pl" type="button" data-cd="${esc(x[1])}"${on === x ? ' aria-current="true"' : ''}>${icon(x[2])}<span>${esc(x[0])}</span></button>`).join('')}${admin ? '' : ''}</nav>
+      el.innerHTML = head(esc(d.err ? `Could not open ${here}.` : folderSays(placeLabel, inner, all.filter(f => V.hidden || !f.name.startsWith('.')).length)), esc(admin ? 'Every agent shares Home, Apps and Code projects. Workspace, Memory and Skills are the chosen agent\'s own.' : 'You see your own folder and the workspaces of the agents you can edit.'))
+        + toolsRow() + `<div class="ag-files"><nav class="card ag-places" aria-label="Places">${pl.map(x => x === '-' ? '<span class="ag-pl-sep">Shared by every agent.</span>' : `<button class="ag-pl" type="button" data-cd="${esc(x[1])}"${on === x ? ' aria-current="true"' : ''}>${icon(x[2])}<span>${esc(x[0])}</span></button>`).join('')}</nav>
           <section class="card ag-fmain" id="ag-drop">
-            <div class="ag-ftop"><nav class="ag-path" aria-label="Folder path">${crumbs.map(([t, pth], i) => `${i ? '<span class="sl" aria-hidden="true">/</span>' : ''}${i === crumbs.length - 1 ? `<span aria-current="page">${esc(t)}</span>` : `<button class="lnk-btn" type="button" data-cd="${esc(pth)}">${esc(t)}</button>`}`).join('') || '<span>/</span>'}</nav></div>
-            <div class="ag-ftools">${seg('fview', [['list', 'List'], ['grid', 'Grid']], V.view, 'Show as')}<label class="search">${icon('search')}<input type="search" id="ag-fq" placeholder="Find in this folder" aria-label="Find in this folder" value="${esc(V.q)}" autocomplete="off"></label>
-              <label class="ag-sort"><span>Sort</span><select class="input" id="ag-sort" aria-label="Sort by">${SORTS.map(([v, l2]) => `<option value="${v}"${V.sort === v ? ' selected' : ''}>${l2}</option>`).join('')}</select></label>
-              <span class="ag-hid"><span id="ag-hid-l">Show hidden files</span>${toggle(V.hidden, 'data-hidden aria-labelledby="ag-hid-l"')}</span></div>
+            <div class="ag-ftop"><nav class="ag-path" aria-label="Folder path">${crumbs.map(([t, pth], i) => `${i ? '<span class="sl" aria-hidden="true">/</span>' : ''}${i === crumbs.length - 1 ? `<span aria-current="page">${esc(t)}</span>` : `<button class="lnk-btn" type="button" data-cd="${esc(pth)}">${esc(t)}</button>`}`).join('') || '<span>/</span>'}</nav><span class="grow"></span>${ph ? view() : btn('Go to Folder', { icon: 'search', cls: 'btn-sm', attrs: 'data-goto' }) + btn('New Folder', { icon: 'folder', cls: 'btn-sm', attrs: 'data-mkdir' })}</div>
             <div class="ag-fbody">${body}</div>
-            ${!d.err && l.length ? `<div class="card-foot"><span>${plural(l.length, 'item')}${tot ? ', ' + esc(bytes(tot)) : ''}.</span></div>` : ''}
+            ${!d.err && (l.length || !ph) ? `<div class="card-foot"><span>${l.length ? `${plural(l.length, 'item')}${tot ? ', ' + esc(bytes(tot)) : ''}.` : ''}</span><span class="grow"></span>${ph ? '' : `<span class="ag-hid"><span id="ag-hid-l">Show hidden files</span>${toggle(V.hidden, 'data-hidden aria-labelledby="ag-hid-l"')}</span>`}</div>` : ''}
             <div class="ag-dropzone" aria-hidden="true">${icon('upload')}<b>Drop to upload.</b><span>Into ${esc(crumbs.map(x => x[0]).join(' / '))}.</span></div>
           </section></div>`;
       wirePick(el, '[data-seg="fview"]', v => { V.view = v; localStorage.setItem('aq3-files-view', v); draw(); });
       const q = el.querySelector('#ag-fq');
       q.oninput = () => { V.q = q.value.trim().toLowerCase(); const p0 = q.selectionStart; draw(); const n = el.querySelector('#ag-fq'); n.focus(); n.setSelectionRange(p0, p0); };
-      el.querySelector('#ag-sort').onchange = e => { V.sort = e.target.value; localStorage.setItem('aq3-files-sort', V.sort); draw(); };
+      const so = el.querySelector('#ag-sort'); if (so) so.onchange = () => sortBy(so.value);
       const dz = el.querySelector('#ag-drop'); let depth = 0;
       dz.ondragenter = e => { if (e.dataTransfer?.types?.includes('Files')) { depth++; dz.classList.add('dropping'); } };
       dz.ondragleave = () => { if (--depth <= 0) { depth = 0; dz.classList.remove('dropping'); } };
@@ -103,23 +115,26 @@ export async function render(A, r, el) {
     function counts(l) {
       l.filter(f => f.is_directory && !COUNT.has(f.path)).slice(0, 40).forEach(f => A.h('/files', id, { q: { path: f.path } }).then(x => {
         const n = arr(x, 'entries').filter(e => V.hidden || !e.name.startsWith('.')).length; COUNT.set(f.path, n);
-        el.querySelectorAll(`[data-cnt="${CSS.escape(f.path)}"]`).forEach(c => { c.textContent = plural(n, 'item'); });
+        el.querySelectorAll(`[data-cnt="${CSS.escape(f.path)}"]`).forEach(c => { c.textContent = [holds(n), c.dataset.w].filter(Boolean).join(', '); });
       }).catch(() => {}));
     }
     draw();
 
+    function hidden() { V.hidden = !V.hidden; localStorage.setItem('aq3-files-hidden', V.hidden ? '1' : ''); COUNT.clear(); draw(); }
+    function again() { COUNT.clear(); page(true); }
+    function sortBy(v) { V.sort = v; localStorage.setItem('aq3-files-sort', v); draw(); }
     const cd = p => { V.path[id] = p; V.q = ''; page(true); };
     el.onclick = e => {
       const t = e.target;
       const c = t.closest('[data-cd]'); if (c) return cd(c.dataset.cd);
       if (t.closest('[data-again]')) return page(true);
       if (t.closest('[data-upload]')) return pick();
-      if (t.closest('[data-refresh]')) { COUNT.clear(); return page(true); }
+      if (t.closest('[data-refresh]')) return again();
       if (t.closest('[data-goto]')) return goto();
       if (t.closest('[data-mkdir]')) return mkdir();
-      const fm = t.closest('[data-fmore]'); if (fm) return A.popover(fm, [{ label: 'Refresh this folder', icon: 'refresh', run: () => { COUNT.clear(); page(true); } }, { label: 'Go to a folder', icon: 'search', run: goto }, { label: 'New folder', icon: 'folder', run: mkdir }]);
+      const sm = t.closest('[data-sortm]'); if (sm) return A.popover(sm, SORTS.map(([v, l]) => ({ label: l, on: V.sort === v, run: () => sortBy(v) })), { role: 'listbox', title: 'Sorted by.' });
       const shw = t.closest('#ag-show'); if (shw) return A.popover(shw, [{ head: 'Agents' }, ...list.map(a => ({ label: A.agentName(a), av: A.av(a, 20), note: a === 'default' ? 'Main agent' : A.agentTitle(a), on: a === id, run: () => go(a) }))], { role: 'listbox' });
-      const sw = t.closest('[data-hidden]'); if (sw) { V.hidden = !V.hidden; localStorage.setItem('aq3-files-hidden', V.hidden ? '1' : ''); draw(); return; }
+      if (t.closest('[data-hidden]')) return hidden();
       const mn = t.closest('[data-menu]'); if (mn) return menu(mn, items()[+mn.dataset.menu]);
       const o = t.closest('[data-open]') || (!t.closest('button, a, input, select') && t.closest('[data-row]'));
       if (o) open(items()[+(o.dataset.open ?? o.dataset.row)]);
@@ -182,10 +197,10 @@ async function preview(A, r, el, id, path) {
   const i = files.findIndex(f => f.path.replace(/\\/g, '/') === path || f.name === fname), f = files[i] || { name: fname, path };
   const k = kindOf(f), to = n => files[n] && A.href('agents', 'files', 'view', files[n].path);
   const meta = [f.size != null && bytes(f.size), f.mtime && `changed ${whenLong(f.mtime).replace(/^./, c => c.toLowerCase())}`].filter(Boolean).join(', ');
-  el.innerHTML = `<section class="card ag-pv"><div class="ag-pv-head"><span class="ag-fk" data-k="${k}">${icon(KIC[k])}</span><span class="two"><span>${esc(f.name)}</span><small>${esc(meta ? meta + '.' : KLABEL[k] + '.')}${i >= 0 ? ` ${i + 1} of ${files.length}.` : ''}</small></span><span class="grow"></span>
+  el.innerHTML = `<section class="card ag-pv"><div class="ag-pv-head"><span class="ag-fk" data-k="${k}">${icon(KIC[k])}</span><span class="two"><span>${esc(f.name)}</span><small>${esc(meta ? meta + '.' : KLABEL[k] + '.')}${i >= 0 ? ` File ${i + 1} of ${files.length}.` : ''}</small></span>${ph ? '' : '<span class="grow"></span>'}
       <span class="ag-pv-acts">${files.length > 1 ? (ph ? `${to(i - 1) ? `<a class="icbtn" href="${to(i - 1)}" aria-label="Previous file" title="Previous file">${icon('left')}</a>` : `<button class="icbtn" type="button" disabled aria-label="Previous file">${icon('left')}</button>`}${to(i + 1) ? `<a class="icbtn" href="${to(i + 1)}" aria-label="Next file" title="Next file">${icon('right')}</a>` : `<button class="icbtn" type="button" disabled aria-label="Next file">${icon('right')}</button>`}`
         : (to(i - 1) ? `<a class="btn btn-sm" href="${to(i - 1)}" data-prev>${icon('left')}<span>Prev</span></a>` : `<button class="btn btn-sm" type="button" disabled>${icon('left')}<span>Prev</span></button>`) + (to(i + 1) ? `<a class="btn btn-sm" href="${to(i + 1)}" data-next><span>Next</span>${icon('right')}</a>` : `<button class="btn btn-sm" type="button" disabled><span>Next</span>${icon('right')}</button>`)) : ''}
-      ${dlBtn(url(A, id, f.path), true, ph)}${icbtn('trash', 'Delete ' + f.name, { attrs: 'data-del' })}</span></div>
+      ${ph ? '<span class="grow"></span>' : ''}${dlBtn(url(A, id, f.path), true, ph)}${icbtn('trash', 'Delete ' + f.name, { attrs: 'data-del' })}</span></div>
     <div class="ag-stage" data-k="${k}">${sk(60, 200)}</div></section>`;
   const stage = el.querySelector('.ag-stage');
   const cant = why => `<div class="empty"><span class="icbox">${icon(KIC[k])}</span><b>${esc(`This file cannot be shown here.`)}</b><small>${esc(why)}</small><div class="empty-act">${dlBtn(url(A, id, f.path))}</div></div>`;
@@ -197,7 +212,7 @@ async function preview(A, r, el, id, path) {
     else if (k === 'md' || k === 'code' || (f.size || 0) < 512e3) {
       const t = await readText(A, id, f.path); if (!r.alive()) return;
       if (k !== 'md' && k !== 'code' && /\uFFFD/.test(t.slice(0, 2000))) stage.innerHTML = cant('It is not text, and this browser cannot open its kind of file.');
-      else stage.innerHTML = k === 'md' ? `<article class="md ag-pv-doc">${md(t)}</article>` : `<pre class="ag-pv-code">${esc(t.length > 400000 ? t.slice(0, 400000) + '\n' : t)}</pre>`;
+      else stage.dataset.k = k === 'md' ? 'md' : 'code', stage.innerHTML = k === 'md' ? `<article class="md ag-pv-doc">${md(t)}</article>` : `<pre class="ag-pv-code">${esc(t.length > 400000 ? t.slice(0, 400000) + '\n' : t)}</pre>`;
     } else stage.innerHTML = cant(`It is ${bytes(f.size)}, too big to show. Download it to open it.`);
   } catch (e) { if (r.alive()) stage.innerHTML = cant(e.message || 'The AI box did not answer.'); }
   const keys = e => { if (e.target.closest('input, textarea')) return; if (e.key === 'ArrowLeft' && to(i - 1)) A.go(to(i - 1)); if (e.key === 'ArrowRight' && to(i + 1)) A.go(to(i + 1)); };
