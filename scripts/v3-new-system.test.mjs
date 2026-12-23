@@ -110,7 +110,7 @@ test('money: US dollars means dollars, also for a person whose account shows Rup
 test('an agent that could not start says why, with the same filtered words on Health, its own page and the AI box', async () => {
   const N = await import('../app/v3/pages/needs.js'), B = await import('../app/v3/pages/box-needs.js'), G = await import('../app/v3/pages/agents-all.js');
   assert.equal(B.startReason, N.startReason); assert.equal(G.startReason, N.startReason, 'one version, so no page repeats a path or a key from a log');
-  const A = { isAdmin: () => true, can: () => true, agentName: i => i, me: {} }, eng = { gateway_state: 'startup_failed' };
+  const A = { isAdmin: () => true, can: () => true, href: (...p) => '#/' + p.join('/'), agentName: i => i, me: {} }, eng = { gateway_state: 'startup_failed' };
   const say = why => N.agentNeed(A, 'x', { eng, why }).say;
   assert.equal(say('Its settings file has a mistake on line 4.'), 'Its settings file has a mistake on line 4. It cannot start, so nobody can chat with it.');
   assert.match(say(undefined), /Its log says why\.$/);
