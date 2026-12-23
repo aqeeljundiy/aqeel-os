@@ -65,6 +65,7 @@ import {createKeysIdentity} from './keys-identity.mjs';
 import {createBuiltinSkills} from './builtin-skills.mjs';   // Built in or added on this OS (7 Nov 2026)
 import {nameRefusal,addNameFields,namesMissing,namesPrompt,okName,okDesc} from './name-rules.mjs';   // a plain name and one line for everything an agent makes   // which account each key belongs to (7 Nov 2026)   // names and descriptions people remember (7 Nov 2026)
 import {createChannels} from './channels.mjs';
+import {createWaBridge} from './wa-bridge.mjs';
 import {swr,limiter} from './swr.mjs';
 import {createShare} from './share.mjs';
 import {createConnectors,notConnected,contextLines as connectLines,isConnector} from './connectors.mjs';
@@ -709,8 +710,8 @@ function restartGateway(why,{wait=true,waitMax=360,auto=false,bridges=false,rest
   const own=ownGateways(parseGatewayList((await shx('hermes gateway list 2>/dev/null',30000)).out));if(own.length)console.log('gateway restart: agents with their own gateway too:',own.join(', '));
   for(const a of own)await shx(stopOwnGatewayCmd(a),90000);
   {const t0=Date.now(),st=await shx(stopGatewayCmd(),stopTimeoutMs());console.log('gateway restart: engine stopped after',Math.round((Date.now()-t0)/1000)+' s'+(/FORCED/.test(st.out)?' (it did not stop by itself in time and was closed)':' (clean)'))}
-  // a WhatsApp bridge reads its settings only at start: when channel settings changed, stop it so the engine starts a fresh one
-  if(run.bridges)for(const a of await listAllProfiles().catch(()=>[]))await stopBridges(a).catch(()=>{});
+  // a WhatsApp bridge reads its settings only at start and the engine keeps one that runs: close those whose settings changed
+  await freshBridges(await listAllProfiles().catch(()=>[]),{all:run.bridges}).catch(()=>{});
   run.bridgesDone=true;run.started=true;later.covered().catch(()=>{});await shx('~/services.sh >/dev/null 2>&1');for(const a of own)await shx(startOwnGatewayCmd(a),60000);
   platCache.clear();hapiStatus.drop();hapiLists.drop();guardAfterRestart(Date.now())})().finally(()=>{gwRestarting=null});return gwRestarting}
 // restarts that can wait: in the maintenance window, after a due one-time schedule (restart-later.mjs)
@@ -1356,41 +1357,8 @@ async function finishWhatsAppLink(agent,pid,b){const h={'x-hermes-session-token'
  console.log('whatsapp linked on',agent,st.account_phone?'(+'+st.account_phone+')':'',j.hot_served?'· picked up live':'· engine restarting');
  setTimeout(()=>syncNotifyTool().catch(()=>{}),20000);
  return {ok:true,hot_served:!!j.hot_served,restarting:!j.hot_served,waiting,account:{phone:st.account_phone?'+'+st.account_phone:null,name:st.account_name||null}}}
-// the process list, read once for everyone asking within 3 s: the channel list ran ps per WhatsApp channel, and every
-// check and the guard ran it again (lines: "pid etime args"). Killing something forgets it.
-let psHit=null;
-function psList(){if(psHit&&Date.now()-psHit.t<3000)return psHit.p;const p=import('node:child_process').then(({execFile})=>new Promise(r=>execFile('ps',['-eo','pid=,etime=,args='],{maxBuffer:8e6},(e,o)=>r(String(o||'')))));psHit={t:Date.now(),p};return p}
-// every bridge.js using this agent's WhatsApp login (or only the pairing one)
-async function stopBridges(agent,{pairOnly=false}={}){const dir=path.join(agent==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',agent),'platforms','whatsapp','session');
- const {execFile}=await import('node:child_process');const out=await new Promise(r=>execFile('ps',['-eo','pid=,args='],(e,o)=>r(String(o||''))));
- const pids=out.split('\n').filter(l=>/whatsapp-bridge\/bridge\.js/.test(l)&&l.includes('--session '+dir)&&(!pairOnly||l.includes('--pair-only'))).map(l=>+l.trim().split(/\s+/)[0]).filter(Boolean);
- for(const pid of pids){try{process.kill(pid,'SIGTERM')}catch{}}if(pids.length)await new Promise(r=>setTimeout(r,1500));for(const pid of pids){try{process.kill(pid,'SIGKILL')}catch{}}if(pids.length)psHit=null;return pids.length}
-/* Has this agent's WhatsApp setting changed since its bridge started? The bridge reads WHATSAPP_* once, at start.
-   Most exact (Linux): the running bridge's own environment (/proc/<pid>/environ) against the .env now. Otherwise a bridge
-   process seen for the first time takes the WHATSAPP_* lines as they are now as its baseline (other .env writes, such as a
-   Slack or key sync, never count), and only a later change to those lines is pending until it restarts (Reconnect).
-   Remembered per agent in bridge-env.json: the process and the hash of its WHATSAPP_* settings (wa). */
-const BRIDGE_ENV=path.join(DATA,'bridge-env.json');let bridgeEnv=null;
-async function bridgeInfo(agent){const dir=path.join(agent==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',agent),'platforms','whatsapp','session');
- const out=await psList();
- const l=out.split('\n').find(l=>/whatsapp-bridge\/bridge\.js/.test(l)&&l.includes('--session '+dir)&&!l.includes('--pair-only'));const m=l&&/^\s*(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s/.exec(l);   // etime is [[dd-]hh:]mm:ss on Linux and macOS alike
- return m?{pid:+m[1],start:Date.now()-((+(m[2]||0)*24+ +(m[3]||0))*60+ +m[4])*60000-(+m[5])*1000}:null}
-async function waSettingsPending(agent){try{
- const info=await bridgeInfo(agent);if(!info)return false;
- const file=path.join(agent==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',agent),'.env');const text=await readFile(file,'utf8').catch(()=>null);if(text==null)return false;
- const now=Object.fromEntries(Object.entries(envParse(text)).filter(([k])=>k.startsWith('WHATSAPP_')));
- // what the bridge really started with: a setting it was given that now differs is pending. Only keys it has count: the
- // rest (WHATSAPP_DM_POLICY and the like) are read by the engine, not handed to the bridge, so they never wait on it
- const envi=await readFile('/proc/'+info.pid+'/environ','utf8').catch(()=>null);
- if(envi){const run={};for(const kv of envi.split('\0')){const i=kv.indexOf('=');if(i>0&&kv.startsWith('WHATSAPP_'))run[kv.slice(0,i)]=kv.slice(i+1)}
-  // a list (allowed users, group lists) is the same list in another order or spacing: the engine reorders it when it starts the bridge
-  const same=(a,b)=>{const n=x=>String(x).split(/[,;\s]+/).map(y=>y.trim()).filter(Boolean).sort().join(',');return a===b||n(a)===n(b)};
-  if(Object.keys(run).length)return Object.entries(now).some(([k,v])=>k in run&&!same(run[k],v))}
- const hash=createHash('sha1').update(Object.keys(now).sort().map(k=>k+'='+now[k]).join('\n')).digest('hex');
- bridgeEnv||=await readFile(BRIDGE_ENV,'utf8').then(JSON.parse).catch(()=>({}));const s=bridgeEnv[agent];
- const save=async()=>{await mkdir(DATA,{recursive:true});await writeStore(BRIDGE_ENV,JSON.stringify(bridgeEnv))};
- if(!s||s.pid!==info.pid||Math.abs(s.start-info.start)>5000||!s.wa){bridgeEnv[agent]={pid:info.pid,start:info.start,wa:hash};await save();return false}   // first sight (or a record from before this rule): its baseline
- return s.wa!==hash}catch{return false}}
+// WhatsApp's own process per agent: is it running, are its settings out of date, stop it (wa-bridge.mjs)
+const {psList,stopBridges,waSettingsPending,freshBridges}=createWaBridge({DATA,homeOf:a=>homeOfAg(a),envParse});
 /* Channel checks. "Check connection" asks the engine fresh and, for WhatsApp, also looks for its running bridge.
    Every 2 hours (live app) every agent's channels are checked the same way; a logged-out or failing one is listed
    in /ui/channels/attention, which the app shows as a pop-up with Link again / Remove. */
