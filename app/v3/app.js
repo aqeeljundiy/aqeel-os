@@ -234,6 +234,8 @@ function placeTabPill() {
 // round 4: the Automations "2" was missing on some first paints (the board count came 2.5 s after the page). The last counts are
 // kept for this tab, so the menu shows them on the first paint and the checks only correct them.
 A.setCount = (key, n, hot) => { if (n) A.counts[key] = { n, hot }; else delete A.counts[key]; try { sessionStorage.setItem('aq3-counts', JSON.stringify(A.counts)); } catch (e) { /* private mode */ } if (cur.r) { drawNav(cur.r); drawTabs(); placeTabPill(); } };
+// a section's count is the sum of its pages' (23 Dec 2026): each problem is counted once, on the page that fixes it
+A.setPageCount = (sec, page, n) => { A.setCount(sec + '/' + page, n, true); A.setCount(sec, Object.keys(A.counts).filter(k => k.startsWith(sec + '/')).reduce((s, k) => s + A.counts[k].n, 0), true); };
 
 // ---------- the crumb: section / page / what is open; under 1024 px the page name opens its sibling pages ----------
 A.crumb = (...extra) => {

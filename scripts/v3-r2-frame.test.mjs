@@ -2,7 +2,7 @@
 // at 768, the menu pill was caught between rows, the hyphen drew wide, badges had three looks, and "Owner" was a label.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const src = f => readFileSync(new URL('../app/v3/' + f, import.meta.url), 'utf8');
 
@@ -50,7 +50,9 @@ test('the open chat on a phone has the bell and a left title; menu rows never re
 // round 3 reversed this on Aqeel's word ("Keep four"): with several actions the main one leads the ⋯ sheet instead
 test('with several actions on a phone the bar shows only ⋯, the main action first in its sheet', () => {
   const f = src('frame.js');
-  assert.match(f, /const keep = null;/);
+  // 23 Dec 2026: only a page that asks for it keeps its main action beside ⋯ (Schedules, board "05 Before and After")
+  assert.match(f, /const keep = main && fold && main\.matches\('\[data-keep-ph\]'\) \? main : null;/);
+  assert.deepEqual(readdirSync(new URL('../app/v3/pages/', import.meta.url)).filter(p => p.endsWith('.js') && src('pages/' + p).includes('data-keep-ph')), ['schedules.js']);
   assert.match(f, /const rest = \[main, \.\.\.acts\.filter\(k => k !== main\)\]/);
 });
 

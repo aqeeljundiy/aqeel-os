@@ -24,8 +24,9 @@ const withKey = l => (/ (key|token)$/i.test(l) ? l : l + ' key');
 export async function render(A, r, el) {
   await A.css('system');
   if (!A.isAdmin()) { el.innerHTML = `<div class="card">${empty('Only admins see keys.', 'Ask an admin to add a key an agent needs.', 'key')}</div>`; return; }
-  let adv = localStorage.getItem('aq3-keys-adv') === '1', q = '', agent = A.agents.includes(sessionStorage.getItem('aq3-keys-agent')) ? sessionStorage.getItem('aq3-keys-agent') : (A.agents[0] || 'default');
+  let adv = localStorage.getItem('aq3-keys-adv') === '1', q = '', agent = A.agents.includes(r.arg?.[0]) ? r.arg[0] : A.agents.includes(sessionStorage.getItem('aq3-keys-agent')) ? sessionStorage.getItem('aq3-keys-agent') : (A.agents[0] || 'default');
   let env = {}, others = {}, ids = [];
+  let replace = r.arg?.[1] === 'replace'; // Replace Key on Agents and Schedules: open the form of the key that was refused
   // the bar keeps Add a Key; search, the agent and Show advanced are a row under the heading (the phone top bar rule)
   A.bar(btn('Add a Key', { kind: 'dark', icon: 'plus', attrs: 'id="k-add" data-main', cls: 'sy-barbtn' })).addEventListener('click', e => { if (e.target.closest('#k-add')) edit(A, agent, null, load); });
   const tools = () => `<div class="sy-toolrow"><label class="search sy-search">${icon('search')}<input type="search" id="k-q" placeholder="Find a key" aria-label="Find a key" value="${esc(q)}" autocomplete="off"></label>${pick('agent', 'Showing ' + A.agentName(agent), { icon: 'users' })}<label class="sy-live">${toggle(adv, 'id="k-adv"', 'Show advanced')}<span>Show advanced</span></label></div>`;
@@ -40,6 +41,7 @@ export async function render(A, r, el) {
     catch (e) { if (r.alive()) el.innerHTML = A.fail('keys', e); return; }
     if (!r.alive()) return;
     draw();
+    if (replace) { replace = false; const bad = Object.keys(env).filter(k => env[k].is_set && ids.some(x => (x.key || String(x.id).split('@')[0]) === k && x.status === 'rejected')); if (bad.length === 1) edit(A, agent, bad[0], load, env[bad[0]]); }
     // which other agents have the same key set, for Used by
     others = await each(A.agents.filter(a => a !== agent), a => A.h('/env', a));
     if (r.alive()) draw();

@@ -262,22 +262,28 @@ async function checkBanners() {
   const other = build() && hz?.build && String(hz.build) !== build() ? String(hz.build) : '';
   const steady = other && seenBuild === other; seenBuild = other;
   if (steady) out.push({ key: 'build-' + hz.build, tone: 'blue', icon: 'sparkle', text: 'A new version of aqeelOS is ready.', action: { label: 'Reload', act: 'reload' }, action2: { label: 'Later', act: 'later' } });
-  // health problems that need a person: the menu count on Health
+  // health problems that need a person: the menu count on Health. A signed-out AI account counts on Models and a channel that is
+  // down on Channels, the pages that fix them (23 Dec 2026: every problem is counted once)
   const iss = await A.ui('/health/issues').catch(() => null);
-  // round 2: the same number as Health's "Needs you": issues waiting on a person plus aqeelOS's own problems (a signed-out account)
   const ha = await A.ui('/health/agents').catch(() => null);
-  const selfN = ((ha?.agents || []).find(x => !x.agent)?.problems || []).length;
+  const own = (ha?.agents || []).find(x => !x.agent)?.problems || [], selfN = own.filter(p => p.kind !== 'account').length;
+  if (ha) {
+    A.setCount('models', own.filter(p => p.kind === 'account').length, true);
+    A.setPageCount('channels', 'channels', (ha.agents || []).filter(x => x.agent).flatMap(x => x.problems || []).filter(p => p.kind === 'channel').length);
+  }
   if (iss && Array.isArray(iss.items)) { A._healthN = iss.items.filter(i => i.state === 'needs_human' || (i.state === 'stuck' && i.need)).length + selfN; A.setCount('system', A._healthN, true); A.setCount('system/health', A._healthN, true); }
   bans = out; paintBanner();
 }
 // the task board's count: cards that are blocked or wait for a review
 async function checkBoard() {
+  // schedules whose last run failed, by the page's own rule (needs.js), so the menu and the page always agree
+  if (A.can('automations/schedules')) A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).then(async j => { const m = await import('./pages/needs.js'); const l = Array.isArray(j) ? j : j?.jobs || []; A.setPageCount('automations', 'schedules', l.filter(x => (A.isAdmin() || A.agents.includes(x.profile || 'default')) && m.failedNow(x)).length); }).catch(() => {});
   if (!A.can('automations/kanban')) return;
   if (noBoard) return;
   const d = await A.h('/plugins/kanban/board', 'default', { q: { include_archived: 'false' } }).catch(e => { if (e.status === 404) noBoard = true; return null; });
   if (!d || !Array.isArray(d.columns)) return;
   const n = d.columns.filter(c => c.name === 'blocked' || c.name === 'review').reduce((t, c) => t + (c.tasks || []).length, 0);
-  A.setCount('automations', n, true); A.setCount('automations/kanban', n, true);
+  A.setPageCount('automations', 'kanban', n);
 }
 
 // ---------------------------------------------------------------- the account menu, Preferences, Switch agent
@@ -473,7 +479,8 @@ function foldBar() {
   const fold = phone() && (acts.length > 1 || (acts.length === 1 && !acts[0].querySelector('svg, .ic-slot')));
   // round 3, Aqeel: "Keep four". A phone bar holds menu or back, the title, one icon and the bell. With more than one action
   // that icon is ⋯, and the main action is the first row of its sheet; a lone action keeps its own icon, with no ⋯
-  const keep = null;
+  // Schedules keeps its plus next to ⋯ (board "05 Before and After", 23 Dec 2026): title, plus, ⋯ and bell are still four
+  const keep = main && fold && main.matches('[data-keep-ph]') ? main : null;
   if (phone()) kids.forEach(k => { if (k === keep || (!fold && k === main)) k.classList.add('ph-main'); else k.classList.add('ph-hide'); });
   const rest = [main, ...acts.filter(k => k !== main)].filter(k => k && k !== keep);
   more.hidden = !fold || !rest.length;
