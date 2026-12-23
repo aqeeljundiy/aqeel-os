@@ -35,6 +35,12 @@ test('the first group or person counts too: the bridge was never handed an empty
  assert.equal(settingsChanged({WHATSAPP_MODE:'bot'},{WHATSAPP_MODE:'bot',WHATSAPP_HOME_CHANNEL:'x'}),false,'a setting the bridge is never handed');
  assert.equal(settingsChanged({WHATSAPP_GROUP_ALLOWED_USERS:G1+','+G2},{WHATSAPP_GROUP_ALLOWED_USERS:G1}),true,'a group taken off the list')});
 
+test('a bridge that takes the lists live: a new group or person never waits on it, another setting still does',async()=>{
+ const run=['WHATSAPP_ACCESS_FILE=/x/access.json','WHATSAPP_MODE=bot','WHATSAPP_GROUP_ALLOWED_USERS='+G1];
+ const r=await rig({main:{env:['WHATSAPP_MODE=bot','WHATSAPP_ALLOWED_USERS=6280000000001','WHATSAPP_GROUP_ALLOWED_USERS='+G1+','+G2],run},mode:{env:['WHATSAPP_MODE=self-chat','WHATSAPP_GROUP_ALLOWED_USERS='+G1],run}});
+ assert.equal(await r.w.waSettingsPending('main'),false);assert.deepEqual(await r.w.freshBridges(r.names),['mode']);assert.deepEqual(r.left(),['main']);
+ const b=await r.w.bridgeOf('main');assert.equal(b.port,3000);assert.equal(b.run.WHATSAPP_GROUP_ALLOWED_USERS,G1);assert.equal(await r.w.bridgeOf('mode'),null,'it does not run')});
+
 test('without /proc (Mac): the first look is the baseline, a later change closes the bridge',async()=>{
  const r=await rig({main:{env:['WHATSAPP_GROUP_ALLOWED_USERS='+G1],run:['WHATSAPP_GROUP_ALLOWED_USERS='+G1]}},{linux:false});
  assert.deepEqual(await r.w.freshBridges(r.names),[]);await writeFile(path.join(r.homeOf('main'),'.env'),'WHATSAPP_GROUP_ALLOWED_USERS='+G1+','+G2);
