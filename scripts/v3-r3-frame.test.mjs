@@ -61,7 +61,7 @@ test('menu rows are written in place, and a section left behind stays open until
   const a = src('app.js'), n = src('nav.js');
   assert.doesNotMatch(a, /\$\('#nav'\)\.innerHTML/);
   assert.match(a, /const paintNav = steadyNav\(\$\('#nav'\), isOpen => \{/);
-  assert.match(n, /if \(now && inside\(\)\) stay\.add\(now\);/);
+  assert.match(n, /if \(now && !shut && inside\(\)\) stay\.add\(now\);/);
   assert.match(n, /nav\.addEventListener\('pointerleave'/);
 });
 

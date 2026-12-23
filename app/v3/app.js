@@ -165,11 +165,18 @@ const paintNav = steadyNav($('#nav'), isOpen => {
     const first = s.pages && s.pages[0], lone = s.pages && s.pages.length === 1, label = lone ? first.label : s.label;
     const href = s.pages ? A.href(s.id, first.id) : A.href(s.id);
     const cur = here && (!s.pages || lone);
-    const row = `<a class="nav-item${s.pages && !lone ? ' nav-sec' : ''}" href="${href}" data-k="${s.id}" title="${esc(label)}" aria-label="${esc(label)}"${s.pages && !lone ? ` aria-expanded="${open}"` : ''}${cur ? ' aria-current="page"' : ''}${here ? ' data-here' : ''}${c ? ` data-count="${c.n}"` : ''}>${icon(s.ic)}<span>${esc(label)}</span>${cnt}</a>`;
+    const row = `<a class="nav-item${s.pages && !lone ? ' nav-sec' : ''}" href="${href}" data-k="${s.id}" title="${esc(label)}" aria-label="${esc(label)}"${s.pages && !lone ? ` aria-expanded="${open}"` : ''}${cur ? ' aria-current="page"' : ''}${here ? ' data-here' : ''}${c ? ` data-count="${c.n}"` : ''}>${icon(s.ic)}<span>${esc(label)}</span>${cnt}${s.pages && !lone ? icon('down', 'nav-chev') : ''}</a>`;
     const list = open && A.navList[s.id] ? `<div class="nav-list" data-k="${s.id}/list">${A.navList[s.id]}</div>` : '';
     if (!open || !s.pages || s.pages.length < 2) return row + list;
     return row + list + `<div class="nav-subs" data-k="${s.id}/pages" data-pages="1">${s.pages.map(p => { const pc = A.counts[s.id + '/' + p.id]; return `<a class="nav-sub" href="${A.href(s.id, p.id)}" data-k="${s.id}/${p.id}"${here && r.page && r.page.id === p.id ? ' aria-current="page"' : ''}>${esc(p.label)}${pc ? `<span class="count${pc.hot ? ' hot' : ''}">${pc.n}</span>` : ''}</a>`; }).join('')}</div>`;
   }).join('');
+});
+// pressing the group you are in folds or unfolds it; in the narrow menu, which shows icons only, its pages open beside it
+$('#nav').addEventListener('click', e => {
+  const a = e.target.closest('.nav-sec'), r = cur.r; if (!a || !r || a.dataset.k !== r.sec.id || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  if (a.querySelector('span').offsetWidth) return paintNav.toggle();
+  A.popover(a, [{ head: r.sec.label }, ...r.sec.pages.map(p => ({ label: p.label, on: r.page?.id === p.id, run: () => A.go(A.href(r.sec.id, p.id)) }))]);
 });
 function drawNav(r) {
   paintNav(r.sec.id);
