@@ -484,3 +484,5 @@
 @media (max-width: 640px) { .sy-home > span { font-size: 16px; } }
 .sy-home > span:first-child { padding-left: 4px; }  /* words alone start where the words in a field start */
 .sy-home .chev { margin-left: auto; }
+/* a role on a phone: what it may own stands under its words, not under its picture */
+@media (max-width: 640px) { .rows > .r > .chl + .two + .sy-role-r { padding-left: 48px; } }
