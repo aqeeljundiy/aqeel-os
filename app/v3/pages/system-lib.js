@@ -2,7 +2,7 @@
 // dollars; /ui/fx gives the day's rate), a card with a sentence title and a right-hand part, rows inside a card, a side
 // column next to the main one, a dark log box, small selects drawn as buttons that open a menu, and the page loader.
 import { icon } from '../icons.js';
-import { esc, idr, ok } from '../fmt.js';
+import { esc, idr, ok, words } from '../fmt.js';
 import { usd } from './lib.js';
 import { groupTitle, needCard } from './needs.js';
 
@@ -88,3 +88,5 @@ export const needBlock = x => { const c = Array.isArray(x) ? needCard(x) : x; re
 export const quietBar = on => document.querySelectorAll('#bar-extra [data-main]').forEach(b => b.classList.toggle('btn-dark', !on));
 // the agent picker shows the agent's own picture, so nobody reads the wrong agent's page
 export const agentPick = (A, agent, o = {}) => pick('agent', 'Showing ' + A.agentName(agent), { ...o, pic: A.av(agent, 20) });
+// what a save bar says: "One change is not saved." or "Three changes are not saved."
+export const changesSay = n => `${words(n)} ${n === 1 ? 'change is' : 'changes are'} not saved.`;

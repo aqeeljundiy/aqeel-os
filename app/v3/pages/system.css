@@ -351,6 +351,10 @@
 .nd-prow[data-open] { cursor: pointer; }
 .nd-prow > .icbtn { align-self: center; }
 .drawer .form > .nd-card { margin: 0; }
+/* typed text that waits for Save, inside the foot of its own card */
+.sy-save-in { flex: 1 0 100%; }
+.sy-save-in:empty { display: none; }
+.sy-save-in > .savebar { position: static; margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; }
 /* Usage: a budget is set from the cell itself; on a phone each agent opens a panel */
 .txtbtn.sy-setb { color: var(--blue); }
 .tbl td > .txtbtn { margin-left: -8px; font-size: 13px; }
