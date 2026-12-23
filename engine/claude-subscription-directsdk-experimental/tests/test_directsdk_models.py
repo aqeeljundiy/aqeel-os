@@ -6,10 +6,12 @@ import sys
 from test_directsdk import FAKE
 
 EXPECTED = {
+    'claude-sonnet-5-6[1m]': 1_000_000,
     'claude-sonnet-5-5[1m]': 1_000_000,
     'claude-sonnet-5[1m]': 1_000_000,
     'claude-haiku-5-5[1m]': 1_000_000,
     'claude-haiku-4-5-20251001': 200_000,
+    'claude-opus-5-6[1m]': 1_000_000,
     'claude-opus-5-5[1m]': 1_000_000,
     'claude-opus-5[1m]': 1_000_000,
     'claude-opus-4-8[1m]': 1_000_000,
@@ -35,7 +37,7 @@ def test_native_argv_enables_only_known_long_context_models(profile, tmp_path):
     capture = tmp_path / 'argv.json'
     native = tmp_path / 'native.py'
     native.write_text(FAKE.replace('rows=[]', "pathlib.Path(os.environ['ARGV_CAPTURE']).write_text(json.dumps(sys.argv))\nrows=[]"))
-    aliases = {'sonnet':'claude-sonnet-5-5[1m]', 'opus':'claude-opus-5-5[1m]',
+    aliases = {'sonnet':'claude-sonnet-5-6[1m]', 'opus':'claude-opus-5-6[1m]',
                'haiku':'claude-haiku-5-5[1m]', 'claude-haiku-4-5':'claude-haiku-4-5-20251001',
                'fable':'claude-fable-5-2[1m]',
                'unqualified-future-model':'unqualified-future-model'}
@@ -50,9 +52,18 @@ def test_native_argv_enables_only_known_long_context_models(profile, tmp_path):
         with_client.close()
 
 
+def test_the_5_6_models_never_receive_the_thinking_disable():
+    """Opus 5.6 and Sonnet 5.6 answer ``disabled`` with a 400 (docs: thinking is always on; effort is the control)."""
+    import directsdk
+    for route in ('opus', 'sonnet', 'claude-opus-5-6', 'claude-opus-5-6[1m]', 'claude-sonnet-5-6', 'claude-sonnet-5-6[1m]'):
+        body = json.loads(directsdk.request_body({'model': route, 'messages': [{'role': 'user', 'content': 'go'}],
+                                                  'extra_body': {'reasoning': {'enabled': False}}})[0])
+        assert 'thinking' not in body and 'context_management' not in body, route
+
+
 def test_sonnet_5_5_never_receives_the_thinking_disable():
     """Sonnet 5.5 answers ``thinking: {type: disabled}`` with a 400 (docs: thinking can't be turned
-    off; lowest setting is ``between_tools``). `sonnet` now resolves to it, so Hermes' reasoning-off
+    off; lowest setting is ``between_tools``), so Hermes' reasoning-off
     calls (title generation, ``/reasoning none``) must omit the disable on every spelling, while
     plain Sonnet 5, which still accepts it, keeps receiving it."""
     import directsdk
@@ -60,7 +71,7 @@ def test_sonnet_5_5_never_receives_the_thinking_disable():
         return json.loads(directsdk.request_body({
             'model': model, 'messages': [{'role': 'user', 'content': 'go'}],
             'extra_body': {'reasoning': {'enabled': False}}})[0])
-    for route in ('sonnet', 'claude-sonnet-5-5', 'claude-sonnet-5-5[1m]'):
+    for route in ('claude-sonnet-5-5', 'claude-sonnet-5-5[1m]'):
         assert 'thinking' not in body(route), route
         assert 'context_management' not in body(route), route
     for route in ('claude-sonnet-5', 'claude-sonnet-5[1m]'):

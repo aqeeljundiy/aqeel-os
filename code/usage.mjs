@@ -6,8 +6,10 @@ import path from 'node:path';
 // Starting prices, USD per million tokens. Third-party aggregator figures (October 2026); "Sync prices" replaces
 // them with values an AI reads from the official pricing pages. null = no published price yet.
 export const SEED={updatedAt:'2026-10-14',source:'Seed values from public price trackers (eesel.ai, devtk.ai, anotherwrapper.com), October 2026. Use Sync prices to read the official pages.',models:{
+ 'claude-opus-5-6':{input:4,cachedInput:0.2,cacheWrite:5,output:20},
  'claude-opus-5-5':{input:4,cachedInput:0.2,cacheWrite:5,output:20},
  'claude-fable-5-1':{input:10,cachedInput:0.25,cacheWrite:12.5,output:50},
+ 'claude-sonnet-5-6':{input:2,cachedInput:0.1,cacheWrite:2.5,output:10},
  'claude-sonnet-5-5':{input:null,cachedInput:null,cacheWrite:null,output:null},
  'claude-haiku-5-5':{input:null,cachedInput:null,cacheWrite:null,output:null},
  'gpt-6.1-sol':{input:2,cachedInput:0.1,cacheWrite:null,output:10},

@@ -14,6 +14,7 @@ test('each token type at its own price; cache writes at the 1-hour rate the Clau
  near(costOf({m:'claude-opus-5-5[1m]',in:638,out:4200,cr:404404,cw:465149}),(638*4+4200*20+404404*0.2+465149*8)/1e6);
  assert.ok(Math.abs(costOf({m:'claude-opus-5-5[1m]',in:638,out:4200,cr:404404,cw:465149})-3.8886)<0.001,'matches the CLI’s own cost');
  near(costOf({m:'claude-sonnet-5-5',in:1e6,out:0,cr:1e6,cw:0}),2+0.1,'Sonnet 5.5 cache reads are $0.10, not Sonnet 5’s $0.20');
+ near(costOf({m:'claude-opus-5-6[1m]',in:1e6,out:1e6,cr:1e6,cw:1e6}),4+20+0.2+8);near(costOf({m:'claude-sonnet-5-6[1m]',in:1e6,out:1e6,cr:1e6,cw:1e6}),2+10+0.1+4);
  near(costOf({m:'claude-haiku-5-5',in:1000,cr:0,cw:0,out:1000}),(1000*0.1+1000*0.5)/1e6);
  near(costOf({m:'claude-haiku-5-5',in:1000,cr:200000,cw:0,out:1000}),(1000*0.5+200000*0.05+1000*2.5)/1e6,'Haiku 5.5 over 100k prompt tokens');
  assert.equal(costOf({m:'x',err:'overloaded'}),0,'a failed call costs nothing')});
