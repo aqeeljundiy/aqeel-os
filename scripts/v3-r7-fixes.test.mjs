@@ -112,7 +112,7 @@ test('round 8: Models, the message box, steps, Abilities, Schedules, usage and t
   assert.match(read('pages/abilities-kit.js'), /export const logo = \(name, size = 32, fallback = 'bolt'\) => brandLogo/);
   assert.match(read('pages/schedules.js'), /c-to"><span class="au-logo">\$\{whereLogo\(j\.deliver\)\}/);
   assert.match(read('pages/usage.js'), /brandLogo\(m\.name, 16\)/);
-  assert.match(read('frame.js'), /noteMark\(x\) \|\|/);
+  assert.match(read('frame.js'), /noteMark\(x\)\) \|\|/);   // 23 Dec 2026: an account that stops agents shows its red key instead
 });
 test('round 8: a chat opens from kept messages, loads before the click, and shows no grey bars while it waits', () => {
   const t = read('pages/chat-thread.js'), c = read('pages/chat.js');

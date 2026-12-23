@@ -6,8 +6,9 @@ import { readFileSync } from 'node:fs';
 const read = p => readFileSync(new URL('../app/v3/' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const chat = read('pages/chat.js'), app = read('app.js');
 
+// 23 Dec 2026, the approved boards: what you typed goes along to the agent you pick (carry), the rest is the same
 test('picking an agent in the top bar also filters the list to it', () => {
-  assert.match(chat, /const pick = a => \{ S\.agent = a; ls\.set\('aq3-chat-agent', a\); S\.who = a; ls\.set\('aq3-chat-who', a\);/);
+  assert.match(chat, /const pick = a => \{ carry\(a\); S\.agent = a; ls\.set\('aq3-chat-agent', a\); S\.who = a; ls\.set\('aq3-chat-who', a\);/);
 });
 
 test('picking an agent in the list filter also sets who you talk to, and opens its new chat on a computer', () => {
