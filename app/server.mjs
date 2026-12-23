@@ -65,7 +65,7 @@ import {createKeysIdentity} from './keys-identity.mjs';
 import {createBuiltinSkills} from './builtin-skills.mjs';   // Built in or added on this OS (7 Nov 2026)
 import {nameRefusal,addNameFields,namesMissing,namesPrompt,okName,okDesc} from './name-rules.mjs';   // a plain name and one line for everything an agent makes   // which account each key belongs to (7 Nov 2026)   // names and descriptions people remember (7 Nov 2026)
 import {createChannels} from './channels.mjs';
-import {createWaBridge} from './wa-bridge.mjs';
+import {createWaBridge} from './wa-bridge.mjs';import {createWaGroups} from './wa-groups.mjs';
 import {swr,limiter} from './swr.mjs';
 import {createShare} from './share.mjs';
 import {createConnectors,notConnected,contextLines as connectLines,isConnector} from './connectors.mjs';
@@ -1358,7 +1358,7 @@ async function finishWhatsAppLink(agent,pid,b){const h={'x-hermes-session-token'
  setTimeout(()=>syncNotifyTool().catch(()=>{}),20000);
  return {ok:true,hot_served:!!j.hot_served,restarting:!j.hot_served,waiting,account:{phone:st.account_phone?'+'+st.account_phone:null,name:st.account_name||null}}}
 // WhatsApp's own process per agent: is it running, are its settings out of date, stop it (wa-bridge.mjs)
-const {psList,stopBridges,waSettingsPending,freshBridges}=createWaBridge({DATA,homeOf:a=>homeOfAg(a),envParse});
+const {psList,stopBridges,waSettingsPending,freshBridges,bridgeOf}=createWaBridge({DATA,homeOf:a=>homeOfAg(a),envParse}),waGroups=createWaGroups({bridgeOf,envOf});
 /* Channel checks. "Check connection" asks the engine fresh and, for WhatsApp, also looks for its running bridge.
    Every 2 hours (live app) every agent's channels are checked the same way; a logged-out or failing one is listed
    in /ui/channels/attention, which the app shows as a pop-up with Link again / Remove. */
@@ -1671,7 +1671,7 @@ const memWatch=createMemWatch({DATA,HOME:homedir(),HERMES_HOME,sessions:a=>engin
  tell:async text=>{noteSys('memory',text.split('\n')[0]);await ownerSend(text,'telegram')}});
 if(LIVE_APP){setTimeout(()=>memWatch.tick().catch(e=>console.warn('memory watch',e.message)),90e3).unref();setInterval(()=>memWatch.tick().catch(e=>console.warn('memory watch',e.message)),120e3).unref()}
 // 7 Nov 2026: Health tells nobody; the agent fixes its own problem first (healthFix), then it is filed for the fixer (issues.mjs)
-const health=createAgentHealth({pluginLine:a=>pluginSync.line(a),DATA,HERMES_HOME,bottlenecks,postingLine:a=>postingLimits.line(a),quiet:alertQuiet,fixFirst:(a,x)=>healthFix(a,x),fileIssue:o=>issues.file(o),healthGone:k=>issues.healthGone(k),
+const health=createAgentHealth({waGroups,pluginLine:a=>pluginSync.line(a),DATA,HERMES_HOME,bottlenecks,postingLine:a=>postingLimits.line(a),quiet:alertQuiet,fixFirst:(a,x)=>healthFix(a,x),fileIssue:o=>issues.file(o),healthGone:k=>issues.healthGone(k),
  // plain-code live checks (no model): the customer tools of each Kirimdev agent answer tools/list on the local route
  kirimdevAgents:async()=>Object.keys(await kirimdev.lines().catch(()=>({}))),
  customerTools:async a=>{const r=await fetch('http://127.0.0.1:'+PORT+'/mcp/customer/'+encodeURIComponent(a),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'}),signal:AbortSignal.timeout(10000)});const j=await r.json().catch(()=>null);return Array.isArray(j?.result?.tools)?j.result.tools.length:null},python:enginePython,link:PUBLIC_URL+'/#/system/health',
@@ -2331,7 +2331,7 @@ async function openBrowser(res,agent){
 
 /* ---------- routes ---------- */
 const LOCAL_KEY=await localKey(DATA).catch(e=>{console.warn('local owner key:',e.message);return null});   // DATA/local-owner.key, mode 600, kept across restarts
-const notifyToolsRoutes=createNotifyToolsRoutes({DASH,DASH_TOKEN,MCP_OAUTH_BASE,NAMES,OWN_SETTINGS,PUBLIC_URL,accessAsk,addMcpByUrl,adminTier,agentAccess,agentAds,appSettings,appsOff,askBrowser,askSecret,bottlenecks,chatHistory,closeSolvedSignins,code,codeAgents,codeAsk,conflicts,connAccounts,googleTools,instructions,issues,keysId,kirimdev,labels,lockedAgent,nameThing,optins,originOf,pausedLoad,platformsCached,postingLimits,questions,readBody,reconnectAsked,reconnectOne,relay,relayKeys,restartGateway,restartLater,schedules,screens,secretAccess,secretDir,secretHow,secretLinks,send,sharing,slackClientFor,slackc,startSignin,teamGroups,users,versions,whyOf});
+const notifyToolsRoutes=createNotifyToolsRoutes({DASH,DASH_TOKEN,MCP_OAUTH_BASE,NAMES,OWN_SETTINGS,PUBLIC_URL,accessAsk,addMcpByUrl,adminTier,agentAccess,agentAds,appSettings,appsOff,askBrowser,askSecret,bottlenecks,chatHistory,closeSolvedSignins,code,codeAgents,codeAsk,conflicts,connAccounts,googleTools,instructions,issues,keysId,kirimdev,labels,lockedAgent,nameThing,optins,originOf,pausedLoad,platformsCached,postingLimits,questions,readBody,reconnectAsked,reconnectOne,relay,relayKeys,restartGateway,restartLater,schedules,screens,secretAccess,secretDir,secretHow,secretLinks,send,sharing,slackClientFor,slackc,startSignin,teamGroups,users,versions,waGroups,whyOf});
 const codeDeviceRoutes=createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefaults,agentModel,code,codeAgent,codeAgents,codeAsk,codeBridge,codeOnline,codeProvName,codeRuns,displayName,googleContext,isTestAgent,listAgents,listAllProfiles,live,liveEnd,liveStart,longFetch,readBody,runOwner,security,send,sign,teamFolders,usage,users});
 const channelsRoutes=createChannelsRoutes({ADDED_FILE,DASH,DASH_TOKEN,HERMES_HOME,NAMES,PERSON_HELP,approvePerson,attention:{get t(){return attention.t},set t(v){attention.t=v}},channelAttention,checkChannel,editAdded,envQueue,links,listAllProfiles,pairingDir,pausedLoad,pausedSave,personId,platCache,platformsCached,readBody,relay,restartGateway,samePerson,send,stopBridges,syncNotifyTool,users,waLinking,waMapping,waPrepOff});
 const healthRoutes=createHealthRoutes({agentGraph,agentMemory,agentName,chatHistory,cloudFixer,codeChanges,effView,escalations,health,issues,listAgents,listAllProfiles,memWatch,needCtx,ownerSend,questions,readBody,relay,resume,send,teamSettings,usage,users});
