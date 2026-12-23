@@ -39,11 +39,18 @@ export const failedText = error => { const c = causeOf(error), s = String(error 
 // run a schedule again from any of these buttons: data-job="<agent>|<id>"
 export const runAgain = (A, b) => { const [a, id] = b.dataset.job.split('|'); return A.act(b, () => A.h(`/cron/jobs/${encodeURIComponent(id)}/trigger`, a, { body: {} }), 'It runs again now. The result goes where it always goes.'); };
 
+// where the repairs live, so every page's button opens the thing itself: Replace Key (a panel on the page you are on, key-panel.js),
+// an AI account's sign-in panel, a connection's own panel, and the errors of one agent's log
+export const keyFix = (A, agent, error = '', job = '') => ({ label: 'Replace Key', href: A.href('system', 'keys', agent, 'replace'), attrs: `data-replace="${esc(agent)}" data-why="${esc(String(error || '').slice(0, 400))}"${job ? ` data-again="${esc(agent + '|' + job)}"` : ''}` });
+export const accountHref = (A, id) => A.href('models', 'accounts', 'signin', id);
+export const loginHref = (A, id) => (id ? A.href('abilities', 'logins', 'open', id) : A.href('abilities', 'logins'));
+export const logHref = (A, id) => A.href('system', 'logs', id, 'errors');
+
 // the repair of a failed schedule: { label, href } or { label, act, attrs }
 export function scheduleFix(A, agent, id, error) {
   const c = causeOf(error), again = { label: 'Run Again', act: 'nd-run', attrs: `data-job="${esc(agent + '|' + id)}"` };
-  if (c === 'key' && A.can('system/keys')) return [{ label: 'Replace Key', href: A.href('system', 'keys', agent, 'replace') }, again];
-  if (c === 'signin' && AI.test(error) && A.can('models')) return [{ label: 'Sign In Again', href: A.href('models') }, again];
+  if (c === 'key' && A.can('system/keys')) return [keyFix(A, agent, error, id), again];
+  if (c === 'signin' && AI.test(error) && A.can('models')) return [{ label: 'Sign In Again', href: accountHref(A) }, again];
   if (c === 'signin' && A.can('abilities/logins')) return [{ label: 'Sign In Again', href: A.href('abilities', 'logins') }, again];
   return [again];
 }
@@ -64,7 +71,7 @@ function needOf(A, id, { eng, health, setup, setupSay }) {
   const more = n => (n > 0 && A.isAdmin() ? ` ${cap(wordsLow(n))} more ${n === 1 ? 'problem is' : 'problems are'} on Health.` : '');
   if (s.needs && !s.run) {
     if (!eng) return { tag: 'Not answering', tone: 'neg', say: 'It does not answer.', fix: { label: 'Try Again', act: 'nd-ask', attrs: `data-retry="${esc(id)}"` } };
-    if (s.label === 'Could not start') return { tag: s.label, tone: 'neg', say: 'It cannot start, so nobody can chat with it. Its log says why.' + more(probs.length), fix: A.can('system/logs') ? { label: 'Open the Log', href: A.href('system', 'logs', id) } : null };
+    if (s.label === 'Could not start') return { tag: s.label, tone: 'neg', say: 'It cannot start, so nobody can chat with it. Its log says why.' + more(probs.length), fix: A.can('system/logs') ? { label: 'Open the Log', href: logHref(A, id) } : null };
     return { tag: s.label, tone: s.tone, say: 'It stopped responding. A restart usually sets it right.' + more(probs.length), fix: restart(A, id) };
   }
   if ((setup?.failed || []).length) return { tag: 'Setup not finished', tone: 'cau', say: setupSay, fix: { label: 'Finish Setup', act: 'nd-finish', attrs: `data-finish="${esc(id)}"` } };

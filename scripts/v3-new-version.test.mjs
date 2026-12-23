@@ -42,7 +42,7 @@ test('each agent says why it needs you, with one repair', () => {
   assert.equal(d.tag, 'Schedule failed'); assert.equal(d.say, 'The weekly report failed today. ' + ERR); assert.equal(d.fix.label, 'Replace Key');
   const t = N.agentNeed(A, 'ads-bot', { eng: eng('degraded', { telegram: { state: 'disconnected' } }) });
   assert.equal(t.tag, 'Telegram is down'); assert.equal(t.fix.href, '#/channels/channels/add/telegram/ads-bot');
-  assert.equal(N.agentNeed(A, 'x', { eng: eng('startup_failed') }).fix.href, '#/system/logs/x');
+  assert.equal(N.agentNeed(A, 'x', { eng: eng('startup_failed') }).fix.href, '#/system/logs/x/errors');
   assert.equal(N.agentNeed(A, 'x', { eng: null }).fix.label, 'Try Again');
   assert.equal(N.agentNeed(A, 'x', { eng: eng('running', { telegram: { state: 'connected' } }), health: { problems: [] } }), null, 'a healthy agent needs nobody');
 });
@@ -125,4 +125,22 @@ test('Chat on a phone: the send arrow shows in dark mode and a message never cov
   const css = src('pages/chat.css');
   assert.match(css, /html\.dark \.cx-send\.dark \{ color: #0b1020; \}/);
   assert.match(css, /html\.cx-thread \.toasts \{ top: calc\(64px \+ env\(safe-area-inset-top\)\); bottom: auto; \}/);
+});
+
+test('Replace Key finds the key a failure means, and names it as Keys and secrets does', async () => {
+  const K = await import('../app/v3/pages/key-panel.js');
+  const g = { id: 'GOOGLE_SHEETS_API_KEY@1', name: 'GOOGLE_SHEETS_API_KEY', service: 'Google', status: 'rejected', agents: ['default', 'x'] }, h = { id: 'HUBSPOT_TOKEN@2', name: 'HUBSPOT_TOKEN', service: 'HubSpot', status: 'rejected', agents: ['default'] };
+  assert.equal(K.keyOf([g, h], 'default', ERR), g);
+  assert.equal(K.keyOf([g, h], 'x', 'The key was refused'), g, 'its only refused key');
+  assert.equal(K.keyOf([g, h], 'default', 'The key was refused'), null, 'two refused keys and no name: never a guess');
+  assert.equal(K.keyOf([{ ...g, status: 'works' }], 'default', ERR), null, 'a key that works is not replaced from here');
+  assert.equal(K.keyName(g), 'Google Sheets key'); assert.equal(K.keyName(h), 'HubSpot token');
+  assert.match(N.keyFix(A, 'default', ERR, 'a1').attrs, /data-replace="default".*data-again="default\|a1"/);
+});
+test('something that did not load says so once, in one sentence, with Try Again', async () => {
+  const U = await import('../app/v3/ui.js');
+  assert.equal(U.didNotLoad('the chats'), 'The chats did not load.'); assert.equal(U.didNotLoad('usage'), 'The usage did not load.');
+  assert.equal(U.didNotLoad('Kirimdev'), 'Kirimdev did not load.'); assert.equal(U.didNotLoad('this schedule'), 'This schedule did not load.');
+  assert.match(U.failBox('the chats', new Error('No answer')), /No answer\. Check the connection[\s\S]*data-retry[\s\S]*Try Again/);
+  assert.match(src('app.js'), /const failHtml = failBox;/, 'one card for every page');
 });

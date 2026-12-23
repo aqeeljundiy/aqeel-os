@@ -560,3 +560,10 @@ export async function startFrame() {
   // chats that wait for your answer count on Chat on every page, not only after Chat was opened
   if (A.can('chat')) poll('chatnow', async () => { const m = await import('./pages/needs.js'); await m.chatsNow(A); }, 30000, 500);
 }
+
+// Replace Key opens its panel on the page you are on (pages/key-panel.js); its address, Keys and secrets, is where it leads when
+// the key is not known, or in a new tab. Caught before the link itself, so every page's button works without wiring it
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[data-replace]'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey || !A.isAdmin()) return;
+  e.preventDefault(); e.stopPropagation(); import('./pages/key-panel.js').then(m => m.openKey(A, a));
+}, true);

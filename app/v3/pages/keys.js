@@ -17,7 +17,7 @@ const ST = { works: ['Works', 'pos'], rejected: ['Rejected', 'neg'], unknown: ['
 const stOf = x => x && (x.status === 'rejected' && /expired/i.test(x.detail || '') ? ['Expired', 'neg'] : ST[x.status]);
 // the friendly name leads; the raw env name stays small under it, for whoever needs to type it
 const BRAND = { OPENAI: 'OpenAI', OPENROUTER: 'OpenRouter', ELEVENLABS: 'ElevenLabs', FIRECRAWL: 'Firecrawl', BROWSERBASE: 'Browserbase', GITHUB: 'GitHub', HUBSPOT: 'HubSpot', META: 'Meta', ADS: 'ads', API: 'API', AWS: 'AWS', GOOGLE: 'Google', SHEETS: 'Sheets' };
-const nice = k => { const w = k.replace(/_(API_)?(KEY|TOKEN|SECRET)$/, '').split('_').filter(Boolean).map((x, i) => BRAND[x] || (i ? x.toLowerCase() : x[0] + x.slice(1).toLowerCase())).join(' ');
+export const nice = k => { const w = k.replace(/_(API_)?(KEY|TOKEN|SECRET)$/, '').split('_').filter(Boolean).map((x, i) => BRAND[x] || (i ? x.toLowerCase() : x[0] + x.slice(1).toLowerCase())).join(' ');
   return w + (/TOKEN$/.test(k) ? ' token' : ' key'); };
 const withKey = l => (/ (key|token)$/i.test(l) ? l : l + ' key');
 

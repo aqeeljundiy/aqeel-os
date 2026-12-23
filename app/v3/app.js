@@ -9,7 +9,7 @@ import { picOf, picTile } from './cues.js';
 import { pageStart, holdPage, pageLeave, forget } from './snap.js';
 import { icon, mark } from './icons.js';
 import { esc, initials, toneOf } from './fmt.js';
-import { wireSort, avatar, empty } from './ui.js';
+import { wireSort, avatar, empty, failBox } from './ui.js';
 import { initFrame, startFrame } from './frame.js';
 import { signinScreens } from './signin.js';
 
@@ -402,7 +402,7 @@ const noAgentHtml = () => {
   return `<div class="no-agent">${empty(m.canMake ? 'Create your agent.' : 'No agent is shared with you yet.', esc(hi + 'obody has shared an agent with you yet. ' + (m.canMake ? 'Make your own: give it a name and pick a model. It takes a minute.' : 'Ask an admin to share one. This page updates by itself.')), 'sparkle', null,
     (m.canMake ? `<a class="btn btn-dark" href="${A.href('agents', 'profiles', 'new')}">${icon('plus')}<span>Create Your Agent</span></a>` : '') + note)}</div>`;
 };
-const failHtml = (what, e) => `<div class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('warn')}</span><b>Could not load ${esc(what)}.</b><small>${esc(e?.message || 'The server did not answer.')} Check the connection, then try again.</small><button class="btn" type="button" data-retry>Try again</button></div></div>`;
+const failHtml = failBox;
 A.fail = failHtml;
 A.wire = el => { wireSort(el); };
 addEventListener('hashchange', render);
@@ -445,10 +445,10 @@ A.closeDrawer = () => {
 };
 
 // ---------- a yes-or-no question before something that cannot be undone; one-line and form prompts ----------
-A.confirm = ({ title, body = '', yes = 'Delete', no = 'Keep', danger = true }) => new Promise(done => {
+A.confirm = ({ title, body = '', list = [], yes = 'Delete', no = 'Cancel', danger = true }) => new Promise(done => {
   const scrim = document.createElement('div'); scrim.className = 'scrim top';
   const box = document.createElement('div'); box.className = 'dialog'; box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-label', title);
-  box.innerHTML = `<h3>${esc(title)}</h3>${body ? `<p>${esc(body)}</p>` : ''}<div class="dialog-acts"><button class="btn" type="button" data-no>${esc(no)}</button><button class="btn ${danger ? 'btn-danger' : 'btn-dark'}" type="button" data-yes>${esc(yes)}</button></div>`;
+  box.innerHTML = `<h3>${esc(title)}</h3>${body ? `<p>${esc(body)}</p>` : ''}${list.length ? `<ul class="dialog-list">${list.map(([ic, t]) => `<li>${icon(ic)}<span>${esc(t)}</span></li>`).join('')}</ul>` : ''}<div class="dialog-acts"><button class="btn" type="button" data-no>${esc(no)}</button><button class="btn ${danger ? 'btn-danger' : 'btn-dark'}" type="button" data-yes>${esc(yes)}</button></div>`;
   const end = v => { scrim.remove(); box.remove(); removeEventListener('keydown', key, true); done(v); };
   const key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(false); } };
   addEventListener('keydown', key, true);
@@ -738,8 +738,8 @@ A.signOutAll = signOutAll;
 // restart every agent (old core.js restartGateway): the engine is shared, so all of them stop for about 25 seconds
 async function restartAll() {
   const s = await A.h('/status', 'default', { fresh: true }).catch(() => null);
-  const busy = s?.active_agents > 0 ? ` ${s.active_agents === 1 ? 'One agent is' : s.active_agents + ' agents are'} working; they finish first.` : '';
-  if (s?.gateway_running && !await A.confirm({ title: 'Restart all agents?', body: 'They share one engine, so each stops for about 25 seconds and its channels reconnect. Replies in progress finish first.' + busy, yes: 'Restart All', no: 'Cancel', danger: false })) return;
+  const busy = s?.active_agents > 0 ? ` ${s.active_agents === 1 ? 'One agent is' : s.active_agents + ' agents are'} working now.` : '';
+  if (s?.gateway_running && !await A.confirm({ title: 'Restart every agent?', body: 'It takes about 25 seconds. The schedules then start on time again.', list: [['chat', 'Replies in progress finish first.' + busy], ['phone', 'Chats and channels stop for that time, then reconnect by themselves.'], ['updown', 'Every engine stops and starts again.']], yes: 'Restart All', danger: false })) return;
   const r = await A.act(null, () => A.ui('/gateway/restart', { body: {} })); if (r === undefined) return;
   const n = r?.waiting || 0;
   A.toast(n ? `Restarting as soon as ${n === 1 ? 'the reply in progress finishes' : n + ' replies in progress finish'}.` : 'Restarting the agents. They are back in about 25 seconds.');
