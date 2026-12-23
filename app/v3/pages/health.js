@@ -107,7 +107,7 @@ export async function render(A, r, el) {
     if (rowsNeed[0]) rowsNeed[0].acts = darkOne(rowsNeed[0].acts);
     quietBar(rowsNeed.length > 0);
 
-    const fixing = a => items.some(i => RUN.includes(i.state) && agentOf(A, i) === a.agent);
+    const fixing = a => fx.on && items.some(i => RUN.includes(i.state) && agentOf(A, i) === a.agent);
     const agCard = box('Your agents', agents.length ? (ph ? `<div class="rows sy-agrows">${agents.map(a => {
       const l = a.ok ? [] : agentLines(a);
       return (l.length ? l : [null]).map((n, k) => prow({ pic: k ? '<span class="sy-nopic"></span>' : A.av(a.agent, 32), name: k ? '' : `<a href="${A.href('agents', a.agent)}">${esc(a.name)}</a>`, tag: k ? tag(n.tag, n.tone) : stateOf(a, n), lines: n ? [esc(!k && fixing(a) ? `${dot(n.say)} The fixer is working on it.` : alone(n.say))] : [], acts: n ? fixBtn(n.fix) : '', attrs: `data-go="${esc(a.agent)}"` })).join('');

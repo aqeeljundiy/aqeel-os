@@ -42,7 +42,7 @@ export function wireMenus(A, root, items) {
 export const LV = /^(\d{4}-\d{2}-\d{2}[ T])?(\d{2}:\d{2}:\d{2})[,.\d]*\s+(?:-\s+)?(DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL|FATAL)\s+(?:-\s+)?([\w.\-]+)?(?::|\s+-)?\s*(.*)$/;
 export function logLine(l) {
   const m = LV.exec(l);
-  if (!m) return `<div class="sy-ll"><span class="sy-lm">${esc(l)}</span></div>`;
+  if (!m) return `<div class="sy-ll one"><span class="sy-lm">${esc(l)}</span></div>`;
   const lv = m[3], tone = /ERROR|CRITICAL|FATAL/.test(lv) ? 'e' : /WARN/.test(lv) ? 'w' : lv === 'DEBUG' ? 'd' : '';
   return `<div class="sy-ll${tone ? ' ' + tone : ''}"><span class="sy-lt">${m[2]}</span><span class="sy-lv">${lv === 'WARNING' ? 'WARN' : lv}</span><span class="sy-lc">${esc((m[4] || '').split('.').pop())}</span><span class="sy-lm">${esc(alone(m[5]))}</span></div>`;
 }

@@ -50,8 +50,10 @@ const PL = { telegram: 'Telegram', whatsapp: 'WhatsApp', slack: 'Slack', discord
 export const platformName = k => PL[k] || cap(String(k).replace(/[_-]+/g, ' '));
 // "its Telegram", "its Telegram and Slack"
 const listOff = l => 'its ' + (l.length < 2 ? l[0] : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]);
+// one shared engine lists the other agents' channels as well ("ops:telegram"); each of those is told by its own agent
+export const ownPlatforms = st => Object.entries(st?.gateway_platforms || st?.platforms || {}).filter(([k]) => !k.includes(':'));
 export function channels(st) {
-  const p = Object.entries(st?.gateway_platforms || st?.platforms || {});
+  const p = ownPlatforms(st);
   const on = p.filter(([, v]) => (v?.state || v) === 'connected').map(([k]) => platformName(k));
   const off = p.filter(([, v]) => (v?.state || v) !== 'connected').map(([k]) => platformName(k));
   return { on, off };

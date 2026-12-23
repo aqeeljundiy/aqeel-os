@@ -258,3 +258,11 @@ label.md-pick-r > span { flex: 1; }
   /* these are 44 px themselves, so the larger tap area around a small button is not needed */
   .page:has(> .md-tabs) :is(.btn-sm, .txtbtn)::after { content: none; }
 }
+/* the priority list beside the limits is narrow on a computer too: the model goes under the name, so a name and its address keep their line */
+.md-list { container: mdlist / inline-size; }
+@media (min-width: 641px) {
+  @container mdlist (max-width: 760px) {
+    .md-row { grid-template-columns: 16px 16px minmax(0, 1fr) 104px 96px 32px; row-gap: 4px; }
+    .md-row > .md-mbtn, .md-row > span:nth-child(4) { grid-column: 3; grid-row: 2; justify-self: start; margin-left: 44px; }
+  }
+}

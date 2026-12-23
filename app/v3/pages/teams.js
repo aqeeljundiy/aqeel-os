@@ -30,7 +30,7 @@ export async function render(A, r, el) {
   const draw = () => {
     const T = D.teams || [], o = D.owner || {}, al = D.alerts || {}, ch = D.channels.find(c => c.id === al.channel);
     const Y = youOf(A, D);
-    const covered = new Set(T.flatMap(t => t.agents || [])), all = D.agents.length;
+    const covered = new Set(T.flatMap(t => t.agents || [])), all = new Set([...D.agents.map(a => a.id), ...covered]).size;
     const title = !T.length ? 'No teams yet' : `${plural(T.length, 'team')} ${T.length === 1 ? 'shares' : 'share'} ${covered.size === all ? 'the ' + all : `${covered.size} of the ${all}`} agents`;
     const on = al.channel ? ` on ${(ch?.name || al.channel).replace(/ \(main\)$/, '')}` : '', line = !T.length ? `Every alert reaches ${Y.you}${on}` : on ? `Alerts reach ${Y.you}${on}` : '';
     const how = `A team looks after some agents. When a fix for one of them needs a person, the team’s contact hears it; everything else reaches ${Y.you}.`;

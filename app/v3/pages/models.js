@@ -91,6 +91,12 @@ export function sources(d, claudeModels = [], me = null) {
 }
 // what is wrong with an account that cannot answer: its key (Replace Key) or its sign-in (Sign In Again)
 export const isKey = s => s.status === 'rejected' || s.status === 'credit';
+// "This week’s limit resets Fri at 05:00": a clock alone said nothing about a reset days away
+export function resetSay(w, now = Date.now()) {
+  const d = new Date(typeof w.resets === 'number' && w.resets < 1e12 ? w.resets * 1000 : w.resets), day = x => new Date(x).setHours(0, 0, 0, 0), days = Math.round((day(d) - day(now)) / 864e5);
+  const what = /^this week/i.test(w.label) ? w.label.replace(/^this week,? ?/i, 'This week’s ').trim() : 'The ' + w.label.toLowerCase().replace(/ \(.*\)/, '');
+  return `${what} limit resets ${days <= 0 ? '' : days === 1 ? 'tomorrow ' : days < 7 ? d.toLocaleDateString('en-GB', { weekday: 'long' }) + ' ' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' '}at ${clock(d)}`;
+}
 export const nameShort = s => sentenceName(s.short || s.name);
 // the line under an account's name: its address, else the provider when the name does not say it already
 const under = s => s.mail || (s.sub && s.kind !== 'claude' && sentenceName(s.sub) !== nameShort(s) ? s.sub : '');
@@ -196,7 +202,7 @@ async function accountsTab({ A, r, el, tabs }) {
       const u = usedBy(s.key), out = !s.ok;
       // the repair itself stands once, on top of the page; the card says what is missing
       const body = out ? (isKey(s) ? '' : '<p class="md-why">Sign it in again to use this account and see its limits</p>')
-        : s.windows.length ? `<div class="md-meters">${s.windows.map(w => `<div class="meter"><div class="meter-top"><span>${esc(w.label)}</span><span class="num">${w.used}%</span></div><span class="meter-bar" data-tone="${w.used >= 90 ? 'neg' : w.used >= 80 ? 'cau' : 'blue'}"><i style="--f:${Math.max(0.01, Math.min(1, w.used / 100))}"></i></span></div>`).join('')}</div>${s.windows[0].resets ? `<p class="md-why">The ${esc(s.windows[0].label.toLowerCase().replace(/ \(.*\)/, ''))} limit resets at ${esc(clock(s.windows[0].resets))}</p>` : ''}`
+        : s.windows.length ? `<div class="md-meters">${s.windows.map(w => `<div class="meter"><div class="meter-top"><span>${esc(w.label)}</span><span class="num">${w.used}%</span></div><span class="meter-bar" data-tone="${w.used >= 90 ? 'neg' : w.used >= 80 ? 'cau' : 'blue'}"><i style="--f:${Math.max(0.01, Math.min(1, w.used / 100))}"></i></span></div>`).join('')}</div>${s.windows[0].resets ? `<p class="md-why">${esc(resetSay(s.windows[0]))}</p>` : ''}`
           : `<p class="md-why">${esc(s.note || (s.kind === 'key' ? 'This provider does not report limits, so the key is used in your order' : 'Its limits show after its first check'))}</p>`;
       return `<section class="card md-acct"><div class="md-acct-h">${mark(s, 32)}<span class="two"><span>${esc(nameShort(s))}</span>${s.mail ? `<small>${esc(s.mail)}</small>` : ''}<small>${esc(who(s))}</small></span>${s.ok && !(s.used >= 80) ? '' : stateTag(s)}<button class="icbtn" type="button" data-menu="${esc(s.key)}" aria-label="More for ${esc(s.name)}">${icon('more')}</button></div>${body}${(s.details || []).map(x => `<p class="md-why">${esc(x)}</p>`).join('')}</section>`;
     };

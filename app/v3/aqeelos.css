@@ -423,7 +423,7 @@ a.stat:hover { background: var(--sunk); }
 /* tables: only rows that open something point and light up */
 .tbl tbody tr:not([tabindex]):not([data-open]) { cursor: default; }
 .tbl tbody tr:not([tabindex]):not([data-open]):not(.on):hover { background: transparent; }
-.tbl td:has(> .two) { width: 100%; max-width: 0; min-width: 180px; padding-top: 8px; padding-bottom: 8px; }
+.tbl td:has(> .two), .tbl td:has(> .with-pic > .two) { width: 100%; max-width: 0; min-width: 180px; padding-top: 8px; padding-bottom: 8px; }
 .tbl td.wrap { white-space: normal; min-width: 200px; padding-top: 8px; padding-bottom: 8px; }
 .tbl tr.total td { font-weight: 500; border-top: 1px solid var(--ring2); }
 .tbl th[data-sort], .tbl th[data-key] { cursor: pointer; user-select: none; transition: color .15s; }

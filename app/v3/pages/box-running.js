@@ -9,7 +9,7 @@
 import { esc, words } from '../fmt.js';
 import { brandLogo } from '../cues.js';
 import { head, card, btn, icbtn, tag, two, table } from '../ui.js';
-import { gb, settle, bad, statuses, agentState, stateTag, channels, needCount, banner, cap, follow, job, loading, memberLock, listWords, ring } from './box-lib.js';
+import { gb, settle, bad, statuses, agentState, stateTag, channels, ownPlatforms, needCount, banner, cap, follow, job, loading, memberLock, listWords, ring } from './box-lib.js';
 import { needRows, agentRows, startReasons, scheduleRows, jobsOf, downTitle, wireNeeds, startAgent, restartAgents } from './box-needs.js';
 import { failedNow } from './needs.js';
 
@@ -41,7 +41,7 @@ export async function render(A, r, el) {
     const rows = others.map(a => {
       const s = st[a], k = agentState(s), ch = channels(s);
       // round 9: each channel's app logo before the names
-      const pl = Object.entries(s?.gateway_platforms || s?.platforms || {}), lg = on => pl.filter(([, v]) => ((v?.state || v) === 'connected') === on).map(([p]) => brandLogo(p, 16, false).replace('role="img"', 'aria-hidden="true"')).join('');
+      const pl = ownPlatforms(s), lg = on => pl.filter(([, v]) => ((v?.state || v) === 'connected') === on).map(([p]) => brandLogo(p, 16, false).replace('role="img"', 'aria-hidden="true"')).join('');
       const chan = k.busy && k.label === 'Starting' ? (ch.off.length + ch.on.length ? `<span class="bx-chs"><span class="bx-lgs">${lg(true)}${lg(false)}</span><span class="two"><span>${esc(cap(listWords([...ch.on, ...ch.off])))}</span><small>Waiting to start</small></span></span>` : 'Waiting to start')
           : !k.run ? 'Stopped'
             : ch.off.length ? `<span class="bx-chs bx-off"><span class="bx-lgs">${lg(false)}</span><span>${esc(listWords(ch.off))} offline</span></span>` : ch.on.length ? `<span class="bx-chs"><span class="bx-lgs">${lg(true)}</span><span>${esc(cap(listWords(ch.on)))}</span></span>` : 'No channels';

@@ -25,7 +25,7 @@ export async function readNotes(A, id, file) {
 export function setupWords(failed) {
   const f = (failed || []).map(String).filter(Boolean);
   if (!f.length) return 'A step did not finish. Press Finish Setup to try again.';
-  const plain = f.slice(0, 2).map(t => /AdmissionRefused|changed since this selection was read/i.test(t) ? 'The engine changed its plugin list while this agent was being set up'
+  const plain = f.slice(0, 2).map(t => /AdmissionRefused|changed since this selection was read/i.test(t) ? 'The engine changed its plugin list while this agent was being set up.'
     : /[\w.]+(Error|Exception|Refused):|Traceback|hermes_cli\./.test(t) ? 'A setup step failed inside the engine.' : t.replace(/\s*\.?$/, '.'));
   return [...new Set(plain)].join(' ') + ' Press Finish Setup to try again.';
 }
@@ -129,7 +129,7 @@ async function list(A, r, el) {
     `<span class="who">${A.av(x.id, 24, RING[x.st[1]] || '')}<span class="two"><span>${esc(A.agentName(x.id))}${x.need && t ? `<span class="ag-role">${esc(t)}</span>` : ''}</span>${x.need || t ? `<small${x.need ? ' class="nd-why"' : ''}>${esc(alone(x.need?.say || t))}</small>` : ''}</span></span>`,
     esc(ownerName(x)), `<span class="ag-st">${stHtml(x)}</span>`,
     `<span class="nd-acts"><span class="ag-rt">${retry(x)}</span>${btn('Chat', { icon: 'chat', kind: 'ghost', href: A.href('chat', x.id), cls: 'btn-sm' })}${fix(x, 'btn-sm ag-fix')}</span>`] }; }));
-  const subLine = x => [A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''), (ownerLine(x) === 'Yours' ? 'yours' : 'belongs to ' + ownerName(x))].filter(Boolean).join(', ');
+  const subLine = x => [A.agentTitle(x.id) || (x.id === 'default' ? 'Main agent' : ''), (ownerLine(x) === 'Yours' ? 'yours' : 'belongs to ' + ownerName(x))].filter(Boolean).join(', ').replace(/^[a-z]/, c => c.toUpperCase());
   const chev = x => x.st === NOANS ? retry(x, true) : icon('right', 'ag-chev');
 
   // an agent that cannot work on its own yet is told once, quietly, at the foot: it stops nobody today
