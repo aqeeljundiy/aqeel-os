@@ -30,7 +30,7 @@
 
 /* the parts of the box: icon, name, its state, a tag, a chevron */
 .bx-parts { display: flex; flex-direction: column; }
-.bx-part { display: grid; grid-template-columns: 20px 140px minmax(0, 1fr) auto 16px; align-items: center; gap: 12px; min-height: 48px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; transition: background-color .15s; }
+.bx-part { display: grid; grid-template-columns: 20px 160px minmax(0, 1fr) auto 16px; align-items: center; gap: 12px; min-height: 48px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; transition: background-color .15s; }
 .bx-part:first-child { border-top: 0; }
 .bx-part:last-child { border-radius: 0 0 var(--r-card) var(--r-card); }
 .bx-part:hover { background: var(--sunk); }
@@ -122,12 +122,15 @@
 /* tablets and phones */
 @container page (max-width: 720px) {
   .bx-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .bx-part { grid-template-columns: 20px minmax(0, 1fr) auto 16px; }
-  .bx-part .bx-say { display: none; }
+  /* 23 Dec 2026: the state stands under the name (it was hidden here, so a phone never said what a tag was about) */
+  .bx-part { grid-template-columns: 20px minmax(0, 1fr) auto 16px; gap: 0 12px; }
+  .bx-part > .bx-name { align-self: end; }
+  .bx-part > .bx-say { grid-column: 2; grid-row: 2; align-self: start; white-space: normal; font-size: 13px; line-height: 18px; }
+  .bx-part > .ic, .bx-part > .bx-tg { grid-row: 1 / span 2; }
 }
 @media (max-width: 640px) {
   .bx-row { padding: 12px 16px; }
-  .bx-part { min-height: 56px; }
+  .bx-part { min-height: 64px; font-size: 14px; }
   .bx-facts > div { min-height: 44px; align-items: center; }
   .bx-in input { height: 44px; font-size: 16px; }
   .bx-out { min-height: 240px; max-height: 50dvh; }
@@ -229,3 +232,38 @@
 .bx-chs { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .bx-lgs { display: inline-flex; gap: 4px; flex: none; }
 .bx-lgs:empty { display: none; }
+
+/* ---------- the new version (boards "05 Before and After", section AI box, approved 23 Dec 2026) ---------- */
+/* the problem card: an agent's picture carries its own ring, so it stands 4 px in from where a plain icon stands */
+.bx-pic { margin: 4px; display: inline-flex; flex: none; }
+.bx-need .bx-pic + .two { margin-left: -4px; }
+.bx-need:has(.bx-pic) .nd-ic { margin: 0 4px; }
+.bx-need:has(.bx-pic) .nd-ic + .two { margin-left: -4px; }
+/* a page or a card that loads: the mark and what is read */
+.pre-card.bx-load { gap: 16px; padding: 96px 24px; font-size: 13px; color: var(--ink2); }
+/* the figures: what each one means stays readable */
+.bx-stats .stat .sub { white-space: normal; }
+/* About this box, full width: its facts in three columns */
+.bx-about .bx-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 32px; padding: 0 16px; }
+.bx-about .bx-facts > div { padding: 8px 0; border-top: 0; }
+.bx-about .bx-facts > div:nth-child(n+4) { border-top: 1px solid var(--line); }
+@container page (max-width: 720px) { .bx-about .bx-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bx-about .bx-facts > div:nth-child(n+3) { border-top: 1px solid var(--line); } }
+/* the figures of a phone, three folds in one card */
+.bx-folds > .fold { border-radius: 0; box-shadow: none; background: transparent; }
+.bx-folds > .fold + .fold { border-top: 1px solid var(--line); }
+.bx-folds > .fold[open] > summary { border-radius: 0; box-shadow: none; }
+.bx-folds .fold-body { padding: 0 16px 16px; }
+.bx-folds .fold-body .bx-pad { padding: 0; }
+.bx-folds .fold-body .bx-facts > div { padding: 8px 0; }
+.bx-folds .bx-open, .bx-folds .fold[open] .bx-shut { display: none; }
+.bx-folds .fold[open] .bx-open { display: inline; }
+.bx-again { padding-top: 12px; border-top: 1px solid var(--line); }
+@media (max-width: 640px) {
+  .bx-stats .stat .k { flex: none; }
+  .bx-stats .stat .sub { display: block; font-size: 12px; line-height: 16px; }
+  .bx-need .nd-acts { flex-wrap: wrap; }
+  .bx-need .nd-acts .btn { padding: 0 8px; }
+  .bx-need .nd-acts .bx-first { order: -1; }
+  .bx-need .nd-acts .bx-last-act { order: 1; }
+  .bx-again .btn { height: 44px; }
+}

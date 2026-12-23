@@ -4,7 +4,7 @@
 // lock shown to members. Every page of the section loads box.css through A.css('box').
 import { icon } from '../icons.js';
 import { esc, t, dm, clock, words, wordsLow, listWords } from '../fmt.js';
-import { tag, empty, btn, icbtn } from '../ui.js';
+import { head, tag, empty, btn, icbtn, preMark } from '../ui.js';
 
 export const GB = 1024 ** 3;
 const one = v => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
@@ -17,6 +17,9 @@ const day0 = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getT
 export const daysAgo = v => Math.round((day0(Date.now()) - day0(t(v))) / 864e5);
 // "03:00 today", "yesterday at 03:00", "12 Dec at 03:00"
 export const relAt = v => { const n = daysAgo(v); return n <= 0 ? clock(v) + ' today' : n === 1 ? 'yesterday at ' + clock(v) : dayAt(v); };
+const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+// "Tuesday 22 December", the way a headline and a list of days say it
+export const dayLong = v => { const d = new Date(t(v)); return isFinite(d) ? `${DAY[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}` : ''; };
 export const took = s => (s >= 120 ? Math.round(s / 60) + ' min' : Math.round(s) + ' s');
 export const cap = s => String(s || '').replace(/^./, c => c.toUpperCase());
 export { words, wordsLow, listWords };
@@ -137,6 +140,10 @@ export async function job(A, slot, title, path, body = {}, done) {
 export const skel = (n = 2) => `<div class="head"><span class="sk" style="width:min(440px,80%);height:24px"></span><span class="sk" style="width:min(620px,90%)"></span></div>`
   + `<div class="${n > 1 ? 'wide-l' : ''}">${Array.from({ length: n }, () => `<div class="card"><div class="card-head"><span class="sk" style="width:30%"></span></div><div class="card-body"><div class="sk-lines">${'<span class="sk" style="width:70%"></span><span class="sk" style="width:55%"></span><span class="sk" style="width:82%"></span><span class="sk" style="width:64%"></span>'}</div></div></div>`).join('')}</div>`;
 
+// a page that loads (one look for loading, approved 23 Dec 2026): its name stays, the aqeelOS mark and what is read stand in one card.
+// The hidden .sk and data-loading tell snap.js the page is not drawn yet, so the page you saw last still shows first
+export const loading = (title, say) => head(esc(title)) + `<section class="card"><div class="pre-card bx-load" data-loading role="status">${preMark(56)}<span>${esc(say)}</span><span class="sk" style="display:none"></span></div></section>`;
+
 // a call that never throws: its value, or { err } with what went wrong
 export const settle = p => Promise.resolve(p).then(v => v ?? {}, err => ({ err }));
 export const bad = v => !v || !!v.err;
@@ -150,5 +157,7 @@ export const strip = html => `<div class="bx-stats">${html}</div>`;
 export const barBtn = (A, label, o = {}) => btn(label, { ...o, attrs: [o.attrs, o.main ? 'data-main' : ''].filter(Boolean).join(' ') });
 // a loopback address is the dev machine, never the box: callers fall back to the box's own name
 export const loop = h => !h || /^(localhost|127\.|0\.0\.0\.0|::1|\[::1\])/i.test(String(h));
+// why a page or a check failed, as one sentence: an error of the server's own is said as that, never as its bare words
+export const whyFailed = (e, who = 'The server') => { const m = String(e?.message || e || '').trim(); return !m ? `${who} did not answer.` : /^(server error|internal server error|bad gateway|the server answered \d+)\b/i.test(m) ? `${who} answered with an error.` : m.replace(/[.!?]?$/, '.'); };
 // a server's error in plain words: never a bare "Not Found" or a status code
 export const plainErr = (e, what = 'It') => { const m = String(e?.message || e || ''); return !m || /^(not found|internal server error|bad gateway|forbidden)\.?$/i.test(m.trim()) || /^\d{3}\b/.test(m) ? `${what} did not answer. Try again in a minute.` : m.replace(/\s*\(\d{3,4}\)/g, ''); };
