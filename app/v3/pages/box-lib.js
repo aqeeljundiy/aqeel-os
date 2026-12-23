@@ -136,10 +136,6 @@ export async function job(A, slot, title, path, body = {}, done) {
   A.toast(title.replace(/\.$/, '') + ', done.'); done && done(true); return null;
 }
 
-// grey lines while a page loads, in the page's own shape
-export const skel = (n = 2) => `<div class="head"><span class="sk" style="width:min(440px,80%);height:24px"></span><span class="sk" style="width:min(620px,90%)"></span></div>`
-  + `<div class="${n > 1 ? 'wide-l' : ''}">${Array.from({ length: n }, () => `<div class="card"><div class="card-head"><span class="sk" style="width:30%"></span></div><div class="card-body"><div class="sk-lines">${'<span class="sk" style="width:70%"></span><span class="sk" style="width:55%"></span><span class="sk" style="width:82%"></span><span class="sk" style="width:64%"></span>'}</div></div></div>`).join('')}</div>`;
-
 // a page that loads (one look for loading, approved 23 Dec 2026): its name stays, the aqeelOS mark and what is read stand in one card.
 // The hidden .sk and data-loading tell snap.js the page is not drawn yet, so the page you saw last still shows first
 export const loading = (title, say) => head(esc(title)) + `<section class="card"><div class="pre-card bx-load" data-loading role="status">${preMark(56)}<span>${esc(say)}</span><span class="sk" style="display:none"></span></div></section>`;
@@ -158,6 +154,6 @@ export const barBtn = (A, label, o = {}) => btn(label, { ...o, attrs: [o.attrs, 
 // a loopback address is the dev machine, never the box: callers fall back to the box's own name
 export const loop = h => !h || /^(localhost|127\.|0\.0\.0\.0|::1|\[::1\])/i.test(String(h));
 // why a page or a check failed, as one sentence: an error of the server's own is said as that, never as its bare words
-export const whyFailed = (e, who = 'The server') => { const m = String(e?.message || e || '').trim(); return !m ? `${who} did not answer.` : /^(server error|internal server error|bad gateway|the server answered \d+)\b/i.test(m) ? `${who} answered with an error.` : m.replace(/[.!?]?$/, '.'); };
+export const whyFailed = (e, who = 'The server') => { const m = String((typeof e === 'string' ? e : e?.message) || '').trim(); return !m ? `${who} did not answer.` : /^(server error|internal server error|bad gateway|the server answered \d+)\b/i.test(m) ? `${who} answered with an error.` : m.replace(/[.!?]?$/, '.'); };
 // a server's error in plain words: never a bare "Not Found" or a status code
 export const plainErr = (e, what = 'It') => { const m = String(e?.message || e || ''); return !m || /^(not found|internal server error|bad gateway|forbidden)\.?$/i.test(m.trim()) || /^\d{3}\b/.test(m) ? `${what} did not answer. Try again in a minute.` : m.replace(/\s*\(\d{3,4}\)/g, ''); };

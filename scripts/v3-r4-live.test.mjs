@@ -68,8 +68,9 @@ test('round 4 audit: composer note, account menu, counts, peek, Maintenance, Con
   assert.match(src('frame.js'), /poll\('board', checkBoard, 300000, 400\);/);
   assert.match(css, /\.cx-peek-l \.cx-md table \{ display: block; max-width: 100%; overflow-x: auto; \}/);
   const mt = src('pages/box-maintenance.js');
-  assert.match(mt, /scheduler_heartbeat_age_s > 200\);\n\s+if \(late\) fix\.unshift/, 'the late clock is on Maintenance, first');
-  assert.match(mt, /const title = open \? /, 'broken things lead the heading, hooks follow');
+  // 23 Dec 2026, the approved boards: what failed stands first and leads the heading, the late clock follows (order tested in v3-new-box.test.mjs)
+  assert.match(mt, /maintTitle\(/);
+  assert.match(src('pages/box-needs.js'), /scheduler_heartbeat_age_s > 200\)/, 'the late clock is on Maintenance');
   const lg = src('pages/logins.js');
   const refused = new Function(lg.match(/export const refused = (r => [^\n]+);/)[1].replace(/^/, 'return ') )();
   assert.equal(refused({ why: 'Rejected by Google.' }), true);

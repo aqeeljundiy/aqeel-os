@@ -40,14 +40,19 @@ test('composer menu: Dictate is a microphone, the drop hint is for a mouse only,
 test('AI box overview: no 0 keys chip on the Access row, and About this box pairs with What uses RAM', () => {
   const js = src('box-overview.js');
   assert.match(js, /keys \? tag\(`\$\{keys\} key/);
-  assert.match(js, /\$\{ramCard\}\$\{aboutCard\}<\/div><div class="grid2">\$\{partsCard\}\$\{agentCard\}/);
+  // 23 Dec 2026, the approved boards: About this box has its own full-width card; the pair What uses RAM and About this box is gone
+  assert.doesNotMatch(js, /\$\{ramCard\}\$\{aboutCard\}<\/div>/);
+  assert.match(js, /bx-about/);
 });
 
 test('Backups: Restore is in the bar only with a backup, never a dead item in the ⋯ sheet; icons say what they do', () => {
   const js = src('box-backups.js');
   assert.doesNotMatch(js, /No backup to restore yet/);
-  assert.match(js, /\(any \? barBtn\(A, 'Restore', \{ icon: 'download', act: 'restore' \}\) : ''\)/);
-  assert.match(js, /barBtn\(A, 'Back Up Now', \{ kind: 'dark', icon: 'archive'/);
+  // 23 Dec 2026, the approved boards: every backup has its own Restore in the list, so the bar has none and only a real backup offers it
+  assert.doesNotMatch(js, /barBtn\(A, 'Restore'/);
+  assert.match(js, /btn\('Restore', \{ cls: 'btn-sm', attrs: `data-prep=/);
+  assert.match(js, /icon: 'archive', act: 'run'/);
+  assert.match(js, /barBtn\(A, 'Back Up Now', \{ \.\.\.o, main: true \}\)/);
   assert.match(src('box-updates.js'), /barBtn\(A, 'Update Now', \{ kind: 'dark', icon: 'download'/);
 });
 
