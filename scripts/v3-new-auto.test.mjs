@@ -75,3 +75,45 @@ test('n8n and Runs itself keep every part', () => {
   for (const x of ['All Workflows', 'Give It to Another Agent', 'Open in n8n']) assert.ok(n.includes(x), x);
   for (const x of ['Raise the Limit', 'Trusted people.', 'Refused lately.', 'Add a Trusted Person']) assert.ok(r.includes(x), x);
 });
+test('Channels: one name for every rule, and a check says what the engine said', () => {
+  const s = src('channels.js');
+  assert.match(s, /\['ask', 'People I approve'.*\['anyone', 'Anyone'.*\['ignored', 'Only people on its list'/);
+  assert.doesNotMatch(s, /Nobody new/);
+  assert.match(s, /j\.text \|\| \(j\.connected \?/, 'the check answers {connected, text}');
+});
+test('Channels: a token is tested without saving, and Decline is for one person', () => {
+  const s = src('channels.js'), i = s.indexOf("if (b.dataset.act === 'test')"), t = s.slice(i, s.indexOf("if (b.dataset.act === 'save')", i));
+  assert.ok(i > 0 && t.length > 50);
+  assert.match(t, /\/channels\/test-token/);
+  assert.doesNotMatch(t, /method: 'PUT'|save\(/, 'a test saves nothing');
+  assert.match(s, /'\/channels\/decline-person', \{ body: \{ agent: p\.agent, platform: p\.platform, id: p\.user_id \} \}/);
+  for (const x of ["act: 'decline-all'", 'Decline All', "act: 'approve'"]) assert.ok(s.includes(x), x);
+});
+test('Channels: nothing is said about the channels of an agent a member may not see', () => {
+  assert.match(src('channels.js'), /const none = A\.agents\.filter\(a => \(A\.isAdmin\(\) \|\| \(a !== 'default' && A\.mayEdit\(a\)\)\)/);
+});
+test('Kirimdev: what is broken comes first, with one dark button and the right repair', async () => {
+  const { needsOf } = await import('../app/v3/pages/kirimdev.js');
+  const A = { agentName: a => ({ one: 'Agent One', two: 'Agent Two' })[a] || a };
+  const line = (agent, business, x = {}) => ({ agent, business, connected: true, delivery: 'webhook', health: { api: { ok: true }, webhook: { state: 'ok' } }, ...x });
+  const good = needsOf(A, { account: { ok: true }, lines: [line('one', 'Shop <b>')] }, []);
+  assert.deepEqual(good, { broken: [], rows: [] });
+  const bad = { api: { ok: true }, webhook: { state: 'failing', text: 'It could not deliver the last 6 messages.' } };
+  const x = needsOf(A, { account: { ok: true }, reach: { ok: true }, lines: [line('one', 'Shop A'), line('two', 'Shop B', { health: bad })] }, [{ name: 'Shop C', phone: '+62 1', phoneNumberId: '9' }]);
+  assert.deepEqual(x.broken, ['Shop B is not getting its messages.']);
+  assert.match(x.rows[0].acts, /btn-dark.*data-act="hook" data-a="two"/); assert.doesNotMatch(x.rows[1].acts, /btn-dark/); assert.match(x.rows[1].acts, /data-pid="9"/);
+  // the server reads a line with a broken webhook every 20 seconds, so its messages are late, not lost
+  assert.deepEqual(needsOf(A, { account: { ok: true }, lines: [line('two', 'Shop B', { health: bad, delivery: 'poll' })] }, []).broken, ['Shop B gets its messages late.']);
+  // a refused key is one problem, not one per line
+  const k = needsOf(A, { account: { ok: false, why: 'key', text: 'Refused' }, lines: [line('one', 'A', { health: { api: { ok: false, why: 'key' } } }), line('two', 'B', { health: { api: { ok: false, why: 'key' } } })] }, []);
+  assert.equal(k.rows.length, 1); assert.match(k.rows[0].acts, /Change Key/);
+});
+test('Kirimdev: questions stay before anything reaches a customer, and saving one thing never drops another', () => {
+  const s = src('kirimdev.js');
+  for (const x of ["title: 'Send this reply?'", "title: 'Answer every customer?'", "title: 'Release this chat?'", '`Disconnect ${l.business || l.persona}?`']) assert.ok(s.includes(x), x);
+  assert.match(s, /until: x\.until, min: x\.min, on: x\.on/, 'a promo code keeps its end date');
+  assert.match(s, /s\.testers \|\| l\?\.testers/, 'testers come with their numbers');
+  assert.match(s, /people, dropOthers: false/);
+  assert.match(s, /\[\{ days: w0\?\.days .*\.\.\.rest\]/, 'the days and the other hours windows stay');
+  for (const x of ['Renew webhook secret', 'Send a test message', 'Pick a Group', 'Add a Tester', 'Add a Label', 'Highest card amount', 'Returning customers sheet', 'Card fee, in percent']) assert.ok(s.includes(x), x);
+});

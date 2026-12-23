@@ -29,7 +29,7 @@ const hookTag = l => {
 };
 const hoursText = h => !h?.ai?.length ? 'All day' : h.ai.map(w => `${w.days.length === 7 ? 'Every day' : DAYS.filter(([v]) => w.days.includes(v)).map(([, n]) => n).join(', ')} ${w.from} to ${w.to}`).join(', ');
 // one row per thing that is broken: what it is, what it means for the customers, and its repair
-function needsOf(A, d, free) {
+export function needsOf(A, d, free) {
   const a = d.account, out = [], keyBad = a && !a.ok;
   const biz = l => l.business || l.persona || A.agentName(l.agent);
   if (keyBad) out.push({ tone: 'neg', icon: 'key', head: a.why === 'key' ? 'Kirimdev refused the API key.' : a.why === 'nokey' ? 'The Kirimdev key is missing.' : 'Kirimdev is not answering.', title: dot(a.text || 'Kirimdev did not answer'), text: (d.lines || []).length ? 'Agents cannot read or answer customers there until it works again.' : 'The numbers show here once it works again.', b: a.why === 'key' || a.why === 'nokey' ? ['Change Key', 'data-act="key"'] : ['Check Again', 'data-act="check"'] });

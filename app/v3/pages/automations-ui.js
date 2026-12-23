@@ -34,7 +34,7 @@ export function saidSaved(at, within = false) {
 }
 // rows of label and value, the boards' "What it does." card: [[label, html, right]]
 export const kvCard = rows => `<div class="au-kv">${rows.filter(Boolean).map(([k, v, r]) => `<div class="au-kv-r"><span class="au-kv-k">${k}</span><span class="au-kv-v">${v}</span>${r ? `<span class="au-kv-x">${r}</span>` : ''}</div>`).join('')}</div>`;
-// "Showing Donna" with its picture, or "Showing all agents": the agent filter of every list here (23 Dec 2026). '' = all agents
+// "Showing" and one agent with its picture, or "Showing all agents": the agent filter of every list here (23 Dec 2026). '' = all agents
 const showIn = (A, id) => `${id ? A.av(id, 18) : icon('users')}<span>${esc(id ? 'Showing ' + A.agentName(id) : 'Showing all agents')}</span>${icon('down', 'chev')}`;
 export const showing = (A, id, act = 'who') => `<button class="btn au-show" type="button" data-act="${act}" aria-haspopup="listbox">${showIn(A, id)}</button>`;
 export function showMenu(A, b, { cur, agents = A.agents, all = true, fn }) {
@@ -83,7 +83,7 @@ export const wireSearch = fn => document.querySelectorAll('[data-q]').forEach(i 
 // on a phone and folds the others into its "⋯" sheet (frame contract, 21 Dec 2026)
 export const barBtns = (A, list) => list.filter(Boolean).map(b => b.iconOnly && !A.phone() ? `<button class="icbtn" type="button" data-act="${b.act}" aria-label="${esc(b.label)}" title="${esc(b.label)}"${b.main ? ' data-main' : ''}>${icon(b.icon)}</button>`
   : btn(b.label, { kind: b.kind, icon: b.icon, href: b.href, act: b.act, attrs: b.main || b.kind === 'dark' ? 'data-main' : '' })).join('');
-// a name as people write it: "guldbrev-ads" reads "Guldbrev ads", "rina" reads "Rina"
+// a name as people write it: "shop-ads" reads "Shop ads", "rina" reads "Rina"
 export const nameCase = n => String(n || '').replace(/[-_]+/g, ' ').trim().replace(/^./, c => c.toUpperCase());
 // a code's end time as milliseconds, whether the server sent seconds, milliseconds or a date
 export const msOf = v => (typeof v === 'number' ? (v > 1e12 ? v : v * 1000) : Date.parse(v) || 0);

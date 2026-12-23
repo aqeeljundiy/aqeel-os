@@ -366,7 +366,7 @@ export function createPostingLimits({DATA,WORK,HERMES_HOME,PORT,live=true,reconn
  // folder link that leads out of it is refused, and a file with something in it is never deleted: the name is typed by hand and could be a real file.
  async function pause(a,on){await load();const file=(await rulesOf(a))?.stopFile||PAUSE_FILE,root=path.join(WORK,a),f=path.join(root,file);
   const home=await realpath(root).catch(()=>{throw Error('This agent has no folder on the box yet.')});let d=path.dirname(f),real;while(!(real=await realpath(d).catch(()=>null)))d=path.dirname(d);
-  if(real!==home&&!real.startsWith(home+path.sep))throw Error('The pause file is outside the agent’s folder. Give it another name under Advanced.');
+  if(real!==home&&!real.startsWith(home+path.sep))throw Error("The pause file is outside the agent's folder. Give it another name under Advanced.");
   if(on){await mkdir(path.dirname(f),{recursive:true});await writeFile(f,'',{flag:'wx'}).catch(e=>{if(e.code!=='EEXIST')throw e});
    if(!(await rulesOf(a))?.stopFile){db.agents[a]=clean({...(db.agents[a]||{}),stopFile:file});await save()}}
   else{const s=await lstat(f).catch(()=>null);if(s){if(s.isDirectory()||s.size>1024)throw Error('The pause file has something in it, so aqeelOS does not delete it. Remove it on the box.');await unlink(f)}}

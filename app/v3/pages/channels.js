@@ -100,12 +100,13 @@ async function listView(A, r, el, tabs) {
   // the agent itself is down: then its channels cannot answer either, and the repair is the agent's
   const stopped = Object.fromEntries(agentsWith.filter(a => { const s = agentState(states[a]); return a in states && s.needs && !s.run; }).map(a => [a, agentNeed(A, a, { eng: states[a] })]));
   const restart = rows.filter(c => c.state === 'pending_restart' || c.pending);
-  const none = A.agents.filter(a => !rows.some(c => baseOf(c.agent) === a));
+  // the server shows a member only the channels of agents they may edit, so nothing is said about the others
+  const none = A.agents.filter(a => (A.isAdmin() || (a !== 'default' && A.mayEdit(a))) && !rows.some(c => baseOf(c.agent) === a));
   const failed = (d.failed || []).filter(a => A.agents.includes(a));
   const phone = A.phone(), cut = phone && (rows.length + (kd?.lines || []).length) > 6 ? 5 : Infinity;
   // Kirimdev lines (the team's WhatsApp CRM) are channels too: listed here, opened on their own page
   const klines = (kd?.lines || []).filter(l => A.agents.includes(baseOf(l.agent)) && !l.gone);
-  const kState = l => l.paused ? 'paused' : (['off', 'failing', 'late'].includes(l.health?.webhook?.state) || (l.health?.api && !l.health.api.ok)) ? 'fail' : 'on';
+  const kState = l => l.paused ? 'paused' : (l.health?.api && !l.health.api.ok) || l.pollError ? 'fail' : ['off', 'failing', 'late'].includes(l.health?.webhook?.state) ? (l.delivery === 'poll' ? 'late' : 'fail') : 'on';
   const kRule = l => (l.mode === 'test' ? 'Only its testers' : 'Anyone');
   const say = c => c.note || c.description || acct(c.account) || '';
   const on = (a, id, name) => `${A.agentName(a)} ${id === 'email' ? 'by' : id === 'web' ? 'in' : 'on'} ${name}`;
@@ -132,7 +133,7 @@ async function listView(A, r, el, tabs) {
     }), ...klines.map((l, j) => {
       const a = baseOf(l.agent), i = rows.length + j;
       return { a: `data-kline="${esc(a)}" tabindex="0"${i >= cut ? ' hidden data-more' : ''}`, c: [chCell('kirimdev', 'Kirimdev WhatsApp', a, [l.business || l.persona, l.phone].filter(Boolean).join(', '), kRule(l)), agCell(a), kRule(l),
-        kState(l) === 'fail' ? tag('Not working', 'neg') : l.paused ? tag('Paused', 'grey') : l.mode === 'live' || !l.mode ? tag('Working', 'pos') : tag(l.mode === 'test' ? 'Testing' : 'Drafts only', 'blue')] };
+        kState(l) === 'fail' ? tag('Not working', 'neg') : kState(l) === 'late' ? tag('Messages late', 'cau') : l.paused ? tag('Paused', 'grey') : l.mode === 'live' || !l.mode ? tag('Working', 'pos') : tag(l.mode === 'test' ? 'Testing' : 'Drafts only', 'blue')] };
     })]) : '';
   const more = all > cut ? `<button class="ch-more" type="button" data-more-btn><span>${esc(`Show ${plural(all - cut, 'more channel')}.`)}</span>${icon('down')}</button>` : '';
   const foot = none.length && rows.length ? `<span class="card-note">${esc(listWords(none.map(A.agentName)))} ${none.length === 1 ? 'has' : 'have'} no channel yet.</span>` : '';
@@ -282,7 +283,7 @@ async function whoView(A, r, el, tabs) {
   const bareCard = bare.length ? card(esc(`${bare.length === 1 ? 'One channel has' : words(bare.length) + ' channels have'} nobody approved yet.`), `<div class="ch-rows">${bare.map(c => { const k = chans.indexOf(c); return line(`${pfIcon(c.platform)}`, esc(`${possessive(A.agentName(c.agent))} ${pfName(c.platform)}.`), esc(c.newPeople === 'ignored' ? 'Nobody can message it now.' : 'New people ask first.'), ruleBtn(k) + (PAIR_HELP[c.platform] ? `<button class="btn" type="button" data-add="${k}">${icon('plus')}<span>Add a Person</span></button>` : '')); }).join('')}</div>`, { flush: true, cls: 'ch-bare' }) : '';
   el.innerHTML = head(esc(head1), 'Approve someone before they write and the agent answers them from their first message. A rule per channel says what happens to people you have not approved.') + ctl(tabs(waiting.length), showing(A, cur === '*' ? '' : cur))
     + (failed.length ? note(esc(`${listWords(failed.map(A.agentName))} did not answer, so ${failed.length === 1 ? 'its' : 'their'} people are missing.`), 'warn', 'cau') : '')
-    + waitCard + (chans.length ? (chCards.length ? `<div class="grid2 ch-who">${chCards.join('')}</div>` : '') + bareCard : card(null, empty('No channel yet.', 'Connect a channel first, then choose who may message it.', 'forward', 'blue', A.isAdmin() ? btn('Add a Channel', { kind: 'dark', icon: 'plus', href: A.href('channels', 'channels', 'add') }) : '')));
+    + waitCard + (chans.length ? (chCards.length ? `<div class="grid2 ch-who">${chCards.join('')}</div>` : '') + bareCard : failed.length ? A.fail('who can message your agents', new Error('Not every agent answered')) : card(null, empty('No channel yet.', 'Connect a channel first, then choose who may message it.', 'forward', 'blue', A.isAdmin() ? btn('Add a Channel', { kind: 'dark', icon: 'plus', href: A.href('channels', 'channels', 'add') }) : '')));
   el.onkeydown = null;
   el.onclick = async e => {
     const b = e.target.closest('[data-act],[data-rm],[data-unstar],[data-rule],[data-add]'); if (!b) return;
@@ -389,9 +390,10 @@ async function addFlow(A, r, el, pf, agent) {
       + (!tokKey && p.configured ? `<div class="ch-row-btn">${testRow('Test What Is Saved')}</div><p class="ch-check" role="status" hidden></p>` : '');
     if (PAIR_HELP[p.id]) people = rulePick;
   }
-  const has = a => (silent(a) ? '' : chans(a).some(c => c.id === p.id) ? (['telegram', 'slack', 'discord'].includes(p.id) ? `Has a ${name} bot already` : `Has ${name} already`) : `No ${name} yet`);
+  const kind = p.id === 'email' ? 'email' : name;
+  const has = a => (silent(a) ? '' : chans(a).some(c => c.id === p.id) ? (['telegram', 'slack', 'discord'].includes(p.id) ? `Has a ${name} bot already` : `Has ${kind} already`) : `No ${kind} yet`);
   const whoCard = A.phone() ? card(null, `<div class="ch-me">${A.av(ag, 32)}<span class="two"><span>${esc(A.agentName(ag))} answers here.</span><small>${esc(has(ag).replace(/^[HN]/, c => 'It ' + (c === 'N' ? 'has n' : 'h')))}</small></span>${btn('Change', { act: 'agent', attrs: 'aria-haspopup="listbox"' })}</div>`, { flush: true })
-    : card('Which agent answers here?', `<div class="card-body">${agents(has)}<p class="card-note ch-agnote">${tokKey ? 'Choosing an agent that has a bot already changes that bot.' : `Choosing an agent that has ${esc(name)} already changes what it has.`}</p></div>`, { flush: true });
+    : card('Which agent answers here?', `<div class="card-body">${agents(has)}<p class="card-note ch-agnote">${tokKey ? 'Choosing an agent that has a bot already changes that bot.' : `Choosing an agent that has ${esc(kind)} already changes what it has.`}</p></div>`, { flush: true });
   el.innerHTML = head(esc(title), esc(p.configured ? `${name} is set up for ${A.agentName(ag)} already. Saving replaces its settings.` : `Connect ${name} so people can message ${A.agentName(ag)} there.`))
     + `<div class="ch-flow ch-narrow">${whoCard}${card(wa ? 'Link the phone.' : { telegram: 'Connect the bot.', discord: 'Connect the bot.', slack: 'Connect the app.' }[p.id] || 'Fill in the settings.', `<div class="ch-form">${bodyHtml}</div>`, { right: tag('Step 2 of 3', 'blue') })}${people ? card('Who can message it.', `<div class="ch-form">${people}</div>`) : ''}${adv ? `<div>${adv}</div>` : ''}
       <div class="ch-foot">${btn('Back', { act: 'back', icon: 'left' })}<span class="grow"></span>${wa ? btn('Test', { act: 'test', attrs: 'disabled title="Link the phone first."' }) : ''}${btn(wa ? 'Done' : 'Save', { kind: 'dark', act: 'save' })}</div></div>`;

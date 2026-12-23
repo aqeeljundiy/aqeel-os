@@ -53,7 +53,7 @@ export function createChannelsRoutes({ADDED_FILE,DASH,DASH_TOKEN,HERMES_HOME,NAM
     if(!now&&!gone)return send(res,502,{error:'The engine did not answer, so nobody was declined. Try again in a moment.'}),true;
     console.log('declined on',ag,pf,'by',u.name||u.id);return send(res,200,{ok:true,already:!gone}),true}
    // adding a channel is for admins (as the page says), so testing its token is too
-   if(p==='/ui/channels/test-token'&&req.method==='POST'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins can test a channel’s token.'}),true;
+   if(p==='/ui/channels/test-token'&&req.method==='POST'){if(!users.isAdmin(u))return send(res,403,{error:"Only admins can test a channel's token."}),true;
     let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const pf=String(b.platform||''),token=String(b.token||'').trim(),app=pf==='slack'?String(b.app||'').trim():'';
     if(!TOKEN_LOOKS[pf])return send(res,400,{error:'This kind of channel has no token that can be tested before it is saved.'}),true;
     if(!TOKEN_LOOKS[pf].test(token)||(app&&!/^xapp-[\w-]{10,}$/.test(app)))return send(res,400,{error:'That does not look like a whole token. Copy it again and paste all of it.'}),true;
