@@ -49,7 +49,7 @@ export async function render(A, r, el) {
     } else { title = 'Up to date.'; line = `${esc(cur || 'This version')} is the newest stable release.`; }
 
     const mode = !bad(eu) ? eu.mode : null;
-    const how = bad(eu) ? card('How updates happen.', empty('aqeelOS did not send its update settings.', esc(eu.err?.message || ''), 'refresh', 'cau'))
+    const how = bad(eu) ? card('How updates happen.', empty('aqeelOS did not send its update settings.', esc(whyFailed(eu.err)), 'refresh', 'cau'))
       : card('How updates happen.', rows([
         row('Automatic', `${seg('mode', [['off', 'Off'], ['ask', 'Ask me first'], ['adaptive', 'Adaptive']], mode, 'Automatic updates')}${sub(esc(TEXT[mode] || ''))}`),
         row('Install window', `${btn(esc(w || 'Not set'), { icon: 'calendar', act: 'window' })}${sub(m ? 'Updates, planned restarts and the fixer\'s reloads happen only inside it.' : 'The quietest hours of the last 4 weeks of messages. Set a window to choose them yourself.')}`),
@@ -62,7 +62,7 @@ export async function render(A, r, el) {
     const tries = card('Last tries.', log.length ? rows(log.slice(0, 8).map(e => {
       const [say, t] = (LOG[e.kind] || LOG.skipped)(e);
       return `<div class="bx-row bx-try"><span class="bx-k num">${esc(dayTime(e.at))}</span><div class="bx-v"><span class="bx-line"><span>${esc(say)}</span>${t}</span></div></div>`;
-    })) : empty('No updates tried yet.', 'Each try shows here with what happened.', 'refresh'), { flush: true });
+    })) : bad(eu) ? empty('The last tries did not load.', esc(whyFailed(eu.err)), 'refresh', 'cau') : empty('No updates tried yet.', 'Each try shows here with what happened.', 'refresh'), { flush: true });
 
     const outsideCard = outside ? card('Updates are handled outside aqeelOS.', `<p class="bx-text">Whoever runs the box updates it. On the box, run:</p><div class="bx-gap">${command(chk.update_command || 'sudo aqeelos update')}</div>`) : '';
     el.innerHTML = head(title, line).replace('class="head"', `class="head${wide ? ' bx-say' : ''}"`) + (wide ? btn('Update Now', { kind: 'dark', icon: 'download', act: 'now', cls: 'bx-main' }) : '') + `<div class="bx-side" id="bx-job"></div>`

@@ -84,6 +84,7 @@ test('Maintenance: what failed first, then what is broken, the late clock, and w
   assert.deepEqual(rows.map(r => r.kind + ' ' + r.tone), ['schedule neg', 'hook neg', 'late cau', 'hook cau']);
   assert.match(maintTitle(rows), /^The stock count failed, and three more things need you\.$/i);
   assert.equal(maintTitle([]), 'The box is tidy.');
+  assert.equal(maintTitle([], true), 'Some checks did not answer.', 'a check that did not answer is not a tidy box');
   assert.match(maintTitle(rows.slice(0, 2)), /one more thing needs you\.$/);
   assert.equal(maintLine([]), '');
   assert.match(maintLine(rows), /^One schedule failed, schedules start late, and two hooks need you\.$/);

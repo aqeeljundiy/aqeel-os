@@ -55,7 +55,7 @@ export async function render(A, r, el) {
       // what aqeelOS repairs by itself: said here when it did something, when all is well, or when the check itself did not answer
       toolSay ? row('Tools and schedules', `<span>${toolSay}</span><small>aqeelOS checks them every few minutes and repairs what breaks by itself.</small>`) : '']), { flush: true });
 
-    el.innerHTML = head(esc(maintTitle(needs)), 'Jobs run in the background and show a live log. Helpers keep skills, rollback points and hooks tidy.')
+    el.innerHTML = head(esc(maintTitle(needs, bad(hk) || bad(cron) || bad(au))), 'Jobs run in the background and show a live log. Helpers keep skills, rollback points and hooks tidy.')
       + `<div class="bx-side" id="bx-job"></div>` + needRows(A, needs) + jobs + helpers;
   };
   // "One hook runs, one waits for your approval and one does not work."

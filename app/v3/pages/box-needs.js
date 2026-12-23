@@ -139,9 +139,10 @@ export function maintLine(rows) {
   const say = [s && `${wordsLow(s)} schedule${s > 1 ? 's' : ''} failed`, tl && `${wordsLow(tl)} tool${tl > 1 ? 's need' : ' needs'} you`, rows.some(r => r.kind === 'late') && 'schedules start late', h && `${wordsLow(h)} hook${h > 1 ? 's need' : ' needs'} you`].filter(Boolean);
   return say.length ? cap(say.length > 2 ? say.slice(0, -1).join(', ') + ', and ' + say[say.length - 1] : say.join(' and ')) + '.' : '';
 }
-// the headline of Maintenance: the first problem by its name, the rest as a number
-export function maintTitle(rows) {
-  if (!rows.length) return 'The box is tidy.';
+// the headline of Maintenance: the first problem by its name, the rest as a number.
+// unread: a check that did not answer (23 Dec 2026: the page called the box tidy while it knew nothing about its hooks or schedules)
+export function maintTitle(rows, unread = false) {
+  if (!rows.length) return unread ? 'Some checks did not answer.' : 'The box is tidy.';
   const n = needsN(rows) - (rows[0].n || 1);
   return rows[0].lead + (n ? `, and ${wordsLow(n)} more thing${n > 1 ? 's need' : ' needs'} you.` : '.');
 }
