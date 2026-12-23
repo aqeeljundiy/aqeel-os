@@ -1,17 +1,16 @@
 // System › Health (boards "Apps9 aqeelOS System Health" and "Health History"): are the agents working, what needs a
-// person, what the fixer is doing (find, fix, reload, prove), fixes waiting for review, where model use goes, the parts
-// of the engine. History (#/system/health/history): every problem of the last 30 days and how it ended, with its proof.
+// person, what the fixer is doing (find, fix, reload, prove), fixes waiting for review, what the week cost, the parts
+// of the engine. New version 23 Dec 2026: what needs you on top with its repair, and each agent's own repair in its row. History (#/system/health/history): every problem of the last 30 days and how it ended, with its proof.
 // The AI box has its own section now: one line at the bottom links there.
 // Data (old front end health-page.js; server health-routes.mjs): /ui/health/agents, /ui/health/issues,
 // /ui/health/issues/{close,retry,report}, /ui/health/fixer/{pause,resume}, /ui/health/cost, /ui/health/memory,
 // /ui/health/code-changes[/done], /ui/health/resume, /ui/teams (escalations), /hapi/status (engine and gateway).
-import { icon } from '../icons.js';
-import { esc, ago, dm, clock, words, wordsLow, plural, n0, bytes, sentence } from '../fmt.js';
-import { head, stats, tag, btn, icbtn, empty, skHead, skStats, sk, scopes, seg } from '../ui.js';
+import { esc, dm, clock, words, wordsLow, plural, n0, bytes, listWords } from '../fmt.js';
+import { head, tag, btn, icbtn, skHead, sk, scopes, seg, fold, prow } from '../ui.js';
 import { dot } from './lib.js';
-import { brandLogo } from '../cues.js';
-import { box, rows, lead, money, loadRate, hbars, failRow, copy, logLine } from './system-lib.js';
+import { box, rows, lead, money, loadRate, copy, logLine, needBlock, quietBar } from './system-lib.js';
 import { statuses, agentState, gbOf } from './box-lib.js';
+import { agentNeed, fixBtn, keyFix, causeOf, failedTitle, runAgain, accountHref, logHref } from './needs.js';
 
 const END = ['fixed', 'declined', 'gone', 'closed', 'expired'], RUN = ['fixing', 'applying', 'verify', 'verifying', 'rollback', 'reloaded-back'];
 const ST = { queued: 'Queued', fixing: 'Being fixed', applying: 'Waiting to reload', rollback: 'Putting back', verify: 'Proof next', verifying: 'Proving', 'reloaded-back': 'Put back', needs_human: 'Needs you', stuck: 'Stuck', fixed: 'Fixed and proven', gone: 'Resolved by itself', closed: 'Closed', declined: 'Closed', expired: 'Closed' };
@@ -30,13 +29,34 @@ export function plainLine(t) {
   if (s.length > 180) s = s.slice(0, 180).replace(/\s+\S*$/, '') + '…';
   return s ? dot(s) : '';
 }
+// what aqeelOS itself reports, as a sentence: "Main account: needs sign-in" reads "The main Claude account is signed out."
+export function selfTitle(p) {
+  const t = String(p.title || ''), m = /^(.*): (needs sign-in|key rejected|out of credit)$/.exec(t);
+  if (p.kind !== 'account' || !m) return dot(unbracket(t));
+  const nm = m[1].replace(/\s*account$/i, '').trim(), claude = /^claude:/.test(p.account?.key || '');
+  const who = !claude ? `The ${nm} account` : /^main$/i.test(nm) ? 'The main Claude account' : `The Claude account “${m[1]}”`;
+  return `${who} ${m[2] === 'needs sign-in' ? 'is signed out' : m[2] === 'key rejected' ? 'needs a new key' : 'is out of credit'}.`;
+}
+const askOf = i => (typeof i.question === 'string' ? i.question : i.question?.question) || i.need || '';   // the server sends the question whole, with its choices
+const agentOf = (A, i) => i.agent || A.agents.find(a => A.agentName(a) === i.agentName) || '';
+// the headline: what is broken in aqeelOS itself first, then how many agents, then what else waits
+export function healthTitle({ self = [], bad = 0, need = 0 }) {
+  const wait = `${need === 1 ? 'one thing waits' : wordsLow(need) + ' things wait'} for you`;
+  const ag = bad ? `${wordsLow(bad)} ${bad === 1 ? 'agent has' : 'agents have'} a problem` : '';
+  const first = self.length === 1 ? selfTitle(self[0]).replace(/\.$/, '') : self.length ? `${words(self.length)} things are wrong with aqeelOS itself` : '';
+  if (first) return `${first}${ag ? `, and ${ag}` : need ? `, and ${wait}` : ''}.`;
+  if (ag) return `${ag[0].toUpperCase() + ag.slice(1)}${need ? `, and ${wait}` : ''}.`;
+  return need ? `Your agents work, and ${wait}.` : 'Your agents work, and nothing needs you.';
+}
+
 export async function render(A, r, el) {
   await A.css('system');
   if (!A.isAdmin()) return mine(A, r, el);
   const hist = [].concat(r.arg || [])[0] === 'history';
   let D = {}, filt = 'all';
   A.bar(`${btn('Engine Console', { icon: 'terminal', href: A.href('box', 'console'), cls: 'sy-barbtn' })}${btn('Report an Issue', { kind: 'dark', icon: 'warn', attrs: 'id="h-rep" data-main', cls: 'sy-barbtn' })}`).querySelector('#h-rep').addEventListener('click', () => report(A, D, load));
-  el.innerHTML = skHead() + (hist ? '' : skStats(4)) + `<div class="sy-split"><div class="stack">${['Needs you.', 'Your agents.'].map(t => `<section class="card"><div class="card-head"><h3>${t}</h3></div><div class="card-body">${sk(70)}${sk(50)}${sk(60)}</div></section>`).join('')}</div><div></div></div><p class="sk-note" data-loading>Checking every agent.</p>`;
+  if (hist) quietBar(true);
+  el.innerHTML = skHead() + `<div class="sy-split"><div class="stack">${['Your agents.', 'The fixer.'].map(t => `<section class="card"><div class="card-head"><h3>${t}</h3></div><div class="card-body">${sk(70)}${sk(50)}${sk(60)}</div></section>`).join('')}</div><div></div></div><p class="sk-note" data-loading>Checking every agent.</p>`;
   const load = async () => {
     const get = (p, o) => A.ui(p, o).catch(e => ({ _err: e }));
     // one source per number: cost from the usage ledger (as on Usage), agent states from each engine (as on Agents running),
@@ -49,71 +69,91 @@ export async function render(A, r, el) {
     hist ? drawHistory() : draw();
   };
 
-  const tabs = items => `<div class="sy-tabsrow">${seg('h-tab', [['now', 'Now'], ['history', items ? `History <span class="cnt num">${items}</span>` : 'History']], hist ? 'history' : 'now', 'Now or history')}${D.is?.fixer?.on && !hist ? `<span class="sy-dim sy-r">${D.is.fixer.paused ? 'The fixer is paused.' : 'The fixer checks again every few minutes.'}</span>` : ''}</div>`;
+  const tabs = items => `<div class="sy-tabsrow">${seg('h-tab', [['now', 'Now'], ['history', items ? `History <span class="cnt num">${items}</span>` : 'History']], hist ? 'history' : 'now', 'Now or history')}</div>`;
+
+  // one row of "Needs you." for an issue only a person can settle: what is wrong, why, and the repair itself. A key is replaced
+  // right here (key-panel.js), a question of the fixer is answered from its button; the rest is done elsewhere, then checked again
+  const issueRow = (i, agents) => {
+    const id = agentOf(A, i), ask = askOf(i), said = [i.title, i.missing, ask].join('. '), key = causeOf(said) === 'key' && id;
+    const job = key ? (agents.find(a => a.agent === id)?.problems || []).find(p => p.kind === 'schedule' && p.job && causeOf(p.job.error) === 'key')?.job : null;
+    const text = job ? `${i.agentName}’s ${failedTitle(job.name, job.at).replace(/^The /, '').replace(/\.$/, '')} because of it. Replace the key, then press Check Again.` : plainLine([i.agentName, ask].filter(Boolean).join('. '));
+    const opts = i.question?.options || [];
+    const fix = key ? fixBtn(keyFix(A, id, said, job?.id)) : opts.length ? btn('Answer', { attrs: `data-answer="${esc(i.id)}"` }) : '';
+    const more = icbtn('more', 'More', { attrs: `data-imenu="${esc(i.id)}"` }), again = btn('Check Again', { attrs: `data-retry="${esc(i.id)}"` });
+    return { tone: 'neg', icon: 'warn', title: ttl(i), text, acts: A.phone() ? fix + again + more : more + again + fix };
+  };
+  // the lines of one agent: its first problem with its repair, then each other problem on a line of its own
+  const agentLines = a => {
+    const engine = a.eng?.needs, first = agentNeed(A, a.agent, { eng: D.eng?.[a.agent] ?? { gateway_state: 'running' }, health: { problems: engine ? [] : a.problems.slice(0, 1) } });
+    const rest = (engine ? a.problems.filter(p => !(a.eng.run && p.kind === 'channel')) : a.problems.slice(1)).map(p => agentNeed(A, a.agent, { eng: { gateway_state: 'running' }, health: { problems: [p] } }));
+    const own = f => (f && f.fix?.label === 'Open Health' ? { ...f, fix: { label: 'Open the Log', href: logHref(A, a.agent) } } : f);   // this is Health: its log says more
+    return [first, ...rest].filter(Boolean).map(own);
+  };
+
   const draw = () => {
     const { ag, is, cost, mem, cc, res, st, tm, eng, inst, sys } = D;
-    const A_ = ag.agents || [], items = is.items || [], fx = is.fixer || {};
+    const A_ = ag.agents || [], items = is.items || [], fx = is.fixer || {}, ph = A.phone();
     // an agent whose engine is down or partly working has a problem here too, in the same words as Agents running
-    const agents = A_.filter(a => a.agent && (!A.agents?.length || A.agents.includes(a.agent))).map(a => { const k = eng && a.agent in eng ? agentState(eng[a.agent]) : null; return k && k.needs ? { ...a, ok: false, eng: k, problems: [{ kind: 'engine', title: `${a.name} ${k.why}` }, ...a.problems] } : { ...a, eng: k }; }), self = A_.find(a => !a.agent);
-    const bad = agents.filter(a => !a.ok), idle = agents.filter(a => a.ok && a.eng && a.eng.label !== 'Online').length, working = agents.length - bad.length - idle, need = items.filter(needsYou), open = items.filter(i => !END.includes(i.state));
-    const week = Date.now() - 7 * 864e5, fixedWeek = items.filter(i => i.state === 'fixed' && (i.updated || 0) > week).length;
-    // the same number as the Problems column of Your agents; aqeelOS's own problems are counted under Needs you
-    const errToday = agents.reduce((s, a) => s + a.problems.length, 0);
-    const asks = need.length + (self?.problems.length || 0);
-    const title = !bad.length && !asks ? 'Your agents work, and nothing needs you.'
-      : !bad.length ? `Your agents work, and ${asks === 1 ? 'one thing waits' : wordsLow(asks) + ' things wait'} for you.`
-      : `${words(bad.length)} of ${wordsLow(agents.length)} agents ${bad.length === 1 ? 'has a problem' : 'have problems'}${asks ? `, and ${asks === 1 ? 'one thing needs' : wordsLow(asks) + ' things need'} you` : ''}.`;
+    const agents = A_.filter(a => a.agent && (!A.agents?.length || A.agents.includes(a.agent))).map(a => { const k = eng && a.agent in eng ? agentState(eng[a.agent]) : null; return { ...a, eng: k, ok: a.ok && !k?.needs }; }), self = A_.find(a => !a.agent)?.problems || [];
+    agents.sort((a, b) => a.ok - b.ok);
+    const bad = agents.filter(a => !a.ok), need = items.filter(needsYou);
+    const idle = {}; for (const a of agents) if (a.ok && a.eng && a.eng.label !== 'Online') idle[a.eng.label] = (idle[a.eng.label] || 0) + 1;
+    const working = agents.length - bad.length - Object.values(idle).reduce((s, n) => s + n, 0);
+    const working_ = `${working} of ${agents.length} working` + (ph ? '' : Object.entries(idle).map(([l, n]) => `, ${n} ${n === 1 ? 'is' : 'are'} ${l.toLowerCase()}`).join(''));
     const sub = 'aqeelOS checks every agent all day. The fixer repairs what it can by itself and proves each fix; what only a person can do lands under Needs you.' + (res?.line ? ' ' + dot(res.line) : '');
-    const costTot = cost.total ?? (cost.byAgent || []).reduce((s, a) => s + (a.cost || 0), 0);
-    const st4 = stats([
-      // the same states as Agents running: a stopped or starting engine is not working, and not a problem either
-      { k: 'Agents working', v: `${working} of ${agents.length}`, tone: bad.length ? 'cau' : '', sub: [bad.length ? plural(bad.length, 'agent') + ' with a problem' : '', idle ? `${idle} stopped or starting` : ''].filter(Boolean).join(', ') || 'All answer' },
-      // round 4: "Problems now 4" with "none with the fixer" and one in Needs you did not add up; the line says where they are
-      { k: 'Problems now', v: n0(errToday), tone: errToday ? 'neg' : '', sub: [asks ? `${n0(asks)} need you` : '', open.length ? `${n0(open.length)} with the fixer` : ''].filter(Boolean).join(', ') || 'None with the fixer' },
-      { k: 'Fixes this week', v: n0(fixedWeek), sub: 'Each one proven' },
-      { k: 'Cost this week', v: cost._err ? '—' : money(costTot), sub: 'At list prices', href: A.href('system', 'usage') },
-    ]);
 
-    // needs you: issues that wait on a person, and account problems of aqeelOS itself
-    const needRows = [...(self?.problems || []).map(p => ({ lead: (p.kind === 'account' && p.account ? brandLogo([p.account.kind, p.account.provider, p.account.key, p.account.name], 20, false) : '') || lead('warn', 'cau'), main: esc(dot(unbracket(p.title))), sub: esc(plainLine(p.text)), right: btn(p.kind === 'account' ? 'Open Models' : 'Open', { href: p.kind === 'account' ? A.href('models') : A.href('system', 'health') }) })),
-      ...need.map(i => ({ lead: lead('warn', 'cau'), main: esc(ttl(i)), sub: esc(plainLine([i.agentName, i.question || i.need].filter(Boolean).join('. '))), right: `${btn('Check Again', { attrs: `data-retry="${esc(i.id)}"` })}${icbtn('more', 'More', { attrs: `data-imenu="${esc(i.id)}"` })}` }))];
-    const needCard = box('Needs you.', needRows.length ? rows(needRows) : `<div class="sy-boxline">${lead('check', 'pos')}<span>Nothing waits for you. The fixer handles what it can by itself.</span></div>`, { flush: true, right: needRows.length ? tag(String(needRows.length), 'cau') : '' });
+    // needs you: aqeelOS's own problems first (a signed-out AI account stops every agent on it), then issues that wait on a person
+    const rowsNeed = [...self.map(p => { const out = p.kind === 'account' && /needs sign-in$/.test(p.title || ''); return { tone: 'neg', icon: p.kind === 'account' ? 'key' : 'warn', title: selfTitle(p), text: out ? 'Agents that use it cannot answer until you sign in.' : plainLine(p.text),
+      acts: p.kind !== 'account' ? btn('Open the Log', { href: A.href('system', 'logs') }) : out ? btn('Sign In Again', { href: accountHref(A, p.account?.key) }) : btn('Open Models', { href: A.href('models') }) }; }), ...need.map(i => issueRow(i, agents))];
+    // the first repair is the dark one (a link or a button, whichever the row has)
+    if (rowsNeed[0]) rowsNeed[0].acts = darkOne(rowsNeed[0].acts);
+    quietBar(rowsNeed.length > 0);
 
-    const memA = mem?.agents || {};
-    // Size: what an agent sends with every message (the board's column). Shown when the server reports it.
-    const sizeOf = a => a.size ?? a.prompt_bytes ?? memA[a.agent]?.prompt ?? null;
-    const hasSize = agents.some(a => sizeOf(a) != null), hasMem = agents.some(a => memA[a.agent]?.used != null);
-    const agRows = agents.map(a => {
-      const p = a.problems[0], m = memA[a.agent];
-      return `<tr data-agent="${esc(a.agent)}"><td class="wrap"><span class="who">${A.av(a.agent, 24)}<span class="two"><span>${esc(a.name)}</span>${p ? `<small>${esc(dot(unbracket(p.title)))}</small>` : ''}</span></span></td>
-        <td>${a.ok ? (a.eng && a.eng.label !== 'Online' ? tag(a.eng.label, a.eng.tone) : tag('Online', 'pos')) : a.eng?.needs ? tag(a.eng.label, a.eng.tone) : tag(p?.kind === 'channel' ? 'Channel down' : p?.kind === 'schedule' ? 'A schedule failed' : 'Has a problem', 'cau')}</td>
-        <td class="end num" data-l="Problems">${a.problems.length ? n0(a.problems.length) : '<span class="sy-dim">None</span>'}</td>
-        ${hasSize ? `<td class="end num" data-l="Size">${sizeOf(a) != null ? esc(bytes(sizeOf(a))) : '<span class="sy-dim">—</span>'}</td>` : ''}
-        ${hasMem ? `<td class="end num" data-l="Memory">${m?.used != null ? esc(bytes(m.used)) : '<span class="sy-dim">—</span>'}</td>` : ''}
-        <td class="end">${icbtn('right', 'Open ' + a.name, { attrs: `data-go="${esc(a.agent)}"` })}</td></tr>`;
-    }).join('');
-    const agCard = box('Your agents.', `<div class="tbl-wrap"><table class="tbl sy-agtbl"><thead><tr><th>Agent</th><th>State</th><th class="end">Problems</th>${hasSize ? '<th class="end">Size</th>' : ''}${hasMem ? '<th class="end">Memory</th>' : ''}<th></th></tr></thead><tbody>${agRows}</tbody></table></div>`, { flush: true });
+    const fixing = a => items.some(i => RUN.includes(i.state) && agentOf(A, i) === a.agent);
+    const agCard = box('Your agents.', agents.length ? (ph ? `<div class="rows sy-agrows">${agents.map(a => {
+      const l = a.ok ? [] : agentLines(a);
+      return (l.length ? l : [null]).map((n, k) => prow({ pic: k ? '<span class="sy-nopic"></span>' : A.av(a.agent, 32), name: k ? '' : `<a href="${A.href('agents', a.agent)}">${esc(a.name)}</a>`, tag: k ? tag(n.tag, n.tone) : stateOf(a, n), lines: n ? [esc(n.say + (!k && fixing(a) ? ' The fixer is working on it.' : ''))] : [], acts: n ? fixBtn(n.fix) : '', attrs: `data-go="${esc(a.agent)}"` })).join('');
+    }).join('')}</div>` : `<div class="tbl-wrap"><table class="tbl sy-agtbl"><thead><tr><th>Agent</th><th>State</th><th></th></tr></thead><tbody>${agents.map(a => {
+      const l = a.ok ? [] : agentLines(a);
+      return (l.length ? l : [null]).map((n, k) => `<tr data-go="${esc(a.agent)}"><td class="wrap"><span class="who">${k ? '<span class="sy-nopic"></span>' : A.av(a.agent, 24)}<span class="two">${k ? '' : `<span>${esc(a.name)}</span>`}${n ? `<small>${esc(n.say + (!k && fixing(a) ? ' The fixer is working on it.' : ''))}</small>` : ''}</span></span></td><td class="sy-st">${k ? tag(n.tag, n.tone) : stateOf(a, n)}</td><td class="end">${n?.fix ? fixBtn(n.fix) : icbtn('right', 'Open ' + a.name)}</td></tr>`).join('');
+    }).join('')}</tbody></table></div>`) : '<p class="sy-empty-line">There are no agents yet.</p>', { flush: true, right: agents.length ? `<span class="sy-dim sy-r">${working_}</span>` : '' });
 
     const mw = !inst?._err && inst?.maintenance, win = mw ? (mw.text || `${mw.from} to ${mw.to}`) : null;
-    const fixer = fixerCard(A, fx, items, win);
-    const ccItems = cc.items || [];
-    const ccCard = ccItems.length ? box('Fixes waiting for review.', rows(ccItems.map(c => ({ lead: lead('doc'), main: esc(c.kind === 'pr' ? `Fix for issue ${c.issue}.` : c.kind === 'hand' ? 'Hand edits on the live box.' : c.kind === 'drift' ? 'Changed on the box before a deploy.' : `Fixer change to code, issue ${c.issue}.`), sub: esc(`${(c.files || []).slice(0, 3).join(', ') || 'No file names'}, ${dm(c.at)} at ${clock(c.at)}.`), right: `${c.kind === 'pr' && /^https:\/\/github\.com\//.test(c.pr || '') ? btn('Open Pull Request', { href: c.pr, blank: true }) : ''}${c.kind === 'drift' || c.kind === 'fixer' ? btn('Taken into Git', { attrs: `data-ccdone="${esc(c.kind)}" data-name="${esc(c.name)}"` }) : ''}` }))), { flush: true, foot: '<span>A person merges each pull request and the next deploy ships it.</span>' }) : '';
+    const fixer = fixerCard(A, fx, items, win, ph);
+    const ccItems = cc.items || [], byId = Object.fromEntries(items.map(i => [i.id, i]));
+    const ccName = c => { const i = byId[c.issue], n = i ? `“${unbracket(i.title || i.missing).replace(/\.$/, '')}”` : `issue ${c.issue}`; return c.kind === 'pr' ? `The fix for ${n} is ready.` : c.kind === 'hand' ? 'Someone changed files on the live box by hand.' : c.kind === 'drift' ? `${(c.files || []).length > 1 ? words(c.files.length) + ' files were' : 'A file was'} changed on the box before a deploy.` : `The fixer changed code for ${n}.`; };
+    const ccCard = ccItems.length ? box('Fixes waiting for review.', rows(ccItems.map(c => ({ lead: lead('doc'), main: esc(ccName(c)), sub: esc(`${(c.files || []).slice(0, 3).join(', ') || 'No file names'}, ${dm(c.at)} at ${clock(c.at)}.`), right: `${c.kind === 'pr' && /^https:\/\/github\.com\//.test(c.pr || '') ? btn('Open Pull Request', { href: c.pr, blank: true }) : ''}${c.kind === 'drift' || c.kind === 'fixer' ? btn('Taken into Git', { attrs: `data-ccdone="${esc(c.kind)}" data-name="${esc(c.name)}"` }) : ''}` }))), { flush: true, foot: '<span>A person merges each pull request and the next deploy ships it.</span>' }) : '';
 
-    const parts = box('The parts.', rows([
+    const partRows = rows([
       { lead: lead(st._err ? 'warn' : 'check', st._err ? 'neg' : 'pos'), main: 'The engine.', sub: st._err ? 'The engine did not answer.' : `Version ${esc(String(st.version || '').replace(/^v?/, 'v'))}, up ${esc(upFor(st.uptime_seconds)).replace(' ', '&nbsp;')}.`, right: st._err ? tag('Down', 'neg') : tag('Running', 'pos') },
       { lead: lead(st.gateway_running ? 'check' : 'warn', st.gateway_running ? 'pos' : 'neg'), main: 'The gateway.', sub: st.gateway_running ? 'Channels and schedules run through it.' : 'Channels and schedules wait until it runs again.', right: st._err ? tag('Unknown', 'grey') : st.gateway_running ? tag('Running', 'pos') : tag('Stopped', 'neg') },
-    ]), { flush: true });
+    ]);
+    const partSay = st._err ? 'The engine did not answer.' : st.gateway_running ? 'The engine and the gateway are running.' : 'The engine runs, but the gateway is stopped.';
 
-    const byA = (cost.byAgent || []).filter(a => a.cost > 0).slice(0, 5);
-    const useCard = box('Where model use goes.', cost._err ? failRow('Cost', cost._err, false) : byA.length ? hbars(byA.map(a => [esc(a.name), a.cost]), money) : '<p class="sy-empty-line" style="padding:0">No model use in the last 7 days.</p>', { right: `<a class="lnk" href="${A.href('system', 'usage')}">Usage</a>` });
-    const esc_ = is.escalations || {}, eA = Object.entries(esc_.agents || {});
-    const escCard = box('Team escalations.', eA.length ? rows(eA.map(([a, e]) => ({ lead: A.av(a, 24), main: esc(A.agentName(a)), sub: esc(dot(typeof e === 'string' ? e : e.to || e.note || '')) }))) : `<p class="sy-empty-line">${esc(dot(esc_.note || 'No team gets problems yet.'))} Set it on Teams.</p>`, { flush: true, right: `<a class="lnk" href="${A.href('system', 'teams')}">Teams</a>` });
+    // who a team's problems go to is on Teams (its members); escalations count the messages those people sent about the agent
+    const esc_ = is.escalations || {}, goes = {};
+    for (const t of tm?.teams || []) for (const a of t.agents || []) if ((t.members || []).length) goes[a] = [...new Set([...(goes[a] || []), ...t.members.map(m => m.name).filter(Boolean)])];
+    for (const [a, e] of Object.entries(esc_.agents || {})) if (!goes[a]?.length) goes[a] = [String(typeof e === 'string' ? e : e.to || e.note || '').replace(/^Problems go to /, '').replace(/\.$/, '')].filter(Boolean);
+    const eA = Object.entries(goes).filter(([, l]) => l.length), wk = a => esc_.agents?.[a]?.thisWeek || 0;
+    const escRows = eA.length ? rows(eA.map(([a, l]) => ({ lead: A.av(a, 24), main: esc(A.agentName(a)), sub: esc(`Problems go to ${listWords(l)}.${wk(a) ? ` ${plural(wk(a), 'message')} about it this week.` : ''}`) }))) : `<p class="sy-empty-line">${esc(dot(esc_.note || 'No team gets problems yet.'))} Set it on Teams.</p>`;
+    const escSay = eA.length ? eA.slice(0, 3).map(([a, l], i) => `${A.agentName(a)}${i ? '' : ' goes'} to ${listWords(l)}`).join(', ') + (eA.length > 3 ? `, and ${wordsLow(eA.length - 3)} more` : '') + '.' : 'No team gets problems yet.';
+    const teamsLink = `<a class="lnk" href="${A.href('system', 'teams')}">Teams</a>`;
 
-    const sm = sys && !sys._err ? sys : null;
-    const boxSay = sm && sm.memory?.total ? `The AI box uses ${gbOf(sm.memory.used, sm.memory.total)} of RAM${sm.disk?.total ? ` and ${gbOf(sm.disk.used, sm.disk.total)} of disk` : ''}.` : 'The AI box did not send its numbers.';
-    const boxLine = `<section class="card"><div class="sy-boxline">${lead('server')}<span>${esc(boxSay)}</span>${btn('Open the AI Box', { href: A.href('box', 'overview') })}</div></section>`;
-    el.innerHTML = head(title, sub) + tabs(items.filter(i => END.includes(i.state)).length || null) + `<div class="sy-stats">${st4}</div>`
-      + `<div class="sy-split"><div class="stack">${needCard}${agCard}${ccCard}${useCard}</div><div class="stack">${fixer}${parts}${escCard}</div></div><div class="stack" style="margin-top:16px">${boxLine}</div>`;
+    const costTot = cost.total ?? 0, top = (cost.byAgent || []).find(a => a.cost > 0), boxRow = (ic, main, s, b) => ({ lead: lead(ic), main: esc(main), sub: s ? esc(s) : '', right: b });
+    const topSay = top ? `${top.name} cost the most, ${money(top.cost)}.` : '';
+    const sm = sys && !sys._err && sys.memory?.total ? sys : null, ram = sm && `${gbOf(sm.memory.used, sm.memory.total)} of RAM${sm.disk?.total ? ` and ${gbOf(sm.disk.used, sm.disk.total)} of disk` : ''}`;
+    const useB = btn('Open Usage', { href: A.href('system', 'usage') }), boxB = btn('Open the AI Box', { href: A.href('box', 'overview') });
+    // what each agent weighs (HEALTH-6): what it sends with every message, and its memory; only when the server reports it
+    const memA = mem?.agents || {}, sizeOf = a => a.size ?? a.prompt_bytes ?? memA[a.agent]?.prompt ?? null, heavy = agents.filter(a => sizeOf(a) != null || memA[a.agent]?.used != null);
+    const sizes = heavy.length ? { t: 'What each agent weighs.', s: 'What it sends with every message, and the memory it uses.', b: rows(heavy.map(a => ({ lead: A.av(a.agent, 24), main: esc(a.name), sub: esc([sizeOf(a) != null ? `It sends ${bytes(sizeOf(a))} with every message.` : '', memA[a.agent]?.used != null ? `It uses ${bytes(memA[a.agent].used)} of memory.` : ''].filter(Boolean).join(' ')) }))) } : null;
+    const costSay = cost._err ? 'The cost of this week did not load.' : costTot > 0 ? `The agents cost ${money(costTot)} this week${ph ? '' : ', at list prices'}.` : 'The agents cost nothing this week.';
+    const boxSay = ram ? `The whole server uses ${ram}.` : 'The AI box did not send its numbers.';
+
+    const headHtml = head(esc(healthTitle({ self, bad: bad.length, need: need.length })), sub) + tabs(items.filter(i => END.includes(i.state)).length || null) + needBlock(rowsNeed);
+    el.innerHTML = headHtml + (ph
+      ? `<div class="stack">${agCard}${fixer}${ccCard}<section class="card sy-folds">${foldIn('The parts.', partSay, partRows)}${foldIn('Team escalations.', esc(escSay), escRows + `<div class="sy-foldact">${btn('Open Teams', { href: A.href('system', 'teams') })}</div>`)}</section>
+        <section class="card sy-folds">${foldIn(esc(costSay), esc(costTot > 0 ? `At list prices. ${topSay}` : ''), `<div class="sy-foldact">${useB}</div>`)}${foldIn('The whole server.', esc(ram ? `It uses ${ram}.` : boxSay), `<div class="sy-foldact">${boxB}</div>`)}${sizes ? foldIn(sizes.t, sizes.s, sizes.b) : ''}</section></div>`
+      : `<div class="sy-split"><div class="stack">${agCard}${ccCard}<section class="card">${rows([boxRow('pulse', costSay, topSay, useB), boxRow('server', boxSay, '', boxB)], { cls: 'sy-mid' })}</section>${sizes ? fold(sizes.t, sizes.s, sizes.b) : ''}</div><div class="stack">${fixer}${box('The parts.', partRows, { flush: true })}${box('Team escalations.', escRows, { flush: true, right: teamsLink })}</div></div>`);
     A.crumb();
   };
 
@@ -123,12 +163,11 @@ export async function render(A, r, el) {
     const pick = { all: items, fixed: items.filter(i => i.state === 'fixed'), gone: items.filter(i => i.state === 'gone'), closed: items.filter(i => ['closed', 'declined', 'expired'].includes(i.state)) }[filt];
     const title = !items.length ? 'No problems in the last 30 days.' : `${words(items.length)} ${items.length === 1 ? 'problem' : 'problems'} in 30 days${proven === items.length ? ', and every fix was proven' : proven ? `, and ${wordsLow(proven)} ${proven === 1 ? 'was' : 'were'} fixed and proven` : ''}.`;
     const groups = {}; for (const i of pick) (groups[dm(i.updated)] ||= []).push(i);
-    const list = pick.length ? Object.entries(groups).map(([d, l]) => `<div class="sy-day">${esc(d)}</div>` + rows(l.map(i => ({ lead: lead(i.state === 'fixed' ? 'check' : i.state === 'gone' ? 'pulse' : 'x', i.state === 'fixed' ? 'pos' : ''), main: esc(ttl(i)), sub: esc([i.agentName, `${dm(i.updated)} at ${clock(i.updated)}`].filter(Boolean).join(', ') + '.'),
-      right: `${tag(ST[i.state] || i.state, i.state === 'fixed' ? 'pos' : 'grey')}${btn(i.state === 'fixed' ? 'Proof' : 'Details', { attrs: `data-proof="${esc(i.id)}"` })}` })))).join('')
+    const list = pick.length ? Object.entries(groups).map(([d, l]) => `<div class="sy-day">${esc(d)}</div>` + l.map(i => histRow(i, A.phone())).join('')).join('')
       : `<p class="sy-empty-line">${items.length ? 'Nothing of this kind in the last 30 days.' : 'Problems the fixer handled show here, with how each one ended.'}</p>`;
     el.innerHTML = head(title, 'Every problem the checks found, how it ended and the proof of each fix. Closed problems come back by themselves if they happen again.') + tabs(items.length || null)
-      + `<div class="sy-chip-row" style="margin-bottom:16px">${scopes('h-f', [['all', 'All', items.length], ['fixed', 'Fixed and proven', items.filter(i => i.state === 'fixed').length], ['gone', 'Resolved by itself', items.filter(i => i.state === 'gone').length], ['closed', 'Closed', items.filter(i => ['closed', 'declined', 'expired'].includes(i.state)).length]], filt)}</div>`
-      + box(null, list, { flush: true });
+      + `<div class="sy-chip-row">${scopes('h-f', [['all', 'All', items.length], ['fixed', 'Fixed and proven', items.filter(i => i.state === 'fixed').length], ['gone', 'Resolved by itself', items.filter(i => i.state === 'gone').length], ['closed', 'Closed', items.filter(i => ['closed', 'declined', 'expired'].includes(i.state)).length]], filt)}</div>`
+      + `<section class="card sy-hist">${list}</section>`;
     A.crumb('History');
   };
 
@@ -136,35 +175,58 @@ export async function render(A, r, el) {
     const t = e.target;
     const tab = t.closest('[data-seg="h-tab"] [data-v]'); if (tab) return A.go(tab.dataset.v === 'history' ? A.href('system', 'health', 'history') : A.href('system', 'health'));
     const f = t.closest('[data-scope="h-f"] [data-v]'); if (f) { filt = f.dataset.v; return drawHistory(); }
-    const g = t.closest('[data-go]'); if (g) return A.go(A.href('agents', g.dataset.go));
-    const rt = t.closest('[data-retry]'); if (rt) { if (await A.act(rt, () => A.ui('/health/issues/retry', { method: 'POST', body: { id: rt.dataset.retry } }), 'The fixer checks it again.') !== undefined) load(); return; }
+    if (t.closest('summary')) return;
+    const na = t.closest('[data-act="nd-ask"]'); if (na) { e.stopPropagation(); await A.act(na, () => statuses(A, true)); if (r.alive()) load(); return; }
+    const rt = t.closest('[data-retry]'); if (rt?.dataset.retry) { e.stopPropagation(); if (await A.act(rt, () => A.ui('/health/issues/retry', { method: 'POST', body: { id: rt.dataset.retry } }), 'The fixer checks it again.') !== undefined) load(); return; }
     const im = t.closest('[data-imenu]'); if (im) return A.popover(im, [{ label: 'Not Needed', icon: 'x', run: async () => { if (await A.confirm({ title: 'Close this issue?', body: 'The fixer stops working on it and it goes to History. If the problem comes back, it is filed again.', yes: 'Close Issue', no: 'Keep', danger: false }) && await A.act(null, () => A.ui('/health/issues/close', { method: 'POST', body: { id: im.dataset.imenu } }), 'Closed.') !== undefined) load(); } }]);
+    const an = t.closest('[data-answer]'); if (an) { const q = (D.is.items || []).find(i => i.id === an.dataset.answer)?.question; if (q?.options) A.popover(an, q.options.map(o => ({ label: o.label, two: o.effect || '', run: async () => { if (await A.act(null, () => A.ui('/questions/answer', { method: 'POST', body: { qid: q.qid, choice: o.key } }), 'Answered: ' + o.label + '.') !== undefined) load(); } }))); return; }
+    // the repairs needs.js names: run a schedule again, restart an agent, ask it again
+    const job = t.closest('[data-act="nd-run"]'); if (job) { if (await runAgain(A, job) !== undefined) setTimeout(() => r.alive() && load(), 1500); return; }
+    const rst = t.closest('[data-act="nd-restart"]'); if (rst) { if (await A.act(rst, () => A.ui('/agent/restart', { method: 'POST', body: { agent: rst.dataset.ag } }), `${A.agentName(rst.dataset.ag)} is restarting. It answers again in about a minute.`) !== undefined) setTimeout(() => { if (r.alive()) statuses(A, true).then(load); }, 5000); return; }
     const fp = t.closest('[data-fixer]'); if (fp) { const k = fp.dataset.fixer; if (await A.act(fp, () => A.ui('/health/fixer/' + k, { method: 'POST', body: {} }), k === 'pause' ? 'The fixer is paused.' : 'The fixer runs again.') !== undefined) load(); return; }
     const cd = t.closest('[data-ccdone]'); if (cd) { if (await A.act(cd, () => A.ui('/health/code-changes/done', { method: 'POST', body: { kind: cd.dataset.ccdone, name: cd.dataset.name } }), 'Cleared.') !== undefined) load(); return; }
     const pr = t.closest('[data-proof]'); if (pr) return proof(A, (D.is.items || []).find(i => i.id === pr.dataset.proof));
+    // last, so a button inside a row does its own work: the row opens the agent
+    const g = t.closest('[data-go]'); if (g && !t.closest('a, button:not(.icbtn)')) return A.go(A.href('agents', g.dataset.go));
   });
   await load();
 }
 
 const upFor = s => !s ? 'a moment' : s >= 86400 ? plural(Math.floor(s / 86400), 'day') : s >= 3600 ? plural(Math.floor(s / 3600), 'hour') : plural(Math.max(1, Math.floor(s / 60)), 'minute');
 
-function fixerCard(A, fx, items, win) {
+// the state tag of an agent: its problem in the shared words (needs.js), else its engine's own state
+const stateOf = (a, n) => (n ? tag(n.tag, n.tone) : a.eng && a.eng.label !== 'Online' ? tag(a.eng.label, a.eng.tone) : tag('Online', 'pos'));
+const darkOne = html => (/btn-dark/.test(html) ? html : html.replace(/class="btn(?=["\s])(?![^>]*data-(?:retry|imenu))/, 'class="btn btn-dark'));
+// a fold inside a card of folds
+const foldIn = (title, sub, body) => fold(title, sub, body).replace('class="card fold"', 'class="fold"');
+// one line of the history: on a phone the state stands under the words, so the button keeps the right edge
+const histRow = (i, ph) => {
+  const l = lead(i.state === 'fixed' ? 'check' : i.state === 'gone' ? 'pulse' : 'x', i.state === 'fixed' ? 'pos' : ''), tg = tag(ST[i.state] || i.state, i.state === 'fixed' ? 'pos' : 'grey');
+  const at = esc([i.agentName, clock(i.updated)].filter(Boolean).join(', ')), b = btn(i.state === 'fixed' ? 'Proof' : 'Details', { attrs: `data-proof="${esc(i.id)}"` });
+  return `<div class="r">${l}<span class="two"><span>${esc(ttl(i))}</span><small>${at}</small>${ph ? `<span class="sy-tagline">${tg}</span>` : ''}</span>${ph ? '' : tg}<span class="sy-col">${b}</span></div>`;
+};
+
+function fixerCard(A, fx, items, win, ph) {
   if (!fx.on) return box('The fixer.', `<p class="sy-empty-line" style="padding:0">The fixer is off. Problems are listed, and nothing is repaired by itself. Turn it on under Teams.</p>`, { right: `<a class="lnk" href="${A.href('system', 'teams')}">Teams</a>` });
   const run = items.find(i => RUN.includes(i.state)), step = !run ? -1 : ['verify', 'verifying'].includes(run.state) ? 2 : run.state === 'applying' ? 1 : 0;
   const steps = [['Fix.', 'It finds the cause and changes the smallest thing that repairs it.'], ['Reload.', win ? `Engine reloads wait for the install window, ${win}, the same one updates use.` : `Engine reloads wait for the quiet hours, ${String(fx.quiet?.from ?? 1).padStart(2, '0')}:00 to ${String(fx.quiet?.to ?? 5).padStart(2, '0')}:00.`], ['Prove.', 'It runs the failing thing again. Only a passing run counts as fixed.']];
-  const cap = fx.cap || {}, line = (fx.line || []).length;
-  return box('The fixer.', `<div class="sy-steps">${steps.map(([a, b], i) => `<div class="sy-step">${lead(i < step ? 'check' : i === step ? 'refresh' : 'pulse', i < step ? 'pos' : i === step ? 'blue' : '')}<span><span>${a}</span><small>${b}</small></span></div>`).join('')}</div>
-    <div class="sy-kv" style="margin-top:16px">${[['Now', run ? esc(`${run.agentName}: ${ttl(run)}`) : fx.paused ? 'Paused.' : 'Waiting for the next problem.'], ['In line', line ? plural(line, 'issue') : 'None'], ['Fix runs today', `${n0(cap.used || 0)} of ${n0(cap.cap || 0)}`]].map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('')}</div>`,
-  { right: fx.paused ? btn('Resume', { icon: 'play', attrs: 'data-fixer="resume"' }) : btn('Pause', { icon: 'pause', attrs: 'data-fixer="pause"' }) });
+  const cap = fx.cap || {}, line = (fx.line || []).length, week = Date.now() - 7 * 864e5, fixed = items.filter(i => i.state === 'fixed' && (i.updated || 0) > week).length;
+  const kv = `<div class="sy-kv">${[['Now', run ? esc(`${run.agentName}: ${ttl(run)}`) : fx.paused ? 'Paused.' : 'Waiting for the next problem.'], ['In line', line ? plural(line, 'issue') : 'None'], ['Fix runs today', `${n0(cap.used || 0)} of ${n0(cap.cap || 0)}`], ['Fixes this week', !fixed ? 'None' : fixed === 1 ? '1, proven' : `${n0(fixed)}, each one proven`]].map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('')}</div>`;
+  const how = `<div class="sy-steps">${steps.map(([a, b], i) => `<div class="sy-step">${lead(i < step ? 'check' : i === step ? 'refresh' : 'pulse', i < step ? 'pos' : i === step ? 'blue' : '')}<span><span>${a}</span><small>${esc(b)}</small></span></div>`).join('')}</div>`;
+  const right = fx.paused ? btn('Resume', { icon: 'play', attrs: 'data-fixer="resume"' }) : btn('Pause', { icon: 'pause', attrs: 'data-fixer="pause"' });
+  const every = fx.paused ? 'The fixer is paused.' : 'The fixer checks again every few minutes.';
+  return ph ? `<section class="card sy-fx"><div class="card-head"><h3>The fixer.</h3><span class="grow"></span>${right}</div><div class="card-body">${kv}</div><div class="sy-folds in">${foldIn('How the fixer works.', `It fixes, reloads and proves. ${fx.paused ? 'It is paused.' : 'It checks every few minutes.'}`, `<div class="card-body">${how}</div>`)}</div></section>`
+    : box('The fixer.', `${kv}<div class="sy-under">${how}</div>`, { right, foot: `<span>${every}</span>` });
 }
 
+// the proof of one fix. How it ended is the tag on top and the time is under the title, so neither is said twice (23 Dec 2026)
 function proof(A, i) {
   if (!i) return;
-  const res = i.result?.summary || '', pf = i.proof || '';
-  A.drawer({ title: esc(ttl(i)), sub: esc([i.agentName, ST[i.state], `${dm(i.updated)} at ${clock(i.updated)}`].filter(Boolean).join(', ') + '.'),
-    body: `<div class="sy-proof"><div class="sy-kv">${[['Broke', esc(dot(i.missing || i.title || ''))], ['How it ended', esc(ST[i.state] || i.state) + '.'], ['Tries', n0(i.tries || 0)], ...(res ? [['How', esc(dot(res))]] : [])].map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('')}</div>
+  const res = i.result?.summary || '', pf = i.proof || '', broke = i.missing && i.missing !== i.title ? dot(i.missing) : '';
+  A.drawer({ title: esc(ttl(i)), sub: esc([i.agentName, `${dm(i.updated)} at ${clock(i.updated)}`].filter(Boolean).join(', ') + '.'),
+    body: `<div class="sy-proof"><div>${tag(ST[i.state] || i.state, i.state === 'fixed' ? 'pos' : 'grey')}</div><div class="sy-kv">${[...(broke ? [['Broke', esc(broke)]] : []), ['Tries', n0(i.tries || 0)], ...(res ? [['How', esc(dot(res))]] : [])].map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('')}</div>
       ${pf ? `<div class="sy-log">${String(pf).split('\n').slice(0, 60).map(logLine).join('')}</div>` : '<p class="sy-dim" style="margin:0;font-size:13px">No proof run was needed: the problem went away before a fix.</p>'}</div>`,
-    foot: `${pf ? btn('Copy Log', { icon: 'copy', attrs: 'id="pf-copy"' }) : ''}<span class="grow"></span>${btn('Open in Logs', { href: A.href('system', 'logs') })}` });
+    foot: `${pf ? btn('Copy Log', { icon: 'copy', attrs: 'id="pf-copy"' }) : ''}<span class="grow"></span>${btn('Open in Logs', { href: agentOf(A, i) ? A.href('system', 'logs', agentOf(A, i)) : A.href('system', 'logs') })}` });
   document.getElementById('pf-copy')?.addEventListener('click', () => copy(A, pf, 'The proof log is copied.'));
 }
 
@@ -184,6 +246,6 @@ async function mine(A, r, el) {
   if (!r.alive()) return;
   const l = d.agents || d.items || [];
   el.innerHTML = head(l.some(a => !a.ok) ? 'One of your agents has a problem.' : 'Your agents work.', 'An admin sees the whole of Health. Here are the agents shared with you.')
-    + box('Your agents.', l.length ? rows(l.map(a => ({ lead: A.av(a.agent || a.id, 24), main: esc(a.name || A.agentName(a.agent || a.id)), sub: esc(a.problems?.[0] ? dot(a.problems[0].title) : 'Working.'), right: a.ok === false ? tag('Has a problem', 'cau') : tag('Online', 'pos') }))) : '<p class="sy-empty-line">No agents are shared with you yet.</p>', { flush: true });
+    + box('Your agents.', l.length ? rows(l.map(a => ({ lead: A.av(a.agent || a.id, 24), main: esc(a.name || A.agentName(a.agent || a.id)), sub: esc(a.problems?.[0] ? dot(unbracket(a.problems[0].title)) : 'It works.'), right: a.ok === false ? tag('Has a problem', 'cau') : tag('Online', 'pos') }))) : '<p class="sy-empty-line">No agents are shared with you yet.</p>', { flush: true });
   A.crumb();
 }

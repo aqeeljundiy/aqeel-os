@@ -316,3 +316,57 @@
 .sy-lg { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 /* round 9: Telegram and WhatsApp ids, each under its app's logo */
 .sy-ids { display: inline-flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+
+/* ---------- the new version (approved drawings, 23 Dec 2026) ---------- */
+.sy-need { margin-bottom: 16px; }
+.sy-need > .nd-t { margin-bottom: 12px; }
+.sy-toolrow .scopes, .sy-chip-row .scopes, .sy-logfilters .scopes { gap: 8px; padding: 1px; margin: -1px; }
+.sy-chip-row { margin-bottom: 16px; }
+.sy-st { width: 1%; }
+.sy-nopic { flex: none; width: 24px; }
+.tbl.sy-agtbl td { height: 52px; }
+.tbl.sy-agtbl .who .two > span:first-child { font-weight: 500; }
+.tbl.sy-agtbl td.end { width: 1%; }
+.tbl.sy-agtbl td.end .icbtn { margin-left: auto; }
+.rows.sy-mid > .r > .sy-lead { align-self: center; margin: 0; }
+.rows.sy-mid > .r { min-height: 56px; }
+.sy-under { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.sy-folds > .fold + .fold, .sy-folds.in > .fold { border-top: 1px solid var(--line); }
+.sy-foldact { padding: 12px 16px; }
+.sy-tagline { display: flex; margin-top: 4px; }
+/* the history: the day once above its rows, and the buttons in one column so the tags line up */
+.sy-hist > .r { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 13px; }
+.sy-hist > .r > .two { flex: 1; min-width: 0; }
+.sy-hist > .r > .two > span, .sy-hist > .r > .two > small { white-space: normal; }
+.sy-hist > .r > .sy-lead { align-self: center; margin: 0; }
+.sy-hist > .r > .tag { flex: none; }
+.sy-hist > .sy-day { padding: 12px 16px 8px; border-bottom: 0; border-top: 1px solid var(--line); }
+.sy-hist > .sy-day:first-child, .sy-hist > .sy-day + .r { border-top: 0; }
+.sy-col { flex: none; width: 72px; display: flex; justify-content: flex-end; }
+/* a log inside the side panel: time and words on the first line, level and part under it */
+.drawer .sy-log .sy-ll { grid-template-columns: 56px auto minmax(0, 1fr); gap: 0 8px; padding: 2px 0; }
+.drawer .sy-log .sy-lt { grid-column: 1; grid-row: 1; }
+.drawer .sy-log .sy-lm { grid-column: 2 / -1; grid-row: 1; }
+.drawer .sy-log .sy-lm:only-child { grid-column: 1 / -1; }
+.drawer .sy-log .sy-lv, .drawer .sy-log .sy-lc { display: block; grid-row: 2; font-size: 11px; }
+.drawer .sy-log .sy-lv { grid-column: 2; }
+.drawer .sy-log .sy-lc { grid-column: 3; }
+@media (max-width: 640px) {
+  .sy-nopic { width: 32px; }
+  .sy-toolrow .scopes, .sy-chip-row .scopes, .sy-logfilters .scopes { flex-wrap: wrap; overflow: visible; }
+  .sy-toolrow .scope, .sy-chip-row .scope, .sy-logfilters .scope { height: 44px; }
+  .nd-card > .rows > .r .nd-acts .btn { flex: 1; }
+  .nd-card > .rows > .r .nd-acts .btn-dark:only-child { flex: 1 1 100%; }
+  .sy-agrows .nd-n { justify-content: space-between; min-height: 22px; }
+  .sy-agrows > .nd-prow:not(:has(small)) { align-items: center; }
+  .nd-prow > .icbtn { width: 44px; height: 44px; margin: -6px -8px -6px 0; }
+  .nd-card .nd-acts .icbtn { width: 44px; height: 44px; }
+  .sy-hist > .r { padding: 12px 16px; gap: 12px; font-size: 14px; }
+  .sy-hist > .r > .two small { font-size: 13px; line-height: 18px; color: var(--ink2); }
+  .sy-hist > .r > .sy-lead { align-self: flex-start; margin-top: 1px; }
+  .sy-hist .btn, .sy-foldact .btn, .sy-fx .card-head .btn { height: 44px; font-size: 14px; }
+  .sy-col { width: auto; }
+  .sy-fx .sy-kv > div { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; }
+  .sy-fx .sy-kv > div > span:first-child { flex: none; }
+  .sy-fx .sy-kv > div > span:last-child { text-align: right; }
+}
