@@ -126,10 +126,11 @@
 .sy-cats button[data-cat][aria-current="true"] { background: var(--sunk); }
 .sy-cats .two, .sy-grps .two { flex: 1; min-width: 0; }
 .sy-cats .two > span { font-size: 13px; }
-.sy-cats .two small { font-size: 12px; font-weight: 400; color: var(--ink3); white-space: normal; }
+.sy-cats .two small { font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink3); white-space: normal; }
 .sy-ch { color: var(--blue); }
 .sy-def { font-size: 12px; color: var(--ink3); white-space: nowrap; }
 .sy-cats .count { font-weight: 400; }
+.sy-cats button[data-cat] > .ic:first-child, .sy-grps button[data-cat] > .ic:first-child { flex: none; width: 16px; height: 16px; color: var(--ink2); }
 .sy-cats .sy-adv { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 8px; margin-bottom: 8px; font-size: 13px; color: var(--ink2); }
 .sy-set { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(280px); gap: 16px; align-items: center; padding: 14px 16px; border-top: 1px solid var(--line); }
 .sy-set:first-child { border-top: 0; }
@@ -156,7 +157,7 @@
 .sy-set.wide .ctl .input { max-width: none; }
 .sy-set textarea.input { height: auto; padding: 8px 10px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 .sy-set .key { display: block; font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--ink3); margin-top: 2px; }
-.sy-set.changed > .two > span:first-child::after { content: " Changed"; font-size: 11px; font-weight: 400; color: var(--blue); }
+.sy-set.changed > .two > span:first-child::after { content: " changed"; font-size: 11px; font-weight: 400; color: var(--blue); }
 .sy-sec { padding: 12px 16px; font-size: 12px; color: var(--ink3); background: var(--sunk); border-top: 1px solid var(--line); }
 .sy-yaml { width: 100%; min-height: 50dvh; padding: 12px; border: 0; border-radius: var(--r-btn); background: #0b1633; color: #c9d2e6; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.6; resize: vertical; }
 /* Settings on a phone: the agent picker fills the tool row; the groups are one picker beside the Advanced switch */
@@ -475,3 +476,13 @@
 @media (min-width: 641px) and (max-width: 900px) { .sy-toolrow .sy-search { flex: 1 1 160px; min-width: 0; } }
 .card.sy-part { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; margin-bottom: 12px; color: var(--ink2); }
 .sy-part .btn { flex: none; }
+
+/* "Their agent" under the agents a person may use: the agent's picture and name, the menu mark at the end */
+.sy-agents + .field { margin-top: 12px; }
+.field .sy-home { justify-content: flex-start; gap: 8px; padding-left: 8px; }
+.sy-home > span { font-size: 14px; }
+@media (max-width: 640px) { .sy-home > span { font-size: 16px; } }
+.sy-home > span:first-child { padding-left: 4px; }  /* words alone start where the words in a field start */
+.sy-home .chev { margin-left: auto; }
+/* a role on a phone: what it may own stands under its words, not under its picture */
+@media (max-width: 640px) { .rows > .r > .chl + .two + .sy-role-r { padding-left: 48px; } }

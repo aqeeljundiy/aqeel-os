@@ -28,13 +28,15 @@ function patch(box, next, slide = false) {
   }
 }
 
-// draw(open): the menu's html with these sections open; the page's own section is always open
+// draw(open): the menu's html with these sections open. The page's own section is open until you fold it: pressing it folds and
+// unfolds it (toggle), so no press is without an answer (owner, 23 Dec 2026: "I keep pressing on it with nothing happening")
 export function steadyNav(nav, draw) {
-  const stay = new Set(); let now = '', t = 0, first = true;
+  const stay = new Set(); let now = '', shut = false, t = 0, first = true;
   const inside = () => nav.matches(':hover') && matchMedia('(hover: hover)').matches;
-  const paint = () => { const box = document.createElement('div'); box.innerHTML = draw(id => id === now || stay.has(id)); patch(nav, box, !first); first = false; };
+  const paint = () => { const box = document.createElement('div'); box.innerHTML = draw(id => (id === now ? !shut : stay.has(id))); patch(nav, box, !first); first = false; };
   const hold = () => { clearTimeout(t); t = 0; };
   nav.addEventListener('pointerenter', hold);
   nav.addEventListener('pointerleave', () => { hold(); if (stay.size) t = setTimeout(() => { t = 0; stay.clear(); paint(); }, 250); });
-  return id => { if (id !== now) { if (now && inside()) stay.add(now); now = id; stay.delete(id); } if (!inside() && !t) stay.clear(); paint(); };
+  const go = id => { if (id !== now) { if (now && !shut && inside()) stay.add(now); now = id; shut = false; stay.delete(id); } if (!inside() && !t) stay.clear(); paint(); };
+  return Object.assign(go, { toggle: () => { shut = !shut; paint(); } });
 }

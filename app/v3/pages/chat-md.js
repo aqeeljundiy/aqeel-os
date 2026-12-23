@@ -37,7 +37,7 @@ export function reply(text) {
 function prose(t) {
   let h = md(t);
   // task lists: md.js marks them with a box character
-  h = h.replace(/<li>(☑|☐) /g, (_, b) => `<li class="cx-task">${b === '☑' ? `<span class="cx-cb on">${icon('check')}</span>` : '<span class="cx-cb"></span>'}`);
+  h = h.replace(/<li>(☑|☐) /g, (_, b) => `<li class="cx-task">${b === '☑' ? `<span class="cx-cb on"></span>` : '<span class="cx-cb"></span>'}`);
   h = h.replace(/<(ul|ol)>(<li class="cx-task">)/g, '<$1 class="cx-tasks">$2');
   // a paragraph of links only becomes a row of link chips
   h = h.replace(/<p>((?:\s*<a [^>]+>[^<]*<\/a>\s*[,·]?\s*)+)<\/p>/g, (all, inner) => {

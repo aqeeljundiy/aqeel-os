@@ -16,23 +16,25 @@ test('chat list on a phone: the row has no ⋯ column (round 7: press and hold o
   assert.match(src('chat.css'), /@media \(max-width: 640px\)[\s\S]*\.cx-ra, \.cx-row \.cx-ra \{ min-height: 56px; padding-right: 12px;/);
 });
 
-test('chat rows: no source tile; a chat from another channel names it in the subline', () => {
+test('chat rows: no source tile; a chat from another channel has its logo before the last words', () => {
   const js = src('chat.js');
   assert.doesNotMatch(js, /srcTile\(/);
-  assert.match(js, /' on ' \+ srcName\(s\.source\)/);
+  assert.match(js, /class="cx-via" role="img" aria-label/);
 });
 
 test('Manage chats at 768: search takes the first row so the buttons never wrap alone', () => {
-  assert.match(src('chat.css'), /@media \(min-width: 641px\) and \(max-width: 1023px\) \{[^}]*\}[^@]*\.cx-mg-tools \.search \{ order: -1; flex: 1 1 100%; max-width: none; \}/);
+  assert.match(src('chat.css'), /@media \(min-width: 641px\) and \(max-width: 1023px\) \{[^@]*\.cx-mg-tools \.search \{ order: -1; flex: 1 1 100%; max-width: none; \}/);
+  assert.match(src('chat.css'), /@media \(min-width: 1024px\) \{ \.cx-mg-tools \.search \{ flex: 0 0 250px; \} \}/, 'the narrow search of a computer never reaches a tablet');
 });
 
 test('composer menu: Dictate is a microphone, the drop hint is for a mouse only, the sheet has a grab handle', () => {
   const js = src('chat-composer.js');
   assert.doesNotMatch(js, /Dictate[^\n]*icon\('pulse'\)|'Dictate', icon: 'pulse'/);
   assert.match(js, /\{ label: 'Dictate', icon: 'mic', run: dictate \}/);
-  // 23 Dec 2026, the approved boards: the hint left the menu; it stands once, in the line under the box, which a phone does not show
+  // 23 Dec 2026, the approved boards: the hint left the menu; while you type, the line under the box says the keys, and a phone does not show it
   assert.doesNotMatch(js, /label: 'Paste or drop files here too'/);
-  assert.match(js, /class="cx-hint">[^\n]*Paste or drop pictures and files/);
+  assert.match(js, /hint\.textContent = bad \? c : 'Enter to send, Shift Enter for a new line';/);
+  assert.match(js, /addEventListener\('paste'/, 'pasting a picture still works');
   assert.match(src('chat.css'), /@media \(max-width: 640px\)[\s\S]*\.cx-hint \{ display: none; \}/);
   assert.match(src('chat.css'), /\.cx-menu\.as-sheet::before \{ content: ""/);
 });
@@ -67,6 +69,6 @@ test('Console: no Ctrl hints on a touch screen, and the run button stops a runni
 test('Access: one card when the box sent no user, and How to connect walks the steps beside the facts', () => {
   const js = src('box-access.js');
   assert.doesNotMatch(js, /which user people sign in as/);
-  assert.match(js, /\(!user \? card\('Sign-in user\.', empty\('The box did not send its sign-in user\.'/);
+  assert.match(js, /\(!user \? card\('Sign-in user', empty\('The box did not send its sign-in user'/);
   assert.match(js, /command\('ssh-keygen -t ed25519'\)/);
 });

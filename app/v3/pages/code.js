@@ -11,7 +11,7 @@
 // /ui/code/download/<os>?check=1, /ui/apps (+ /visibility, /online, /remove, /check, /connect, /visits),
 // /ui/team-folders, /ui/accounts/old-code (+ /import, DELETE /<provider>/<id>).
 import { icon } from '../icons.js';
-import { esc, words, wordsLow, n0, when, dm, clock, listWords } from '../fmt.js';
+import { esc, words, wordsLow, n0, when, dm, clock, listWords, plural, alone } from '../fmt.js';
 import { head, card, tag, btn, icbtn, empty, skLines, skHead, failBox, avatar, table, two } from '../ui.js';
 import { brandLogo } from '../cues.js';
 import { needCard } from './needs.js';
@@ -26,23 +26,23 @@ const isMac = () => /Mac/i.test(navigator.platform || navigator.userAgent);
 // a date for people: today 09:12, yesterday 18:40, 19 Dec
 const pubAt = t => { const w = String(when(t)); return w === clock(t) ? 'today ' + clock(t) : /^yesterday/i.test(w) ? 'yesterday ' + clock(t) : dm(t); };
 // the page's heading, then the tabs: the title is this tab's own, so it stands above them
-const top = (tabs, title, sub, say) => head(title, sub) + (say ? `<p class="cd-explain">${say}</p>` : '') + tabs;
+const top = (tabs, title, sub, say, how) => head(title, sub, how) + (say ? `<p class="cd-explain">${say}</p>` : '') + tabs;
 const failedFirst = l => [...l.filter(a => a.status === 'failed'), ...l.filter(a => a.status !== 'failed')];
-const whyNot = a => a.error || 'It stopped while starting.';
+const whyNot = a => alone(a.error || 'It stopped while starting');
 // how many apps are in each state, as a sentence: "Two are live, one is publishing and one is offline."
-const inState = (apps, not) => { const n = k => apps.filter(a => a.status === k).length, l = [['live', 'live'], ['building', 'publishing'], ['offline', 'offline']].filter(x => x[0] !== not && n(x[0])).map(([k, w]) => `${wordsLow(n(k))} ${n(k) === 1 ? 'is' : 'are'} ${w}`); return l.length ? listWords(l).replace(/^./, c => c.toUpperCase()) + '.' : ''; };
+const inState = (apps, not) => { const n = k => apps.filter(a => a.status === k).length, l = [['live', 'live'], ['building', 'publishing'], ['offline', 'offline']].filter(x => x[0] !== not && n(x[0])).map(([k, w]) => `${wordsLow(n(k))} ${n(k) === 1 ? 'is' : 'are'} ${w}`); return l.length ? listWords(l).replace(/^./, c => c.toUpperCase()) : ''; };
 export function liveTitle(apps) {
   const n = apps.length, nf = apps.filter(a => a.status === 'failed').length, nl = apps.filter(a => a.status === 'live').length, nb = apps.filter(a => a.status === 'building').length;
-  if (!n) return ['No app is on Live yet.', ''];
-  if (n === 1) return [nf ? 'One app is on Live, and it could not start.' : `One app is on Live, and it is ${(ST[apps[0].status]?.[0] || apps[0].status).toLowerCase()}.`, ''];
-  if (nf) return [nf === n ? `None of the ${wordsLow(n)} apps could start.` : `${words(nf)} of ${wordsLow(n)} apps could not start.`, inState(apps)];
-  return [`${nl ? `${words(nl)} of ${wordsLow(n)} apps ${nl === 1 ? 'is' : 'are'}` : `None of the ${wordsLow(n)} apps is`} live${nb ? `, and ${wordsLow(nb)} ${nb === 1 ? 'is' : 'are'} publishing` : ''}.`, ''];
+  if (!n) return ['No app is on Live yet', ''];
+  if (n === 1) return [nf ? 'Your app could not start' : `1 app, and it is ${(ST[apps[0].status]?.[0] || apps[0].status).toLowerCase()}`, ''];
+  if (nf) return [nf === n ? `None of the ${wordsLow(n)} apps could start` : `${words(nf)} of ${wordsLow(n)} apps could not start`, inState(apps)];
+  return [`${nl ? `${words(nl)} of ${wordsLow(n)} apps ${nl === 1 ? 'is' : 'are'}` : `None of the ${wordsLow(n)} apps is`} live`, nl === n ? '' : inState(apps, 'live')];
 }
 // what Code on this computer is doing now, from its own list of projects and chats
 export function buildTitle(projects) {
   const on = projects.filter(p => (p.chats || []).some(c => c.busy)), n = on.reduce((k, p) => k + p.chats.filter(c => c.busy).length, 0);
-  if (n) return `${words(n)} ${n === 1 ? 'chat is' : 'chats are'} working in ${on.length === 1 ? on[0].name : wordsLow(on.length) + ' projects'}.`;
-  return projects.length ? `Code has ${wordsLow(projects.length)} ${projects.length === 1 ? 'project' : 'projects'} on this computer.` : 'Code has no project on this computer yet.';
+  if (n) return `${words(n)} ${n === 1 ? 'chat is' : 'chats are'} working in ${on.length === 1 ? on[0].name : wordsLow(on.length) + ' projects'}`;
+  return projects.length ? `Code has ${wordsLow(projects.length)} ${projects.length === 1 ? 'project' : 'projects'} on this computer` : 'Code has no project on this computer yet';
 }
 const seen = () => { try { return localStorage.getItem('aq-code-seen') === '1'; } catch { return false; } };
 
@@ -65,11 +65,11 @@ async function build({ A, r, el, tabs }, handoff) {
   const desk = !!window.aqDesktop, phone = isPhone();
   if (!desk) {
     // a browser cannot open the folders on this computer: the lock, with the downloads (on a phone, the link instead)
-    const mineBox = `<div class="stack" id="cdMine">${card('Your live apps.', skLines(3), { flush: false })}</div>`;
-    el.innerHTML = phone ? top(tabs, 'Code runs on a computer.', '', 'Code opens your project folders and runs commands, so it needs aqeelOS Code on a computer. Send yourself the link and open it there.')
+    const mineBox = `<div class="stack" id="cdMine">${card('Your live apps', skLines(3), { flush: false })}</div>`;
+    el.innerHTML = phone ? top(tabs, 'Code runs on a computer', '', 'Code opens your project folders and runs commands, so it needs aqeelOS Code on a computer. Send yourself the link and open it there.')
       + `<div class="stack"><button class="btn btn-dark cd-send" type="button" data-act="cd-send">${icon('up')}<span>Send the Link to My Computer</span></button>${mineBox}</div><p class="cd-foot">Apps open from here. Publishing and code changes happen on the computer.</p>`
       // one tab set at every width (audit round 2): Build, Live, All apps under the heading; the two cards side by side, one height
-      : top(tabs, 'Code opens only in the aqeelOS app.', 'This is a browser, and a browser cannot open the folders on your computer. Install the app once, then open Code from it. Your projects and chats are the same there.') + `<div class="cd-pair">${lockCard()}${mineBox}</div>`;
+      : top(tabs, 'Code opens in the aqeelOS app', 'A browser cannot open the folders on your computer', '', 'This is a browser, and a browser cannot open the folders on your computer. Install the app once, then open Code from it. Your projects and chats are the same there.') + `<div class="cd-pair">${lockCard()}${mineBox}</div>`;
     wireDownloads(A, el);
     el.querySelector('[data-act="cd-send"]')?.addEventListener('click', () => sendLink(A));
     // the apps this person published; one that could not start is first, with its reason and its log
@@ -77,7 +77,7 @@ async function build({ A, r, el, tabs }, handoff) {
       : `<a class="cd-mini-r" href="${esc(a.url)}" target="_blank" rel="noopener"><span>${esc(a.name)}</span>${stTag(a)}</a>`);
     const showMine = async () => {
       const d = await A.ui('/apps'); if (!r.alive()) return; const box = el.querySelector('#cdMine'), mine = failedFirst((d.apps || []).filter(a => a.mine || !d.admin));
-      box.innerHTML = card('Your live apps.', mine.length ? `<div class="cd-mini">${mine.map(mini).join('')}</div>` : empty('Nothing is published yet.', 'Ask Code to publish a project, and its app shows here.', 'website'), { flush: true, right: `<a class="txtbtn" href="${A.href('code', 'live')}">See Live</a>` });
+      box.innerHTML = card('Your live apps', mine.length ? `<div class="cd-mini">${mine.map(mini).join('')}</div>` : empty('Nothing is published yet', 'Ask Code to publish a project, and its app shows here', 'website'), { flush: true, right: `<a class="txtbtn" href="${A.href('code', 'live')}">See Live</a>` });
       box.onclick = e => appActions(A, e, d, () => showMine().catch(() => {}));
     };
     try { await showMine();
@@ -86,14 +86,14 @@ async function build({ A, r, el, tabs }, handoff) {
   }
   // in the aqeelOS app: Code from this computer in a frame, its projects and chats beside it
   let st = { projects: [], project: '', chat: '' }, state = 'wait', q = '', filter = 'All', open = {}, last = 0, timer = 0, beat = 0, old = [];
-  el.innerHTML = top(tabs, 'Code on this computer.') + `<div class="cd-build"><aside class="cd-side" id="cdSide"></aside><section class="cd-main"><div class="cd-state" id="cdState"></div><iframe class="cd-frame" title="aqeelOS Code" allow="local-network-access; clipboard-read; clipboard-write; microphone" hidden></iframe></section></div>`;
+  el.innerHTML = top(tabs, 'Code on this computer') + `<div class="cd-build"><aside class="cd-side" id="cdSide"></aside><section class="cd-main"><div class="cd-state" id="cdState"></div><iframe class="cd-frame" title="aqeelOS Code" allow="local-network-access; clipboard-read; clipboard-write; microphone" hidden></iframe></section></div>`;
   const f = el.querySelector('iframe'), post = m => f.contentWindow?.postMessage(m, APP);
   const say = () => {
     const box = el.querySelector('#cdState'); if (!box) return;
     box.hidden = state === 'on'; f.hidden = state !== 'on';
-    if (state === 'wait') box.innerHTML = `<div class="cd-wait"><span class="wring" aria-hidden="true"></span><span>Looking for aqeelOS Code on this computer.</span></div>`;
-    if (state === 'lock') box.innerHTML = seen() ? card('Code is not running.', `<ol class="cd-steps"><li><i class="num">1</i><span>${isMac() ? 'It starts by itself when you log in to your Mac. If it does not, run the installer again; it keeps your projects.' : 'Open aqeelOS Code from the Start menu.'}</span></li><li><i class="num">2</i><span>Sign in as ${esc(A.me?.name || 'yourself')} if it asks.</span></li><li><i class="num">3</i><span>Come back here. This page finds it by itself.</span></li></ol><p class="cd-perm" hidden></p>`, { right: btn('Look Again', { act: 'cd-again', cls: 'btn-sm' }) })
-      : card('Install aqeelOS Code once.', `<p class="cd-why">Code needs the app on this computer to open its folders and run commands.</p><div class="cd-dl">${dls()}</div><p class="cd-or">There is no app for Linux yet.</p><p class="cd-perm" hidden></p>`);
+    if (state === 'wait') box.innerHTML = `<div class="cd-wait"><span class="wring" aria-hidden="true"></span><span>Looking for aqeelOS Code on this computer</span></div>`;
+    if (state === 'lock') box.innerHTML = seen() ? card('Code is not running', `<ol class="cd-steps"><li><i class="num">1</i><span>${isMac() ? 'It starts by itself when you log in to your Mac. If it does not, run the installer again; it keeps your projects.' : 'Open aqeelOS Code from the Start menu'}</span></li><li><i class="num">2</i><span>Sign in as ${esc(A.me?.name || 'yourself')} if it asks</span></li><li><i class="num">3</i><span>Come back here. This page finds it by itself.</span></li></ol><p class="cd-perm" hidden></p>`, { right: btn('Look Again', { act: 'cd-again', cls: 'btn-sm' }) })
+      : card('Install aqeelOS Code once', `<p class="cd-why">Code needs the app on this computer to open its folders and run commands</p><div class="cd-dl">${dls()}</div><p class="cd-or">There is no app for Linux yet</p><p class="cd-perm" hidden></p>`);
     if (state === 'lock') perm();
   };
   const perm = async () => { let s = ''; for (const n of ['local-network-access', 'loopback-network']) { try { s = (await navigator.permissions.query({ name: n })).state; break; } catch { /* not this name */ } }
@@ -102,8 +102,8 @@ async function build({ A, r, el, tabs }, handoff) {
     else if (s === 'prompt') { b.hidden = false; b.textContent = 'When the app runs, the browser asks whether aqeelOS may reach apps on this computer. Choose Allow.'; } };
   const side = () => {
     const box = el.querySelector('#cdSide'); if (!box) return;
-    el.querySelector('.head h2').textContent = state === 'on' ? buildTitle(st.projects || []) : 'Code on this computer.';
-    if (state !== 'on') { box.innerHTML = state === 'lock' ? '<p class="cd-hint">Your projects show here once Code runs on this computer.</p>' : skLines(5); return; }
+    el.querySelector('.head h2').textContent = state === 'on' ? buildTitle(st.projects || []) : 'Code on this computer';
+    if (state !== 'on') { box.innerHTML = state === 'lock' ? '<p class="cd-hint">Your projects show here once Code runs on this computer</p>' : skLines(5); return; }
     const t = q.toLowerCase(), all = st.projects || [];
     const chats = p => (p.chats || []).filter(c => (!t || (c.title + ' ' + p.name).toLowerCase().includes(t)) && (filter !== 'Active' || c.busy) && (filter !== 'Unread' || c.unread)).sort((a, b) => (b.updated || 0) - (a.updated || 0));
     const cnt = k => all.reduce((s, p) => s + (p.chats || []).filter(c => k === 'All' || (k === 'Active' ? c.busy : c.unread)).length, 0);
@@ -112,7 +112,7 @@ async function build({ A, r, el, tabs }, handoff) {
       <div class="cd-flt" role="tablist">${['All', 'Active', 'Unread'].map(k => `<button type="button" role="tab" data-f="${k}" aria-selected="${filter === k}">${k} <span class="num">${cnt(k)}</span></button>`).join('')}</div>
       <div class="cd-tree">${all.map(p => { const o = open[p.id] ?? p.id === st.project, cs = chats(p); if (t && !cs.length && !p.name.toLowerCase().includes(t)) return '';
         return `<button class="cd-p" type="button" data-proj="${esc(p.id)}" aria-expanded="${o}">${icon(o ? 'down' : 'right', 'cd-chev')}${icon('folder')}<span>${esc(p.name)}</span><small class="num">${cs.length || ''}</small></button>
-          ${o ? cs.map(c => `<button class="cd-c" type="button" data-p="${esc(p.id)}" data-c="${esc(c.id)}"${c.id === st.chat ? ' aria-current="true"' : ''}><span>${esc(String(c.title || '').trim() || 'New chat')}</span>${c.busy ? '<span class="wring" aria-label="Working"></span>' : c.unread ? `<span class="cd-unread num">${c.unread === true ? 1 : c.unread}</span>` : ''}</button>`).join('') || '<p class="cd-hint cd-in">No chats yet.</p>' : ''}`; }).join('') || empty('No projects yet.', 'Make a project, or open a folder on this computer.', 'folder', '', btn('New Project', { act: 'cd-newproj', cls: 'btn-sm' }))}</div>
+          ${o ? cs.map(c => `<button class="cd-c" type="button" data-p="${esc(p.id)}" data-c="${esc(c.id)}"${c.id === st.chat ? ' aria-current="true"' : ''}><span>${esc(String(c.title || '').trim() || 'New chat')}</span>${c.busy ? '<span class="wring" aria-label="Working"></span>' : c.unread ? `<span class="cd-unread num">${c.unread === true ? 1 : c.unread}</span>` : ''}</button>`).join('') || '<p class="cd-hint cd-in">No chats yet</p>' : ''}`; }).join('') || empty('No projects yet', 'Make a project, or open a folder on this computer', 'folder', '', btn('New Project', { act: 'cd-newproj', cls: 'btn-sm' }))}</div>
       <div class="cd-side-foot"><button class="txtbtn" type="button" data-act="cd-newproj">${icon('plus')}<span>New Project</span></button>${old.length ? `<button class="txtbtn" type="button" data-act="cd-old">${icon('key')}<span>Old Code sign-ins</span><small class="num">${old.length}</small></button>` : ''}</div>`;
     box.querySelector('#cdQ').addEventListener('input', e => { q = e.target.value; const pos = e.target.selectionStart; side(); const n = el.querySelector('#cdQ'); n.focus(); n.setSelectionRange(pos, pos); });
   };
@@ -133,7 +133,7 @@ async function build({ A, r, el, tabs }, handoff) {
       return;
     }
     if (m.type === 'state') { st = { projects: m.projects || [], project: m.project, chat: m.chat }; side(); return; }
-    if (m.type === 'paired') { A.toast(m.ok ? 'This computer is paired with aqeelOS.' : 'Pairing did not work: ' + (m.error || 'no reason given') + '. Start again on the app.', m.ok ? '' : 'neg'); return; }
+    if (m.type === 'paired') { A.toast(m.ok ? 'This computer is paired with aqeelOS' : 'Pairing did not work: ' + (m.error || 'no reason given') + '. Start again on the app.', m.ok ? '' : 'neg'); return; }
     if (m.type === 'error') A.toast(m.error, 'neg');
   };
   addEventListener('message', onMsg);
@@ -153,7 +153,7 @@ async function build({ A, r, el, tabs }, handoff) {
 }
 const dls = () => `${dl('windows', !isMac())}${dl('mac', isMac())}`;
 const dl = (os, main) => `<a class="btn${main ? ' btn-dark' : ''}" href="/ui/code/download/${os}" data-dl="${os}" download><span>Download for ${os === 'mac' ? 'Mac' : 'Windows'}</span></a>`;
-const lockCard = () => `<section class="card cd-lock">${empty('Install aqeelOS Code on this computer.', 'It signs in with your aqeelOS account and finds this page by itself.', 'lock', '', `<div class="cd-dl">${dls()}</div><p class="cd-or">There is no app for Linux yet. Already installed? <a class="lnk" href="aqeelos://code">Open the aqeelOS app</a> and sign in.</p>`)}</section>`;
+const lockCard = () => `<section class="card cd-lock">${empty('Install aqeelOS Code on this computer', 'It signs in with your aqeelOS account and finds this page by itself', 'lock', '', `<div class="cd-dl">${dls()}</div><p class="cd-or">There is no app for Linux yet. Already installed? <a class="lnk" href="aqeelos://code">Open the aqeelOS app</a> and sign in.</p>`)}</section>`;
 // a download is checked first, so a missing build says so instead of a broken file
 function wireDownloads(A, el) {
   el.addEventListener('click', async e => {
@@ -165,7 +165,7 @@ function wireDownloads(A, el) {
 }
 async function sendLink(A) {
   const url = location.origin + location.pathname + '#/code';
-  if (navigator.share) { try { await navigator.share({ title: 'aqeelOS Code', text: 'Open this on your computer to install aqeelOS Code.', url }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+  if (navigator.share) { try { await navigator.share({ title: 'aqeelOS Code', text: 'Open this on your computer to install aqeelOS Code', url }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(url); A.toast('Link copied. Open it on your computer.'); } catch { A.toast('The browser did not allow copying. The address is ' + url, 'neg'); }
 }
 
@@ -177,7 +177,7 @@ async function live({ A, r, el, tabs }) {
   let teams = null;
   const load = async () => {
     try { [d, teams] = await Promise.all([A.ui('/apps'), A.ui('/team-folders').catch(() => null)]); }
-    catch (e) { if (r.alive()) el.innerHTML = top(tabs, 'Apps on Live.', 'Code publishes apps from your projects, each at its own address.') + failBox('the apps', e); return false; }
+    catch (e) { if (r.alive()) el.innerHTML = top(tabs, 'Apps on Live', 'Code publishes apps from your projects, each at its own address') + failBox('the apps', e); return false; }
     return r.alive();
   };
   if (!(await load())) return;
@@ -194,11 +194,11 @@ async function live({ A, r, el, tabs }) {
   function draw() {
     const apps = failedFirst(d.apps || []), shown = apps.filter(a => !q || (a.name + ' ' + a.url + ' ' + (a.ownerName || '')).toLowerCase().includes(q));
     const tf = teams?.folders, [title, rest] = liveTitle(apps);
-    el.innerHTML = top(tabs, esc(title),
-      `${rest ? rest + ' ' : ''}Code publishes apps from your projects. Each has its own address${d.domain && !/localhost/.test(d.domain) ? ' on ' + esc(d.domain) : ''}${d.stats ? ', a lock for who can open it, and visits counted from the server’s request log' : ' and a lock for who can open it'}.`)
-      + (!d.connected && d.admin ? `<div class="banner cd-live-ban" data-tone="blue">${icon('website')}<span>Live is not connected to the server yet, so nobody can publish.</span><a class="btn btn-sm" href="${A.href('code', 'apps')}">Connect Live</a></div>` : '')
+    el.innerHTML = top(tabs, esc(title), esc(rest), '',
+      `Code publishes apps from your projects. Each has its own address${d.domain && !/localhost/.test(d.domain) ? ' on ' + d.domain : ''}${d.stats ? ', a lock for who can open it, and visits counted from the server’s request log' : ' and a lock for who can open it'}.`)
+      + (!d.connected && d.admin ? `<div class="banner cd-live-ban" data-tone="blue">${icon('website')}<span>Live is not connected to the server yet, so nobody can publish</span><a class="btn btn-sm" href="${A.href('code', 'apps')}">Connect Live</a></div>` : '')
       + (apps.length ? `<label class="search cd-find">${icon('search')}<input type="search" id="cdFind" placeholder="Find an app" aria-label="Find an app" value="${esc(q)}" autocomplete="off"></label>` : '')
-      + (shown.length ? `<div class="grid2 cd-apps">${shown.map(appCard).join('')}</div>` : `<div class="card">${q ? empty('No app matches.', 'Try other words.', 'search') : empty('Nothing is published yet.', 'Ask Code to publish a project, and its app shows here.', 'website')}</div>`)
+      + (shown.length ? `<div class="grid2 cd-apps">${shown.map(appCard).join('')}</div>` : `<div class="card">${q ? empty('No app matches', 'Try other words', 'search') : empty('Nothing is published yet', 'Ask Code to publish a project, and its app shows here', 'website')}</div>`)
       + (tf ? teamCard(A, tf) : '');
     const fi = el.querySelector('#cdFind');
     if (fi) fi.addEventListener('input', () => { const pos = fi.selectionStart; q = fi.value.trim().toLowerCase(); draw(); const n = el.querySelector('#cdFind'); n.focus(); n.setSelectionRange(pos, pos); });
@@ -215,33 +215,33 @@ async function live({ A, r, el, tabs }) {
   }, 8000);
   return () => clearInterval(tick);
 }
-const teamCard = (A, tf) => card('Team folders.', tf.length ? `<div class="cd-teams">${tf.map(f => `<div class="cd-team"><span class="two"><span>${esc(f.name)}.</span><small>${esc(f.ownerName || 'Someone')} shared it${f.members?.length ? '. ' + listWords(f.members.map(m => m.name + (m.role === 'pull' ? ' can pull' : ' can push'))) : '. No members yet'}. ${f.last ? 'Last push ' + String(when(f.last.at)).toLowerCase() + ' by ' + f.last.name + '.' : 'No pushes yet.'}</small></span>${f.role ? '' : tag('Not in it', 'grey')}</div>`).join('')}</div>`
-  : empty('No team folders yet.', 'In Code, open a project and choose Team, then Share to team.', 'folder'), { flush: true, foot: '<span>Everyone works in their own copy and uses Push and Pull in Code.</span>' });
+const teamCard = (A, tf) => card('Team folders', tf.length ? `<div class="cd-teams">${tf.map(f => `<div class="cd-team"><span class="two"><span>${esc(f.name)}</span><small>${esc(f.ownerName || 'Someone')} shared it${f.members?.length ? '. ' + listWords(f.members.map(m => m.name + (m.role === 'pull' ? ' can pull' : ' can push'))) : '. No members yet'}. ${f.last ? 'Last push ' + String(when(f.last.at)).toLowerCase() + ' by ' + f.last.name + '.' : 'No pushes yet.'}</small></span>${f.role ? '' : tag('Not in it', 'grey')}</div>`).join('')}</div>`
+  : empty('No team folders yet', 'In Code, open a project and choose Team, then Share to team', 'folder'), { flush: true, foot: '<span>Everyone works in their own copy and uses Push and Pull in Code</span>' });
 
 // the app menu, who can open it, take offline, put online and delete: the same on Live and All apps
 async function appActions(A, e, d, again) {
   const find = id => (d.apps || []).find(a => a.id === id);
   const v = e.target.closest('[data-vis]');
-  if (v) { const a = find(v.dataset.vis); A.popover(v, [{ head: 'Who can open ' + a.name + '.' }, ...Object.entries(VIS).map(([k, [l, ic]]) => ({ label: l, icon: ic, on: a.visibility === k, run: async () => { if ((await A.act(null, () => A.ui('/apps/visibility', { body: { id: a.id, visibility: k } }), a.name + ': ' + l.toLowerCase().replace('public, anyone', 'public') + '.')) !== undefined) again(); } }))], { alignLeft: true, checks: true }); return; }
+  if (v) { const a = find(v.dataset.vis); A.popover(v, [{ head: 'Who can open ' + a.name }, ...Object.entries(VIS).map(([k, [l, ic]]) => ({ label: l, icon: ic, on: a.visibility === k, run: async () => { if ((await A.act(null, () => A.ui('/apps/visibility', { body: { id: a.id, visibility: k } }), a.name + ': ' + l.toLowerCase().replace('public, anyone', 'public'))) !== undefined) again(); } }))], { alignLeft: true, checks: true }); return; }
   const lg = e.target.closest('[data-log]');
-  if (lg) { const a = find(lg.dataset.log); A.drawer({ title: 'Why ' + esc(a.name) + ' could not start.', sub: 'aqeelOS keeps the last error of each app. The full log of every start is on the server, in Dokploy.', body: `<p class="cd-err">${icon('warn')}<span>${esc(a.error || 'It stopped while starting, and the server gave no reason.')}</span></p>`, foot: `<button class="btn" type="button" data-close>Close</button>${a.canManage ? `<button class="btn btn-dark" type="button" data-close data-on="1" data-id="${esc(a.id)}">Start Again</button>` : ''}` }).addEventListener('click', ev => { const s = ev.target.closest('[data-on]'); if (s) online(A, a, true, null, again); }); return; }
+  if (lg) { const a = find(lg.dataset.log); A.drawer({ title: 'Why ' + esc(a.name) + ' could not start', sub: 'aqeelOS keeps the last error of each app. The full log of every start is on the server, in Dokploy.', body: `<p class="cd-err">${icon('warn')}<span>${esc(a.error || 'It stopped while starting, and the server gave no reason')}</span></p>`, foot: `<button class="btn" type="button" data-close>Close</button>${a.canManage ? `<button class="btn btn-dark" type="button" data-close data-on="1" data-id="${esc(a.id)}">Start Again</button>` : ''}` }).addEventListener('click', ev => { const s = ev.target.closest('[data-on]'); if (s) online(A, a, true, null, again); }); return; }
   const on = e.target.closest('[data-on]');
   if (on) { const a = find(on.dataset.id); return online(A, a, on.dataset.on === '1', on, again); }
   const m = e.target.closest('[data-amenu]');
   if (m) {
     const a = find(m.dataset.amenu);
     A.popover(m, [{ label: 'Open in a new tab', icon: 'external', href: a.url, blank: true, disabled: a.status === 'offline' },
-      { label: 'Copy the address', icon: 'copy', run: async () => { try { await navigator.clipboard.writeText(a.url); A.toast('Address copied.'); } catch { A.toast('The browser did not allow copying.', 'neg'); } } }, '-',
+      { label: 'Copy the address', icon: 'copy', run: async () => { try { await navigator.clipboard.writeText(a.url); A.toast('Address copied'); } catch { A.toast('The browser did not allow copying', 'neg'); } } }, '-',
       a.status === 'offline' ? { label: 'Put online', icon: 'play', run: () => online(A, a, true, null, again) } : { label: 'Take offline', icon: 'pause', run: () => online(A, a, false, null, again) },
       { label: 'Delete', icon: 'trash', danger: true, run: async () => {
         if (!(await A.confirm({ title: 'Delete ' + a.name + '?', body: 'Its address stops working' + (a.db ? ', its database goes' : '') + ' and its visit count goes. The project and its code stay in Code. This cannot be undone.', yes: 'Delete App', no: 'Cancel' }))) return;
-        if ((await A.act(null, () => A.ui('/apps/remove', { body: { id: a.id } }), a.name + ' is deleted.')) !== undefined) again();
-      } }], { title: a.name + '.' });
+        if ((await A.act(null, () => A.ui('/apps/remove', { body: { id: a.id } }), a.name + ' is deleted')) !== undefined) again();
+      } }], { title: a.name });
   }
 }
 async function online(A, a, on, b, again) {
   if (!on && !(await A.confirm({ title: 'Take ' + a.name + ' offline?', body: 'Its address shows a closed page until you put it online again. The project and its visits stay.', yes: 'Take Offline', no: 'Cancel', danger: false }))) return;
-  if ((await A.act(b, () => A.ui('/apps/online', { body: { id: a.id, on } }), on ? (a.status === 'failed' ? a.name + ' is starting again.' : a.name + ' is online again.') : a.name + ' is offline.')) !== undefined) again();
+  if ((await A.act(b, () => A.ui('/apps/online', { body: { id: a.id, on } }), on ? (a.status === 'failed' ? a.name + ' is starting again' : a.name + ' is online again') : a.name + ' is offline')) !== undefined) again();
 }
 
 // ------------------------------------------------------------------ All apps (admins)
@@ -250,7 +250,7 @@ async function allApps({ A, r, el, tabs }) {
   el.innerHTML = skHead() + tabs + `<div class="wide-l"><div class="card">${skLines(8)}</div><div class="stack"><div class="card">${skLines(3)}</div></div></div>`;
   const load = async () => {
     try { [d, teams, old] = await Promise.all([A.ui('/apps'), A.ui('/team-folders').catch(() => null), A.ui('/accounts/old-code').then(x => x.signins || []).catch(() => null)]); }
-    catch (e) { if (r.alive()) el.innerHTML = top(tabs, 'Every app on Live.', 'Admins see every person’s apps here.') + failBox('the apps', e); return false; }
+    catch (e) { if (r.alive()) el.innerHTML = top(tabs, 'Every app on Live', 'Admins see every person’s apps here') + failBox('the apps', e); return false; }
     return r.alive();
   };
   if (!(await load())) return;
@@ -263,35 +263,35 @@ async function allApps({ A, r, el, tabs }) {
     const rows = apps.filter(a => (!q || (a.name + ' ' + a.url).toLowerCase().includes(q)) && (!who || (a.owner || a.ownerName) === who) && (!state || (state === 'unused' ? a.unused : a.status === state)));
     const bad = apps.filter(a => a.status === 'failed'), nf = bad.length, vis = a => (a.visits30 ? n0(a.visits30) + (a.visits30 === 1 ? ' visit' : ' visits') : 'no visits');
     // what could not start is first, with its reason, its log and Start Again
-    const need = needCard(bad.map((a, i) => ({ tone: 'neg', icon: 'warn', title: `${a.name} could not start.`, text: whyNot(a), acts: (a.canManage ? btn('Start Again', { attrs: `data-on="1" data-id="${esc(a.id)}"` }) : '') + btn('Open the Log', { kind: i ? '' : 'dark', attrs: `data-log="${esc(a.id)}"` }) })));
+    const need = needCard(bad.map((a, i) => ({ tone: 'neg', icon: 'warn', title: `${a.name} could not start`, text: whyNot(a), acts: (a.canManage ? btn('Start Again', { attrs: `data-on="1" data-id="${esc(a.id)}"` }) : '') + btn('Open the Log', { kind: i ? '' : 'dark', attrs: `data-log="${esc(a.id)}"` }) })));
     const phone = A.phone();
     // on a phone each app is one stacked row: name and address, owner and state, the menu
-    const stacked = l => l.length ? `<div class="cd-rows">${l.map(a => `<div class="cd-row"><span class="two"><a class="lnk" href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.name)}</a><small>${esc(host(a.url))}</small></span><span class="cd-row-m">${ownAv(a, 20)}<span>${esc(ownName(a))}</span>${stTag(a)}</span><span class="cd-row-s">${esc((VIS[a.visibility] || VIS.unlisted)[0].replace('Public, anyone', 'Public'))}${d.stats ? ', ' + esc(vis(a)) : ''}</span><button class="icbtn cd-row-x" type="button" data-amenu="${esc(a.id)}" aria-label="More for ${esc(a.name)}">${icon('more')}</button></div>`).join('')}</div>` : empty('No app matches.', 'Try other words or another filter.', 'search');
-    const tbl = card('Every app on Live.', apps.length && phone ? stacked(rows) : apps.length ? table([{ l: 'App', sort: 'text' }, { l: 'Belongs to' }, { l: 'State' }, { l: 'Who can open' }, { l: 'Visits', end: 1, sort: 'num' }, { l: '', end: 1, w: 48 }],
+    const stacked = l => l.length ? `<div class="cd-rows">${l.map(a => `<div class="cd-row"><span class="two"><a class="lnk" href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.name)}</a><small>${esc(host(a.url))}</small></span><span class="cd-row-m">${ownAv(a, 20)}<span>${esc(ownName(a))}</span>${stTag(a)}</span><span class="cd-row-s">${esc((VIS[a.visibility] || VIS.unlisted)[0].replace('Public, anyone', 'Public'))}${d.stats ? ', ' + esc(vis(a)) : ''}</span><button class="icbtn cd-row-x" type="button" data-amenu="${esc(a.id)}" aria-label="More for ${esc(a.name)}">${icon('more')}</button></div>`).join('')}</div>` : empty('No app matches', 'Try other words or another filter', 'search');
+    const tbl = card('Every app on Live', apps.length && phone ? stacked(rows) : apps.length ? table([{ l: 'App', sort: 'text' }, { l: 'Belongs to' }, { l: 'State' }, { l: 'Who can open' }, { l: 'Visits', end: 1, sort: 'num' }, { l: '', end: 1, w: 48 }],
       rows.map(a => ({ c: [{ h: two(`<a class="lnk" href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.name)}</a>`, esc(host(a.url))), v: a.name }, `<span class="who">${ownAv(a, 24)}<span>${esc(ownName(a))}</span></span>`,
         stTag(a), esc((VIS[a.visibility] || VIS.unlisted)[0].replace('Public, anyone', 'Public')), { h: d.stats ? (a.visits30 ? n0(a.visits30) : 'None') : '<span class="cd-muted">Not counted</span>', v: a.visits30 || 0 },
-        `<button class="icbtn" type="button" data-amenu="${esc(a.id)}" aria-label="More for ${esc(a.name)}">${icon('more')}</button>`] })), { empty: empty('No app matches.', 'Try other words or another filter.', 'search') })
-      : empty('Nothing is published yet.', 'Apps people publish from Code show here.', 'website'), { flush: true, foot: apps.length ? `<span>${d.stats ? 'Visits are pages opened in 30 days, counted from the server’s request log.' : 'Visits are not counted yet. Count Visits turns it on.'}</span>` : '' });
-    const conn = d.connected ? card('Live is connected to the server.', `<p class="cd-why">Apps publish to ${esc(d.domain)}. ${apps.length ? words(apps.length) + (apps.length === 1 ? ' app is' : ' apps are') + ' on it.' : 'Nothing is on it yet.'}</p>`, { right: tag('Connected', 'pos') })
-      : card('Connect Live to the server.', `<p class="cd-why">Once, so anyone can publish. In Dokploy open Settings, Profile, API keys and create one, then paste it here with the server’s address.</p>
+        `<button class="icbtn" type="button" data-amenu="${esc(a.id)}" aria-label="More for ${esc(a.name)}">${icon('more')}</button>`] })), { empty: empty('No app matches', 'Try other words or another filter', 'search') })
+      : empty('Nothing is published yet', 'Apps people publish from Code show here', 'website'), { flush: true, foot: apps.length ? `<span>${d.stats ? 'Visits are pages opened in 30 days, counted from the server’s request log' : 'Visits are not counted yet. Count Visits turns it on.'}</span>` : '' });
+    const conn = d.connected ? card('Live is connected to the server', `<p class="cd-why">Apps publish to ${esc(d.domain)}. ${apps.length ? words(apps.length) + (apps.length === 1 ? ' app is' : ' apps are') + ' on it.' : 'Nothing is on it yet.'}</p>`, { right: tag('Connected', 'pos') })
+      : card('Connect Live to the server', `<p class="cd-why">Once, so anyone can publish. In Dokploy open Settings, Profile, API keys and create one, then paste it here with the server’s address.</p>
         <form class="form cd-form" id="cdConn" autocomplete="off"><label class="field" for="cdUrl"><span>Server address</span><input class="input" id="cdUrl" name="aq-dokploy-address" placeholder="https://dokploy.example.com" data-1p-ignore data-lpignore="true" value="${esc(/\./.test(d.domain || '') && !/localhost/.test(d.domain) ? 'https://dokploy.' + d.domain : '')}"></label>
         <label class="field" for="cdKey"><span>API key</span><input class="input" id="cdKey" name="aq-dokploy-key" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true"></label>
         <div><button class="btn btn-dark" type="submit">Connect</button></div></form>`);
-    const oldCard = old && old.length ? card(`${words(old.length)} ${old.length === 1 ? 'sign-in' : 'sign-ins'} from the old Code app.`, oldRows(old), { flush: true, id: 'cdOld' }) : '';
-    el.innerHTML = top(tabs, apps.length ? `The team has ${wordsLow(apps.length)} ${apps.length === 1 ? 'app' : 'apps'} on Live${nf ? `, and ${apps.length === 1 ? 'it' : wordsLow(nf)} could not start` : ''}.` : 'The team has no app on Live yet.', 'Admins see every person’s apps here. Old Code sign-ins can be moved in or removed.')
+    const oldCard = old && old.length ? card(`${words(old.length)} ${old.length === 1 ? 'sign-in' : 'sign-ins'} from the old Code app`, oldRows(old), { flush: true, id: 'cdOld' }) : '';
+    el.innerHTML = top(tabs, !apps.length ? 'The team has no app on Live yet' : nf ? `${nf} of the team's ${plural(apps.length, 'app')} could not start` : `The team has ${plural(apps.length, 'app')} on Live`, '', '', 'Admins see every person’s apps here. Old Code sign-ins can be moved in or removed.')
       + need + `<div class="wide-l cd-grid"><div class="stack">${apps.length ? `<div class="cd-filters"><label class="search">${icon('search')}<input type="search" id="cdAQ" placeholder="Find an app" aria-label="Find an app" value="${esc(q)}" autocomplete="off"></label>
           <button class="btn" type="button" id="cdWho" aria-haspopup="menu">${icon('users')}<span>${esc(who ? owners.find(o => o[0] === who)?.[1] || 'Someone' : 'Everyone')}</span>${icon('down', 'chev')}</button>
           <button class="btn" type="button" id="cdSt" aria-haspopup="menu">${icon('filter')}<span>${esc(STATES[state])}</span>${icon('down', 'chev')}</button></div>` : ''}
         ${tbl}${teams?.folders ? teamCard(A, teams.folders) : ''}</div><div class="stack">${conn}${oldCard}</div></div>`;
     A.wire(el);
     const f = el.querySelector('#cdAQ'); f?.addEventListener('input', () => { q = f.value.trim().toLowerCase(); const pos = f.selectionStart; draw(); const n = el.querySelector('#cdAQ'); n.focus(); n.setSelectionRange(pos, pos); });
-    el.querySelector('#cdWho')?.addEventListener('click', e => A.popover(e.currentTarget, [{ label: 'Everyone', on: !who, run: () => { who = ''; draw(); } }, ...owners.map(([k, l]) => ({ label: l, on: who === k, run: () => { who = k; draw(); } }))], { alignLeft: true, checks: true, title: 'Belongs to.' }));
-    el.querySelector('#cdSt')?.addEventListener('click', e => A.popover(e.currentTarget, Object.entries(STATES).map(([k, l]) => ({ label: l, on: state === k, run: () => { state = k; draw(); } })), { alignLeft: true, checks: true, title: 'State.' }));
-    el.querySelector('#cdConn')?.addEventListener('submit', async ev => { ev.preventDefault(); const b = ev.target.querySelector('button'); if ((await A.act(b, () => A.ui('/apps/connect', { body: { url: el.querySelector('#cdUrl').value.trim(), key: el.querySelector('#cdKey').value } }), 'Live is connected.')) !== undefined && (await load())) draw(); });
+    el.querySelector('#cdWho')?.addEventListener('click', e => A.popover(e.currentTarget, [{ label: 'Everyone', on: !who, run: () => { who = ''; draw(); } }, ...owners.map(([k, l]) => ({ label: l, on: who === k, run: () => { who = k; draw(); } }))], { alignLeft: true, checks: true, title: 'Belongs to' }));
+    el.querySelector('#cdSt')?.addEventListener('click', e => A.popover(e.currentTarget, Object.entries(STATES).map(([k, l]) => ({ label: l, on: state === k, run: () => { state = k; draw(); } })), { alignLeft: true, checks: true, title: 'State' }));
+    el.querySelector('#cdConn')?.addEventListener('submit', async ev => { ev.preventDefault(); const b = ev.target.querySelector('button'); if ((await A.act(b, () => A.ui('/apps/connect', { body: { url: el.querySelector('#cdUrl').value.trim(), key: el.querySelector('#cdKey').value } }), 'Live is connected')) !== undefined && (await load())) draw(); });
   }
   async function countVisits() {
     if (!(await A.confirm({ title: 'Count visits?', body: 'Visits are not counted yet, because the server’s request log is off. Turning it on counts pages opened from now on.', yes: 'Count Visits', no: 'Not Now', danger: false }))) return;
-    if ((await A.act(null, () => A.ui('/apps/visits', { body: { on: true } }), 'Visits are counted from now on.')) !== undefined && (await load())) draw();
+    if ((await A.act(null, () => A.ui('/apps/visits', { body: { on: true } }), 'Visits are counted from now on')) !== undefined && (await load())) draw();
   }
   draw();
   el.addEventListener('click', async e => {
@@ -302,20 +302,20 @@ async function allApps({ A, r, el, tabs }) {
 }
 
 // ------------------------------------------------------------------ old Code sign-ins (admins)
-const oldRows = l => `<div class="cd-old">${l.map(x => `<div class="cd-old-r"><span class="two"><span>${esc(x.label)}.</span><small>${esc([x.provider === 'claude' ? 'Claude' : 'ChatGPT', x.signedIn ? (x.email ? 'signed in as ' + x.email : 'signed in') : 'not signed in', x.active ? 'Code uses it now' : ''].filter(Boolean).join(', '))}.</small></span>
+const oldRows = l => `<div class="cd-old">${l.map(x => `<div class="cd-old-r"><span class="two"><span>${esc(x.label)}</span><small>${esc([x.provider === 'claude' ? 'Claude' : 'ChatGPT', x.signedIn ? (x.email ? 'signed in as ' + x.email : 'signed in') : 'not signed in', x.active ? 'Code uses it now' : ''].filter(Boolean).join(', '))}</small></span>
   ${x.provider === 'claude' && x.signedIn ? `<button class="btn btn-sm" type="button" data-import="${esc(x.id)}" data-l="${esc(x.label)}">Move In</button>` : ''}<button class="txtbtn neg" type="button" data-oldrm="${esc(x.id)}" data-p="${esc(x.provider)}" data-l="${esc(x.label)}">Remove</button></div>`).join('')}</div>`;
 async function oldAction(A, im, rm, again) {
   if (im) {
     if (!(await A.confirm({ title: 'Move ' + im.dataset.l + ' into aqeelOS?', body: 'It becomes one of your AI accounts on Models, and you can give it to agents. Code stops using it as its own.', yes: 'Move In', no: 'Cancel', danger: false }))) return;
-    const x = await A.act(im, () => A.ui('/accounts/old-code/import', { body: { id: im.dataset.import } })); if (x !== undefined) { A.toast((x.label || im.dataset.l) + ' is now one of your AI accounts.'); again(); }
+    const x = await A.act(im, () => A.ui('/accounts/old-code/import', { body: { id: im.dataset.import } })); if (x !== undefined) { A.toast((x.label || im.dataset.l) + ' is now one of your AI accounts'); again(); }
     return;
   }
   if (!(await A.confirm({ title: 'Remove ' + rm.dataset.l + '?', body: 'Its sign-in folder is deleted from the AI box. You can sign in to that account again on Models at any time.', yes: 'Remove', no: 'Cancel' }))) return;
-  if ((await A.act(rm, () => A.ui('/accounts/old-code/' + encodeURIComponent(rm.dataset.p) + '/' + encodeURIComponent(rm.dataset.oldrm), { method: 'DELETE' }), rm.dataset.l + ' is removed.')) !== undefined) again();
+  if ((await A.act(rm, () => A.ui('/accounts/old-code/' + encodeURIComponent(rm.dataset.p) + '/' + encodeURIComponent(rm.dataset.oldrm), { method: 'DELETE' }), rm.dataset.l + ' is removed')) !== undefined) again();
 }
 function oldSignins(A, again) {
   A.ui('/accounts/old-code').then(x => {
-    const dr = A.drawer({ title: 'Old Code sign-ins.', sub: 'Accounts the old Code app signed in to on the AI box. Code now uses each agent’s AI account, so move a Claude one in or remove it.', body: (x.signins || []).length ? oldRows(x.signins) : empty('None left.', 'Code uses the AI account each agent is on.', 'check', 'pos'), foot: '<button class="btn" type="button" data-close>Done</button>' });
+    const dr = A.drawer({ title: 'Old Code sign-ins', sub: 'Accounts the old Code app signed in to on the AI box. Code now uses each agent’s AI account, so move a Claude one in or remove it.', body: (x.signins || []).length ? oldRows(x.signins) : empty('None left', 'Code uses the AI account each agent is on', 'check', 'pos'), foot: '<button class="btn" type="button" data-close>Done</button>' });
     dr.querySelector('.drawer-body').addEventListener('click', async e => { const im = e.target.closest('[data-import]'), rm = e.target.closest('[data-oldrm]'); if (im || rm) await oldAction(A, im, rm, () => { again(); oldSignins(A, again); }); });
   }).catch(e => A.toast(e.message, 'neg'));
 }

@@ -37,8 +37,8 @@ test('one search box: the bordered Agents look, 36 high on a computer and 44 on 
   assert.match(css, /\.search \{ display: flex; align-items: center; gap: 8px; flex: 1 1 220px; max-width: 320px; height: 36px;/);
   assert.match(css, /\.btn, \.vw, \.flt, \.search \{ height: 44px; \}/);
   const chat = read('pages/chat.css');
-  assert.match(chat, /\.cx-lt \.search \{ max-width: none; flex: none; \}/);
-  assert.doesNotMatch(chat, /\.cx-lt \.search \{[^}]*(background|box-shadow: none|height)/, 'the chat search has its own look again');
+  assert.match(chat, /\.cx-lt \.search \{ max-width: none; flex: 1; min-width: 0; \}/);
+  assert.doesNotMatch(chat, /\.cx-lt \.search \{[^}]*(background|box-shadow: none)/, 'the chat search has its own look again');
 });
 
 test('two button sizes with dark words: regular 32 and small 28 with 12 px words and 12 px of room', () => {

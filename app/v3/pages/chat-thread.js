@@ -1,7 +1,7 @@
 // One chat (boards "Thread", "Replies", "Run", "Secrets", "Start", "Formatting", "Phone"): your messages on the right,
-// the agent's reply column with its thinking and earlier steps folded, tool cards that open to what went in and what
-// came back, the run bar above the composer with the agent's checklist, approvals, secrets asked in the chat, and how
-// each reply ended. Behaviour and server calls follow the old front end (chat.js, run-status.js):
+// the agent's reply column with one line above each answer for what it did (its thoughts and steps, which open there), the run
+// bar above the message box with the agent's checklist, approvals, secrets asked in the chat, and how a stopped or failed
+// reply ended. Behaviour and server calls follow the old front end (chat.js, run-status.js):
 //   messages   /hapi /sessions/<id>/messages?limit=150&order=latest, /ui/thinking?session=, /hapi /sessions/<id>/latest-descendant
 //   a new chat /gapi /api/sessions {cwd}; the reply /gapi /api/sessions/<id>/chat/stream (server-sent events)
 //   while it runs /gapi /v1/runs/<run>/stop, /steer {text}, /approval {choice, request_id}
@@ -10,14 +10,14 @@
 //   my browser /ui/local-browser/status?session=, /ui/local-browser/off {session}
 import { icon } from '../icons.js';
 import { brandLogo, brandOf } from '../cues.js';
-import { esc, sentence, clock, when, t as tms } from '../fmt.js';
+import { esc, sentence, clock, when, plural, t as tms, alone } from '../fmt.js';
 import { tag, avatar, btn, tryAgain, empty, didNotLoad } from '../ui.js';
 import { people, isGroup, marks } from './chat-people.js';
 import { askWords, stepWords, logHref, startReason } from './needs.js';
 import { agentState } from './box-lib.js';
 import { reply } from './chat-md.js';
 import { composer, EFFORT_LABEL, EFFORTS } from './chat-composer.js';
-import { ring, stepInfo, stepSum, lightbox, copy, dur, baseName, kindWord, clockDur, listMenu } from './chat-ui.js';
+import { ring, markIn, stepInfo, stepSum, lightbox, copy, dur, baseName, kindWord, clockDur, listMenu } from './chat-ui.js';
 
 // chats with a reply running or messages waiting, kept while you move between chats and pages
 export const LIVE = new Map();
@@ -66,7 +66,7 @@ const RUNKEY = /\s*Run key for your tools in this chat: [^\n]*/g;
 const customerSaid = t => {
   const m = t.match(/New inbound messages[^\n]*\n([\s\S]*?)(\n\n|$)/);
   const l = (m ? m[1] : '').split('\n').filter(x => x.startsWith('CUSTOMER: ')).map(x => x.slice(10));
-  return l.length ? l.join('\n') : 'A message from the customer.';
+  return l.length ? l.join('\n') : 'A message from the customer';
 };
 const noRunKey = a => { if (a && typeof a === 'object' && !Array.isArray(a) && 'run' in a) { const { run, ...rest } = a; return rest; } return a; };
 const textOf = c => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter(x => x.type === 'text').map(x => x.text).join('\n') : '');
@@ -95,15 +95,15 @@ export function toItems(msgs, sess) {
     if (m.role === 'user') {
       let text = textOf(m.content).replace(RUNKEY, '');
       if (KIRIM.test(text)) text = customerSaid(text);
-      if (COMPACT.test(text)) { out.push({ k: 'sys', text: 'The chat was shortened' + (isFinite(at) ? ' at ' + clock(at) : '') + '.', body: text.replace(COMPACT, '').slice(0, 4000) }); ai = null; continue; }
-      if (NOTE.test(text)) { out.push({ k: 'sys', text: sentence(text.replace(NOTE, '').split('\n')[0].slice(0, 160)) || 'A note from aqeelOS.', body: text.replace(NOTE, '') }); continue; }
+      if (COMPACT.test(text)) { out.push({ k: 'sys', text: 'The chat was shortened' + (isFinite(at) ? ' at ' + clock(at) : ''), body: text.replace(COMPACT, '').slice(0, 4000) }); ai = null; continue; }
+      if (NOTE.test(text)) { out.push({ k: 'sys', text: alone(text.replace(NOTE, '').split('\n')[0].slice(0, 160)) || 'A note from aqeelOS', body: text.replace(NOTE, '') }); continue; }
       const steer = STEER.test(text); text = text.replace(STEER, '');
       const tl = (text.match(TOOLS) || [])[1]; text = text.replace(TOOLS, '');
       const files = [...text.matchAll(FILE)].map(x => x[1].trim()); text = text.replace(FILE, '').trim();
       lastUser = { k: 'u', text: noThink(text), imgs: imagesOf(m.content), files, tools: tl ? tl.split(/,\s*/) : [], at, steer: steer ? 'delivered' : null };
       out.push(lastUser); ai = null; continue;
     }
-    if (m.role === 'system') { const t = textOf(m.content); if (t) out.push({ k: 'sys', text: sentence(t.split('\n')[0].slice(0, 160)), body: t }); continue; }
+    if (m.role === 'system') { const t = textOf(m.content); if (t) out.push({ k: 'sys', text: alone(t.split('\n')[0].slice(0, 160)), body: t }); continue; }
     if (!ai) newAi(isFinite(at) ? at : lastUser?.at);
     if (isFinite(at)) ai.end = at;
     if (m.role === 'assistant') {
@@ -145,6 +145,8 @@ export function openChat(A, r, host, ctx) {
   const thread = host.querySelector('.cx-thread'), tin = host.querySelector('.cx-tin'), dock = host.querySelector('.cx-dock'), runbar = host.querySelector('.cx-runbar'), offEl = host.querySelector('.cx-off');
 
   const running = () => !!(C.run && !C.run.done);
+  // does this reply wait for you: a command that needs your yes, or something only you can give
+  const asks = () => running() && !!((C.run.ai.approval && !C.run.ai.approval.resolved) || C.secrets.length);
   // the browser says whether there is a network; Try Again in the note asks the box itself, which knows better
   let reached = false; const online = () => navigator.onLine || reached;
   // an agent whose engine does not run cannot take a message: the message waits here and goes when it runs again
@@ -152,16 +154,18 @@ export function openChat(A, r, host, ctx) {
   const comp = composer(A, {
     agent, name, mode: !sid && !C.items.length ? 'start' : 'full', sid: () => sid, readOnly: C.readOnly,
     running, fill: () => C.fill, conn: () => (!online() ? 'Offline' : C.run?.conn === 'reconnecting' ? 'Reconnecting' : C.run?.conn === 'lost' ? 'Not connected' : 'Connected'),
-    placeholder: (run, mode) => (run ? (mode === 'queue' ? 'Queue a message for after this reply.' : `Tell ${name} more.`) : `Message ${name}.`),
-    onSend: payload => send(payload), onStop: () => stop(), onSlash: slash, onTell: text => tell(text),
+    placeholder: (run, mode) => (run ? (mode === 'queue' ? 'Queue a message for after this reply' : `Tell ${name} more`) : `Message ${name}`),
+    onSend: payload => send(payload), onRow: () => { if (running()) drawRun(); }, onStop: () => stop(), asks: () => asks(), onSlash: slash, onTell: text => tell(text),
     queue: () => C.queue, onQueue: (act, i) => { const q = C.queue.splice(i, 1)[0]; if (act === 'next' && q) { if (running()) { C.queue.unshift(q); steerNowQueue(); } else go(q); } keep(); paint(); },
-    browser: () => browser, onBrowserOff: async () => { await A.act(null, () => A.ui('/local-browser/off', { body: { session: sid } }), 'Stopped using your browser.'); browser = { linked: false }; comp.update(); },
+    browser: () => browser, onBrowserOff: async () => { await A.act(null, () => A.ui('/local-browser/off', { body: { session: sid } }), 'Stopped using your browser'); browser = { linked: false }; comp.update(); },
   });
   dock.append(comp.el);
   const keep = () => { if (!sid) return; if (running() || C.queue.length) LIVE.set(key(agent, sid), C); else LIVE.delete(key(agent, sid)); };
 
   // ---------- drawing ----------
-  const who = (at, live, asks) => `<div class="cx-who"><b>${esc(name)}</b><span class="num">${live ? 'Now' : esc(isFinite(at) ? (when(at) === clock(at) ? clock(at) : when(at) + ', ' + clock(at)) : '')}</span>${asks ? tag('Waiting for you', 'cau') : live ? tag('Running', 'blue') : ''}</div>`;
+  const said = (t, live) => live ? 'Now' : esc(isFinite(t) ? (when(t) === clock(t) ? clock(t) : when(t) + ', ' + clock(t)) : '');
+  // fold: an answer with no steps has no line under the name, so its time opens to how long it took and the model
+  const who = (t, live, fold, open) => `<div class="cx-who"><b>${esc(name)}</b>${fold ? `<button class="num" type="button" data-fold="${fold}" aria-expanded="${open}" title="How long it took and the model">${said(t, live)}</button>` : `<span class="num">${said(t, live)}</span>`}</div>`;
   // ---------- a channel's group chat: who said what, their pictures, the chat app's bold and struck text ----------
   const NAMES = {};
   if (A.ui) A.ui('/chat/people', { q: { agent } }).then(r => { Object.assign(NAMES, r?.names || {}); if (Object.keys(NAMES).length && C.items.some(it => it.k === 'u' && isGroup(it.text))) paint(); }).catch(() => {});
@@ -170,7 +174,7 @@ export function openChat(A, r, host, ctx) {
   const sentPics = u => people(u.text).flatMap(p => p.pics).map(x => ({ url: picUrl(x), name: x.name })).filter(x => x.url);
   const picsHtml = (u, i) => { const l = sentPics(u); return l.length ? `<div class="cx-pics">${l.map((x, k) => `<button type="button" class="cx-pic" data-gp="${i}" data-k="${k}" aria-label="Open ${esc(x.name)} large"><img src="${esc(x.url)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''; };
   // a picture the box no longer has (its cache is cleared now and then) says so instead of an empty frame
-  thread.addEventListener('error', e => { const b = e.target?.tagName === 'IMG' && e.target.closest('[data-gp]'); if (b) b.outerHTML = `<span class="cx-tchip">${icon('image')}<span>The box no longer has this picture.</span></span>`; }, true);
+  thread.addEventListener('error', e => { const b = e.target?.tagName === 'IMG' && e.target.closest('[data-gp]'); if (b) b.outerHTML = `<span class="cx-tchip">${icon('image')}<span>The box no longer has this picture</span></span>`; }, true);
   const whoName = p => NAMES[p.id] || (!p.user ? 'Someone' : /^[\w.]+$/.test(p.user) ? '@' + p.user : p.user);
   const groupHtml = (u, i) => {
     let last = null, k = 0;
@@ -189,21 +193,21 @@ export function openChat(A, r, host, ctx) {
   const editNote = document.createElement('div'); editNote.className = 'cx-editing'; editNote.hidden = true; dock.insertBefore(editNote, comp.el);
   editNote.addEventListener('click', e => { if (e.target.closest('[data-x="edit-cancel"]')) endEdit(false); });
   const startEdit = u => {
-    if (running()) { A.toast('Wait for this reply to finish, then edit.'); return; }
+    if (running()) { A.toast('Wait for this reply to finish, then edit'); return; }
     C.edit = u; editNote.innerHTML = `${icon('note')}<span>Editing your message. Sending it starts the answer again from here.</span><button class="btn btn-sm btn-ghost" type="button" data-x="edit-cancel">Cancel</button>`;
     editNote.hidden = false; comp.setText(u.text); paint();
   };
   const endEdit = (keepText) => { if (!C.edit) return; C.edit = null; editNote.hidden = true; if (!keepText) comp.setText(''); paint(); };
   const userMenu = (btn, u, i) => listMenu(btn, [
-    { label: 'Edit and send again', sub: 'The answer after it is replaced.', icon: 'note', run: () => startEdit(u) },
-    { label: 'Copy', icon: 'copy', run: () => copy(A, u.text, 'Copied your message.') },
-    { label: 'Send again as it is', icon: 'refresh', run: () => { if (running()) A.toast('Wait for this reply to finish.'); else go({ text: u.text, images: u.imgs, paths: u.files, tools: [] }); } },
+    { label: 'Edit and send again', sub: 'The answer after it is replaced', icon: 'note', run: () => startEdit(u) },
+    { label: 'Copy', icon: 'copy', run: () => copy(A, u.text, 'Copied your message') },
+    { label: 'Send again as it is', icon: 'refresh', run: () => { if (running()) A.toast('Wait for this reply to finish'); else go({ text: u.text, images: u.imgs, paths: u.files, tools: [] }); } },
   ], { width: 280, alignLeft: false });
   async function sendEdited(p) {
     const u = C.edit, at = C.items.indexOf(u); if (!u || at < 0) { endEdit(true); return go(p); }
     const turns = C.items.slice(at).filter(it => it.k === 'u' && !it.steer).length;
     try { await A.ui('/chat/rewind', { body: { agent, sid, turns, text: u.text } }); }
-    catch (x) { A.toast(x.message || 'Could not take the message back.', 'neg'); return; }
+    catch (x) { A.toast(x.message || 'Could not take the message back', 'neg'); return; }
     C.items.splice(at); C.edit = null; editNote.hidden = true; paint();
     return go(p);
   }
@@ -221,71 +225,68 @@ export function openChat(A, r, host, ctx) {
     const acts = mayEdit(u) ? `<div class="cx-uact"><button class="icbtn" type="button" data-x="u-copy" data-i="${i}" aria-label="Copy your message" title="Copy">${icon('copy')}</button><button class="icbtn" type="button" data-x="u-edit" data-i="${i}" aria-label="Edit and send again" title="Edit and send again">${icon('note')}</button></div>` : '';
     return `<div class="cx-u${st === 'failed' ? ' bad' : ''}${C.edit === u ? ' editing' : ''}" data-u="${i}">${utext || pics || files ? `<div class="cx-bub${pics && !utext ? ' only-pics' : ''}">${pics}${utext ? `<p>${esc(utext)}</p>` : ''}${files}${tools}</div>` : ''}${steer}${acts}</div>`;
   };
-  const fileChip = p => `<a class="cx-file" href="/hapi/files/download?profile=${encodeURIComponent(agent)}&path=${encodeURIComponent(p)}" download="${esc(baseName(p))}" title="${esc(p)}"><span class="icbox">${icon('doc')}</span><span class="two"><span>${esc(baseName(p))}</span><small>${esc(sentence(kindWord(baseName(p))).replace(/\.$/, '').replace(/^./, c => c.toUpperCase()))}</small></span>${icon('download', 'chev')}</a>`;
+  const fileChip = p => `<a class="cx-file" href="/hapi/files/download?profile=${encodeURIComponent(agent)}&path=${encodeURIComponent(p)}" download="${esc(baseName(p))}" title="${esc(p)}"><span class="icbox">${icon('doc')}</span><span class="two"><span>${esc(baseName(p))}</span><small>${esc(alone(kindWord(baseName(p))).replace(/\.$/, '').replace(/^./, c => c.toUpperCase()))}</small></span>${icon('download', 'chev')}</a>`;
   const stepHtml = (s, i, j, live) => {
     const k = `${i}:s${j}`, open = C.open.has(k), info = stepInfo(s.tool);
-    const st = s.failed ? tag('Failed', 'neg') : !s.done && live ? `<span class="cx-run">${ring()}<span>Running</span></span>` : '';
+    const st = s.failed ? tag('Failed', 'neg') : !s.done && live ? ring() : '';
     const secsV = s.done ? s.secs : live && s.t0 ? (Date.now() - s.t0) / 1000 : null;
     const sum = s.failed && s.out ? String(s.out).split('\n')[0].slice(0, 160) : s.prog || s.sum || '';
-    return `<div class="cx-step${s.failed ? ' fail' : ''}${open ? ' open' : ''}"><button type="button" class="cx-step-h" data-fold="${k}" aria-expanded="${open}">${brandOf(s.tool) ? brandLogo(s.tool, 24) : `<span class="icbox">${icon(info.ic)}</span>`}<span class="two"><span>${esc(info.name)}</span>${sum ? `<small>${esc(sum)}</small>` : ''}</span><span class="cx-step-r">${st}${secsV != null && isFinite(secsV) ? `<span class="num"${s.done ? '' : ` data-t0="${s.t0}"`}>${esc(dur(secsV * 1000))}</span>` : ''}${icon(open ? 'down' : 'right', 'chev')}</span></button>
-      ${open ? `<div class="cx-step-b"><h5>What went in.</h5><pre class="cx-log">${esc(argsText(s.args))}</pre>${s.done ? `<h5>What came back.</h5><pre class="cx-log">${esc(String(s.out || 'Nothing came back.').slice(0, 6000))}</pre>` : ''}${s.callId ? `<div class="cx-step-f"><span>Call id ${esc(s.callId)}</span><button class="btn btn-ghost btn-sm" type="button" data-copy="${esc(s.callId)}">${icon('copy')}<span>Copy</span></button></div>` : ''}</div>` : ''}</div>`;
+    return `<div class="cx-step${s.failed ? ' fail' : ''}${open ? ' open' : ''}"><button type="button" class="cx-step-h" data-fold="${k}" aria-expanded="${open}">${brandOf(s.tool) ? brandLogo(s.tool, 20) : `<span class="cx-step-i">${icon(info.ic)}</span>`}<span class="two"><span>${esc(info.name)}</span>${sum ? `<small>${esc(sum)}</small>` : ''}</span><span class="cx-step-r">${st}${secsV != null && isFinite(secsV) ? `<span class="num"${s.done ? '' : ` data-t0="${s.t0}"`}>${esc(dur(secsV * 1000))}</span>` : ''}${icon(open ? 'down' : 'right', 'chev')}</span></button>
+      ${open ? `<div class="cx-step-b"><h5>What went in</h5><pre class="cx-log">${esc(argsText(s.args))}</pre>${s.done ? `<h5>What came back</h5><pre class="cx-log">${esc(String(s.out || 'Nothing came back').slice(0, 6000))}</pre>` : ''}${s.callId ? `<div class="cx-step-f"><span>Call id ${esc(s.callId)}</span><button class="btn btn-ghost btn-sm" type="button" data-copy="${esc(s.callId)}">${icon('copy')}<span>Copy</span></button></div>` : ''}</div>` : ''}</div>`;
   };
-  const argsText = a => { if (!a || typeof a !== 'object') return String(a ?? ''); const e = Object.entries(a); return e.length ? e.map(([k2, v]) => `${k2}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n') : 'Nothing.'; };
+  const argsText = a => { if (!a || typeof a !== 'object') return String(a ?? ''); const e = Object.entries(a); return e.length ? e.map(([k2, v]) => `${k2}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n') : 'Nothing'; };
+  // how a reply ended is said only when something went wrong; a good answer has its line of what was done above it (didHtml)
+  const act = (x, ic, label, i) => `<button class="icbtn" type="button" data-x="${x}"${i == null ? '' : ` data-i="${i}"`} aria-label="${label}" title="${label}">${icon(ic)}</button>`;
   const endHtml = (a, i, last) => {
     const r2 = a.result; if (!r2) return '';
-    const steps = r2.steps ? `${r2.steps} ${r2.steps === 1 ? 'step' : 'steps'}` : '';
-    const meta = [r2.model, r2.effort ? 'effort ' + r2.effort : ''].filter(Boolean).join(', ');
-    let line;
+    const steps = r2.steps ? plural(r2.steps, 'step') : '';
     if (r2.state === 'stopped') return `<div class="cx-end stopped">${icon('stop')}<span>You stopped it${steps ? ' after ' + steps : ''}. What it found is above.</span><button class="btn btn-sm" type="button" data-x="retry">${icon('refresh')}<span>Ask Again</span></button></div>`;
-    if (r2.state === 'failed') line = `${icon('warn', 'neg')}<span>Failed${r2.steps ? ' at step ' + r2.steps : ''}${r2.ms ? ' after ' + dur(r2.ms) : ''}.</span>`;
-    // a step that failed is said in the last line too, not only behind the fold above
-    else if (r2.failed) line = `${icon('warn', 'cau')}<span>Finished, but ${r2.failed} ${r2.failed === 1 ? 'step' : 'steps'} failed.${r2.ms ? ` It took ${dur(r2.ms)}.` : ''}</span>`;
-    else line = `${icon('check', 'pos')}<span>Done.${steps ? ` ${sentence(steps.replace(/^./, c => c.toUpperCase()) + (r2.ms ? ' in ' + dur(r2.ms) : ''))}` : r2.ms ? ' In ' + dur(r2.ms) + '.' : ''}</span>`;
-    return `<div class="cx-end">${line}${meta ? `<span class="cx-end-m">${brandLogo(r2.model, 16, false)}<span>${esc(meta)}</span></span>` : ''}</div>
-      ${!a.text && r2.state === 'failed' && last && !C.readOnly ? `<div class="cx-acts"><button class="btn btn-ghost btn-sm" type="button" data-x="retry">${icon('refresh')}<span>Retry</span></button></div>` : ''}
-      ${a.text ? `<div class="cx-acts"><button class="btn btn-ghost btn-sm" type="button" data-x="copy" data-i="${i}">${icon('copy')}<span>Copy</span></button>${last && !C.readOnly ? `<button class="btn btn-ghost btn-sm" type="button" data-x="retry">${icon('refresh')}<span>Retry</span></button><button class="btn btn-ghost btn-sm" type="button" data-x="fork">${icon('forward')}<span>Fork</span></button>` : ''}</div>` : ''}`;
+    const line = r2.state === 'failed' ? `${icon('warn', 'neg')}<span>Failed${r2.steps ? ' at step ' + r2.steps : ''}${r2.ms ? ' after ' + dur(r2.ms) : ''}</span>`
+      : r2.failed ? `${icon('warn', 'cau')}<span>Finished, but ${plural(r2.failed, 'step')} failed</span>` : '';
+    const again = last && !C.readOnly, acts = a.text ? act('copy', 'copy', 'Copy', i) + (again ? act('retry', 'refresh', 'Retry') + act('fork', 'forward', 'Fork') : '') : r2.state === 'failed' && again ? act('retry', 'refresh', 'Retry') : '';
+    return `${line ? `<div class="cx-end">${line}</div>` : ''}${acts ? `<div class="cx-acts">${acts}</div>` : ''}`;
   };
   const apprHtml = (ap, i) => {
     if (ap.resolved) {
       const at = clock(ap.at || Date.now()), by = ap.auto ? 'this chat allows everything' : 'you';
-      const t = { once: [icon('check', 'pos'), `You approved it once at ${at}.`], session: [icon('check', 'pos'), `Allowed for this chat by ${by} at ${at}.`], always: [icon('check', 'pos'), 'Always allowed. Change it in Edit agent, Access.'], deny: [icon('x', 'neg'), `You denied it at ${at}. ${name} went on without it.`] }[ap.resolved] || [icon('check', 'pos'), 'Answered.'];
+      const t = { once: [icon('check', 'pos'), `You approved it once at ${at}`], session: [icon('check', 'pos'), `Allowed for this chat by ${by} at ${at}`], always: [icon('check', 'pos'), 'Always allowed. Change it in Edit agent, Access.'], deny: [icon('x', 'neg'), `You denied it at ${at}. ${name} went on without it.`] }[ap.resolved] || [icon('check', 'pos'), 'Answered'];
       return `<div class="cx-line">${t[0]}<span>${t[1]}</span></div>`;
     }
     const ch = ap.choices && ap.choices.length ? ap.choices : ['once', 'session', 'always', 'deny'];
     const lbl = { once: 'Approve Once', session: 'Allow for This Chat', always: 'Always Allow', deny: 'Deny' };
-    return `<div class="cx-appr" id="cx-appr-${i}"><div class="cx-appr-h"><span class="icbox" data-tone="cau">${icon('key')}</span><span class="two"><span>${esc(sentence(ap.title || `${name} wants to run a command`))}</span><small data-asked="${ap.t0 || Date.now()}">Asked ${esc(dur(Date.now() - (ap.t0 || Date.now())))} ago.</small></span></div>
-      ${ap.command ? `<pre class="cx-log">${esc(ap.command)}</pre>` : ''}${ap.description ? `<p>${esc(sentence(ap.description))}</p>` : ''}
+    return `<div class="cx-appr" id="cx-appr-${i}"><div class="cx-appr-h"><span class="icbox" data-tone="cau">${icon('key')}</span><span class="two"><span>${esc(alone(ap.title || `${name} wants to run a command`))}</span><small data-asked="${ap.t0 || Date.now()}">Asked ${esc(dur(Date.now() - (ap.t0 || Date.now())))} ago</small></span></div>
+      ${ap.command ? `<pre class="cx-log">${esc(ap.command)}</pre>` : ''}${ap.description ? `<p>${esc(alone(ap.description))}</p>` : ''}
       <div class="cx-appr-a">${ch.filter(c => c !== 'deny').map((c, k) => `<button class="btn${k === 0 ? ' btn-dark' : ''}" type="button" data-appr="${c}" data-rid="${esc(ap.request_id || '')}" data-i="${i}">${lbl[c] || esc(c)}</button>`).join('')}<span class="grow"></span>${ch.includes('deny') ? `<button class="btn btn-danger-ghost" type="button" data-appr="deny" data-rid="${esc(ap.request_id || '')}" data-i="${i}">Deny</button>` : ''}</div></div>`;
   };
   const errHtml = (a, i) => {
     const e = a.error; if (!e) return '';
     const m = String(e.text || e), net = e.kind === 'net' || /Failed to fetch|NetworkError|network|ECONN|reach/i.test(m), key2 = /api.?key|no key|credential|unauthori[sz]ed|401/i.test(m), upd = e.kind === 'update' || /reload|version/i.test(m);
     if (net) return `<div class="cx-err">${icon('warn')}<span>Could not reach the AI box. Your message is kept.</span><button class="btn btn-sm" type="button" data-x="reconnect" data-i="${i}">Reconnect</button><a class="btn btn-ghost btn-sm" href="#/box/overview">Check Server</a></div>`;
-    if (key2) return `<div class="cx-err">${icon('key')}<span>${esc(sentence((modelLabel(a.model) || 'This model') + ' has no API key on this box'))}</span><a class="btn btn-sm" href="#/system/keys">Add a Key</a><button class="btn btn-ghost btn-sm" type="button" data-x="model">Switch Model</button></div>`;
+    if (key2) return `<div class="cx-err">${icon('key')}<span>${esc(alone((modelLabel(a.model) || 'This model') + ' has no API key on this box'))}</span><a class="btn btn-sm" href="#/system/keys">Add a Key</a><button class="btn btn-ghost btn-sm" type="button" data-x="model">Switch Model</button></div>`;
     if (upd) return `<div class="cx-err">${icon('refresh')}<span>aqeelOS was updated. Reload to keep chatting.</span><button class="btn btn-sm" type="button" data-x="reload">Reload</button></div>`;
-    return `<div class="cx-err">${icon('terminal')}<span class="two"><span>The engine stopped with an error${a.steps.length ? ' at step ' + a.steps.length : ''}.</span><small>${esc(sentence(m.slice(0, 240)))}</small></span><a class="btn btn-sm" href="#/system/logs">Open Logs</a></div>`;
+    return `<div class="cx-err">${icon('terminal')}<span class="two"><span>The engine stopped with an error${a.steps.length ? ' at step ' + a.steps.length : ''}</span><small>${esc(alone(m.slice(0, 240)))}</small></span><a class="btn btn-sm" href="#/system/logs">Open Logs</a></div>`;
+  };
+  // what the agent did is one line above its answer: its thoughts, its steps and the time. It opens to the thoughts, every step and
+  // the model that answered. While it works, the last two steps stand under it by themselves
+  const didHtml = (a, i, live, open) => {
+    const r2 = a.result || {}, n = a.steps.length, done = r2.state === 'done' && r2.ms, l = [];
+    if (live) {
+      if (a.think) l.push(a.thinkSecs ? `Thought for ${dur(a.thinkSecs * 1000)}` : 'Thoughts');
+      if (n > 2) l.push(`${n - 2} earlier ${n === 3 ? 'step' : 'steps'}`);
+    } else if (n) l.push(plural(n, 'step') + (done ? ' in ' + dur(r2.ms) : ''));
+    else if (a.think) l.push(done ? 'Thought for ' + dur(r2.ms) : 'Thoughts');
+    if (!l.length) return '';
+    return `<button type="button" class="cx-did" data-fold="${i}:did" aria-expanded="${open}"><span>${esc(l.join(', '))}</span>${icon(open ? 'down' : 'right', 'chev')}</button>`;
   };
   const aiHtml = (a, i, last) => {
-    const live = !!a.live;
-    const folds = [];
-    if (a.think) folds.push(`<button type="button" class="cx-fold" data-fold="${i}:think" aria-expanded="${C.open.has(i + ':think')}">${icon('sparkle')}<span>${a.thinkSecs ? `Thought for ${esc(dur(a.thinkSecs * 1000))}` : live && !a.text && !a.steps.length ? 'Thinking' : 'Thoughts'}</span>${icon(C.open.has(i + ':think') ? 'down' : 'right', 'chev')}</button>`);
-    const n = a.steps.length, failed = a.steps.filter(s => s.failed).length, stepsOpen = C.open.has(i + ':steps');
-    let shown = [];
-    if (n) {
-      if (live) {
-        const hidden = Math.max(0, n - 2);
-        if (hidden) folds.push(`<button type="button" class="cx-fold" data-fold="${i}:steps" aria-expanded="${stepsOpen}">${icon('bolt')}<span>${hidden} earlier ${hidden === 1 ? 'step' : 'steps'}</span>${icon(stepsOpen ? 'down' : 'right', 'chev')}</button>`);
-        shown = a.steps.map((s, j) => [s, j]).slice(stepsOpen ? 0 : hidden);
-      } else {
-        folds.push(`<button type="button" class="cx-fold" data-fold="${i}:steps" aria-expanded="${stepsOpen}">${icon('bolt')}<span>Ran ${n} ${n === 1 ? 'step' : 'steps'}${failed ? `, ${failed} failed` : ''}</span>${icon(stepsOpen ? 'down' : 'right', 'chev')}</button>`);
-        shown = stepsOpen ? a.steps.map((s, j) => [s, j]) : a.steps.map((s, j) => [s, j]).filter(([s]) => s.failed);
-      }
-    }
-    const think = a.think && C.open.has(i + ':think') ? `<div class="cx-think">${esc(a.think.slice(-8000))}</div>` : '';
-    const writing = live && !a.text && !a.approval && !a.steps.some(s => !s.done) ? `<div class="cx-writing">${ring()}<span>${esc(name)} is ${a.steps.length || a.think ? 'writing' : 'thinking'}.</span></div>` : '';
-    return `<div class="cx-a" data-i="${i}">${A.av(agent, 28)}<div class="cx-ab">${who(a.at, live, live && !!((a.approval && !a.approval.resolved) || C.secrets.length))}
-      ${folds.length ? `<div class="cx-folds">${folds.join('')}</div>` : ''}${think}
+    const live = !!a.live, open = C.open.has(i + ':did'), r2 = a.result || {};
+    const all = a.steps.map((s, j) => [s, j]), shown = open ? all : live ? all.slice(-2) : all.filter(([s]) => s.failed);
+    const did = didHtml(a, i, live, open), facts = live ? '' : [!did && r2.ms ? 'Answered in ' + dur(r2.ms) : '', r2.model, r2.effort ? 'effort ' + r2.effort : ''].filter(Boolean).join(', '), meta = open ? facts : '';
+    const writing = live && !a.text && !a.approval && !a.steps.some(s => !s.done) ? `<div class="cx-writing">${ring()}<span>${esc(name)} is ${a.steps.length || a.think ? 'writing' : 'thinking'}</span></div>` : '';
+    return `<div class="cx-a" data-i="${i}">${A.av(agent, 28)}<div class="cx-ab">${who(a.at, live, !did && facts ? i + ':did' : '', open)}
+      ${did}${open && a.think ? `<div class="cx-think">${esc(a.think.slice(-8000))}</div>` : ''}
       ${shown.length ? `<div class="cx-steps">${shown.map(([s, j]) => stepHtml(s, i, j, live)).join('')}</div>` : ''}
+      ${meta ? `<div class="cx-did-m">${brandLogo(r2.model, 16, false)}<span>${esc(meta)}</span></div>` : ''}
       ${a.text ? `<div class="md cx-md">${reply(a.text)}</div>` : ''}${writing}
       ${a.approval ? apprHtml(a.approval, i) : ''}${errHtml(a, i)}
       ${a.made && a.made.length && !live ? `<div class="cx-files">${a.made.map(fileChip).join('')}</div>` : ''}
@@ -296,12 +297,12 @@ export function openChat(A, r, host, ctx) {
     const left = Math.max(0, Math.round(((x.expires || 0) - Date.now()) / 1000));
     if (x.kind === 'browser') {
       const pick = x.pick || (x.suggest === 'yours' ? 'yours' : 'server');
-      return `<div class="cx-ask" data-sid="${esc(x.id)}"><p class="cx-ask-t">${esc(sentence(x.task || `${name} needs to sign in to a page`))}</p><p class="cx-ask-s">Pick where. Your password goes into the page, never into the chat.${x.why ? ' ' + esc(sentence(x.why)) : ''}</p>
-        <div class="cx-choices"><button type="button" class="cx-choice" data-where="yours" aria-pressed="${pick === 'yours'}"><b>${icon('globe')}My browser.</b><span>The page opens in your own browser, signed in as you.${x.connected === false ? ' It needs the aqeelOS helper, set up once.' : ''}</span></button><button type="button" class="cx-choice" data-where="server" aria-pressed="${pick === 'server'}"><b>${icon('server')}The AI box screen.</b><span>You type into ${esc(name)}'s screen on the AI box.</span></button></div>
+      return `<div class="cx-ask" data-sid="${esc(x.id)}"><p class="cx-ask-t">${esc(alone(x.task || `${name} needs to sign in to a page`))}</p><p class="cx-ask-s">Pick where. Your password goes into the page, never into the chat.${x.why ? ' ' + esc(alone(x.why)) : ''}</p>
+        <div class="cx-choices"><button type="button" class="cx-choice" data-where="yours" aria-pressed="${pick === 'yours'}"><b>${icon('globe')}My browser</b><span>The page opens in your own browser, signed in as you${x.connected === false ? '. It needs the aqeelOS helper, set up once.' : ''}</span></button><button type="button" class="cx-choice" data-where="server" aria-pressed="${pick === 'server'}"><b>${icon('server')}The AI box screen</b><span>You type into ${esc(name)}'s screen on the AI box</span></button></div>
         <p class="cx-ask-err" role="alert"></p><div class="cx-ask-a"><span class="cx-exp num">${left ? `Expires in ${clockDur(left * 1000)}` : 'Expired'}</span><span class="grow"></span><button class="btn btn-ghost" type="button" data-sec="no">Not Now</button><button class="btn btn-dark" type="button" data-sec="open">${icon('external')}<span>Open the Page</span></button></div></div>`;
     }
-    const where = x.mode === 'type' ? `It is typed into the field on ${name}'s screen${x.enter ? ' and sent' : ''}.` : `Stored as ${x.name}.`;
-    return `<div class="cx-ask" data-sid="${esc(x.id)}"><div class="cx-ask-h"><span class="icbox" data-tone="cau">${icon('key')}</span><span class="two"><span>${esc(name)} asks for a secret: ${esc(String(x.label || 'a key').replace(/\.$/, ''))}.</span><small>${esc(where)}</small></span><span class="cx-exp num">${left ? `Expires in ${clockDur(left * 1000)}` : 'Expired'}</span></div>
+    const where = x.mode === 'type' ? `It is typed into the field on ${name}'s screen${x.enter ? ' and sent' : ''}` : `Stored as ${x.name}`;
+    return `<div class="cx-ask" data-sid="${esc(x.id)}"><div class="cx-ask-h"><span class="icbox" data-tone="cau">${icon('key')}</span><span class="two"><span>${esc(name)} asks for a secret: ${esc(String(x.label || 'a key').replace(/\.$/, ''))}</span><small>${esc(where)}</small></span><span class="cx-exp num">${left ? `Expires in ${clockDur(left * 1000)}` : 'Expired'}</span></div>
       <label class="field"><span>${esc(String(x.label || 'Value').replace(/^./, c => c.toUpperCase()))}</span><span class="cx-pw"><input class="input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste it here" data-val><button class="icbtn" type="button" data-sec="eye" aria-label="Show it" aria-pressed="false">${icon('eye')}</button></span><small class="card-note">Only the AI box can read it after you send. ${esc(name)} never sees it.</small></label>
       <p class="cx-ask-err" role="alert"></p><div class="cx-ask-a"><span class="grow"></span><button class="btn btn-ghost" type="button" data-sec="no">Not Now</button><button class="btn btn-dark" type="button" data-sec="send">${icon('lock')}<span>Send Securely</span></button></div></div>`;
   };
@@ -318,11 +319,11 @@ export function openChat(A, r, host, ctx) {
     else h += C.items.map((it, i) => it.k === 'u' ? userHtml(it, i) : it.k === 'a' ? aiHtml(it, i, i === lastA) : sysHtml(it, i)).join('');
     if (C.secretLog.length) h += `<div class="cx-lines">${C.secretLog.map(l => `<div class="cx-line">${icon(l.ic, l.tone)}<span>${esc(l.text)}</span></div>`).join('')}</div>`;
     if (C.secrets.length) h += `<div class="cx-asks">${C.secrets.map(secretHtml).join('')}</div>`;
-    if (C.newer) h += `<div class="cx-newer">${icon('forward')}<span class="two"><span>This chat continues in a newer one.</span><small>It carried on in a follow-up chat because it got long. The newer chat has everything from here.</small></span><a class="btn btn-sm" href="${A.href('chat', agent, C.newer)}">Open the Newer Chat</a></div>`;
+    if (C.newer) h += `<div class="cx-newer">${icon('forward')}<span class="two"><span>This chat continues in a newer one</span><small>It carried on in a follow-up chat because it got long. The newer chat has everything from here.</small></span><a class="btn btn-sm" href="${A.href('chat', agent, C.newer)}">Open the Newer Chat</a></div>`;
     tin.innerHTML = h;
     tin.classList.toggle('start', !sid && !C.items.length);
     if (atEnd || C.stick) { thread.scrollTop = thread.scrollHeight; C.stick = false; }
-    drawRun(); comp.update();
+    comp.update(); drawRun();
   };
   // the view on screen draws; a reply keeps running when you leave, and the next view of this chat takes it over
   const view = { soon: () => { if (!raf) raf = requestAnimationFrame(paint); }, paint: () => paint(), changed: () => ctx.onChanged && ctx.onChanged() };
@@ -330,11 +331,11 @@ export function openChat(A, r, host, ctx) {
   const soon = () => C.view && C.view.soon();
   const startHtml = () => {
     const desc = A.profiles?.find(p => p.name === agent)?.description || A.ids[agent]?.description || A.agentTitle(agent);
-    const sug = ['What needs me today?', "Summarise yesterday's chats with customers.", 'Which schedules failed this week?'];
+    const sug = ['What needs me today?', "Summarise yesterday's chats with customers", 'Which schedules failed this week?'];
     // round 4 (live, 21 Dec): "Donna AI is ready." showed under "No agent is answering. They all stopped." The line uses the
     // agent's engine state, the same one as the ring on its picture and its card on Agents.
     const d = down(); if (d) return downHtml(d);
-    return `<div class="cx-start">${A.av(agent, 56, A.agentRing?.(agent) || '')}<h2>${esc(name)} is ready.</h2>${desc ? `<p>${esc(sentence(desc))}</p>` : ''}<div class="cx-sugs">${sug.map(s => `<button type="button" class="cx-sug" data-sug="${esc(s)}">${icon('chat')}<span>${esc(s)}</span>${icon('right', 'chev')}</button>`).join('')}</div></div>`;
+    return `<div class="cx-start">${A.av(agent, 56, A.agentRing?.(agent) || '')}<h2>${esc(name)} is ready</h2>${desc ? `<p>${esc(alone(desc))}</p>` : ''}<div class="cx-sugs">${sug.map(s => `<button type="button" class="cx-sug" data-sug="${esc(s)}">${icon('chat')}<span>${esc(s)}</span>${icon('right', 'chev')}</button>`).join('')}</div></div>`;
   };
   // boards "Donna Is Stopped" and "Finance Clerk Could Not Start" (23 Dec 2026): an agent that cannot answer says so, says what
   // happens to your message, and starts from here. The buttons are only for who may use them (restart-routes.mjs)
@@ -346,11 +347,11 @@ export function openChat(A, r, host, ctx) {
     const wait = `Your message waits ${failed && !busy ? 'until that is repaired' : `and is sent when ${esc(name)} runs again`}.`;
     const start = (label, o = {}) => (mayStart() ? btn(label, { ...o, attrs: 'data-x="start"' }) : '');
     if (failed && !why && log) readWhy();
-    const text = busy ? `It takes about a minute. ${wait}` : failed ? `${why?.say ? esc(why.say) + ' ' : ''}${wait}` : wait;
+    const text = busy ? `It takes about a minute. ${wait}` : alone(`${failed && why?.say ? esc(sentence(why.say)) + ' ' : ''}${wait}${mayStart() ? '' : ' An admin can start it.'}`);
     const acts = busy ? '' : failed ? (log ? btn('Open the Log', { ...dark, href: logHref(A, agent) }) + start('Start') : start('Start', dark)) + (A.isAdmin() ? btn('Open Health', { kind: 'ghost', href: '#/system/health' }) : '')
       : start(`${d.label === 'Stopped' ? 'Start' : 'Restart'} ${esc(name)}`, { ...dark, icon: d.label === 'Stopped' ? 'play' : 'refresh' }) + (box ? btn('Open Agents Running', { href: '#/box/running' }) : '');
     const title = busy ? `is ${w}` : failed ? 'could not start' : d.label === 'Stopped' ? 'is stopped' : 'is not answering';
-    return `<div class="cx-start off">${A.av(agent, 56, busy ? 'run' : failed || d.label !== 'Stopped' ? 'fail' : 'off')}<h2>${esc(name)} ${title}.</h2><p>${text}${!busy && !mayStart() ? ' An admin can start it.' : ''}</p>${acts ? `<div class="cx-start-a">${acts}</div>` : ''}</div>`;
+    return `<div class="cx-start off">${A.av(agent, 56, busy ? 'run' : failed || d.label !== 'Stopped' ? 'fail' : 'off')}<h2>${esc(name)} ${title}</h2><p>${text}</p>${acts ? `<div class="cx-start-a">${acts}</div>` : ''}</div>`;
   };
   // why it could not start, in its log's own words, by the reader every page shares (needs.js): no path and no key is repeated
   const readWhy = () => {
@@ -368,7 +369,7 @@ export function openChat(A, r, host, ctx) {
   };
   async function startAgent(b) {
     const all = agent === 'default', d = down();
-    if (all && !await A.confirm({ title: `Start ${name}?`, body: `${name} is the main agent and runs the engine, so every agent stops for one to three minutes and reconnects. Replies in progress finish first.`, yes: `Start ${name}`, no: 'Cancel', danger: false })) return;
+    if (all && !await A.confirm({ title: `Start ${name}?`, body: `${name} is the main agent and runs the engine, so every agent stops for 1 to 3 minutes and reconnects. Replies in progress finish first.`, yes: `Start ${name}`, no: 'Cancel', danger: false })) return;
     if (await A.act(b, () => A.ui('/agent/restart', { body: { agent } })) === undefined) return;
     starting = Date.now(); if (d) paint();
     const again = async () => { if (!r.alive() || !starting) return; if (Date.now() - starting > 300e3) { starting = 0; paint(); return; } await readEng(); if (starting) setTimeout(again, 4000); };
@@ -383,37 +384,37 @@ export function openChat(A, r, host, ctx) {
     offEl.hidden = online(); if (online()) offEl.innerHTML = '';
     else if (!offEl.innerHTML) offEl.innerHTML = `<div class="note" data-tone="cau">${icon('warn')}<span>You are offline. ${sid ? 'You can read this chat, and your' : 'Your'} message waits here until the internet is back.</span>${tryAgain('data-net')}</div>`;
     if (!st) { runbar.innerHTML = runShown = ''; return; }
-    const pg = st.progress, ph = A.phone(), took = st.elapsed != null ? dur(st.elapsed) : '';
-    const right = [pg ? `<span class="cx-rb-p">${pg.done} of ${pg.total} done${pg.waiting ? `, ${pg.waiting} waiting` : ''}</span>` : '', took ? '<span class="num cx-rb-t" data-took></span>' : '', pg ? `<button class="icbtn cx-rb-x" type="button" data-rb="open" aria-expanded="${runOpen}" aria-label="${runOpen ? 'Hide' : 'Show'} ${esc(name)}'s checklist">${icon('down', runOpen ? 'cx-turn' : '')}</button>` : '', st.btn || ''].join('');
-    // a phone has room for two short lines: what it does now, and the step and the time under it
-    const short = ph && st.state === 'work', step = short && pg ? `Step ${Math.min(pg.done + 1, pg.total)} of ${pg.total}, ` : '';
-    const html = `<div class="cx-rb" data-state="${st.state}"><div class="cx-rb-h">${st.ic}<${st.goto ? 'button type="button" data-rb="goto" aria-label="Go to it"' : 'span'} class="two"><span>${esc(short ? st.detail : st.label)}</span><small>${short ? `${step}<span class="num" data-took></span>` : esc(st.detail)}</small></${st.goto ? 'button' : 'span'}><span class="cx-rb-r">${right}</span></div>
-      ${pg && runOpen ? `<div class="cx-rb-b"><p>${esc(name)}'s checklist.</p><ul>${pg.items.map(x => `<li data-s="${x.status}">${x.status === 'completed' ? icon('check', 'pos') : x.status === 'in_progress' ? ring() : '<span class="cx-todo-o"></span>'}<span>${esc(sentence(x.text))}</span></li>`).join('')}</ul></div>` : ''}</div>`;
-    // only the time changes every second; Stop stays the same button, so a tap on it is never lost
+    const pg = st.progress, took = st.elapsed != null ? dur(st.elapsed) : '';
+    // Stop stands in the box while nothing is typed; with words or a file in it Send takes that place, so Stop stands here meanwhile
+    const stopBtn = needStop() && st.state !== 'lost' ? btn('Stop', { cls: 'btn-sm', icon: 'stop', attrs: 'data-rb="stop"' }) : '';
+    const right = [took ? '<span class="num cx-rb-t" data-took></span>' : '', pg ? `<button class="icbtn cx-rb-x" type="button" data-rb="open" aria-expanded="${runOpen}" aria-label="${runOpen ? 'Hide' : 'Show'} ${esc(name)}'s checklist">${icon('down', runOpen ? 'cx-turn' : '')}</button>` : '', st.btn || stopBtn].join('');
+    const html = `<div class="cx-rb" data-state="${st.state}"><div class="cx-rb-h">${st.ic}<span class="two"><span>${esc(st.label)}</span><small>${esc(st.detail)}</small></span><span class="cx-rb-r">${right}</span></div>
+      ${pg && runOpen ? `<div class="cx-rb-b"><p>${esc(name)}'s checklist</p><ul>${pg.items.map(x => `<li data-s="${x.status}">${x.status === 'completed' ? icon('check', 'pos') : x.status === 'in_progress' ? ring() : '<span class="cx-todo-o"></span>'}<span>${esc(alone(x.text))}</span></li>`).join('')}</ul></div>` : ''}</div>`;
+    // only the time changes every second; its button stays the same one, so a tap on it is never lost
     if (html !== runShown) { runShown = html; runbar.innerHTML = html; }
     runbar.querySelectorAll('[data-took]').forEach(x => { x.textContent = took; });
     // the step that works now counts its own seconds; the reply itself is drawn again only when something arrives
     tin.querySelectorAll('[data-t0]').forEach(x => { x.textContent = dur(Date.now() - x.dataset.t0); });
   };
+  const needStop = () => running() && !comp.el.querySelector('[data-c="stop"]');
   const runState = () => {
-    const rn = C.run, stopBtn = `<button class="btn btn-sm" type="button" data-rb="stop">${icon('stop')}<span>Stop</span></button>`;
-    if (rn && !rn.done && rn.conn === 'lost') return { state: 'lost', ic: `<span class="cx-rb-i neg">${icon('warn')}</span>`, label: 'Connection lost.', detail: `The connection to this reply dropped. ${name} may still be working on the AI box.`, btn: `<button class="btn btn-sm" type="button" data-rb="reconnect">Reconnect</button>` };
-    if (!running()) return C.queue.length && C.paused ? { state: 'queued', ic: '<span class="cx-todo-o big"></span>', label: 'Queued.', detail: `${C.queue.length === 1 ? 'One message waits' : C.queue.length + ' messages wait'}. Send Next sends it now.`, btn: `<button class="btn btn-sm" type="button" data-rb="cancel">Cancel</button>` } : null;
+    const rn = C.run;
+    if (rn && !rn.done && rn.conn === 'lost') return { state: 'lost', ic: `<span class="cx-rb-i neg">${icon('warn')}</span>`, label: 'Connection lost', detail: `The connection to this reply dropped. ${name} may still be working on the AI box.`, btn: `<button class="btn btn-sm" type="button" data-rb="reconnect">Reconnect</button>` };
+    if (!running()) return C.queue.length && C.paused ? { state: 'queued', ic: '<span class="cx-todo-o big"></span>', label: 'Queued', detail: `${C.queue.length === 1 ? '1 message waits' : C.queue.length + ' messages wait'}. Send Next sends it now.`, btn: `<button class="btn btn-sm" type="button" data-rb="cancel">Cancel</button>` } : null;
     const ai = rn.ai, elapsed = Date.now() - rn.started, progress = progressOf(ai), quiet = Date.now() - (rn.lastAct || rn.started);
-    if (rn.conn === 'reconnecting') return { state: 'reconnect', ic: ring(16), label: 'Reconnecting.', detail: 'Picking up the reply where it was.', elapsed, btn: stopBtn };
-    if (rn.conn === 'connecting') return { state: 'start', ic: ring(16), label: 'Starting.', detail: `Waking ${name}'s engine. The first step comes in a few seconds.`, elapsed, btn: stopBtn };
-    // on a phone the strip itself goes to the question, so its row keeps room for Stop
-    const ask = ai.approval && !ai.approval.resolved, ph = A.phone();
-    if (ask || C.secrets.length) return { state: 'you', goto: ph, ic: `<span class="cx-rb-i cau">${icon('key')}</span>`, label: 'Waiting for you.', detail: ph ? (ask ? 'It wants to run a command.' : 'It needs something from you.') : ask ? `${name} wants to run a command. It needs your yes.` : `${name} needs something from you below.`, progress, elapsed, btn: (ph ? '' : '<button class="btn btn-sm" type="button" data-rb="goto">Go to It</button>') + stopBtn };
+    if (rn.conn === 'reconnecting') return { state: 'reconnect', ic: ring(16), label: 'Reconnecting', detail: 'Picking up the reply where it was', elapsed };
+    if (rn.conn === 'connecting') return { state: 'start', ic: ring(16), label: 'Starting', detail: `Waking ${name}'s engine. The first step comes in a few seconds.`, elapsed };
+    // a question stands in the chat itself with its buttons, so no bar repeats it
+    if (asks()) return needStop() ? { state: 'you', ic: `<span class="cx-rb-i cau">${icon('key')}</span>`, label: 'Waiting for you', detail: 'Its question is above' } : null;
     const open = [...ai.steps].reverse().find(x => !x.done);
-    if (quiet >= 180e3) return { state: 'stale', ic: `<span class="cx-rb-i cau">${icon('warn')}</span>`, label: `No updates for ${Math.floor(quiet / 60e3)} minutes.`, detail: open ? `The last step was ${stepInfo(open.tool).name.replace(/\.$/, '')}. It may be stuck.` : 'It may be stuck.', progress, elapsed, btn: stopBtn };
+    if (quiet >= 180e3) return { state: 'stale', ic: `<span class="cx-rb-i cau">${icon('warn')}</span>`, label: `No updates for ${Math.floor(quiet / 60e3)} minutes`, detail: open ? `The last step was ${stepInfo(open.tool).name.replace(/\.$/, '')}. It may be stuck.` : 'It may be stuck', progress, elapsed };
     const doing = progress?.now || (open ? stepInfo(open.tool).name.replace(/\.$/, '') + (open.sum ? ': ' + open.sum : '') : ai.text ? 'Writing the reply' : 'Thinking');
-    return { state: 'work', ic: ring(16), label: 'Working on it.', detail: sentence(doing.length > 120 ? doing.slice(0, 117) + '...' : doing), progress, elapsed, btn: stopBtn };
+    return { state: 'work', ic: ring(16), label: progress ? `Working, step ${Math.min(progress.done + 1, progress.total)} of ${progress.total}` : 'Working', detail: alone(doing.length > 120 ? doing.slice(0, 117) + '...' : doing), progress, elapsed };
   };
   const tick = setInterval(() => {
     if (running() || C.secrets.length) {
       drawRun();
-      tin.querySelectorAll('[data-asked]').forEach(x => { x.textContent = `Asked ${dur(Date.now() - +x.dataset.asked)} ago.`; });
+      tin.querySelectorAll('[data-asked]').forEach(x => { x.textContent = `Asked ${dur(Date.now() - +x.dataset.asked)} ago`; });
       tin.querySelectorAll('.cx-ask').forEach(c => { const x = C.secrets.find(s => s.id === c.dataset.sid); const e = c.querySelector('.cx-exp'); if (x && e) { const left = Math.max(0, Math.round((x.expires - Date.now()) / 1000)); e.textContent = left ? 'Expires in ' + clockDur(left * 1000) : 'Expired'; } });
     }
   }, 1000);
@@ -422,10 +423,9 @@ export function openChat(A, r, host, ctx) {
     const b = e.target.closest('[data-rb]'); if (!b) return;
     const a = b.dataset.rb;
     if (a === 'open') { runOpen = !runOpen; drawRun(); }
-    else if (a === 'stop') stop();
+    else if (a === 'stop') { b.disabled = true; stop(); }
     else if (a === 'reconnect') reconnect();
     else if (a === 'cancel') { C.queue = []; C.paused = false; keep(); paint(); }
-    else if (a === 'goto') (tin.querySelector('.cx-appr, .cx-ask') || tin.lastElementChild)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 
   // ---------- loading the chat ----------
@@ -444,25 +444,21 @@ export function openChat(A, r, host, ctx) {
       C.more = msgs.length >= C.limit;
       loaded = true; C.stick = true; paint();
     };
-    // kept messages show at once; otherwise the page keeps its name, agent and message box, and a thin line moves under
-    // the bar until the messages arrive (no grey shapes); after 8 s a line says the box is slow
+    // kept messages show at once; otherwise the chat keeps its name and its message box, and the mark waits where the messages come
     if (kept) show(kept);
-    else if (!C.run) {
-      tin.innerHTML = ''; host.classList.add('cx-wait');
-      setTimeout(() => { if (host.classList.contains('cx-wait') && r.alive() && !tin.querySelector('.cx-slow-say')) tin.innerHTML = '<p class="cx-slow-say" role="status">Still opening. The AI box is slow to answer right now.</p>'; }, 8000);
-    }
+    else if (!C.run) { tin.classList.add('wait'); markIn(tin, 'Opening the chat'); }
     try {
       const j = await (C.limit === 150 ? fetchMsgs(A, agent, sid, C.limit) : A.h(`/sessions/${encodeURIComponent(sid)}/messages`, agent, { q: { limit: C.limit, order: 'latest' } }));
-      host.classList.remove('cx-wait', 'cx-slow');
+      tin.classList.remove('wait');
       if (!r.alive()) return;
       const same = kept && (kept.messages || []).length === (j.messages || []).length && JSON.stringify((kept.messages || []).slice(-1)) === JSON.stringify((j.messages || []).slice(-1));
       if (!same) { const keepScroll = kept ? C.stick : true; show(j); C.stick = keepScroll; }
       A.ui('/thinking', { q: { session: sid } }).then(t => { let n = 0; for (const x of t?.items || []) { const u = C.items.findIndex(it => it.k === 'u' && it.text && x.u && it.text.trim() === String(x.u).trim()); const a = u >= 0 ? C.items.slice(u + 1).find(it => it.k === 'a') : null; if (a && !a.think && x.think) { a.think = x.think; n++; } } if (n && r.alive()) paint(); }).catch(() => {});
       A.h(`/sessions/${encodeURIComponent(sid)}/latest-descendant`, agent).then(d => { const id = d?.id || d?.session_id || d?.session?.id; if (id && id !== sid && r.alive()) { C.newer = id; paint(); } }).catch(() => {});
     } catch (e) {
-      host.classList.remove('cx-wait');
+      tin.classList.remove('wait');
       if (!r.alive() || (kept && e.status !== 404)) return;
-      tin.innerHTML = e.status === 404 ? `<div class="empty"><span class="icbox">${icon('chat')}</span><b>This chat is gone.</b><small>It may have been deleted. Pick another chat or start a new one.</small></div>` : `<div class="card">${empty(esc(didNotLoad('this chat')), `${esc(whyNot(e))} Check the connection, then try again.`, 'warn', 'cau', tryAgain('data-x="load"'))}</div>`;
+      tin.innerHTML = e.status === 404 ? `<div class="empty"><span class="icbox">${icon('chat')}</span><b>This chat is gone</b><small>It may have been deleted. Pick another chat or start a new one.</small></div>` : `<div class="card">${empty(esc(didNotLoad('this chat')), `${esc(whyNot(e))} Check the connection, then try again.`, 'warn', 'cau', tryAgain('data-x="load"'))}</div>`;
       return;
     }
     if (!C.run && !C.readOnly) peek();
@@ -489,9 +485,9 @@ export function openChat(A, r, host, ctx) {
     const s = comp.sendSettings();
     if (!sid) {
       try { const j = await A.g('/api/sessions', agent, { body: s.cwd ? { cwd: s.cwd } : {} }); sid = j.session?.id || j.id; }
-      catch (x) { A.toast(x.message || 'Could not start a chat.', 'neg'); comp.setText(p.text); return; }
+      catch (x) { A.toast(x.message || 'Could not start a chat', 'neg'); comp.setText(p.text); return; }
       C.sid = sid; comp.moveDraft('new');
-      history.replaceState(null, '', A.href('chat', agent, sid));
+      if (r.alive()) history.replaceState(null, '', A.href('chat', agent, sid));   // you may have gone to another agent meanwhile
       ctx.onCreated && ctx.onCreated(sid, p.text);
     }
     C.items.push({ k: 'u', text: p.text, imgs: p.images || [], files: p.paths || [], tools: (p.tools || []).map(t => t.label), at: Date.now(), steer: null });
@@ -548,7 +544,7 @@ export function openChat(A, r, host, ctx) {
         break;
       case 'aqeelos.steer': if (e.text && !C.items.some(it => it.k === 'u' && it.steer && it.text === e.text)) { C.items.push({ k: 'u', text: e.text, imgs: [], files: [], tools: [], at: Date.now(), steer: 'sent' }); } break;
       case 'run.steered': { const u = [...C.items].reverse().find(it => it.k === 'u' && (it.steer === 'sending' || it.steer === 'sent')); if (u) u.steer = 'delivered'; break; }
-      case 'run.failed': ai.error = { text: e.error?.message || e.error || `${name} stopped with an error.` }; break;
+      case 'run.failed': ai.error = { text: e.error?.message || e.error || `${name} stopped with an error` }; break;
       case 'run.cancelled': case 'run.interrupted': ai.stopped = true; break;
       default: return;
     }
@@ -661,7 +657,7 @@ export function openChat(A, r, host, ctx) {
     const btns = card.querySelectorAll('button'); btns.forEach(b => { b.disabled = true; });
     try {
       if (act === 'no') { if (x.kind !== 'browser') await A.ui('/secrets/' + encodeURIComponent(id), { body: { cancel: true } }).catch(() => {}); C.secretLog.push({ ic: 'x', tone: '', text: `You said not now. ${name} carries on without it.` }); }
-      else if (act === 'send') { const v = card.querySelector('[data-val]').value; if (!v) { err.textContent = 'Paste it first.'; btns.forEach(b => { b.disabled = false; }); card.querySelector('[data-val]').focus(); return; } await A.ui('/secrets/' + encodeURIComponent(id), { body: { value: v } }); C.secretLog.push({ ic: 'check', tone: 'pos', text: `Sent securely at ${clock(Date.now())}.${x.mode === 'type' ? ` ${name} typed it in without seeing it.` : ` Stored as ${x.name}.`}` }); }
+      else if (act === 'send') { const v = card.querySelector('[data-val]').value; if (!v) { err.textContent = 'Paste it first'; btns.forEach(b => { b.disabled = false; }); card.querySelector('[data-val]').focus(); return; } await A.ui('/secrets/' + encodeURIComponent(id), { body: { value: v } }); C.secretLog.push({ ic: 'check', tone: 'pos', text: `Sent securely at ${clock(Date.now())}.${x.mode === 'type' ? ` ${name} typed it in without seeing it.` : ` Stored as ${x.name}.`}` }); }
       else if (act === 'open') { const where = card.querySelector('.cx-choice[aria-pressed="true"]')?.dataset.where || 'server'; await A.ui('/browser-choice/' + encodeURIComponent(id), { body: { where, session: sid, title: ctx.title ? ctx.title() : '' } }); C.secretLog.push({ ic: 'check', tone: 'pos', text: where === 'yours' ? `${name} works in a new window of your browser. You can watch and take over.` : `${name} carries on on its own screen. Watch it with the screen button.` }); if (where === 'yours') browser = { ...browser, linked: true }; }
       x.answered = true; C.secrets = C.secrets.filter(s => s.id !== id); paint();
     } catch (e) { err.textContent = /not connected|extension/i.test(e.message) ? 'Your browser is not connected yet. Set it up on the browser button in the top bar.' : e.message; btns.forEach(b => { b.disabled = false; }); }
@@ -673,8 +669,8 @@ export function openChat(A, r, host, ctx) {
     const f = e.target.closest('[data-fold]');
     if (f) { const k = f.dataset.fold; if (C.open.has(k)) C.open.delete(k); else C.open.add(k); paint(); return; }
     const sg = e.target.closest('[data-sug]'); if (sg) { go({ text: sg.dataset.sug, images: [], paths: [], tools: [] }); return; }
-    const cp = e.target.closest('[data-copy]'); if (cp) { copy(A, cp.dataset.copy, 'Copied the call id.'); return; }
-    const cc = e.target.closest('[data-copy-code]'); if (cc) { copy(A, cc.closest('.cx-code').querySelector('code').textContent, 'Copied the code.'); return; }
+    const cp = e.target.closest('[data-copy]'); if (cp) { copy(A, cp.dataset.copy, 'Copied the call id'); return; }
+    const cc = e.target.closest('[data-copy-code]'); if (cc) { copy(A, cc.closest('.cx-code').querySelector('code').textContent, 'Copied the code'); return; }
     const pic = e.target.closest('[data-pics]'); if (pic) { lightbox(C.items[+pic.dataset.pics].imgs, +pic.dataset.k); return; }
     const gp = e.target.closest('[data-gp]'); if (gp) { lightbox(sentPics(C.items[+gp.dataset.gp]), +gp.dataset.k); return; }
     const pin = e.target.closest('[data-pic]'); if (pin) { const all = [...tin.querySelectorAll('[data-pic]')].map(x => ({ url: x.dataset.pic, name: x.dataset.name || baseName(x.dataset.pic) })); lightbox(all, [...tin.querySelectorAll('[data-pic]')].indexOf(pin)); return; }
@@ -694,8 +690,8 @@ export function openChat(A, r, host, ctx) {
     const act = x.dataset.x;
     if (act === 'start') startAgent(x);
     else if (act === 'load') load();
-    else if (act === 'copy') copy(A, C.items[+x.dataset.i].text, 'Copied the reply.');
-    else if (act === 'u-copy') copy(A, C.items[+x.dataset.i].text, 'Copied your message.');
+    else if (act === 'copy') copy(A, C.items[+x.dataset.i].text, 'Copied the reply');
+    else if (act === 'u-copy') copy(A, C.items[+x.dataset.i].text, 'Copied your message');
     else if (act === 'u-edit') startEdit(C.items[+x.dataset.i]);
     else if (act === 'edit-cancel') endEdit(false);
     else if (act === 'retry') { const u = [...C.items].reverse().find(it => it.k === 'u'); if (u && !running()) go({ text: u.text, images: u.imgs, paths: u.files, tools: [] }); }
@@ -719,10 +715,10 @@ export function openChat(A, r, host, ctx) {
   function slash(cmd, arg) {
     if (cmd === '/new' || cmd === '/clear') A.go(A.href('chat', agent, 'new'));
     else if (cmd === '/model') comp.openModel();
-    else if (cmd === '/reasoning') { const a = arg.toLowerCase() === 'off' ? 'none' : arg.toLowerCase(); if (EFFORTS.includes(a)) { comp.setEffort(a); A.toast('It thinks ' + EFFORT_LABEL[a].toLowerCase() + ' now.'); } else comp.openEffort(); }
+    else if (cmd === '/reasoning') { const a = arg.toLowerCase() === 'off' ? 'none' : arg.toLowerCase(); if (EFFORTS.includes(a)) { comp.setEffort(a); A.toast('It thinks ' + EFFORT_LABEL[a].toLowerCase() + ' now'); } else comp.openEffort(); }
     else if (cmd === '/title') { if (sid) ctx.actions.rename({ id: sid, agent }, arg || undefined); }
     else if (cmd === '/fork') { if (sid) ctx.actions.fork({ id: sid, agent }); }
-    else if (cmd === '/reload') { load(); A.toast('Loaded the chat again.'); }
+    else if (cmd === '/reload') { load(); A.toast('Loaded the chat again'); }
     else if (cmd === '/compress') go({ text: '/compress', images: [], paths: [], tools: [] });
   }
 

@@ -7,7 +7,7 @@
 import { brandLogo, brandOf } from './cues.js';
 import { icon } from './icons.js';
 import { forget } from './snap.js';
-import { esc, ago, plural, initials, toneOf, listWords, words } from './fmt.js';
+import { esc, ago, plural, initials, toneOf, listWords, words, alone } from './fmt.js';
 import { empty, skLines, tag, toggle, field, codeBoxes, wireCode, steps as stepList, banner } from './ui.js';
 import { needWords, waitingChats, choiceOf, askedIn, YES } from './pages/chat-bell.js';
 import { accountHref, loginHref, low } from './pages/needs.js';
@@ -30,7 +30,7 @@ const away = href => () => { A.closeDrawer(); A.go(href); return 'away'; };
 function actions(x) {
   const ids = [x.id, ...(x.also || [])];
   const done = () => Promise.all(ids.map(id => post('/bottlenecks/done', { id })));
-  const remind = () => Promise.all(ids.map(id => post('/bottlenecks/later', { id }))).then(() => A.toast('It comes back tomorrow.'));
+  const remind = () => Promise.all(ids.map(id => post('/bottlenecks/later', { id }))).then(() => A.toast('It comes back tomorrow'));
   const short = n => { n = String(n || '').replace(/^\[[^\]]*\]\s*/, ''); return n.length <= 26 ? n : n.slice(0, 26).replace(/\s+\S*$/, ''); };
   const k = x.kind;
   if (k === 'question') return null;   // drawn as choices
@@ -42,24 +42,24 @@ function actions(x) {
   if (x.acts?.length && ['report', 'alerts', 'apps'].includes(k)) return [...x.acts.map((a, i) => [a.label, () => needAct(a, x), i === 0, a.step ? { step: a.step, say: a.say, done: a.do === 'done' } : null]), ...(k === 'report' ? [retry(false)] : [])];
   if (k === 'instructions') return [['Read the Changes', away(A.href('agents', 'profiles', x.agent || 'default')), true]];
   if (k === 'signin') return [['Sign In Again', away(loginHref(A, x.signin?.name)), true]];
-  if (k === 'cadence') return (x.jobs || []).flatMap(j => { const n = x.jobs.length > 1 ? ', ' + short(j.name) : ''; return [...(j.suggest ? [['Add a Check' + n, async () => { await post('/run-gates/decide', { agent: x.agent, job: j.job, choice: 'check' }); A.toast('Check added.'); }, true]] : []), ['Keep Every ' + j.every + ' Min' + n, async () => { await post('/run-gates/decide', { agent: x.agent, job: j.job, choice: 'keep' }); A.toast('Kept as it is.'); }, !j.suggest]]; });
-  if (k === 'design') return (x.jobs || []).flatMap(j => { const n = x.jobs.length > 1 ? ', ' + short(j.name) : ''; return [...(j.mechanical ? [[(j.label || 'Apply It') + n, async () => { await post('/design-guard/decide', { agent: x.agent, job: j.job, choice: 'apply' }); A.toast('Done.'); }, true]] : []), ['Keep as It Is' + n, async () => { await post('/design-guard/decide', { agent: x.agent, job: j.job, choice: 'keep' }); A.toast('Kept as it is.'); }, !j.mechanical]]; });
+  if (k === 'cadence') return (x.jobs || []).flatMap(j => { const n = x.jobs.length > 1 ? ', ' + short(j.name) : ''; return [...(j.suggest ? [['Add a Check' + n, async () => { await post('/run-gates/decide', { agent: x.agent, job: j.job, choice: 'check' }); A.toast('Check added'); }, true]] : []), ['Keep Every ' + j.every + ' Min' + n, async () => { await post('/run-gates/decide', { agent: x.agent, job: j.job, choice: 'keep' }); A.toast('Kept as it is'); }, !j.suggest]]; });
+  if (k === 'design') return (x.jobs || []).flatMap(j => { const n = x.jobs.length > 1 ? ', ' + short(j.name) : ''; return [...(j.mechanical ? [[(j.label || 'Apply It') + n, async () => { await post('/design-guard/decide', { agent: x.agent, job: j.job, choice: 'apply' }); A.toast('Done'); }, true]] : []), ['Keep as It Is' + n, async () => { await post('/design-guard/decide', { agent: x.agent, job: j.job, choice: 'keep' }); A.toast('Kept as it is'); }, !j.mechanical]]; });
   if (k === 'conflict') return [...(x.sides || []).map(s => [s.label.slice(0, 48), async () => { await post('/conflicts/decide', { cid: x.cid, choice: s.key }); A.toast('Done. The other versions are removed.'); }, false]), ['Keep This One', null, false]].filter(a => a[1]);
-  if (k === 'access') return A.isAdmin() ? [['Allow', async () => { await post('/access/decide', { rid: x.rid, ok: true }); A.toast('Allowed. It is ready in about a minute.'); }, true], ['Decline', async () => { await post('/access/decide', { rid: x.rid, ok: false }); A.toast('Declined.'); }, false]] : [];
-  if (k === 'schedule') return [['Run Again', async () => { await A.h('/cron/jobs/' + encodeURIComponent(x.job.id) + '/trigger', x.agent, { method: 'POST', body: {} }); await done(); A.toast('Running again.'); }, true], ['Open Schedules', away('#/automations/schedules'), false]];
+  if (k === 'access') return A.isAdmin() ? [['Allow', async () => { await post('/access/decide', { rid: x.rid, ok: true }); A.toast('Allowed. It is ready in about a minute.'); }, true], ['Decline', async () => { await post('/access/decide', { rid: x.rid, ok: false }); A.toast('Declined'); }, false]] : [];
+  if (k === 'schedule') return [['Run Again', async () => { await A.h('/cron/jobs/' + encodeURIComponent(x.job.id) + '/trigger', x.agent, { method: 'POST', body: {} }); await done(); A.toast('Running again'); }, true], ['Open Schedules', away('#/automations/schedules'), false]];
   if (k === 'invite') return [['Make a New Link', async () => { const i = x.invite; const r = await post('/people/invite', { name: i.name, role: i.role, roleId: i.roleId, caps: i.caps, agents: i.agents, ownAgent: i.ownAgent }); await navigator.clipboard.writeText(location.origin + '/#invite/' + r.code).catch(() => {}); await done(); A.toast('A new link is copied. It works for 7 days.'); }, true]];
   if (k === 'report') return [retry(true)];
-  if (k === 'accounts') { const id = x.data?.account; return id ? [['Keep It', async () => { await post('/connected-accounts/approve', { id }); await done(); A.toast('Kept. It shows under Connections.'); }, true], ['Disconnect', async () => { if (!await A.confirm({ title: 'Disconnect ' + (x.data.label || 'this login') + '?', body: 'Every agent loses it at once. To use it again, someone has to sign in again.', yes: 'Disconnect', no: 'Keep' })) return 'kept'; await post('/connected-accounts/disconnect', { id }); await done(); A.toast('Disconnected.'); }, false]] : [['Open Connections', away('#/abilities/logins'), true]]; }
+  if (k === 'accounts') { const id = x.data?.account; return id ? [['Keep It', async () => { await post('/connected-accounts/approve', { id }); await done(); A.toast('Kept. It shows under Connections.'); }, true], ['Disconnect', async () => { if (!await A.confirm({ title: 'Disconnect ' + (x.data.label || 'this login') + '?', body: 'Every agent loses it at once. To use it again, someone has to sign in again.', yes: 'Disconnect', no: 'Keep' })) return 'kept'; await post('/connected-accounts/disconnect', { id }); await done(); A.toast('Disconnected'); }, false]] : [['Open Connections', away('#/abilities/logins'), true]]; }
   if (k === 'apps') return [['Open Apps', away('#/abilities/mcp'), true]];
-  if (k === 'channel') { const c = x.channel || {}; return [[c.id === 'whatsapp' && c.needs_link ? 'Link WhatsApp Again' : 'Reconnect It', c.id === 'whatsapp' && c.needs_link ? away('#/channels/channels') : async () => { await post('/channels/reconnect', { agent: c.agent, platform: String(c.id).split('-')[0] }); A.toast('Reconnecting.'); }, true]]; }
+  if (k === 'channel') { const c = x.channel || {}; return [[c.id === 'whatsapp' && c.needs_link ? 'Link WhatsApp Again' : 'Reconnect It', c.id === 'whatsapp' && c.needs_link ? away('#/channels/channels') : async () => { await post('/channels/reconnect', { agent: c.agent, platform: String(c.id).split('-')[0] }); A.toast('Reconnecting'); }, true]]; }
   if (k === 'estop') return [['Lift the Stop', async () => { await post('/engine/resume', {}); A.toast('Lifted. The agents take new work again.'); }, true]];
   if (k === 'budget') return [['Open Usage', away('#/system/usage'), true]];
   if (k === 'repeat') return [['Open the Post', () => { const u = x.data?.post || (/https:\/\/\S+?(?=\.?\s|$)/.exec(x.text || '') || [])[0]; if (u) window.open(u, '_blank', 'noopener'); }, true], ['I Deleted It', done, false]];
   if (k === 'kirimdev' && !x.info) return [['Open Kirimdev', away('#/channels/kirimdev'), true]];
   if (k === 'stopped') return [['Open Schedules', away('#/automations/schedules'), true]];
-  if (k === 'group') { const tt = String(x.title || ''), dg = String(x.data?.group || '').replace(/\.$/, ''), g = (/Telegram group (.+?)\.?$/.exec(tt) || /\bto the (.+?) group\b/i.exec(tt))?.[1] || (dg && dg.split(' ').length <= 4 ? dg : '') || 'the group', bot = x.data?.bot ? '@' + x.data.bot : 'the agent\u2019s bot'; return [['Check Again', async () => { await post('/health/issues/retry', { id: x.id }).catch(() => {}); A.toast('Checking the group again.'); }, true, { step: 1, say: 'Open the group ' + g + ' on Telegram.' }], ['', null, false, { step: 2, say: 'Tap the group name, then Add members.' }], ['', null, false, { step: 3, say: 'Search for ' + bot + ' and add it.' }]]; }
+  if (k === 'group') { const tt = String(x.title || ''), dg = String(x.data?.group || '').replace(/\.$/, ''), g = (/Telegram group (.+?)\.?$/.exec(tt) || /\bto the (.+?) group\b/i.exec(tt))?.[1] || (dg && dg.split(' ').length <= 4 ? dg : '') || 'the group', bot = x.data?.bot ? '@' + x.data.bot : 'the agent\u2019s bot'; return [['Check Again', async () => { await post('/health/issues/retry', { id: x.id }).catch(() => {}); A.toast('Checking the group again'); }, true, { step: 1, say: 'Open the group ' + g + ' on Telegram' }], ['', null, false, { step: 2, say: 'Tap the group name, then Add members' }], ['', null, false, { step: 3, say: 'Search for ' + bot + ' and add it' }]]; }
   if (k === 'ticket') return [['Answer Tickets', away('#/help/admin'), true]];
-  if (k === 'alerts') { const id = /\bissue (i[0-9a-f]{8})\b/.exec((x.title || '') + ' ' + (x.text || ''))?.[1]; return id ? [['Try the Fix Again', async () => { await post('/health/issues/retry', { id }); await done(); A.toast('The fixer tries again.'); }, true]] : [['Open Health', away('#/system/health'), true]]; }
+  if (k === 'alerts') { const id = /\bissue (i[0-9a-f]{8})\b/.exec((x.title || '') + ' ' + (x.text || ''))?.[1]; return id ? [['Try the Fix Again', async () => { await post('/health/issues/retry', { id }); await done(); A.toast('The fixer tries again'); }, true]] : [['Open Health', away('#/system/health'), true]]; }
   return [];
 }
 // a need the server worked out a button for (need-action.mjs)
@@ -71,9 +71,9 @@ function needAct(a, x) {
     case 'screen': return away(A.href('chat', a.agent || x.agent || 'default'))();
     case 'copy': return navigator.clipboard.writeText(a.cmd).then(() => A.toast('Copied. Run it on the AI box, then press Check Again.'));
     case 'go': return away('#' + String(a.to || '/system/health').replace(/^#?\/?/, '/'))();
-    case 'unlist-account': return A.confirm({ title: 'Take ' + a.name + ' out of the priority list?', body: 'Agents stop trying it. It stays on Models, where you can put it back.', yes: 'Take It Out', no: 'Keep', danger: false }).then(ok => ok ? post('/accounts/unlist', { key: a.key }).then(() => A.toast(a.name + ' is out of the priority list.')) : 'kept');
-    case 'remove-app': return A.confirm({ title: 'Remove ' + (a.app || a.name) + ' from ' + A.agentName(a.agent) + '?', body: 'That agent stops trying to use it. Nothing else changes.', yes: 'Remove', no: 'Keep' }).then(ok => ok ? A.h('/mcp/servers/' + encodeURIComponent(a.name), a.agent, { method: 'DELETE' }).then(() => A.toast((a.app || a.name) + ' is removed.')) : 'kept');
-    case 'recheck': return post('/health/issues/retry', { id: x.id }).then(() => A.toast('Checking it again.'));
+    case 'unlist-account': return A.confirm({ title: 'Take ' + a.name + ' out of the priority list?', body: 'Agents stop trying it. It stays on Models, where you can put it back.', yes: 'Take It Out', no: 'Keep', danger: false }).then(ok => ok ? post('/accounts/unlist', { key: a.key }).then(() => A.toast(a.name + ' is out of the priority list')) : 'kept');
+    case 'remove-app': return A.confirm({ title: 'Remove ' + (a.app || a.name) + ' from ' + A.agentName(a.agent) + '?', body: 'That agent stops trying to use it. Nothing else changes.', yes: 'Remove', no: 'Keep' }).then(ok => ok ? A.h('/mcp/servers/' + encodeURIComponent(a.name), a.agent, { method: 'DELETE' }).then(() => A.toast((a.app || a.name) + ' is removed')) : 'kept');
+    case 'recheck': return post('/health/issues/retry', { id: x.id }).then(() => A.toast('Checking it again'));
     case 'done': return Promise.resolve('kept');
     default: return Promise.reject(new Error('This button is not in the new front end yet. Open the classic aqeelOS for it.'));
   }
@@ -84,7 +84,7 @@ function wordsField(c, o, save) {
   box.innerHTML = `<div class="st-in">${o.rows ? `<label class="field"><span>${esc(o.label || 'Tell the agent what to do instead')}</span><textarea class="input" rows="3" maxlength="400" placeholder="${esc(o.ph || '')}"></textarea></label>` : `<input class="input" type="${o.secret ? 'password' : 'text'}" autocomplete="off" spellcheck="false" placeholder="${esc(o.ph || '')}" aria-label="${esc(o.ph || o.go)}">`}<div class="st-acts"><button class="btn btn-sm btn-ghost" type="button" data-no>Cancel</button><button class="btn btn-sm btn-dark" type="button" data-ok>${esc(o.go)}</button></div></div>`;
   const inp = box.querySelector('input,textarea'); inp.focus(); oneDark(box.closest('.drawer-body'));
   box.querySelector('[data-no]').onclick = back;
-  const go = async () => { const v = inp.value.trim(); if (!v) return inp.focus(); const b = box.querySelector('[data-ok]'); b.disabled = true; try { await save(v); c.after(); } catch (e) { b.disabled = false; A.toast(e.message || 'That did not work.', 'neg'); } };
+  const go = async () => { const v = inp.value.trim(); if (!v) return inp.focus(); const b = box.querySelector('[data-ok]'); b.disabled = true; try { await save(v); c.after(); } catch (e) { b.disabled = false; A.toast(e.message || 'That did not work', 'neg'); } };
   box.querySelector('[data-ok]').onclick = go;
   inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } });
   return 'field';
@@ -100,7 +100,7 @@ function paintActs(box, x, after) {
   box.replaceChildren();
   const ids = [x.id, ...(x.also || [])];
   const done = () => Promise.all(ids.map(id => post('/bottlenecks/done', { id })));
-  const remind = () => Promise.all(ids.map(id => post('/bottlenecks/later', { id }))).then(() => A.toast('It comes back tomorrow.'));
+  const remind = () => Promise.all(ids.map(id => post('/bottlenecks/later', { id }))).then(() => A.toast('It comes back tomorrow'));
   const root = box.closest('.drawer-body');
   const c = { box, back: () => { paintActs(box, x, after); oneDark(root); }, after };
   let acts = actions(x);
@@ -109,9 +109,9 @@ function paintActs(box, x, after) {
     let pick = opts[0]?.key;
     box.innerHTML = `<div class="st-opts" role="radiogroup" aria-label="${esc(x.title)}">${opts.map((o, i) => `<button type="button" role="radio" class="st-opt" data-k="${esc(o.key)}" aria-checked="${i === 0}"><span class="two"><span>${esc(o.label)}</span>${o.text ? `<small>${esc(o.text)}</small>` : ''}</span>${o.recommended ? tag('Recommended', 'blue') : ''}</button>`).join('')}</div><div class="st-acts"><button class="btn btn-sm" type="button" data-choose data-mainb>Choose</button><span class="st-q"><button class="txtbtn" type="button" data-later>Remind Me Later</button>${x.allowOther !== false ? '<button class="txtbtn" type="button" data-custom>Custom Prompt</button>' : ''}</span></div>`;
     box.querySelectorAll('.st-opt').forEach(b => b.onclick = () => { pick = b.dataset.k; box.querySelectorAll('.st-opt').forEach(o => o.setAttribute('aria-checked', o === b)); });
-    box.querySelector('[data-choose]').onclick = e => A.act(e.currentTarget, async () => { const o = opts.find(y => y.key === pick); if (o?.go) { A.closeDrawer(); A.go('#' + o.go.replace(/^#?\/?/, '/')); return; } const r = await post('/questions/answer', { qid: x.qid, choice: pick }); A.toast('Answered: ' + (r.answer || o?.label) + '.'); after(); });
+    box.querySelector('[data-choose]').onclick = e => A.act(e.currentTarget, async () => { const o = opts.find(y => y.key === pick); if (o?.go) { A.closeDrawer(); A.go('#' + o.go.replace(/^#?\/?/, '/')); return; } const r = await post('/questions/answer', { qid: x.qid, choice: pick }); A.toast('Answered: ' + (r.answer || o?.label)); after(); });
     box.querySelector('[data-later]').onclick = e => A.act(e.currentTarget, async () => { await remind(); after(); });
-    box.querySelector('[data-custom]')?.addEventListener('click', () => wordsField(c, { rows: true, go: 'Send', ph: 'What should happen instead?' }, async v => { const r = await post('/questions/answer', { qid: x.qid, choice: 'other', text: v }); A.toast('Answered.'); }));
+    box.querySelector('[data-custom]')?.addEventListener('click', () => wordsField(c, { rows: true, go: 'Send', ph: 'What should happen instead?' }, async v => { const r = await post('/questions/answer', { qid: x.qid, choice: 'other', text: v }); A.toast('Answered'); }));
     return;
   }
   acts = acts || [];
@@ -121,7 +121,7 @@ function paintActs(box, x, after) {
   let into = row;
   const mk = (label, run, kind) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = kind === 'link' || !kind ? 'txtbtn' : 'btn btn-sm'; b.textContent = label; if (kind === 'main') b.dataset.mainb = '';
-    b.onclick = async () => { b.disabled = true; let r; try { r = await run(c); } catch (e) { A.toast(e.message || 'That did not work.', 'neg'); } finally { if (b.isConnected) b.disabled = false; } if (r !== 'away' && r !== 'field' && r !== 'kept') after(); };
+    b.onclick = async () => { b.disabled = true; let r; try { r = await run(c); } catch (e) { A.toast(e.message || 'That did not work', 'neg'); } finally { if (b.isConnected) b.disabled = false; } if (r !== 'away' && r !== 'field' && r !== 'kept') after(); };
     into.append(b);
   };
   let main = false;
@@ -135,7 +135,7 @@ function paintActs(box, x, after) {
   const it = box.closest('.st-item');
   if (it && x.kind !== 'system' && !it.querySelector('.st-ign')) {
     it.insertAdjacentHTML('beforeend', `<button class="icbtn nt-x st-ign" type="button" aria-label="Ignore" title="Ignore">${icon('x')}</button>`);
-    it.querySelector('.st-ign').onclick = async e => { e.currentTarget.disabled = true; try { await done(); A.toast('Ignored.'); } catch (er) { A.toast(er.message, 'neg'); } after(); };
+    it.querySelector('.st-ign').onclick = async e => { e.currentTarget.disabled = true; try { await done(); A.toast('Ignored'); } catch (er) { A.toast(er.message, 'neg'); } after(); };
   }
 }
 // round 8: a note about an outside app or account shows that app's logo; the app's own notes keep their icons
@@ -151,7 +151,6 @@ const waitHtml = (x, i) => {
 };
 // what stops an agent stands before what can wait
 const urgent = l => [...l].sort((p, q) => (needWords(q).tone === 'neg') - (needWords(p).tone === 'neg'));
-const dotEnd = s => { s = String(s || '').trim(); return !s || /[.!?]$/.test(s) ? s : s + '.'; };
 // 10:42 today, 12 Dec before that: one format in light and dark (21 Dec 2026 audit: "Sun" next to "21 Dec")
 const hhmm = t => { if (!t) return ''; const d = new Date(t > 1e12 ? t : t * 1000), now = new Date(); if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
 
@@ -161,14 +160,14 @@ async function loadStuck() { const d = await A.ui('/bottlenecks'); stuck.items =
 function openStuck() {
   const draw = () => {
     const n = stuck.items.length;
-    const el = A.drawer({ title: 'Things stuck.', sub: !stuck.loaded ? 'Loading.' : n ? `${plural(n, 'thing waits', 'things wait')} for you.` : 'Nothing waits for you.', label: 'Things stuck',
+    const el = A.drawer({ title: 'Things stuck', sub: !stuck.loaded ? 'Loading' : n ? `${plural(n, 'thing waits', 'things wait')} for you` : 'Nothing waits for you', label: 'Things stuck',
       body: !stuck.loaded ? skLines(6) : n ? `<div class="st-list">${stuck.items.map((x, i) => itemHtml(x, i)).join('')}</div>`
-        : empty('Nothing is stuck.', 'Only what needs you shows up here. Everything else is fixed by itself and shows on Health.', 'check', 'pos') });
+        : empty('Nothing is stuck', 'Only what needs you shows up here. Everything else is fixed by itself and shows on Health.', 'check', 'pos') });
     el.querySelectorAll('.st-item').forEach(it => paintActs(it.querySelector('.st-box'), stuck.items[+it.dataset.i], async () => { await loadStuck().catch(() => {}); if (document.documentElement.classList.contains('drawer-open')) draw(); }));
     oneDark(el);
   };
   draw();
-  if (!stuck.loaded) loadStuck().then(draw, e => A.drawer({ title: 'Things stuck.', body: A.fail('things stuck', e) }));
+  if (!stuck.loaded) loadStuck().then(draw, e => A.drawer({ title: 'Things stuck', body: A.fail('things stuck', e) }));
   else loadStuck().then(draw).catch(() => {});
 }
 
@@ -181,7 +180,7 @@ async function loadBell() {
   const d = await A.ui('/news'), was = bell.loaded ? new Set(bell.items.map(x => String(x.id))) : null;
   bell.items = Array.isArray(d.items) ? d.items : []; bell.needs = Array.isArray(d.needs) ? urgent(d.needs) : bell.needs; bell.loaded = true; paintTools();
   const fresh = was ? bell.items.filter(x => !x.read && !was.has(String(x.id))) : [];
-  if (fresh.length === 1 && !document.documentElement.classList.contains('drawer-open')) { const x = fresh[0]; A.toast(dotEnd(x.title), null, x.go ? { label: x.label || 'Open', run: () => A.go('#' + String(x.go).replace(/^#?\/?/, '/')) } : null); }
+  if (fresh.length === 1 && !document.documentElement.classList.contains('drawer-open')) { const x = fresh[0]; A.toast(x.title, null, x.go ? { label: x.label || 'Open', run: () => A.go('#' + String(x.go).replace(/^#?\/?/, '/')) } : null); }
   return d;
 }
 const needN = () => bell.waits.length + bell.needs.length;
@@ -193,16 +192,16 @@ function openBell() {
   const draw = () => {
     const W = bell.waits, nn = needN(), l = bell.items;
     const un = l.filter(x => !x.read).length, sn = phone() ? stuckOnly().length : 0;
-    const stuckCard = sn ? `<button class="st-item nt-stuck" type="button" data-stuck><span class="icbox" data-tone="cau">${icon('warn')}</span><span class="st-body"><b>${plural(sn, 'thing is', 'things are')} stuck.</b><small>${sn === 1 ? 'Open it to answer or fix it.' : 'Open them to answer or fix them.'}</small></span>${icon('right')}</button>` : '';
+    const stuckCard = sn ? `<button class="st-item nt-stuck" type="button" data-stuck><span class="icbox" data-tone="cau">${icon('warn')}</span><span class="st-body"><b>${plural(sn, 'thing is', 'things are')} stuck</b><small>${sn === 1 ? 'Open it to answer or fix it' : 'Open them to answer or fix them'}</small></span>${icon('right')}</button>` : '';
     let body;
     if (!bell.loaded) body = `<div class="nt-load">${skLines(6)}</div>`;
-    else if (!nn && !l.length && !sn) body = empty('Nothing needs you.', 'What needs a yes, a sign-in or an answer shows up here.', 'bell');
+    else if (!nn && !l.length && !sn) body = empty('Nothing needs you', 'What needs a yes, a sign-in or an answer shows up here', 'bell');
     else {
-      const need = nn ? `<div class="nt-group nt-needs"><div class="nt-h">Needs you.</div>${W.map(waitHtml).join('')}${bell.needs.map((x, i) => itemHtml(x, i, hhmm(x.at || x.t))).join('')}</div>` : '', mine = l.length ? `<div class="nt-group"><div class="nt-h"><span>You started it.</span><button class="txtbtn" type="button" data-clear>Clear</button></div>${l.map(x => `<div class="st-item nt-mine${x.read ? '' : ' unread'}" data-id="${esc(x.id)}"><span class="icbox" data-tone="${x.kind === 'warn' || x.kind === 'neg' ? 'cau' : 'pos'}">${icon(x.kind === 'warn' || x.kind === 'neg' ? 'warn' : 'check')}</span><div class="st-body"><div class="st-top"><b>${esc(dotEnd(x.title))}</b><small class="num">${esc(hhmm(x.t || x.at))}</small></div>${x.text ? `<p>${esc(dotEnd(x.text))}</p>` : ''}${x.go ? `<div class="st-acts"><button class="btn btn-sm" type="button" data-go>${esc(x.label || 'Open')}</button></div>` : ''}</div><button class="icbtn nt-x" type="button" data-x aria-label="Clear">${icon('x')}</button></div>`).join('')}</div>` : '';
+      const need = nn ? `<div class="nt-group nt-needs"><div class="nt-h">Needs you</div>${W.map(waitHtml).join('')}${bell.needs.map((x, i) => itemHtml(x, i, hhmm(x.at || x.t))).join('')}</div>` : '', mine = l.length ? `<div class="nt-group"><div class="nt-h"><span>You started it</span><button class="txtbtn" type="button" data-clear>Clear</button></div>${l.map(x => `<div class="st-item nt-mine${x.read ? '' : ' unread'}" data-id="${esc(x.id)}"><span class="icbox" data-tone="${x.kind === 'warn' || x.kind === 'neg' ? 'cau' : 'pos'}">${icon(x.kind === 'warn' || x.kind === 'neg' ? 'warn' : 'check')}</span><div class="st-body"><div class="st-top"><b>${esc(alone(x.title))}</b><small class="num">${esc(hhmm(x.t || x.at))}</small></div>${x.text ? `<p>${esc(alone(x.text))}</p>` : ''}${x.go ? `<div class="st-acts"><button class="btn btn-sm" type="button" data-go>${esc(x.label || 'Open')}</button></div>` : ''}</div><button class="icbtn nt-x" type="button" data-x aria-label="Clear">${icon('x')}</button></div>`).join('')}</div>` : '';
       // an agent that waits for a yes stands before the things that are stuck, everything else after them
       body = W.length ? need + stuckCard + mine : stuckCard + need + mine;
     }
-    const el = A.drawer({ title: 'Notifications.', sub: bell.loaded ? [nn ? `${plural(nn, 'thing needs', 'things need')} you.` : sn ? '' : 'Nothing needs you.', sn ? `${plural(sn, 'thing is', 'things are')} stuck.` : '', un ? `${plural(un, 'new update')}.` : ''].filter(Boolean).join(' ') : 'Loading.', label: 'Notifications', body,
+    const el = A.drawer({ title: 'Notifications', sub: bell.loaded ? alone([nn ? `${plural(nn, 'thing needs', 'things need')} you.` : sn ? '' : 'Nothing needs you.', sn ? `${plural(sn, 'thing is', 'things are')} stuck.` : '', un ? `${plural(un, 'new update')}.` : ''].filter(Boolean).join(' ')) : 'Loading', label: 'Notifications', body,
       foot: `<a class="txtbtn" href="#/system/activity">${icon('right')}<span>Open Activity</span></a>` });
     el.querySelector('[data-stuck]')?.addEventListener('click', () => { A.closeDrawer(); openStuck(); });
     el.querySelectorAll('.nt-needs .st-item[data-i]').forEach(it => paintActs(it.querySelector('.st-box'), bell.needs[+it.dataset.i], async () => { await loadBell().catch(() => {}); draw(); }));
@@ -228,7 +227,7 @@ function openBell() {
     if (unread.length) setTimeout(() => { post('/news/read', { ids: unread }).catch(() => {}); l.forEach(x => { x.read = true; }); paintTools(); }, 3000);
   };
   draw();
-  Promise.all([loadBell(), loadWaits()]).then(draw, e => { if (!bell.loaded) A.drawer({ title: 'Notifications.', body: A.fail('notifications', e) }); });
+  Promise.all([loadBell(), loadWaits()]).then(draw, e => { if (!bell.loaded) A.drawer({ title: 'Notifications', body: A.fail('notifications', e) }); });
 }
 
 // ---------------------------------------------------------------- the top bar's own buttons
@@ -306,7 +305,7 @@ async function checkBanners() {
   // and stayed on every page. It shows only once the box has answered with the same other build on two checks in a row.
   const other = build() && hz?.build && String(hz.build) !== build() ? String(hz.build) : '';
   const steady = other && seenBuild === other; seenBuild = other;
-  if (steady) out.push({ key: 'build-' + hz.build, tone: 'blue', icon: 'sparkle', text: 'A new version of aqeelOS is ready.', action: { label: 'Reload', act: 'reload' }, action2: { label: 'Later', act: 'later' } });
+  if (steady) out.push({ key: 'build-' + hz.build, tone: 'blue', icon: 'sparkle', text: 'A new version of aqeelOS is ready', action: { label: 'Reload', act: 'reload' }, action2: { label: 'Later', act: 'later' } });
   // health problems that need a person: the menu count on Health. A signed-out AI account counts on Models and a channel that is
   // down on Channels, the pages that fix them (23 Dec 2026: every problem is counted once)
   const iss = await A.ui('/health/issues').catch(() => null);
@@ -333,9 +332,13 @@ async function checkBoard() {
 
 // ---------------------------------------------------------------- the account menu, Preferences, Switch agent
 const STATE = { online: ['Online', 'pos'], starting: ['Starting', 'blue'], stopped: ['Stopped', 'grey'], offline: ['Offline', 'grey'] };
-const F_agent = (() => { try { return localStorage.getItem('aq3-agent') || ''; } catch (e) { return ''; } })();
-const F_setAgent = id => { A.agent = id; try { localStorage.setItem('aq3-agent', id); } catch (e) { /* private mode */ } paintAccount(); };
-const F_curAgent = () => (A.agent && A.agents.includes(A.agent) ? A.agent : A.agents[0] || 'default');
+// the agent you talk to: the one picked in this tab, and until then your own (People, Their agent), so everyone opens in theirs
+const F_agent = (() => { try { return sessionStorage.getItem('aq3-agent') || ''; } catch (e) { return ''; } })();
+const F_setAgent = id => { A.agent = id; try { id ? sessionStorage.setItem('aq3-agent', id) : sessionStorage.removeItem('aq3-agent'); } catch (e) { /* private mode */ } paintAccount(); };
+// words typed for a new chat go along to the agent you switch to
+const F_carryDraft = (a, b) => { try { const K = x => `draft:${x}:new`, get = x => JSON.parse(localStorage.getItem(K(x)) || '""'), t = get(a); if (a === b || !t) return; localStorage.setItem(K(b), JSON.stringify([get(b), t].filter(Boolean).join('\n\n'))); localStorage.removeItem(K(a)); } catch (e) { /* private mode */ } };
+const F_homeAgent = () => (A.agents.includes(A.me?.agent) ? A.me.agent : A.agents[0] || 'default');
+const F_curAgent = () => (A.agent && A.agents.includes(A.agent) ? A.agent : F_homeAgent());
 // a chat that should open with words already typed (Custom Prompt, Ask to Retry): Chat takes them with A.takePrompt(agent)
 const F_prompt_ = (agent, text) => { A.closeDrawer(); try { sessionStorage.setItem('aq3-prompt', JSON.stringify({ agent: agent || 'default', text })); } catch (e) { /* private mode */ } A.go(A.href('chat', agent || 'default', 'new')); };
 const F_takePrompt = agent => { try { const p = JSON.parse(sessionStorage.getItem('aq3-prompt') || 'null'); if (p && (!agent || p.agent === agent)) { sessionStorage.removeItem('aq3-prompt'); return p.text; } } catch (e) { /* none */ } return ''; };
@@ -379,26 +382,26 @@ function openAccount(e) {
 function openSwitch(btn) {
   const id = A.curAgent();
   A.popover(btn, [
-    ...A.agents.map(a => ({ label: A.agentName(a), two: A.agentTitle(a) || (a === 'default' ? 'Main agent' : ''), av: A.av(a, 24), on: a === id, run: () => { A.setAgent(a); A.toast('Now talking to ' + A.agentName(a) + '.'); A.go(A.href('chat', a)); } })),
+    ...A.agents.map(a => ({ label: A.agentName(a), two: A.agentTitle(a) || (a === 'default' ? 'Main agent' : ''), av: A.av(a, 24), on: a === id, run: () => { if (/^#\/chat(\/[^/]+(\/new)?)?$/.test(location.hash)) A.carryDraft(id, a); A.setAgent(a); A.toast('Now talking to ' + A.agentName(a)); A.go(A.href('chat', a)); } })),
     ...(A.isAdmin() ? ['-', { label: 'Manage agents', icon: 'settings', href: '#/agents/profiles' }] : []),
-  ], { alignLeft: true, search: A.agents.length > 5 ? 'Find an agent' : false, checks: true, cls: 'pop-wide', title: 'Switch agent.', again: true });
+  ], { alignLeft: true, search: A.agents.length > 5 ? 'Find an agent' : false, checks: true, cls: 'pop-wide', title: 'Switch agent', again: true });
 }
 function openPrefs(btn) {
   const dark = document.documentElement.classList.contains('dark'), idr = A.currency === 'IDR';
   A.popover(btn, [
-    { head: 'Preferences.' },
+    { head: 'Preferences' },
     { label: 'Light', icon: 'star', on: !dark, run: () => A.setTheme(false) }, { label: 'Dark', icon: 'star', on: dark, run: () => A.setTheme(true) }, '-',
     { label: 'Costs in Rupiah', icon: 'doc', on: idr, run: () => setCurrency('IDR') }, { label: 'Costs in US dollars', icon: 'doc', on: !idr, run: () => setCurrency('USD') }, '-',
     { label: 'English', icon: 'globe', on: true, run: () => {} }, { label: 'Bahasa Indonesia', icon: 'globe', note: 'Not ready yet', disabled: true }, '-',
     { label: 'Keyboard shortcuts', icon: 'key', kbd: 'Ctrl /', run: () => A.shortcuts() },
     ...(A.isAdmin() ? [{ label: 'Development board', icon: 'bolt', href: '/backlog', blank: true }] : []),
-  ], { alignLeft: true, checks: true, cls: 'pop-wide', title: 'Preferences.', again: true });
+  ], { alignLeft: true, checks: true, cls: 'pop-wide', title: 'Preferences', again: true });
 }
 async function loadFx() { if (A.fx) return; const r = await A.ui('/fx').catch(() => null); if (r?.rates) A.fx = r.rates; }
 function setCurrency(c) {
   A.currency = c; try { localStorage.setItem('hui-currency', c); } catch (e) { /* private mode */ }
   A.ui('/prefs', { method: 'PUT', body: { set: { 'hui-currency': c }, del: [] } }).catch(() => {});
-  (c === 'IDR' ? loadFx() : Promise.resolve()).then(() => { A.toast(c === 'IDR' ? 'Costs now show in Rupiah.' : 'Costs now show in US dollars.'); A.go(location.hash); });
+  (c === 'IDR' ? loadFx() : Promise.resolve()).then(() => { A.toast(c === 'IDR' ? 'Costs now show in Rupiah' : 'Costs now show in US dollars'); A.go(location.hash); });
 }
 
 // ---------------------------------------------------------------- your profile (board Profile Drawer; endpoints as old people.js)
@@ -413,59 +416,59 @@ function openProfile() {
   const role = { owner: 'owner', admin: 'admin', member: 'member' }[me.role] || '';
   const mailTag = me.email ? (me.emailVerified ? tag('Confirmed', 'pos') : tag('Not confirmed', 'cau')) : '';
   const el = A.drawer({
-    title: 'Your profile.', sub: esc(me.name || me.username || '') + (role ? ', ' + role + '.' : '.'), label: 'Your profile',
+    title: 'Your profile', sub: esc(me.name || me.username || '') + (role ? ', ' + role : ''), label: 'Your profile',
     body: `<div class="pf-pic"><span id="pf-av">${personAv(me, 64)}</span><div class="pf-pic-acts"><button class="btn btn-sm" type="button" id="pf-up">${icon('upload')}<span>Upload Photo</span></button><button class="txtbtn" type="button" id="pf-rm"${me.avatar || me.emoji ? '' : ' hidden'}>Remove</button><span class="pf-emo-l">Or an emoji:</span><button class="btn btn-sm btn-ghost" type="button" id="pf-emo" aria-haspopup="menu">${esc(me.emoji && !me.avatar ? me.emoji.replace(/[-_]+/g, ' ') : 'Auto')}${icon('down')}</button><input type="file" id="pf-file" accept="image/jpeg,image/png,image/webp" hidden></div></div>
       <div class="pf-crop" id="pf-crop" hidden></div>
       <form class="form" id="pf-form" novalidate>
         ${field({ name: 'name', label: 'Name', value: me.name || '', auto: 'name' })}
-        ${field({ name: 'username', label: 'Username', value: me.username || '', hint: 'You sign in with it.', auto: 'username', attrs: 'autocapitalize="none" spellcheck="false"' })}
-        <div class="pf-mail">${field({ name: 'email', label: 'Email', value: me.email || '', type: 'email', hint: 'Codes and alerts go here.', auto: 'email', attrs: 'autocapitalize="none" spellcheck="false" inputmode="email"' })}<span class="pf-mail-tag">${mailTag}</span></div>
+        ${field({ name: 'username', label: 'Username', value: me.username || '', hint: 'You sign in with it', auto: 'username', attrs: 'autocapitalize="none" spellcheck="false"' })}
+        <div class="pf-mail">${field({ name: 'email', label: 'Email', value: me.email || '', type: 'email', hint: 'Codes and alerts go here', auto: 'email', attrs: 'autocapitalize="none" spellcheck="false" inputmode="email"' })}<span class="pf-mail-tag">${mailTag}</span></div>
         <div class="pf-verify" id="pf-verify"${me.email && !me.emailVerified ? '' : ' hidden'}><span class="k">Enter the code sent to <span class="pf-to">${esc(me.email || '')}</span>.</span>${codeBoxes('code')}<div class="st-acts"><button class="btn btn-sm btn-dark" type="button" id="pf-verify-go">Confirm Email</button><button class="txtbtn" type="button" id="pf-resend">Send a New Code</button></div></div>
       </form>
       <div class="rows pf-rows">
-        <div class="r"><span class="two"><span>Two-step sign-in.</span><small>${me.emailVerified ? 'After your password, a 6-digit code goes to your email.' : 'Confirm your email first. Then a code goes to it after your password.'}</small></span>${toggle(!!me.twoStep, `id="pf-2s"${me.emailVerified ? '' : ' disabled'}`, 'Two-step sign-in')}</div>
-        ${owner ? `<div class="r"><span class="two"><span>Your recovery code.</span><small>${me.recovery ? 'You have one. It opens aqeelOS once if your email is lost. A new one replaces it.' : 'Opens aqeelOS once if your email is lost. Keep it in your password manager.'}</small></span><button class="btn btn-sm" type="button" id="pf-rec">${me.recovery ? 'Make a New Code' : 'Make a Code'}</button></div>` : ''}
+        <div class="r"><span class="two"><span>Two-step sign-in</span><small>${me.emailVerified ? 'After your password, a 6-digit code goes to your email' : 'Confirm your email first. Then a code goes to it after your password.'}</small></span>${toggle(!!me.twoStep, `id="pf-2s"${me.emailVerified ? '' : ' disabled'}`, 'Two-step sign-in')}</div>
+        ${owner ? `<div class="r"><span class="two"><span>Your recovery code</span><small>${me.recovery ? 'You have one. It opens aqeelOS once if your email is lost. A new one replaces it.' : 'Opens aqeelOS once if your email is lost. Keep it in your password manager.'}</small></span><button class="btn btn-sm" type="button" id="pf-rec">${me.recovery ? 'Make a New Code' : 'Make a Code'}</button></div>` : ''}
       </div>
       <div class="pf-more"><button class="btn btn-sm" type="button" id="pf-pw">${icon('lock')}<span>Change Password</span></button><button class="txtbtn" type="button" id="pf-all">Sign Out on Every Device</button></div>`,
   });
   const reload = async () => { A.me = { ...A.me, ...(await A.ui('/me')) }; A.paintMe(); };
   const saved = r => { A.me = { ...A.me, avatar: r.avatar || null, emoji: r.emoji || null }; el.querySelector('#pf-av').innerHTML = personAv(A.me, 64); el.querySelector('#pf-rm').hidden = !A.me.avatar && !A.me.emoji; A.paintMe(); };
   el.querySelector('#pf-up').onclick = () => el.querySelector('#pf-file').click();
-  el.querySelector('#pf-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) crop(el.querySelector('#pf-crop'), f, async blob => { const r = await A.api('/ui/me/avatar', { method: 'PUT', body: blob, headers: { 'content-type': blob.type } }); saved(r); A.toast('Photo saved.'); }); };
+  el.querySelector('#pf-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) crop(el.querySelector('#pf-crop'), f, async blob => { const r = await A.api('/ui/me/avatar', { method: 'PUT', body: blob, headers: { 'content-type': blob.type } }); saved(r); A.toast('Photo saved'); }); };
   el.querySelector('#pf-emo').onclick = async e => {
     const btn = e.currentTarget;
     if (!emojis) emojis = await fetch('/assets/emoji/list.json').then(r => (r.ok ? r.json() : [])).catch(() => []);
     if (!emojis.length) return A.toast('The emoji list did not load. Try again.', 'neg');
-    const pick = async slug => { try { saved(await A.ui('/me/emoji', { method: 'PUT', body: { emoji: slug } })); btn.firstChild.textContent = slug ? slug.replace(/[-_]+/g, ' ') : 'Auto'; A.toast('Picture updated.'); } catch (er) { A.toast(er.message, 'neg'); } };
-    A.popover(btn, [{ label: 'Auto', two: 'Your initials', on: !A.me.emoji, run: () => pick('') }, ...emojis.slice(0, 400).map(m => ({ label: m.name || m.slug, av: `<span class="av emo" style="--sz:20px"><img src="/assets/emoji/${encodeURIComponent(m.slug)}.png" alt="" loading="lazy"></span>`, on: A.me.emoji === m.slug, run: () => pick(m.slug) }))], { search: 'Find an emoji', checks: true, cls: 'pop-wide pop-emo', title: 'Or an emoji.' });
+    const pick = async slug => { try { saved(await A.ui('/me/emoji', { method: 'PUT', body: { emoji: slug } })); btn.firstChild.textContent = slug ? slug.replace(/[-_]+/g, ' ') : 'Auto'; A.toast('Picture updated'); } catch (er) { A.toast(er.message, 'neg'); } };
+    A.popover(btn, [{ label: 'Auto', two: 'Your initials', on: !A.me.emoji, run: () => pick('') }, ...emojis.slice(0, 400).map(m => ({ label: m.name || m.slug, av: `<span class="av emo" style="--sz:20px"><img src="/assets/emoji/${encodeURIComponent(m.slug)}.png" alt="" loading="lazy"></span>`, on: A.me.emoji === m.slug, run: () => pick(m.slug) }))], { search: 'Find an emoji', checks: true, cls: 'pop-wide pop-emo', title: 'Or an emoji' });
   };
-  el.querySelector('#pf-rm').onclick = e => A.act(e.currentTarget, async () => { saved(A.me.avatar ? await A.ui('/me/avatar', { method: 'DELETE' }) : await A.ui('/me/emoji', { method: 'PUT', body: { emoji: '' } })); }, 'Picture removed.');
+  el.querySelector('#pf-rm').onclick = e => A.act(e.currentTarget, async () => { saved(A.me.avatar ? await A.ui('/me/avatar', { method: 'DELETE' }) : await A.ui('/me/emoji', { method: 'PUT', body: { emoji: '' } })); }, 'Picture removed');
   let vkey = null;
   wireCode(el);
   el.querySelector('#pf-verify-go').onclick = e => A.act(e.currentTarget, async () => {
     if (!vkey) vkey = (await A.ui('/me/email/resend', { body: {} })).key;
-    await A.ui('/me/email/verify', { body: { key: vkey, code: el.querySelector('#pf-verify input[type=hidden]').value } }); await reload(); A.toast('Email confirmed.'); openProfile();
+    await A.ui('/me/email/verify', { body: { key: vkey, code: el.querySelector('#pf-verify input[type=hidden]').value } }); await reload(); A.toast('Email confirmed'); openProfile();
   });
   el.querySelector('#pf-resend').onclick = e => A.act(e.currentTarget, async () => { vkey = (await A.ui('/me/email/resend', { body: {} })).key; }, 'A new code is sent. Check spam too.');
   el.querySelector('#pf-2s').addEventListener('click', async e => {
     const sw = e.currentTarget, on = sw.getAttribute('aria-checked') !== 'true';
     let current;
-    if (!on) { const v = await A.form({ title: 'Turn off two-step sign-in?', sub: 'Type your password to turn it off.', fields: [{ name: 'current', label: 'Current password', type: 'password', required: true }], yes: 'Turn Off' }); if (!v) return; current = v.current; }
-    const r = await A.act(sw, () => A.ui('/me/two-step', { method: 'PUT', body: { on, current } }), on ? 'Two-step sign-in is on.' : 'Two-step sign-in is off.');
+    if (!on) { const v = await A.form({ title: 'Turn off two-step sign-in?', sub: 'Type your password to turn it off', fields: [{ name: 'current', label: 'Current password', type: 'password', required: true }], yes: 'Turn Off' }); if (!v) return; current = v.current; }
+    const r = await A.act(sw, () => A.ui('/me/two-step', { method: 'PUT', body: { on, current } }), on ? 'Two-step sign-in is on' : 'Two-step sign-in is off');
     if (r !== undefined) { sw.setAttribute('aria-checked', on); await reload(); }
   });
   el.querySelector('#pf-rec')?.addEventListener('click', async () => {
-    const v = await A.form({ title: 'Make a recovery code.', sub: 'The old code stops working.', fields: [{ name: 'current', label: 'Current password', type: 'password', required: true }], yes: 'Make the Code' }); if (!v) return;
+    const v = await A.form({ title: 'Make a recovery code', sub: 'The old code stops working', fields: [{ name: 'current', label: 'Current password', type: 'password', required: true }], yes: 'Make the Code' }); if (!v) return;
     const r = await A.act(null, () => A.ui('/me/recovery', { body: { current: v.current } })); if (!r) return;
     A.me.recovery = true;
-    await A.form({ title: 'Your recovery code.', sub: 'Save it in your password manager. It opens aqeelOS once if you lose your password or email.', fields: [{ name: 'c', label: 'Recovery code', value: r.code }], yes: 'Done', no: 'Close' });
+    await A.form({ title: 'Your recovery code', sub: 'Save it in your password manager. It opens aqeelOS once if you lose your password or email.', fields: [{ name: 'c', label: 'Recovery code', value: r.code }], yes: 'Done', no: 'Close' });
   });
   el.querySelector('#pf-pw').onclick = async () => {
-    const v = await A.form({ title: 'Change your password.', fields: [{ name: 'current', label: 'Current password', type: 'password', required: true, placeholder: 'Your password' }, { name: 'next', label: 'New password', type: 'password', required: true, placeholder: 'At least 8 characters', hint: 'Other devices are signed out after.' }], yes: 'Change Password' });
-    if (v) await A.act(null, () => A.ui('/me/password', { method: 'PUT', body: { current: v.current, next: v.next } }), 'Password changed.');
+    const v = await A.form({ title: 'Change your password', fields: [{ name: 'current', label: 'Current password', type: 'password', required: true, placeholder: 'Your password' }, { name: 'next', label: 'New password', type: 'password', required: true, placeholder: 'At least 8 characters', hint: 'Other devices are signed out after' }], yes: 'Change Password' });
+    if (v) await A.act(null, () => A.ui('/me/password', { method: 'PUT', body: { current: v.current, next: v.next } }), 'Password changed');
   };
   el.querySelector('#pf-all').onclick = async () => {
-    if (!await A.confirm({ title: 'Sign out on every device?', body: 'Every browser and phone signed in as you is signed out, this one too.', yes: 'Sign Out Everywhere', no: 'Cancel' })) return;
+    if (!await A.confirm({ title: 'Sign out on every device?', body: 'Every browser and phone signed in as you is signed out, this one too', yes: 'Sign Out Everywhere', no: 'Cancel' })) return;
     await fetch('/auth/logout-all', { method: 'POST', headers: { 'x-hui': '1' } }).catch(() => {}); forget(); location.reload();
   };
   // name and username save when you leave the field; an error shows under it and the old value stays on the server
@@ -473,20 +476,20 @@ function openProfile() {
   el.querySelectorAll('#pf-form .field').forEach(l => { l.dataset.hint = l.querySelector('.field-msg').textContent; });
   ['name', 'username'].forEach(k => el.querySelector(`#pf-form [name=${k}]`).addEventListener('change', async e => {
     const inp = e.currentTarget, v = k === 'username' ? inp.value.trim().toLowerCase() : inp.value.trim();
-    if (!v) return fieldErr(inp, k === 'name' ? 'Your name cannot be empty.' : 'Your username cannot be empty.');
-    try { await A.ui('/me', { method: 'PUT', body: { name: k === 'name' ? v : A.me.name, username: k === 'username' ? v : A.me.username } }); fieldErr(inp, ''); await reload(); A.toast(k === 'name' ? 'Name saved.' : 'Username saved.'); }
+    if (!v) return fieldErr(inp, k === 'name' ? 'Your name cannot be empty' : 'Your username cannot be empty');
+    try { await A.ui('/me', { method: 'PUT', body: { name: k === 'name' ? v : A.me.name, username: k === 'username' ? v : A.me.username } }); fieldErr(inp, ''); await reload(); A.toast(k === 'name' ? 'Name saved' : 'Username saved'); }
     catch (x) { fieldErr(inp, x.message); }
   }));
   el.querySelector('#pf-form [name=email]').addEventListener('change', async e => {
     const inp = e.currentTarget, mail = inp.value.trim().toLowerCase();
     if (mail === (A.me.email || '')) return fieldErr(inp, '');
-    if (mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return fieldErr(inp, 'Add the part after the @, for example sari@example.com.');
+    if (mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return fieldErr(inp, 'Add the part after the @, for example sari@example.com');
     let current = '';
-    if (A.me.email) { const v = await A.form({ title: mail ? 'Change the sign-in email.' : 'Remove your email.', fields: [{ name: 'current', label: 'Password', type: 'password', required: true, placeholder: 'Your password' }], yes: 'Save' }); if (!v) { inp.value = A.me.email || ''; return fieldErr(inp, ''); } current = v.current; }
+    if (A.me.email) { const v = await A.form({ title: mail ? 'Change the sign-in email' : 'Remove your email', fields: [{ name: 'current', label: 'Password', type: 'password', required: true, placeholder: 'Your password' }], yes: 'Save' }); if (!v) { inp.value = A.me.email || ''; return fieldErr(inp, ''); } current = v.current; }
     try {
       const r = await A.ui('/me/email', { method: 'PUT', body: { email: mail, current } }); fieldErr(inp, '');
-      if (r?.key) { vkey = r.key; el.querySelector('#pf-verify').hidden = false; el.querySelector('.pf-to').textContent = mail; el.querySelector('.pf-mail-tag').innerHTML = tag('Not confirmed', 'cau'); el.querySelector('#pf-verify .code-box').focus(); A.toast('A code went to ' + mail + '.'); }
-      else { await reload(); A.toast('Email saved.'); }
+      if (r?.key) { vkey = r.key; el.querySelector('#pf-verify').hidden = false; el.querySelector('.pf-to').textContent = mail; el.querySelector('.pf-mail-tag').innerHTML = tag('Not confirmed', 'cau'); el.querySelector('#pf-verify .code-box').focus(); A.toast('A code went to ' + mail); }
+      else { await reload(); A.toast('Email saved'); }
     } catch (x) { fieldErr(inp, x.message); }
   });
 }
@@ -535,7 +538,7 @@ function foldBar() {
   if (phone()) kids.forEach(k => { if (k === keep || (!fold && k === main)) k.classList.add('ph-main'); else k.classList.add('ph-hide'); });
   const rest = [main, ...acts.filter(k => k !== main)].filter(k => k && k !== keep);
   more.hidden = !fold || !rest.length;
-  const sheet = list => () => A.popover(more, list.filter(Boolean).map(k => ({ label: label(k), danger: k.matches('.danger, [data-danger]'), run: () => k.click() })), { title: 'More for this page.' });
+  const sheet = list => () => A.popover(more, list.filter(Boolean).map(k => ({ label: label(k), danger: k.matches('.danger, [data-danger]'), run: () => k.click() })), { title: 'More for this page' });
   more.onclick = sheet(rest);
   more.classList.remove('fit-on');
   if (phone()) return;
@@ -575,13 +578,13 @@ function watchBar() {
 export const searchPlaces = () => import('./pages/chat-search.js');
 export function initFrame(app) {
   A = app; $ = s => document.querySelector(s);
-  Object.assign(A, { setTheme: F_setTheme, agent: F_agent, setAgent: F_setAgent, curAgent: F_curAgent, prompt_: F_prompt_, takePrompt: F_takePrompt, personAv: F_personAv, agentRing: F_agentRing, agentSt: agentState });
+  Object.assign(A, { setTheme: F_setTheme, agent: F_agent, setAgent: F_setAgent, curAgent: F_curAgent, homeAgent: F_homeAgent, carryDraft: F_carryDraft, prompt_: F_prompt_, takePrompt: F_takePrompt, personAv: F_personAv, agentRing: F_agentRing, agentSt: agentState });
   $('#bar-tools').addEventListener('click', e => {
     const b = e.target.closest('[data-tb]'); if (!b) return;
     const v = b.dataset.tb; if (v === 'box' || v === 'mine') { scrMod().then(m => m.toggleScreen(A, v)); return; }
-    if (v === 'watch') { scrMod().then(m => { const on = m.isOpen(); A.popover(b, [{ head: 'Watch an agent work.' },
+    if (v === 'watch') { scrMod().then(m => { const on = m.isOpen(); A.popover(b, [{ head: 'Watch an agent work' },
       { label: "The agent's screen", two: 'The AI box, live', icon: 'image', on: on === 'box', run: () => m.toggleScreen(A, 'box') },
-      { label: 'My browser', two: 'Agents work in your own Chrome', icon: 'globe', on: on === 'mine', run: () => m.toggleScreen(A, 'mine') }], { cls: 'pop-wide', title: 'Watch an agent work.' }); }); return; }
+      { label: 'My browser', two: 'Agents work in your own Chrome', icon: 'globe', on: on === 'mine', run: () => m.toggleScreen(A, 'mine') }], { cls: 'pop-wide', title: 'Watch an agent work' }); }); return; }
     ({ stuck: openStuck, bell: openBell, search: () => A.openSearch() })[v]();
   });
   $('#account').addEventListener('click', openAccount);
@@ -595,7 +598,7 @@ export function initFrame(app) {
   // message box, so what was said can still be read (board "When Something Does Not Load", 23 Dec 2026). reached: the server answered
   // although the browser says there is no internet
   const off = $('#offline');
-  const net = reached => { const hide = navigator.onLine || reached === true || !!document.querySelector('#page .cx-off'); off.hidden = hide; off.innerHTML = hide ? '' : `<div class="card">${empty('You are offline.', 'aqeelOS needs the internet to reach your agents. Your draft is kept on this device.', 'globe', null, '<button class="btn" type="button" data-retry-net>' + icon('refresh') + '<span>Try Again</span></button>')}</div>`; off.querySelector('[data-retry-net]')?.addEventListener('click', () => location.reload()); };
+  const net = reached => { const hide = navigator.onLine || reached === true || !!document.querySelector('#page .cx-off'); off.hidden = hide; off.innerHTML = hide ? '' : `<div class="card">${empty('You are offline', 'aqeelOS needs the internet to reach your agents. Your draft is kept on this device.', 'globe', null, '<button class="btn" type="button" data-retry-net>' + icon('refresh') + '<span>Try Again</span></button>')}</div>`; off.querySelector('[data-retry-net]')?.addEventListener('click', () => location.reload()); };
   A.netCheck = net;
   addEventListener('online', () => net()); addEventListener('offline', () => net()); net();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && A.me) { loadStuck().catch(() => {}); loadBell().catch(() => {}); loadWaits(); } });

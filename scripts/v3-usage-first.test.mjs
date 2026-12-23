@@ -36,6 +36,6 @@ test('a slow answer for the days picked before never lands on the days picked af
 });
 
 test('a count that failed leaves the page as it is, without the Chats row', () => {
-  assert.match(src, /U === undefined \? \['Chats', 'Still counting\.'\] : chats == null \? null : \['Chats', n0\(chats\)\]/);
+  assert.match(src, /U === undefined \? \['Chats', 'Still counting'\] : chats == null \? null : \['Chats', n0\(chats\)\]/);
   assert.match(load, /A\.ui\('\/usage', \{ q: \{ days \} \}\)\.catch\(\(\) => null\)/);
 });

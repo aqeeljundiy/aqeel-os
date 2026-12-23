@@ -7,15 +7,15 @@
 // Data (old front end pages.js PAGES.keys, keys-identity.js): /hapi/env (GET, PUT {key,value}, DELETE {key}),
 // /hapi/env/reveal {key}, /ui/keys/identity, POST /ui/keys/identity/check {id}.
 import { icon } from '../icons.js';
-import { esc, words, wordsLow, ago, listWords } from '../fmt.js';
+import { esc, wordsLow, ago, listWords, plural, alone } from '../fmt.js';
 import { head, tag, btn, icbtn, toggle, empty, skHead, sk } from '../ui.js';
 import { lower, each, dot } from './lib.js';
-import { brandLogo } from '../cues.js';
+import { pic } from '../pictures.js';
 import { box, kvRows, agentPick, wireMenus, copy, needBlock, quietBar } from './system-lib.js';
 import { causeOf, failedNow, low, onDay } from './needs.js';
 import { keyPanel, keyName, keyOf } from './key-panel.js';
 
-const GROUPS = [['provider', 'AI services.'], ['tool', 'Tools.'], ['custom', 'Your own keys.'], ['other', 'Other.']];
+const GROUPS = [['provider', 'AI services'], ['tool', 'Tools'], ['custom', 'Your own keys'], ['other', 'Other']];
 const ST = { works: ['Working', 'pos'], rejected: ['Not working', 'neg'], unknown: ['Not checked', 'grey'], unchecked: ['Checking soon', 'grey'] };
 // a key the service refused because it ran out says Expired, the word Activity and Schedules use for it
 const stOf = x => x && (x.status === 'rejected' && /expired/i.test(x.detail || '') ? ['Expired', 'neg'] : ST[x.status]);
@@ -25,17 +25,17 @@ export const nice = k => { const w = k.replace(/_(API_)?(KEY|TOKEN|SECRET)$/, ''
   return w + (/TOKEN$/.test(k) ? ' token' : ' key'); };
 // "Ends in a91c", or only that it is set when the last four are not known
 const ends = (v, x) => { const l = x?.last4 || /(?:^|[^A-Za-z0-9])([A-Za-z0-9]{4})$/.exec(v?.redacted_value || '')?.[1]; return l ? `Ends in ${l}` : 'Set'; };
-// "The Google Sheets key has expired, and three keys are not set."
+// ["1 key has expired", "3 keys are not set"]
 export function keysTitle({ agent, all, unset, bad }) {
-  const no = `${wordsLow(unset)} ${unset === 1 ? 'key is' : 'keys are'} not set`;
-  if (bad.length) return `${bad.length > 1 ? `${words(bad.length)} keys are not working` : `The ${keyName(bad[0])} ${stOf(bad[0])[0] === 'Expired' ? 'has expired' : 'is not working'}`}${unset ? `, and ${no}` : ''}.`;
+  const no = unset ? `${plural(unset, 'key')} ${unset === 1 ? 'is' : 'are'} not set` : '', n = bad.length;
+  if (n) return [`${plural(n, 'key')} ${bad.every(x => stOf(x)[0] === 'Expired') ? (n === 1 ? 'has expired' : 'have expired') : n === 1 ? 'is not working' : 'are not working'}`, no];
   // a key that is not set is not a problem by itself: the agents may pay through a signed-in account (Models)
-  return `${words(all)} ${all === 1 ? 'key is' : 'keys are'} listed for ${agent}${unset ? `, and ${unset === all ? (all === 1 ? 'it is not set' : 'none is set') : `${wordsLow(unset)} ${unset === 1 ? 'is' : 'are'} not set`}` : ''}.`;
+  return all > unset ? [`${plural(all - unset, 'key')} set for ${agent}`, no.replace(' key', ' more key')] : [`No key is set for ${agent}`, no];
 }
 // who holds this very key: "All six agents have this key."
 export function holdSay(A, ids) {
   const l = ids.filter(a => A.agents.includes(a)), n = l.length;
-  return !n ? '' : n > 2 && n === A.agents.length ? `All ${wordsLow(n)} agents have this key.` : n === 1 ? (A.agents.length > 1 ? `Only ${A.agentName(l[0])} has this key.` : '') : `${listWords(l.map(a => A.agentName(a)))} have this key.`;
+  return !n ? '' : n > 2 && n === A.agents.length ? `All ${wordsLow(n)} agents have this key` : n === 1 ? (A.agents.length > 1 ? `Only ${A.agentName(l[0])} has this key` : '') : `${listWords(l.map(a => A.agentName(a)))} have this key`;
 }
 // what stopped because of it: failed schedules whose own words mean this key. "the weekly report stopped on Monday"
 export function stoppedBy(x, jobs, items) {
@@ -47,7 +47,7 @@ const withKey = l => (/ (key|token)$/i.test(l) ? l : l + ' key');
 
 export async function render(A, r, el) {
   await A.css('system');
-  if (!A.isAdmin()) { el.innerHTML = `<div class="card">${empty('Only admins see keys.', 'Ask an admin to add a key an agent needs.', 'key')}</div>`; return; }
+  if (!A.isAdmin()) { el.innerHTML = `<div class="card">${empty('Only admins see keys', 'Ask an admin to add a key an agent needs', 'key')}</div>`; return; }
   let adv = localStorage.getItem('aq3-keys-adv') === '1', q = '', agent = A.agents.includes(r.arg?.[0]) ? r.arg[0] : A.agents.includes(sessionStorage.getItem('aq3-keys-agent')) ? sessionStorage.getItem('aq3-keys-agent') : (A.agents[0] || 'default');
   let env = {}, others = {}, ids = [], jobs = [];
   let replace = r.arg?.[1] === 'replace'; // Replace Key on Agents and Schedules: open the panel of the key that was refused
@@ -65,7 +65,7 @@ export async function render(A, r, el) {
     catch (e) { if (r.alive()) el.innerHTML = A.fail('keys', e); return; }
     if (!r.alive()) return;
     draw();
-    if (replace) { replace = false; const x = keyOf(ids, agent, ''); if (x) swap(x); else if (!refused().length) A.toast(`None of ${A.agentName(agent)}’s keys is refused now.`); }
+    if (replace) { replace = false; const x = keyOf(ids, agent, ''); if (x) swap(x); else if (!refused().length) A.toast(`None of ${A.agentName(agent)}’s keys is refused now`); }
     // which other agents have the same key set, for Used by
     others = await each(A.agents.filter(a => a !== agent), a => A.h('/env', a));
     if (r.alive()) draw();
@@ -81,24 +81,24 @@ export async function render(A, r, el) {
     const shown = all.filter(([k, v]) => !q || lower(k + ' ' + nice(k) + ' ' + (v.description || '') + ' ' + (v.provider_label || '')).includes(q));
     const unset = all.filter(([, v]) => !v.is_set).length;
     const bad = refused().filter(x => all.some(([k]) => k === x.name)), isBad = k => bad.some(x => x.name === k);
-    const title = esc(keysTitle({ agent: A.agentName(agent), all: all.length, unset, bad }));
-    const sub = 'Kept privately on the AI box and never shown in full. A channel’s tokens are on Channels; sign-ins to AI services are on Models.';
+    const [title, line] = keysTitle({ agent: A.agentName(agent), all: all.length, unset, bad });
+    const how = 'Kept privately on the AI box and never shown in full. A channel’s tokens are on Channels; sign-ins to AI services are on Models.';
     const groups = GROUPS.map(([g, t]) => [g, t, shown.filter(([, v]) => (v.category || 'other') === g || (g === 'other' && !GROUPS.some(x => x[0] === v.category)))]).filter(x => x[2].length);
     const usedBy = k => [agent, ...Object.entries(others).filter(([, e]) => e?.[k]?.is_set).map(([a]) => a)];
     const setFor = k => { const l = usedBy(k); return l.length > 2 && l.length === A.agents.length ? `All ${wordsLow(l.length)} agents` : l.map(a => A.agentName(a)).join(', '); };
     const need = needBlock(!bad.length ? '' : `<section class="card nd-card"><div class="rows">${bad.map((x, i) => { const st = stOf(x), hurt = stoppedBy(x, jobs, ids);
-      return `<div class="r"><span class="nd-ic" data-tone="neg">${icon('warn')}</span><span class="two"><span>The ${esc(keyName(x))} ${st[0] === 'Expired' ? 'has expired' : 'is not working'}.</span><small>${esc(`${x.service || 'The service'} refused it${hurt ? `, so ${hurt}` : ''}. ${holdSay(A, x.agents || [])}`.trim())}</small><small class="sy-keyline"><span class="sy-val" data-red="${esc(x.name)}">${esc(ends(env[x.name], x))}</span>${tag(st[0], st[1])}<span class="sy-raw">${esc(x.name)}</span></small></span><span class="nd-acts">${icbtn('eye', 'Show for 30 seconds', { attrs: `data-show="${esc(x.name)}"` })}${icbtn('more', 'More for ' + x.name, { attrs: `data-kmenu="${esc(x.name)}"` })}${btn('Replace Key', { kind: i ? '' : 'dark', attrs: `data-swap="${esc(x.name)}"` })}</span></div>`; }).join('')}</div></section>`);
+      return `<div class="r"><span class="nd-ic" data-tone="neg">${icon('warn')}</span><span class="two"><span>The ${esc(keyName(x))} ${st[0] === 'Expired' ? 'has expired' : 'is not working'}</span><small>${esc(alone(`${x.service || 'The service'} refused it${hurt ? `, so ${hurt}` : ''}. ${holdSay(A, x.agents || [])}`))}</small><small class="sy-keyline"><span class="sy-val" data-red="${esc(x.name)}">${esc(ends(env[x.name], x))}</span>${tag(st[0], st[1])}<span class="sy-raw">${esc(x.name)}</span></small></span><span class="nd-acts">${icbtn('eye', 'Show for 30 seconds', { attrs: `data-show="${esc(x.name)}"` })}${icbtn('more', 'More for ' + x.name, { attrs: `data-kmenu="${esc(x.name)}"` })}${btn('Replace Key', { kind: i ? '' : 'dark', attrs: `data-swap="${esc(x.name)}"` })}</span></div>`; }).join('')}</div></section>`);
     const row = ([k, v]) => {
       const id = idOf(k), st = stOf(id);
-      const val = v.is_set ? `<span class="sy-val" data-red="${esc(k)}">${esc(ends(v, id))}</span>` : `<span class="sy-val sy-dim">Not set.</span>`;
-      return `<tr><td><span class="sy-lg">${brandLogo([v.provider_label, k, String(k).split('_')[0].toLowerCase()], 24, 'key')}<span class="two"><span>${esc(v.provider_label || nice(k))}</span><small class="sy-raw">${esc(k)}</small></span></span></td>
+      const val = v.is_set ? `<span class="sy-val" data-red="${esc(k)}">${esc(ends(v, id))}</span>` : `<span class="sy-val sy-dim">Not set</span>`;
+      return `<tr><td><span class="sy-lg">${pic([v.provider_label, k, String(k).split('_')[0].toLowerCase()], '', 24, 'key-round')}<span class="two"><span>${esc(v.provider_label || nice(k))}</span><small class="sy-raw">${esc(k)}</small></span></span></td>
         <td>${val}${st && v.is_set ? ' ' + tag(st[0], st[1]) : ''}</td>
-        <td class="wrap sy-dim">${v.is_set ? esc(setFor(k)) : v.category === 'provider' ? 'Nobody. The agents use a signed-in account on Models.' : 'Nobody yet.'}</td>
+        <td class="wrap sy-dim">${v.is_set ? esc(setFor(k)) : v.category === 'provider' ? 'Nobody. The agents use a signed-in account on Models.' : 'Nobody yet'}</td>
         <td class="end"><span class="sy-keyacts">${v.is_set ? icbtn('eye', 'Show for 30 seconds', { attrs: `data-show="${esc(k)}"` }) + icbtn('more', 'More for ' + k, { attrs: `data-kmenu="${esc(k)}"` }) : btn('Add', { attrs: `data-addk="${esc(k)}"` })}</span></td></tr>`;
     };
-    el.innerHTML = head(title, sub) + tools() + need + (!shown.length ? `<section class="card">${empty(q ? `No key matches “${esc(q)}”.` : 'No keys yet.', q ? 'Try part of the name, like OPENAI.' : 'Add a key an agent needs, like a service’s API key.', 'key')}</section>`
+    el.innerHTML = head(esc(title), line, how) + tools() + need + (!shown.length ? `<section class="card">${empty(q ? `No key matches “${esc(q)}”` : 'No keys yet', q ? 'Try part of the name, like OPENAI' : 'Add a key an agent needs, like a service’s API key', 'key')}</section>`
       : `<div class="stack">${groups.filter(([, , l]) => l.some(([k]) => !isBad(k))).map(([g, t, l]) => box(t, `<div class="tbl-wrap"><table class="tbl sy-keys"><thead><tr><th>Key</th><th>Value</th><th>Set for</th><th class="end"></th></tr></thead><tbody>${l.filter(([k]) => !isBad(k)).sort((a, b) => (b[1].is_set - a[1].is_set) || a[0].localeCompare(b[0])).map(row).join('')}</tbody></table></div>`, { flush: true, right: `<span class="sy-dim sy-r">${l.filter(x => x[1].is_set).length} of ${l.length} set${(n => (n ? `, ${wordsLow(n)} ${n === 1 ? 'is' : 'are'} above` : ''))(l.filter(([k]) => isBad(k)).length)}</span>` })).join('')}
-        ${box('Ask someone for a secret.', '<p class="sy-empty-line" style="padding:0">Need a key someone else holds? Send them a link from Connections, under Abilities: they paste it there, and it is saved without passing through a chat.</p>', { right: btn('Open Connections', { href: A.href('abilities', 'logins') }) })}</div>`);
+        ${box('Ask someone for a secret', '<p class="sy-empty-line" style="padding:0">Need a key someone else holds? Send them a link from Connections, under Abilities: they paste it there, and it is saved without passing through a chat.</p>', { right: btn('Open Connections', { href: A.href('abilities', 'logins') }) })}</div>`);
     A.crumb(); quietBar(bad.length > 0);
   };
   const reveal = async (k, b) => {
@@ -117,7 +117,7 @@ export async function render(A, r, el) {
     const m = e.target.closest('[data-kmenu]'); if (m) { const k = m.dataset.kmenu, id = idOf(k), many = (id?.agents || []).filter(a => A.agents.includes(a)).length > 1;
       A.popover(m, [
         { label: 'Show for 30 Seconds', icon: 'eye', run: () => reveal(k, el.querySelector(`[data-show="${CSS.escape(k)}"]`)) },
-        { label: 'Copy', icon: 'copy', run: async () => { const v = await A.act(null, () => A.h('/env/reveal', agent, { method: 'POST', body: { key: k } })); if (v) copy(A, v.value, `${k} is copied.`); } },
+        { label: 'Copy', icon: 'copy', run: async () => { const v = await A.act(null, () => A.h('/env/reveal', agent, { method: 'POST', body: { key: k } })); if (v) copy(A, v.value, `${k} is copied`); } },
         ...(id ? [{ label: 'Replace Key', icon: 'refresh', run: () => swap(id) }] : []),
         ...(!id || many ? [{ label: many ? `Change for ${A.agentName(agent)} Only` : 'Change', icon: 'note', run: () => edit(A, agent, k, load, env[k]) }] : []),
         { label: 'Its Account', icon: 'users', run: () => account(A, id, { all: ids, hurt: stoppedBy(id, jobs, ids), again: load, swap: () => swap(id), del: b => del(k, b) }), disabled: !id, note: id ? '' : 'Not looked up yet' },
@@ -127,31 +127,31 @@ export async function render(A, r, el) {
   });
   const del = async (k, b = null) => {
     if (!await A.confirm({ title: `Delete the ${withKey(env[k]?.provider_label || nice(k))}?`, body: `${A.agentName(agent)} loses ${k}. Anything it runs with this key stops working until you add it again.`, yes: 'Delete Key', no: 'Keep' })) return;
-    if (await A.act(b, () => A.h('/env', agent, { method: 'DELETE', body: { key: k } }), `${k} is deleted from ${A.agentName(agent)}.`) !== undefined) { if (b) A.closeDrawer(); load(); }
+    if (await A.act(b, () => A.h('/env', agent, { method: 'DELETE', body: { key: k } }), `${k} is deleted from ${A.agentName(agent)}`) !== undefined) { if (b) A.closeDrawer(); load(); }
   };
   await load();
 }
 
 async function edit(A, agent, key, again, v) {
   const label = key ? (v?.provider_label || nice(key)) : '';
-  const f = await A.form({ title: key ? `${v?.is_set ? 'Change' : 'Add'} the ${withKey(label)}.` : 'Add a key.', sub: `Saved for ${A.agentName(agent)} on the AI box${key ? ` as ${key}` : ''}. It is never shown in full again.`, fields: [
-    ...(key ? [] : [{ name: 'key', label: 'Name', required: true, hint: 'Capitals, digits and _ only, like SHOPIFY_TOKEN.' }]),
+  const f = await A.form({ title: key ? `${v?.is_set ? 'Change' : 'Add'} the ${withKey(label)}` : 'Add a key', sub: `Saved for ${A.agentName(agent)} on the AI box${key ? ` as ${key}` : ''}. It is never shown in full again.`, fields: [
+    ...(key ? [] : [{ name: 'key', label: 'Name', required: true, hint: 'Capitals, digits and _ only, like SHOPIFY_TOKEN' }]),
     { name: 'value', label: 'Value', type: 'password', required: true }], yes: 'Save Key' });
   if (!f) return;
   const k = key || String(f.key).trim().toUpperCase();
-  if (!/^[A-Z][A-Z0-9_]{1,63}$/.test(k)) return A.toast('Use capitals, digits and _ only in the name.', 'neg');
-  if (await A.act(null, () => A.h('/env', agent, { method: 'PUT', body: { key: k, value: String(f.value).trim() } }), `${k} is saved for ${A.agentName(agent)}.`) !== undefined) again();
+  if (!/^[A-Z][A-Z0-9_]{1,63}$/.test(k)) return A.toast('Use capitals, digits and _ only in the name', 'neg');
+  if (await A.act(null, () => A.h('/env', agent, { method: 'PUT', body: { key: k, value: String(f.value).trim() } }), `${k} is saved for ${A.agentName(agent)}`) !== undefined) again();
 }
 
 // one key's account: what is wrong with it, what it allows, what uses it
 function account(A, x, { all, hurt, again, swap, del }) {
   const same = (x.sameAs || []).map(id => all.find(y => y.id === id)).filter(Boolean).map(keyName), st = stOf(x) || ST.unknown, bad = x.status === 'rejected';
-  const say = [x.detail ? dot(x.detail) : '', hurt ? `${hurt.charAt(0).toUpperCase() + hurt.slice(1)} because of it.` : ''].filter(Boolean).join(' ');
-  const d = A.drawer({ title: `The ${esc(keyName(x))}.`, sub: esc(x.name),
-    body: (say ? `<p class="sy-say">${esc(say)}</p>` : '') + kvRows([['State', tag(st[0], st[1])], ['Value', x.last4 ? `Ends in ${esc(x.last4)}` : 'Set'], ['What it allows', esc(x.scopes || 'Not given by the service.')],
-      ['Used by', esc(x.usedBy == null ? 'Still looking.' : x.usedBy.length ? x.usedBy.map(u => u.name || u).join(', ') : 'Nothing uses it.')], ['Same account as', esc(same.join(', ') || 'No other key.')], ['Checked', x.checkedAt ? `${esc(ago(x.checkedAt))}.` : 'Not yet.'], ['Account', esc(x.account || 'Not known.')]]),
+  const say = alone([x.detail ? dot(x.detail) : '', hurt ? `${hurt.charAt(0).toUpperCase() + hurt.slice(1)} because of it.` : ''].filter(Boolean).join(' '));
+  const d = A.drawer({ title: `The ${esc(keyName(x))}`, sub: esc(x.name),
+    body: (say ? `<p class="sy-say">${esc(say)}</p>` : '') + kvRows([['State', tag(st[0], st[1])], ['Value', x.last4 ? `Ends in ${esc(x.last4)}` : 'Set'], ['What it allows', esc(x.scopes || 'Not given by the service')],
+      ['Used by', esc(x.usedBy == null ? 'Still looking' : x.usedBy.length ? x.usedBy.map(u => u.name || u).join(', ') : 'Nothing uses it')], ['Same account as', esc(same.join(', ') || 'No other key')], ['Checked', x.checkedAt ? `${esc(ago(x.checkedAt))}` : 'Not yet'], ['Account', esc(x.account || 'Not known')]]),
     foot: `${btn('Delete', { kind: 'danger-ghost', attrs: 'id="k-del"' })}<span class="grow"></span>${btn('Check Again', { attrs: 'id="k-chk"' })}${btn('Replace Key', { kind: bad ? 'dark' : '', attrs: 'id="k-new"' })}` });
-  d.querySelector('#k-chk').onclick = async e => { if (await A.act(e.currentTarget, () => A.ui('/keys/identity/check', { method: 'POST', body: { id: x.id } }), 'Checked.') !== undefined) { A.closeDrawer(); again(); } };
+  d.querySelector('#k-chk').onclick = async e => { if (await A.act(e.currentTarget, () => A.ui('/keys/identity/check', { method: 'POST', body: { id: x.id } }), 'Checked') !== undefined) { A.closeDrawer(); again(); } };
   d.querySelector('#k-new').onclick = swap;
   d.querySelector('#k-del').onclick = e => del(e.currentTarget);
 }

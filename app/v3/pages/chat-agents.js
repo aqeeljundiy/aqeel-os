@@ -17,4 +17,4 @@ export function agentTags(A) {
 }
 
 // what a waiting chat needs, with the agent's name in it, for the places that stand outside its row: notifications, search, Manage chats
-export const chatNeeds = (name, ask, label) => (ask === 'secret' ? `${name} needs ${label ? low(String(label).trim().replace(/\.$/, '')) : 'a secret'}.` : ask === 'browser' ? `${name} asks where to open a page.` : `${name} wants to run a command.`);
+export const chatNeeds = (name, ask, label) => (ask === 'secret' ? `${name} needs ${label ? low(String(label).trim().replace(/\.$/, '')) : 'a secret'}` : ask === 'browser' ? `${name} asks where to open a page` : `${name} wants to run a command`);

@@ -16,6 +16,15 @@ export const keep = A => ({
   set(k, v) { try { const s = JSON.stringify({ at: Date.now(), v }); if (s.length <= MAX) localStorage.setItem(P + who(A) + ':' + k, s); } catch (e) { /* full, or private mode */ } },
   drop(k) { try { localStorage.removeItem(P + who(A) + ':' + k); } catch (e) { /* private mode */ } },
 });
+// What a person typed and set for their chats on this browser is theirs: when somebody else signs in it is put aside, and it is back
+// when they return. The words themselves have no name in their key, so aq3-draft-of says whose they are.
+const OWN = /^(draft:|aq3-tools:|aq3-chatmodel:|allowAll:)/;
+export const ownDrafts = id => { try {
+  const L = localStorage, K = 'aq3-draft-of', was = L.getItem(K); if (!id || was === id) return;
+  if (was) { const o = {}; for (const k of Object.keys(L).filter(k => OWN.test(k))) { o[k] = L.getItem(k); L.removeItem(k); } if (Object.keys(o).length) L.setItem('aq3-drafts:' + was, JSON.stringify(o)); }
+  for (const [k, v] of Object.entries(JSON.parse(L.getItem('aq3-drafts:' + id) || '{}'))) L.setItem(k, v);
+  L.removeItem('aq3-drafts:' + id); L.setItem(K, id);
+} catch (e) { /* private mode */ } };
 export const forget = () => { try { Object.keys(localStorage).filter(k => k.startsWith(P)).forEach(k => localStorage.removeItem(k)); } catch (e) { /* private mode */ } };
 
 // a page is drawn when it holds something and no loading bar (.sk); a failure card (Try again) is never kept
@@ -40,7 +49,7 @@ export function waitCards(root) {
     if (!bars || body > 0 || c.querySelector('.pre-card')) return;
     const note = c.querySelector('.sk-note[data-loading]')?.textContent.trim();
     c.classList.add('card-wait');
-    c.insertAdjacentHTML('beforeend', preCard(note || 'Loading.').replace('class="pre-card"', 'class="pre-card pc-auto"'));
+    c.insertAdjacentHTML('beforeend', preCard(note || 'Loading').replace('class="pre-card"', 'class="pre-card pc-auto"'));
     if (head) c.lastElementChild.style.top = head.offsetHeight + 'px';
   });
 }
@@ -91,8 +100,8 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
   const showPre = () => {
     if (!pre) { pre = document.createElement('div'); pre.className = 'pg-pre'; pre.setAttribute('role', 'status'); page.before(pre); }
     pre.innerHTML = `<div class="pg-pre-in">${preMark(56)}${late
-      ? `<span class="pg-pre-t">The AI box is slow to answer.</span><span class="pg-pre-s">Still trying after ${SLOW / 1e3} s.</span><button class="btn" type="button" data-retry>Try Again</button>`
-      : `<span class="pg-pre-t">Loading ${esc(label)}.</span>`}</div>`;
+      ? `<span class="pg-pre-t">The AI box is slow to answer</span><span class="pg-pre-s">Still trying after ${SLOW / 1e3} s</span><button class="btn" type="button" data-retry>Try Again</button>`
+      : `<span class="pg-pre-t">Loading ${esc(label)}</span>`}</div>`;
     page.classList.add('pg-wait');
   };
   const hidePre = () => { pre?.remove(); pre = null; page.classList.remove('pg-wait'); };
@@ -140,7 +149,7 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
     snap.innerHTML = kept.v.html;
     page.before(snap); page.classList.add('under-snap');
     letGo();   // the kept copy is ready at once: it takes over from the old page in the crossfade
-    if (tick) { tick.innerHTML = preMark(16) + '<span class="bar-pre-t">Updating.</span>'; tick.title = `Showing this page from ${hhmm(kept.at)}. Updating it now.`; tick.setAttribute('aria-label', tick.title); tick.hidden = false; }
+    if (tick) { tick.innerHTML = preMark(16) + '<span class="bar-pre-t">Updating</span>'; tick.title = `Showing this page from ${hhmm(kept.at)}. Updating it now.`; tick.setAttribute('aria-label', tick.title); tick.hidden = false; }
   }
   look();
   timers.push(setTimeout(letGo, HOLD));

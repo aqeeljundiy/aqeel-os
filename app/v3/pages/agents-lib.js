@@ -47,12 +47,12 @@ export const providerName = (slug, opts) => arr(opts, 'providers').find(p => p.s
 // eng is box-lib's agentState of the agent's engine: the same source and words as Health and Agents running
 export function statusOf(p, acc, health, setup, eng) {
   const bad = health && health.ok === false && (health.problems || []).length, half = setup && (setup.failed || []).length;
-  if (eng && !eng.run && eng.needs) return [eng.label, eng.tone, cap(eng.why) + '.'];
+  if (eng && !eng.run && eng.needs) return [eng.label, eng.tone, cap(eng.why)];
   if (eng?.busy) return [eng.label, eng.tone];
   if (eng && !eng.run) return [acc?.private ? 'Private' : eng.label, 'grey'];
-  if (eng?.needs && !bad) return [eng.label, 'cau', 'It ' + eng.why + '.'];
+  if (eng?.needs && !bad) return [eng.label, 'cau', 'It ' + eng.why];
   if (p.gateway_running === false && bad) return ['Could not start', 'neg', health.problems[0]?.title];
-  if (bad || half) return [bad ? 'Has a problem' : 'Setup not finished', 'cau', bad ? health.problems[0]?.title : 'Setup is not finished.'];
+  if (bad || half) return [bad ? 'Has a problem' : 'Setup not finished', 'cau', bad ? health.problems[0]?.title : 'Setup is not finished'];
   if (acc?.private) return ['Private', 'grey'];
   if (p.gateway_running === false) return ['Stopped', 'grey'];
   return ['Online', 'pos'];
@@ -88,7 +88,7 @@ export function pickPhoto(A) {
 function cropPhoto(A, file) {
   return new Promise(done => {
     const url = URL.createObjectURL(file); let out = null;
-    const d = A.drawer({ title: 'Place the photo.', sub: 'Drag to move it. Use the slider or pinch to zoom.',
+    const d = A.drawer({ title: 'Place the photo', sub: 'Drag to move it. Use the slider or pinch to zoom.',
       body: `<div class="ag-crop"><div class="ag-crop-box"><img alt="The photo to place" draggable="false"></div><label class="field"><span>Zoom</span><input class="ag-zoom" type="range" min="1" max="4" step="0.01" value="1" aria-label="Zoom"></label></div>`,
       foot: `<button class="btn" type="button" data-close>Cancel</button><button class="btn btn-dark" type="button" data-use>Use Photo</button>`,
       onClose: () => { URL.revokeObjectURL(url); done(out); } });
@@ -98,7 +98,7 @@ function cropPhoto(A, file) {
     const clamp = () => { const s = box.clientWidth, w = img.naturalWidth * base * z, h = img.naturalHeight * base * z; x = Math.min(0, Math.max(s - w, x)); y = Math.min(0, Math.max(s - h, y)); };
     const paint = () => { img.style.width = img.naturalWidth * base * z + 'px'; img.style.transform = `translate(${x}px, ${y}px)`; };
     img.onload = () => { const s = box.clientWidth; base = Math.max(s / img.naturalWidth, s / img.naturalHeight); x = (s - img.naturalWidth * base) / 2; y = (s - img.naturalHeight * base) / 2; paint(); };
-    img.onerror = () => { A.toast('That file is not a picture this browser can open.', 'neg'); A.closeDrawer(); };
+    img.onerror = () => { A.toast('That file is not a picture this browser can open', 'neg'); A.closeDrawer(); };
     img.src = url;
     const pts = new Map(); let pinch = 0;
     box.addEventListener('pointerdown', e => { box.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); });
@@ -129,13 +129,13 @@ export function pickPicture(A, { name, pic, photo, id }) {
     let cur = picOf(id || name, pic);
     if (cur.auto) cur = { ...cur, auto: false };
     const scrim = document.createElement('div'); scrim.className = 'scrim top';
-    const box = document.createElement('div'); box.className = 'dialog wide ag-pick'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', `Pick a picture for ${name}.`);
+    const box = document.createElement('div'); box.className = 'dialog wide ag-pick'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', `Pick a picture for ${name}`);
     const icons = () => PIC_ICONS.map(i => `<button type="button" class="ag-pick-i" data-i="${i}" aria-pressed="${i === cur.icon}" aria-label="${esc(i.replace(/-\d$/, '').replace(/-/g, ' '))}">${picTile({ icon: i, color: i === cur.icon ? cur.color : 'slate' }, 32)}</button>`).join('');
     const swatches = () => Object.entries(PALETTE).map(([k, [l, a, b]]) => `<button type="button" class="ag-pick-c" data-c="${k}" aria-pressed="${k === cur.color}" aria-label="${l}" title="${l}" style="--a:${a};--b:${b}">${k === cur.color ? icon('check') : ''}</button>`).join('');
     const paint = () => {
-      box.innerHTML = `<div class="ag-pick-top">${picTile(cur, 64)}<span class="two"><h3>${esc(`Pick a picture for ${name}.`)}</h3><p>${esc(photo ? 'A picture replaces the photo.' : 'It shows next to its name everywhere in aqeelOS.')}</p></span></div>
-        <div class="ag-pick-l">Icon.</div><div class="ag-pick-grid" role="group" aria-label="Icon">${icons()}</div>
-        <div class="ag-pick-l">Colour.</div><div class="ag-pick-sw" role="group" aria-label="Colour">${swatches()}</div>
+      box.innerHTML = `<div class="ag-pick-top">${picTile(cur, 64)}<span class="two"><h3>${esc(`Pick a picture for ${name}`)}</h3><p>${esc(photo ? 'A picture replaces the photo' : 'It shows next to its name everywhere in aqeelOS')}</p></span></div>
+        <div class="ag-pick-l">Icon</div><div class="ag-pick-grid" role="group" aria-label="Icon">${icons()}</div>
+        <div class="ag-pick-l">Colour</div><div class="ag-pick-sw" role="group" aria-label="Colour">${swatches()}</div>
         <div class="dialog-acts"><button class="btn" type="button" data-photo>${icon('upload')}<span>Upload a Photo</span></button><span class="grow"></span><button class="btn" type="button" data-no>Cancel</button><button class="btn btn-dark" type="button" data-yes>Save Picture</button></div>`;
     };
     const end = v => { scrim.remove(); box.remove(); removeEventListener('keydown', key, true); done(v); };

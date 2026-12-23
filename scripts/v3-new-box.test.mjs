@@ -14,7 +14,7 @@ const up = { gateway_running: true, gateway_state: 'running', gateway_platforms:
 const job = (o = {}) => ({ id: 'j1', name: 'Stock count', profile: 'depot', enabled: true, last_status: 'error', last_error: 'stopped at step 1 of 3: the sheet was gone', last_run_at: new Date().toISOString(), ...o });
 
 test('the reason an engine did not start is its log\'s newest word, and never a path, a key or a long dump', () => {
-  assert.equal(startReason(['2026-01-02 03:04:05 ERROR gateway: The engine could not start: the port is taken', '2026-01-03 03:04:05 ERROR gateway: The engine could not start: the config file has a mistake on line 7.']), 'Its settings file has a mistake on line 7.');
+  assert.equal(startReason(['2026-01-02 03:04:05 ERROR gateway: The engine could not start: the port is taken', '2026-01-03 03:04:05 ERROR gateway: The engine could not start: the config file has a mistake on line 7.']), 'Its settings file has a mistake on line 7');
   assert.equal(startReason(['ERROR could not start: /srv/made-up/settings.env is missing']), '');
   assert.equal(startReason(['ERROR failed to start: bad key sk-abc123']), '');
   assert.equal(startReason(['ERROR cannot start: value ' + 'A1b2'.repeat(8)]), '');
@@ -35,16 +35,16 @@ test('an agent that does not run comes before one that lost a channel; one that 
   const rows = agentRows(A, { default: up, depot: { ...up, gateway_platforms: { telegram: { state: 'fatal' } } }, scout: null });
   assert.deepEqual(rows.map(r => r.agent), ['scout', 'depot']);
   assert.equal(rows[0].tone, 'neg');
-  assert.match(rows[1].title, /^Depot's Telegram is down\.$/);
+  assert.match(rows[1].title, /^Depot's Telegram is down$/);
   assert.match(rows[1].acts, /Reconnect/);
   assert.equal(agentRows(A, { default: up, depot: up, scout: up }).length, 0);
 });
 
-test('the headline counts agents and schedules in words, for none, one and more', () => {
-  assert.equal(downTitle(A, 0, 0), '');
-  assert.equal(downTitle(A, 1, 0), 'One of three agents is down.');
-  assert.equal(downTitle(A, 2, 1), 'Two of three agents are down, and one schedule failed.');
-  assert.equal(downTitle(A, 0, 2), 'Two schedules failed.');
+test('the headline counts agents, and the line under it schedules, for none, one and more', () => {
+  assert.deepEqual(downTitle(A, 0, 0), []);
+  assert.deepEqual(downTitle(A, 1, 0), ['1 of 3 agents is down']);
+  assert.deepEqual(downTitle(A, 2, 1), ['2 of 3 agents are down', '1 schedule failed']);
+  assert.deepEqual(downTitle(A, 0, 2), ['2 schedules failed']);
 });
 
 test('a failed schedule says its name, the step and the repair; one that is fine has no row', () => {
@@ -60,7 +60,7 @@ test('a failed schedule says its name, the step and the repair; one that is fine
 test('the late clock starts at 200 seconds and leaves schedules that are off alone', () => {
   assert.equal(lateRow(A, [job({ scheduler_heartbeat_age_s: 200 })]), null);
   assert.equal(lateRow(A, [job({ enabled: false, scheduler_heartbeat_age_s: 900 })]), null);
-  assert.equal(lateRow(A, [job({ scheduler_heartbeat_age_s: 600 })]).title, 'Schedules start 10 minutes late.');
+  assert.equal(lateRow(A, [job({ scheduler_heartbeat_age_s: 600 })]).title, 'Schedules start 10 minutes late');
 });
 
 test('a hook that is broken offers a command only when it is one plain file', () => {
@@ -77,17 +77,17 @@ test('a hook that is broken offers a command only when it is one plain file', ()
   assert.equal(hookRows([h({ allowed: false, executable: false })]).length, 1);
 });
 
-test('Maintenance: what failed first, then what is broken, the late clock, and what waits; the title names the first', () => {
+test('Maintenance: what failed first, then what is broken, the late clock, and what waits; the title counts them and the line names the first', () => {
   const cron = { jobs: [job({ scheduler_heartbeat_age_s: 600 })] };
   const hooks = [{ event: 'post_llm_call', command: '~/w.sh', allowed: false, executable: true }, { event: 'on_error', command: '~/b.sh', allowed: true, executable: false }];
   const { rows } = maintNeeds(A, { cron, hooks, au: null });
   assert.deepEqual(rows.map(r => r.kind + ' ' + r.tone), ['schedule neg', 'hook neg', 'late cau', 'hook cau']);
-  assert.match(maintTitle(rows), /^The stock count failed, and three more things need you\.$/i);
-  assert.equal(maintTitle([]), 'The box is tidy.');
-  assert.equal(maintTitle([], true), 'Some checks did not answer.', 'a check that did not answer is not a tidy box');
-  assert.match(maintTitle(rows.slice(0, 2)), /one more thing needs you\.$/);
+  assert.deepEqual(maintTitle(rows), ['4 things need you', '1 of them is a report that failed']);
+  assert.deepEqual(maintTitle([]), ['The box is tidy', '']);
+  assert.deepEqual(maintTitle([], true), ['Some checks did not answer', ''], 'a check that did not answer is not a tidy box');
+  assert.match(maintTitle(rows.slice(0, 1))[0], /^The stock count failed/i, 'one thing is named, not counted');
   assert.equal(maintLine([]), '');
-  assert.match(maintLine(rows), /^One schedule failed, schedules start late, and two hooks need you\.$/);
+  assert.match(maintLine(rows), /^1 schedule failed, schedules start late, and 2 hooks need you$/);
 });
 
 test('a schedule that the tool check already names is listed once', () => {

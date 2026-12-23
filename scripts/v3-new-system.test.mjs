@@ -10,18 +10,18 @@ const [H, P, Act, L, K, S, Lib] = await Promise.all(['health', 'people', 'activi
 const NAMES = { default: 'Ada', two: 'Grace', three: 'Linus' };
 const A = { agents: Object.keys(NAMES), agentName: id => NAMES[id] || id, can: () => true, isAdmin: () => true, href: (...p) => '#/' + p.join('/') };
 
-test('Health: the headline names one broken part, then counts agents, then what waits', () => {
+test('Health: the headline counts what needs you, and the line under it how many agents have a problem', () => {
   const signedOut = { kind: 'account', title: 'Main account: needs sign-in', account: { key: 'claude:main' } };
-  assert.equal(H.healthTitle({}), 'Your agents work, and nothing needs you.');
-  assert.equal(H.healthTitle({ need: 1 }), 'Your agents work, and one thing waits for you.');
-  assert.equal(H.healthTitle({ bad: 2, need: 3 }), 'Two agents have a problem, and three things wait for you.');
-  assert.equal(H.healthTitle({ self: [signedOut], bad: 1 }), 'The main Claude account is signed out, and one agent has a problem.');
-  assert.equal(H.healthTitle({ self: [signedOut, signedOut] }), 'Two things are wrong with aqeelOS itself.');
+  assert.deepEqual(H.healthTitle({}), ['Your agents work', 'Nothing needs you']);
+  assert.deepEqual(H.healthTitle({ need: 1 }), ['1 thing needs you', 'Your agents work']);
+  assert.deepEqual(H.healthTitle({ bad: 2, need: 3 }), ['3 things need you', '2 agents have a problem']);
+  assert.deepEqual(H.healthTitle({ self: [signedOut], bad: 1 }), ['1 thing needs you', '1 agent has a problem']);
+  assert.deepEqual(H.healthTitle({ self: [signedOut, signedOut] }), ['2 things need you', 'Your agents work']);
 });
 test('People: one or many links that expired, and who has not joined', () => {
-  assert.equal(P.peopleTitle({ on: 1 }), 'One person uses aqeelOS.');
-  assert.equal(P.peopleTitle({ on: 3, expired: ['Kim'], waiting: ['Kim'] }), 'Three people use aqeelOS, and Kim’s link to join has expired.');
-  assert.equal(P.peopleTitle({ on: 3, waiting: ['Kim', 'Lee', 'Max'] }), 'Three people use aqeelOS, and Kim, Lee and others have not joined yet.');
+  assert.deepEqual(P.peopleTitle({ on: 1 }), ['1 person uses aqeelOS', '']);
+  assert.deepEqual(P.peopleTitle({ on: 3, expired: ['Kim'], waiting: ['Kim'] }), ['3 people use aqeelOS', '1 link to join has expired']);
+  assert.deepEqual(P.peopleTitle({ on: 3, waiting: ['Kim', 'Lee', 'Max'] }), ['3 people use aqeelOS', '3 people have not joined yet']);
 });
 test('People: a limit stays in tokens, and its price is this person\'s own average or not said', () => {
   const say = v => '$' + v.toFixed(2);
@@ -30,18 +30,18 @@ test('People: a limit stays in tokens, and its price is this person\'s own avera
   assert.match(src('people.js'), /limit: [^\n]*tokens/);
 });
 test('Activity: what went wrong is counted, comes first, and a channel\'s failure gets that channel\'s repair', () => {
-  assert.equal(Act.activityTitle([]), 'Nothing happened by itself this week.');
+  assert.deepEqual(Act.activityTitle([]), ['Nothing happened by itself this week', '']);
   const l = [{ title: 'Ada ran Morning note.' }, { title: 'The backup failed.' }];
-  assert.equal(Act.activityTitle(l), 'aqeelOS did two things by itself this week, and one went wrong.');
+  assert.deepEqual(Act.activityTitle(l), ['2 things done by itself this week', '1 went wrong']);
   assert.deepEqual(Act.problemsFirst(l).map(x => x.title), ['The backup failed.', 'Ada ran Morning note.']);
   const agents = [{ agent: 'two', problems: [{ kind: 'channel', title: 'Telegram dropped', channel: { id: 'telegram' } }] }];
   assert.ok(Act.channelNeed(A, { title: 'Telegram kept dropping on Grace.' }, agents));
   assert.equal(Act.channelNeed(A, { title: 'Telegram kept dropping on Ada.' }, agents), null, 'another agent\'s channel is not this one');
 });
 test('Logs: the count is over the lines shown, and lines stand in order of time with their own tail', () => {
-  assert.equal(L.logsTitle('Ada', 0, 200), 'Ada’s log has no errors.');
-  assert.equal(L.logsTitle('Ada', 1, 200), 'Ada’s log has one error.');
-  assert.equal(L.logsTitle('Ada', 200, 200), 'Ada’s log has 200 or more errors.');
+  assert.equal(L.logsTitle('Ada', 0, 200), 'No errors in Ada’s log');
+  assert.equal(L.logsTitle('Ada', 1, 200), '1 error in Ada’s log');
+  assert.equal(L.logsTitle('Ada', 200, 200), '200 or more errors in Ada’s log');
   const a = '2030-01-02 09:00:00,1 ERROR x: late', b = '2030-01-01 09:00:00,1 INFO x: early';
   assert.deepEqual(L.byTime([a, '  more of late', b]), [b, a, '  more of late']);
   assert.match(src('logs.js'), /r\.arg/, 'the address says whose errors open');
@@ -50,26 +50,26 @@ test('Logs: only a gateway without an engine behind it says the engine is down; 
   assert.match(L.engineDown(A, Object.assign(new Error('Bad gateway'), { status: 502 })), /engine is not running.*Bad gateway\. Start it again/);
   assert.match(L.engineDown(A, new Error('')), /engine is not running.*It did not answer\./, 'no answer at all');
   const e = L.engineDown(A, Object.assign(new Error('<b>odd</b>'), { status: 500 }));
-  assert.match(e, /The log did not load\..*Try Again/s); assert.doesNotMatch(e, /not running|<b>odd/);
+  assert.match(e, /The log did not load<.*Try Again/s); assert.doesNotMatch(e, /not running|<b>odd/);
 });
 
 const key = (o = {}) => ({ id: 'ACME_API_KEY@1', name: 'ACME_API_KEY', status: 'rejected', detail: 'Acme said the key has expired', agents: ['default'], last4: 'ab12', ...o });
-test('Keys: the headline says the refused key first, else it counts what is listed', () => {
-  assert.equal(K.keysTitle({ agent: 'Ada', all: 5, unset: 2, bad: [key()] }), 'The Acme key has expired, and two keys are not set.');
-  assert.equal(K.keysTitle({ agent: 'Ada', all: 5, unset: 0, bad: [key({ detail: 'Acme refused it' })] }), 'The Acme key is not working.');
-  assert.equal(K.keysTitle({ agent: 'Ada', all: 5, unset: 1, bad: [key(), key()] }), 'Two keys are not working, and one key is not set.');
-  assert.equal(K.keysTitle({ agent: 'Ada', all: 9, unset: 3, bad: [] }), 'Nine keys are listed for Ada, and three are not set.');
-  assert.equal(K.keysTitle({ agent: 'Ada', all: 1, unset: 1, bad: [] }), 'One key is listed for Ada, and it is not set.');
+test('Keys: the headline counts the keys that do not work, else the ones that are set; what is not set stands under it', () => {
+  assert.deepEqual(K.keysTitle({ agent: 'Ada', all: 5, unset: 2, bad: [key()] }), ['1 key has expired', '2 keys are not set']);
+  assert.deepEqual(K.keysTitle({ agent: 'Ada', all: 5, unset: 0, bad: [key({ detail: 'Acme refused it' })] }), ['1 key is not working', '']);
+  assert.deepEqual(K.keysTitle({ agent: 'Ada', all: 5, unset: 1, bad: [key(), key({ detail: 'Acme refused it' })] }), ['2 keys are not working', '1 key is not set']);
+  assert.deepEqual(K.keysTitle({ agent: 'Ada', all: 9, unset: 3, bad: [] }), ['6 keys set for Ada', '3 more keys are not set']);
+  assert.deepEqual(K.keysTitle({ agent: 'Ada', all: 1, unset: 1, bad: [] }), ['No key is set for Ada', '1 key is not set']);
 });
 test('Keys: who holds it, and what stopped only when a schedule\'s own words mean this key', () => {
-  assert.equal(K.holdSay(A, ['default', 'two', 'three', 'gone']), 'All three agents have this key.');
-  assert.equal(K.holdSay(A, ['two']), 'Only Grace has this key.');
-  assert.equal(K.holdSay(A, ['default', 'two']), 'Ada and Grace have this key.');
+  assert.equal(K.holdSay(A, ['default', 'two', 'three', 'gone']), 'All 3 agents have this key');
+  assert.equal(K.holdSay(A, ['two']), 'Only Grace has this key');
+  assert.equal(K.holdSay(A, ['default', 'two']), 'Ada and Grace have this key');
   const x = key(), job = o => ({ name: '[Reports] Weekly note', profile: 'default', last_status: 'error', last_error: 'The Acme key had expired.', last_run_at: Date.now() / 1000, ...o });
   assert.match(K.stoppedBy(x, [job()], [x]), /^the weekly note stopped /i);
   assert.equal(K.stoppedBy(x, [job({ last_error: 'It took too long' })], [x]), '', 'another reason is not blamed on the key');
   assert.equal(K.stoppedBy(x, [job({ profile: 'two' })], [x]), '', 'an agent without this key did not stop because of it');
-  assert.equal(K.stoppedBy(x, [job(), job(), job()], [x]), 'three schedules stopped');
+  assert.equal(K.stoppedBy(x, [job(), job(), job()], [x]), '3 schedules stopped');
 });
 test('Keys: a value is never on the page, only its last four, and Show asks the engine for one key and hides it again', () => {
   const s = src('keys.js');
@@ -79,32 +79,32 @@ test('Keys: a value is never on the page, only its last four, and Show asks the 
 });
 
 test('Settings: a group says its values, and what has no sentence is left out', () => {
-  assert.equal(S.groupLine([['agent.max_turns', 1], ['agent.reply_language', 'Automatic'], ['agent.verbose', true]]), '1 tool step, automatic language.');
-  assert.equal(S.groupLine([['tools.web.enabled', false], ['tools.terminal.enabled', true]]), 'Reads no web pages, runs commands.');
+  assert.equal(S.groupLine([['agent.max_turns', 1], ['agent.reply_language', 'Automatic'], ['agent.verbose', true]]), '1 tool step, automatic language');
+  assert.equal(S.groupLine([['tools.web.enabled', false], ['tools.terminal.enabled', true]]), 'Reads no web pages, runs commands');
   assert.equal(S.groupLine([['made.up', 4]]), '');
-  assert.equal(S.defaultsTitle('Ada', 0), 'All of Ada’s settings are the default.');
-  assert.equal(S.defaultsTitle('Ada', 1), 'One of Ada’s settings is not the default.');
+  assert.deepEqual(S.defaultsTitle('Ada', 0), ['Every setting is the default', 'Ada’s settings']);
+  assert.deepEqual(S.defaultsTitle('Ada', 1), ['1 setting is not the default', 'Ada’s settings']);
 });
 test('Settings: the search counts the agent\'s settings and the whole install\'s', () => {
-  assert.equal(S.matchTitle('memory', 'Ada', 4, 0), 'Four of Ada’s settings match “memory”.');
-  assert.equal(S.matchTitle('summary', 'Ada', 0, 1), 'One setting matches “summary”.');
-  assert.equal(S.matchTitle('time', 'Ada', 1, 1), 'Two settings match “time”.');
-  assert.equal(S.matchTitle('zz', 'Ada', 0, 0), 'No setting matches “zz”.');
+  assert.deepEqual(S.matchTitle('memory', 'Ada', 4, 0), ['4 settings match “memory”', 'In Ada’s settings']);
+  assert.deepEqual(S.matchTitle('summary', 'Ada', 0, 1), ['1 setting matches “summary”', 'In the settings of the whole install']);
+  assert.deepEqual(S.matchTitle('time', 'Ada', 1, 1), ['2 settings match “time”', '1 for Ada and 1 for the whole install']);
+  assert.deepEqual(S.matchTitle('zz', 'Ada', 0, 0), ['No setting matches “zz”', '']);
   assert.match(src('settings.js'), /PAGES\.filter\(p => A\.can\(p\[0\]\)/, 'a page the person may not open is not offered');
 });
 test('Settings: a cloud fixer account works only when it is connected and its test did not fail', () => {
   const on = { signedIn: true, state: 'ok', testOk: true }, out = { signedIn: false, state: 'none' }, half = { signedIn: true, state: 'none' };
   assert.deepEqual([on, { ...on, testOk: false }, { ...on, state: 'limit' }, half, out].map(S.cfState), ['works', 'bad', 'limit', 'connect', 'signin']);
-  assert.equal(S.cloudTitle([on, out]), 'One of two cloud fixer accounts works.');
-  assert.equal(S.cloudTitle([on, on, out]), 'Two of three cloud fixer accounts work.');
-  assert.equal(S.cloudTitle([out], true), 'Its account does not work yet.');
-  assert.equal(S.cloudTitle([]), 'The cloud fixer has no account yet.');
+  assert.equal(S.cloudTitle([on, out]), '1 of 2 cloud fixer accounts works');
+  assert.equal(S.cloudTitle([on, on, out]), '2 of 3 cloud fixer accounts work');
+  assert.equal(S.cloudTitle([out], true), 'Its account does not work yet');
+  assert.equal(S.cloudTitle([]), 'The cloud fixer has no account yet');
 });
 test('money: US dollars means dollars, also for a person whose account shows Rupiah', () => {
   globalThis.AQ = { currency: 'IDR', fx: { IDR: 16500 } };
   try { Lib.setCur('USD'); assert.equal(Lib.money(3.2), '$3.20'); Lib.setCur('IDR'); assert.match(Lib.money(3.2), /^Rp /); } finally { delete globalThis.AQ; }
-  assert.equal(Lib.changesSay(1), 'One change is not saved.');
-  assert.equal(Lib.changesSay(2), 'Two changes are not saved.');
+  assert.equal(Lib.changesSay(1), '1 change is not saved');
+  assert.equal(Lib.changesSay(2), '2 changes are not saved');
 });
 
 test('an agent that could not start says why, with the same filtered words on Health, its own page and the AI box', async () => {

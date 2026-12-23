@@ -3,7 +3,7 @@
 // and has the button that repairs it. The words and repairs of agents and schedules come from needs.js, as on Agents and Schedules.
 // The menu counts agents that are down on the AI box and a failed schedule on Schedules (frame.js); nothing here sets a count.
 import { icon } from '../icons.js';
-import { esc, words, wordsLow, listWords } from '../fmt.js';
+import { esc, words, wordsLow, listWords, alone, plural } from '../fmt.js';
 import { btn } from '../ui.js';
 import { gb, cap, agentState, channels, dayAt } from './box-lib.js';
 export { startReason, startReasons } from './needs.js';
@@ -24,14 +24,14 @@ export function agentRows(A, st, { why = {}, ram = {}, full = false } = {}) {
   return A.agents.map(a => {
     const eng = st[a], s = agentState(eng), name = A.agentName(a); if (!s.needs) return null;
     const start = kind => btn('Start', { kind, act: 'bx-start', attrs: `data-ag="${esc(a)}"` }), restart = kind => btn('Restart', { kind, act: 'bx-restart', attrs: `data-ag="${esc(a)}"` }), log = (l, kind) => btn(l, { kind, href: logHref(A, a) });
-    if (!eng) return { kind: 'agent', tone: 'neg', agent: a, title: `${name} does not answer.`, text: 'aqeelOS asked its engine and got no answer. Try again in a minute.', acts: log('See Log') + btn('Try Again', { kind: 'dark', act: 'bx-again' }) };
-    if (s.label === 'Could not start') return { kind: 'agent', tone: 'neg', agent: a, title: `${name} could not start.`, text: (why[a] ? `${why[a]} Correct it, then press Start.` : 'Nobody can chat with it. Its log says why.'), acts: start() + log('Open the Log', 'dark') };
-    if (!s.run) return { kind: 'agent', tone: 'neg', agent: a, title: `${name} stopped responding.`, text: 'A restart usually sets it right.', acts: log('See Log') + restart('dark') };
+    if (!eng) return { kind: 'agent', tone: 'neg', agent: a, title: `${name} does not answer`, text: 'aqeelOS asked its engine and got no answer. Try again in a minute.', acts: log('See Log') + btn('Try Again', { kind: 'dark', act: 'bx-again' }) };
+    if (s.label === 'Could not start') return { kind: 'agent', tone: 'neg', agent: a, title: `${name} could not start`, text: (why[a] ? `${dot(why[a])} Correct it, then press Start.` : 'Nobody can chat with it. Its log says why.'), acts: start() + log('Open the Log', 'dark') };
+    if (!s.run) return { kind: 'agent', tone: 'neg', agent: a, title: `${name} stopped responding`, text: 'A restart usually sets it right', acts: log('See Log') + restart('dark') };
     const raw = Object.entries(eng.gateway_platforms || eng.platforms || {}).filter(([, v]) => (v?.state || v) !== 'connected').map(([k]) => k), off = channels(eng).off.map(n => (n === 'web' ? 'web chat' : n));
     const still = full ? ` It still answers in this app${a in ram ? ` and uses ${gb(ram[a])} of RAM` : ''}.` : '';
-    if (!raw.length) return { kind: 'agent', tone: 'cau', agent: a, title: `${name} is slow to answer.`, text: 'It runs, but its engine reports trouble. Health shows what.', acts: restart() + btn('Open Health', { kind: 'dark', href: A.href('system', 'health') }) };
+    if (!raw.length) return { kind: 'agent', tone: 'cau', agent: a, title: `${name} is slow to answer`, text: 'It runs, but its engine reports trouble. Health shows what.', acts: restart() + btn('Open Health', { kind: 'dark', href: A.href('system', 'health') }) };
     const web = /^(api_server|webhook)$/.test(raw[0]);
-    return { kind: 'agent', tone: 'cau', agent: a, title: `${own(name)} ${listWords(off)} ${off.length === 1 ? 'is' : 'are'} down.`, text: `${cap(listWords(off))} ${off.length === 1 ? 'is' : 'are'} not connected, so messages sent there get no answer.${web ? '' : still}`,
+    return { kind: 'agent', tone: 'cau', agent: a, title: `${own(name)} ${listWords(off)} ${off.length === 1 ? 'is' : 'are'} down`, text: `${cap(listWords(off))} ${off.length === 1 ? 'is' : 'are'} not connected, so messages sent there get no answer${web || !still ? '' : '.' + still}`,
       acts: (full ? log('See Log', 'ghost') + (web ? '' : restart('ghost')) : '') + (web ? restart() : btn('Reconnect', { href: A.href('channels', 'channels', 'add', raw[0], a), cls: 'bx-first' })) };
   }).filter(Boolean).sort((x, y) => (y.tone === 'neg') - (x.tone === 'neg'));   // an agent that does not run comes before one that lost a channel
 }
@@ -50,7 +50,7 @@ export const scheduleRows = (A, jobs, { open = false } = {}) => jobs.filter(fail
 export const lateRow = (A, jobs) => {
   const j = jobs.find(x => x.enabled !== false && x.scheduler_heartbeat_age_s > 200); if (!j) return null;   // the 200 s rule of Schedules
   const m = Math.round(j.scheduler_heartbeat_age_s / 60), say = `Schedules start ${m} minutes late`;
-  return { kind: 'late', tone: 'cau', icon: 'calendar', title: say + '.', lead: say, text: 'Their clock is behind. Restarting the agents sets it right.',
+  return { kind: 'late', tone: 'cau', icon: 'calendar', title: say, lead: say, text: 'Their clock is behind. Restarting the agents sets it right.',
     acts: btn('Open Schedules', { kind: 'ghost', href: A.href('automations', 'schedules') }) + btn('Restart Agents', { act: 'bx-restart-all', cls: 'bx-first' }) };
 };
 
@@ -68,13 +68,13 @@ const all = n => btn(n > 1 ? 'Manage Hooks' : 'Manage Hook', { act: 'hooks' });
 export function hookRows(hooks) {
   const broken = hooks.filter(hookBroken), wait = hooks.filter(h => hookWaits(h) && !hookBroken(h)), out = [];
   if (broken.length) {
-    const h = broken[0], n = broken.length, cmd = n === 1 ? chmodOf(h) : '', say = n === 1 ? 'One shell hook does not work' : `${words(n)} shell hooks do not work`;
-    out.push({ kind: 'hook', tone: 'neg', icon: 'terminal', title: say + '.', lead: say, n, text: n === 1 ? `${hookWhen(h)}, the box cannot run ${h.command}. ${cmd ? `Run ${cmd} on the server.` : 'Check on the server that the file exists and may run.'}` : `The box cannot run ${listWords(broken.map(x => x.command))}. Manage Hooks says what to do for each.`,
+    const h = broken[0], n = broken.length, cmd = n === 1 ? chmodOf(h) : '', say = n === 1 ? '1 shell hook does not work' : `${words(n)} shell hooks do not work`;
+    out.push({ kind: 'hook', tone: 'neg', icon: 'terminal', title: say, lead: say, n, text: n === 1 ? `${hookWhen(h)}, the box cannot run ${h.command}. ${cmd ? `Run ${cmd} on the server.` : 'Check on the server that the file exists and may run.'}` : `The box cannot run ${listWords(broken.map(x => x.command))}. Manage Hooks says what to do for each.`,
       acts: cmd ? btn('Copy the Command', { icon: 'copy', attrs: `data-copy="${esc(cmd)}"` }) : all(n) });
   }
   if (wait.length) {
-    const h = wait[0], n = wait.length, say = n === 1 ? 'One shell hook waits for your approval' : `${words(n)} shell hooks wait for your approval`;
-    out.push({ kind: 'hook', tone: 'cau', icon: 'terminal', title: say + '.', lead: say, n, text: n === 1 ? `${hookWhen(h)}, the box would run ${h.command}.` : `The box would run ${listWords(wait.map(x => x.command))}.`,
+    const h = wait[0], n = wait.length, say = n === 1 ? '1 shell hook waits for your approval' : `${words(n)} shell hooks wait for your approval`;
+    out.push({ kind: 'hook', tone: 'cau', icon: 'terminal', title: say, lead: say, n, text: n === 1 ? `${hookWhen(h)}, the box would run ${h.command}` : `The box would run ${listWords(wait.map(x => x.command))}`,
       acts: n === 1 ? btn('Approve', { attrs: hookAttrs(h) }) : all(n) });
   }
   return out;
@@ -85,21 +85,21 @@ export const hookAttrs = h => `data-ok-e="${esc(h.event)}" data-ok-c="${esc(h.co
 // { rows: what needs you, quiet: what aqeelOS repaired or repairs now, as sentences, named: the schedules said here }
 export function toolRows(A, au) {
   const rows = [], quiet = [], named = new Set();
-  const add = (tone, ic, say, text, acts, kind = 'tool') => rows.push({ kind, tone, icon: ic, title: say + '.', lead: say, text, acts });
+  const add = (tone, ic, say, text, acts, kind = 'tool') => rows.push({ kind, tone, icon: ic, title: say, lead: say, text, acts });
   for (const a of au?.agents || []) {
     for (const s of a.servers || []) {
       const who = a.name || A.agentName(a.agent), name = `${s.label || s.name} for ${who}`;
-      if (s.state === 'repaired') quiet.push(`${name} stopped answering. aqeelOS repaired it${s.repairedAt ? ' on ' + dayAt(s.repairedAt) : ''}.`);
-      else if (s.state === 'fixing') quiet.push(`aqeelOS is repairing ${name} now.`);
-      else if (s.state === 'signin') add('cau', 'key', `${name} needs a new sign-in`, 'Its tools are off until you sign in.', btn('Sign In Again', { href: A.href('abilities', 'logins') }));
-      else if (s.state === 'broken') add('neg', 'warn', `${name} does not start`, s.reason ? dot(cap(s.reason)) : 'Its tools are off until it starts.', btn('Repair It', { attrs: `data-fix="${esc(s.name)}" data-a="${esc(s.agent || a.agent)}"` }));
+      if (s.state === 'repaired') quiet.push(`${name} stopped answering. aqeelOS repaired it${s.repairedAt ? ' on ' + dayAt(s.repairedAt) : ''}`);
+      else if (s.state === 'fixing') quiet.push(`aqeelOS is repairing ${name} now`);
+      else if (s.state === 'signin') add('cau', 'key', `${name} needs a new sign-in`, 'Its tools are off until you sign in', btn('Sign In Again', { href: A.href('abilities', 'logins') }));
+      else if (s.state === 'broken') add('neg', 'warn', `${name} does not start`, s.reason ? alone(cap(s.reason)) : 'Its tools are off until it starts', btn('Repair It', { attrs: `data-fix="${esc(s.name)}" data-a="${esc(s.agent || a.agent)}"` }));
     }
     for (const j of a.jobs || []) { named.add(j.name); const say = `The ${low(bare(j.name))} failed`;
-      rows.push({ kind: 'schedule', tone: 'neg', icon: 'warn', title: failedTitle(j.name, j.at), lead: say, text: `A tool was missing${j.reason ? ': ' + dot(j.reason) : '.'}`, acts: j.offer ? btn('Run Again', { attrs: `data-run="${esc(j.id)}" data-a="${esc(j.agent || a.agent)}"` }) : '' }); }
+      rows.push({ kind: 'schedule', tone: 'neg', icon: 'warn', title: failedTitle(j.name, j.at), lead: say, text: `A tool was missing${j.reason ? ': ' + dot(j.reason) : ''}`, acts: j.offer ? btn('Run Again', { attrs: `data-run="${esc(j.id)}" data-a="${esc(j.agent || a.agent)}"` }) : '' }); }
   }
   for (const v of au?.venvs || []) {
-    if (v.state === 'ok') continue; const f = String(v.dir || '').split('/').slice(-2).join('/'), why = v.why ? dot(cap(v.why)) : '';
-    if (v.state === 'broken') add('neg', 'warn', `The Python folder ${f} is broken`, why || 'Tools that use it do not start.', btn('Repair It', { attrs: `data-fix="${esc(v.dir)}" data-a="default"` })); else quiet.push(`The Python folder ${f} was repaired.${why ? ' ' + why : ''}`);
+    if (v.state === 'ok') continue; const f = String(v.dir || '').split('/').slice(-2).join('/'), why = v.why ? alone(cap(v.why)) : '';
+    if (v.state === 'broken') add('neg', 'warn', `The Python folder ${f} is broken`, why || 'Tools that use it do not start', btn('Repair It', { attrs: `data-fix="${esc(v.dir)}" data-a="default"` })); else quiet.push(`The Python folder ${f} was repaired${why ? '. ' + why : ''}`);
   }
   return { rows, quiet, named };
 }
@@ -118,27 +118,26 @@ export const needsN = rows => rows.reduce((n, r) => n + (r.n || 1), 0);
 export function maintLine(rows) {
   const n = f => needsN(rows.filter(f)), s = n(r => r.kind === 'schedule'), h = n(r => r.kind === 'hook'), tl = n(r => r.kind === 'tool');
   const say = [s && `${wordsLow(s)} schedule${s > 1 ? 's' : ''} failed`, tl && `${wordsLow(tl)} tool${tl > 1 ? 's need' : ' needs'} you`, rows.some(r => r.kind === 'late') && 'schedules start late', h && `${wordsLow(h)} hook${h > 1 ? 's need' : ' needs'} you`].filter(Boolean);
-  return say.length ? cap(say.length > 2 ? say.slice(0, -1).join(', ') + ', and ' + say[say.length - 1] : say.join(' and ')) + '.' : '';
+  return say.length ? cap(say.length > 2 ? say.slice(0, -1).join(', ') + ', and ' + say[say.length - 1] : say.join(' and ')) : '';
 }
-// the headline of Maintenance: the first problem by its name, the rest as a number.
+// the headline of Maintenance and the line under it: how many things need you, then what the first one is
 // unread: a check that did not answer (23 Dec 2026: the page called the box tidy while it knew nothing about its hooks or schedules)
 export function maintTitle(rows, unread = false) {
-  if (!rows.length) return unread ? 'Some checks did not answer.' : 'The box is tidy.';
-  const n = needsN(rows) - (rows[0].n || 1);
-  return rows[0].lead + (n ? `, and ${wordsLow(n)} more thing${n > 1 ? 's need' : ' needs'} you.` : '.');
+  if (!rows.length) return [unread ? 'Some checks did not answer' : 'The box is tidy', ''];
+  const all = needsN(rows), n = rows[0].n || 1, one = n === 1;
+  if (all === n) return [rows[0].lead, ''];
+  const what = { schedule: one ? 'a report that failed' : 'reports that failed', hook: one ? 'a shell hook' : 'shell hooks', tool: one ? 'a tool that does not work' : 'tools that do not work', late: 'that schedules start late' }[rows[0].kind];
+  return [`${all} things need you`, what ? `${n} of them ${one ? 'is' : 'are'} ${what}` : rows[0].lead];
 }
-// "Two of six agents are down, and one schedule failed." for Overview and Agents running; '' when nothing is wrong
-export function downTitle(A, down, failed) {
-  const bits = [down && `${wordsLow(down)} of ${wordsLow(A.agents.length)} agents ${down === 1 ? 'is' : 'are'} down`, failed && `${wordsLow(failed)} schedule${failed > 1 ? 's' : ''} failed`].filter(Boolean);
-  return bits.length ? cap(bits.join(', and ')) + '.' : '';
-}
+// ["2 of 6 agents are down", "1 schedule failed"] for Overview and Agents running; empty when nothing is wrong
+export const downTitle = (A, down, failed) => [down && `${down} of ${A.agents.length} agents ${down === 1 ? 'is' : 'are'} down`, failed && `${plural(failed, 'schedule')} failed`].filter(Boolean);
 
 // ---------- the buttons, the same on the three pages ----------
 // asks first, then starts or restarts one agent; the engine's answer, or undefined when it was not asked
 export async function startAgent(A, b, a, start) {
   const name = A.agentName(a), main = a === 'default';
   const ok = await A.confirm({ title: start ? `Start ${name}?` : `Restart ${name}?`,
-    body: main ? `${name} is the main agent and runs the engine, so every agent stops for one to three minutes and reconnects. Replies in progress finish first.`
+    body: main ? `${name} is the main agent and runs the engine, so every agent stops for 1 to 3 minutes and reconnects. Replies in progress finish first.`
       : start ? `${name} starts and connects its channels. Its schedules run again.` : `Only ${name} stops for a few seconds and reconnects its channels. The other agents keep answering.`,
     yes: start ? `Start ${name}` : main ? 'Restart All' : `Restart ${name}`, no: 'Cancel', danger: false });
   return ok ? A.act(b, () => A.ui('/agent/restart', { body: { agent: a } })) : undefined;
@@ -146,7 +145,7 @@ export async function startAgent(A, b, a, start) {
 export async function restartAgents(A, b) {
   if (!await A.confirm({ title: 'Restart every agent?', body: 'Every engine stops and starts again. Chats and channels stop for about 25 seconds and reconnect by themselves. Replies in progress finish first.', yes: 'Restart All', no: 'Cancel', danger: false })) return undefined;
   const j = await A.act(b, () => A.ui('/gateway/restart', { body: {} }));
-  if (j?.waiting) A.toast(`The engine restarts as soon as ${j.waiting === 1 ? 'the reply in progress finishes' : j.waiting + ' replies in progress finish'}.`);
+  if (j?.waiting) A.toast(`The engine restarts as soon as ${j.waiting === 1 ? 'the reply in progress finishes' : j.waiting + ' replies in progress finish'}`);
   return j;
 }
 // approve one hook: asks, approves, restarts the agents so it takes effect
@@ -167,9 +166,9 @@ export function wireNeeds(A, el, sig, on) {
     if (k === 'bx-again') { A.act(b, () => on.draw(true)); return; }
     if (k === 'bx-start' || k === 'bx-restart') {
       const start = k === 'bx-start', j = await startAgent(A, b, a, start); if (j === undefined) return;
-      const label = `${start ? 'Starting' : 'Restarting'} ${j?.whole ? 'every agent' : A.agentName(a)}.`;
+      const label = `${start ? 'Starting' : 'Restarting'} ${j?.whole ? 'every agent' : A.agentName(a)}`;
       if (on.progress) on.progress(label, j?.whole ? A.agents : [a]); else { A.toast(label); soon(4000); }
     }
-    if (k === 'bx-restart-all') { const j = await restartAgents(A, b); if (j === undefined) return; if (on.progress) on.progress('Restarting every agent.', A.agents); else { if (!j?.waiting) A.toast('The agents are restarting.'); soon(4000); } }
+    if (k === 'bx-restart-all') { const j = await restartAgents(A, b); if (j === undefined) return; if (on.progress) on.progress('Restarting every agent', A.agents); else { if (!j?.waiting) A.toast('The agents are restarting'); soon(4000); } }
   }, sig);
 }

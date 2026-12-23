@@ -22,10 +22,10 @@ test('the names these pages pass find the right maker, and the rest get a plain 
 // with a line icon, so the maker's logo is no longer in it; the sign-in apps keep theirs
 test('an agent\'s page: the model is a row of what it has, and each sign-in app shows its logo', () => {
   const s = src('pages/agents-edit.js');
-  assert.match(s, /import \{ brandLogo, brandName \} from '\.\.\/cues\.js';/);
+  assert.match(s, /import \{ pic, toolPic, topicPic \} from '\.\.\/pictures\.js';/);   // 23 Dec 2026: one place decides every picture
   assert.doesNotMatch(s, /ag-model/);
   assert.match(src('pages/agents-all.js'), /\['Model', 'cpu', true,/);
-  assert.match(s, /\$\{apps\.map\(x => `<div class="r">\$\{brandLogo\(x\.name, 32, 'key'\)\}<span class="two">/);
+  assert.match(s, /\$\{apps\.map\(x => `<div class="r">\$\{pic\(x\.name, '', 32, 'key-round'\)\}<span class="two">/);
 });
 
 test('a new agent picks its model in our own picker with logos, never a native select', () => {
@@ -33,7 +33,7 @@ test('a new agent picks its model in our own picker with logos, never a native s
   assert.doesNotMatch(s, /<select class="input" name="model">|<optgroup/);
   assert.match(s, /<button class="input ag-mpick" type="button" data-mpick aria-haspopup="listbox">/);
   assert.match(s, /av: brandLogo\(\[id, p\.slug, p\.name\], 16, false\), on: S\.model === v/);
-  assert.match(s, /A\.popover\(mp, modelItems\(\), \{ alignLeft: true, checks: true, role: 'listbox', title: 'Model\.'/);
+  assert.match(s, /A\.popover\(mp, modelItems\(\), \{ alignLeft: true, checks: true, role: 'listbox', title: 'Model'/);
   assert.match(s, /A\.css\('agents-logos'\)/);
   assert.match(src('pages/agents-logos.css'), /\.ag-mpick \{ display: flex; align-items: center;/);
   assert.match(src('pages/agents-logos.css'), /\.ag-mpick > span:not\(\.chl\) \{ flex: 1;/);
@@ -48,8 +48,8 @@ test('Code: the repository row shows GitHub\'s logo before its name', () => {
 test('Models: fallbacks, outages and extra keys name each maker with its logo', () => {
   const s = src('pages/models.js');
   assert.match(s, /const chainHtml = x => x\.models\.map\(m => `<span class="md-lm">\$\{brandLogo\(m, 16, false\)\}\$\{esc\(mname\(m\)\)\}<\/span>`\)\.join\(', then '\);/);
-  assert.match(s, /same \? `<span>\$\{chainHtml\(fbRows\[0\]\)\}\.<\/span>/);
-  assert.match(s, /<b>\$\{esc\(A\.agentName\(x\.agent\)\)\}<\/b><span>\$\{chainHtml\(x\)\}\.<\/span>/);
+  assert.match(s, /same \? `<span>\$\{chainHtml\(fbRows\[0\]\)\}<\/span>/);
+  assert.match(s, /<b>\$\{esc\(A\.agentName\(x\.agent\)\)\}<\/b><span>\$\{chainHtml\(x\)\}<\/span>/);
   assert.match(s, /fb\.outages\.map\(o => `<span class="md-lm">\$\{brandLogo\(o\.brand, 16, false\)\}/);
   assert.match(s, /keys\.map\(\(\[p, c\]\) => `<span class="md-lm">\$\{brandLogo\(p, 16, 'key'\)\}/);
   assert.match(src('pages/models.css'), /\.md-lm > \.chl \{ vertical-align: -3px; margin-right: 4px; \}/);

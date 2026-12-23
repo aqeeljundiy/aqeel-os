@@ -10,7 +10,7 @@ const NIGHT = '#0b0c10', BLUE = '#0158cb';
 // engine platform id (plus web and kirimdev): [name, mark ('@x' = our own line icon x), tile colour, group]
 export const KINDS = {
   telegram: ['Telegram', 'telegram', '#26a5e4', 'most'], whatsapp: ['WhatsApp', 'whatsapp', '#25d366', 'most'],
-  whatsapp_cloud: ['WhatsApp Business', 'whatsapp', '#128c7e', 'most'], kirimdev: ['Kirimdev WhatsApp', '@kirim', '#12b76a', 'most'],
+  whatsapp_cloud: ['WhatsApp Business', 'whatsapp', '#128c7e', 'most'], kirimdev: ['Kirimdev WhatsApp', 'kirimdev', '#0b7a2f', 'most'],
   email: ['Email', '@mail', BLUE, 'most'], web: ['Web chat', '@chat', NIGHT, 'most'],
   slack: ['Slack', 'slack', '#4a154b', 'team'], teams: ['Microsoft Teams', 'microsoftteams', '#6264a7', 'team'],
   google_chat: ['Google Chat', 'googlechat', '#34a853', 'team'], discord: ['Discord', 'discord', '#5865f2', 'team'],
@@ -22,16 +22,14 @@ export const KINDS = {
   bluebubbles: ['iMessage (BlueBubbles)', 'imessage', '#34c759', 'other'], ntfy: ['ntfy', 'ntfy', '#317f6f', 'other'],
   irc: ['IRC', 'liberadotchat', '#e0409f', 'other'], webhook: ['Webhooks', '@link', NIGHT, 'other'], api_server: ['API server', '@settings', NIGHT, 'other'],
 };
-export const GROUPS = [['most', 'Chat apps people use most.'], ['team', 'Team chat.'], ['asia', 'Chat apps in Asia.'], ['other', 'Other ways in.']];
+export const GROUPS = [['most', 'Chat apps people use most'], ['team', 'Team chat'], ['asia', 'Chat apps in Asia'], ['other', 'Other ways in']];
 // where a chat came from (the engine's source) to its channel kind
 const SRC = { api_server: 'web', web: 'web', telegram: 'telegram', whatsapp: 'whatsapp', whatsapp_cloud: 'whatsapp_cloud', slack: 'slack', discord: 'discord', email: 'email', kirimdev: 'kirimdev' };
 export const kindOf = src => SRC[src] || (KINDS[src] ? src : '');
 export const kindName = (id, fallback) => KINDS[id]?.[0] || fallback || String(id || '').replace(/[_-]+/g, ' ').replace(/^./, c => c.toUpperCase());
 export const groupOf = id => KINDS[id]?.[3] || 'other';
 
-const KIRIM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><path d="M4 4H20V16H11L7 20V16H4Z"/></svg>';
 const markSvg = m => {
-  if (m === '@kirim') return KIRIM;
   if (m.startsWith('@')) return icon(m.slice(1));
   const [vb, body] = MARKS[m]; return `<svg viewBox="${vb}" fill="currentColor" aria-hidden="true">${body}</svg>`;
 };
@@ -66,16 +64,18 @@ const BRAND_WORDS = [
   [/google[ _-]?sheets?|\bsheets?\b/, 'sheets'], [/google[ _-]?calendar|gcal|\bcalendar\b/, 'calendar'],
   [/gemini|antigravity|google-gemini|\bgemma/, 'gemini'], [/claude|anthropic[ _-]?(oauth|plan|max|pro)|\b(opus|sonnet|haiku|fable)\b/, 'claude'],
   [/anthropic/, 'anthropic'], [/chatgpt|openai|codex|\bgpt|\bo[134](-|\b)|dall-?e|whisper/, 'openai'], [/openrouter/, 'openrouter'],
-  [/\bxai\b|x-ai|grok/, 'xai'], [/deepseek/, 'deepseek'], [/mistral|codestral|magistral/, 'mistral'], [/hugging ?face|\bhf\b/, 'huggingface'],
+  [/\bxai\b|x-ai|grok/, 'xai'], [/deepseek/, 'deepseek'], [/mistral|codestral|magistral/, 'mistral'], [/hugging[ _-]?face|\bhf\b/, 'huggingface'],
   [/minimax/, 'minimax'], [/ollama/, 'ollama'], [/perplexity|sonar/, 'perplexity'], [/notion/, 'notion'], [/figma/, 'figma'],
   [/microsoft|outlook|office ?365|onedrive|azure/, 'microsoft'], [/\bn8n\b/, 'n8n'], [/shopee/, 'shopee'], [/python/, 'python'], [/google/, 'google'],
 ];
+// the pages that list apps bring many more (app-logos.js); what is here already stays
+export function addLogos(brands, marks, words = []) { for (const k in brands) BRANDS[k] ??= brands[k]; for (const k in marks) MARKS[k] ??= marks[k]; BRAND_WORDS.unshift(...words); }
 // the maker behind a name, slug or model id ('' when none is known)
 export function brandOf(...names) {
   for (const n of names) {
     const s = String(n || '').toLowerCase();
     if (!s) continue;
-    if (BRANDS[s]) return s;
+    for (const k of [s, s.replace(/[\s_]+/g, '-'), s.replace(/[^a-z0-9]+/g, '')]) if (Object.hasOwn(BRANDS, k)) return k;
     for (const [re, id] of BRAND_WORDS) if (re.test(s)) return id;
   }
   return '';
@@ -87,10 +87,10 @@ export function brandLogo(names, size = 24, fallback = 'sparkle') {
   const id = brandOf(...list);
   const sm = size < 24 ? ' sm' : '';
   if (id) {
-    const [nm, m, a, z] = BRANDS[id];
-    return `<span class="chl br${sm}${size >= 40 ? ' lg' : ''}" style="--sz:${size}px;--c:${a};--c2:${z}" role="img" aria-label="${esc(nm)}">${markSvg(m)}</span>`;
+    const [nm, m, a, z, ink] = BRANDS[id];
+    return `<span class="chl br${sm}${size >= 40 ? ' lg' : ''}" style="--sz:${size}px;--c:${a};--c2:${z}${ink ? `;color:${ink}` : ''}" role="img" aria-label="${esc(nm)}">${markSvg(m)}</span>`;
   }
-  const ch = list.map(n => String(n || '').toLowerCase()).find(n => KINDS[n] && n !== 'web' && n !== 'webhook' && n !== 'api_server');
+  const ch = list.flatMap(n => { const s = String(n || '').toLowerCase(); return [s, s.split(/[\s_-]+/)[0]]; }).find(n => KINDS[n] && n !== 'web' && n !== 'webhook' && n !== 'api_server');
   if (ch) return chLogo(ch, size).replace('class="chl', `class="chl${sm}`);
   if (!fallback) return '';
   return `<span class="chl gen${sm}" style="--sz:${size}px" aria-hidden="true">${icon(fallback)}</span>`;

@@ -29,13 +29,13 @@ test('people, teams and settings are asked for only when those pages are open', 
   assert.ok(!A.asked.some(p => /people|teams|kanban|mcp|skills/.test(p)));
   assert.ok(!l.some(x => x.g === 'Settings'));
   const B = person({ pages: ['system/people', 'system/settings'], admin: true, data: { '/people': { owner: { name: 'Sari' }, users: [{ name: 'Dodi', email: 'dodi@example.com' }] } } });
-  assert.deepEqual((await all(B, 'dodi')).map(x => [x.g, x.label, x.href]), [['People', 'Dodi.', '#/system/people']]);
+  assert.deepEqual((await all(B, 'dodi')).map(x => [x.g, x.label, x.href]), [['People', 'Dodi', '#/system/people']]);
 });
 
 test('an agent that is not theirs never shows, also when a list still holds it', async () => {
   const data = { '/channels': { channels: [{ agent: 'one', id: 'telegram', state: 'connected' }, { agent: 'two', id: 'telegram', state: 'connected' }] }, '/cron/jobs@default': { jobs: [{ id: 'a', profile: 'one', name: 'Telegram digest' }, { id: 'b', profile: 'two', name: 'Telegram secrets' }] }, '/pairing@one': { pending: [{ user_name: 'Wati', platform: 'telegram' }] }, '/pairing@two': { pending: [{ user_name: 'Joko', platform: 'telegram' }] } };
   const A = person({ pages: ['channels/channels', 'automations/schedules'], data }), l = await all(A, 'telegram');
-  assert.deepEqual(l.map(x => x.label), ['One on Telegram.', 'Telegram digest.', 'Wati.']);
+  assert.deepEqual(l.map(x => x.label), ['One on Telegram', 'Telegram digest', 'Wati']);
   // people who wait are for who may change the agent
   const B = person({ pages: ['channels/channels'], edits: [], data }); assert.ok(!(await all(B, 'telegram')).some(x => x.label === 'Wati.')); assert.ok(!B.asked.some(p => p.startsWith('/pairing')));
 });
@@ -72,13 +72,13 @@ test('the bell says yes with the smallest yes, and No only when the engine takes
 
 test('the bell names what is wrong in plain words', () => {
   const w = needWords({ kind: 'report', agent: 'one', missing: 'the shop login expired', ask: 'Sign in again' }, () => 'Stock Bot');
-  assert.equal(w.title, 'The shop login has expired.'); assert.equal(w.text, 'Stock Bot is blocked. Sign in again.');
-  assert.match(needWords({ kind: 'invite', invite: { name: 'Wati' }, ask: 'x' }).title, /^Wati’s invite link has expired\.$/);
-  assert.match(accountWords({ key: 'claude:main', name: 'Main account' }).title, /signed out\.$/);
+  assert.equal(w.title, 'The shop login has expired'); assert.equal(w.text, 'Stock Bot is blocked. Sign in again.');
+  assert.match(needWords({ kind: 'invite', invite: { name: 'Wati' }, ask: 'x' }).title, /^Wati’s invite link has expired$/);
+  assert.match(accountWords({ key: 'claude:main', name: 'Main account' }).title, /signed out$/);
 });
 
 test('a chat keeps its own model, and the words you typed go along to another agent', () => {
   const c = src('pages/chat-composer.js'), p = src('pages/chat.js');
-  assert.match(c, /Model for this chat\./); assert.match(c, /Use for every new chat/);
-  assert.match(p, /const pick = a => \{ carry\(a\);/);
+  assert.match(c, /Model for this chat/); assert.match(c, /Use for every new chat/);
+  assert.match(p, /const pick = a => \{\n      if \(a === agent\) return;\n      if \(!sid\) A\.carryDraft\(agent, a\);/);
 });

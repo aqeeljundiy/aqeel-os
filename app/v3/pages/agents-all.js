@@ -3,7 +3,7 @@
 // load says so on its own row and the others stay. A row shows only to someone who may open its page.
 // Data: /hapi/cron/jobs, /ui/connections, /hapi/skills, /ui/channels, the two notes files, /hapi/files, /ui/usage/ledger, /hapi/logs.
 import { icon } from '../icons.js';
-import { esc, words, wordsLow, listWords } from '../fmt.js';
+import { esc, words, wordsLow, listWords, alone } from '../fmt.js';
 import { btn } from '../ui.js';
 import { arr } from './lib.js';
 import { needCard, fixBtn, scheduleFix, failedNow, failedTitle, low, logHref } from './needs.js';
@@ -39,7 +39,7 @@ export function connectionsSay(rows, id) {
 export function skillsSay(list) {
   const n = list.length, b = list.filter(s => s.broken || s.error).length, o = list.filter(s => s.enabled === false).length, is = k => (k === 1 ? 'is' : 'are');
   if (!n) return { t: 'None yet' };
-  if (b) return { t: `${words(n)}. ${words(b)} ${is(b)} not working${o ? ` and ${wordsLow(o)} ${is(o)} off` : ''}`, bad: true };
+  if (b) return { t: o ? `${words(n)}, with ${b} not working and ${o} off` : `${words(n)}, and ${b} ${is(b)} not working`, bad: true };
   if (!o) return { t: `${words(n)} ${is(n)} on` };
   return { t: o === n ? `${words(n)}, and ${n === 1 ? 'it is' : 'all are'} off` : `${words(n - o)} ${is(n - o)} on, and ${wordsLow(o)} ${is(o)} off` };
 }
@@ -63,14 +63,14 @@ export { startReason } from './needs.js';
 export function problemCard(A, id, need, { job, reason, canStart } = {}) {
   if (!need) return '';
   const name = A.agentName(id), dark = f => fixBtn(f, true);
-  if (need.tag === 'Could not start') return needCard([{ tone: 'neg', title: `${name} could not start.`, text: reason || (need.fix ? 'Nobody can chat with it. Its log says why.' : need.say.replace(/^It cannot start, so nobody/, 'Nobody')), acts: (canStart ? btn('Start', { act: 'nd-restart', attrs: `data-ag="${esc(id)}"` }) : '') + dark(need.fix) }]);
+  if (need.tag === 'Could not start') return needCard([{ tone: 'neg', title: `${name} could not start`, text: reason || (need.fix ? 'Nobody can chat with it. Its log says why.' : need.say.replace(/^It cannot start, so nobody/, 'Nobody')), acts: (canStart ? btn('Start', { act: 'nd-restart', attrs: `data-ag="${esc(id)}"` }) : '') + dark(need.fix) }]);
   if (job && need.tag === 'Schedule failed') {
     const f = need.fix ? scheduleFix(A, id, job.id, job.error) : [];
-    return needCard([{ tone: 'neg', title: failedTitle(job.name, job.at), text: need.say.replace(failedTitle(job.name, job.at), '').trim(), acts: f.slice(1).map(x => fixBtn(x)).join('') + dark(f[0]) }]);
+    return needCard([{ tone: 'neg', title: failedTitle(job.name, job.at), text: alone(need.say.replace(failedTitle(job.name, job.at), '').replace(/^[.\s]+/, '')), acts: f.slice(1).map(x => fixBtn(x)).join('') + dark(f[0]) }]);
   }
   // "Telegram is not connected, so messages sent there get no answer." reads as a title and a line under it
   const m = /^([^.]+?), so ([^.]+\..*)$/s.exec(need.say) || /^([^.]+)\.\s*(.*)$/s.exec(need.say) || [null, need.say.replace(/\.$/, ''), ''];
-  return needCard([{ tone: need.tone, title: m[1] + '.', text: cap(m[2]), acts: dark(need.fix) }]);
+  return needCard([{ tone: need.tone, title: m[1], text: alone(cap(m[2])), acts: dark(need.fix) }]);
 }
 
 // ---------- the card ----------
@@ -91,7 +91,7 @@ export function everything(A, id, { p = {}, need, errors }) {
   ].filter(r => r[2] === true || (r[2] && A.can(r[2])));
   // one that could not start: its log comes first, the only place that says why
   if (broken) rows.sort((a, b) => (b[0] === 'Logs') - (a[0] === 'Logs'));
-  const html = `<section class="card ag-all"><div class="card-head"><h3>Everything of ${esc(A.agentName(id))}.</h3></div><div class="rows">${rows.map(([l, ic, , href], i) => `<${href ? `a href="${esc(href)}"` : 'div'} class="r" data-all="${i}">${icon(ic)}<span class="two"><span>${l}</span><small><span class="ag-ask" role="status"><span class="ag-spin" aria-hidden="true"></span><span>Asking</span></span></small></span>${href ? icon('right', 'chev') : ''}</${href ? 'a' : 'div'}>`).join('')}</div></section>`;
+  const html = `<section class="card ag-all"><div class="card-head"><h3>Everything of ${esc(A.agentName(id))}</h3></div><div class="rows">${rows.map(([l, ic, , href], i) => `<${href ? `a href="${esc(href)}"` : 'div'} class="r" data-all="${i}">${icon(ic)}<span class="two"><span>${l}</span><small><span class="ag-ask" role="status"><span class="ag-spin" aria-hidden="true"></span><span>Asking</span></span></small></span>${href ? icon('right', 'chev') : ''}</${href ? 'a' : 'div'}>`).join('')}</div></section>`;
   const fill = el => {
     rows.forEach(([l, , , , ask], i) => ask().then(v => v, () => ({ t: 'It did not load', bad: true })).then(v => { const r = el.querySelector(`[data-all="${i}"]`); if (!r) return; r.classList.toggle('cau', !!v.bad); r.querySelector('small').textContent = v.t; }));
     // Skills opens with the agent picked last, so it opens with this one

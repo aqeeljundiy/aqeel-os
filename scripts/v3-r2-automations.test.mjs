@@ -42,7 +42,7 @@ test('the phone tabs on the task board are 44 px tall', () => {
 test('run rules: the headline matches the limits, the pause file always has its commands, Save Rules has an icon', () => {
   const s = src('automations-sched.js'), rules = s.slice(s.indexOf('async function rules'));
   assert.doesNotMatch(rules, /has no posting limits yet/, 'the headline says there are no limits beside a table of limits');
-  assert.match(rules, /has limits, but posting checks are off/);
+  assert.match(rules, /'Posting checks are off'/);
   assert.doesNotMatch(rules, /No file set/, 'the pause file shows "No file set" again');
   assert.match(rules, /if \(!s\.rules\.stopFile\) s\.rules\.stopFile = PAUSE/, 'no pause file is offered when none is set');
   assert.match(rules, /copyLine\('touch ' \+ R\.stopFile\)/);
@@ -52,7 +52,7 @@ test('run rules: the headline matches the limits, the pause file always has its 
 
 test('Runs itself does not repeat its headline in an empty state', () => {
   const s = src('selfruns.js');
-  assert.match(s, /'No agent can run itself yet\.'/);
+  assert.match(s, /'No agent can run itself yet'/);
   assert.doesNotMatch(s, /empty\('No agent can run itself\./, 'the Agents card repeats the headline');
 });
 

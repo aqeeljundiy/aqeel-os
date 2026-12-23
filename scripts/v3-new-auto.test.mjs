@@ -23,7 +23,7 @@ test('beside an open panel the schedules list hides the model and cost columns',
 });
 test('with no schedules there is one New Schedule button, and a member who may not make one gets none', () => {
   const s = src('schedules.js');
-  assert.match(s, /stateCard\('No schedules yet\.', canMake \?/);
+  assert.match(s, /stateCard\('No schedules yet', canMake \?/);
   assert.match(s, /A\.bar\(schedButtons\(A, false\)\);/);
 });
 test('a time is read the way people type it', async () => {
@@ -76,7 +76,7 @@ test('one task: the reason and its three buttons on top, and only for someone wh
 test('n8n and Runs itself keep every part', () => {
   const n = src('n8n.js'), r = src('selfruns.js');
   for (const x of ['All Workflows', 'Give It to Another Agent', 'Open in n8n']) assert.ok(n.includes(x), x);
-  for (const x of ['Raise the Limit', 'Trusted people.', 'Refused lately.', 'Add a Trusted Person']) assert.ok(r.includes(x), x);
+  for (const x of ['Raise the Limit', 'Trusted people', 'Refused lately', 'Add a Trusted Person']) assert.ok(r.includes(x), x);
 });
 test('Channels: one name for every rule, and a check says what the engine said', () => {
   const s = src('channels.js');
@@ -103,10 +103,10 @@ test('Kirimdev: what is broken comes first, with one dark button and the right r
   assert.deepEqual(good, { broken: [], rows: [] });
   const bad = { api: { ok: true }, webhook: { state: 'failing', text: 'It could not deliver the last 6 messages.' } };
   const x = needsOf(A, { account: { ok: true }, reach: { ok: true }, lines: [line('one', 'Shop A'), line('two', 'Shop B', { health: bad })] }, [{ name: 'Shop C', phone: '+62 1', phoneNumberId: '9' }]);
-  assert.deepEqual(x.broken, ['Shop B is not getting its messages.']);
+  assert.deepEqual(x.broken, ['Shop B gets no messages']);
   assert.match(x.rows[0].acts, /btn-dark.*data-act="hook" data-a="two"/); assert.doesNotMatch(x.rows[1].acts, /btn-dark/); assert.match(x.rows[1].acts, /data-pid="9"/);
   // the server reads a line with a broken webhook every 20 seconds, so its messages are late, not lost
-  assert.deepEqual(needsOf(A, { account: { ok: true }, lines: [line('two', 'Shop B', { health: bad, delivery: 'poll' })] }, []).broken, ['Shop B gets its messages late.']);
+  assert.deepEqual(needsOf(A, { account: { ok: true }, lines: [line('two', 'Shop B', { health: bad, delivery: 'poll' })] }, []).broken, ['Shop B gets its messages late']);
   // a refused key is one problem, not one per line
   const k = needsOf(A, { account: { ok: false, why: 'key', text: 'Refused' }, lines: [line('one', 'A', { health: { api: { ok: false, why: 'key' } } }), line('two', 'B', { health: { api: { ok: false, why: 'key' } } })] }, []);
   assert.equal(k.rows.length, 1); assert.match(k.rows[0].acts, /Change Key/);

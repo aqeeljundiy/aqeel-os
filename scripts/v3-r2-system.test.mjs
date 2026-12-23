@@ -14,7 +14,7 @@ test('Access never shows the PC aqeelOS runs on as the box', () => {
   assert.match(s, /linuxUser = u => \/\^\[a-z_\]/, 'only a Linux user name counts as the box user');
   assert.doesNotMatch(s, /d\.user \|\| 'root'/, 'no made-up root user');
   assert.doesNotMatch(s, /'the-box'/, 'no made-up host');
-  assert.match(s, /The box did not send its sign-in user\./); // round 3 wording (no lone "as." on a phone)
+  assert.match(s, /The box did not send its sign-in user/); // round 3 wording (no lone "as." on a phone)
   // the server sends the process user only on the box itself
   assert.match(src('system-routes.mjs'), /env\.SSH_USER\|\|\(LIVE_APP\?/);
 });

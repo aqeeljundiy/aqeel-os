@@ -2,9 +2,9 @@
 // every agent that holds the same key, so nobody is surprised, and Save and Run Again repairs a failed schedule in one step.
 // Data: /ui/keys/identity (each key by name and value, with the agents that hold it), PUT /hapi/env for each of those agents,
 // then the schedule's own trigger. Admins only, like Keys and secrets.
-import { esc, words, wordsLow } from '../fmt.js';
+import { esc, words, wordsLow, alone } from '../fmt.js';
 import { btn, tag, field, kv } from '../ui.js';
-import { lower, dot } from './lib.js';
+import { lower } from './lib.js';
 import { nice } from './keys.js';
 
 const WORDS = k => lower(k).split('_').filter(w => w.length > 2 && !/^(api|key|token|secret|the)$/.test(w));
@@ -27,13 +27,13 @@ export async function openKey(A, a) {
 }
 export function keyPanel(A, { x, agent, why = '', again = '', done }) {
   const who = (x.agents || []).filter(i => A.agents.includes(i)), n = who.length, name = keyName(x), [ra, rid] = again.split('|');
-  const old = /expired/i.test((x.detail || '') + why) ? 'Expired' : 'Not working', last = x.last4 ? `It ends in ${esc(x.last4)}.` : 'It is set.';
+  const old = /expired/i.test((x.detail || '') + why) ? 'Expired' : 'Not working', last = x.last4 ? `It ends in ${esc(x.last4)}` : 'It is set';
   const yes = rid ? 'Save and Run Again' : 'Save Key';
-  const d = A.drawer({ title: `Replace the ${esc(name)}.`, sub: esc(why ? dot(why.replace(/^./, c => c.toUpperCase())) : x.status === 'rejected' ? 'The service refused the key that is in use now.' : 'The new key takes the place of the one in use now.'),
-    body: `<form class="kp" id="kp">${field({ name: 'value', label: 'New key', type: 'password', placeholder: 'Paste the new key', hint: 'It is kept on the AI box and never shown in full again.', attrs: 'required' })}
+  const d = A.drawer({ title: `Replace the ${esc(name)}`, sub: esc(why ? alone(why.replace(/^./, c => c.toUpperCase())) : x.status === 'rejected' ? 'The service refused the key that is in use now' : 'The new key takes the place of the one in use now'),
+    body: `<form class="kp" id="kp">${field({ name: 'value', label: 'New key', type: 'password', placeholder: 'Paste the new key', hint: 'It is kept on the AI box and never shown in full again', attrs: 'required' })}
       ${kv([['Key in use now', `${last}${x.status === 'rejected' ? ' ' + tag(old, 'neg') : ''}`]])}
-      <div><p class="nd-t">${words(n)} ${n === 1 ? 'agent uses' : 'agents use'} this key.</p><div class="kp-who">${who.map(i => `<span>${A.av(i, 24)}<span>${esc(A.agentName(i))}</span></span>`).join('')}</div></div>
-      <p class="note" data-tone="grey">${n === 1 ? `Saving replaces the key for ${esc(A.agentName(who[0]))}.` : `Saving replaces the key for all ${wordsLow(n)}.`}${rid ? ` ${esc(A.agentName(ra))} then runs the schedule again.` : ''}</p></form>`,
+      <div><p class="nd-t">${words(n)} ${n === 1 ? 'agent uses' : 'agents use'} this key</p><div class="kp-who">${who.map(i => `<span>${A.av(i, 24)}<span>${esc(A.agentName(i))}</span></span>`).join('')}</div></div>
+      <p class="note" data-tone="grey">${n === 1 ? `Saving replaces the key for ${esc(A.agentName(who[0]))}` : `Saving replaces the key for all ${wordsLow(n)}`}${rid ? `. ${esc(A.agentName(ra))} then runs the schedule again.` : ''}</p></form>`,
     foot: `<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn(yes, { kind: 'dark', attrs: 'data-kp disabled' })}` });
   const f = d.querySelector('#kp'), go = d.querySelector('[data-kp]'), inp = f.elements.value;
   inp.addEventListener('input', () => { go.disabled = !inp.value.trim(); }); inp.focus();
@@ -48,8 +48,8 @@ export function keyPanel(A, { x, agent, why = '', again = '', done }) {
     if (!ok) return;
     A.closeDrawer();
     if (bad.length) A.toast(`The key is saved, but not for ${list(bad)}. Open Keys and secrets to try again.`, 'neg');
-    else if (rid) await A.act(null, () => A.h(`/cron/jobs/${encodeURIComponent(rid)}/trigger`, ra, { body: {} }), 'The key is saved, and the schedule runs again now.');
-    else A.toast('The key is saved.');
+    else if (rid) await A.act(null, () => A.h(`/cron/jobs/${encodeURIComponent(rid)}/trigger`, ra, { body: {} }), 'The key is saved, and the schedule runs again now');
+    else A.toast('The key is saved');
     // ask the service about the new key at once, so the page does not call it refused until the next round of checks
     const now = await A.ui('/keys/identity').then(j => (j.items || []).find(i => i.name === x.name && i.id !== x.id && (i.agents || []).includes(agent)), () => null);
     if (now) await A.ui('/keys/identity/check', { method: 'POST', body: { id: now.id } }).catch(() => {});

@@ -2,12 +2,19 @@
 // segmented choice, a limit card), the working ring, the source tile of a chat, a picture viewer, file uploads with
 // progress, and tool names in plain words. Shared parts that other pages may want later are marked "shared".
 import { icon } from '../icons.js';
-import { esc, sentence } from '../fmt.js';
-import { working } from '../ui.js';
+import { esc, alone } from '../fmt.js';
+import { working, preMark } from '../ui.js';
 
 // ---------- shared: the working ring (a turning arc), 14 px unless told otherwise ----------
 // the working ring from the part sheets (ui.js working), at the size the board shows
 export const ring = (size = 14) => working(size);
+// the one way Chat waits: the aqeelOS mark in the middle with what loads under it; after 8 seconds it says why it takes long
+export function markIn(box, words) {
+  const had = box.querySelector('.cx-hold'); if (had?.dataset.w === words) return;
+  box.innerHTML = `<div class="pre-card cx-hold" role="status" data-w="${esc(words)}">${preMark(40)}<span>${esc(words)}</span></div>`;
+  const el = box.firstElementChild;
+  setTimeout(() => { if (el.isConnected) el.lastElementChild.textContent = `${words}. The AI box is slow to answer right now.`; }, 8000);
+}
 // a ring that shows how full something is (the account limit): f from 0 to 1
 export const fillRing = (f, size = 16) => {
   const r = 6.5, c = 2 * Math.PI * r, v = Math.max(0, Math.min(1, f || 0));
@@ -23,24 +30,24 @@ export const srcTile = s => `<span class="icbox cx-src">${icon(srcIcon(s))}</spa
 
 // ---------- a tool step in plain words (run-status.js NAMES and the boards' step names) ----------
 const STEP = {
-  read_file: ['Read a file.', 'doc'], write_file: ['Wrote a file.', 'doc'], patch: ['Edited a file.', 'doc'], search_files: ['Searched files.', 'search'],
-  terminal: ['Ran a command.', 'terminal'], process: ['Checked a running command.', 'terminal'], execute_code: ['Ran code.', 'terminal'],
-  web_search: ['Searched the web.', 'globe'], search_web: ['Searched the web.', 'globe'], web_extract: ['Read a web page.', 'globe'],
-  session_search: ['Searched past chats.', 'chat'], memory: ['Checked its memory.', 'sparkle'], skill_view: ['Read a skill.', 'note'], skills_list: ['Looked through its skills.', 'note'],
-  todo: ['Updated its checklist.', 'check'], todo_list: ['Updated its checklist.', 'check'], todo_write: ['Updated its checklist.', 'check'],
-  send_message: ['Sent a message.', 'send'], ask_secret: ['Asked for a secret.', 'key'], vision_analyze: ['Looked at a picture.', 'image'], image_generate: ['Made a picture.', 'image'],
-  delegate_task: ['Handed part of it to another agent.', 'users'], clarify: ['Asked you a question.', 'chat'], cronjob: ['Changed a schedule.', 'calendar'],
+  read_file: ['Read a file', 'doc'], write_file: ['Wrote a file', 'doc'], patch: ['Edited a file', 'doc'], search_files: ['Searched files', 'search'],
+  terminal: ['Ran a command', 'terminal'], process: ['Checked a running command', 'terminal'], execute_code: ['Ran code', 'terminal'],
+  web_search: ['Searched the web', 'globe'], search_web: ['Searched the web', 'globe'], web_extract: ['Read a web page', 'globe'],
+  session_search: ['Searched past chats', 'chat'], memory: ['Checked its memory', 'sparkle'], skill_view: ['Read a skill', 'note'], skills_list: ['Looked through its skills', 'note'],
+  todo: ['Updated its checklist', 'check'], todo_list: ['Updated its checklist', 'check'], todo_write: ['Updated its checklist', 'check'],
+  send_message: ['Sent a message', 'send'], ask_secret: ['Asked for a secret', 'key'], vision_analyze: ['Looked at a picture', 'image'], image_generate: ['Made a picture', 'image'],
+  delegate_task: ['Handed part of it to another agent', 'users'], clarify: ['Asked you a question', 'chat'], cronjob: ['Changed a schedule', 'calendar'],
 };
-const APPS = { gmail: ['Searched Gmail.', 'mail'], google_sheets: ['Read a Google Sheet.', 'doc'], sheets: ['Read a Google Sheet.', 'doc'], drive: ['Opened Google Drive.', 'doc'], calendar: ['Checked the calendar.', 'calendar'], slack: ['Used Slack.', 'slack'] };
+const APPS = { gmail: ['Searched Gmail', 'mail'], google_sheets: ['Read a Google Sheet', 'doc'], sheets: ['Read a Google Sheet', 'doc'], drive: ['Opened Google Drive', 'doc'], calendar: ['Checked the calendar', 'calendar'], slack: ['Used Slack', 'slack'] };
 export function stepInfo(tool) {
   const t = String(tool || '');
   if (STEP[t]) return { name: STEP[t][0], ic: STEP[t][1] };
-  if (/^browser_/.test(t)) return { name: 'Used the browser.', ic: 'globe' };
+  if (/^browser_/.test(t)) return { name: 'Used the browser', ic: 'globe' };
   for (const [key, v] of Object.entries(APPS)) if (t.toLowerCase().includes(key)) return { name: v[0], ic: v[1] };
   const m = /^mcp__?([^_]+(?:_[^_]+)*?)__/.exec(t) || /^mcp_([a-z]+)/.exec(t);
-  if (m) { const k = m[1].replace(/^aqeelos[_-]?/, '').toLowerCase(); for (const [key, v] of Object.entries(APPS)) if (k.includes(key)) return { name: v[0], ic: v[1] }; return { name: sentence('Used ' + (k.replace(/[_-]+/g, ' ') || 'an app')), ic: 'bolt' }; }
+  if (m) { const k = m[1].replace(/^aqeelos[_-]?/, '').toLowerCase(); for (const [key, v] of Object.entries(APPS)) if (k.includes(key)) return { name: v[0], ic: v[1] }; return { name: alone('Used ' + (k.replace(/[_-]+/g, ' ') || 'an app')), ic: 'bolt' }; }
   for (const [key, v] of Object.entries(APPS)) if (t.toLowerCase().includes(key)) return { name: v[0], ic: v[1] };
-  return { name: sentence(t.replace(/[_-]+/g, ' ').replace(/^./, c => c.toUpperCase()) || 'A step'), ic: 'bolt' };
+  return { name: alone(t.replace(/[_-]+/g, ' ').replace(/^./, c => c.toUpperCase()) || 'A step'), ic: 'bolt' };
 }
 // the step's one-line summary: what it worked on, in its own words (the command, the query, the file)
 export function stepSum(args, out) {
@@ -145,7 +152,7 @@ export function upload(agent, file, path, onProgress) {
     x.open('POST', '/hapi/files/upload-stream?profile=' + encodeURIComponent(agent || 'default'));
     x.setRequestHeader('x-hui', '1'); x.withCredentials = true;
     x.upload.onprogress = e => { if (e.lengthComputable) onProgress && onProgress(e.loaded / e.total); };
-    x.onload = () => { if (x.status >= 200 && x.status < 300) ok(path); else { let m = 'The AI box answered ' + x.status + '.'; try { const j = JSON.parse(x.responseText); m = j.detail || j.error || m; } catch (e) { /* plain answer */ } no(new Error(m)); } };
+    x.onload = () => { if (x.status >= 200 && x.status < 300) ok(path); else { let m = 'The AI box answered ' + x.status; try { const j = JSON.parse(x.responseText); m = j.detail || j.error || m; } catch (e) { /* plain answer */ } no(new Error(m)); } };
     x.onerror = () => no(new Error('The upload stopped. Check the connection.'));
     const fd = new FormData(); fd.append('path', path); fd.append('overwrite', 'false'); fd.append('file', file, file.name);
     x.send(fd);
@@ -154,7 +161,7 @@ export function upload(agent, file, path, onProgress) {
 export const kindWord = name => /\.(csv|xlsx?|tsv|ods)$/i.test(name) ? 'a table' : /\.(docx?|pdf|md|txt|rtf|odt)$/i.test(name) ? 'a document' : /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(name) ? 'a picture' : /\.(mp4|mov|webm|mkv)$/i.test(name) ? 'a video' : /\.(zip|tar|gz|7z)$/i.test(name) ? 'an archive' : /\.(js|mjs|py|ts|sh|json|ya?ml|html|css)$/i.test(name) ? 'code' : 'a file';
 export const baseName = p => String(p || '').split(/[\\/]/).pop();
 // copy text, saying so
-export async function copy(A, text, what = 'Copied.') { try { await navigator.clipboard.writeText(text); A.toast(what); } catch (e) { A.toast('Could not copy. Select the text and copy it yourself.', 'neg'); } }
+export async function copy(A, text, what = 'Copied') { try { await navigator.clipboard.writeText(text); A.toast(what); } catch (e) { A.toast('Could not copy. Select the text and copy it yourself.', 'neg'); } }
 // a time as the boards say it: 48 s, 2 min, 1 h 5 min
 export const dur = ms => { const s = Math.max(0, Math.round(ms / 1000)); if (s < 60) return s + ' s'; const m = Math.floor(s / 60); if (m < 60) return m + ' min'; return Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; };
 export const clockDur = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };

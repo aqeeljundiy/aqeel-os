@@ -29,10 +29,10 @@ test('each agent is asked on its own and its card fills in when it answers', () 
 });
 
 test('waiting says Asking, and the headline counts problems only once everyone answered', () => {
-  assert.match(js, /const ASK = \['Asking', 'ask'\], NOANS = \['Not answering', 'neg', 'It does not answer\.'\];/);
+  assert.match(js, /const ASK = \['Asking', 'ask'\], NOANS = \['Not answering', 'neg', 'It does not answer'\];/);
   assert.match(list, /const stHtml = x => x\.st === ASK \? '<span class="ag-ask" role="status"><span class="ag-spin" aria-hidden="true"><\/span><span>Asking<\/span><\/span>'/);
   assert.match(list, /need = waiting \? \[\] : all\.filter/);
-  assert.match(list, /const sub = waiting \? 'Asking each agent how it is\. Each card fills in as its agent answers\.'/);
+  assert.match(list, /const sub = waiting \? 'Asking each agent how it is'/);
 });
 
 test('an agent with no answer in 8 s says so on its own card, and Try Again asks only it again', () => {

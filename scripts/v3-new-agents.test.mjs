@@ -12,14 +12,14 @@ test('Everything of an agent: none, one and many read as words, and a problem is
   const job = (name, bad) => ({ name, enabled: true, last_status: bad ? 'error' : 'ok' });
   assert.deepEqual(all.schedulesSay([]), { t: 'None yet' });
   assert.deepEqual(all.schedulesSay([job('Morning digest')]), { t: 'Morning digest', bad: false });
-  assert.deepEqual(all.schedulesSay([job('[Team] Morning digest', 1), job('Backup')]), { t: 'Two, and the morning digest failed', bad: true });
-  assert.equal(all.schedulesSay([job('A', 1), job('B', 1), job('C')]).t, 'Three, and two failed');
-  assert.equal(all.skillsSay([{}]).t, 'One is on');
-  assert.equal(all.skillsSay([{}, {}, { enabled: false }]).t, 'Two are on, and one is off');
-  assert.deepEqual(all.skillsSay([{}, { broken: true }]), { t: 'Two. One is not working', bad: true });
+  assert.deepEqual(all.schedulesSay([job('[Team] Morning digest', 1), job('Backup')]), { t: '2, and the morning digest failed', bad: true });
+  assert.equal(all.schedulesSay([job('A', 1), job('B', 1), job('C')]).t, '3, and 2 failed');
+  assert.equal(all.skillsSay([{}]).t, '1 is on');
+  assert.equal(all.skillsSay([{}, {}, { enabled: false }]).t, '2 are on, and 1 is off');
+  assert.deepEqual(all.skillsSay([{}, { broken: true }]), { t: '2, and 1 is not working', bad: true });
   assert.equal(all.memorySay(0, 0).t, 'No notes yet');
-  assert.equal(all.memorySay(3, 2).t, 'Three about its work, two about you');
-  assert.equal(all.filesSay(1).t, 'One item in its workspace');
+  assert.equal(all.memorySay(3, 2).t, '3 about its work, 2 about you');
+  assert.equal(all.filesSay(1).t, '1 item in its workspace');
   assert.deepEqual(all.logsSay(0, true), { t: 'No errors in the last 500 lines', bad: false });
   assert.equal(all.channelsSay([{ id: 'slack', name: 'Slack', state: 'fatal' }, { id: 'telegram', name: 'Telegram' }]).t, 'Slack is not connected');
 });
@@ -42,7 +42,7 @@ test('Everything of an agent: one count that does not load says so on its own ro
 });
 
 test('why it did not start comes from its newest log line, and only when the log says so', () => {
-  assert.equal(all.startReason(['2026-01-02 08:00:00 could not start: old reason', '2026-01-03 08:00:00 could not start: The config file has an error on line 4']), 'Its settings file has an error on line 4.');
+  assert.equal(all.startReason(['2026-01-02 08:00:00 could not start: old reason', '2026-01-03 08:00:00 could not start: The config file has an error on line 4']), 'Its settings file has an error on line 4');
   assert.equal(all.startReason(['2026-01-02 08:00:00 connection reset']), '');
   assert.equal(all.startReason(null), '');
 });
@@ -65,27 +65,27 @@ test('a draft comes back without what is gone, and an empty one does not come ba
 });
 
 test('Memory, Files and Code titles: one, many and none', () => {
-  assert.equal(mem.remembers(1, 0), 'one note about its work');
-  assert.equal(mem.remembers(2, 3), 'two notes about its work and three about you');
-  assert.equal(files.folderSays('the workspace', '', 0), 'The workspace is empty.');
-  assert.equal(files.folderSays('', 'reports', 1), 'The reports folder holds one item.');
-  assert.equal(code.liveTitle([])[0], 'No app is on Live yet.');
-  assert.equal(code.liveTitle([{ status: 'failed' }])[0], 'One app is on Live, and it could not start.');
-  assert.equal(code.liveTitle([{ status: 'failed' }, { status: 'live' }, { status: 'live' }])[0], 'One of three apps could not start.');
-  assert.equal(code.liveTitle([{ status: 'live' }, { status: 'building' }])[0], 'One of two apps is live, and one is publishing.');
-  assert.equal(code.buildTitle([]), 'Code has no project on this computer yet.');
-  assert.equal(code.buildTitle([{ name: 'shop', chats: [{ busy: true }] }, { name: 'b' }]), 'One chat is working in shop.');
+  assert.equal(mem.remembers(1, 0), 'About its work');
+  assert.equal(mem.remembers(2, 3), '2 about its work and 3 about you');
+  assert.deepEqual(files.folderSays('the workspace', '', 0), ['This folder is empty', 'In the workspace']);
+  assert.deepEqual(files.folderSays('', 'reports', 1), ['1 item in reports', '']);
+  assert.deepEqual(code.liveTitle([]), ['No app is on Live yet', '']);
+  assert.deepEqual(code.liveTitle([{ status: 'failed' }]), ['Your app could not start', '']);
+  assert.deepEqual(code.liveTitle([{ status: 'failed' }, { status: 'live' }, { status: 'live' }]), ['1 of 3 apps could not start', '2 are live']);
+  assert.deepEqual(code.liveTitle([{ status: 'live' }, { status: 'building' }]), ['1 of 2 apps is live', '1 is publishing']);
+  assert.equal(code.buildTitle([]), 'Code has no project on this computer yet');
+  assert.equal(code.buildTitle([{ name: 'shop', chats: [{ busy: true }] }, { name: 'b' }]), '1 chat is working in shop');
 });
 
 test('Help says what happens to each ticket', () => {
   const o = { status: 'open' }, r = { status: 'resolved', resolvedAt: new Date(2026, 0, 5, 12).getTime() };
-  assert.equal(help.ticketSays(o), 'Waiting for an admin.');
-  assert.equal(help.ticketSays(r), 'An admin resolved it on 5 Jan.');
-  assert.equal(help.ticketsSay([o, r]), 'One waits for an admin, and one is resolved.');
-  assert.equal(help.ticketsSay([o, o]), 'Two wait for an admin.');
-  assert.equal(help.ticketsSay([r, r, r]), 'Three are resolved.');
-  assert.deepEqual(help.ticketFacts({ said: 'It broke', checked: 'the log', page: 'Agents, Files', count: 3 }), ['“It broke”', 'Help checked the log.', 'Sent 3 times from Agents, Files.']);
-  assert.deepEqual(help.ticketFacts({ checked: 'The log has no error', page: '(opened Help directly)', count: 1, later: true }), ['What Help checked: The log has no error.', 'Put off until tomorrow.']);
+  assert.equal(help.ticketSays(o), 'Waiting for an admin');
+  assert.equal(help.ticketSays(r), 'An admin resolved it on 5 Jan');
+  assert.equal(help.ticketsSay([o, r]), '1 waits for an admin, and 1 is resolved');
+  assert.equal(help.ticketsSay([o, o]), '2 wait for an admin');
+  assert.equal(help.ticketsSay([r, r, r]), '3 are resolved');
+  assert.deepEqual(help.ticketFacts({ said: 'It broke', checked: 'the log', page: 'Agents, Files', count: 3 }), ['“It broke”', 'Help checked the log', 'Sent 3 times from Agents, Files']);
+  assert.deepEqual(help.ticketFacts({ checked: 'The log has no error', page: '(opened Help directly)', count: 1, later: true }), ['What Help checked: The log has no error', 'Put off until tomorrow']);
   assert.deepEqual(help.ticketFacts({}), []);
 });
 

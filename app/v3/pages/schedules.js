@@ -9,8 +9,8 @@
 // POST /ui/schedules/folder {create|fold|color|delete|from,to}; a copy is a new job on the other agent, switched off.
 import { icon } from '../icons.js';
 import { brandLogo } from '../cues.js';
-import { esc, words, wordsLow, clock, dm, t as tms } from '../fmt.js';
-import { tag, btn, toggle, empty, sk, skHead, stateCard } from '../ui.js';
+import { esc, words, clock, dm, t as tms, alone } from '../fmt.js';
+import { tag, btn, toggle, empty, sk, skHead, stateCard, head, setHead } from '../ui.js';
 import { wireSwitch, lower, dot, arr } from './lib.js';
 import { linkTabs } from './abilities-kit.js';
 import { failedNow, failedTitle, failedText, scheduleFix, fixBtn, needCard, runAgain } from './needs.js';
@@ -88,12 +88,12 @@ export async function render(A, r, el) {
     // (21 Dec audit round 2: Rp 457 rb against folders that added up to Rp 458 rb)
     const byF = {}; for (const j of jobs) byF[folderOf(j, info)] = (byF[folderOf(j, info)] || 0) + cost(j);
     const failed = jobs.filter(failedNow), off = jobs.filter(j => !isOn(j)), total = Object.values(byF).reduce((s, c) => s + shown(c), 0);
-    if (!jobs.length) return [canMake ? 'Give an agent its first job.' : 'No agent has a schedule yet.', 'A schedule is a job an agent does at a set time, like a report every Monday at 06:00, and sends where you say.'];
+    if (!jobs.length) return [canMake ? 'Give an agent its first job' : 'No schedules yet', 'For example, a report every Monday at 06:00', 'A schedule is a job an agent does at a set time, like a report every Monday at 06:00, and sends where you say.'];
     // the headline counts every row the table shows (21 Dec audit: "Ten schedules" sat next to 11 rows); paused ones are named in the line under it
     // with a failure it says how many (board "05 Before and After"); which one and why stand in the card under the tabs
-    const h = failed.length ? (jobs.length === 1 ? 'Your schedule failed last time.' : `${words(failed.length)} of ${wordsLow(jobs.length)} schedules failed last time.`) : `${words(jobs.length)} ${jobs.length === 1 ? 'schedule runs' : 'schedules run'} on ${jobs.length === 1 ? 'its' : 'their'} own.`;
-    const paused = off.length ? ` ${words(off.length)} ${off.length === 1 ? 'is' : 'are'} paused.` : '';
-    return [h, `Each one is a job an agent does at a set time and sends somewhere.${paused}${total ? ` This month they cost ${money(total)}.` : ''}`];
+    const h = failed.length ? (jobs.length === 1 ? 'Your schedule failed' : `${failed.length} of ${jobs.length} schedules failed`) : `${jobs.length} ${jobs.length === 1 ? 'schedule runs' : 'schedules run'} on ${jobs.length === 1 ? 'its' : 'their'} own`;
+    const say = [off.length && `${off.length} ${off.length === 1 ? 'is' : 'are'} paused`, total && `this month ${jobs.length === 1 ? 'it' : 'they'} cost ${money(total)}`].filter(Boolean).join(', and ');
+    return [h, say.replace(/^./, c => c.toUpperCase()), 'Each one is a job an agent does at a set time and sends somewhere.'];
   };
   const stale = jobs.find(j => isOn(j) && j.scheduler_heartbeat_age_s > 200); // the schedules' clock is behind
   // what needs you, on top: each failed schedule with its repair (three at most, the rest carry their tag in the list), then a
@@ -101,16 +101,16 @@ export async function render(A, r, el) {
   const needRows = () => {
     const bad = jobs.filter(failedNow), rows = bad.slice(0, 3).map(j => ({ tone: 'neg', title: failedTitle(j.name, j.last_run_at), text: failedText(j.last_error),
       acts: A.mayEdit(prof(j), 'schedules') ? (f => f.slice(1).map(x => fixBtn(x)).join('') + fixBtn(f[0], true))(scheduleFix(A, prof(j), j.id, j.last_error)) : '' }));
-    if (bad.length > 3) rows.push({ tone: 'neg', title: `${words(bad.length - 3)} more ${bad.length === 4 ? 'schedule' : 'schedules'} failed.`, text: 'The list below marks each one.' });
-    if (stale) { const m = Math.round(stale.scheduler_heartbeat_age_s / 60); rows.push({ tone: 'cau', icon: 'calendar', title: `Schedules start ${m} minutes late.`, text: `Their clock is behind. ${admin ? 'Restarting the agents sets it right.' : 'An admin can restart the agents to set it right.'}`, acts: admin ? btn('Restart Agents', { act: 'restart' }) : '' }); }
+    if (bad.length > 3) rows.push({ tone: 'neg', title: `${words(bad.length - 3)} more ${bad.length === 4 ? 'schedule' : 'schedules'} failed`, text: 'The list below marks each one' });
+    if (stale) { const m = Math.round(stale.scheduler_heartbeat_age_s / 60); rows.push({ tone: 'cau', icon: 'calendar', title: `Schedules start ${m} minutes late`, text: `Their clock is behind. ${admin ? 'Restarting the agents sets it right.' : 'An admin can restart the agents to set it right.'}`, acts: admin ? btn('Restart Agents', { act: 'restart' }) : '' }); }
     return needCard(rows);
   };
   const page = () => {
-    const [h, p] = headline(), top = `<div class="head"><h2>${esc(h)}</h2><p>${esc(p)}</p></div>`;
+    const [h, p, how] = headline(), top = head(esc(h), esc(p), how);
     // nothing to find yet: one card with the one button, so the bar's New Schedule and the search row wait (board "No schedules yet", 23 Dec 2026)
     if (!jobs.length) {
       A.bar(schedButtons(A, false));
-      el.innerHTML = top + schedTabs(A, 'list') + stateCard('No schedules yet.', canMake ? 'Ask an agent in a chat, or make one here.' : 'One shows here as soon as an agent you use has it.', canMake ? btn('New Schedule', { kind: 'dark', icon: 'plus', href: A.href('automations', 'schedules', 'new') }) : '');
+      el.innerHTML = top + schedTabs(A, 'list') + stateCard('No schedules yet', canMake ? 'Ask an agent in a chat, or make one here' : 'One shows here as soon as an agent you use has it', canMake ? btn('New Schedule', { kind: 'dark', icon: 'plus', href: A.href('automations', 'schedules', 'new') }) : '');
       return;
     }
     el.innerHTML = top + schedTabs(A, 'list') + `<div id="s-need">${needRows()}</div>` + phTools
@@ -125,14 +125,14 @@ export async function render(A, r, el) {
   const row = j => {
     const [w1, w2] = (() => { const s = human(j), i = s.indexOf(' at '); return i > 0 ? [s.slice(0, i), s.slice(i + 1)] : [s, '']; })();
     const [t1, t2] = whereTo(j.deliver, info.names);
-    const desc = summaryOf(j, info) || String(j.prompt || '').split('\n')[0];
+    const desc = alone(summaryOf(j, info) || String(j.prompt || '').split('\n')[0]);
     const may = A.mayEdit(prof(j), 'schedules');
     const bad = failedNow(j), late = lateNow(j), due = late ? dayWord(j.next_run_at) : '';
     const last = j.last_run_at ? `${isFailed(j) ? 'Failed' : 'Sent'} ${dayWord(j.last_run_at)}` : 'Not run yet';
     const next = !isOn(j) ? 'Paused' : j.state === 'running' ? 'Running now' : late ? 'Late, due ' + due.replace(/^today, /, '').replace(/^(yesterday|\w+ \d+ \w+), .*/, '$1') : j.next_run_at ? dayWord(j.next_run_at, true) : 'No next run';
     return `<tr class="au-sr" data-k="${esc(key(j))}" tabindex="0"${may && !A.phone() ? ' draggable="true"' : ''}>
       <td class="c-sw">${toggle(isOn(j), `data-sw data-k="${esc(key(j))}"${may ? '' : ' disabled'}`, 'Runs on its timetable: ' + stripB(j.name))}</td>
-      <td class="c-name"><span class="two"><span class="au-nm">${esc(dot(stripB(j.name) || 'Untitled schedule'))}${bad ? ' ' + tag('Failed', 'neg') : j.state === 'running' ? ' ' + tag('Running', 'blue') : ''}</span>${desc ? `<small>${esc(desc)}</small>` : admin ? '<small><button class="lnk-btn au-add" type="button" data-act="desc">Add a description</button></small>' : ''}<small class="au-ph${bad ? ' neg' : late ? ' au-late' : ''}">${esc(bad ? `${last.replace(/, [\d:]+$/, '')}. ${j.last_error ? dot(j.last_error) + ' ' : ''}${late || !j.next_run_at ? '' : `Next run ${dayWord(j.next_run_at)}.`}`.trim() : late ? `Late, it was due ${due.replace(', ', ' at ')}` : j.next_run_at && isOn(j) && j.state !== 'running' ? 'Next run ' + dayWord(j.next_run_at) : next)}</small></span></td>
+      <td class="c-name"><span class="two"><span class="au-nm">${esc(alone(stripB(j.name) || 'Untitled schedule'))}${bad ? ' ' + tag('Failed', 'neg') : j.state === 'running' ? ' ' + tag('Running', 'blue') : ''}</span>${desc ? `<small>${esc(desc)}</small>` : admin ? '<small><button class="lnk-btn au-add" type="button" data-act="desc">Add a description</button></small>' : ''}<small class="au-ph${bad ? ' neg' : late ? ' au-late' : ''}">${esc(bad ? alone(`${last.replace(/, [\d:]+$/, '')}. ${j.last_error ? dot(j.last_error) + ' ' : ''}${late || !j.next_run_at ? '' : `Next run ${dayWord(j.next_run_at)}.`}`) : late ? `Late, it was due ${due.replace(', ', ' at ')}` : j.next_run_at && isOn(j) && j.state !== 'running' ? 'Next run ' + dayWord(j.next_run_at) : next)}</small></span></td>
       <td class="c-when"><span class="two"><span>${esc(w1)}</span><small>${esc(w2)}</small></span></td>
       <td class="c-to"><span class="au-logo">${whereLogo(j.deliver)}<span class="two"><span>${esc(t1)}</span><small>${esc(t2)}</small></span></span></td>
       <td class="c-next"><span class="two"><span${late ? ' class="au-late"' : ''}>${esc(next)}</span><small${isFailed(j) ? ' class="neg"' : ''}>${esc(last)}</small></span></td>
@@ -146,7 +146,7 @@ export async function render(A, r, el) {
     const by = { next: (a, b) => (tms(a.next_run_at) || 9e15) - (tms(b.next_run_at) || 9e15), name: (a, b) => stripB(a.name).localeCompare(stripB(b.name)), cost: (a, b) => cost(b) - cost(a), last: (a, b) => (tms(b.last_run_at) || 0) - (tms(a.last_run_at) || 0) }[sort];
     list.sort(by);
     if (!list.length) {
-      box.innerHTML = empty('No schedule matches.', 'Try other words or all agents.', 'search');
+      box.innerHTML = empty('No schedule matches', 'Try other words or all agents', 'search');
       return;
     }
     const groups = {};
@@ -158,24 +158,24 @@ export async function render(A, r, el) {
         const l = groups[f] || [], shut = !q && (f === 'General' ? folds[f] === true : folds[f] === true || (folds[f] !== false && order.length > 1 && !l.some(failedNow)));
         const c = l.reduce((s, j) => s + cost(j), 0), tone = colors[f] || '';
         return `<tbody class="au-fold" data-f="${esc(f)}"${shut ? ' data-shut' : ''}><tr class="grp au-fr" data-f="${esc(f)}"><td colspan="8"><div class="au-fr-in">
-          <button type="button" class="au-fr-b" aria-expanded="${!shut}" data-act="fold">${icon('down', 'chev')}<span class="au-fi" data-tone="${tone}">${icon('folder')}</span><span class="au-fn">${esc(f === 'General' ? 'Not in a folder' : f)}.</span><span class="count">${l.length}</span></button>
+          <button type="button" class="au-fr-b" aria-expanded="${!shut}" data-act="fold">${icon('down', 'chev')}<span class="au-fi" data-tone="${tone}">${icon('folder')}</span><span class="au-fn">${esc(f === 'General' ? 'Not in a folder' : f)}</span><span class="count">${l.length}</span></button>
           <span class="au-fc">${c ? `<span class="num">${money(c)}</span><span class="au-ph-hide"> this month</span>` : ''}</span>${admin && f !== 'General' ? `<button class="icbtn" type="button" data-act="fmenu" aria-label="Folder ${esc(f)}" aria-haspopup="menu">${icon('more')}</button>` : '<span class="au-fsp"></span>'}</div></td></tr>
           ${l.map(row).join('')}${!l.length ? '<tr class="au-fe"><td colspan="8">Empty. Drag a schedule here, or pick Move to folder in its menu.</td></tr>' : ''}</tbody>`;
-      }).join('')}</table></div><div class="card-foot"><span>${admin && !A.phone() ? 'Drag a schedule onto a folder to move it. ' : ''}Each folder shows what its schedules cost this month.</span></div>`;
+      }).join('')}</table></div><div class="card-foot"><span>${admin && !A.phone() ? 'Drag a schedule onto a folder to move it. Each folder shows what its schedules cost this month.' : 'Each folder shows what its schedules cost this month'}</span></div>`;
   };
   draw();
 
   const jobOf = k => jobs.find(j => key(j) === k);
   const reload = () => render(A, r, el);
   const folders = () => [...new Set([...(info.folders || []), ...jobs.map(j => folderOf(j, info))])].filter(f => f !== 'General').sort();
-  const setFolder = async (j, f) => { if (await A.act(null, () => A.ui('/schedules/meta', { method: 'PUT', body: { profile: prof(j), id: j.id, folder: f } }), f === 'General' ? 'Taken out of its folder.' : `Moved to ${f}.`) !== undefined) reload(); };
+  const setFolder = async (j, f) => { if (await A.act(null, () => A.ui('/schedules/meta', { method: 'PUT', body: { profile: prof(j), id: j.id, folder: f } }), f === 'General' ? 'Taken out of its folder' : `Moved to ${f}`) !== undefined) reload(); };
   const newFolder = async j => {
-    const n = await A.prompt({ title: 'New folder.', label: 'Name', yes: j ? 'Make it and move' : 'Make the folder' }); if (!n) return;
-    if (await A.act(null, () => A.ui('/schedules/folder', { body: { create: n } }), j ? undefined : 'Folder made.') === undefined) return;
+    const n = await A.prompt({ title: 'New folder', label: 'Name', yes: j ? 'Make it and move' : 'Make the folder' }); if (!n) return;
+    if (await A.act(null, () => A.ui('/schedules/folder', { body: { create: n } }), j ? undefined : 'Folder made') === undefined) return;
     if (j) setFolder(j, n); else reload();
   };
   if (!jobs.length) { document.querySelector('#bar-extra [data-act="folder"]')?.addEventListener('click', () => newFolder(null)); return stop; }
-  wireSwitch(A, box, (sw, on) => { const j = jobOf(sw.dataset.k); return A.h(`/cron/jobs/${encodeURIComponent(j.id)}/${on ? 'resume' : 'pause'}`, prof(j), { body: {} }).then(() => { j.enabled = on; j.state = on ? 'scheduled' : 'paused'; A.toast(on ? `${stripB(j.name)} runs again.` : `${stripB(j.name)} is paused.`); return true; }); });
+  wireSwitch(A, box, (sw, on) => { const j = jobOf(sw.dataset.k); return A.h(`/cron/jobs/${encodeURIComponent(j.id)}/${on ? 'resume' : 'pause'}`, prof(j), { body: {} }).then(() => { j.enabled = on; j.state = on ? 'scheduled' : 'paused'; A.toast(on ? `${stripB(j.name)} runs again` : `${stripB(j.name)} is paused`); return true; }); });
 
   const menu = (b, j) => {
     const may = A.mayEdit(prof(j), 'schedules');
@@ -193,13 +193,13 @@ export async function render(A, r, el) {
       ...(cur !== 'General' ? [{ label: 'Not in a folder', icon: 'x', run: () => setFolder(j, 'General') }] : []), '-', { label: 'New folder', icon: 'plus', run: () => newFolder(j) }]), 0);
   };
   const describe = async j => {
-    const v = await A.form({ title: 'Describe this schedule.', sub: 'One sentence: what it does and why. It shows under its name.', fields: [{ name: 'summary', label: 'Description', type: 'textarea', rows: 3, value: summaryOf(j, info), required: true }] });
-    if (v && await A.act(null, () => A.ui('/schedules/meta', { method: 'PUT', body: { profile: prof(j), id: j.id, summary: v.summary.trim() } }), 'Description saved.') !== undefined) reload();
+    const v = await A.form({ title: 'Describe this schedule', sub: 'One sentence: what it does and why. It shows under its name.', fields: [{ name: 'summary', label: 'Description', type: 'textarea', rows: 3, value: summaryOf(j, info), required: true }] });
+    if (v && await A.act(null, () => A.ui('/schedules/meta', { method: 'PUT', body: { profile: prof(j), id: j.id, summary: v.summary.trim() } }), 'Description saved') !== undefined) reload();
   };
   const fmenu = (b, f) => A.popover(b, [
-    { label: 'Rename', icon: 'note', run: async () => { const n = await A.prompt({ title: `Rename ${f}.`, label: 'Name', value: f }); if (n && n !== f && await A.act(null, () => A.ui('/schedules/folder', { body: { from: f, to: n, jobs: jobs.filter(j => folderOf(j, info) === f).map(j => [prof(j), j.id]) } }), 'Renamed.') !== undefined) reload(); } },
+    { label: 'Rename', icon: 'note', run: async () => { const n = await A.prompt({ title: `Rename ${f}`, label: 'Name', value: f }); if (n && n !== f && await A.act(null, () => A.ui('/schedules/folder', { body: { from: f, to: n, jobs: jobs.filter(j => folderOf(j, info) === f).map(j => [prof(j), j.id]) } }), 'Renamed') !== undefined) reload(); } },
     { label: 'Colour', icon: 'star', run: () => setTimeout(() => A.popover(b, [{ head: 'Colour' }, ...FOLDER_TONES.map(c => ({ label: TONE_NAME[c], av: `<span class="au-sw-c" data-tone="${c}"></span>`, on: colors[f] === c, run: () => A.act(null, () => A.ui('/schedules/folder', { body: { from: f, color: c } })).then(v => v !== undefined && reload()) }))]), 0) },
-    '-', { label: 'Delete the folder', icon: 'trash', danger: true, run: async () => { if (await A.confirm({ title: `Delete the folder ${f}?`, body: 'Its schedules stay and move out of the folder.', yes: 'Delete the folder' }) && await A.act(null, () => A.ui('/schedules/folder', { body: { delete: f, from: f, jobs: jobs.filter(j => folderOf(j, info) === f).map(j => [prof(j), j.id]) } }), 'Folder deleted.') !== undefined) reload(); } }]);
+    '-', { label: 'Delete the folder', icon: 'trash', danger: true, run: async () => { if (await A.confirm({ title: `Delete the folder ${f}?`, body: 'Its schedules stay and move out of the folder', yes: 'Delete the folder' }) && await A.act(null, () => A.ui('/schedules/folder', { body: { delete: f, from: f, jobs: jobs.filter(j => folderOf(j, info) === f).map(j => [prof(j), j.id]) } }), 'Folder deleted') !== undefined) reload(); } }]);
 
   box.addEventListener('click', async e => {
     const a = e.target.closest('[data-act]'), tr = e.target.closest('tr[data-k]');
@@ -229,7 +229,7 @@ export async function render(A, r, el) {
   const need = el.querySelector('#s-need');
   need.addEventListener('click', e => { const b = e.target.closest('[data-act="nd-run"]'); if (b) runAgain(A, b).then(v => v !== undefined && setTimeout(fresh, 1500)); const x = e.target.closest('[data-act="restart"]'); if (x) restartAgents(A); });
   // while something runs the list, the card on top, the heading and the menu count follow it together
-  async function fresh() { const n = await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null); if (!n || !r.alive()) return; jobs = arr(n, 'jobs').filter(j => admin || A.agents.includes(prof(j))); draw(); need.innerHTML = needRows(); const [h, p] = headline(); el.querySelector('.head h2').textContent = h; el.querySelector('.head p').textContent = p; setN(); }
+  async function fresh() { const n = await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null); if (!n || !r.alive()) return; jobs = arr(n, 'jobs').filter(j => admin || A.agents.includes(prof(j))); draw(); need.innerHTML = needRows(); setHead(el, ...headline()); setN(); }
   const tick = setInterval(() => { if (document.visibilityState === 'visible' && jobs.some(j => j.state === 'running')) fresh(); }, 10000);
   return () => { clearInterval(tick); stop(); };
 }
@@ -237,13 +237,13 @@ export async function render(A, r, el) {
 export const runNow = (A, j) => A.act(null, () => A.h(`/cron/jobs/${encodeURIComponent(j.id)}/trigger`, prof(j), { body: {} }), `${stripB(j.name)} started. The result goes where it sends to.`);
 export async function del(A, j, done) {
   if (!await A.confirm({ title: `Delete ${stripB(j.name)}?`, body: 'It stops running. What it already sent stays where it went.' })) return;
-  if (await A.act(null, () => A.h(`/cron/jobs/${encodeURIComponent(j.id)}`, prof(j), { method: 'DELETE' }), 'Deleted.') !== undefined) done();
+  if (await A.act(null, () => A.h(`/cron/jobs/${encodeURIComponent(j.id)}`, prof(j), { method: 'DELETE' }), 'Deleted') !== undefined) done();
 }
 // a copy on another agent, switched off so the person can check it first
 export async function copyTo(A, j, done) {
   const others = A.agents.filter(a => a !== prof(j) && A.mayEdit(a, 'schedules'));
-  if (!others.length) { A.toast('There is no other agent you may give schedules to.', 'neg'); return; }
-  const v = await A.form({ title: `Copy ${stripB(j.name).replace(/^./, c => c.toLowerCase())}?`, sub: 'The copy starts switched off, so you can check it first.', yes: 'Copy', fields: [
+  if (!others.length) { A.toast('There is no other agent you may give schedules to', 'neg'); return; }
+  const v = await A.form({ title: `Copy ${stripB(j.name).replace(/^./, c => c.toLowerCase())}?`, sub: 'The copy starts switched off, so you can check it first', yes: 'Copy', fields: [
     { name: 'agent', label: 'Copy to', type: 'select', options: others.map(a => [a, A.agentName(a) + (A.agentTitle(a) ? ', ' + A.agentTitle(a) : '')]) },
     { name: 'name', label: 'Name', value: stripB(j.name) + ' for ' + A.agentName(others[0]), required: true }] });
   if (!v) return;
@@ -252,5 +252,5 @@ export async function copyTo(A, j, done) {
   if (!made) return;
   const id = made.id || made.job?.id;
   if (id) await A.h(`/cron/jobs/${encodeURIComponent(id)}/pause`, v.agent, { body: {} }).catch(() => {});
-  A.toast(`Copied to ${A.agentName(v.agent)}, switched off.`); done();
+  A.toast(`Copied to ${A.agentName(v.agent)}, switched off`); done();
 }

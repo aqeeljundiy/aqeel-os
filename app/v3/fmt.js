@@ -22,12 +22,19 @@ export function big(v) {
 }
 export const pct = f => (ok(f) ? Math.round(f * 100) + '%' : '—');
 export const plural = (n, one, many) => `${n0(n)} ${n === 1 ? one : many || one + 's'}`;
-const NUM = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
-// "Six agents", "One needs you": small counts in words at the start of a sentence, as the boards write them
-export const words = n => (n >= 0 && n < NUM.length ? NUM[n] : n0(n));
-export const wordsLow = n => (n >= 0 && n < NUM.length ? NUM[n].toLowerCase() : n0(n));
+// "6 agents", "1 needs you", "No agents": counts are digits everywhere, only none is a word (owner, 23 Dec 2026: "this is an app")
+export const words = n => (n === 0 ? 'No' : n0(n));
+export const wordsLow = n => (n === 0 ? 'no' : n0(n));
 export const listWords = l => (l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]);
+// a sentence that another one follows, or that is part of a longer explanation
 export const sentence = s => { s = String(s || '').trim(); return !s ? '' : /[.!?:]$/.test(s) ? s : s + '.'; };
+// Words that stand alone (owner, 23 Dec 2026: "there's a lot of periods here, this is an app"): one sentence, a title, a label or a
+// state has no full stop; two sentences or more keep them. Anything that comes from the server or is put together goes through this.
+const STOPS = /[.!?](?=["”’)]?\s+["“‘(]?[A-Z0-9]|["”’)]?\s*$)/g;
+export const alone = s => {
+  s = String(s ?? '').trim(); const bare = s.replace(/<[^>]*>/g, '').trim().replace(/\b(e\.g|i\.e|etc|vs|No)\.(?!$)/g, '$1'), n = (bare.match(STOPS) || []).length;
+  return n > 1 || (n === 1 && !/[.!?]["”’)]?$/.test(bare)) ? (/[.!?:…]["”’)]?$/.test(bare) ? s : s + '.') : s.replace(/([^.])\.$/, '$1');
+};
 
 // times: the engine speaks in seconds since 1970, aqeelOS in milliseconds or ISO text; t() takes all three
 export const t = v => (v == null || v === '' ? NaN : typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(v));

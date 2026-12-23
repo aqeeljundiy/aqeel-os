@@ -9,7 +9,7 @@
 // /hapi /files/upload-stream.
 import { icon } from '../icons.js';
 import { brandLogo } from '../cues.js';
-import { esc, sentence, listWords } from '../fmt.js';
+import { esc, listWords, alone } from '../fmt.js';
 import { meter, tag } from '../ui.js';
 import { ring, fillRing, menu, listMenu, closeMenu, dialog, upload, kindWord, clockDur, row } from './chat-ui.js';
 
@@ -38,9 +38,9 @@ function agentInfo(A, agent) {
     try { c.def = JSON.parse(pf?.prefs?.[DEF + agent] || 'null'); } catch (e) { c.def = null; }
     const list = [];
     if (acc && Array.isArray(acc.providers) && acc.providers.some(p => (p.models || []).length)) {
-      for (const p of acc.providers) for (const m of p.models || []) list.push({ provider: p.provider || p.slug, group: sentence([p.name, p.account].filter(Boolean).join(' account, ') || 'Models'), id: m.id, name: m.name || m.label || m.id, efforts: m.efforts, effortIds: m.effortIds, defaultEffort: m.defaultEffort, current: !!m.current });
+      for (const p of acc.providers) for (const m of p.models || []) list.push({ provider: p.provider || p.slug, group: alone([p.name, p.account].filter(Boolean).join(' account, ') || 'Models'), id: m.id, name: m.name || m.label || m.id, efforts: m.efforts, effortIds: m.effortIds, defaultEffort: m.defaultEffort, current: !!m.current });
     } else if (opt) {
-      for (const p of opt.providers || []) if (p.authenticated !== false) for (const m of p.models || []) { const id = typeof m === 'string' ? m : m.id; list.push({ provider: p.slug, group: sentence((p.name || p.slug) + ' account'), id, name: (typeof m === 'object' && (m.label || m.name)) || id, efforts: m.reasoning ? EFFORT_SHOWN : null, current: (opt.current?.model || opt.model) === id }); }
+      for (const p of opt.providers || []) if (p.authenticated !== false) for (const m of p.models || []) { const id = typeof m === 'string' ? m : m.id; list.push({ provider: p.slug, group: alone((p.name || p.slug) + ' account'), id, name: (typeof m === 'object' && (m.label || m.name)) || id, efforts: m.reasoning ? EFFORT_SHOWN : null, current: (opt.current?.model || opt.model) === id }); }
     }
     // a signed-out account keeps its group in the menu with a note, never as working picks (audit round 3)
     const st = ai?.states || {}, outKey = k => (ai?.signedOut || []).some(x => x.key === k) || ['needs-signin', 'dead'].includes(st[k]);
@@ -59,7 +59,7 @@ export const forgetAgent = agent => { delete CACHE[agent]; };
 
 // ---------- the composer ----------
 // o: { agent, name, mode: 'start'|'full', sid(), running(), conn(), readOnly, onSend(payload), onStop(),
-//      onSlash(cmd, arg), queue(), onQueue(action, i), browser(): {linked}, onBrowserOff(), placeholder }
+//      asks() (does the reply wait for you), onSlash(cmd, arg), queue(), onQueue(action, i), browser(): {linked}, onBrowserOff(), placeholder }
 export function composer(A, o) {
   const agent = o.agent, name = o.name;
   const info = agentInfo(A, agent);
@@ -82,7 +82,7 @@ export function composer(A, o) {
       </div>
       <div class="cx-crow"></div>
     </div>
-    <p class="cx-hint"><span class="cx-conn" hidden></span> Enter sends, Shift Enter makes a new line. Paste or drop pictures and files up to 200 MB. The draft is kept for this chat.</p>
+    <p class="cx-hint" hidden></p>
     <input type="file" multiple hidden data-f="files">`;
   const comp = el.querySelector('.cx-comp'), ta = el.querySelector('textarea'), crow = el.querySelector('.cx-crow');
   const attsEl = el.querySelector('.cx-atts'), qEl = el.querySelector('.cx-qchips'), slashEl = el.querySelector('.cx-slash');
@@ -121,7 +121,7 @@ export function composer(A, o) {
   // a model that cannot think first gets no word: its choice would not be sent (sendSettings)
   const effortWord = () => { const m = curModel(); if (m && !m.efforts) return ''; const e = effort(); return e === 'none' ? ', thinking off' : ', ' + (EFFORT_LABEL[e] || 'Medium').toLowerCase(); };
   const permission = () => (store.get('allowAll:' + (o.sid() || 'new:' + agent), false) ? 'all' : info.approvals === 'smart' ? 'smart' : 'ask');
-  const PERM = { ask: ['lock', 'Ask me', 'Asks before anything that changes files or sends.'], smart: ['sparkle', 'Smart', 'Asks only for risky commands.'], all: ['bolt', 'Allow all', 'Never asks. Use it only in a test folder.'] };
+  const PERM = { ask: ['lock', 'Ask me', 'Asks before anything that changes files or sends'], smart: ['sparkle', 'Smart', 'Asks only for risky commands'], all: ['bolt', 'Allow all', 'Never asks. Use it only in a test folder.'] };
   const cwd = () => store.get('cwd:' + agent, null);
   const usageTop = () => { const w = (info.usage?.windows || []).filter(x => x.used_percent != null); if (!w.length) return null; return w.find(x => /week/i.test(x.label || x.scope || '')) || w.reduce((a, b) => (b.used_percent > a.used_percent ? b : a)); };
   // round 4: a note after the name ("signed out") is its own part, so it is never the part that gets cut off
@@ -132,6 +132,7 @@ export function composer(A, o) {
   let shownRow = '';
   const setRow = h => { if (h !== shownRow) { shownRow = h; crow.innerHTML = h; } };
   const dictates = () => !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+  let ready = false;   // the page can follow the row once it has this composer
   const drawRow = () => {
     const running = o.running(), ph = phone();
     const text = !!ta.value.trim() || atts.some(a => a.ok);
@@ -146,23 +147,26 @@ export function composer(A, o) {
     // round 3: the button says so when the model's account is signed out, as its menu does
     const mName = m ? m.name : chosen()?.model || 'Model', mNote = m?.out ? 'Signed out' : '';
     const full = mNote ? mName : mName + effortWord();
+    // while it works and nothing is typed, Stop stands where Send was; typed words go in as Steer or Queue
+    const send = running && !text ? `<button class="cx-send stop${o.asks?.() ? ' quiet' : ''}" type="button" data-c="stop" aria-label="Stop" title="Stop"><i></i></button>`
+      : `<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="${running ? (mode === 'queue' ? 'Queue it' : 'Steer') : 'Send'}"${text ? '' : ' disabled'}>${icon('send')}</button>`;
     const steer = `<div class="seg cx-mode" role="tablist" aria-label="While it works">${[['steer', 'Steer'], ['queue', 'Queue']].map(([v, l]) => `<button type="button" role="tab" data-mode="${v}" aria-selected="${mode === v}">${l}</button>`).join('')}</div>`;
     if (ph) {
-      // Stop stands in the strip above, always in the same place; this button only sends
       left = `${plus}<button class="cx-chip${mNote ? ' has-note' : ''}" type="button" data-c="chat" aria-haspopup="menu" aria-expanded="false" aria-label="This chat: ${esc(full + (mNote ? ', signed out' : ''))}">${mNote ? icon('warn') : ''}<span>${esc(running && text ? mName : full)}</span></button>`;
-      right = `${running ? '' : memPill()}${running && text ? steer : ''}<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="${running ? (mode === 'queue' ? 'Queue it' : 'Steer') : 'Send'}"${text ? '' : ' disabled'}>${icon('send')}</button>`;
+      right = `${running ? '' : memPill()}${running && text ? steer : ''}${send}`;
     } else {
-      // while it works the row stays the same and gets Steer or Queue; Stop and the time stand in the strip above, once
       const c = chosen();
       left = `${plus}${pick(mNote ? 'warn' : '@' + [m?.id || c?.model, m?.provider || c?.provider, m?.group].join('|'), full, 'model', '', mNote)}`;
       // the account limit stands in the row only when it is nearly used up; otherwise it is behind plus
-      right = `${running ? '' : memPill()}${u && u.used_percent >= 80 ? `<button class="cx-pick cx-limit" type="button" data-c="limit" aria-label="${Math.round(u.used_percent)}% of the account limit used" aria-haspopup="dialog" aria-expanded="false">${fillRing(u.used_percent / 100)}<span class="num">${Math.round(u.used_percent)}%</span></button>` : ''}${pick(p[0], p[1], 'perm')}${running ? steer : ''}<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="${running ? (mode === 'queue' ? 'Queue it' : 'Steer') : 'Send'}"${text ? '' : ' disabled'}>${icon('send')}</button>`;
+      right = `${running ? '' : memPill()}${u && u.used_percent >= 80 ? `<button class="cx-pick cx-limit" type="button" data-c="limit" aria-label="${Math.round(u.used_percent)}% of the account limit used" aria-haspopup="dialog" aria-expanded="false">${fillRing(u.used_percent / 100)}<span class="num">${Math.round(u.used_percent)}%</span></button>` : ''}${pick(p[0], p[1], 'perm')}${running && text ? steer : ''}${send}`;
     }
     setRow(`<div class="cx-ctl">${left}</div><div class="cx-right">${right}</div>`);
-    const c = o.conn(), cn = el.querySelector('.cx-hint .cx-conn');
-    // offline has its own note above the box, so it is not said twice
-    if (cn) { cn.hidden = c === 'Offline'; cn.dataset.tone = c === 'Connected' ? 'pos' : c === 'Reconnecting' ? 'blue' : 'neg'; cn.textContent = c + '.'; }
-    ta.placeholder = o.placeholder ? o.placeholder(running, mode) : running ? `Tell ${name} something while it works.` : `Message ${name}.`;
+    // under the box: a connection that dropped, else the keys while you type. Offline has its own note above the box
+    const c = o.conn(), bad = c !== 'Connected' && c !== 'Offline', hint = el.querySelector('.cx-hint');
+    hint.hidden = !bad && !ta.value.trim(); hint.dataset.tone = !bad ? '' : c === 'Reconnecting' ? 'blue' : 'neg';
+    hint.textContent = bad ? c : 'Enter to send, Shift Enter for a new line';
+    if (ready) o.onRow?.();
+    ta.placeholder = o.placeholder ? o.placeholder(running, mode) : running ? `Tell ${name} something while it works` : `Message ${name}`;
   };
   const drawAtts = () => {
     const b = o.browser ? o.browser() : null;
@@ -189,12 +193,12 @@ export function composer(A, o) {
       if (f.size > MAX) { a.err = 'Too big. 200 MB at most.'; atts.push(a); continue; }
       if (kind === 'image' && f.size <= INLINE) {
         a.thumb = URL.createObjectURL(f);
-        a.ready = new Promise(ok => { const r = new FileReader(); r.onload = () => { a.url = r.result; a.ok = true; ok(); drawRow(); }; r.onerror = () => { a.err = 'Could not read it.'; ok(); drawAtts(); }; r.readAsDataURL(f); });
+        a.ready = new Promise(ok => { const r = new FileReader(); r.onload = () => { a.url = r.result; a.ok = true; ok(); drawRow(); }; r.onerror = () => { a.err = 'Could not read it'; ok(); drawAtts(); }; r.readAsDataURL(f); });
       } else {
         const p = String(A.me?.home || '~').replace(/\/+$/, '') + '/uploads/' + new Date().toISOString().slice(0, 10) + '-' + Math.random().toString(36).slice(2, 8) + '-' + f.name.replace(/[^\w.\- ]+/g, '_');
         a.p = 0;
         a.ready = upload(agent, f, p, v => { a.p = v; const bar = attsEl.querySelectorAll('.cx-att')[atts.indexOf(a)]?.querySelector('.cx-bar i'); if (bar) bar.style.setProperty('--f', v.toFixed(3)); })
-          .then(path => { a.path = path; a.p = 1; a.ok = true; }, e => { a.err = e.message || 'The upload stopped.'; })
+          .then(path => { a.path = path; a.p = 1; a.ok = true; }, e => { a.err = e.message || 'The upload stopped'; })
           .finally(() => { drawAtts(); drawRow(); });
       }
       atts.push(a);
@@ -213,7 +217,7 @@ export function composer(A, o) {
     if (!text && !atts.some(a => a.ok || a.ready)) return;
     if (/^\/\S+/.test(text) && !atts.length) { const [cmd, ...rest] = text.split(/\s+/); if (SLASH.some(s => s[0] === cmd)) { ta.value = ''; saveDraft(); grow(); hideSlash(); o.onSlash(cmd, rest.join(' ').trim()); drawRow(); return; } }
     const pending = atts.filter(a => !a.err);
-    if (pending.some(a => !a.ok)) { A.toast('Waiting for the files to finish uploading.'); await Promise.all(pending.map(a => a.ready)); }
+    if (pending.some(a => !a.ok)) { A.toast('Waiting for the files to finish uploading'); await Promise.all(pending.map(a => a.ready)); }
     const ok = atts.filter(a => a.ok);
     const payload = { text, images: ok.filter(a => a.url).map(a => ({ url: a.url, name: a.name })), paths: ok.filter(a => a.path).map(a => a.path), tools: tools.slice(), mode: o.running() ? mode : null };
     atts.forEach(a => a.thumb && setTimeout(() => URL.revokeObjectURL(a.thumb), 60000));
@@ -230,7 +234,7 @@ export function composer(A, o) {
     const l = SLASH.filter(s => s[0].startsWith(v));
     if (!l.length) { hideSlash(); return; }
     slashEl.hidden = false;
-    slashEl.innerHTML = `<div class="cmd-group">Type / for a command.</div>${l.map(([c, t], i) => `<button type="button" class="pop-item" data-slash="${c}"${i === 0 ? ' aria-selected="true"' : ''}><span>${esc(t)}</span><code>${c}</code></button>`).join('')}`;
+    slashEl.innerHTML = `<div class="cmd-group">Type / for a command</div>${l.map(([c, t], i) => `<button type="button" class="pop-item" data-slash="${c}"${i === 0 ? ' aria-selected="true"' : ''}><span>${esc(t)}</span><code>${c}</code></button>`).join('')}`;
   };
   slashEl.addEventListener('mousedown', e => e.preventDefault());
   slashEl.addEventListener('click', e => { const b = e.target.closest('[data-slash]'); if (!b) return; ta.value = b.dataset.slash + ' '; hideSlash(); ta.focus(); drawRow(); });
@@ -251,7 +255,7 @@ export function composer(A, o) {
     ...(u ? [{ label: 'Account limit', icon: 'cpu', note: `${Math.round(u.used_percent)}% used`, more: true, run: () => limitMenu(at(c)) }] : []),
   ]; };
   const chatItems = () => { const m = curModel(), p = PERM[permission()], [tl, fo, li] = setItems('chat'); return [
-    { head: 'This chat.' },
+    { head: 'This chat' },
     { label: 'Model', icon: m?.out ? 'warn' : 'sparkle', note: (m?.name || 'None') + (m?.out ? ', signed out' : ''), more: true, run: () => modelMenu(at('chat')) },
     ...(m && !m.efforts ? [] : [{ label: 'How hard it thinks', icon: 'pulse', note: EFFORT_LABEL[effort()] || '', more: true, run: () => effortMenu(at('chat')) }]),
     { label: 'Permission', icon: p[0], note: p[1], more: true, run: () => permMenu(at('chat')) },
@@ -263,16 +267,16 @@ export function composer(A, o) {
       const [ts, mcp] = await Promise.all([A.h('/tools/toolsets', agent).catch(e => e), A.h('/mcp/servers', agent).catch(e => e)]);
       const no = x => x instanceof Error;
       if (no(ts) && no(mcp) && (ts.status === 403 || mcp.status === 403)) sets = { closed: true, list: [] };
-      else sets = { list: [...(no(ts) ? [] : (Array.isArray(ts) ? ts : ts.toolsets || []).filter(t => t.enabled !== false).map(t => ({ key: t.name, label: t.label || sentence(String(t.name).replace(/[_-]+/g, ' ')).replace(/\.$/, '') }))), ...(no(mcp) ? [] : (Array.isArray(mcp) ? mcp : mcp.servers || []).filter(Boolean).map(s => ({ key: 'mcp:' + (s.name || s.id), label: (s.label || s.name || s.id) + ' (MCP)' })))] };
+      else sets = { list: [...(no(ts) ? [] : (Array.isArray(ts) ? ts : ts.toolsets || []).filter(t => t.enabled !== false).map(t => ({ key: t.name, label: t.label || alone(String(t.name).replace(/[_-]+/g, ' ')).replace(/\.$/, '') }))), ...(no(mcp) ? [] : (Array.isArray(mcp) ? mcp : mcp.servers || []).filter(Boolean).map(s => ({ key: 'mcp:' + (s.name || s.id), label: (s.label || s.name || s.id) + ' (MCP)' })))] };
       if (!no(ts) || !no(mcp)) info.tools = sets;
     }
     if (!btn.isConnected) btn = at('plus');   // the row was drawn again while the tools loaded
-    const draw = q => sets.closed ? `<p class="cx-mnote">${esc(name)}'s tools are chosen by whoever manages it.</p>` : !sets.list.length ? `<p class="cx-mnote">No tools to pick on this AI box.</p>`
-      : sets.list.filter(t => !q || t.label.toLowerCase().includes(q)).map(t => `<label class="pop-item cx-chk"><input type="checkbox" data-k="${esc(t.key)}"${tools.some(x => x.key === t.key) ? ' checked' : ''}><span>${esc(t.label)}</span></label>`).join('') || `<p class="cx-mnote">No tool has that name.</p>`;
+    const draw = q => sets.closed ? `<p class="cx-mnote">${esc(name)}'s tools are chosen by whoever manages it</p>` : !sets.list.length ? `<p class="cx-mnote">No tools to pick on this AI box</p>`
+      : sets.list.filter(t => !q || t.label.toLowerCase().includes(q)).map(t => `<label class="pop-item cx-chk"><input type="checkbox" data-k="${esc(t.key)}"${tools.some(x => x.key === t.key) ? ' checked' : ''}><span>${esc(t.label)}</span></label>`).join('') || `<p class="cx-mnote">No tool has that name</p>`;
     menu(btn, `<div class="cx-msearch"><label class="search">${icon('search')}<input type="search" placeholder="Find a tool" aria-label="Find a tool" autofocus></label></div><div class="cx-mlist">${draw('')}</div>`, m => {
       m.querySelector('input[type=search]').addEventListener('input', e => { m.querySelector('.cx-mlist').innerHTML = draw(e.target.value.trim().toLowerCase()); });
       m.addEventListener('change', e => { const k = e.target.dataset.k; if (!k) return; const t = sets.list.find(x => x.key === k); tools = e.target.checked ? [...tools, t] : tools.filter(x => x.key !== k); store.set('aq3-tools:' + (o.sid() || 'new:' + agent), tools); drawAtts(); });
-    }, { width: 260, above: true, label: 'Tools for this chat.' });
+    }, { width: 260, above: true, label: 'Tools for this chat' });
   }
   async function folderMenu(btn) {
     let ws = info.ws;
@@ -281,15 +285,15 @@ export function composer(A, o) {
     const open = () => {
       if (!btn.isConnected) btn = at('plus');
       const cur = cwd()?.path || null;
-      const items = [{ head: `Where ${name} works.` }];
-      if (ws.error) items.push({ label: 'Could not read the folders.', sub: ws.error.message, icon: 'warn', disabled: true });
+      const items = [{ head: `Where ${name} works` }];
+      if (ws.error) items.push({ label: 'Could not read the folders', sub: ws.error.message, icon: 'warn', disabled: true });
       else {
         items.push({ label: 'Home', icon: 'folder', on: !cur || cur === ws.home, run: () => set(null) });
         for (const p of (ws.projects || []).filter(x => !x.archived)) { const path = p.primary_path || (p.folders || [])[0]; if (path) items.push({ label: p.name || path.split('/').pop(), icon: 'folder', on: cur === path, run: () => set({ name: p.name || path.split('/').pop(), path }) }); }
         for (const r of ws.repos || []) { const path = r.path || r; const nm = r.name || String(path).split('/').pop(); if (!items.some(x => x.label === nm)) items.push({ label: nm, icon: 'folder', on: cur === path, run: () => set({ name: nm, path }) }); }
       }
-      items.push({ label: 'Other path', icon: 'folder', run: async () => { const v = await A.prompt({ title: 'Work in another folder.', label: 'Folder on the AI box', value: cur || ws.home || '' }); if (v) set({ name: v.replace(/\/+$/, '').split('/').pop() || v, path: v }); } }, '-', { label: 'Rescan', icon: 'refresh', run: async () => { await load(true); open(); } });
-      listMenu(btn, items, { width: 260, above: true, label: 'Working folder.' });
+      items.push({ label: 'Other path', icon: 'folder', run: async () => { const v = await A.prompt({ title: 'Work in another folder', label: 'Folder on the AI box', value: cur || ws.home || '' }); if (v) set({ name: v.replace(/\/+$/, '').split('/').pop() || v, path: v }); } }, '-', { label: 'Rescan', icon: 'refresh', run: async () => { await load(true); open(); } });
+      listMenu(btn, items, { width: 260, above: true, label: 'Working folder' });
     };
     const set = v => { store.set('cwd:' + agent, v); drawRow(); if (o.sid()) A.toast(`New chats with ${name} start in ${v ? v.name : 'Home'}. This chat keeps its folder.`); };
     open();
@@ -308,23 +312,23 @@ export function composer(A, o) {
       }
       drawRow();
     } }));
-    menu(btn, `<p class="cx-mt">What ${esc(name)} may do alone.</p>${say(may ? `These two change ${esc(name)} everywhere, in every chat, channel and schedule.` : `Whoever manages ${esc(name)} chooses between these two.`)}${row(items[0], 0)}${row(items[1], 1)}<div class="pop-sep"></div>${say('This one changes only this chat.')}${row(items[2], 2)}`,
-      (m, close) => m.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { close(); items[+b.dataset.i].run(); } }), { role: 'menu', width: 320, above: true, alignLeft: false, label: `What ${name} may do alone.` });
+    menu(btn, `<p class="cx-mt">What ${esc(name)} may do alone</p>${say(may ? `These 2 change ${esc(name)} everywhere, in every chat, channel and schedule` : `Whoever manages ${esc(name)} chooses between these two`)}${row(items[0], 0)}${row(items[1], 1)}<div class="pop-sep"></div>${say('This one changes only this chat')}${row(items[2], 2)}`,
+      (m, close) => m.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { close(); items[+b.dataset.i].run(); } }), { role: 'menu', width: 320, above: true, alignLeft: false, label: `What ${name} may do alone` });
   }
   // how hard the model thinks, for this chat
-  const effPart = () => { const m = curModel(), cur = effort(); return m && !m.efforts ? '' : `<div class="cx-eff-p"><b>How hard ${esc(m ? m.name : 'the model')} thinks.</b><div class="seg cx-eff" role="tablist" aria-label="How hard it thinks">${effortsOf(m).map(v => `<button type="button" role="tab" data-e="${v}" aria-selected="${v === cur}">${EFFORT_LABEL[v]}</button>`).join('')}</div><small>Harder thinking takes longer and uses more of the account limit.</small></div>`; };
-  const allPart = () => { const m = curModel(), on = forAll(), what = esc(m ? m.name + effortWord() : ''); return !m || m.out ? '' : `<label class="cx-tog"><span class="two"><span>Use for every new chat.</span><small>${on ? `On, so ${esc(name)} starts each new chat of yours with ${what}.` : `Off, so only this chat changes. Turn it on and ${esc(name)} starts each new chat of yours with ${what}.`}</small></span><button class="sw" type="button" role="switch" aria-checked="${on}" data-x="all" aria-label="Use for every new chat"><i></i></button></label>`; };
+  const effPart = () => { const m = curModel(), cur = effort(); return m && !m.efforts ? '' : `<div class="cx-eff-p"><b>How hard ${esc(m ? m.name : 'the model')} thinks</b><div class="seg cx-eff" role="tablist" aria-label="How hard it thinks">${effortsOf(m).map(v => `<button type="button" role="tab" data-e="${v}" aria-selected="${v === cur}">${EFFORT_LABEL[v]}</button>`).join('')}</div><small>Harder thinking takes longer and uses more of the account limit</small></div>`; };
+  const allPart = () => { const m = curModel(), on = forAll(), what = esc(m ? m.name + effortWord() : ''); return !m || m.out ? '' : `<label class="cx-tog"><span class="two"><span>Use for every new chat</span><small>${on ? `On, so ${esc(name)} starts each new chat of yours with ${what}` : `Off, so only this chat changes. Turn it on and ${esc(name)} starts each new chat of yours with ${what}.`}</small></span><button class="sw" type="button" role="switch" aria-checked="${on}" data-x="all" aria-label="Use for every new chat"><i></i></button></label>`; };
   // the model, how hard it thinks, and whether new chats start with both: one menu, a sheet on a phone
   function modelMenu(btn) {
     const draw = q => {
       const l = (info.models || []).filter(m => !q || (m.name + ' ' + m.group).toLowerCase().includes(q));
-      if (!info.models) return `<p class="cx-mnote">${ring()} Loading the models.</p>`;
-      if (!l.length) return `<p class="cx-mnote">${q ? 'No model has that name.' : 'No model is signed in on this AI box.'}</p>`;
+      if (!info.models) return `<p class="cx-mnote">${ring()} Loading the models</p>`;
+      if (!l.length) return `<p class="cx-mnote">${q ? 'No model has that name' : 'No model is signed in on this AI box'}</p>`;
       let g = '', cur = curModel();
-      return l.map(m => m.out ? (m.group !== g ? `<div class="cmd-group cx-mgh">${brandLogo([m.provider, m.group, m.id], 16)}<span>${esc((g = m.group))}</span></div><a class="pop-item cx-mout" href="#/models">${icon('warn')}<span class="two"><span>Signed out. Sign in on AI accounts.</span><small>${esc(listWords(l.filter(x => x.group === m.group).map(x => x.name)))} come back after that.</small></span></a>` : '') : (m.group !== g ? `<div class="cmd-group cx-mgh">${brandLogo([m.provider, m.group, m.id], 16)}<span>${esc((g = m.group))}</span></div>` : '') + `<button type="button" class="pop-item cx-mi" data-m="${esc(m.provider + '|' + m.id)}"${is({ provider: cur?.provider, model: cur?.id }, m) ? ' aria-selected="true"' : ''}><span>${esc(m.name)}</span><small class="note-r">${esc(EFFORT_LABEL[!m.efforts ? 'none' : m === cur ? effort() : newEffort(m)] || '')}</small>${m === cur ? icon('check', 'on') : ''}</button>`).join('');
+      return l.map(m => m.out ? (m.group !== g ? `<div class="cmd-group cx-mgh">${brandLogo([m.provider, m.group, m.id], 16)}<span>${esc((g = m.group))}</span></div><a class="pop-item cx-mout" href="#/models">${icon('warn')}<span class="two"><span>Signed out. Sign in on AI accounts.</span><small>${esc(listWords(l.filter(x => x.group === m.group).map(x => x.name)))} come back after that</small></span></a>` : '') : (m.group !== g ? `<div class="cmd-group cx-mgh">${brandLogo([m.provider, m.group, m.id], 16)}<span>${esc((g = m.group))}</span></div>` : '') + `<button type="button" class="pop-item cx-mi" data-m="${esc(m.provider + '|' + m.id)}"${is({ provider: cur?.provider, model: cur?.id }, m) ? ' aria-selected="true"' : ''}><span>${esc(m.name)}</span><small class="note-r">${esc(EFFORT_LABEL[!m.efforts ? 'none' : m === cur ? effort() : newEffort(m)] || '')}</small>${m === cur ? icon('check', 'on') : ''}</button>`).join('');
     };
     const set = () => { const e = effPart(), a = allPart(); return (e ? '<div class="pop-sep"></div>' + e : '') + (a ? '<div class="pop-sep"></div>' + a : ''); };
-    menu(btn, `<p class="cx-mt">Model for this chat.</p><div class="cx-msearch"><label class="search">${icon('search')}<input type="search" placeholder="Find a model" aria-label="Find a model" autofocus></label></div><div class="cx-mlist cx-models">${draw('')}</div><div class="cx-mset">${set()}</div><div class="pop-sep"></div><button type="button" class="pop-item" data-x="refresh">${icon('refresh')}<span>Refresh models</span></button><a class="pop-item" href="#/models">${icon('plus')}<span>Sign in to more accounts</span></a>`, (m, close) => {
+    menu(btn, `<p class="cx-mt">Model for this chat</p><div class="cx-msearch"><label class="search">${icon('search')}<input type="search" placeholder="Find a model" aria-label="Find a model" autofocus></label></div><div class="cx-mlist cx-models">${draw('')}</div><div class="cx-mset">${set()}</div><div class="pop-sep"></div><button type="button" class="pop-item" data-x="refresh">${icon('refresh')}<span>Refresh models</span></button><a class="pop-item" href="#/models">${icon('plus')}<span>Sign in to more accounts</span></a>`, (m, close) => {
       const find = m.querySelector('input[type=search]'), list = m.querySelector('.cx-mlist');
       const again = () => { list.innerHTML = draw(find.value.trim().toLowerCase()); m.querySelector('.cx-mset').innerHTML = set(); };
       find.addEventListener('input', () => { list.innerHTML = draw(find.value.trim().toLowerCase()); });
@@ -332,7 +336,7 @@ export function composer(A, o) {
         const ef = e.target.closest('[data-e]');
         if (ef) { setEffort(ef.dataset.e); again(); m.querySelector(`[data-e="${ef.dataset.e}"]`)?.focus(); return; }   // the model's row and the switch name the same choice
         const b = e.target.closest('[data-m]');
-        if (b) { const [provider, ...id] = b.dataset.m.split('|'), all = forAll(); choose({ provider, model: id.join('|') }); close(); if (all) A.toast(`${name} starts your new chats with ${curModel()?.name || 'it'} too.`); return; }
+        if (b) { const [provider, ...id] = b.dataset.m.split('|'), all = forAll(); choose({ provider, model: id.join('|') }); close(); if (all) A.toast(`${name} starts your new chats with ${curModel()?.name || 'it'} too`); return; }
         if (e.target.closest('[data-x=all]')) {
           e.preventDefault(); const c = curModel(), v = { provider: c.provider, model: c.id, effort: effort() };
           store.set(ownKey(), v); setDef(forAll() ? null : v); again(); drawRow(); m.querySelector('[data-x=all]')?.focus(); return;
@@ -340,16 +344,16 @@ export function composer(A, o) {
         if (e.target.closest('[data-x=refresh]')) { forgetAgent(agent); const c = agentInfo(A, agent); info.models = null; again(); c.ready.then(() => { Object.assign(info, c); again(); drawRow(); }); }
         if (e.target.closest('a')) close();
       });
-    }, { width: 320, above: true, label: 'Model for this chat.', cls: 'cx-modelmenu' });
+    }, { width: 320, above: true, label: 'Model for this chat', cls: 'cx-modelmenu' });
   }
   function effortMenu(btn) {
-    menu(btn, effPart() || '<p class="cx-mnote">This model does not think before it answers.</p>', (el2, close) => el2.addEventListener('click', e => { const b = e.target.closest('[data-e]'); if (!b) return; setEffort(b.dataset.e); close(); }), { width: 360, above: true, label: 'How hard it thinks.' });
+    menu(btn, effPart() || '<p class="cx-mnote">This model does not think before it answers</p>', (el2, close) => el2.addEventListener('click', e => { const b = e.target.closest('[data-e]'); if (!b) return; setEffort(b.dataset.e); close(); }), { width: 360, above: true, label: 'How hard it thinks' });
   }
   function limitMenu(btn) {
     const u = info.usage, top = usageTop(); if (!u || !top) return;
     const resets = top.resets_at ? new Date(typeof top.resets_at === 'number' ? top.resets_at * (top.resets_at < 1e12 ? 1000 : 1) : top.resets_at) : null;
-    menu(btn, `<div class="cx-mcard"><div class="cx-limit-top">${fillRing(top.used_percent / 100, 32)}<span class="two"><span>${Math.round(top.used_percent)}% of ${esc(/week/i.test(top.label || '') ? 'this week' : String(top.label || 'the limit').toLowerCase())} used.</span><small>${esc(sentence([u.label + ' account', resets && isFinite(resets) ? 'Resets ' + resets.toLocaleString('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : ''].filter(Boolean).join('. ')))}</small></span></div>
-      ${(u.windows || []).filter(w => w.used_percent != null).map(w => meter(esc(sentence(/^\d/.test(w.label || '') ? 'This ' + w.label : w.label || 'Limit').replace(/\.$/, '')), Math.round(w.used_percent) + '%', '', w.used_percent / 100)).join('')}<p class="cx-mnote">Near 90% aqeelOS moves new chats to the next account in Models.</p></div>`, null, { width: 340, above: true, label: 'The account limit.' });
+    menu(btn, `<div class="cx-mcard"><div class="cx-limit-top">${fillRing(top.used_percent / 100, 32)}<span class="two"><span>${Math.round(top.used_percent)}% of ${esc(/week/i.test(top.label || '') ? 'this week' : String(top.label || 'the limit').toLowerCase())} used</span><small>${esc(alone([u.label + ' account', resets && isFinite(resets) ? 'Resets ' + resets.toLocaleString('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : ''].filter(Boolean).join('. ')))}</small></span></div>
+      ${(u.windows || []).filter(w => w.used_percent != null).map(w => meter(esc(alone(/^\d/.test(w.label || '') ? 'This ' + w.label : w.label || 'Limit').replace(/\.$/, '')), Math.round(w.used_percent) + '%', '', w.used_percent / 100)).join('')}<p class="cx-mnote">Near 90% aqeelOS moves new chats to the next account in Models</p></div>`, null, { width: 340, above: true, label: 'The account limit' });
   }
   // how much of the agent's memory this chat fills (board "R6 Thread Edit And Memory"): the server sums the chat the
   // agent still sees, about 4 characters a token, against the size where the engine shortens it. Out of the way under
@@ -359,7 +363,7 @@ export function composer(A, o) {
   function memMenu(btn) {
     const f = o.fill && o.fill(), v = memPct(); if (v == null) return;
     const tp = Math.min(100, Math.round(f.tools / f.limit * 100)), mp = Math.max(0, v - tp);
-    menu(btn, `<div class="cx-mcard"><div class="cx-limit-top">${fillRing(v / 100, 32)}<span class="two"><span>This chat fills about ${v}% of ${esc(name)}'s memory.</span><small>An estimate from the chat's length.</small></span></div>
+    menu(btn, `<div class="cx-mcard"><div class="cx-limit-top">${fillRing(v / 100, 32)}<span class="two"><span>This chat fills about ${v}% of ${esc(name)}'s memory</span><small>An estimate from the chat's length</small></span></div>
       ${meter('Messages', mp + '%', '', mp / 100)}${meter('Tool results', tp + '%', '', tp / 100)}
       <p class="cx-mnote">When it is full, ${esc(name)} sums up the oldest messages and keeps only the summary. Shorten it now, or start a new chat.</p>
       <div class="cx-mem-acts"><button class="btn btn-sm" type="button" data-m="short">Shorten it now</button><button class="btn btn-sm btn-ghost" type="button" data-m="new">New chat</button></div></div>`,
@@ -369,35 +373,35 @@ export function composer(A, o) {
   // a secret you send yourself (board "Send a secret"): what it is, its name in capitals, the value hidden
   function secret() {
     const kinds = ['API key', 'Password', 'Token', 'Other'];
-    dialog(`<h3>Send a secret.</h3><p>It goes to the AI box's key store for ${esc(name)}. The chat only shows its name.</p>
+    dialog(`<h3>Send a secret</h3><p>It goes to the AI box's key store for ${esc(name)}. The chat only shows its name.</p>
       <div class="form"><label class="field"><span>What is it</span><select class="input" name="kind">${kinds.map(k => `<option>${k}</option>`).join('')}</select></label>
       <label class="field"><span>Name</span><input class="input" name="name" autocomplete="off" spellcheck="false" placeholder="SLACK_BOT_TOKEN" autofocus><small class="card-note" data-hint>Capital letters and underscores. Agents ask for it by this name.</small></label>
-      <label class="field"><span>Value</span><span class="cx-pw"><input class="input" name="value" type="password" autocomplete="off" spellcheck="false" placeholder="Paste it here"><button class="icbtn" type="button" data-eye aria-label="Show the value" aria-pressed="false">${icon('eye')}</button></span><small class="card-note" data-eyehint hidden>Hidden again in 30 s.</small></label></div>
+      <label class="field"><span>Value</span><span class="cx-pw"><input class="input" name="value" type="password" autocomplete="off" spellcheck="false" placeholder="Paste it here"><button class="icbtn" type="button" data-eye aria-label="Show the value" aria-pressed="false">${icon('eye')}</button></span><small class="card-note" data-eyehint hidden>Hidden again in 30 s</small></label></div>
       <p class="signin-err" role="alert"></p>
       <div class="dialog-acts"><button class="btn btn-ghost" type="button" data-no>Cancel</button><button class="btn btn-dark" type="button" data-go>${icon('lock')}<span>Send Securely</span></button></div>`, (box, end) => {
       const nm = box.querySelector('[name=name]'), val = box.querySelector('[name=value]'), hint = box.querySelector('[data-hint]'), err = box.querySelector('.signin-err');
       let eyeT = 0;
       box.querySelector('[data-eye]').addEventListener('click', e => { const b = e.currentTarget, on = val.type === 'password'; val.type = on ? 'text' : 'password'; b.setAttribute('aria-pressed', on); box.querySelector('[data-eyehint]').hidden = !on; clearTimeout(eyeT); if (on) eyeT = setTimeout(() => { val.type = 'password'; b.setAttribute('aria-pressed', 'false'); box.querySelector('[data-eyehint]').hidden = true; }, 30000); });
       const okName = () => /^[A-Z][A-Z0-9_]{1,63}$/.test(nm.value.trim());
-      nm.addEventListener('input', () => { const bad = nm.value && !okName(); nm.classList.toggle('bad', !!bad); hint.classList.toggle('neg', !!bad); hint.textContent = bad ? 'Use capital letters and underscores, for example SLACK_TOKEN.' : 'Capital letters and underscores. Agents ask for it by this name.'; });
+      nm.addEventListener('input', () => { const bad = nm.value && !okName(); nm.classList.toggle('bad', !!bad); hint.classList.toggle('neg', !!bad); hint.textContent = bad ? 'Use capital letters and underscores, for example SLACK_TOKEN' : 'Capital letters and underscores. Agents ask for it by this name.'; });
       box.querySelector('[data-go]').addEventListener('click', async e => {
         err.textContent = '';
         if (!okName()) { nm.dispatchEvent(new Event('input')); nm.classList.add('bad'); nm.focus(); return; }
-        if (!val.value) { err.textContent = 'Paste the value first.'; val.focus(); return; }
+        if (!val.value) { err.textContent = 'Paste the value first'; val.focus(); return; }
         const r = await A.act(e.currentTarget, () => A.ui('/secrets/give', { body: { agent, label: box.querySelector('[name=kind]').value + ' ' + nm.value.trim(), name: nm.value.trim(), value: val.value } }));
         if (!r) return;
         val.value = ''; end();
         A.toast('Sent securely. Stored as ' + (r.name || nm.value.trim()) + '.');
         if (r.message) o.onTell && o.onTell(r.message);
       });
-    }, { label: 'Send a secret.' });
+    }, { label: 'Send a secret' });
   }
   // dictation: recorded here, written out on the AI box (voice.js); at most 5 minutes
   async function dictate() {
     if (dict) return;
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-    catch (e) { A.toast(e.name === 'NotAllowedError' ? 'The microphone is blocked. Allow it in the browser’s site settings.' : 'No microphone found.', 'neg'); return; }
+    catch (e) { A.toast(e.name === 'NotAllowedError' ? 'The microphone is blocked. Allow it in the browser’s site settings.' : 'No microphone found', 'neg'); return; }
     const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported?.(t)) || '';
     const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined), chunks = [];
     rec.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
@@ -408,14 +412,14 @@ export function composer(A, o) {
       if (was.cancel) return;
       const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
       if (blob.size < 1500) { A.toast('It heard nothing. Try again.', 'neg'); return; }
-      A.toast('Writing out what you said.');
+      A.toast('Writing out what you said');
       try {
         const data_url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
         const r = await A.h('/audio/transcribe', 'default', { body: { data_url, mime_type: blob.type.split(';')[0] } });
         const t = String(r?.transcript || '').trim();
         if (!t) { A.toast('It caught no words. Try again closer to the microphone.', 'neg'); return; }
         ta.value = (ta.value ? ta.value.replace(/\s*$/, ' ') : '') + t; saveDraft(); grow(); drawRow(); ta.focus();
-      } catch (e) { A.toast('Could not write it out: ' + (e.message || 'the AI box did not answer.'), 'neg'); }
+      } catch (e) { A.toast('Could not write it out: ' + (e.message || 'the AI box did not answer'), 'neg'); }
     };
     rec.start(1000);
     dict.timer = setInterval(() => { const d = crow.querySelector('[data-dt]'); if (d && dict) d.textContent = clockDur(Date.now() - dict.t0); if (dict && Date.now() - dict.t0 > 5 * 60e3) rec.stop(); }, 500);
@@ -428,8 +432,9 @@ export function composer(A, o) {
     if (b) {
       const c = b.dataset.c;
       if (c === 'send') send();
-      else if (c === 'plus') listMenu(b, plusItems(), { width: 264, above: true, label: 'Add files and more.' });
-      else if (c === 'chat') listMenu(b, chatItems(), { width: 300, above: true, label: 'This chat.' });
+      else if (c === 'stop') { b.disabled = true; o.onStop(); }
+      else if (c === 'plus') listMenu(b, plusItems(), { width: 264, above: true, label: 'Add files and more' });
+      else if (c === 'chat') listMenu(b, chatItems(), { width: 300, above: true, label: 'This chat' });
       else if (c === 'dict-cancel') { if (dict) { dict.cancel = true; dict.rec.stop(); } }
       else if (c === 'dict-done') { if (dict) dict.rec.stop(); }
       else if (c === 'perm') permMenu(b);
@@ -461,6 +466,7 @@ export function composer(A, o) {
   const wide = matchMedia('(max-width: 640px)'), turned = () => drawRow(); wide.addEventListener('change', turned);
   info.ready.then(() => { if (el.isConnected) drawRow(); });
   grow(); drawRow(); drawAtts(); drawQueue();
+  ready = true;
   return {
     el,
     update() { drawRow(); drawAtts(); drawQueue(); },

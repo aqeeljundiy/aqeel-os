@@ -11,7 +11,7 @@ const src = f => readFileSync(path.join(pages, f), 'utf8');
 
 test('plugins at 375: the name column gives way and the row menu is a 44 px tap', () => {
   const css = src('abilities.css');
-  assert.match(css, /@container tbl \(max-width: 560px\) \{[^}]*\.pl-tbl td:has\(> \.two\) \{ min-width: 0; \}/);
+  assert.match(css, /@container tbl \(max-width: 560px\) \{[^}]*\.pl-tbl td:has\(> \.with-pic\) \{ min-width: 0; \}/);
   assert.match(css, /\.pl-tbl td:last-child \.icbtn \{ width: 44px; height: 44px; \}/);
 });
 
@@ -81,7 +81,7 @@ test('code: one tab set at every width, no lone All apps link, the cards side by
   assert.doesNotMatch(js, /cd-sw|sideFoot/);
   // 23 Dec 2026: the approved boards "Agents" put the heading above the tab row on every Code tab, so top() draws both, in that order
   assert.match(js, /const top = \(tabs, [^)]*\) =>[^\n]*head\([^\n]*tabs/);
-  assert.match(js, /top\(tabs, 'Code opens only in the aqeelOS app\.'/);
-  assert.match(js, /el\.innerHTML = top\(tabs, 'Code on this computer\.'\) \+ `<div class="cd-build">/);
+  assert.match(js, /top\(tabs, 'Code opens in the aqeelOS app'/);
+  assert.match(js, /el\.innerHTML = top\(tabs, 'Code on this computer'\) \+ `<div class="cd-build">/);
   assert.match(src('code.css'), /\.cd-pair \{ display: grid;[^}]*align-items: stretch;/);
 });

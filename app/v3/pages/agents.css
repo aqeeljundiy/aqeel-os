@@ -64,7 +64,8 @@ html.dark .ag-cmd .btn { background: #0000001a; }
 .ag-choice:has(input:checked) { box-shadow: 0 0 0 2px var(--blue); background: #0158cb08; }
 .ag-choice:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
 .ag-choice.off { opacity: .55; cursor: default; }
-.ag-choice .two > span:first-child { font-size: 13px; font-weight: 500; }
+.ag-choice .two > span:first-child { font-size: 14px; font-weight: 500; }
+@media (max-width: 640px) { .ag-choice .two > span:first-child { font-size: 15px; } }
 .ag-choice .two small { white-space: normal; line-height: 1.45; }
 .ag-radio { width: 16px; height: 16px; margin-top: 1px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ring2); background: var(--card); transition: box-shadow .15s; }
 .ag-choice:has(input:checked) .ag-radio { box-shadow: inset 0 0 0 5px var(--blue); }
@@ -74,7 +75,8 @@ html.dark .ag-cmd .btn { background: #0000001a; }
 .ag-photo img:not(.ag-emo) { width: 100%; height: 100%; object-fit: cover; }
 .ag-photo .ic { width: 20px; height: 20px; }
 .ag-photo:has(> .av.pic) { border-radius: var(--r-card); background: none; } /* round 5: a drawn picture keeps its rounded square */
-.ag-photo-row > .two > span:first-child { font-size: 13px; font-weight: 500; }
+.ag-photo-row > .two > span:first-child { font-size: 14px; font-weight: 500; }
+@media (max-width: 640px) { .ag-photo-row > .two > span:first-child { font-size: 15px; } }
 .ag-photo-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; overflow: visible !important; }
 .ag-k { color: var(--ink3); }
 .ag-pair { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -107,7 +109,7 @@ select.input { padding-right: 28px; }
 .ag-prof { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
 .ag-prof-t { min-width: 0; flex: 1; }
 .ag-prof-n { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ag-prof-n h2 { font-size: 24px; line-height: 1.3; letter-spacing: -.01em; }
+.ag-prof-n h2 { font-size: 22px; font-weight: 600; line-height: 28px; letter-spacing: -.012em; }
 .ag-prof-t p { margin-top: 2px; font-size: 13px; color: var(--ink3); }
 .ag-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin-bottom: 20px; overflow-x: auto; scrollbar-width: none; }
 .page > .ag-tabs + * { margin-top: 0; }
@@ -265,7 +267,7 @@ select.input { padding-right: 28px; }
   .ag-steps .ag-step span { display: none; }
   .ag-step.on span { display: inline; }
   .ag-pair, .ag-ba { grid-template-columns: minmax(0, 1fr); }
-  .ag-prof-n h2 { font-size: 20px; }
+  .ag-prof-n h2 { font-size: 20px; line-height: 26px; }
   .ag-tabs { gap: 16px; margin: 0 -16px 16px; padding: 0 16px; }
   .ag-tabs > a { height: 44px; }
   .ag-add { height: 44px; }
@@ -372,8 +374,7 @@ select.input { padding-right: 28px; }
 .ag-all .rows > .r { gap: 12px; min-height: 52px; padding: 8px 12px 8px 16px; }
 .ag-all .r > .ic { flex: none; width: 16px; height: 16px; color: var(--ink3); }
 .ag-all .r > .chev { width: 14px; height: 14px; }
-.ag-all .two > span { font-size: 12px; color: var(--ink3); }
-.ag-all .two > small { font-size: 13px; line-height: 18px; color: var(--ink); white-space: normal; }
+.ag-all .two > small { font-size: 13px; line-height: 18px; color: var(--ink2); white-space: normal; }
 .ag-all .cau .two > small { color: var(--cau); }
 @container page (max-width: 860px) { .ag-tab.ag-split { grid-template-columns: minmax(0, 1fr); } .ag-split > .ag-all { order: -1; } }
 /* menus as wide as their longest line, so none is cut */
@@ -392,8 +393,6 @@ select.input { padding-right: 28px; }
   .ag-tabs.more-l { mask-image: linear-gradient(90deg, transparent, #000 40px); }
   .ag-tabs.more-l.more-r { mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
   .ag-all .rows > .r { min-height: 60px; }
-  .ag-all .two > span { font-size: 13px; }
-  .ag-all .two > small { font-size: 14px; line-height: 20px; }
   .ag-own > code { padding: 12px; font-size: 13px; }
 }
 
