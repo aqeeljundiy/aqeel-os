@@ -12,7 +12,10 @@ import { brandLogo } from '../cues.js';
 import { esc, words, listWords } from '../fmt.js';
 import { head, card, tag, btn, empty, toggle, skLines, skHead, failBox } from '../ui.js';
 import { each } from './lib.js';
-import { mname, mid, learn, sources as sources0, sentenceName, routeKey } from './models.js';
+import { needCard } from './needs.js';
+import { addAccount } from './models-add.js';
+import { titleCase } from './abilities-kit.js';
+import { mname, mid, learn, sources as sources0, sentenceName, routeKey, badTitle, isKey, repairBtn, showTab } from './models.js';
 
 const EFF = [['none', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high']];
 const effName = e => (EFF.find(x => x[0] === e) || [, { minimal: 'Minimal', max: 'Max', ultra: 'Ultra' }[e] || 'Medium'])[1];
@@ -53,7 +56,7 @@ const patchConfig = async (A, fn, agent) => { const c = await A.h('/config', age
 export async function agentsTab({ A, r, el, tabs }) {
   const sources = d => sources0(d, [], A.me);
   A.bar('');
-  el.innerHTML = tabs + skHead() + `<div class="wide-l"><div class="stack"><div class="card">${skLines(7)}</div><div class="two-col"><div class="card">${skLines(4)}</div><div class="card">${skLines(4)}</div></div></div><div class="stack"><div class="card">${skLines(5)}</div></div></div>`;
+  el.innerHTML = skHead() + tabs + `<div class="wide-l"><div class="stack"><div class="card">${skLines(7)}</div><div class="two-col"><div class="card">${skLines(4)}</div><div class="card">${skLines(4)}</div></div></div><div class="stack"><div class="card">${skLines(5)}</div></div></div>`;
   let opts, infos, cfgs, aux, acc, cfg0;
   const load = async () => {
     try {
@@ -76,7 +79,7 @@ export async function agentsTab({ A, r, el, tabs }) {
       <span class="md-c" data-l="Model">${i.model ? pickBtn(`data-am="${esc(n)}"`, mname(i.model), '@' + i.model) : '<span class="md-muted">Could not be read.</span>'}</span>
       <span class="md-c" data-l="Effort">${i.model && !thinks(i.model) ? '<span>Off</span>' : pickBtn(`data-ae="${esc(n)}"`, effName((c.agent?.reasoning_overrides || {})[i.model] ? (o => typeof o === 'object' ? o.effort : o)(c.agent.reasoning_overrides[i.model]) : c.agent?.reasoning_effort || 'medium'))}</span>
       <span class="md-c" data-l="Accounts">${acc ? modeTag(n) : ''}</span></div>`; }).join('');
-    const agCard = card('Each agent’s model.', `<div class="md-ags"><div class="md-ag md-ag-h"><span>Agent</span><span>Model</span><span>Effort</span><span>Accounts</span></div>${rows}</div>`, { flush: true, foot: '<span>Effort is how long it thinks before answering. More effort costs more.</span>' });
+    const agCard = card('Each agent’s model.', `<p class="md-line">Effort is how long it thinks before answering. More effort costs more.</p><div class="md-ags"><div class="md-ag md-ag-h"><span>Agent</span><span>Model</span><span>Effort</span><span>Accounts</span></div>${rows}</div>`, { flush: true });
     // the default effort per model (the main agent's config): a model with none of its own uses the agent's effort
     const ov = cfg0.agent?.reasoning_overrides || {};
     const allModels = [...new Set(provs.flatMap(p => (p.models || []).map(mid)))];
@@ -92,15 +95,21 @@ export async function agentsTab({ A, r, el, tabs }) {
           : tasks.map(t => `<div class="md-r md-r2"><span class="md-k">${esc(auxName(t))}</span><div class="md-v">${pickBtn(`data-aux="${esc(t.task)}"`, pinned(t) ? mname(t.model) : 'Automatic', pinned(t) ? '@' + t.model : '')}</div></div>`).join('')}
       </div>` : empty('No helper jobs.', 'The engine did not list any helper jobs.', 'cpu'), { right: tasks.some(pinned) ? '<button class="txtbtn" type="button" data-act="md-aux-reset">Reset</button>' : '' });
     // which account each agent uses, for the agent picked on the left
+    // an account agents are on that cannot answer stands on top, with every way out; the card below then leaves those out
+    const stuck = src.filter(s => !s.ok && A.agents.some(n => routeKey(acc, n) === s.key)), pickOn = src.find(s => s.key === routeKey(acc, pick)), lifted = !!pickOn && stuck.includes(pickOn);
     const accCard = acc ? (() => {
-      const n = pick, m = modeOf(main, acc.orders?.[n]), on = src.find(s => s.key === routeKey(acc, n));
+      const n = pick, m = modeOf(main, acc.orders?.[n]), on = pickOn;
       return card(esc(A.agentName(n)) + '.', `<div class="seg md-modes" role="tablist" aria-label="Which accounts ${esc(A.agentName(n))} uses">${MODES.map(([k, l]) => `<button type="button" role="tab" data-mode="${k}" aria-selected="${k === m}">${l}</button>`).join('')}</div>
         <dl class="md-dl">${MODES.map(([k, l]) => `<div><dt>${l}.</dt><dd>${esc(modeHelp(src, main)[k])}</dd></div>`).join('')}</dl>
-        <p class="md-now">${on && !on.ok ? `${esc(A.agentName(n))} is set to ${esc(sentenceName(on.name))}, but that account is signed out. Sign it in again on AI accounts, or move ${esc(A.agentName(n))} now.` : on ? `${esc(A.agentName(n))} is on ${esc(sentenceName(on.name))}${route[n]?.model ? ' with ' + esc(mname(route[n].model)) : ''} now.` : `${esc(A.agentName(n))} is not on an account yet.`}</p>
-        <div class="md-acts">${btn('Move It Now', { act: 'md-move', cls: 'btn-sm' })}<button class="txtbtn" type="button" data-act="md-several">Set Several Agents</button></div>`, { cls: 'md-which' });
+        ${lifted ? '' : `<p class="md-now">${on && !on.ok ? `${esc(A.agentName(n))} is set to ${esc(sentenceName(on.name))}, but that account is signed out. Sign it in again on AI accounts, or move ${esc(A.agentName(n))} now.` : on ? `${esc(A.agentName(n))} is on ${esc(sentenceName(on.name))}${route[n]?.model ? ' with ' + esc(mname(route[n].model)) : ''} now.` : `${esc(A.agentName(n))} is not on an account yet.`}</p>
+        <div class="md-acts">${btn('Move It Now', { act: 'md-move', cls: 'btn-sm' })}<button class="txtbtn" type="button" data-act="md-several">Set Several Agents</button></div>`}`, { cls: 'md-which' });
     })() : '';
-    el.innerHTML = tabs + head('Each agent has its model, its effort and its accounts.', 'A chat can still pick another model for itself. Helper models do the small jobs, such as chat titles and summaries.')
-      + `<div class="wide-l md-grid"><div class="stack">${agCard}<div class="two-col">${effCard}${auxCard}</div></div><div class="stack"><p class="md-cap">Which account each agent uses.</p>${accCard || card('Accounts.', '<p class="md-why">The accounts could not be read right now.</p>')}</div></div>`;
+    const need = needCard(stuck.map((s, i) => ({ tone: 'neg', title: stuck.length === 1 && !isKey(s) ? 'Agents that use it cannot answer until you sign in.' : stuck.length === 1 ? 'Agents that use it cannot answer until you replace its key.' : badTitle(s),
+      text: `${stuck.length === 1 ? `The account is ${sentenceName(s.name)}.` : 'Agents that use it cannot answer.'} You can also move agents to another account.`,
+      acts: (s === pickOn ? btn('Set Several Agents', { kind: 'ghost', act: 'md-several' }) + btn(`Move ${titleCase(A.agentName(pick))}`, { act: 'md-move' }) : '') + repairBtn(s, i === 0) })));
+    el.innerHTML = head(esc(!stuck.length ? 'Each agent has its model, its effort and its accounts.' : stuck.length === 1 ? badTitle(stuck[0]) : `${words(stuck.length)} AI accounts need you.`), 'A chat can still pick another model for itself. Helper models do the small jobs, such as chat titles and summaries.') + tabs + need
+      + `<div class="wide-l"><div class="stack">${agCard}<div class="two-col md-two">${effCard}${auxCard}</div></div><div class="stack"><p class="md-cap">Which account each agent uses.</p>${accCard || card('Accounts.', '<p class="md-why">The accounts could not be read right now.</p>')}</div></div>`;
+    showTab(el);
   };
   draw();
   const again = async () => { if (await load()) draw(); };
@@ -140,7 +149,8 @@ export async function agentsTab({ A, r, el, tabs }) {
     const md = e.target.closest('[data-acc]'); if (md) { pick = md.dataset.acc; draw(); if (A.phone()) el.querySelector('.md-which')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     const mo = e.target.closest('[data-mode]'); if (mo) { setMode(pick, mo.dataset.mode); return; }
     if (e.target.closest('[data-act="md-move"]')) { moveNow(e.target.closest('[data-act="md-move"]'), pick); return; }
-    if (e.target.closest('[data-act="md-several"]')) { several(); }
+    if (e.target.closest('[data-act="md-several"]')) { several(); return; }
+    const re = e.target.closest('[data-act="md-re"]'); if (re) { const s = sources(acc).find(x => x.key === re.dataset.key); if (s) addAccount(A, { again: s, done: again }); }
   });
 
   // Important work or Routine work save at once; Custom opens the list of accounts with switches
@@ -192,7 +202,7 @@ export async function agentsTab({ A, r, el, tabs }) {
 // ------------------------------------------------------------------ Pictures and teams
 export async function picturesTab({ A, r, el, tabs }) {
   A.bar('');
-  el.innerHTML = tabs + skHead() + `<div class="stack"><div class="card">${skLines(2)}</div><div class="card">${skLines(4)}</div></div>`;
+  el.innerHTML = skHead() + tabs + `<div class="stack"><div class="card">${skLines(2)}</div><div class="card">${skLines(4)}</div></div>`;
   let img, cfg, opts;
   const load = async () => {
     try { [img, cfg, opts] = await Promise.all([A.h('/tools/toolsets/image_gen/config').catch(() => null), A.h('/config'), A.g('/api/model/options').catch(() => ({ providers: [] }))]); }
@@ -207,11 +217,12 @@ export async function picturesTab({ A, r, el, tabs }) {
   const draw = () => {
     const ms = makers(), now = ms.find(x => x.active), ts = teams(), def = cfg.moa?.default_preset;
     const picCard = card('Who makes pictures.', `<div class="md-rows"><div class="md-r"><span class="md-k">Pictures</span><div class="md-v md-inline">${now ? brandLogo([now.id, now.name], 32, 'image') : ''}<span class="two"><span>${now ? esc(now.name) + '.' : img ? 'Nobody makes pictures yet.' : 'The picture settings could not be read.'}</span><small>${now ? 'Agents ask it when a chat needs a picture.' : 'Pick who makes them, and agents can answer with pictures.'}</small></span>${img ? btn('Change', { act: 'md-pic', cls: 'btn-sm', attrs: 'aria-haspopup="menu"' }) : ''}</div></div></div>`);
-    const teamCard = card('Team of models.', ts.length ? `<div class="md-teams">${ts.map(([id, t]) => `<div class="md-team">${brandLogo('', 32, 'users')}<span class="two"><span>${esc(sentenceName(t.name || id))}.</span><small>${esc(teamLine(t))}</small></span><span class="md-team-a">${id === def ? tag('Default', 'blue') : ''}<button class="btn btn-sm" type="button" data-edit="${esc(id)}">Edit</button><button class="txtbtn" type="button" data-del="${esc(id)}">Delete</button></span></div>`).join('')}</div>`
+    const teamCard = card(ts.length > 1 ? 'Teams of models.' : 'Team of models.', ts.length ? `<div class="md-teams">${ts.map(([id, t]) => `<div class="md-team">${brandLogo('', 32, 'users')}<span class="two"><span>${esc(sentenceName(t.name || id))}.</span><small>${esc(teamLine(t))}</small></span><span class="md-team-a">${id === def ? tag('Default', 'blue') : ''}<button class="btn btn-sm" type="button" data-edit="${esc(id)}">Edit</button><button class="txtbtn neg" type="button" data-del="${esc(id)}">Delete</button></span></div>`).join('')}</div>`
       : empty('No team of models yet.', 'Make one when a question needs more than one model.', 'users', '', btn('New Team', { act: 'md-team-new', cls: 'btn-sm' })), { flush: true, right: ts.length ? `<button class="btn btn-sm" type="button" data-act="md-team-new">${icon('plus')}<span>New Team</span></button>` : '', foot: ts.length ? '<span>A team costs what all its models cost together.</span>' : '' });
     const n = ts.length;
-    el.innerHTML = tabs + head(`${now ? 'One model makes pictures' : 'No model makes pictures yet'}, and ${n ? wordsTeams(n) : 'no team of models'} ${n === 1 ? 'answers' : 'answer'} hard questions.`, 'Pictures are separate from chat. In a team, several models answer and one of them writes the final answer. A chat picks a team the same way it picks a model.')
+    el.innerHTML = head(`${now ? 'One model makes pictures' : 'No model makes pictures yet'}, and ${n ? wordsTeams(n) : 'no team of models'} ${n > 1 ? 'answer' : 'answers'} hard questions.`, 'Pictures are separate from chat. In a team, several models answer and one of them writes the final answer. A chat picks a team the same way it picks a model.') + tabs
       + `<div class="stack">${picCard}${teamCard}</div>`;
+    showTab(el);
   };
   const wordsTeams = n => (n === 1 ? 'one team of models' : words(n).toLowerCase() + ' teams of models');
   draw();

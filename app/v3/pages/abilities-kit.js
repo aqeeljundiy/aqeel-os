@@ -5,6 +5,7 @@ import { icon } from '../icons.js';
 import { brandLogo } from '../cues.js';
 import { esc, toneOf } from '../fmt.js';
 import { tag } from '../ui.js';
+import { dot } from './lib.js';
 
 // tabs that are addresses: [[href, label, n]]; the current one has aria-current
 export const linkTabs = (items, on, label = 'Views', cls = '') => `<nav class="seg seg-nav${cls ? ' ' + cls : ''}" aria-label="${esc(label)}">${items.map(([h, l, n]) => `<a href="${esc(h)}"${h === on ? ' aria-current="page"' : ''}>${esc(l)}${n != null ? `<span class="cnt">${n}</span>` : ''}</a>`).join('')}</nav>`;
@@ -139,3 +140,21 @@ export const friendly = s => {
 export const nameWithSlug = s => { const f = friendly(s), p = plainName(s); return esc(f) + (f !== p ? ` <small class="ab-slug">${esc(p)}</small>` : ''); };
 // who has it, said one way on every Abilities page: users = [{id, level}] (level "off" means not using it)
 export const sharedWord = (A, users, total) => { const u = (users || []).filter(y => y.level !== 'off'); return !u.length ? 'Nobody' : u.length === total && u.length > 1 ? 'Everyone' : u.length === 1 ? `Only ${A.agentName(u[0].id)}` : u.length > 2 ? `${u.length} agents` : u.map(y => A.agentName(y.id)).join(', '); };
+
+// signing in to an app on its own page. A tab opened after waiting is blocked as a pop-up, so it opens on the click and
+// gets its address when the server answers. x: { agent, name, label, tab } (tab: one the caller opened already)
+export async function startSignIn(A, b, x, done) {
+  const w = x.tab !== undefined ? x.tab : window.open('about:blank', '_blank');
+  const j = await A.act(b, () => A.ui('/mcp/start-signin', { body: { agent: x.agent, name: x.name } }));
+  const url = String(j?.authorization_url || j?.auth_url || j?.url || '').trim();
+  if (!/^https?:\/\//i.test(url)) { w?.close(); if (j) A.toast(dot(j.error || 'The app did not give a sign-in page. Try again in a minute'), 'neg'); return; }
+  if (w) { w.opener = null; w.location.href = url; } else A.toast('Your browser blocked the sign-in page.', 'neg', { label: 'Open It', run: () => window.open(url, '_blank', 'noopener') });
+  if (w) A.toast(`Finish on ${x.label}’s page, then come back.`);
+  const id = j.flow_id || j.id, here = location.hash;
+  for (let i = 0; i < 150 && id && location.hash === here; i++) {
+    await new Promise(r => setTimeout(r, 2000));
+    const s = await A.h('/mcp/oauth/flows/' + encodeURIComponent(id), x.agent, { fresh: true }).catch(() => ({})), st = String(s.status || '');
+    if (/complete|success|done|approved/.test(st)) { A.toast(`Signed in to ${x.label}.`); return done && done(); }
+    if (/fail|error|expired|cancel/.test(st)) return A.toast(`The sign-in did not finish. ${s.error ? dot(s.error) + ' ' : ''}Try again.`, 'neg');
+  }
+}

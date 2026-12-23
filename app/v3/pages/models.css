@@ -1,7 +1,6 @@
 /* Models (boards "Models Accounts", "Limits", "Add Account", "Agents", "Pictures"): in-page tabs, the Priority list,
    label-and-control rows, account limit cards, the agents' table, teams, and the add-account panel. */
-.md-tabs { margin-bottom: 20px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-.page > .md-tabs + * { margin-top: 0; }
+.md-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; } /* under the title since 23 Dec 2026 */
 .md-lock { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 0 0 16px; }
 .md-cap { font-size: 12px; color: var(--ink3); margin: 0; }
 .md-why { font-size: 13px; color: var(--ink2); line-height: 1.5; margin: 0; }
@@ -140,11 +139,11 @@ label.md-pick-r > span { flex: 1; }
 .md-trouble { margin: 0; }
 .md-trouble .btn { color: var(--ink); }
 
-@container page (max-width: 1100px) { .md-row { grid-template-columns: 16px 16px minmax(0, 1fr) auto 96px 32px; } .md-row .md-st { display: none; } }
+@container page (max-width: 1100px) { .md-row { grid-template-columns: 16px 16px minmax(0, 1fr) auto 96px 32px; } }
 @media (max-width: 640px) {
   .md-tabs { width: 100%; display: flex; }
   .md-tabs a { flex: 1 0 auto; justify-content: center; padding: 0 8px; }
-  .md-row { grid-template-columns: 16px minmax(0, 1fr) 44px; grid-template-areas: "n name more" ". model model" ". use use"; row-gap: 8px; padding: 12px 16px; }
+  .md-row { grid-template-columns: 16px minmax(0, 1fr) 44px; grid-template-areas: "n name more" ". st st" ". model model" ". use use"; row-gap: 8px; padding: 12px 16px; }
   .md-grp .md-row { padding-left: 16px; }
   .md-row .md-grip { display: none; }
   .md-row .md-n { grid-area: n; }
@@ -152,7 +151,7 @@ label.md-pick-r > span { flex: 1; }
   .md-row .md-mbtn { grid-area: model; justify-self: start; height: 44px; }
   .md-row > span:nth-child(4):empty { display: none; }
   .md-row .md-use { grid-area: use; }
-  .md-row .md-st { display: none; }
+  .md-row .md-st { grid-area: st; justify-self: start; }
   .md-row .icbtn { grid-area: more; }
   .md-pool { flex-wrap: wrap; }
   .md-pool .md-grip { display: none; }
@@ -213,3 +212,40 @@ label.md-pick-r > span { flex: 1; }
 .md-v > span.chl, .md-inline > span.chl { flex: none; padding-top: 0; }
 .md-chip > .chl { margin-left: -4px; }
 @media (max-width: 640px) { .md-team > .chl ~ .md-team-a { padding-left: 48px; } }
+
+/* ---- new version (boards "Abilities and Models", 23 Dec 2026) ---- */
+.md-row .md-st { margin: 0; }
+@media (min-width: 641px) { .md-row { grid-template-columns: 16px 16px minmax(0, 1fr) auto 104px 96px 32px; } }
+.md-name .two small, .md-acct-h .two small { overflow-wrap: anywhere; white-space: normal; }
+.md-acct:not(:has(> .md-acct-h ~ *)) .md-acct-h { margin-bottom: 0; }
+.md-line { margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 20px; color: var(--ink2); }
+.md-steps + .md-open { display: inline-flex; margin: 0 0 16px; }
+.md-st:empty + .md-why { margin-top: 12px; }
+/* Cancel stands next to the button that does it, and Back (when there is one) alone on the left */
+.drawer-foot > [data-close]:has(+ :is(#mdGo, #mdNext)) { margin-left: auto; }
+.wide-l > .stack > .md-cap { margin-bottom: -8px; }
+@media (min-width: 641px) {
+  .md-ag { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, .9fr); }
+  .md-two { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .md-two .md-k { white-space: nowrap; }
+}
+@media (max-width: 640px) {
+  .md-tabs a { flex: 1 0 auto; }
+  /* three ways out: the repair on its own line, the two others share the next */
+  .nd-card .nd-acts:has(> :nth-child(3)) { flex-wrap: wrap; }
+  .nd-card .nd-acts:has(> :nth-child(3)) > .btn-dark { flex: 1 1 100%; }
+  /* the limits follow Priority: both are about the same accounts */
+  .md-grid > .stack { display: contents; }
+  .md-grid > .stack:first-child > .card { order: 3; }
+  .md-grid > .stack:first-child > .card:first-child { order: 1; }
+  .md-grid > .stack:last-child > * { order: 2; }
+  .md-pool { padding: 12px 16px; }
+  .md-pool-t { flex: 1 1 calc(100% - 40px); }
+  .md-ag { align-items: start; }
+  .md-ag .md-c { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .md-ag .md-c::before { content: attr(data-l); font-size: 12px; line-height: 16px; color: var(--ink2); }
+  .md-ag .md-mbtn { width: 100%; justify-content: flex-start; }
+  .md-ag .md-mbtn > .ic:last-child, .md-ag .md-mbtn > svg:last-child { margin-left: auto; }
+  .md-steps + .md-open { display: flex; height: 44px; justify-content: center; }
+  .card-head .btn, .card-head .txtbtn { min-height: 44px; }
+}

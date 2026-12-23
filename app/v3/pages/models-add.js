@@ -13,6 +13,8 @@ import { empty, skLines } from '../ui.js';
 
 const NAMES = { claude: 'Claude, by Anthropic', 'openai-codex': 'ChatGPT, by OpenAI', 'antigravity-subscription': 'Gemini, by Google', 'openai-api': 'OpenAI API', anthropic: 'Anthropic API', gemini: 'Gemini API', xai: 'xAI', deepseek: 'DeepSeek', openrouter: 'OpenRouter', nous: 'Nous Portal', minimax: 'MiniMax', huggingface: 'Hugging Face', copilot: 'GitHub Copilot', custom: 'Another provider' };
 const FIRST = ['claude', 'openai-codex', 'antigravity-subscription', 'anthropic', 'openai-api', 'openrouter', 'xai', 'deepseek', 'nous', 'gemini'];
+// the engine's word for a provider, as people write it: openrouter is OpenRouter
+export const provName = p => { const n = NAMES[p] || NAMES[String(p).toLowerCase()]; return n ? n.split(',')[0] : String(p || '').replace(/^[a-z]/, c => c.toUpperCase()); };
 const clean = n => String(n || '').replace(/\s*\([^)]*\)/g, '').replace(/\s*OAuth\b/gi, '').replace(/\s+(Subscription|Account)$/i, '').trim();
 const left = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -30,10 +32,13 @@ async function providers(A) {
 }
 const way = p => (p.signin && p.key ? 'Sign in or API key' : p.signin ? 'Sign in' : p.custom ? 'Address and API key' : 'API key');
 
-// o: { provider: id to start at, again: the account to reconnect ({ key, name, kind, id }), done: called once it is added }
+// o: { provider: id to start at, again: the account to sign in again ({ key, name, kind, id }), done: called once it is added,
+// closed: called when the panel closes }
 export async function addAccount(A, o = {}) {
   let stop = null, list = null;
-  const panel = A.drawer({ title: o.again ? 'Reconnect ' + esc(String(o.again.name).replace(/\.$/, '')) + '.' : 'Add an AI account.', body: skLines(6), foot: '', onClose: () => { stop?.(); stop = null; } });
+  // the panel says what it does in its title and which account it is for under it
+  const which = o.again ? String(o.again.name).replace(/\.$/, '') : '';
+  const panel = A.drawer({ title: o.again ? 'Sign in again.' : 'Add an AI account.', sub: which ? esc(which) + '.' : '', body: skLines(6), foot: '', onClose: () => { stop?.(); stop = null; o.closed?.(); } });
   const view = (title, body, foot) => { stop?.(); stop = null; if (!panel.isConnected) return; panel.querySelector('.drawer-head h3').innerHTML = title; panel.querySelector('.drawer-body').innerHTML = body; const f = panel.querySelector('.drawer-foot'); f.innerHTML = foot; f.hidden = !foot; setTimeout(() => panel.querySelector('.drawer-body input:not([type=hidden])')?.focus(), 40); };
   const close = () => A.closeDrawer();
   const finished = msg => { close(); A.toast(msg); o.done?.(); };
@@ -88,7 +93,8 @@ export async function addAccount(A, o = {}) {
   };
   const have = p => !!o.done && p.signin && (p.id === 'openai-codex' || p.id === 'antigravity-subscription');
   async function signin(p, back, again) {
-    const title = (again ? 'Reconnect ' : 'Sign in to ') + esc(p.name.split(',')[0]) + '.';
+    const title = 'Sign in to ' + esc(p.name.split(',')[0]) + (again ? ' again.' : '.');
+    const openBtn = u => `<a class="btn md-open" href="${esc(u)}" target="_blank" rel="noopener">${icon('external')}<span>Open the Sign-In Page</span></a>`;
     const s = p.signin;
     if (s.kind === 'external') { view(title, `<p class="md-why">${esc(p.name)} signs in through its own app on the AI box, not here. Ask whoever looks after the AI box to sign it in there.</p>`, `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : ''}<button class="btn" type="button" data-close>Close</button>`); panel.querySelector('#mdBack')?.addEventListener('click', back); return; }
     const more = !again && o.provider && have(p);
@@ -108,12 +114,12 @@ export async function addAccount(A, o = {}) {
     }
     const tips = x.tips || [], until = Date.now() + x.expires;
     stop = null;
-    view(title, `<ol class="md-steps">${tips.map((t, i) => `<li><i class="num">${i + 1}</i><span>${esc(t)}</span></li>`).join('')}</ol>
+    view(title, `<ol class="md-steps">${tips.map((t, i) => `<li><i class="num">${i + 1}</i><span>${esc(t)}</span></li>`).join('')}</ol>${openBtn(x.url)}
       ${x.paste ? `<label class="field" for="mdCode"><span>Code</span><input class="input" id="mdCode" autocomplete="off" spellcheck="false" placeholder="Paste the code here"></label>` : `<div class="md-code"><span class="md-cap">Type this code there.</span><b class="num">${esc(x.code)}</b><button class="btn btn-sm" type="button" data-copy="${esc(x.code)}">${icon('copy')}<span>Copy</span></button></div>`}
       <p class="md-left num" id="mdLeft"></p><span class="md-bar"><i id="mdLeftBar" style="--f:1"></i></span>
       <p class="md-st" id="mdSt" role="status" aria-live="polite">${x.paste ? '' : 'Waiting for you to approve it.'}</p>
-      <a class="txtbtn md-open" href="${esc(x.url)}" target="_blank" rel="noopener">${icon('external')}<span>Open the Sign-In Page</span></a>${again ? '<p class="md-why">Its name, place in Priority and agents stay as they are.</p>' : ''}`,
-      `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : '<button class="btn" type="button" data-close>Cancel</button>'}${x.paste ? `<button class="btn btn-dark" type="button" id="mdGo" disabled>${again ? 'Reconnect' : 'Add Account'}</button>` : ''}`);
+      ${again ? '<p class="md-why">Its name, place in Priority and agents stay as they are.</p>' : ''}`,
+      `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : '<button class="btn" type="button" data-close>Cancel</button>'}${x.paste ? `<button class="btn btn-dark" type="button" id="mdGo" disabled>${again ? 'Sign In' : 'Add Account'}</button>` : ''}`);
     stop = end;
     try { window.open(x.url, '_blank', 'noopener'); } catch { /* the link is on the page */ }
     panel.querySelector('#mdBack')?.addEventListener('click', () => { end(); back(); });
@@ -137,14 +143,14 @@ export async function addAccount(A, o = {}) {
 
   // ---- step 2b: an API key, tested before it is saved
   function key(p, back, again) {
-    const slug = p.key?.slug || 'custom', title = again ? 'Reconnect ' + esc(p.name) + '.' : 'Add an API key.';
+    const slug = p.key?.slug || 'custom', title = again ? 'Replace the ' + esc(p.name.split(',')[0]) + ' key.' : 'Add an API key.';
     view(title, `<div class="form md-form">
       <label class="field"><span>Provider</span><input class="input" value="${esc(p.custom ? 'Another provider' : p.name.split(',')[0])}" disabled></label>
       ${p.custom ? '<label class="field" for="mdBase"><span>Address</span><input class="input" id="mdBase" placeholder="https://api.example.com/v1" autocomplete="off"></label>' : ''}
       <label class="field" for="mdKey"><span>Key</span><input class="input" id="mdKey" type="password" autocomplete="off" spellcheck="false"><small class="card-note">It is stored on the AI box and shown only as its last 4.</small></label>
       <label class="field" for="mdName"><span>Name</span><input class="input" id="mdName" placeholder="${esc((p.name.split(',')[0]) + ' key')}" autocomplete="off"></label>
       <div id="mdRes"></div></div>`,
-      `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : ''}<button class="btn" type="button" data-close>Cancel</button><button class="btn btn-dark" type="button" id="mdGo">Add Key</button>`);
+      `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : ''}<button class="btn" type="button" data-close>Cancel</button><button class="btn btn-dark" type="button" id="mdGo">${again ? 'Replace Key' : 'Add Key'}</button>`);
     panel.querySelector('#mdBack')?.addEventListener('click', back);
     const go = panel.querySelector('#mdGo'), res = panel.querySelector('#mdRes'), k = panel.querySelector('#mdKey');
     go.addEventListener('click', async () => {

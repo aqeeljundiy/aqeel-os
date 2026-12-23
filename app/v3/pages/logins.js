@@ -13,7 +13,7 @@ import { bar, dot, Count } from './lib.js';
 import { keyFix, fixBtn, causeOf, onDay, low } from './needs.js';
 import { keyOf, keyName } from './key-panel.js';
 import { nice } from './keys.js';
-import { logo, appLogo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, remark, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord, copyRow, guide, said, wideBar } from './abilities-kit.js';
+import { logo, appLogo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, remark, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord, copyRow, guide, said, wideBar, startSignIn } from './abilities-kit.js';
 
 const TYPES = [['need', 'Needs you'], ['all', 'All'], ['app', 'Apps'], ['account', 'Logins'], ['skill', 'Skills'], ['plugin', 'Plugins'], ['key', 'Keys']];
 // round 8: the plain icon a connection shows when its app has no logo of its own
@@ -151,23 +151,10 @@ function signBtn(A, x, one = () => 'dark') {
   if (x.kind === 'google') return btn(signWord(x), { kind: one(), href: A.href('abilities', 'logins', 'add', 'google') });
   return btn(signWord(x), { kind: one(), attrs: `data-signin="${esc(x.key)}"` });
 }
-// a tab opened after waiting is blocked as a pop-up, so it opens on the click and gets its address when the server answers
 async function signIn(A, b, x, done) {
   if (!x) return;
   if (x.kind !== 'mcp' && x.auth !== 'oauth') return A.toast('Sign in on the AI box’s screen. The agent never sees the password.');
-  const ag = x.owner || 'default', w = window.open('about:blank', '_blank');
-  const j = await A.act(b, () => A.ui('/mcp/start-signin', { body: { agent: ag, name: x.id || x.name } }));
-  const url = String(j?.authorization_url || j?.auth_url || j?.url || '').trim();
-  if (!/^https?:\/\//i.test(url)) { w?.close(); if (j) A.toast(dot(j.error || 'The app did not give a sign-in page. Try again in a minute'), 'neg'); return; }
-  if (w) { w.opener = null; w.location.href = url; } else A.toast('Your browser blocked the sign-in page.', 'neg', { label: 'Open It', run: () => window.open(url, '_blank', 'noopener') });
-  if (w) A.toast(`Finish on ${nameOf(x)}’s page, then come back.`);
-  const id = j.flow_id || j.id, here = location.hash;
-  for (let i = 0; i < 150 && id && location.hash === here; i++) {
-    await new Promise(k => setTimeout(k, 2000));
-    const s = await A.h('/mcp/oauth/flows/' + encodeURIComponent(id), ag, { fresh: true }).catch(() => ({})), st = String(s.status || '');
-    if (/complete|success|done|approved/.test(st)) { A.toast(`Signed in to ${nameOf(x)}.`); return done && done(); }
-    if (/fail|error|expired|cancel/.test(st)) return A.toast(`The sign-in did not finish. ${s.error ? dot(s.error) + ' ' : ''}Try again.`, 'neg');
-  }
+  return startSignIn(A, b, { agent: x.owner || 'default', name: x.id || x.name, label: nameOf(x) }, done);
 }
 
 async function panel(A, key, done, root, idOf = () => null) {
