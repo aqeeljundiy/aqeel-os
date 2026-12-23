@@ -15,8 +15,10 @@ import { lower, dot } from './lib.js';
 import { brandLogo } from '../cues.js';
 import { box, rows, lead, pick, agentPick, wireMenus, copy, changesSay } from './system-lib.js';
 import { accountHref, groupTitle } from './needs.js';
+import { topicSvg } from '../pictures.js';
 
 const CAT = { agent: 'Chat', model: 'Model', memory: 'Memory', compression: 'Memory', tools: 'Tools', terminal: 'Tools', browser: 'Tools', platforms: 'Channels', gateway: 'Channels', cron: 'Schedules', security: 'Safety', approvals: 'Safety', display: 'Display', voice: 'Voice', tts: 'Voice', stt: 'Voice', logging: 'Logs' };
+const GROUP_PIC = { model: 'bot', chat: 'message-circle', memory: 'brain', tools: 'wrench', display: 'monitor', voice: 'mic', safety: 'shield-check', install: 'server', mail: 'mail', summary: 'moon', cloud: 'cloud-cog' };
 const OWN = [['install', 'This install'], ['mail', 'Email sending'], ['summary', 'Evening summary'], ['cloud', 'Cloud fixer']];
 // what went wrong with a load, as a sentence; a bare "Server error" says nothing more than that it did not answer
 const whyNot = e => (e?.message && !/^(server error|http \d+)/i.test(e.message) ? dot(e.message) : 'The server did not answer.');
@@ -109,9 +111,10 @@ export async function render(A, r, el) {
     // one group: its name, what it is set to now, how many settings it has
     const G = [...groups.map(g => { const gf = F.filter(f => f.group === g); return [g, g, esc(groupLine(gf.map(f => [f.k, word(f.k, now(f.k))]))), gf.length, gf.some(differs)]; }), null, ...OWN.map(([id, l]) => [id, l, ownLine(id)])];
     const two = ([, l, say, , ch]) => `<span class="two"><span>${esc(l)}</span>${say || ch ? `<small>${say}${ch ? `${say ? ', ' : ''}<span class="sy-ch">${say ? 'changed' : 'Changed'}</span>` : ''}</small>` : ''}</span>`;
+    const ico = x => topicSvg(GROUP_PIC[String(x[0]).toLowerCase()] || 'settings-2');
     const half = (l, f) => l.map(x => f(x)).join(''), mine = G.slice(0, groups.length), whole = G.slice(groups.length + 1);
-    const open = x => `<button type="button" data-cat="${esc(x[0])}" aria-current="${x[0] === cat && !q}">${two(x)}${x[3] ? `<span class="count">${x[3]}</span>` : ''}</button>`;
-    const go = l => `<section class="card sy-grps">${half(l, x => `<button type="button" data-cat="${esc(x[0])}">${two(x)}${x[3] ? `<span class="count">${x[3]}</span>` : ''}${icon('right', 'chev')}</button>`)}</section>`;
+    const open = x => `<button type="button" data-cat="${esc(x[0])}" aria-current="${x[0] === cat && !q}">${ico(x)}${two(x)}${x[3] ? `<span class="count">${x[3]}</span>` : ''}</button>`;
+    const go = l => `<section class="card sy-grps">${half(l, x => `<button type="button" data-cat="${esc(x[0])}">${ico(x)}${two(x)}${x[3] ? `<span class="count">${x[3]}</span>` : ''}${icon('right', 'chev')}</button>`)}</section>`;
     const failed = () => stateCard('', `${esc(whyNot(err))} Nothing was changed, and ${nm} keeps working with the settings it has.`, tryAgain());
     let title, sub, main, how = '';
     const about = 'Each agent has its own settings. Changes save as you make them; the engine picks them up on the next message.';

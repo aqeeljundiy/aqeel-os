@@ -203,7 +203,7 @@
 @media (max-width: 640px) {
   .bx-jobhead { display: none; }
   .bx-row.bx-job-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .bx-row.bx-job-row .bx-last { grid-column: 1; grid-row: 2; flex-direction: row; align-items: center; gap: 8px; }
+  .bx-row.bx-job-row .bx-last { grid-column: 1; grid-row: 2; flex-direction: row; align-items: center; gap: 8px; padding-left: 44px; }
   .bx-row.bx-job-row .bx-acts { grid-column: 2; grid-row: 1 / span 2; }
   .bx-v > .bx-line { flex-wrap: wrap; }
   .bx-v > .bx-line > span:first-child { flex: 1 1 100%; }

@@ -22,10 +22,10 @@ test('the names these pages pass find the right maker, and the rest get a plain 
 // with a line icon, so the maker's logo is no longer in it; the sign-in apps keep theirs
 test('an agent\'s page: the model is a row of what it has, and each sign-in app shows its logo', () => {
   const s = src('pages/agents-edit.js');
-  assert.match(s, /import \{ brandLogo, brandName \} from '\.\.\/cues\.js';/);
+  assert.match(s, /import \{ pic, toolPic, topicPic \} from '\.\.\/pictures\.js';/);   // 23 Dec 2026: one place decides every picture
   assert.doesNotMatch(s, /ag-model/);
   assert.match(src('pages/agents-all.js'), /\['Model', 'cpu', true,/);
-  assert.match(s, /\$\{apps\.map\(x => `<div class="r">\$\{brandLogo\(x\.name, 32, 'key'\)\}<span class="two">/);
+  assert.match(s, /\$\{apps\.map\(x => `<div class="r">\$\{pic\(x\.name, '', 32, 'key-round'\)\}<span class="two">/);
 });
 
 test('a new agent picks its model in our own picker with logos, never a native select', () => {

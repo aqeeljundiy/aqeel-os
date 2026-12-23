@@ -9,6 +9,7 @@ import { esc, plural, wordsLow, words, dmy, alone, sentence } from '../fmt.js';
 import { head, card, btn, tag, empty, note, skHead, skLines, table, toggle, scopes, seg, kv, field, setHead } from '../ui.js';
 import { bar, dot, Count } from './lib.js';
 import { linkTabs, pageTabs, wideBar, titleCase, agentPick, abAgent, radios, wireFolds, line, drawerOf, remark, ctl, ctlSearch, wireCtl, friendly, nameWithSlug, sharedWord } from './abilities-kit.js';
+import { pic, toolPic, withPic } from '../pictures.js';
 import { needCard } from './needs.js';
 import { md } from '../md.js';
 import { brandLogo } from '../cues.js';
@@ -92,7 +93,7 @@ function installed(A, r, el, agent, list, pol, tabsHtml, pick) {
   const rows = cats.flatMap(c => {
     const inC = shown.filter(s => (s.category || 'other') === c), open = S.q ? true : S.open[c] ?? (cats.length < 4 || cats.indexOf(c) < 2);
     return [{ cls: 'grp', c: [`<button type="button" data-fold="${esc(c)}" aria-expanded="${open}">${icon('down', 'chev')}${icon('folder')}<span>${esc(pretty(c))}</span><span class="count">${inC.length}</span></button>`, '', '', ''] },
-      ...inC.map(s => ({ a: `data-in="${esc(c)}" data-open="${esc(s.name)}" tabindex="0"${open ? '' : ' hidden'}`, cls: 'click', c: [`<span class="two sk-name"><span>${nameWithSlug(s.name)}</span><small>${esc(alone(s.description || ''))}</small></span>`, owner(s), users(s), skillTag(s)] }))];
+      ...inC.map(s => ({ a: `data-in="${esc(c)}" data-open="${esc(s.name)}" tabindex="0"${open ? '' : ' hidden'}`, cls: 'click', c: [withPic(pic(s.name, s.description), `<span class="two sk-name"><span>${nameWithSlug(s.name)}</span><small>${esc(alone(s.description || ''))}</small></span>`), owner(s), users(s), skillTag(s)] }))];
   });
   const tbl = rows.length ? table([{ l: 'Skill' }, { l: 'Belongs to', mid: 1 }, { l: 'Who can use', mid: 1 }, { l: 'Status', end: 1 }], rows, { cls: 'sk-tbl' })
     : S.q ? `<div class="card-body">${empty(`No skill matches ${esc(S.q)}`, 'Try fewer letters, or find one in the catalog', 'search')}</div>` : '';
@@ -185,7 +186,7 @@ async function tools(A, r, el, agent, sets, tabsHtml, pick) {
     let dark = false;
     const rows = sets.map(t => {
       const i = tsInfo(t), setupNow = t.configured === false, d = setupNow && mayHere && !dark; if (d) dark = true;
-      return `<div class="ab-line ts-row${setupNow ? ' ts-need' : ''}"><span class="two ab-grow"><span>${esc(t.label || pretty(t.name))}</span><small>${esc(i.say)}</small></span><span class="ab-end">${setupNow ? tag('Needs setup', 'cau') : ''}${riskTag(i.risk)}${!mayHere ? (setupNow ? '' : tag(t.enabled ? 'On' : 'Off', t.enabled ? 'pos' : 'grey')) : setupNow ? btn('Set Up', { kind: d ? 'dark' : '', act: 'setup', attrs: `data-ts="${esc(t.name)}"` }) : toggle(t.enabled, `data-ts-sw="${esc(t.name)}"`, t.label || t.name)}</span></div>`;
+      return `<div class="ab-line ts-row${setupNow ? ' ts-need' : ''}">${toolPic(t.name, i.say)}<span class="two ab-grow"><span>${esc(t.label || pretty(t.name))}</span><small>${esc(i.say)}</small></span><span class="ab-end">${setupNow ? tag('Needs setup', 'cau') : ''}${riskTag(i.risk)}${!mayHere ? (setupNow ? '' : tag(t.enabled ? 'On' : 'Off', t.enabled ? 'pos' : 'grey')) : setupNow ? btn('Set Up', { kind: d ? 'dark' : '', act: 'setup', attrs: `data-ts="${esc(t.name)}"` }) : toggle(t.enabled, `data-ts-sw="${esc(t.name)}"`, t.label || t.name)}</span></div>`;
     }).join('');
     el.innerHTML = head(esc(title), esc(line), intro) + tabsHtml + ctl(pick.html, byTabs()) + card(esc(`${A.agentName(agent)}’s tool groups`), `<div class="ch-rows">${rows}</div>`, { flush: true, right: `<span class="ch-meta ts-n">${n} on</span>` });
     el._abWire?.();
@@ -248,12 +249,12 @@ function matrix(A, el, ags) {
   let html;
   if (fits(el, ags.length)) {
     html = `<div class="ts-wrap"><table class="tbl ts-matrix"><thead><tr><th>Tool group</th><th>Risk</th>${ags.map(a => `<th class="end">${esc(A.agentName(a))}</th>`).join('')}</tr></thead><tbody>${names.map(n => { const i = tsInfo(first(n));
-      return `<tr><td><span class="two"><span>${esc(label(n))}</span><small>${esc(i.say)}</small></span></td><td>${tag(pretty(i.risk), i.risk === 'high' ? 'neg' : i.risk === 'medium' ? 'cau' : 'grey')}</td>${allNeed(n) ? `<td colspan="${ags.length}"><span class="ts-set">${tag('Needs setup', 'cau')}${setBtn(n)}</span></td>` : ags.map(a => `<td class="end">${cell(a, n)}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
+      return `<tr><td>${withPic(toolPic(n, i.say), `<span class="two"><span>${esc(label(n))}</span><small>${esc(i.say)}</small></span>`)}</td><td>${tag(pretty(i.risk), i.risk === 'high' ? 'neg' : i.risk === 'medium' ? 'cau' : 'grey')}</td>${allNeed(n) ? `<td colspan="${ags.length}"><span class="ts-set">${tag('Needs setup', 'cau')}${setBtn(n)}</span></td>` : ags.map(a => `<td class="end">${cell(a, n)}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
   } else {
     // the first group that not every agent shares starts open, because that is the one worth a look
     const mixed = names.find(n => { const l = ags.map(a => cellOf(a, n)).filter(t => t && t.configured !== false); return l.some(t => t.enabled) && l.some(t => !t.enabled); });
     if (S.mxOpen == null) S.mxOpen = mixed || '';
-    html = `<div class="ts-list">${names.map(n => `<details class="ts-fold" data-ts-fold="${esc(n)}"${S.mxOpen === n ? ' open' : ''}><summary><span class="two"><span>${esc(label(n))}</span><small data-ts-say="${esc(n)}">${esc(groupSay(A, ags, n))}</small></span>${riskTag(tsInfo(first(n)).risk)}${icon('down', 'chev')}</summary><div class="ts-blk">${allNeed(n) ? `<div class="ab-line">${`<span class="ab-grow">${tag('Needs setup', 'cau')}</span>`}<span class="ab-end">${setBtn(n)}</span></div>` : ags.map(a => line(A.av(a, 24), esc(A.agentName(a)), '', cell(a, n))).join('')}</div></details>`).join('')}</div>`;
+    html = `<div class="ts-list">${names.map(n => `<details class="ts-fold" data-ts-fold="${esc(n)}"${S.mxOpen === n ? ' open' : ''}><summary>${toolPic(n)}<span class="two"><span>${esc(label(n))}</span><small data-ts-say="${esc(n)}">${esc(groupSay(A, ags, n))}</small></span>${riskTag(tsInfo(first(n)).risk)}${icon('down', 'chev')}</summary><div class="ts-blk">${allNeed(n) ? `<div class="ab-line">${`<span class="ab-grow">${tag('Needs setup', 'cau')}</span>`}<span class="ab-end">${setBtn(n)}</span></div>` : ags.map(a => line(A.av(a, 24), esc(A.agentName(a)), '', cell(a, n))).join('')}</div></details>`).join('')}</div>`;
   }
   box.innerHTML = `<div class="card-head"><h3>All agents</h3></div>${html}`;
   box.querySelectorAll('.ts-fold').forEach(d => d.addEventListener('toggle', () => { if (d.open) S.mxOpen = d.dataset.tsFold; else if (S.mxOpen === d.dataset.tsFold) S.mxOpen = ''; }));
@@ -313,7 +314,7 @@ async function find(A, r, el, agent, mine, tabsHtml, pick) {
       el.querySelector('#hub-cats').innerHTML = cats.length > 1 ? scopes('hubc', [['popular', 'Popular'], ...cats.map(c => [c, pretty(c), res.filter(x => x.category === c).length])], S.hub.cat) : '';
       const shown = res.filter(x => S.hub.cat === 'popular' || x.category === S.hub.cat);
       el.querySelector('#hub-q').placeholder = j.total ? `Search ${Number(j.total).toLocaleString('en-US')} skills` : 'Search skills';
-      list.innerHTML = shown.length ? shown.map(x => { const got = inst[x.identifier] || has.has(x.name); return `<button type="button" class="card hub-card" data-hub="${esc(x.identifier)}"><span class="hub-top"><b>${nameWithSlug(x.name)}</b>${got ? tag('Installed', 'pos') : `<span class="btn btn-sm">Install</span>`}</span><span class="hub-say">${esc(alone(x.description || ''))}</span><small class="ab-src">${x.trust_level === 'official' ? '' : brandLogo(x.source, 16, false)}${esc([x.trust_level === 'official' ? 'aqeelOS catalog' : srcName(x.source), x.installs ? `${Number(x.installs).toLocaleString('en-US')} installs` : ''].filter(Boolean).join(', '))}</small></button>`; }).join('')
+      list.innerHTML = shown.length ? shown.map(x => { const got = inst[x.identifier] || has.has(x.name); return `<button type="button" class="card hub-card" data-hub="${esc(x.identifier)}"><span class="hub-top">${pic(x.name, x.description)}<b>${nameWithSlug(x.name)}</b>${got ? tag('Installed', 'pos') : `<span class="btn btn-sm">Install</span>`}</span><span class="hub-say">${esc(alone(x.description || ''))}</span><small class="ab-src">${x.trust_level === 'official' ? '' : brandLogo(x.source, 16, false)}${esc([x.trust_level === 'official' ? 'aqeelOS catalog' : srcName(x.source), x.installs ? `${Number(x.installs).toLocaleString('en-US')} installs` : ''].filter(Boolean).join(', '))}</small></button>`; }).join('')
         : `<div class="card hub-none">${empty(S.hub.q ? `No skill matches ${esc(S.hub.q)}` : 'The catalog is empty', `Try fewer words, or ask ${esc(name)} to learn one from a chat`, 'search')}</div>`;
     } catch (e) { if (my === seq) list.innerHTML = `<div class="hub-none">${A.fail('the catalog', e)}</div>`; }
   };

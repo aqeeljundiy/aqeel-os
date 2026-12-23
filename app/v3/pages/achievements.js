@@ -5,6 +5,7 @@ import { icon } from '../icons.js';
 import { esc, dm, when, alone } from '../fmt.js';
 import { head, card, btn, tag, empty, skHead, skLines, stats, chg, scopes } from '../ui.js';
 import { bar, dot } from './lib.js';
+import { badgeSvg } from './badge-pics.js';
 import { agentPick, abAgent, ctl, wireCtl, line } from './abilities-kit.js';
 
 const TIERS = [['Copper', '#b87333'], ['Silver', '#9aa3ad'], ['Gold', '#d4a017'], ['Diamond', '#4fc3f7'], ['Olympian', '#8e5cff']];
@@ -33,7 +34,7 @@ export async function render(A, r, el) {
   const got = all.filter(a => a.unlocked), total = all.length;
   const week = (rec.unlocks || []).filter(u => Date.now() / 1000 - u.unlocked_at < 7 * 86400).length;
   const kinds = [...new Set(all.map(a => a.category).filter(Boolean))].sort();
-  const ring = (a, sz = 56, dark) => `<span class="ac-ring${dark && !a.unlocked ? ' dim' : ''}" style="--tier:${a.unlocked ? COL[a.tier] || 'var(--blue)' : dark ? '#ffffff80' : 'var(--ring2)'};width:${sz}px;height:${sz}px">${icon(a.unlocked ? 'star' : 'lock')}</span>`;
+  const ring = (a, sz = 56, dark) => `<span class="ac-ring${dark && !a.unlocked ? ' dim' : ''}" style="--tier:${a.unlocked ? COL[a.tier] || 'var(--blue)' : dark ? '#ffffff80' : 'var(--ring2)'};width:${sz}px;height:${sz}px">${badgeSvg(a) || icon('star')}${a.unlocked ? '' : `<span class="ac-lock">${icon('lock')}</span>`}</span>`;
   const sub = a => a.unlocked ? `${a.tier || 'Unlocked'}, ${dm(a.unlocked_at)}` : a.next_threshold ? `${a.progress} of ${a.next_threshold}` : 'Locked';
   const badge = a => `<button type="button" class="ac-badge${a.unlocked ? '' : ' locked'}" data-badge="${esc(a.id)}">${ring(a)}<b>${esc(name(a))}</b><small>${esc(sub(a))}</small>${!a.unlocked && a.next_threshold ? `<span class="ac-bar"><i style="width:${a.progress_pct || 0}%"></i></span>` : ''}</button>`;
   const fbtn = (k, label, v) => `<button class="btn ab-pick" type="button" data-f="${k}" aria-haspopup="menu"><span>${label} ${esc(v === 'all' ? 'All' : v)}</span>${icon('down', 'chev')}</button>`;
@@ -60,6 +61,9 @@ export async function render(A, r, el) {
     await document.fonts?.ready;
     g.fillStyle = '#0b1220'; g.fillRect(0, 0, 1200, 630);
     g.lineWidth = 12; g.strokeStyle = COL[a.tier] || '#2f6bff'; g.beginPath(); g.arc(600, 230, 90, 0, Math.PI * 2); g.stroke();
+    // its own picture inside the ring; a browser that cannot draw it leaves the ring empty
+    const own = badgeSvg(a, 80).replace('currentColor', COL[a.tier] || '#2f6bff');
+    if (own) await new Promise(ok => { const im = new Image(); im.onload = () => { g.drawImage(im, 560, 190, 80, 80); ok(); }; im.onerror = ok; im.src = 'data:image/svg+xml,' + encodeURIComponent(own); });
     g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '500 56px Inter, sans-serif'; g.fillText(`${name(a)}, ${a.tier}`, 600, 430);
     g.fillStyle = '#ffffffb3'; g.font = '32px Inter, sans-serif'; g.fillText(`${who}, aqeelOS`, 600, 490);
     return new Promise(res => c.toBlob(res, 'image/png'));

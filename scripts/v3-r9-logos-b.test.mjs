@@ -41,8 +41,9 @@ test('system: keys, health, model pickers, memory providers and Teams ids carry 
   const keys = read('pages/keys.js'), health = read('pages/health.js'), set = read('pages/settings.js'), ppl = read('pages/people.js');
   const help = read('pages/help.js'), mem = read('pages/memory.js'), teams = read('pages/teams.js');
   // 23 Dec 2026, the approved new version: on Health a signed-out account is said in words with a warning sign, as every row of Needs you
-  for (const f of [keys, set, ppl, help, mem, teams]) assert.match(f, IMP);
-  assert.match(keys, /<span class="sy-lg">\$\{brandLogo\(\[v\.provider_label, k, String\(k\)\.split\('_'\)\[0\]\.toLowerCase\(\)\], 24, 'key'\)\}/);
+  for (const f of [set, ppl, help, teams]) assert.match(f, IMP);
+  for (const f of [keys, mem]) assert.match(f, /import \{ pic\b[^}]*\} from '\.\.\/pictures\.js';/);   // 23 Dec 2026: one place decides every picture
+  assert.match(keys, /<span class="sy-lg">\$\{pic\(\[v\.provider_label, k, String\(k\)\.split\('_'\)\[0\]\.toLowerCase\(\)\], '', 24, 'key-round'\)\}/);
   assert.match(health, /selfTitle\(p\)/);
   assert.match(set, /label: m\.label \|\| m\.id, av: brandLogo\(\[m\.id, m\.from\], 16, false\)/);   // menu items
   assert.match(set, /'aria-expanded="false">' \+ \(v \?\? d \? brandLogo\(/);                         // the button
@@ -50,7 +51,7 @@ test('system: keys, health, model pickers, memory providers and Teams ids carry 
   assert.match(ppl, /av: brandLogo\(\[m\.id, m\.prov\], 16, false\)/);
   assert.match(help, /\(set\.model && brandLogo\(\[set\.model, set\.provider\], 16, false\)\) \|\| icon\('sparkle'\)/);
   assert.match(help, /const lg = brandLogo\(\[id, p\.slug, p\.name\], 16, false\)/);
-  assert.match(mem, /<div class="r">\$\{brandLogo\(key, 32, key \? 'sparkle' : 'doc'\)\}/);
+  assert.match(mem, /<div class="r">\$\{key \? pic\(key, sub, 32, 'brain'\) : topicPic\('notebook-pen'\)\}/);
   assert.match(teams, /\[\[tg, 'telegram'\], \[wa, 'whatsapp'\]\]/);
   assert.match(teams, /\['Known as', `<span class="sy-ids">\$\{idsHtml\(o\)\}<\/span>`\]/);
   assert.doesNotMatch(teams, /'Telegram ' \+ n/);

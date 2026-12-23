@@ -130,6 +130,7 @@
 .sy-ch { color: var(--blue); }
 .sy-def { font-size: 12px; color: var(--ink3); white-space: nowrap; }
 .sy-cats .count { font-weight: 400; }
+.sy-cats button[data-cat] > .ic:first-child, .sy-grps button[data-cat] > .ic:first-child { flex: none; width: 16px; height: 16px; color: var(--ink2); }
 .sy-cats .sy-adv { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 8px; margin-bottom: 8px; font-size: 13px; color: var(--ink2); }
 .sy-set { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(280px); gap: 16px; align-items: center; padding: 14px 16px; border-top: 1px solid var(--line); }
 .sy-set:first-child { border-top: 0; }

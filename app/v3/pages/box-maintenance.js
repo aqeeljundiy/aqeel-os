@@ -8,6 +8,7 @@
 import { esc, plural, words, wordsLow, listWords, alone, sentence } from '../fmt.js';
 import { head, card, btn, toggle, tag, empty, icbtn, two } from '../ui.js';
 import { gb, settle, bad, row, rows, job, loading, memberLock, dayAt, wireCopy, whyFailed } from './box-lib.js';
+import { topicPic, withPic } from '../pictures.js';
 import { needRows, maintNeeds, maintTitle, wireNeeds, approveHook, hookAttrs, hookWhen, hookWaits, hookBroken, chmodOf, evName as ev, EVENTS } from './box-needs.js';
 
 const JOBS = [
@@ -19,6 +20,7 @@ const JOBS = [
   ['dump', 'Support file', 'Logs and settings for support, keys hidden', '/ops/dump'],
   ['config', 'Settings format', 'Moves settings to the engine\'s newest format', '/ops/config-migrate', 'Move the settings to the newest format?', 'The engine rewrites its settings file in the newest format. A copy of the old file is kept next to it.'],
 ];
+const JOB_PIC = { doctor: 'stethoscope', security: 'shield-check', skills: 'sparkles', size: 'gauge', dump: 'life-buoy', config: 'file-cog' };
 const KIND = { skills: 'Changes your skills', config: 'Changes the settings file' }, kindOf = id => KIND[id] || 'Only reads';
 // how each job ended last time. The engine keeps no history of these jobs, so this browser remembers the last run it saw.
 const LAST = 'aq3-maint-last';
@@ -43,7 +45,7 @@ export async function render(A, r, el) {
     // 23 Dec 2026: while no job has run from this browser, one note says so and the column says what each job does to the box;
     // once a job has run, its last result stands there
     const jobs = card('Jobs', `<div class="bx-jobhead" aria-hidden="true"><span>Job</span><span>${Object.keys(lr).length ? 'What it does, or its last result' : 'What it does'}</span><span></span></div>` + rows(JOBS.map(([id, t, say]) => { const l = lr[id];
-      return `<div class="bx-row bx-job-row"><div class="bx-v">${two(esc(t), esc(say))}</div><span class="bx-last">${l ? `${tag(l.ok ? 'Done' : 'Failed', l.ok ? 'pos' : 'neg')}<small>${esc(dayAt(l.at))}</small>` : `<span class="bx-kind">${kindOf(id)}</span>`}</span><span class="bx-acts">${btn('Run', { attrs: `data-job="${id}"` })}</span></div>`; })), { flush: true, right: Object.keys(lr).length ? '' : '<span class="card-note">Not run from here yet</span>' });
+      return `<div class="bx-row bx-job-row"><div class="bx-v">${withPic(topicPic(JOB_PIC[id] || 'wrench'), two(esc(t), esc(say)))}</div><span class="bx-last">${l ? `${tag(l.ok ? 'Done' : 'Failed', l.ok ? 'pos' : 'neg')}<small>${esc(dayAt(l.at))}</small>` : `<span class="bx-kind">${kindOf(id)}</span>`}</span><span class="bx-acts">${btn('Run', { attrs: `data-job="${id}"` })}</span></div>`; })), { flush: true, right: Object.keys(lr).length ? '' : '<span class="card-note">Not run from here yet</span>' });
 
     const helpers = card('Helpers', rows([
       row('Skill curator', bad(cur) ? `<span class="bx-text">${esc(alone(whyFailed(cur.err, 'The engine')))}</span>`

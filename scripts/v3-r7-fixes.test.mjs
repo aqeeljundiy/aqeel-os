@@ -110,7 +110,7 @@ test('round 8: Models, the message box, steps, Abilities, Schedules, usage and t
   assert.match(read('pages/models-add.js'), /brandLogo\(\[p\.id, p\.name\], 32, 'key'\)/);
   assert.match(read('pages/chat-composer.js'), /cmd-group cx-mgh">\$\{brandLogo/);
   assert.match(read('pages/chat-thread.js'), /brandOf\(s\.tool\) \? brandLogo\(s\.tool, 20\)/);
-  assert.match(read('pages/abilities-kit.js'), /export const logo = \(name, size = 32, fallback = 'bolt'\) => brandLogo/);
+  assert.match(read('pages/abilities-kit.js'), /export const appLogo = \(name, size = 32, about = ''\) => appPic/);
   assert.match(read('pages/schedules.js'), /c-to"><span class="au-logo">\$\{whereLogo\(j\.deliver\)\}/);
   assert.match(read('pages/usage.js'), /brandLogo\(m\.name, 16\)/);
   assert.match(read('frame.js'), /noteMark\(x\)\) \|\|/);   // 23 Dec 2026: an account that stops agents shows its red key instead

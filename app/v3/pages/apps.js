@@ -2,17 +2,17 @@
 // picked in the header bar. Data: GET /hapi/mcp/catalog, /hapi/mcp/servers. Connect: an app whose address the catalog
 // gives is added with POST /hapi/mcp/servers {name, url, auth, bearer_token}; others with POST /hapi/mcp/catalog/install
 // {name, env, enable}. Sign in: POST /ui/mcp/start-signin {agent, name}.
-// New version (boards "Abilities and Models", 23 Dec 2026): search first, the whole description, letters for apps without a
-// logo, Connect beside the name on a phone, and the apps from outside the catalog in a row under the grid.
+// New version (boards "Abilities and Models", 23 Dec 2026): search first, the whole description, every app with its logo and its real
+// name (pictures.js), Connect beside the name on a phone, and the apps from outside the catalog in a row under the grid.
 import { icon } from '../icons.js';
 import { esc, plural, wordsLow, alone } from '../fmt.js';
 import { head, card, btn, tag, empty, skHead, skLines, scopes, field } from '../ui.js';
 import { bar, dot } from './lib.js';
+import { appTitle, appKind, APP_KINDS } from '../pictures.js';
 import { appLogo, startSignIn, agentPick, abAgent, drawerOf, ctl, ctlSearch, wireCtl, radios, plainName } from './abilities-kit.js';
 
 const S = { q: '', cat: 'all' };
-const CATS = { crm: 'Sales', sales: 'Sales', hubspot: 'Sales', notion: 'Work', linear: 'Work', slack: 'Work', github: 'Code', stripe: 'Money', shopify: 'Money', airtable: 'Work', canva: 'Design' };
-const catOf = e => e.category || CATS[e.name] || 'Other';
+const catOf = e => e.category || appKind(e.name, e.title);
 
 export async function render(A, r, el) {
   await A.css('abilities');
@@ -28,11 +28,11 @@ export async function render(A, r, el) {
   // one card per app: the catalog can list the same app twice (audit 21 Dec: two Tebar cards); the one in use wins
   const seen = new Map();
   // "Tebar" and "Tebar (API key)" are one app with two ways in: one card, the way is picked in its drawer
-  const baseT = e => String(e.title || e.name).replace(/\s*\([^)]*\)\s*$/, '').trim();
+  const baseT = e => String((e.title && e.title !== e.name ? e.title : appTitle(e.name)) || e.title || e.name).replace(/\s*\([^)]*\)\s*$/, '').trim();
   for (const e of cat.entries || []) { const k = baseT(e).toLowerCase(); seen.set(k, [...(seen.get(k) || []), e]); }
   for (const [k, ws] of seen) { const pick = ws.find(w => mine0.has(w.name)) || ws.find(w => !/\(/.test(w.title || '')) || ws[0]; seen.set(k, { ...pick, title: baseT(pick), ways: ws }); }
   const list = [...seen.values()], mine = new Map((Array.isArray(have) ? have : have.servers || []).map(s => [s.name, s]));
-  const cats = [...new Set(list.map(catOf))].sort();
+  const cats = [...new Set(list.map(catOf))].sort((a, b) => (APP_KINDS.indexOf(a) + 1 || 90) - (APP_KINDS.indexOf(b) + 1 || 90) || a.localeCompare(b));
   let paint = () => {
     const shown = list.filter(e => (S.cat === 'all' || catOf(e) === S.cat) && (!S.q || (e.title + ' ' + e.name + ' ' + e.description).toLowerCase().includes(S.q)));
     const used = e => (e.ways || [e]).map(w => mine.get(w.name)).find(Boolean);
@@ -43,7 +43,7 @@ export async function render(A, r, el) {
     el.innerHTML = head(esc(n ? `${A.agentName(agent)} uses ${n} of ${plural(list.length, 'app')}` : `${plural(list.length, 'app')} to connect`), n ? '' : esc(`${A.agentName(agent)} uses none of them yet`), 'An app gives the agent tools inside another service, like reading a CRM or posting in Slack. Connect asks only for what the app needs.')
       + ctl(ctlSearch('Find an app', S.q), pick.html, cats.length > 1 ? scopes('apc', [['all', 'All', list.length], ...cats.map(c => [c, c, list.filter(e => catOf(e) === c).length])], S.cat) : '')
       + (shown.length ? `<div class="ap-grid">${shown.map(e => { const s = used(e); const st = s ? (s.enabled === false ? tag('Off', 'grey') : s.auth === 'oauth' && s.signed_in === false ? tag('Needs sign-in', 'cau') : tag('Connected', 'pos')) : '';
-        return `<section class="card ap-card"><div class="ap-top">${appLogo([e.title, e.name], 32)}<span class="two ab-grow"><span>${esc(e.title || e.name)}</span><small>${esc(catOf(e))}</small></span>${st}</div><p>${esc(alone(e.description || ''))}</p>
+        return `<section class="card ap-card"><div class="ap-top">${appLogo([e.name, e.title], 32, `${e.description || ''} ${catOf(e)}`)}<span class="two ab-grow"><span>${esc(e.title || e.name)}</span><small>${esc(catOf(e))}</small></span>${st}</div><p>${esc(alone(e.description || ''))}</p>
           <div class="ap-foot">${s ? (s.auth === 'oauth' && s.signed_in === false ? btn('Sign In', { attrs: `data-signin="${esc(s.name)}"` }) : btn('Manage', { href: A.href('abilities', 'logins') })) : btn('Connect', { attrs: `data-connect="${esc(e.name)}"` })}</div></section>`; }).join('')}</div>`
         : card(null, empty(S.q ? `No app matches ${esc(S.q)}` : 'The catalog is empty', 'Try fewer letters, or add an app by its address', 'search', '', btn('Add by Address', { href: A.href('abilities', 'logins', 'add', 'address') }))))
       + (extra.length ? `<a class="card ap-extra" href="${A.href('abilities', 'logins', 'apps')}">${icon('link')}<span class="two ab-grow"><span>${esc(extra.length === 1 ? `Also on Connections: ${plainName(extra[0].name)}` : `Also on Connections: ${wordsLow(extra.length)} apps from outside the catalog`)}</span><small>${esc(extra.length === 1 && extra[0].kind === 'code' ? 'Each person connects these apps inside Code on their own computer' : 'They were added outside the catalog')}</small></span>${icon('right', 'chev')}</a>` : '');

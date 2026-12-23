@@ -52,7 +52,7 @@ export async function render(A, r, el) {
     const ms = v => (v == null ? 0 : typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(v) || 0);
     const jl = Array.isArray(jobs) ? jobs : jobs?.jobs || [];
     const runs = jl.filter(j => ms(j.last_run_at) > Date.now() - 7 * 864e5).map(j => { const who = A.agentName(j.profile || j.agent || 'default'), nm = String(j.name || 'A schedule').replace(/\[[^\]]{1,40}\]\s*/g, ''), bad = /error|fail/i.test(j.last_status || j.state || '');
-      return { t: ms(j.last_run_at), title: bad ? `${nm} failed` : `${who} ran ${nm}`, text: bad ? (j.last_error || j.error || '') : '', icon: 'clock', go: 'automations/schedules', job: bad ? { id: j.id || j.job_id, agent: j.profile || j.agent || 'default', error: j.last_error || j.error || '' } : null }; });
+      return { t: ms(j.last_run_at), title: bad ? `${nm} failed` : `${who} ran ${nm}`, text: bad ? (j.last_error || j.error || '') : '', icon: 'clock', agent: j.profile || j.agent || 'default', go: 'automations/schedules', job: bad ? { id: j.id || j.job_id, agent: j.profile || j.agent || 'default', error: j.last_error || j.error || '' } : null }; });
     const fixes = (iss?.items || []).filter(i => ['fixed', 'gone'].includes(i.state) && ms(i.updated) > Date.now() - 7 * 864e5).map(i => ({ t: ms(i.updated), title: `${String(i.title || 'A problem').replace(/\[[^\]]{1,40}\]\s*/g, '').replace(/\.$/, '')}: ${i.state === 'fixed' ? 'fixed and proven' : 'back to normal by itself'}`, text: i.agentName || '', go: 'system/health/history' }));
     items = [...(act.items || []), ...runs, ...fixes].sort((a, b) => b.t - a.t);
     // a feed that did not load is said, never shown as a week in which nothing happened (23 Dec 2026)
@@ -88,7 +88,7 @@ export async function render(A, r, el) {
       return `<div class="r sy-bad">${lead('warn', x.job ? 'neg' : 'cau')}<span class="two"><span>${esc(alone(x.title))}</span>${say ? `<small>${esc(say)}</small>` : ''}</span><span class="num">${esc(times)}</span>${all.length ? `<span class="nd-acts">${(A.phone() ? all : all.reverse()).join('')}</span>` : ''}</div>${more}`;
     }
     const plain = raw ? (k === 'ok' ? 'Back to normal' : 'It hit an error') : alone(x.text || ''), tagName = href && !raw ? 'a' : 'div';
-    return `<${tagName} class="r"${tagName === 'a' ? ` href="${esc(href)}"` : ''}>${lead(k === 'ok' ? 'check' : x.icon === 'clock' ? 'calendar' : 'pulse', k === 'ok' ? 'pos' : '')}<span class="two"><span>${esc(alone(x.title))}</span>${plain ? `<small>${esc(plain)}</small>` : ''}</span><span class="num">${esc(times)}</span>${raw ? details : tagName === 'a' ? icon('right', 'chev') : '<span class="sy-nochev"></span>'}</${tagName}>${more}`;
+    return `<${tagName} class="r"${tagName === 'a' ? ` href="${esc(href)}"` : ''}>${x.agent && k !== 'ok' ? `<span class="sy-lead sy-who">${A.av(x.agent, 20)}</span>` : lead(k === 'ok' ? 'check' : x.icon === 'clock' ? 'calendar' : 'pulse', k === 'ok' ? 'pos' : '')}<span class="two"><span>${esc(alone(x.title))}</span>${plain ? `<small>${esc(plain)}</small>` : ''}</span><span class="num">${esc(times)}</span>${raw ? details : tagName === 'a' ? icon('right', 'chev') : '<span class="sy-nochev"></span>'}</${tagName}>${more}`;
   };
   el.addEventListener('click', async e => {
     const f = e.target.closest('[data-fold]'); if (f) { const on = f.getAttribute('aria-expanded') !== 'true'; f.setAttribute('aria-expanded', on); f.closest('.r').setAttribute('aria-expanded', on); return; }

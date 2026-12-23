@@ -11,7 +11,7 @@ const src = f => readFileSync(path.join(pages, f), 'utf8');
 
 test('plugins at 375: the name column gives way and the row menu is a 44 px tap', () => {
   const css = src('abilities.css');
-  assert.match(css, /@container tbl \(max-width: 560px\) \{[^}]*\.pl-tbl td:has\(> \.two\) \{ min-width: 0; \}/);
+  assert.match(css, /@container tbl \(max-width: 560px\) \{[^}]*\.pl-tbl td:has\(> \.with-pic\) \{ min-width: 0; \}/);
   assert.match(css, /\.pl-tbl td:last-child \.icbtn \{ width: 44px; height: 44px; \}/);
 });
 

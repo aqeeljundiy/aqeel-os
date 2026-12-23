@@ -10,7 +10,7 @@ import { icon } from '../icons.js';
 import { esc, wordsLow, ago, listWords, plural, alone } from '../fmt.js';
 import { head, tag, btn, icbtn, toggle, empty, skHead, sk } from '../ui.js';
 import { lower, each, dot } from './lib.js';
-import { brandLogo } from '../cues.js';
+import { pic } from '../pictures.js';
 import { box, kvRows, agentPick, wireMenus, copy, needBlock, quietBar } from './system-lib.js';
 import { causeOf, failedNow, low, onDay } from './needs.js';
 import { keyPanel, keyName, keyOf } from './key-panel.js';
@@ -91,7 +91,7 @@ export async function render(A, r, el) {
     const row = ([k, v]) => {
       const id = idOf(k), st = stOf(id);
       const val = v.is_set ? `<span class="sy-val" data-red="${esc(k)}">${esc(ends(v, id))}</span>` : `<span class="sy-val sy-dim">Not set</span>`;
-      return `<tr><td><span class="sy-lg">${brandLogo([v.provider_label, k, String(k).split('_')[0].toLowerCase()], 24, 'key')}<span class="two"><span>${esc(v.provider_label || nice(k))}</span><small class="sy-raw">${esc(k)}</small></span></span></td>
+      return `<tr><td><span class="sy-lg">${pic([v.provider_label, k, String(k).split('_')[0].toLowerCase()], '', 24, 'key-round')}<span class="two"><span>${esc(v.provider_label || nice(k))}</span><small class="sy-raw">${esc(k)}</small></span></span></td>
         <td>${val}${st && v.is_set ? ' ' + tag(st[0], st[1]) : ''}</td>
         <td class="wrap sy-dim">${v.is_set ? esc(setFor(k)) : v.category === 'provider' ? 'Nobody. The agents use a signed-in account on Models.' : 'Nobody yet'}</td>
         <td class="end"><span class="sy-keyacts">${v.is_set ? icbtn('eye', 'Show for 30 seconds', { attrs: `data-show="${esc(k)}"` }) + icbtn('more', 'More for ' + k, { attrs: `data-kmenu="${esc(k)}"` }) : btn('Add', { attrs: `data-addk="${esc(k)}"` })}</span></td></tr>`;

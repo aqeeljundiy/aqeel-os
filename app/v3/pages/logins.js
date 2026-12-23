@@ -6,6 +6,7 @@
 // /ui/{google,microsoft}/{connect,check} and DELETE .../account, POST /ui/slack/connect, POST /ui/connected-accounts/add,
 // /hapi/mcp/servers, POST|DELETE /ui/addons/block.
 import { brandLogo } from '../cues.js';
+import { pic as picFor, topicPic, topicSvg } from '../pictures.js';
 import { icon } from '../icons.js';
 import { esc, plural, wordsLow, words, ago, alone } from '../fmt.js';
 import { head, card, btn, tag, empty, note, skHead, skLines, table, scopes, seg, kv, field, tryAgain } from '../ui.js';
@@ -13,11 +14,10 @@ import { bar, dot } from './lib.js';
 import { keyFix, fixBtn, causeOf, onDay, low } from './needs.js';
 import { keyOf, keyName } from './key-panel.js';
 import { nice } from './keys.js';
-import { logo, appLogo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, remark, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord, copyRow, guide, said, wideBar, startSignIn } from './abilities-kit.js';
+import { appLogo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, remark, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord, copyRow, guide, said, wideBar, startSignIn } from './abilities-kit.js';
 
 const TYPES = [['need', 'Needs you'], ['all', 'All'], ['app', 'Apps'], ['account', 'Logins'], ['skill', 'Skills'], ['plugin', 'Plugins'], ['key', 'Keys']];
 // round 8: the plain icon a connection shows when its app has no logo of its own
-const KIND_IC = { skill: 'sparkle', plugin: 'bolt', key: 'key', account: 'key' };
 const KIND = { app: 'App', account: 'Login', skill: 'Skill', plugin: 'Plugin', key: 'Key' };
 const LV = { read: 'Read only', edit: 'Can edit', draft: 'Ask first', full: 'Can use', on: 'On', off: 'Off' };
 // round 4: Google showed "Rejected by Google" with a green Saved tag while the headline said none needs you. A connection whose
@@ -32,8 +32,8 @@ const envOf = r => String(r.id || '').split('@')[0];
 const nameOf = r => r.type === 'key' ? (r.labelled || !/^[A-Z][A-Z0-9_]*$/.test(envOf(r)) ? plainName(r.name) : nice(envOf(r)).replace(/ key$/, '')) : r.type === 'skill' || r.type === 'plugin' ? friendly(r.id || r.name) : plainName(r.name);
 // what it is, in one line; for a refused key who refused it
 const sayOf = r => { if (r.type === 'key' && /refused this key/.test(r.why || '')) return r.why; const m = r.type === 'key' && /^Rejected by ([^·]+?)\s*(?:·|$)/.exec(r.what || ''); return m ? `${m[1]} refused this key` : alone(plainName(r.what || r.service || '')); };
-// an app or a login without a logo of its own shows its first letter; Code, skills, plugins and keys keep their plain icon
-const picOf = r => (r.type === 'app' && r.kind !== 'code' ? appLogo([r.service, nameOf(r)], 28) : logo([r.service, nameOf(r)], 28, KIND_IC[r.type] || 'bolt'));
+// its own logo; else what it is about, so a list of skills is not one icon repeated (pictures.js)
+const picOf = r => (r.type === 'app' && r.kind !== 'code' ? appLogo([r.service, nameOf(r)], 28) : r.kind === 'code' ? topicPic('monitor', 28) : picFor([r.type === 'skill' || r.type === 'plugin' ? r.id : r.service, nameOf(r)], r.what || '', 28, r.type === 'key' ? 'key-round' : 'puzzle'));
 const maySign = (A, r) => A.isAdmin() || !!r.may?.level;
 // it signed in before and that ended, or nobody ever signed in
 const signWord = r => (r.why || r.lastUsed || (r.users || []).some(u => u.signed !== false) ? 'Sign In Again' : 'Sign In');
@@ -225,7 +225,7 @@ async function people(A) {
   const paint = () => {
     body.innerHTML = `<div class="ab-form"><div class="ch-form">${field({ name: 'block', label: 'Block an app or a host', placeholder: 'notion or example.com' })}<div>${btn('Block', { act: 'block' })}</div></div>
       ${d.blocked.length ? `<div class="ch-rows">${d.blocked.map(b => line(`<span class="icbox" data-tone="neg">${icon('lock')}</span>`, esc(b.value), esc(alone(b.note || 'Blocked')), tag('Blocked', 'neg') + btn('Unblock', { attrs: `data-unblock="${esc(b.value)}"` }))).join('')}</div>` : '<p class="ch-quiet">Nothing is blocked</p>'}
-      <h4 class="ch-sub">Added</h4>${d.added.length ? `<div class="ch-rows">${d.added.slice(0, 100).map(x => line(logo(x.name, 24), esc(plainName(x.name)), esc([x.by?.name ? `By ${x.by.name}` : '', x.agentName ? `on ${x.agentName}` : ''].filter(Boolean).join(' ')))).join('')}</div>` : '<p class="ch-quiet">Nobody added anything yet</p>'}</div>`;
+      <h4 class="ch-sub">Added</h4>${d.added.length ? `<div class="ch-rows">${d.added.slice(0, 100).map(x => line(picFor(x.name, '', 24), esc(plainName(x.name)), esc([x.by?.name ? `By ${x.by.name}` : '', x.agentName ? `on ${x.agentName}` : ''].filter(Boolean).join(' ')))).join('')}</div>` : '<p class="ch-quiet">Nobody added anything yet</p>'}</div>`;
   };
   try { d = await A.ui('/addons'); } catch (e) { body.innerHTML = A.fail('the list', e); return; }
   paint();
@@ -240,10 +240,10 @@ async function people(A) {
 
 // ---------------------------------------------------------------- add a connection
 const KINDS = [
-  ['catalog', 'link', 'An app from the catalog', 'Apps that connect in 2 clicks'], ['address', 'link', 'An app by its address', 'A web address or a command on the box'],
+  ['catalog', 'layout-dashboard', 'An app from the catalog', 'Apps that connect in 2 clicks'], ['address', 'link', 'An app by its address', 'A web address or a command on the box'],
   ['google', 'mail', 'A Google account', 'Gmail, Drive, Sheets and Calendar'], ['slack', 'slack', 'Slack', 'Read and post in your workspace'],
-  ['microsoft', 'globe', 'Microsoft', 'Outlook, OneDrive and Teams'], ['login', 'key', 'A login it uses as you', 'Sites with no app, like Shopee'],
-  ['skill', 'sparkle', 'A skill', 'Instructions from the catalog or GitHub'], ['plugin', 'bolt', 'A plugin', 'Adds tools and pages to aqeelOS'], ['key', 'lock', 'A key', 'An API key for a service']];
+  ['microsoft', 'globe', 'Microsoft', 'Outlook, OneDrive and Teams'], ['login', 'users', 'A login it uses as you', 'Sites with no app, like Shopee'],
+  ['skill', 'sparkles', 'A skill', 'Instructions from the catalog or GitHub'], ['plugin', 'puzzle', 'A plugin', 'Adds tools and pages to aqeelOS'], ['key', 'key-round', 'A key', 'An API key for a service']];
 
 async function addPage(A, r, el) {
   A.crumb('Add');
@@ -255,7 +255,7 @@ async function addPage(A, r, el) {
   const kinds = KINDS.filter(([k]) => (k === 'login' ? A.isAdmin() : !NEED[k] || A.can(NEED[k])));
   const ph = A.phone(), asked = kinds.some(([k]) => k === r.arg[1]) && !NEED[r.arg[1]] ? r.arg[1] : '', kind = asked || (ph ? '' : 'address');
   const go = k => ({ catalog: A.href('abilities', 'mcp'), skill: A.href('abilities', 'skills', 'find'), plugin: A.href('abilities', 'plugins', 'browse'), key: A.href('system', 'keys') })[k] || A.href('abilities', 'logins', 'add', k);
-  const pic = (k, ic) => (['google', 'slack', 'microsoft'].includes(k) ? brandLogo(k, 32) : `<span class="icbox">${icon(ic)}</span>`), who = A.agentName(agent);
+  const pic = (k, ic) => (['google', 'slack', 'microsoft'].includes(k) ? brandLogo(k, 32) : `<span class="icbox">${topicSvg(ic)}</span>`), who = A.agentName(agent);
   const HEAD = { google: `Connect ${who} to Google`, slack: `Connect ${who} to Slack`, microsoft: `Connect ${who} to Microsoft`, address: ph ? `Connect ${who} to an app` : '', login: ph ? `Give ${who} a login` : '' };
   const SUB = 'Each kind asks only for what it needs. The connection belongs to the agent, and you choose which agents may use it.';
   const list = `<section class="card cn-kinds"><div class="card-head"><h3>What do you want to connect?</h3></div>${kinds.map(([k, ic, t, s]) => `<a class="cn-kind" href="${go(k)}"${k === kind ? ' aria-current="page"' : ''}>${pic(k, ic)}<span class="two ab-grow"><span>${t}</span><small>${s}</small></span>${icon('right', 'chev')}</a>`).join('')}</section>`;

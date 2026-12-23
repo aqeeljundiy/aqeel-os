@@ -42,6 +42,7 @@
 
 /* ---- skills ---- */
 .sk-name { min-width: 0; }
+.sk-tbl .chl, .pl-tbl .chl, .ts-matrix .chl { flex: none; }
 .sk-tbl tr.click { cursor: pointer; }
 .sk-tbl tr.grp .count { margin-left: 4px; }
 .sk-pre { margin: 0; padding: 12px; border-radius: var(--r-btn); background: var(--sunk); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; }
@@ -59,7 +60,8 @@
 button.hub-card { cursor: pointer; transition: box-shadow .15s; }
 button.hub-card:hover { box-shadow: 0 0 0 1px var(--ring2); }
 .hub-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
-.hub-top b { font-weight: 500; font-size: 14px; overflow-wrap: anywhere; }
+.hub-top > .chl { flex: none; }
+.hub-top b { flex: 1; min-width: 0; font-weight: 500; font-size: 14px; overflow-wrap: anywhere; }
 .hub-top .btn-sm { pointer-events: none; }
 .hub-top .btn-sm::after { content: none; } /* the whole card is the tap */
 .hub-say { font-size: 13px; color: var(--ink2); flex: 1; }
@@ -99,7 +101,11 @@ button.hub-card:hover { box-shadow: 0 0 0 1px var(--ring2); }
 .ac-badge b { font-weight: 400; font-size: 13px; }
 .ac-badge small { font-size: 12px; color: var(--ink3); }
 .ac-ring { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 3px var(--tier, var(--ring2)); color: var(--tier, var(--ink3)); background: var(--card); }
-.ac-ring .ic { width: 22px; height: 22px; }
+.ac-ring { position: relative; }
+.ac-ring .ic { width: 24px; height: 24px; }
+/* a locked badge shows what it is, in grey, with a small lock */
+.ac-lock { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--card); box-shadow: 0 0 0 1px var(--ring); color: var(--ink3); }
+.ac-ring .ac-lock .ic { width: 12px; height: 12px; }
 .ac-badge.locked .ac-ring { --tier: var(--ring2); color: var(--ink3); }
 .ac-badge.locked b { color: var(--ink2); }
 .ac-bar { width: 100%; height: 4px; border-radius: 2px; background: var(--sunk); overflow: hidden; }
@@ -195,7 +201,7 @@ button.hub-card:hover { box-shadow: 0 0 0 1px var(--ring2); }
 .ab-slug { font-size: 12px; color: var(--ink3); margin-left: 6px; font-weight: 400; }
 /* Plugins at 375: the name column gives way so the state and the menu stay inside the card */
 @container tbl (max-width: 560px) {
-  .pl-tbl td:has(> .two) { min-width: 0; }
+  .pl-tbl td:has(> .with-pic) { min-width: 0; }
   .pl-tbl th:last-child, .pl-tbl td:last-child { width: 44px; padding-left: 0; padding-right: 4px; }
   .pl-tbl .ab-slug, .sk-tbl .ab-slug { display: none; }
 }
@@ -240,7 +246,6 @@ a.card.ap-extra { display: flex; flex-direction: row; align-items: center; text-
 .ab-tabs { max-width: 100%; }
 .ab-ctl .scopes { gap: 8px; flex: 0 1 auto; padding: 1px; margin: -1px; }
 .ab-ctl .ab-q { flex: 0 1 250px; max-width: 250px; }
-.ab-letter { background: var(--sunk); color: var(--ink2); box-shadow: inset 0 0 0 1px var(--ring); }
 .ab-short { display: none; }
 .ab-swrow { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .sk-md li { overflow-wrap: break-word; }
@@ -314,11 +319,11 @@ a.card.ap-extra { display: flex; flex-direction: row; align-items: center; text-
   .sk-up { flex: 1 1 100%; justify-content: center; }
   .sk-up .ab-long, .sk-up > svg { display: inline-block; } .sk-up .ab-short { display: none; }
   .sk-tbl .two small { white-space: normal; overflow: visible; }
-  .sk-tbl tr.click > td, .ab-cxlist tr.click > td { padding-top: 12px; padding-bottom: 12px; }
+  .sk-tbl tr.click > td, .pl-tbl td:has(> .with-pic), .ab-cxlist tr.click > td { padding-top: 12px; padding-bottom: 12px; }
   .ab-gbody, .ab-gbody > small { font-size: 14px; }
   .ab-gstep .btn, .ab-cp .btn { height: 44px; padding: 0 12px; font-size: 14px; }
   .cn-pick .ab-line { min-height: 64px; }
-  .ts-need .two { flex: 1 1 100%; } .ts-need .ab-end { flex: 1 1 100%; margin-left: 0; }
+  .ts-need .two { flex: 1 1 calc(100% - 44px); } .ts-need .ab-end { flex: 1 1 100%; margin-left: 0; }
   .ts-row .btn, .ts-blk .btn { height: 44px; padding: 0 12px; font-size: 14px; }
   .ts-need .ab-end .btn { margin-left: auto; order: 3; }
   .ts-need .ab-end > .tag:first-child { order: 2; }

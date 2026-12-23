@@ -329,7 +329,9 @@
   .au-ph-scopes .scope { min-height: 44px; }
   /* webhooks: each stacked row ends in a "⋯" that opens its sheet */
   .tbl.au-stack td.au-wh-main { display: flex; align-items: center; gap: 8px; }
-  .tbl.au-stack td.au-wh-main > .two { flex: 1 1 0; min-width: 0; }
+  .tbl.au-stack td.au-wh-main > .with-pic { flex: 1 1 0; min-width: 0; }
+  .tbl.au-stack td.au-wh-main + td { margin-left: 44px; }
+  .tbl.au-stack tr[data-space] td.st-below { margin-left: 32px; }
   .au-wh-more { flex: none; width: 44px; height: 44px; margin: -8px -12px -8px 0; }
 }
 @media (max-width: 640px) {

@@ -13,6 +13,7 @@ import { head, tag, btn, icbtn, toggle, empty, prow, skHead, sk } from '../ui.js
 import { needCard } from './needs.js';
 import { lower } from './lib.js';
 import { brandLogo } from '../cues.js';
+import { pic, topicPic } from '../pictures.js';
 import { box, rows, pick, wireMenus, copy, needBlock, quietBar, money, cur, loadRate } from './system-lib.js';
 
 const LEVEL = { chat: 'Can chat', edit: 'Can edit', owner: 'Full control' };
@@ -84,8 +85,8 @@ export async function render(A, r, el) {
         <td>${roleTag(u)}</td><td class="mid wrap sy-dim">${esc(allowed(u))}</td><td class="end num">${limitOf(u) ? `<span class="two"><span>${esc(limitOf(u))}</span><small>For chats only</small></span>` : 'None'}</td>
         <td class="end">${mayOpen(u) ? more(u) : ''}</td></tr>`).join('')}</tbody></table></div>`}<p class="sy-empty-line" id="sy-none" hidden>Nobody matches the search</p>`;
 
-    const roleRows = [{ main: 'Admin', sub: `Everything but ${A.me.role === 'owner' ? 'your' : esc((d.owner?.name || 'the main') + '’s')} own account and billing`, right: '<span class="sy-acts sy-role-r"><span class="sy-dim sy-r">May own any agent</span></span>' },
-      ...Object.entries(d.roles || {}).map(([id, ro]) => ({ main: esc(ro.name), sub: esc(roleSummary(ro, d.caps)), right: `<span class="sy-acts sy-role-r"><span class="sy-dim sy-r">May own ${ro.maxAgents ? words(ro.maxAgents).toLowerCase() + (ro.maxAgents === 1 ? ' agent' : ' agents') : 'no agent'}</span>${btn('Edit', { attrs: `data-role="${esc(id)}"` })}</span>` }))];
+    const roleRows = [{ lead: topicPic('crown'), main: 'Admin', sub: `Everything but ${A.me.role === 'owner' ? 'your' : esc((d.owner?.name || 'the main') + '’s')} own account and billing`, right: '<span class="sy-acts sy-role-r"><span class="sy-dim sy-r">May own any agent</span></span>' },
+      ...Object.entries(d.roles || {}).map(([id, ro]) => ({ lead: pic(ro.name, '', 32, 'users'), main: esc(ro.name), sub: esc(roleSummary(ro, d.caps)), right: `<span class="sy-acts sy-role-r"><span class="sy-dim sy-r">May own ${ro.maxAgents ? words(ro.maxAgents).toLowerCase() + (ro.maxAgents === 1 ? ' agent' : ' agents') : 'no agent'}</span>${btn('Edit', { attrs: `data-role="${esc(id)}"` })}</span>` }))];
 
     const invRows = inv.map(i => ({ lead: face(i.name || '?'), a: `data-q="${esc(lower((i.name || '') + ' ' + (i.email || '')))}"`, main: esc([i.name || 'Anyone with the link', i.email].filter(Boolean).join(', ')),
       sub: `Invited${i.by ? ' by ' + esc(i.by === 'owner' ? d.owner.name : (d.users.find(u => u.id === i.by)?.name || 'an admin')) : ''} as ${i.role === 'admin' ? 'an admin' : 'a ' + lower(d.roles[i.roleId]?.name || 'member')}. The link works for ${days(i.expires) === 1 ? 'one more day' : words(days(i.expires)).toLowerCase() + ' more days'}.`,

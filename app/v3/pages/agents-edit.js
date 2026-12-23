@@ -14,7 +14,8 @@ import { tag, btn, icbtn, card, empty, sk, skLines, toggle, kv, note, avatar, sa
 import { Count, arr } from './lib.js';
 import { agentState } from './box-lib.js';
 import { statusOf, agentHome, byteLen, pickPhoto, pickPicture } from './agents-lib.js';
-import { brandLogo, brandName } from '../cues.js';
+import { brandName } from '../cues.js';
+import { pic, toolPic, topicPic } from '../pictures.js';
 import { friendly } from './abilities-kit.js';
 import { agentNeed, runAgain } from './needs.js';
 import { setupWords } from './agents.js';
@@ -303,19 +304,19 @@ async function abilities(c, box) {
   const sets = Object.fromEntries((Array.isArray(ts) ? ts : ts?.toolsets || []).map(t => [t.name, t]));
   const can = CAN.filter(([k]) => sets[k]);
   const used = u => u ? `Used ${ago(u)}` : 'Not used yet';
-  const swRow = (t, sub, on, attrs) => `<div class="r"><span class="two"><span>${esc(t)}</span><small>${esc(sub)}</small></span>${toggle(on, attrs + (admin ? '' : ' disabled'), t)}</div>`;
+  const swRow = (t, sub, on, attrs, p) => `<div class="r">${p}<span class="two"><span>${esc(t)}</span><small>${esc(sub)}</small></span>${toggle(on, attrs + (admin ? '' : ' disabled'), t)}</div>`;
   const apOn = ab.find(([k]) => k === 'adspower')?.[1];
   const apCard = () => {
     if (!apOn) return '';
     const st = AP_STATE[ap?.state] || null, on = !!apOn.on;
     const line = !on ? `${c.name} cannot open AdsPower profiles` : st ? st[2] : 'The AI box did not say whether AdsPower runs';
-    return card('AdsPower profiles', `<div class="rows"><div class="r"><span class="two"><span>Browser profiles (AdsPower)</span><small>${esc(alone(ABIL_SAY.adspower + ' ' + used(apOn.used)))}</small></span>${toggle(on, 'data-ab="adspower"' + (admin ? '' : ' disabled'), 'AdsPower')}</div>
-      ${on ? `<div class="r"><span class="two"><span>${esc(line)}</span><small>${esc(ap?.user ? `It runs as ${ap.user}` : 'Profiles are picked inside AdsPower itself')}</small></span>${st ? tag(st[0], st[1]) : ''}${admin && ap && (ap.state === 'off') ? `<button class="btn btn-sm" type="button" data-apstart>Start</button>` : ''}</div>` : ''}</div>`, { flush: true });
+    return card('AdsPower profiles', `<div class="rows"><div class="r">${pic('adspower')}<span class="two"><span>Browser profiles (AdsPower)</span><small>${esc(alone(ABIL_SAY.adspower + ' ' + used(apOn.used)))}</small></span>${toggle(on, 'data-ab="adspower"' + (admin ? '' : ' disabled'), 'AdsPower')}</div>
+      ${on ? `<div class="r">${topicPic('monitor')}<span class="two"><span>${esc(line)}</span><small>${esc(ap?.user ? `It runs as ${ap.user}` : 'Profiles are picked inside AdsPower itself')}</small></span>${st ? tag(st[0], st[1]) : ''}${admin && ap && (ap.state === 'off') ? `<button class="btn btn-sm" type="button" data-apstart>Start</button>` : ''}</div>` : ''}</div>`, { flush: true });
   };
   box.innerHTML = (admin ? '' : lock(`Only admins change what an agent may do. Ask an admin.`))
-    + card(`What ${esc(c.name)} may do`, can.length ? `<div class="rows">${can.map(([k, t, sub]) => swRow(t, sub, sets[k].enabled !== false, `data-ts="${k}"`)).join('')}</div>` : empty('The AI box did not list what it may do', 'Try again in a minute', 'sparkle'), { flush: true, right: '<span class="card-note">Admins change these</span>' })
+    + card(`What ${esc(c.name)} may do`, can.length ? `<div class="rows">${can.map(([k, t, sub]) => swRow(t, sub, sets[k].enabled !== false, `data-ts="${k}"`, toolPic(k))).join('')}</div>` : empty('The AI box did not list what it may do', 'Try again in a minute', 'sparkle'), { flush: true, right: '<span class="card-note">Admins change these</span>' })
     + apCard()
-    + card('Sign-in apps', apps.length ? `<div class="rows">${apps.map(x => `<div class="r">${brandLogo(x.name, 32, 'key')}<span class="two"><span>${esc(alone(appName(x.name)))}</span><small>${esc(used(x.used))}</small></span>${toggle(x.on, `data-app="${esc(x.name)}"` + (admin ? '' : ' disabled'), appName(x.name))}</div>`).join('')}</div>` : empty('No sign-in app is set up', 'Apps that sign in for it, such as Gmail, show here once they are connected on Connections', 'key', null, A.can('abilities/logins') ? `<div class="empty-act">${btn('Open Connections', { href: A.href('abilities', 'logins') })}</div>` : ''), { flush: true });
+    + card('Sign-in apps', apps.length ? `<div class="rows">${apps.map(x => `<div class="r">${pic(x.name, '', 32, 'key-round')}<span class="two"><span>${esc(alone(appName(x.name)))}</span><small>${esc(used(x.used))}</small></span>${toggle(x.on, `data-app="${esc(x.name)}"` + (admin ? '' : ' disabled'), appName(x.name))}</div>`).join('')}</div>` : empty('No sign-in app is set up', 'Apps that sign in for it, such as Gmail, show here once they are connected on Connections', 'key', null, A.can('abilities/logins') ? `<div class="empty-act">${btn('Open Connections', { href: A.href('abilities', 'logins') })}</div>` : ''), { flush: true });
   box.onclick = async e => {
     if (e.target.closest('[data-apstart]')) { if (await A.act(e.target.closest('[data-apstart]'), () => A.ui(`/screens/${enc(id)}/adspower/start`, { body: {} }), 'AdsPower is starting') !== undefined) abilities(c, box); return; }
     const sw = e.target.closest('.sw'); if (!sw || sw.disabled) return;
