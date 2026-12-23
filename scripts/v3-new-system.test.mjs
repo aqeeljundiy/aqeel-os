@@ -46,6 +46,12 @@ test('Logs: the count is over the lines shown, and lines stand in order of time 
   assert.deepEqual(L.byTime([a, '  more of late', b]), [b, a, '  more of late']);
   assert.match(src('logs.js'), /r\.arg/, 'the address says whose errors open');
 });
+test('Logs: only a gateway without an engine behind it says the engine is down; the error is escaped', () => {
+  assert.match(L.engineDown(A, Object.assign(new Error('Bad gateway'), { status: 502 })), /engine is not running.*Bad gateway\. Start it again/);
+  assert.match(L.engineDown(A, new Error('')), /engine is not running.*It did not answer\./, 'no answer at all');
+  const e = L.engineDown(A, Object.assign(new Error('<b>odd</b>'), { status: 500 }));
+  assert.match(e, /The log did not load\..*Try Again/s); assert.doesNotMatch(e, /not running|<b>odd/);
+});
 
 const key = (o = {}) => ({ id: 'ACME_API_KEY@1', name: 'ACME_API_KEY', status: 'rejected', detail: 'Acme said the key has expired', agents: ['default'], last4: 'ab12', ...o });
 test('Keys: the headline says the refused key first, else it counts what is listed', () => {

@@ -4,8 +4,8 @@
 // New version 23 Dec 2026: the heading counts the errors, a search filters the lines already loaded, and lines stand in order of time.
 // Data (old front end pages.js PAGES.logs): /hapi/logs?file=agent|gateway|errors&lines&level&component&profile.
 import { icon } from '../icons.js';
-import { esc, words, wordsLow, n0 } from '../fmt.js';
-import { head, scopes, toggle, icbtn, btn, skHead, sk } from '../ui.js';
+import { esc, words, wordsLow, n0, sentence } from '../fmt.js';
+import { head, scopes, toggle, icbtn, btn, skHead, sk, skLines, failBox } from '../ui.js';
 import { each } from './lib.js';
 import { box, rows, pick, agentPick, wireMenus, logLine, LV, copy } from './system-lib.js';
 
@@ -51,13 +51,13 @@ export async function render(A, r, el) {
       + barH() + `<div class="sy-split"><div class="stack">
         <div class="sy-tabsrow sy-logfilters" style="margin:0">${scopes('lg-file', FILES.map(([v, l]) => [v, l, v === 'errors' && nErr ? nErr : null]), o.file)}
           <span class="grow"></span>${pick('level', LEVELS.find(x => x[0] === o.level)[1])}${pick('part', PARTS.find(x => x[0] === o.component)[1])}${pick('lines', `${n0(o.lines)} lines`)}</div>
-        <div id="lg-box"></div></div>
+        <div id="lg-box"><section class="card"><div class="card-body">${skLines(6)}</div></section></div></div>
         <div class="stack" id="lg-side"></div></div>`;
     side(); A.crumb();
   };
   const side = () => {
     const s = el.querySelector('#lg-side'); if (!s) return;
-    s.innerHTML = box('All agents at once.', rows(A.agents.map(a => ({ tag: 'button', a: `type="button" data-ag="${esc(a)}" aria-current="${a === o.agent}"`, lead: A.av(a, 24), main: esc(A.agentName(a)), sub: errs[a] == null ? 'Not read yet.' : errs[a] ? `${errs[a] === 1 ? 'One error' : words(errs[a]) + ' errors'} in the last ${n0(o.lines)} lines.` : `No errors in the last ${n0(o.lines)} lines.`, right: errs[a] ? `<span class="tag" data-tone="neg">${errs[a]}</span>` : '' })), { cls: 'sy-agentlist' }), { flush: true });
+    s.innerHTML = box('All agents at once.', rows(A.agents.map(a => ({ tag: 'button', a: `type="button" data-ag="${esc(a)}" aria-current="${a === o.agent}"`, lead: A.av(a, 24), main: esc(A.agentName(a)), sub: errs[a] === null ? 'Its log did not load.' : errs[a] === undefined ? 'Not read yet.' : errs[a] ? `${errs[a] === 1 ? 'One error' : words(errs[a]) + ' errors'} in the last ${n0(o.lines)} lines.` : `No errors in the last ${n0(o.lines)} lines.`, right: errs[a] ? `<span class="tag" data-tone="neg">${errs[a]}</span>` : '' })), { cls: 'sy-agentlist' }), { flush: true });
   };
   const title = () => { const h = el.querySelector('.head h2'); if (h) h.textContent = lines.err ? `${A.agentName(o.agent)}’s log did not load.` : logsTitle(A.agentName(o.agent), errs[o.agent], o.lines); };
   // the search looks through the lines already here; it asks the engine for nothing
@@ -68,7 +68,7 @@ export async function render(A, r, el) {
     if (lines.err) { b.innerHTML = engineDown(A, lines.err); return; }
     const see = shown(), filtered = o.level !== 'ALL' || o.component !== 'all';
     const head_ = `<div class="sy-loghead"><span>${o.live ? (held ? 'Live is paused while you read.' : 'Live.') : 'Not live.'} ${!lines.length ? '' : q ? `${n0(see.length)} of ${n0(lines.length)} lines hold “${esc(q)}”.` : `${n0(lines.length)} of ${n0(o.lines)} lines shown.`}</span><span class="grow"></span>${held ? `<button class="btn" type="button" id="lg-new">${n0(held)} new ${held === 1 ? 'line' : 'lines'}. Jump to Newest</button>` : ''}${icbtn('copy', 'Copy the lines', { attrs: 'id="lg-copy"' })}</div>`;
-    const body = see.length ? text(see) : `<div class="sy-ll"><span class="sy-lm ok">${lines.length ? `None of the ${n0(lines.length)} lines hold “${esc(q)}”.` : o.file === 'errors' && !filtered ? `${esc(A.agentName(o.agent))} wrote no errors. Nothing failed in the last ${n0(o.lines)} lines.` : filtered ? 'Nothing matches these filters yet.' : 'Nothing is written to this log yet.'}</span></div>`;
+    const body = see.length ? text(see) : `<div class="sy-ll one"><span class="sy-lm ok">${lines.length ? `None of the ${n0(lines.length)} lines hold “${esc(q)}”.` : o.file === 'errors' && !filtered ? `${esc(A.agentName(o.agent))} wrote no errors. Nothing failed in the last ${n0(o.lines)} lines.` : filtered ? 'Nothing matches these filters yet.' : 'Nothing is written to this log yet.'}</span></div>`;
     const pre = b.querySelector('.sy-log'), atEnd = !pre || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40, top = pre?.scrollTop;
     b.innerHTML = `<div class="sy-log" tabindex="0" aria-label="Log lines">${head_}${body}</div>`;
     const np = b.querySelector('.sy-log'); np.scrollTop = atEnd ? np.scrollHeight : top;
@@ -114,6 +114,8 @@ export async function render(A, r, el) {
   return () => clearInterval(timer);
 }
 
-function engineDown(A, e) {
-  return `<section class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('server')}</span><b>The engine is not running, so there are no logs to read.</b><small>${esc(e.message || 'It did not answer.')} Start it again from the AI box, then come back.</small><a class="btn" href="${A.href('box', 'overview')}">Open the AI Box</a></div></section>`;
+export function engineDown(A, e) {
+  // only no answer at all, or a gateway that cannot reach the engine, says it is down; any other error is said as it is (23 Dec 2026)
+  if (e.status && ![502, 503, 504].includes(e.status)) return failBox('log', e);
+  return `<section class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('server')}</span><b>The engine is not running, so there are no logs to read.</b><small>${esc(sentence(e.message || 'It did not answer'))} Start it again from the AI box, then come back.</small><a class="btn" href="${A.href('box', 'overview')}">Open the AI Box</a></div></section>`;
 }

@@ -5,7 +5,7 @@
 // Data (old front end activity-page.js; server news.mjs): /ui/activity {items:[{t,title,text,count,since,go,kind,icon}]}.
 import { icon } from '../icons.js';
 import { esc, clock, words, wordsLow, listWords } from '../fmt.js';
-import { head, empty, skHead, sk, btn, scopes } from '../ui.js';
+import { head, empty, skHead, sk, btn, scopes, tryAgain } from '../ui.js';
 import { lower, dot } from './lib.js';
 import { box, lead } from './system-lib.js';
 import { platformName } from './box-lib.js';
@@ -43,7 +43,7 @@ export async function render(A, r, el) {
   const tools = () => `<div class="sy-toolrow"><label class="search sy-search">${icon('search')}<input type="search" id="a-q" placeholder="Find in activity" aria-label="Find in activity" value="${esc(q)}" autocomplete="off"></label>${scopes('kind', KINDS.map(([v, l]) => [v, l, v === 'fail' ? items.filter(x => kindOf(x) === 'fail').length : 0]), kind)}</div>`;
   // typing filters the list only, so the search keeps its place and its cursor
   el.addEventListener('input', e => { if (e.target.id === 'a-q') { q = e.target.value.trim(); clearTimeout(qt); qt = setTimeout(list, 150); } });
-  let qt = 0;
+  let qt = 0, part = false;
   el.innerHTML = skHead() + `<section class="card"><div class="card-head"><h3>Today.</h3></div><div class="card-body">${sk(70)}${sk(55)}${sk(62)}${sk(48)}</div></section>`;
   const load = async () => {
     // the activity feed, plus what ran and what was fixed: each schedule's last run, and problems the fixer closed
@@ -56,6 +56,8 @@ export async function render(A, r, el) {
       return { t: ms(j.last_run_at), title: bad ? `${nm} failed` : `${who} ran ${nm}`, text: bad ? (j.last_error || j.error || '') : '', icon: 'clock', go: 'automations/schedules', job: bad ? { id: j.id || j.job_id, agent: j.profile || j.agent || 'default', error: j.last_error || j.error || '' } : null }; });
     const fixes = (iss?.items || []).filter(i => ['fixed', 'gone'].includes(i.state) && ms(i.updated) > Date.now() - 7 * 864e5).map(i => ({ t: ms(i.updated), title: `${String(i.title || 'A problem').replace(/\[[^\]]{1,40}\]\s*/g, '').replace(/\.$/, '')}: ${i.state === 'fixed' ? 'fixed and proven' : 'back to normal by itself'}`, text: i.agentName || '', go: 'system/health/history' }));
     items = [...(act.items || []), ...runs, ...fixes].sort((a, b) => b.t - a.t);
+    // a feed that did not load is said, never shown as a week in which nothing happened (23 Dec 2026)
+    part = !!act._err; if (part && !items.length) { if (r.alive()) el.innerHTML = A.fail('activity', act._err); return; }
     if (r.alive()) draw();
   };
   const draw = () => {
@@ -63,7 +65,7 @@ export async function render(A, r, el) {
     const mon = new Date(Date.now() - 7 * 864e5);
     const title = activityTitle(items.filter(x => x.t >= +mon));
     const sub = 'What ran and changed without you: agents’ own runs, quiet fixes, restarts, model switches and setting changes. What needs you is in the bell instead.';
-    el.innerHTML = head(title, sub) + tools() + '<div class="stack" id="a-list"></div>';
+    el.innerHTML = head(title, sub) + tools() + (part ? `<section class="card sy-part"><span>Restarts, model switches and setting changes did not load. Runs and fixes are here.</span>${tryAgain()}</section>` : '') + '<div class="stack" id="a-list"></div>';
     list(); A.crumb();
   };
   const list = () => {
