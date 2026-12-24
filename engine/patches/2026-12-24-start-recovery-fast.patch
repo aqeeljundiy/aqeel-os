@@ -173,3 +173,20 @@ new file mode 100644
 +    restarted, _ = await _authority(tmp_path, monkeypatch, 'second', db=first.db)
 +    assert sid not in restarted.sessions
 +    assert any('stored identity mismatch' in r.getMessage() for r in caplog.records)
+diff --git a/tests/gateway/test_local_receipt_untracked_compression.py b/tests/gateway/test_local_receipt_untracked_compression.py
+index ed6a588..698723c 100644
+--- a/tests/gateway/test_local_receipt_untracked_compression.py
++++ b/tests/gateway/test_local_receipt_untracked_compression.py
+@@ -339,8 +339,10 @@ async def test_a_restore_with_nothing_to_adopt_checks_the_stored_entry_once(tmp_
+     try:
+         ref = create_local_session(authority, connection.actor, {'request_id': 'r', 'source': 'tui',
+                                                                  'cwd': str(tmp_path), 'model': 'm', 'toolsets': []})
+-        reads, get_session = [], authority.db.get_session
+-        monkeypatch.setattr(authority.db, 'get_session', lambda sid, *a, **k: reads.append(sid) or get_session(sid, *a, **k))
++        # aqeelos:start-recovery-fast: counted where the row is read, so a narrow read counts like get_session.
++        reads, read_one = [], authority.db._read_one
++        monkeypatch.setattr(authority.db, '_read_one', lambda sql, params=(): (
++            reads.extend(params) if 'FROM sessions' in sql else None) or read_one(sql, params))
+         assert restore_local_session(authority, ref.session_id) == ref
+         assert reads == [ref.session_id]
+     finally:

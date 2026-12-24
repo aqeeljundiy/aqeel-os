@@ -528,7 +528,8 @@ engine at about 95 s (30 s probe, 10 s wait, 3 strikes), and schedules start onl
 Measured read-only on the real stores (load 12 to 18) for the agent with 11,518 chats: second pass 28.4 s to 0.1 s (21.5 s to
 0.1 s of processor time), first pass 40.8 s to 14.5 s (17.6 s to 10.8 s of processor time). The v0.23.3 and v0.23.6 copies keep the list for `arm_startup_orphan_closes` complete and use
 `admissions.pending_targets`; their owner check is unchanged. Engine test: `tests/gateway/test_aqeelos_start_recovery_fast.py`
-(in the patch). aqeelOS test: `scripts/engine-start-recovery-patch.test.mjs` (runs each copy's own code; needs python3).
+(in the patch). On v0.22.5 the engine's own `test_local_receipt_untracked_compression.py` now counts the reads of a stored
+session row in `_read_one`, so the narrow read counts too (still one). aqeelOS test: `scripts/engine-start-recovery-patch.test.mjs` (runs each copy's own code; needs python3).
 
 ## v0.23.3 copies of the 2-8 Dec fixes (12 Dec 2026)
 
