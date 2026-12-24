@@ -26,7 +26,7 @@ async function ulDrill(panel,days,key){const box=panel.querySelector('.ul-drill'
   <div class="ul-budget">${(()=>{const b=(d.budgets||[]).find(x=>x.agent===key);return b?`<span>Daily budget <b>${ulNum(b.budget)}</b> tokens · today ${ulNum(b.used)} (${b.pct}%)</span>`:'<span>No daily budget. Health warns at 80% of one; nothing is ever stopped.</span>'})()}
    <button class="ghost small" data-act="ul-budget" data-agent="${esc(key)}" data-cur="${esc(String((d.budgets||[]).find(x=>x.agent===key)?.budget||''))}">${icon('gauge',14)}${(d.budgets||[]).some(x=>x.agent===key)?'Change budget':'Set a daily budget'}</button></div>
   <p class="hint">${d.total.calls.toLocaleString()} AI calls, ${ulNum(Math.round(d.total.tokens/Math.max(1,d.total.calls)))} tokens each on average. Most of a call is usually reading: a smaller instruction set, fewer tools or shorter tool results lower every call.</p>`}
-{const base=PAGES.usage;PAGES.usage=async(p,el)=>{const gone=pageTok(el);await base(p,el);if(gone()||S.me?.admin===false)return;
+{const base=PAGES.usage;PAGES.usage=async(p,el)=>{const gone=pageTok(el);if(S.me?.admin===false)return base(p,el);
  const days={'7 days':7,'30 days':30,'90 days':90}[S.tab.usage||'7 days'];
  const panel=document.createElement('div');panel.className='panel card ul';
  // the record can be slow to read (sweep: #/system/usage, layout shift 0.40: the card landed above the page after Stage had shown it, 0.30 with a grey placeholder).
@@ -34,7 +34,7 @@ async function ulDrill(panel,days,key){const box=panel.querySelector('.ul-drill'
  // 12 Dec 2026: the first visit (no height kept yet, as in the night's check, which opens a fresh browser) held 300 px for a card of about
  // 614 px on both boxes, so the page below it jumped 314 px when the record came (layout shift 0.31). The first guess is the usual height.
  const kk='usage.ledger';if(!Keep.hold(kk,panel))panel.style.minHeight='620px';
- panel.innerHTML='<h2>Every AI call, every provider</h2>';el.prepend(panel);
+ panel.innerHTML='<h2>Every AI call, every provider</h2>';await Keep.top(el,panel,()=>base(p,el),gone);if(gone())return;
  let d;try{d=await UI('/ui/usage/ledger?days='+days)}catch(e){if(gone())return;panel.innerHTML='<h2>Every AI call, every provider</h2>'+alertBox(esc(e.message||'Could not read the usage record.'));Keep.note(kk,panel);return}if(gone()){panel.remove();return}
  const draw=()=>{const t=d.total,est=t.calls?Math.round(t.est/t.calls*100):0;
   panel.innerHTML=`<div class="ul-top"><div><h2>Every AI call, every provider</h2><p class="sub">${ulNum(t.tokens)} tokens in ${t.calls.toLocaleString()} calls over ${days} days${est?` · ${est}% estimated (Google AI plan)`:''}. Read is what the AI had to read, cached is the part the provider remembered (cheaper), written is its answers.</p></div>

@@ -26,7 +26,8 @@ export function createHealthRoutes({agentGraph,agentMemory,agentName,chatHistory
   const agentOf=a=>String(a).split('--')[0],ba={};for(const [a,o] of Object.entries(all.byAgent||{})){const k=agentOf(a);ba[k]=(ba[k]||0)+(o.cost||0)}
   const rows=o=>Object.entries(o).map(([k,c])=>({id:k,cost:Math.round(c*100)/100})).filter(r=>r.cost>0).sort((a,b)=>b.cost-a.cost);
   return {days:7,byAgent:rows(ba).map(r=>({...r,name:r.id===HELP_AGENT?'Help':agentName(r.id)})),byPerson:rows(Object.fromEntries(Object.entries(all.byPerson||{}).map(([k,o])=>[k,o.cost||0]))).map(r=>({...r,name:AUTO[r.id]||(r.id.startsWith('@')?r.id.slice(1):ppl[r.id]||r.id),auto:!!AUTO[r.id]})),failed:all.failed||null}};
- setTimeout(()=>costView.get('week',costWeek).catch(()=>{}),warmMs).unref?.();
+ // the same for what the buttons on Health and the bell need (every agent's apps and sign-ins: 20 s the first time on 24 Dec 2026, and the page waited)
+ setTimeout(()=>{costView.get('week',costWeek).catch(()=>{});needCtx?.()?.catch?.(()=>{})},warmMs).unref?.();
  return async function handle(req,res,p,url,u){
    // Health for an agent's owner or editor (RO-4): their agents' rows and the Fixer's items about them, never the main agent (my-health.mjs)
    if(p==='/ui/health/mine'&&req.method==='GET'){const admin=users.isAdmin(u),mayEdit=a=>admin||users.gate(u,'/hapi/profiles/'+a+'/soul','PUT',new URLSearchParams(),a)===null;

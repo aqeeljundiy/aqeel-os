@@ -66,3 +66,24 @@ test('what aqeelOS posted in the team topic (a HANDOFF post) is no unhappy team 
  const rows=[['g1','telegram','user',1000,MIRROR_LABEL+' ❓ HANDOFF (Gilang, …757) Customer asked: untuk apa? Why: tool menolak permintaan dan belum bisa memberikan referensinya','group'],
   ['g1','telegram','user',1100,'  '+MIRROR_LABEL+' 🔁 STILL WAITING: masih belum dijawab','group'],['g1','telegram','user',1200,'[xvr] the pricing is wrong','group'],['g1','telegram','assistant',1210,'Fixed','group']];
  const r=reviewRows(rows,{now:9999});assert.equal(r.unhappy,1,'only the person');assert.deepEqual(r.examples,['unhappy: "[xvr] the pricing is wrong"'])});
+
+// 24 Dec 2026: every "stored twice" of the last ten days on Elkiya was a corrected order form or a run of forwards, never a double
+test('stored twice means the very same message: an edited one, or another with the same opening, is not',()=>{
+ const row=(ts,mid,sum,t='Form Order: Name, address, 1x product')=>['s1','telegram','user',ts,t,'supergroup',mid,sum];
+ const n=(...rows)=>reviewRows(rows,{now:now}).doubled;
+ assert.equal(n(row(now-900,'3773','aa'),row(now-900,'3773','bb')),0,'the edit of a message keeps its id');
+ assert.equal(n(row(now-900,'773','aa'),row(now-899,'774','bb')),0,'forwards with the same first lines');
+ assert.equal(n(row(now-900,'773','aa'),row(now-899,'774','aa')),0,'sent twice by the person');
+ assert.equal(n(row(now-900,'773','aa'),row(now-900,'773','aa')),1);assert.equal(n(row(now-900,'773','aa'),row(now-900,'','aa')),1,'one copy without its id')});
+test('the words of the post a person replies to are not theirs (24 Dec 2026)',()=>{const u=t=>reviewRows([['s1','telegram','user',now-900,t,'supergroup']],{now:now}).unhappy;
+ assert.equal(u('[Replying to: "HANDOFF (Randy): customer says it is still not working'),0,'a long post cut before its end');
+ assert.equal(u('[Replying to: "HANDOFF: still not working"] ok, I will call them'),0);assert.equal(u('[Replying to: "HANDOFF: sent"] this is wrong'),1)});
+test('the read itself: the quoted post is off before the cut, each row has its id and the whole text\'s sum',async()=>{const {execFileSync}=await import('node:child_process'),{readFileSync}=await import('node:fs');
+ let py='';for(const p of ['python3','python'])try{execFileSync(p,['-c','import sqlite3'],{stdio:'ignore'});py=p;break}catch{}if(!py)return;
+ const db=path.join(await mkdtemp(path.join(tmpdir(),'crq-')),'state.db'),src=readFileSync(new URL('../app/chat-review.mjs',import.meta.url),'utf8'),{oneCopy}=await import('../app/one-copy.mjs');
+ const CHANNELS=/const CHANNELS=(\[[^\]]*\])/.exec(src)[1],q=new Function('oneCopy','return (CHANNELS=>'+/const Q=(`[\s\S]*?`);/.exec(src)[1]+')('+CHANNELS+')')(oneCopy);
+ execFileSync(py,['-c',`import sqlite3,sys,time
+c=sqlite3.connect(sys.argv[1]);c.execute('create table sessions(id,source,chat_type)');c.execute('create table messages(id integer primary key,session_id,role,content,timestamp,message_uid,active,compacted,platform_message_id)')
+c.execute("insert into sessions values('s','telegram','group')")
+c.execute("insert into messages values(1,'s','user',?,?,'u1',1,0,'77')",('[Replying to: "'+'x'*900+'"] thanks',time.time()-60));c.commit()`,db]);
+ const r=JSON.parse(execFileSync(py,['-c',q,db,'24']).toString());assert.equal(r.length,1);assert.equal(r[0][4],'thanks');assert.equal(r[0][6],'77');assert.equal(r[0][7].length,32)});

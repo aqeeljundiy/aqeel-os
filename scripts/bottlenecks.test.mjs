@@ -67,4 +67,11 @@ await t('an alert whose issue is closed, fixed, gone or expired is dropped, and 
  const kept=dropFinishedAlerts(items,iss);
  assert.deepEqual(kept.map(x=>issueOfAlert(x)||x.kind),['i00000003','alerts','signin'],'an issue the list does not have (older finished ones are left out) is over too');
  assert.equal(dropFinishedAlerts(items,[]).length,items.length,'no list: nothing dropped')});
+// 24 Dec 2026: "Self-runs yesterday" of 19 Dec still stood on Health five days later
+await t('a notice with its own time goes when that is over; the others stay their week',async()=>{const {createBottlenecks}=await import('../app/bottlenecks.mjs'),{mkdtemp}=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');
+ const bn=createBottlenecks({DATA:await mkdtemp(path.join(os.tmpdir(),'bn-')),dash:async()=>[],listAgents:async()=>[],names:a=>a}),real=Date.now,t0=real();
+ try{await bn.event('selfruns','Self-runs yesterday','x',{topic:'selfruns-daily',keep:24*3600e3});await bn.event('selfruns','Paused','x',{topic:'selfruns-paused'});
+  const left=async()=>(await bn.list({admin:true})).filter(x=>x.kind==='selfruns').map(x=>x.title).sort();
+  Date.now=()=>t0+23*3600e3;assert.deepEqual(await left(),['Paused','Self-runs yesterday']);Date.now=()=>t0+25*3600e3;assert.deepEqual(await left(),['Paused']);
+  Date.now=()=>t0+8*24*3600e3;assert.deepEqual(await left(),[])}finally{Date.now=real}});
 console.log(n+' passed');

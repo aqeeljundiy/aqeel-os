@@ -923,6 +923,10 @@ const Late={seen:new WeakMap(),ms:260,
 const Keep={key:k=>k+'@'+Math.round(innerWidth/40),all(){try{return JSON.parse(localStorage.getItem('ph-here')||'{}')||{}}catch{return {}}},
  h(k){const v=this.all()[this.key(k)];return v>0?v:0},
  hold(k,el){const h=this.h(k);if(h)el.style.minHeight=h+'px';return h},
+ // a card that a layer puts on top of its page takes its place in the same frame as the page's own drawing. 24 Dec 2026: Usage's two top cards came
+ // only after every layer under them had finished, 13 s on a slow box, long after the page was shown, and pushed it down by 237 and 634 px
+ top(el,panel,run,gone){let put=false;const go=()=>{if(put||!el.children.length)return;mo.disconnect();if(gone())return;put=true;const first=el.querySelector(':scope>.ul');if(first)first.after(panel);else el.prepend(panel)};
+  const mo=new MutationObserver(go);mo.observe(el,{childList:true});return Promise.resolve(run()).then(go).finally(()=>mo.disconnect())},
  note(k,el){el.style.minHeight='';if(!el.isConnected)return;const h=Math.round(el.offsetHeight);if(!(h>0))return;const m=this.all();if(m[this.key(k)]===h)return;m[this.key(k)]=h;try{localStorage.setItem('ph-here',JSON.stringify(m))}catch{}}};
 // a list that changes length in place (a filter, a search): its box eases to the new height instead of jumping, and
 // what is below it glides along. fn redraws the box's content.

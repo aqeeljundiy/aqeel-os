@@ -94,7 +94,15 @@ await t('no token: the fix waits as a committed branch, nothing live, one "needs
  // the token appears
  L.g.token=true;await L.ticks(1);const done=await L.db();assert.deepEqual(done.map(x=>x.git.state),['pr','pr']);assert.equal(L.asked.ok,1);
  const rv2=await L.I.reviews();assert.match(rv2[0].url,/^https:\/\/github\.com\/acme\/os\/pull\//);assert.equal(rv2[0].state,'pr');
+ // merged and live: it waits for its proof run, not for a review (24 Dec 2026: four fixes merged weeks before still stood on Health as waiting)
+ {const x=(await L.db())[0],was=x.state;for(const s of ['verify','verifying']){x.state=s;assert.equal((await L.I.reviews()).some(r=>r.issue===x.id),false,s)}x.state=was;assert.equal((await L.I.reviews()).length,2)}
  assert.equal(L.g.calls.filter(c=>c.startsWith('publish')).length,4,'two tries without a token, then each opened once');await L.ticks(2);assert.equal(L.g.calls.filter(c=>c.startsWith('publish')).length,4,'an open pull request is not pushed again')});
+
+await t('Close ends a live fix that only waits for its proof run; one whose proof is running closes after it',async()=>{
+ const L=await loop({git:{token:true},fix:[{status:'patch',summary:'s',proof:'ok'}]});await L.file({agent:'a1',missing:'tool server answers 500'});await L.ticks(3);
+ const [i]=await L.db(),all=await L.I._db();i.state='verify';all.runs['x-9']={id:'x-9',issue:i.id,at:Date.now(),kind:'proof'};
+ await L.I.close(i.id,'Abel');assert.equal(i.state,'verify');assert.equal(i.closeAfter,true);
+ all.runs['x-9'].done=Date.now();await L.I.close(i.id,'Abel');assert.equal(i.state,'closed')});
 
 await t('with a token the pull request opens at once; the commit says what and why; urgent goes the same way',async()=>{
  const L=await loop({git:{token:true},fix:[{status:'patch',summary:'reset clears the pause',proof:'ok'}]});await L.file({agent:'a1',missing:'reset reply held by a pause',urgent:true});await L.ticks(3);

@@ -17,7 +17,7 @@ import {homedir,userInfo} from 'node:os';
 import {createAccounts,setupAgentFn,export_setups,accountHooks} from './accounts.mjs';
 import {allowed as skillAllowed,setRule as setSkillRule,rules as skillRules} from './skills-policy.mjs';
 import {createAgentDefaults} from './agent-defaults.mjs';
-import {createWhy} from './why.mjs';
+import {createWhy} from './why.mjs';import {signinWhy} from './signin-why.mjs';
 import {createChatHistory} from './chat-history.mjs';
 import {createIssues,engineSortRun,personOf,signinWorks} from './issues.mjs';import {RQ} from './run-queue.mjs';import {keepSignin,restoreSignin} from './signin-backup.mjs';import {createFixerRunUsage} from './fixer-usage.mjs';import {createLabResults} from './lab-results.mjs';import {createDashWatch} from './dash-watch.mjs';
 import {createLimitState} from './provider-limits.mjs';
@@ -521,7 +521,7 @@ async function checkSigninsNow(){const h={'x-hermes-session-token':DASH_TOKEN};c
    const tok=path.join(a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a),'mcp-tokens',s.name+'.json');let why='';
    if(!await stat(tok).catch(()=>null))why='not signed in';
    else{try{const r=await fetch(DASH.origin+'/api/mcp/servers/'+encodeURIComponent(s.name)+'/test?profile='+encodeURIComponent(a),{method:'POST',headers:h,signal:AbortSignal.timeout(70000)});const j=await r.json();
-    if(j.ok===false&&/oauth|unauthori[sz]ed|401|invalid_grant|invalid_token|expired|login/i.test(String(j.error||'')))why='the sign-in ran out'}catch{}}
+    why=await signinWhy(j,{url:s.url,file:tok,known:signinsDue.get(key)?.why})}catch{}}
    const origin=why?await whyOf.app(a,s.name,s.url):null;if(why==='not signed in'&&origin?.by==='setup'){signinsDue.delete(key);continue}
    // which account it is (kept while the sign-in works), and the agent's other sign-ins to the same app, so a notice says WHICH Slack
    if(!why){await whyOf.learnAccount(a,s.name,s.url,tok).catch(()=>{});signinsDue.delete(key);if(signinSaid.has(key)&&((await stat(tok).catch(()=>null))?.mtimeMs||0)>signinSaid.get(key)+1000)signinSaid.delete(key);continue}
@@ -925,7 +925,7 @@ const news=createNews({DATA});
 // bell; only what truly needs a person (forPopup), each once
 // what this install has, for the one button of a need (need-action.mjs): connected apps, who is signed in, signed-out AI accounts
 // (12 Nov 2026: a button is only offered when it will start: signin = a sign-in page can open for that agent's copy)
-async function needCtx(){const [m,a,ag,g]=await Promise.all([access.list('mcp').catch(()=>({items:[]})),accountsApi.known().catch(()=>[]),listAgents().catch(()=>[]),access.list('google').catch(()=>({items:[]}))]);return {google:(g.items||[]).map(x=>({id:x.id,users:(x.users||[]).map(y=>({id:y.id}))})),agents:ag.map(id=>({id,name:agentName(id)})),mcp:(m.items||[]).map(x=>({id:x.id,label:x.label,detail:x.detail||'',users:(x.users||[]).map(y=>({id:y.id,name:y.name,signed:!!y.signed,signin:!!y.signin}))})),accounts:a}}
+const needCtxs=swr({fresh:60000}),needCtx=()=>{const k=needCtxs.peek('ctx'),old=k&&'v' in k&&Date.now()-k.t>300e3;return needCtxs.get('ctx',needCtxNow,old?{force:true,partial:()=>k.v}:{})};async function needCtxNow(){const [m,a,ag,g]=await Promise.all([access.list('mcp').catch(()=>({items:[]})),accountsApi.known().catch(()=>[]),listAgents().catch(()=>[]),access.list('google').catch(()=>({items:[]}))]);return {google:(g.items||[]).map(x=>({id:x.id,users:(x.users||[]).map(y=>({id:y.id}))})),agents:ag.map(id=>({id,name:agentName(id)})),mcp:(m.items||[]).map(x=>({id:x.id,label:x.label,detail:x.detail||'',users:(x.users||[]).map(y=>({id:y.id,name:y.name,signed:!!y.signed,signin:!!y.signin}))})),accounts:a}}
 async function needsFor(u){const admin=users.isAdmin(u);if(admin)await freshSignins();const items=await bottlenecks.list({admin,uid:admin?null:u.id,mayUse:a=>!users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),a),signins:admin?[...signinsDue.values()]:[],invites:admin?users.expiredInvites():[],accounts:admin?await accountsApi.signedOut().catch(()=>[]):[],channels:admin?await channelAttention(false).catch(()=>[]):[]});const mayU=a=>!users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),a);items.push(...await accessAsk.open(admin?()=>true:mayU).catch(()=>[]));items.push(...await conflicts.open(mayU,admin).catch(()=>[]));items.push(...await questions.open(mayU,admin).catch(()=>[]));items.push(...await runGates.needs(admin).catch(()=>[]));items.push(...await designGuard.needs(admin).catch(()=>[]));items.push(...await help.items(u).catch(()=>[]));
     for(const {a,p:pr} of await instructions.openProposals(await listAgents()).catch(()=>[]))if(admin||users.agentOwner(a)===u.id)items.push({id:'instr|'+a+'|'+pr.id,kind:'instructions',agent:a,pid:pr.id,title:(NAMES[a]||a)+': new instructions wait for your approval',detail:pr.why,created:pr.at,from:null});
     // member sees only what they can act on
@@ -1610,7 +1610,7 @@ const selfRuns=createSelfRuns({DATA,nameOf:srName,day:t=>localAt(t,SR_TZ).date,h
  // the end of a run: in the bell only; its working notes never go into the chat it was asked from (the owner, 8 Dec 2026)
  notify:async(r,answer)=>{const head=r.agentName+' '+(SR_SAY[r.state]||r.state)+' a run it started itself'+(r.secs!=null?' ('+srDur(r.secs)+')':'')+'. Reason: '+r.reason;
   await bottlenecks.event('selfruns',head,answer||'',{info:true})},
- tellOwner:async(text,{quiet}={})=>{await bottlenecks.event('selfruns',text.split('\n')[0],text,quiet?{info:true}:{topic:'selfruns-'+text.slice(0,40),told:true}).catch(()=>{});await srToOwner(text).catch(e=>console.warn('self-runs: owner not told on a channel:',e.message))},
+ tellOwner:async(text,{quiet,daily}={})=>{if(daily)await bottlenecks.resolve('selfruns-daily').catch(()=>{});await bottlenecks.event('selfruns',text.split('\n')[0],text,quiet?{info:true}:{topic:daily?'selfruns-daily':'selfruns-'+text.slice(0,40),told:true,...(daily?{keep:24*3600e3}:{})}).catch(()=>{});await srToOwner(text).catch(e=>console.warn('self-runs: owner not told on a channel:',e.message))},
  bell:(text,detail)=>bottlenecks.event('selfruns',text,detail,{info:true})});
 /* Agent health and alerts (agent-health.mjs, brief items 7 and 15, 5 Nov 2026): System › Health shows each agent fine or
    with its problems (the Bottlenecks items, grouped per agent, plus failed messages this week); every 5 minutes the live
