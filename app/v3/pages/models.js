@@ -19,7 +19,7 @@ import { agentsTab, picturesTab } from './models-agents.js';
 
 const TABS = [['', 'AI accounts'], ['agents', 'Agents’ models'], ['pictures', 'Pictures and teams']];
 // one status, said the same way everywhere (old ACCT_WORD)
-export const WORD = { ok: 'Connected', out: 'Needs sign-in', dead: 'Needs sign-in', limit: 'At its limit', rejected: 'Not working', credit: 'Out of credit', checking: 'Checking' };
+export const WORD = { ok: 'Connected', out: 'Needs sign-in', dead: 'Needs sign-in', limit: 'At its limit', rejected: 'Not working', credit: 'Out of credit', refused: 'Refused', checking: 'Checking' };
 // a model's name for people: claude-opus-5-5 is Opus 5.5, gpt-5.5 is GPT 5.5
 export const mid = m => (typeof m === 'string' ? m : m?.id || '');
 const LABELS = {};
@@ -74,7 +74,7 @@ export function sources(d, claudeModels = [], me = null) {
     const own = L['claude:' + a.id] || (a.label && !GENERIC.test(a.label) ? a.label : ''), name = own || planName(a) + (owner ? ', ' + poss(owner) : a.email ? ', ' + a.email : '');
     // short: the name alone, for a line that shows the address under it (mail)
     const short = own || planName(a) + (owner ? ', ' + poss(owner) : '');
-    return { key: 'claude:' + a.id, id: a.id, kind: 'claude', main: !!a.main, name, short, mail: a.email || '', sub: a.email ? 'Signed in as ' + a.email : 'Claude', models: claudeModels, status: status('claude:' + a.id, a.partial ? 'checking' : a.signedIn ? 'ok' : 'out'), windows: ws, note: a.usage ? '' : a.usageError || '' };
+    return { key: 'claude:' + a.id, id: a.id, kind: 'claude', main: !!a.main, name, short, mail: a.email || '', sub: a.email ? 'Signed in as ' + a.email : 'Claude', models: claudeModels, status: a.refused ? 'refused' : status('claude:' + a.id, a.partial ? 'checking' : a.signedIn ? 'ok' : 'out'), windows: ws, note: a.usage ? '' : a.usageError || '' };
   });
   const prov = (d.providers || []).map(p => {
     const key = 'p:' + p.slug, kind = /antigravity/.test(p.slug) ? 'google' : /openai-codex/.test(p.slug) ? 'chatgpt' : 'key';
@@ -104,7 +104,9 @@ const under = s => s.mail || (s.sub && s.kind !== 'claude' && sentenceName(s.sub
 // "1 of 2 AI accounts is signed out": the headline on Models and on Agents and accounts
 export const outTitle = (n, all) => (all === 1 ? 'Your AI account is signed out' : `${n} of ${all} AI accounts ${n === 1 ? 'is' : 'are'} signed out`);
 export const badTitle = s => (s.status === 'credit' ? `${nameShort(s)} is out of credit` : isKey(s) ? `${nameShort(s)} is not working` : s.kind === 'claude' && s.main ? 'The main Claude account is signed out' : `${nameShort(s)} is signed out`);
-export const repairBtn = (s, dark) => btn(isKey(s) ? 'Replace Key' : 'Sign In Again', { kind: dark ? 'dark' : '', act: 'md-re', attrs: `data-key="${esc(s.key)}" aria-label="${esc((isKey(s) ? 'Replace the key of ' : 'Sign in again to ') + nameShort(s))}"` });
+// Claude refuses the account itself (its plan ended or a payment is due): signing in again does not help, paying does
+export const isRefused = s => s.status === 'refused';
+export const repairBtn = (s, dark) => isRefused(s) ? btn('Open Billing', { kind: dark ? 'dark' : '', href: 'https://claude.ai/settings/billing', blank: true, attrs: `aria-label="${esc('Open the billing page for ' + nameShort(s))}"` }) : btn(isKey(s) ? 'Replace Key' : 'Sign In Again', { kind: dark ? 'dark' : '', act: 'md-re', attrs: `data-key="${esc(s.key)}" aria-label="${esc((isKey(s) ? 'Replace the key of ' : 'Sign in again to ') + nameShort(s))}"` });
 const kindOf = key => (key.startsWith('claude:') ? 'claude' : /antigravity/.test(key) ? 'google' : /openai-codex/.test(key) ? 'chatgpt' : 'other');
 const MORE_OF = { claude: 'Claude', google: 'Google AI Pro', chatgpt: 'ChatGPT' };
 
@@ -136,10 +138,11 @@ async function accountsTab({ A, r, el, tabs }) {
   function openAsked(id) {
     const tidy = () => { if (/\/accounts\/signin(\/|$)/.test(location.hash)) history.replaceState(null, '', A.href('models')); };
     const s = id ? byKey[id] || byKey['claude:' + id] || byKey['p:' + id] || src.find(x => x.id === id) : src.find(x => !x.ok && !isKey(x)) || src.find(x => !x.ok);
-    if (s) addAccount(A, { again: s, done: load, closed: tidy }); else { tidy(); A.toast(id ? 'That AI account is not here any more' : 'Every AI account is signed in'); }
+    if (s && isRefused(s)) tidy(); // paying helps, not signing in: its card on top of the page has the button
+    else if (s) addAccount(A, { again: s, done: load, closed: tidy }); else { tidy(); A.toast(id ? 'That AI account is not here any more' : 'Every AI account is signed in'); }
   }
   const usedBy = k => Object.keys(d.route || {}).filter(n => routeKey(d, n) === k);
-  const stateTag = s => s.status === 'out' || s.status === 'dead' ? tag(WORD[s.status], 'cau') : s.status === 'rejected' || s.status === 'credit' ? tag(WORD[s.status], 'neg')
+  const stateTag = s => s.status === 'out' || s.status === 'dead' ? tag(WORD[s.status], 'cau') : isKey(s) || isRefused(s) ? tag(WORD[s.status], 'neg')
     : s.status === 'limit' ? tag('At its limit', 'cau') : s.status === 'checking' ? tag('Checking', 'grey') : s.used != null && s.used >= 80 ? tag('Near its limit', 'cau') : usedBy(s.key).length ? tag('In use', 'pos') : tag('Ready', 'grey');
   const barHtml = s => `<span class="md-bar${s.used == null ? ' none' : ''}" data-tone="${s.used >= 90 ? 'neg' : s.used >= 80 ? 'cau' : 'blue'}"><i style="--f:${s.used == null ? 0 : Math.min(1, s.used / 100)}"></i></span><span class="md-pct num">${s.used != null ? s.used + '%' : s.ok ? (s.kind === 'key' ? 'No limits' : 'Unknown') : 'Unknown'}</span>`;
   // round 8: every account and model shows its maker's logo (owner, 21 Dec 2026: "everything is text")
@@ -166,7 +169,7 @@ async function accountsTab({ A, r, el, tabs }) {
   };
 
   function draw(fb, pool) {
-    const outs = [...(d.signedOut || []), ...src.filter(s => s.status === 'dead' && !(d.signedOut || []).some(x => x.key === s.key)).map(s => ({ key: s.key, name: s.name, state: 'dead' }))];
+    const outs = [...(d.signedOut || []).filter(x => !(byKey[x.key] && isRefused(byKey[x.key]))), ...src.filter(s => s.status === 'dead' && !(d.signedOut || []).some(x => x.key === s.key)).map(s => ({ key: s.key, name: s.name, state: 'dead' }))];
     const auto = d.auto || {};
     let n = 0;
     const list = groups.map((g, gi) => { if (g.members.length > 1) { n++; return `<div class="md-grp">${poolHead(g, gi)}${g.members.map((e, mi) => row(g, gi, e, mi, n)).join('')}</div>`; } n++; return row(g, gi, g.members[0], null, n); }).join('');
@@ -201,7 +204,7 @@ async function accountsTab({ A, r, el, tabs }) {
     const acctCard = s => {
       const u = usedBy(s.key), out = !s.ok;
       // the repair itself stands once, on top of the page; the card says what is missing
-      const body = out ? (isKey(s) ? '' : '<p class="md-why">Sign it in again to use this account and see its limits</p>')
+      const body = out ? (isKey(s) ? '' : isRefused(s) ? '<p class="md-why">Its plan has ended or a payment is due, so Claude does not answer on it</p>' : '<p class="md-why">Sign it in again to use this account and see its limits</p>')
         : s.windows.length ? `<div class="md-meters">${s.windows.map(w => `<div class="meter"><div class="meter-top"><span>${esc(w.label)}</span><span class="num">${w.used}%</span></div><span class="meter-bar" data-tone="${w.used >= 90 ? 'neg' : w.used >= 80 ? 'cau' : 'blue'}"><i style="--f:${Math.max(0.01, Math.min(1, w.used / 100))}"></i></span></div>`).join('')}</div>${s.windows[0].resets ? `<p class="md-why">${esc(resetSay(s.windows[0]))}</p>` : ''}`
           : `<p class="md-why">${esc(s.note || (s.kind === 'key' ? 'This provider does not report limits, so the key is used in your order' : 'Its limits show after its first check'))}</p>`;
       return `<section class="card md-acct"><div class="md-acct-h">${mark(s, 32)}<span class="two"><span>${esc(nameShort(s))}</span>${s.mail ? `<small>${esc(s.mail)}</small>` : ''}<small>${esc(who(s))}</small></span>${s.ok && !(s.used >= 80) ? '' : stateTag(s)}<button class="icbtn" type="button" data-menu="${esc(s.key)}" aria-label="More for ${esc(s.name)}">${icon('more')}</button></div>${body}${(s.details || []).map(x => `<p class="md-why">${esc(x)}</p>`).join('')}</section>`;
@@ -224,16 +227,21 @@ async function accountsTab({ A, r, el, tabs }) {
       : auto.on ? 'Agents use the accounts from the top of Priority down. When one runs low they move to the next' + (auto.backHome !== false ? ', and they go back up when it has room again.' : '.')
       : 'Agents use the accounts from the top of Priority down. Switch automatically is off, so an agent stays on its account when it runs low.';
     // what is wrong, on top: signed-out accounts first, then keys a provider refused. The first repair is the page's dark button
-    const bad = [...outs.map(x => byKey[x.key] || { key: x.key, name: x.name, status: x.state === 'dead' ? 'dead' : 'out' }), ...src.filter(isKey)], keys0 = bad.filter(isKey), solo = bad.length === 1 && !keys0.length;
+    const bad = [...outs.map(x => byKey[x.key] || { key: x.key, name: x.name, status: x.state === 'dead' ? 'dead' : 'out' }), ...src.filter(isRefused), ...src.filter(isKey)], keys0 = bad.filter(isKey), unpaid = bad.filter(isRefused), solo = bad.length === 1 && !keys0.length;
     const setUp = `${words(src.length)} AI ${src.length === 1 ? 'account is' : 'accounts are'} set up`;
     const keyWord = n0 => (keys0.every(x => x.status === 'rejected') ? `${plural(n0, 'key')} ${n0 === 1 ? 'was' : 'were'} rejected` : keys0.every(x => x.status === 'credit') ? `${plural(n0, 'account')} ${n0 === 1 ? 'is' : 'are'} out of credit` : `${plural(n0, 'key')} ${n0 === 1 ? 'does' : 'do'} not work`);
     // short, the state first (23 Dec 2026): which account it is stands in the card under the tabs
-    const nOut = bad.length - keys0.length, title = !src.length ? 'No AI account yet' : !bad.length ? `${plural(src.length, 'AI account')} ${src.length === 1 ? 'works' : 'work'} for your agents` : !keys0.length ? outTitle(nOut, src.length)
+    const nOut = bad.length - keys0.length, title = !src.length ? 'No AI account yet' : !bad.length ? `${plural(src.length, 'AI account')} ${src.length === 1 ? 'works' : 'work'} for your agents` : unpaid.length === bad.length ? `Claude refuses ${unpaid.length} of ${src.length} AI accounts` : unpaid.length ? `${bad.length} AI accounts need you` : !keys0.length ? outTitle(nOut, src.length)
       : nOut ? `${bad.length} AI accounts need you` : keyWord(keys0.length);
     const line = !bad.length || !keys0.length ? '' : setUp;
     // alone, the headline has said which account it is, so its row says what that stops; several name themselves
     const needOf = x => {
       if (isKey(x)) return [badTitle(x), alone(`${x.keyNote ? sentenceName(x.keyNote) + '. ' : ''}${x.status === 'credit' ? 'Add credit at the provider, or replace the key.' : 'Replace it with a new key.'}`)];
+      if (isRefused(x)) {
+        const u = usedBy(x.key), nx = nextOk(x.key), one = u.length === 1;
+        const how = !u.length ? 'No agent is on it now.' : nx ? `${agentWords(u).replace(/^a/, 'A')} ${one ? 'moves' : 'move'} to the next account by ${one ? 'itself' : 'themselves'}.` : `${agentWords(u).replace(/^a/, 'A')} cannot answer until it is paid.`;
+        return [`Claude refuses ${nameShort(x)}`, ['Its plan has ended or a payment is due.', how, x.mail ? `Pay for it signed in as ${x.mail}.` : ''].filter(Boolean).join(' ')];
+      }
       if (!solo) return [`${nameShort(x)} needs a sign-in`, outWhy(x)];
       const u = usedBy(x.key), nx = nextOk(x.key), acc = `The account is ${sentenceName(x.name)}.`;
       if (!u.length) return ['No agent uses it now', `${acc} Sign in again to use it.`];
@@ -303,9 +311,9 @@ async function accountsTab({ A, r, el, tabs }) {
     const spare = src.filter(x => x.key !== s.key && x.status === 'ok'), next = (d.priority || []).map(e => spare.find(x => x.key === e.key)).find(Boolean) || spare[0];
     const want = {};
     const dr = A.drawer({
-      title: 'Agents on ' + esc(sentenceName(s.name)), sub: s.ok ? 'Takes effect on each agent’s next message' + (next ? '. Turning one off moves it to ' + esc(sentenceName(next.name)) + '.' : '') : esc(sentenceName(s.name)) + ' needs signing in first, so no agent can move onto it',
-      body: ags.length ? `<div class="md-pick">${ags.map(n => { const on = routeKey(d, n) === s.key; return `<div class="md-pick-r">${A.av(n, 28)}<span class="two"><span>${esc(A.agentName(n))}</span><small>${on ? 'On this account' : 'On ' + esc(sentenceName(byKey[routeKey(d, n)]?.name || 'another account'))}</small></span>${toggle(on, `data-ag="${esc(n)}"${!s.ok || (on && !next) ? ' disabled' : ''}`, 'Use ' + s.name + ' for ' + A.agentName(n))}</div>`; }).join('')}</div>` : empty('No agents yet', '', 'users'),
-      foot: `<button class="btn" type="button" data-close>Cancel</button>${s.ok ? `<button class="btn btn-dark" type="button" id="mdAgGo" disabled>Apply</button>` : `<button class="btn btn-dark" type="button" id="mdAgRe">Sign In Again</button>`}`,
+      title: 'Agents on ' + esc(sentenceName(s.name)), sub: isRefused(s) ? 'Claude refuses this account, so agents can only leave it' + (next ? '. Turning one off moves it to ' + esc(sentenceName(next.name)) + '.' : '') : s.ok ? 'Takes effect on each agent’s next message' + (next ? '. Turning one off moves it to ' + esc(sentenceName(next.name)) + '.' : '') : esc(sentenceName(s.name)) + ' needs signing in first, so no agent can move onto it',
+      body: ags.length ? `<div class="md-pick">${ags.map(n => { const on = routeKey(d, n) === s.key; return `<div class="md-pick-r">${A.av(n, 28)}<span class="two"><span>${esc(A.agentName(n))}</span><small>${on ? 'On this account' : 'On ' + esc(sentenceName(byKey[routeKey(d, n)]?.name || 'another account'))}</small></span>${toggle(on, `data-ag="${esc(n)}"${!(s.ok || (isRefused(s) && on)) || (on && !next) ? ' disabled' : ''}`, 'Use ' + s.name + ' for ' + A.agentName(n))}</div>`; }).join('')}</div>` : empty('No agents yet', '', 'users'),
+      foot: `<button class="btn" type="button" data-close>Cancel</button>${s.ok || isRefused(s) ? `<button class="btn btn-dark" type="button" id="mdAgGo" disabled>Apply</button>` : `<button class="btn btn-dark" type="button" id="mdAgRe">Sign In Again</button>`}`,
     });
     dr.querySelectorAll('[data-ag]').forEach(t => t.addEventListener('click', () => {
       if (t.disabled) return; const on = t.getAttribute('aria-checked') !== 'true'; t.setAttribute('aria-checked', on);
@@ -319,7 +327,10 @@ async function accountsTab({ A, r, el, tabs }) {
     });
   }
 
+  // the page element outlives every redraw: its old click handler goes first, else two answer one press and a menu opens and closes at once
+  let clicks = null;
   function wire() {
+    clicks?.abort(); clicks = new AbortController();
     const list = el.querySelector('#mdList');
     el.querySelector('#mdAuto')?.addEventListener('click', async e => { const t = e.currentTarget; t.setAttribute('aria-checked', t.getAttribute('aria-checked') !== 'true'); if ((await saveAuto()) === undefined) t.setAttribute('aria-checked', t.getAttribute('aria-checked') !== 'true'); });
     el.querySelector('#mdBack')?.addEventListener('click', async e => { const t = e.currentTarget; t.setAttribute('aria-checked', t.getAttribute('aria-checked') !== 'true'); if ((await saveAuto()) === undefined) t.setAttribute('aria-checked', t.getAttribute('aria-checked') !== 'true'); });
@@ -344,7 +355,7 @@ async function accountsTab({ A, r, el, tabs }) {
       }
       const pa = e.target.closest('[data-act="md-pri-add"]');
       if (pa) A.popover(pa, src.filter(s => !(d.priority || []).some(x => x.key === s.key)).map(s => ({ label: sentenceName(s.name), two: s.sub, av: mark(s, 24), run: () => savePri([...copy(), { members: [{ key: s.key, model: '' }] }], sentenceName(s.name) + ' is at the bottom of Priority') })), { title: 'Add to Priority' });
-    });
+    }, { signal: clicks.signal });
     // drag a row (or a whole pool) onto another to change the order
     if (!list) return;
     let from = null;

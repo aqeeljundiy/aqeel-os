@@ -31,10 +31,11 @@ export function plainLine(t) {
 }
 // what aqeelOS itself reports, as a sentence: "Main account: needs sign-in" reads "The main Claude account is signed out."
 export function selfTitle(p) {
-  const t = String(p.title || ''), m = /^(.*): (needs sign-in|key rejected|out of credit)$/.exec(t);
+  const t = String(p.title || ''), m = /^(.*): (needs sign-in|key rejected|out of credit|plan ended or payment due)$/.exec(t);
   if (p.kind !== 'account' || !m) return alone(unbracket(t));
   const nm = m[1].replace(/\s*account$/i, '').trim(), claude = /^claude:/.test(p.account?.key || '');
   const who = !claude ? `The ${nm} account` : /^main$/i.test(nm) ? 'The main Claude account' : `The Claude account “${m[1]}”`;
+  if (/^plan/.test(m[2])) return `Claude refuses ${who.replace(/^The/, 'the')}`;
   return `${who} ${m[2] === 'needs sign-in' ? 'is signed out' : m[2] === 'key rejected' ? 'needs a new key' : 'is out of credit'}`;
 }
 const askOf = i => (typeof i.question === 'string' ? i.question : i.question?.question) || i.need || '';   // the server sends the question whole, with its choices

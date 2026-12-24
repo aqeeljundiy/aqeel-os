@@ -3,7 +3,7 @@
 // agent's old report). Every reader gets its state from here; the page only turns a state into words.
 //   checking      the first read of the account is not back yet
 //   needs-signin  signed out: the account is gone from the engine's sign-ins, or Claude says it is not signed in
-//   dead          the login is there but the provider refuses it (the engine marked it dead: 401 / revoked) or refuses the key
+//   dead          the login is there but the provider refuses it (the engine marked it dead: 401 / revoked, or Claude refuses the account) or refuses the key
 //   limit         signed in and working, but a limit that counts is used up (session / week at 100 %) or there is no credit left
 //   connected     none of the above
 // Order matters: a refused login is dead even if an old usage reading says 100 %; a dead or signed-out account is never "at its limit".
@@ -19,7 +19,7 @@ export const needsPerson=s=>s==='needs-signin'||s==='dead';
 export const worstUsed=ws=>{const a=(ws||[]).filter(w=>(w.scope||'account')==='account'&&Number.isFinite(Number(w.used))).map(w=>Number(w.used));return a.length?Math.max(...a):null};
 // states of every account from what one read already has: {claude:[{key,v:{signedIn,partial,usage}}], prov:[{key,dead,windows}], keys:{key:{state}}, gone:[key]}
 export function accountStates({claude=[],prov=[],keys={},gone=[]}={}){const out={};
- for(const {key,v} of claude){const u=v?.usage||{};out[key]=accountState({checking:!!v?.partial,signedIn:!!v?.signedIn,used:worstUsed([u.session,u.week].filter(Boolean).map(w=>({used:w.used})))})}
+ for(const {key,v} of claude){const u=v?.usage||{};out[key]=accountState({checking:!!v?.partial,signedIn:!!v?.signedIn,dead:!!v?.refused,used:worstUsed([u.session,u.week].filter(Boolean).map(w=>({used:w.used})))})}
  for(const p of prov)out[p.key]=accountState({dead:!!p.dead,key:keys[p.key]?.state,used:worstUsed(p.windows)});
  for(const k of gone)if(!(k in out))out[k]='needs-signin';
  return out}

@@ -12,7 +12,7 @@ import { icon } from '../icons.js';
 import { brandLogo, brandOf } from '../cues.js';
 import { esc, sentence, clock, when, plural, t as tms, alone } from '../fmt.js';
 import { tag, avatar, btn, tryAgain, empty, didNotLoad } from '../ui.js';
-import { people, isGroup, marks } from './chat-people.js';
+import { people, isGroup, marks, noNotes, picQuery, replyOf } from './chat-people.js';
 import { askWords, stepWords, logHref, startReason } from './needs.js';
 import { agentState } from './box-lib.js';
 import { reply } from './chat-md.js';
@@ -99,7 +99,7 @@ export function toItems(msgs, sess) {
       if (NOTE.test(text)) { out.push({ k: 'sys', text: alone(text.replace(NOTE, '').split('\n')[0].slice(0, 160)) || 'A note from aqeelOS', body: text.replace(NOTE, '') }); continue; }
       const steer = STEER.test(text); text = text.replace(STEER, '');
       const tl = (text.match(TOOLS) || [])[1]; text = text.replace(TOOLS, '');
-      const files = [...text.matchAll(FILE)].map(x => x[1].trim()); text = text.replace(FILE, '').trim();
+      const files = [...text.matchAll(FILE)].map(x => x[1].trim()); text = noNotes(text.replace(FILE, '').trim());
       lastUser = { k: 'u', text: noThink(text), imgs: imagesOf(m.content), files, tools: tl ? tl.split(/,\s*/) : [], at, steer: steer ? 'delivered' : null };
       out.push(lastUser); ai = null; continue;
     }
@@ -169,21 +169,21 @@ export function openChat(A, r, host, ctx) {
   // ---------- a channel's group chat: who said what, their pictures, the chat app's bold and struck text ----------
   const NAMES = {};
   if (A.ui) A.ui('/chat/people', { q: { agent } }).then(r => { Object.assign(NAMES, r?.names || {}); if (Object.keys(NAMES).length && C.items.some(it => it.k === 'u' && isGroup(it.text))) paint(); }).catch(() => {});
-  const PICNAME = /^img_[0-9a-f]{6,64}\.(jpe?g|png|webp|gif)$/i;
-  const picUrl = x => { const n = baseName(x.path); return sid && PICNAME.test(n) ? `/ui/chat/pic?agent=${encodeURIComponent(agent)}&sid=${encodeURIComponent(sid)}&name=${encodeURIComponent(n)}` : ''; };
+  const picUrl = x => { const q = sid && picQuery(x.path); return q ? `/ui/chat/pic?agent=${encodeURIComponent(agent)}&sid=${encodeURIComponent(sid)}&${q}` : ''; };
   const sentPics = u => people(u.text).flatMap(p => p.pics).map(x => ({ url: picUrl(x), name: x.name })).filter(x => x.url);
-  const picsHtml = (u, i) => { const l = sentPics(u); return l.length ? `<div class="cx-pics">${l.map((x, k) => `<button type="button" class="cx-pic" data-gp="${i}" data-k="${k}" aria-label="Open ${esc(x.name)} large"><img src="${esc(x.url)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''; };
+  // one row of pictures; one that has no copy here stands as its name. n counts the pictures of the whole message, for the large view
+  const picRow = (pics, i, n) => pics.length ? `<div class="cx-pics">${pics.map(x => { const url = picUrl(x); return url ? `<button type="button" class="cx-pic" data-gp="${i}" data-k="${n.k++}" aria-label="Open ${esc(x.name)} large"><img src="${esc(url)}" alt="" loading="lazy"></button>` : `<span class="cx-tchip">${icon('image')}${esc(x.name)}</span>`; }).join('')}</div>` : '';
+  const quoteHtml = q => q ? `<blockquote class="cx-quote" title="The message this one answers">${esc(q)}</blockquote>` : '';
   // a picture the box no longer has (its cache is cleared now and then) says so instead of an empty frame
   thread.addEventListener('error', e => { const b = e.target?.tagName === 'IMG' && e.target.closest('[data-gp]'); if (b) b.outerHTML = `<span class="cx-tchip">${icon('image')}<span>The box no longer has this picture</span></span>`; }, true);
   const whoName = p => NAMES[p.id] || (!p.user ? 'Someone' : /^[\w.]+$/.test(p.user) ? '@' + p.user : p.user);
   const groupHtml = (u, i) => {
-    let last = null, k = 0;
+    let last = null; const n = { k: 0 };
     return `<div class="cx-gs">${people(u.text).map((p, idx) => {
       const first = p.user !== last; last = p.user;
-      const pl = p.pics.map(x => ({ url: picUrl(x), name: x.name }));
-      const pics = pl.length ? `<div class="cx-pics">${pl.map(x => x.url ? `<button type="button" class="cx-pic" data-gp="${i}" data-k="${k++}" aria-label="Open ${esc(x.name)} large"><img src="${esc(x.url)}" alt="" loading="lazy"></button>` : `<span class="cx-tchip">${icon('image')}${esc(x.name)}</span>`).join('')}</div>` : '';
+      const pics = picRow(p.pics, i, n), re = replyOf(p.text);
       const nm = whoName(p);
-      return `<div class="cx-g${first ? ' first' : ''}">${first ? avatar(p.id || p.user, nm.replace(/^@/, ''), 28) : '<span class="cx-g-sp"></span>'}<div class="cx-ab">${first ? `<div class="cx-who"><b>${esc(nm)}</b>${idx === 0 && isFinite(u.at) ? `<span class="num">${esc(when(u.at) === clock(u.at) ? clock(u.at) : when(u.at) + ', ' + clock(u.at))}</span>` : ''}</div>` : ''}${p.text ? `<div class="cx-gb"><p>${marks(p.text)}</p></div>` : ''}${pics}</div></div>`;
+      return `<div class="cx-g${first ? ' first' : ''}">${first ? avatar(p.id || p.user, nm.replace(/^@/, ''), 28) : '<span class="cx-g-sp"></span>'}<div class="cx-ab">${first ? `<div class="cx-who"><b>${esc(nm)}</b>${idx === 0 && isFinite(u.at) ? `<span class="num">${esc(when(u.at) === clock(u.at) ? clock(u.at) : when(u.at) + ', ' + clock(u.at))}</span>` : ''}</div>` : ''}${re.quote || re.text ? `<div class="cx-gb">${quoteHtml(re.quote)}${re.text ? `<p>${marks(re.text)}</p>` : ''}</div>` : ''}${pics}</div></div>`;
     }).join('')}</div>`;
   };
   // ---------- edit a message you sent and send it again (board "R6 Thread Edit And Memory") ----------
@@ -213,7 +213,8 @@ export function openChat(A, r, host, ctx) {
   }
   const userHtml = (u, i) => {
     if (isGroup(u.text)) return groupHtml(u, i);
-    const shown = u.imgs.length ? '' : picsHtml(u, i), utext = shown ? people(u.text).map(p => p.text).join('\n\n') : u.text;
+    const said = people(u.text), sent = said.flatMap(p => p.pics), shown = u.imgs.length ? '' : picRow(sent, i, { k: 0 });
+    const { quote, text: utext } = replyOf(sent.length ? said.map(p => p.text).join('\n\n') : u.text);
     const pics = shown || u.imgs.length ? shown || `<div class="cx-pics">${u.imgs.map((p, k) => `<button type="button" class="cx-pic" data-pics="${i}" data-k="${k}" aria-label="Open ${esc(p.name)} large"><img src="${esc(p.url)}" alt="" loading="lazy"></button>`).join('')}</div>` : '';
     const files = u.files.length ? `<div class="cx-files">${u.files.map(fileChip).join('')}</div>` : '';
     const tools = u.tools.length ? `<div class="cx-utools">${u.tools.map(t => `<span class="cx-tchip">${esc(t)}</span>`).join('')}</div>` : '';
@@ -223,7 +224,7 @@ export function openChat(A, r, host, ctx) {
         : st === 'sent' ? `<div class="cx-steer"><span>Waits for this reply to finish</span><button class="btn btn-sm" type="button" data-x="steer-now">Send Now</button></div>`
           : `<div class="cx-steer neg">${icon('warn')}<span>Could not send</span><button class="btn btn-sm" type="button" data-x="steer-again" data-i="${i}">Try Again</button></div>`;
     const acts = mayEdit(u) ? `<div class="cx-uact"><button class="icbtn" type="button" data-x="u-copy" data-i="${i}" aria-label="Copy your message" title="Copy">${icon('copy')}</button><button class="icbtn" type="button" data-x="u-edit" data-i="${i}" aria-label="Edit and send again" title="Edit and send again">${icon('note')}</button></div>` : '';
-    return `<div class="cx-u${st === 'failed' ? ' bad' : ''}${C.edit === u ? ' editing' : ''}" data-u="${i}">${utext || pics || files ? `<div class="cx-bub${pics && !utext ? ' only-pics' : ''}">${pics}${utext ? `<p>${esc(utext)}</p>` : ''}${files}${tools}</div>` : ''}${steer}${acts}</div>`;
+    return `<div class="cx-u${st === 'failed' ? ' bad' : ''}${C.edit === u ? ' editing' : ''}" data-u="${i}">${utext || quote || pics || files ? `<div class="cx-bub${pics && !utext && !quote ? ' only-pics' : ''}">${quoteHtml(quote)}${pics}${utext ? `<p>${esc(utext)}</p>` : ''}${files}${tools}</div>` : ''}${steer}${acts}</div>`;
   };
   const fileChip = p => `<a class="cx-file" href="/hapi/files/download?profile=${encodeURIComponent(agent)}&path=${encodeURIComponent(p)}" download="${esc(baseName(p))}" title="${esc(p)}"><span class="icbox">${icon('doc')}</span><span class="two"><span>${esc(baseName(p))}</span><small>${esc(alone(kindWord(baseName(p))).replace(/\.$/, '').replace(/^./, c => c.toUpperCase()))}</small></span>${icon('download', 'chev')}</a>`;
   const stepHtml = (s, i, j, live) => {

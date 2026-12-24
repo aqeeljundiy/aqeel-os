@@ -1,6 +1,6 @@
 // Three things AI chat apps have that the chat did not (boards "R6 Thread Group Chat" and "R6 Thread Edit And Memory",
 // 21 Dec 2026), the server half:
-//  - GET  /ui/chat/pic?agent=&sid=&name=img_….jpg  a picture a channel sent, from the engine's own saved copy
+//  - GET  /ui/chat/pic?agent=&sid=&name=img_….jpg[&dir=<hash>]  a picture a channel sent, from the engine's own saved copy
 //  - GET  /ui/chat/people?agent=                   who each sender id in a group chat is (Pairing's approved names)
 //  - POST /ui/chat/rewind {agent,sid,turns,text}   take back your own message and what came after, to send it again
 //  - GET  /ui/chat/fill?agent=&sid=                about how much of the agent's memory the chat fills
@@ -8,7 +8,8 @@
 //  - GET  /ui/chat/now                             your own chats that work right now or wait for your answer, and at which step;
 //                                                   one that waits for a yes also says what it wants to run (run, req), so the bell can answer
 //  - POST /ui/chat/last {agent,sids}               the agent's last words in each chat, for the line under its title
-// The engine writes each picture a channel sends to <agent home>/cache/images and puts only "[image 'x' saved at: path]"
+// The engine writes each picture a channel sends to <agent home>/cache/images and puts only "[image 'x' saved at: path]" (since
+// December 2026 "[Image attached at: path]", the path of a second copy: cache/documents/native-inputs/<sha256>/<name>)
 // in the text; it has no route to show one. The rewind is the engine's own (SessionDB.rewind_to_message, the write
 // /undo makes), which refuses while a reply is running; its chat API does not take slash commands, so the app calls it here.
 import path from 'node:path';
@@ -17,6 +18,7 @@ import {readFile,realpath,stat} from 'node:fs/promises';
 import {homeOf,python as enginePython,readConfig as readCfg,pick as pickKey} from './agentops.mjs';
 
 const PIC_NAME=/^img_[0-9a-f]{6,64}\.(jpe?g|png|webp|gif)$/i;
+const PIC_DIR=/^[0-9a-f]{64}$/,PIC_COPY=/^\w[\w.-]{0,150}\.(jpe?g|png|webp|gif)$/i;
 const MIME={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif'};
 const SID=/^[\w.:-]{1,120}$/;
 
@@ -26,7 +28,7 @@ c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True,timeout=5);sid=sys.arg
 s=c.execute("select source from sessions where id=?",(sid,)).fetchone()
 if not s: print('null'); sys.exit()
 n,t=c.execute("select coalesce(sum(length(coalesce(content,''))+length(coalesce(tool_calls,''))),0),coalesce(sum(case when role='tool' then length(coalesce(content,'')) else length(coalesce(tool_calls,'')) end),0) from messages where session_id=? and coalesce(active,1)=1",(sid,)).fetchone()
-has=bool(pic) and c.execute("select 1 from messages where session_id=? and role='user' and content like ? limit 1",(sid,'%'+pic+'%')).fetchone() is not None
+has=bool(pic) and c.execute("select 1 from messages where session_id=? and role='user' and instr(content,?)>0 limit 1",(sid,pic)).fetchone() is not None
 print(json.dumps({'source':s[0],'chars':n,'tools':t,'pic':has}))`;
 
 // read-only: the agent's last words in each chat asked for
@@ -91,13 +93,15 @@ export function createChatExtras({LIVE=new Map(),secretAsks=new Map(),browserAsk
  return async function routes(req,res,p,url,u){
   if(!p.startsWith('/ui/chat/'))return false;
   const q=url.searchParams,a=String(q.get('agent')||'');
-  if(req.method==='GET'&&p==='/ui/chat/pic'){const sid=String(q.get('sid')||''),name=String(q.get('name')||'');
-   if(!await isAgent(a)||!SID.test(sid)||!PIC_NAME.test(name))return send(res,400,{error:'Not a picture of a chat.'}),true;
+  if(req.method==='GET'&&p==='/ui/chat/pic'){const sid=String(q.get('sid')||''),name=String(q.get('name')||''),sub=String(q.get('dir')||'');
+   if(!await isAgent(a)||!SID.test(sid)||!(sub?PIC_DIR.test(sub)&&PIC_COPY.test(name):PIC_NAME.test(name)))return send(res,400,{error:'Not a picture of a chat.'}),true;
    if(!mayChat(u,a,sid))return send(res,403,{error:'Not your chat.'}),true;
-   const r=await run(READ_PY,[path.join(homeOf(a),'state.db'),sid,name]);
+   const r=await run(READ_PY,[path.join(homeOf(a),'state.db'),sid,sub?'native-inputs/'+sub+'/'+name:name]);
    if(!r?.pic)return send(res,404,{error:'That picture is not in this chat.'}),true;
-   const dir=path.join(homeOf(a),'cache','images'),[rd,rf]=await Promise.all([realpath(dir).catch(()=>''),realpath(path.join(dir,name)).catch(()=>'')]);
-   if(!rd||!rf||path.dirname(rf)!==rd)return send(res,404,{error:'The box no longer has that picture.'}),true;
+   const inDir=async(...d)=>{const dir=path.join(homeOf(a),'cache',...d),[rd,f]=await Promise.all([realpath(dir).catch(()=>''),realpath(path.join(dir,name)).catch(()=>'')]);return rd&&f&&path.dirname(f)===rd?f:''};
+   // the second copy goes first when the engine clears its cache; its first copy has the same random name
+   const rf=(sub&&await inDir('documents','native-inputs',sub))||(PIC_NAME.test(name)&&await inDir('images'));
+   if(!rf)return send(res,404,{error:'The box no longer has that picture.'}),true;
    const buf=await readFile(rf);
    return send(res,200,buf,{'content-type':MIME[name.split('.').pop().toLowerCase()],'cache-control':'private, max-age=86400','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'"}),true}
   // your own replies only (the same rule as /ui/live). An agent's request for a secret carries no chat, so it marks your running chat with that agent

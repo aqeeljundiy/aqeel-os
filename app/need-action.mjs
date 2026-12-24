@@ -78,7 +78,7 @@ export function resolveStep(s,i,ctx={}){const agent=s.agent||i?.agent||'';const 
   // a button while the account really needs a person; connected or at a limit it says so, and no sign-in is offered
   if(a.state==='connected')return {done:a.name+' is connected now, as Models shows.',live:true};
   if(a.state==='limit')return {done:a.name+' is signed in but at its limit. It works again when the limit resets.',live:true};
-  if(a.state==='checking')return {place:'accounts'};
+  if(a.state==='checking'||a.refused)return {place:'accounts'};   // refused: only paying at the provider helps, the Models page says so
   const acts=[{do:'signin-account',key:a.key,name:a.name,label:(a.rejected?'New key for ':'Sign in to ')+short(nick(a.name),22),say:a.rejected?a.name+': the provider refuses its key. Paste a new one.':a.name+': its sign-in stopped working. Sign in again as this account.'}];
   if(a.listed)acts.push({do:'unlist-account',key:a.key,name:a.name,alt:true,label:'Take it out of the priority list',say:'Agents stop trying '+a.name+' until you put it back.'});return {acts}}
  if(s.what==='google'){if(!agent||!has(agent))return {place:'google'};

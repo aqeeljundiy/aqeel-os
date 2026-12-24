@@ -42,7 +42,11 @@ test('Claude header usage: 5 h and 7 day from a 1-token answer, also when that a
   assert.equal(h.session.used,34);assert.equal(h.week.used,24);assert.equal(h.week.resets,new Date(1794632400e3).toISOString());assert.equal(h.opus,null);
   assert.match(seen.u,/\/v1\/messages$/);assert.equal(JSON.parse(seen.o.body).max_tokens,1)}
  assert.equal(await claudeHeaderUsage('tok',{fetchImpl:async()=>new Response('{}',{status:500})}),null);
- assert.equal(await claudeHeaderUsage('tok',{fetchImpl:async()=>{throw new Error('x')}}),null)});
+ assert.equal(await claudeHeaderUsage('tok',{fetchImpl:async()=>{throw new Error('x')}}),null);
+ // the account itself is refused (plan ended or payment due): said as such; any other 403 is not
+ assert.deepEqual(await claudeHeaderUsage('tok',{fetchImpl:async()=>new Response(REFUSED,{status:403})}),{refused:true});
+ assert.equal(await claudeHeaderUsage('tok',{fetchImpl:async()=>new Response('{"error":{"type":"permission_error","message":"Not for this model."}}',{status:403})}),null)});
+const REFUSED='{"type":"error","error":{"type":"permission_error","message":"OAuth authentication is currently not allowed for this organization.","details":{"error_code":"oauth_not_allowed_for_organization"}}}';
 
 import {mkdir,readFile} from 'node:fs/promises';import {deadLogins} from '../app/usage-extra.mjs';
 test('deadLogins: a provider whose every pool entry is dead; a missing file is none',async()=>{
