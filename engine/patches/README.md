@@ -531,6 +531,28 @@ Measured read-only on the real stores (load 12 to 18) for the agent with 11,518 
 (in the patch). On v0.22.5 the engine's own `test_local_receipt_untracked_compression.py` now counts the reads of a stored
 session row in `_read_one`, so the narrow read counts too (still one). aqeelOS test: `scripts/engine-start-recovery-patch.test.mjs` (runs each copy's own code; needs python3).
 
+## 2026-12-24-own-copies.patch (24 Dec 2026, Health i31bc018e, applied by step 17b)
+
+An agent that runs its code as its own Linux user (`ag-<agent>`) saw the pictures people sent it but could not open them from
+terminal or code, so it could not crop, edit or attach them. The message names the engine's own file (`[Image attached at:
+<agent's profile>/cache/documents/native-inputs/<sha256>/<name>]`), which only the box user may open. The older
+`2026-11-11-uploads-readable.patch` made uploads 0644, readable for everyone; that is not an option here: these are private
+chats, and the profile folders above them would have to be opened to every agent.
+Nothing is opened. The engine's file sync already puts a copy of every kept picture into the agent's own home
+(`~/.hermes/cache/documents/native-inputs/...`, that agent's user, closed to the others); the agent was only never told. Now:
+- `agent/aq_own_copies.py`, called in `build_api_messages` after `replay_for_agent`: under each picture note the model also reads
+  the full path of the agent's own copy. Only on the way to the model: the saved message keeps the original note, which replay,
+  the vision tool, delivery and the chat screens read. So it also works for pictures in older chats, and a chat read back later
+  gives the same text (the prompt cache holds). An agent that runs as the engine's user (`TERMINAL_ENV=local`) sees no change.
+- `tools/environments/file_sync.py`: a picture that just came in is copied before the next command, without the 5-second wait.
+- The copy is mode 0440 (read only for the agent; the group bit is the ACL mask, which lets the engine send what the agent makes
+  from it with `cp`; the group itself is the agent's own). The copy-back never writes an agent's changed copy over the original.
+Which agent gets which picture does not change: the sync only reads the profile it runs for. The new code runs from the next
+engine restart. `v0.23.6/` holds the copy for `terminal_backends/`; v0.23.3 takes the original.
+Engine test: `tests/agent/test_aqeelos_own_copies.py` (11; 6 of them fail without the two hooks). aqeelOS test:
+`scripts/own-copies-patch.test.mjs` runs each copy's own code, and on GitHub's Linux runner `scripts/own-copies-users.sh`: two
+agents' real Linux users made by the functions of `agent-users.sh`; each opens its own picture and not the other's (32 checks).
+
 ## v0.23.3 copies of the 2-8 Dec fixes (12 Dec 2026)
 
 Every deploy to P&P (engine v0.23.3, caafe538) printed five MISFITs, and the engine ran without them: route-person-waiting,
