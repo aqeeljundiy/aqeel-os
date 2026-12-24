@@ -19,6 +19,6 @@ test('both cards stand above the page as soon as it is drawn, though its layers 
 test('a newer drawing of the page gets no card of an older one; a page that fails says so',async()=>{
  const el=El.root=new El('page');await Keep.top(el,new El('ul'),async()=>{el.change([new El('stats')])},()=>true);assert.deepEqual(names(el),['stats']);
  await assert.rejects(Keep.top(el,new El('ul'),async()=>{throw Error('no answer')},()=>false),/no answer/);assert.equal(El.on.size,0)});
-test('one agent\'s Spending overview is held at its own height, not at that of all agents',()=>{assert.match(src('schedules.js'),/height:'\+\(S\.viewAll\?280:67\)\+'px/);
+test('one agent\'s Spending overview is held at its own height, not at that of all agents',()=>{assert.match(src('schedules.js'),/height:280px"><\/div>';if\(!S\.viewAll\)panel\.lastElementChild\.style\.height='67px';/);
  for(const f of ['schedules.js','usage-ledger.js'])assert.match(src(f),/await Keep\.top\(el,panel,\(\)=>base\(p,el\),gone\)/)});
 test('an agent\'s own reason for a schedule is marked as its text (the night\'s check read "(null)" in one as a broken page)',()=>assert.match(src('schedules.js'),/sched-trig" data-user-content/));

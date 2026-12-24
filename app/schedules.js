@@ -227,7 +227,7 @@ async function runRules(ag){let v;try{v=await UI('/ui/run-rules?agent='+encodeUR
 /* ---------- Models › Usage: where the money goes. This month by agent and by schedule, against last month, with a
    warning when the last week costs much more than usual. Subscription use is shown at pay-per-use prices. ---------- */
 {const base=PAGES.usage;PAGES.usage=async(p,el)=>{const gone=pageTok(el);if(S.me?.admin===false)return base(p,el);
- const panel=document.createElement('div');panel.className='panel card spend';panel.innerHTML='<h2>Spending overview</h2><p class="sub">Estimated at pay-per-use prices. What a subscription covers is included, so you can see what each part would cost.</p><div class="skel" style="height:'+(S.viewAll?280:67)+'px"></div>';
+ const panel=document.createElement('div');panel.className='panel card spend';panel.innerHTML='<h2>Spending overview</h2><p class="sub">Estimated at pay-per-use prices. What a subscription covers is included, so you can see what each part would cost.</p><div class="skel" style="height:280px"></div>';if(!S.viewAll)panel.lastElementChild.style.height='67px';
  // the space it took last time for this view (core.js Keep: all agents is taller than one, 384 against 225 px on a box with nine). Before that 280 px: right
  // for all agents; one agent's card is about 190 px whole (24 Dec 2026: it was held at 403 and shrank by 213 in the night's check)
  const kk='usage.spend:'+(S.viewAll?'all':S.viewAgent||'own');{const h=Keep.hold(kk,panel);if(h)panel.lastChild.style.height=Math.max(40,h-120)+'px'}
