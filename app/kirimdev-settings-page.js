@@ -36,10 +36,10 @@ const KS={
   const L=d.lines||[];await Promise.all(L.map(l=>KS.load(l.agent).catch(()=>null)));if(!panel.isConnected)return;KS.draw(panel,d)},
  // ---- the price list dialog: rows of inputs, add and remove, one save
  money:v=>String(v??''),
- prow(kind,r={}){const f=(k,ph,v,cls='')=>`<input class="kms-in ${cls}" data-k="${k}" value="${esc(v??'')}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false"${/price|amount|min|percent/.test(k)?' inputmode="decimal"':''}>`;
+ prow(kind,r={}){const f=(k,ph,v,cls='')=>`<input class="kms-in ${cls}" data-k="${k}" value="${esc(v??'')}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false"${/price|amount|min|percent|freeOver/.test(k)?' inputmode="decimal"':''}>`;
   const x=`<button type="button" class="ghost icon" data-kms-del aria-label="Remove this row">${icon('trash',16)}</button>`;
   if(kind==='products')return `<div class="kms-r" data-kind="products" data-id="${esc(r.id||'')}">${f('name','Product',r.name,'w')}${f('price','Price',r.price)}${x}</div>`;
-  if(kind==='shipping')return `<div class="kms-r" data-kind="shipping" data-id="${esc(r.id||'')}" data-default="${r.default?1:''}">${f('name','Shipping choice',r.name,'w')}${f('price','Price (0 = free)',r.price)}${x}</div>`;
+  if(kind==='shipping')return `<div class="kms-r" data-kind="shipping" data-id="${esc(r.id||'')}" data-default="${r.default?1:''}">${f('name','Shipping choice',r.name,'w')}${f('price','Price (0 = free)',r.price)}${f('freeOver','Free over product subtotal (optional)',r.freeOver)}${x}</div>`;
   return `<div class="kms-r" data-kind="discounts" data-on="${esc(r.on||'')}">${f('code','CODE',r.code,'c')}${f('percent','Percent',r.percent)}${f('amount','or amount',r.amount)}${f('until','Until (2026-12-31)',r.until)}${x}</div>`},
  async prices_dialog(agent){const l=(Kirim.d?.lines||[]).find(x=>x.agent===agent);if(!l)return;let s=KS.cache[agent];try{s=await KS.load(agent)}catch(e){toast(e.message||'Could not load it','err');return}
   const p=s.prices,miss=p.leftOut?.missing||[];
@@ -49,7 +49,7 @@ const KS={
     <label for="kms-cur">Currency sign</label><input id="kms-cur" class="kms-in" value="${esc(p.currency||'Rp')}" maxlength="6" autocomplete="off" style="max-width:110px">
     ${sec('Products','products',p.products,'Add a product')}
     ${miss.length?`<div class="kms-miss"><p class="hint">In ${esc(p.leftOut.file)} but not in the list yet:</p>${miss.map((m,i)=>`<div class="kms-m"><span>${esc(m.text)}</span><button type="button" class="ghost" data-kms-take="${i}">Add</button></div>`).join('')}</div>`:''}
-    ${sec('Shipping','shipping',p.shipping,'Add a shipping choice','Leave it empty when the price has no shipping line.')}
+    ${sec('Shipping','shipping',p.shipping,'Add a shipping choice','Enter a free-over product subtotal to make this shipping choice free at that threshold, before discounts. Leave it empty when the price has no shipping line.')}
     ${sec('Promo codes','discounts',p.discounts,'Add a promo code','Give a percent or an amount. Until is the last day it works (optional).')}
     <h3 class="kms-h">Card fee</h3><p class="hint">Added on top when the customer pays by card. Leave empty for none.</p><label for="kms-fee">Percent</label><input id="kms-fee" class="kms-in" value="${esc(p.cardFee)}" inputmode="decimal" autocomplete="off" style="max-width:110px">
     <p class="km-err" role="alert"></p>`,

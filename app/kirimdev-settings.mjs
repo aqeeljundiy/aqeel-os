@@ -37,7 +37,7 @@ export function buildApprovers(people,current,chosen,dropOthers=[]){const drop=n
 export function catalogRows(cat){if(!cat)return {exists:false,currency:'Rp',products:[],shipping:[],discounts:[],cardFee:'',source:'',updated:''};
  return {exists:true,currency:cat.currency||'',source:cat.source||'',updated:cat.updated||'',
   products:Object.entries(cat.products).map(([id,p])=>({id,name:p.name,price:p.price,...(cat.free?.[id]?{free:true}:{})})),
-  shipping:Object.entries(cat.shipping||{}).map(([id,s])=>({id,name:s.name,price:s.price,default:!!s.default})),
+  shipping:Object.entries(cat.shipping||{}).map(([id,s])=>({id,name:s.name,price:s.price,default:!!s.default,freeOver:s.freeOver??''})),
   discounts:Object.entries(cat.discounts||{}).map(([code,d])=>({code,...(d.percent?{percent:d.percent}:{amount:d.amount}),until:d.until||'',min:d.min||0,on:d.on||'products'})),
   cardFee:cat.fees?.card?.percent??''}}
 
@@ -49,7 +49,7 @@ export function catalogFromRows(old,b){const prev=old||{products:{},shipping:{},
  for(const r of rows('products')){const name=str(r.name,120);if(!name)throw Error('Every product needs a name.');const price=whole(r.price,'The price of '+name);
   const id=idFor(out.products,r,name);out.products[id]={name,price,...(prev.products[id]?.label?{label:prev.products[id].label}:{}),...(prev.products[id]?.parts?{parts:prev.products[id].parts}:{})}}
  if(!Object.keys(out.products).length)throw Error('A price list needs at least one product.');
- for(const r of rows('shipping')){const name=str(r.name,80);if(!name)throw Error('Every shipping choice needs a name.');const id=idFor(out.shipping,r,name);out.shipping[id]={name,price:whole(r.price,'The shipping price of '+name),...(r.default?{default:true}:{})}}
+ for(const r of rows('shipping')){const name=str(r.name,80);if(!name)throw Error('Every shipping choice needs a name.');const id=idFor(out.shipping,r,name),freeOver=String(r.freeOver??'').trim();out.shipping[id]={name,price:whole(r.price,'The shipping price of '+name),...(r.default?{default:true}:{}),...(freeOver?{freeOver:whole(freeOver,'The free-shipping threshold for '+name)}:{})}}
  for(const r of rows('discounts')){const code=str(r.code,31).toUpperCase();if(!/^[A-Z0-9][A-Z0-9_-]{1,30}$/.test(code))throw Error('A promo code is letters and digits, like THREADS5.');
   const d={};if(Number(r.percent)>0){const p=Number(r.percent);if(!(p>0&&p<=100))throw Error(code+': the percent is from 1 to 100.');d.percent=p}else if(Number(String(r.amount??'').replace(/[\s.,]/g,''))>0)d.amount=whole(r.amount,'The amount of '+code);else throw Error(code+' needs a percent or an amount.');
   if(r.on==='total')d.on='total';if(r.until){if(isNaN(Date.parse(r.until)))throw Error(code+': the end date is not a date (like 2026-12-31).');d.until=String(r.until).slice(0,10)}if(Number(r.min)>0)d.min=whole(r.min,'The lowest order for '+code);if(r.stack===true||prev.discounts?.[code]?.stack)d.stack=true;
