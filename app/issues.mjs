@@ -883,7 +883,9 @@ export function createIssues({rq:runQueue=null,DATA,home,bin,fixerHome,now=()=>D
  // Close: done with it, whatever state; one in the middle of a try is closed when that try ends
  const close=(id,who)=>queue(async()=>{await load();const i=db.items.find(x=>x.id===id);if(!i)return null;if(['closed','fixed','gone','expired'].includes(i.state))return view(i);
   i.history.push({kind:'person',at:now(),status:'close',summary:'Closed'+(who?' by '+clip(who,60):'')});
-  if(IDLE.includes(i.state)||!OPEN.includes(i.state)){i.state='closed';i.notBefore=0}else{i.noRetry=true;i.closeAfter=true}i.updated=now();await save();return view(i)});
+  // waiting for its proof run is not the middle of a try (24 Dec 2026: with the fixer off, Close on six fixes that were live changed nothing)
+  const waits=i.state==='verify'&&!Object.values(db.runs||{}).some(r=>r.issue===i.id&&!r.done);
+  if(waits||IDLE.includes(i.state)||!OPEN.includes(i.state)){i.state='closed';i.notBefore=0}else{i.noRetry=true;i.closeAfter=true}i.updated=now();await save();return view(i)});
  // Re-sort (the owner, from the box: aq-needs.mjs issue <id> resort "<reason>"): an item that was sorted wrongly (it asked a person for
  // something that is already there) loses its sort, its need and its steps, takes the owner's reason as a note, and goes through the
  // sorter and the fixer again with a fresh count.
