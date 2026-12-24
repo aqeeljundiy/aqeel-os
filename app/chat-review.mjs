@@ -16,21 +16,23 @@ import {oneCopy} from './one-copy.mjs';
 const CHANNELS=['telegram','whatsapp','slack','discord','signal','email','matrix'];
 const TEAM=new Set(['telegram','slack','discord']);   // where the people are the team; elsewhere they may be customers
 // each message once: the engine keeps older copies after a context compression (one-copy.mjs, EN-13)
-const Q=`import sqlite3,sys,json,time,hashlib
+// the post a person replies to stands before their words: it is taken off before the text is cut at 600 characters (24 Dec 2026: a reply to a long
+// HANDOFF post was read as unhappy because of the customer's words in that post)
+const Q=`import sqlite3,sys,json,time,hashlib,re
 c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True,timeout=5)
 since=time.time()-float(sys.argv[2])*3600
 out=[]
 pid='m.platform_message_id' if any(r[1]=='platform_message_id' for r in c.execute('pragma table_info(messages)')) else "''"
 sql="select m.session_id,s.source,m.role,m.timestamp,m.content,s.chat_type,PID from messages m join sessions s on s.id=m.session_id where m.timestamp>? and m.role in ('user','assistant') and s.source in (${CHANNELS.map(c=>"'"+c+"'").join(',')}) and ${oneCopy('timestamp>SINCE','m.id')} order by m.session_id,m.timestamp".replace('SINCE',repr(since)).replace('PID',pid)
 for sid,src,role,ts,content,ct,mid in c.execute(sql,(since,)):
-  out.append([sid,src,role,ts,(content or '')[:600] if isinstance(content,str) else '',ct or '',str(mid or ''),hashlib.md5((content or '').encode('utf-8','replace')).hexdigest() if isinstance(content,str) else ''])
+  out.append([sid,src,role,ts,re.sub(r'\\[Replying to:[\\s\\S]*?"\\]\\s*','',content or '',count=1)[:600] if isinstance(content,str) else '',ct or '',str(mid or ''),hashlib.md5((content or '').encode('utf-8','replace')).hexdigest() if isinstance(content,str) else ''])
 print(json.dumps(out))`;
 
 export const NOT_PROCESSED=/request (was|is) not processed|could not (be )?process|something went wrong|an error occurred|I hit an error/i;
 export const UNHAPPY=/\b(wrong|broken|broke|ugly|not working|doesn'?t work|still not|you (removed|deleted|broke)|why did you|salah|rusak|(nggak|gak|ga|tidak) bisa|belum bisa|masih belum|kok (belum|gak|nggak|ga))\b/i;
 // a person saying they got something wrong themselves is no complaint (20 Nov 2026: "aku salah pesan", I ordered the wrong size)
 export const OWN_SLIP=/\b(?:aku|saya|gue|gw|i)\s+(?:yang\s+|was\s+|am\s+)?(?:salah|keliru|wrong)\b/gi;
-const clean=t=>String(t||'').replace(/^Gateway message origin[^\n]*\n?(\{[^\n]*\}\s*)?[^\n]*?insufficient\.\s*/,'').replace(/^\[Replying to:[\s\S]*?"\]\s*/,'').replace(/\[aqeelOS\][\s\S]*$/,'').trim();
+const clean=t=>String(t||'').replace(/^Gateway message origin[^\n]*\n?(\{[^\n]*\}\s*)?[^\n]*?insufficient\.\s*/,'').replace(/^\[Replying to:[\s\S]*?(?:"\]\s*|$)/,'').replace(/\[aqeelOS\][\s\S]*$/,'').trim();
 const compact=/^\[CONTEXT COMPACTION|^\[PRIOR CONTEXT/;
 
 // 9 Dec 2026 (Elkiya, report r1e1861686a67): the item said "1 unhappy" but not which chat, and the agent's own run could not open it
