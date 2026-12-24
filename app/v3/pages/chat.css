@@ -97,6 +97,10 @@
 .cx-bub { max-width: min(520px, 85%); padding: 10px 14px; border-radius: var(--r-card); background: var(--sunk); font-size: 15px; line-height: 24px; display: flex; flex-direction: column; gap: 8px; }
 .cx-bub p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cx-bub.only-pics { background: none; padding: 0; }
+.cx-bub:not(.only-pics) .cx-pics { justify-content: flex-start; }
+/* the earlier message this one answers, two lines at most */
+.cx-quote { margin: 0; padding-left: 12px; border-left: 2px solid var(--ring2); color: var(--ink2); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cx-gb .cx-quote { margin-bottom: 4px; }
 .cx-u.bad .cx-bub { background: var(--neg-t); }
 .cx-pics { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .cx-pic { border-radius: var(--r-btn); overflow: hidden; display: block; }

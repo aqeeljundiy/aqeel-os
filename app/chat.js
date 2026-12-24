@@ -343,7 +343,8 @@ const Chat={
  paintTools(){const el=$('#toolChips');if(el)el.innerHTML=this.toolChipsHtml();$$('[data-menu="chat-tools"]').forEach(b=>b.classList.toggle('on',this.tools.length>0))},
  TOOL_RE:/^\[Use these tools for this: ([^\]]+)\]\n\n/,
  ATT_RE:/\n*\[Attached file: ([^\]\n]+)\]/g,
- userText(t){return String(t||'').replace(this.TOOL_RE,'').replace(this.ATT_RE,'').trim()},
+ SENT_RE:/\n*\[Image attached at: ([^\]\n]+)\](?:\s*\[screenshot[^\]\n]*\])?/g,   // a picture a channel sent, as the engine writes it since December 2026
+ userText(t){return String(t||'').replace(this.TOOL_RE,'').replace(this.ATT_RE,'').replace(this.SENT_RE,'').trim()},
  takeSent(){const l=this._sentAtt||[];this._sentAtt=null;const m={};for(const f of l)if(f.blob)m[f.name]=f.blob;return m},
  // the attachments of a sent message, as previews: pictures and videos play right in the chat
  attHtml(paths,imgs,local){const one=p=>{const name=p.split('/').pop().replace(/^\d{4}-\d\d-\d\d-(?:[a-z0-9]{8,12}-)?/,''),k=attKind(name),src=(local||{})[name]||fileUrl(p,k==='video'?'stream':'download');
@@ -352,8 +353,9 @@ const Chat={
    return `<a class="att-file" href="${esc(fileUrl(p))}" download="${esc(name)}">${icon('file',18)}<span><b>${esc(name)}</b><small>${esc(p.replace(/^\/home\/[^/]+/,'~'))}</small></span></a>`};
   const all=[...(imgs||[]).filter(Boolean).map(u=>`<img class="att-img" src="${esc(u)}" alt="" loading="lazy" data-act="att-zoom">`),...paths.map(one)];
   return all.length?`<div class="att-row">${all.join('')}</div>`:''},
- userHtml(text,t={}){const m=this.TOOL_RE.exec(text||'');let body=m?text.slice(m[0].length):text||'';const paths=[];body=body.replace(this.ATT_RE,(x,p)=>{paths.push(p.trim());return ''}).trim();
-  return (m?`<span class="tchips">${m[1].split(', ').map(x=>`<span class="tchip">${icon(/\(MCP\)$/.test(x)?'plug':'zap',12)}${esc(x.replace(/ \(MCP\)$/,''))}</span>`).join('')}</span>`:'')+this.attHtml(paths,t.imgs,t.local)+(body?`<div class="u-text">${esc(body).replace(/\n/g,'<br>')}</div>`:'')},
+ sentUrl(p){const m=/\/cache\/(?:images|documents\/native-inputs\/([0-9a-f]{64}))\/([\w.-]+)$/.exec(p),sid=this.id;return m&&sid?`/ui/chat/pic?agent=${encodeURIComponent(S.profile||'default')}&sid=${encodeURIComponent(sid)}&name=${encodeURIComponent(m[2])}${m[1]?'&dir='+m[1]:''}`:''},
+ userHtml(text,t={}){const m=this.TOOL_RE.exec(text||'');let body=m?text.slice(m[0].length):text||'';const paths=[];const sent=[];body=body.replace(this.ATT_RE,(x,p)=>{paths.push(p.trim());return ''}).replace(this.SENT_RE,(x,p)=>{sent.push(p.trim());return ''}).trim();if(sent.length)body=body.replace(/\[image received\]\s*/g,'').trim();
+  return (m?`<span class="tchips">${m[1].split(', ').map(x=>`<span class="tchip">${icon(/\(MCP\)$/.test(x)?'plug':'zap',12)}${esc(x.replace(/ \(MCP\)$/,''))}</span>`).join('')}</span>`:'')+this.attHtml(paths,(t.imgs||[]).length?t.imgs:sent.map(p=>this.sentUrl(p)),t.local)+(body?`<div class="u-text">${esc(body).replace(/\n/g,'<br>')}</div>`:'')},
  async toolsMenu(el){const k=S.profile||'default';const c=this._toolCache?.[k];let d=c&&Date.now()-c.t<60000?c.d:null;
   // a person who may only chat with this agent cannot read its tools (403): the menu says so instead of "No MCP tools yet"
   // with links to a page they do not have (audit of 12 Nov 2026)

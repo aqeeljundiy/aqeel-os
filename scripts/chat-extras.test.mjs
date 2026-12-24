@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {people, marks, isGroup} from '../app/v3/pages/chat-people.js';
+import {people, marks, isGroup, noNotes, picQuery, plainTitle, replyOf} from '../app/v3/pages/chat-people.js';
 
 const PY = ['python3', 'python'].find(p => { try { execFileSync(p, ['-c', 'import sqlite3'], {stdio: 'ignore'}); return true; } catch { return false; } });
 const H = fs.mkdtempSync(path.join(os.tmpdir(), 'chatx-')), WS = path.join(H, 'ws'), REWOUND = path.join(WS, 'rewound.json');
@@ -15,12 +15,17 @@ const {createChatExtras, oneLine, liveStep, waitingFor} = await import('../app/c
 fs.mkdirSync(path.join(H, 'cache', 'images'), {recursive: true}); fs.mkdirSync(WS);
 fs.writeFileSync(path.join(H, 'cache', 'images', 'img_4db4b6686514d.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
 fs.writeFileSync(path.join(H, 'secret.txt'), 'no');
+// the engine's second copies (since December 2026): a folder per picture, named after its content; the first one's copy is cleared
+const NAT = path.join(H, 'cache', 'documents', 'native-inputs'), HA = 'a'.repeat(64), HB = 'b'.repeat(64), HC = 'c'.repeat(64);
+fs.mkdirSync(path.join(NAT, HB), {recursive: true}); fs.writeFileSync(path.join(NAT, HB, 'upload_40b1rfjm.jpg'), Buffer.from([0xff, 0xd8]));
+fs.mkdirSync(path.join(NAT, HC)); fs.writeFileSync(path.join(NAT, HC, 'img_c0ffee99.jpg'), Buffer.from([0xff]));
 // the engine's store, as far as these routes read it
 if (PY) execFileSync(PY, ['-c', `import sqlite3,sys
 c=sqlite3.connect(sys.argv[1])
 c.executescript("create table sessions(id text,source text);create table messages(id integer primary key,session_id text,role text,content text,tool_calls text,active int)")
 c.executemany("insert into sessions values(?,?)",[('g1','telegram'),('a1','api_server'),('l1','api_server')])
 c.executemany("insert into messages(session_id,role,content,tool_calls,active) values(?,?,?,?,?)",[
+ ('g1','user',"hi\\n\\n[Image attached at: /home/claude/.hermes/cache/documents/native-inputs/${HA}/img_4db4b6686514d.jpg]\\n[screenshot]\\n[Image attached at: /x/cache/documents/native-inputs/${HB}/upload_40b1rfjm.jpg]\\n[screenshot]",None,1),
  ('g1','user',"[rina|1000000001]\\n[image 'file_1593.jpg' saved at: /home/claude/.hermes/cache/images/img_4db4b6686514d.jpg]",None,1),
  ('a1','assistant','First answer.',None,0),('a1','user','x'*4000,None,1),('l1','user','Hi',None,1),('l1','assistant','Old words.',None,1),('l1','assistant','# Leads\\n\\nMarket A **lost** 18.\\n\\n| a | b |\\n|---|---|',None,1),('l1','assistant','',None,1),('l1','user','Thanks',None,1),('a1','assistant','',"y"*400,1),('a1','tool','z'*3600,None,1),('a1','user','gone'*1000,None,0)])
 c.commit()`, path.join(H, 'state.db')]);
@@ -61,6 +66,18 @@ test('a channel picture is served from the agent\'s own image folder, and only o
   assert.equal((await call(member, 'GET', '/ui/chat/pic?agent=default&sid=g1&name=img_4db4b6686514d.jpg')).status, 403);  // not their chat
 });
 
+test('a picture the engine names by its second copy: that copy, else the first one; never a folder or a file the chat does not name', {skip}, async () => {
+  const pic = (dir, name, sid = 'g1', u = admin) => call(u, 'GET', `/ui/chat/pic?agent=default&sid=${sid}&name=${encodeURIComponent(name)}&dir=${encodeURIComponent(dir)}`);
+  const second = await pic(HB, 'upload_40b1rfjm.jpg'); assert.equal(second.status, 200); assert.equal(second.body.length, 2);
+  const first = await pic(HA, 'img_4db4b6686514d.jpg'); assert.equal(first.status, 200); assert.equal(first.body.length, 4, 'the first copy, the second is gone');
+  assert.equal((await pic(HC, 'img_c0ffee99.jpg')).status, 404, 'on the box, but not named in this chat');
+  assert.equal((await pic(HB, 'img_4db4b6686514d.jpg')).status, 404, 'the right name in another folder');
+  assert.equal((await pic(HB, 'upload_40b1rfjmXjpg')).status, 400); assert.equal((await pic(HB, 'upload-40b1rfjm.jpg')).status, 404, 'no wildcards in the name');
+  for (const d of ['..', '../images', 'b'.repeat(63), HB + '/..']) assert.equal((await pic(d, 'upload_40b1rfjm.jpg')).status, 400, d);
+  assert.equal((await call(admin, 'GET', '/ui/chat/pic?agent=default&sid=g1&name=upload_40b1rfjm.jpg')).status, 400, 'only the engine\'s own names without a folder');
+  assert.equal((await pic(HB, 'upload_40b1rfjm.jpg', 'g1', member)).status, 403);
+});
+
 test('group senders get the names Pairing has; a person without one is left out', async () => {
   const r = await call(admin, 'GET', '/ui/chat/people?agent=default');
   assert.deepEqual(r.body, {names: {'1000000001': 'Rina Sari'}});
@@ -92,6 +109,24 @@ test('a group chat turn becomes people, pictures and the chat app\'s marks', () 
   assert.equal(marks('*Total* and 2 * 3, ~Rp500~ _hi_ snake_case <b>'), '<b>Total</b> and 2 * 3, <s>Rp500</s> <i>hi</i> snake_case &lt;b&gt;');
   // a one-to-one channel chat: no sender lines, the picture still comes out of the text
   assert.deepEqual(people("look\n[image 'a.jpg' saved at: /x/img_ab12cd.jpg]").map(x => [x.user, x.text, x.pics.length]), [['', 'look', 1]]);
+});
+
+test('what the engine writes since December 2026 is a picture, not text; aqeelOS\'s notes for the agent are not the person\'s words', () => {
+  const at = '/home/claude/.hermes/profiles/sesa/cache/documents/native-inputs/' + HA + '/img_5b8014fe0979.jpg';
+  const [p] = people(`Look at this.\n\n[Image attached at: ${at}]\n[screenshot]`);
+  assert.deepEqual([p.text, p.pics], ['Look at this.', [{name: 'img_5b8014fe0979.jpg', path: at}]]);
+  assert.equal(picQuery(at), 'name=img_5b8014fe0979.jpg&dir=' + HA);
+  assert.equal(picQuery('/x/cache/images/img_4db4b6.jpg'), 'name=img_4db4b6.jpg'); assert.equal(picQuery('/etc/passwd'), ''); assert.equal(picQuery('/x/cache/images/notes.png'), '');
+  assert.deepEqual(people(`[image received]\n\n[Image attached at: ${at}]\n[screenshot detail=low]`).map(x => [x.text, x.pics.length]), [['', 1]]);
+  assert.equal(people('press [screenshot] please')[0].text, 'press [screenshot] please', 'without a picture it is the person\'s own word');
+  assert.deepEqual(people('[Image attached: https://example.com/a.png?x=1]')[0].pics, [{name: 'Picture', path: ''}], 'a web address is never loaded');
+  const noted = `Order 12\n\n[Image attached at: ${at}]\n[screenshot]\n[aqeelOS] Sender check: this message is from Rina (team Ops), verified by their telegram account.\n\n[aqeelOS] What you can do right now (this replaces any older list in this chat):\n- A\n- B\n\nAnd one more line`;
+  assert.deepEqual(people(noNotes(noted)).map(x => [x.text, x.pics.length]), [['Order 12\n\nAnd one more line', 1]]);
+  assert.equal(noNotes('[aqeelOS] is the name of our app'), '[aqeelOS] is the name of our app');
+  assert.deepEqual(replyOf('[Replying to: "Kit is\n\nready"]\n\nThanks'), {quote: 'Kit is ready', text: 'Thanks'});
+  assert.deepEqual(replyOf('[Replying to your previous message: "Yes"]\n\nOk'), {quote: 'Yes', text: 'Ok'}); assert.equal(replyOf('Thanks').quote, '');
+  assert.equal(plainTitle(`Look [Image attached at: ${at.slice(0, 40)}`), 'Look'); assert.equal(plainTitle('[Replying to: "Kit is ready"] Thanks'), 'Thanks'); assert.equal(plainTitle('[Replying to: "Kit is rea'), 'Kit is rea');
+  assert.equal(plainTitle('Order 12 [aqeelOS] Sender check: this sender'), 'Order 12');
 });
 
 test('the chat list gets each chat\'s last words, only for chats the person may open', {skip}, async () => {
