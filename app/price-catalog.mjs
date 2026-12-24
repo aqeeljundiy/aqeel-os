@@ -12,7 +12,7 @@
 //                 a bundle may have "parts": [{"name": "Retatrutide 10mg", "price": 3600000, "label": "S-Reta"}, {"name": "Add On Pen", "price": 1000000}]
 //                 (30 Nov 2026: the kit sheet's stock tracks each item). The customer still pays the product's own price; the parts' prices
 //                 (their normal prices) only share out what the product was charged, in the "lines" of the payment log (quote().sold).
-//    "shipping":  { "free": {"name": "Gratis", "price": 0}, "jawa": {"name": "Ongkir Jawa", "price": 100000} },   // none = no shipping line
+//    "shipping":  { "free": {"name": "Gratis", "price": 0}, "jawa": {"name": "Premium Cold Shipping", "price": 100000, "freeOver": 5000000} },   // optional freeOver uses product subtotal before discounts
 //    "discounts": { "THREADS5": {"percent": 5, "until": "2026-12-31", "min": 0} },   // or {"amount": 50000}; on: "products" (default) | "total"
 //    "free":      { "<id>": {"over": 5000000, "max": 1} },   // a product that may be given free when the paid products reach "over"
 //    "fees":      { "card": {"percent": 2.5} },
@@ -47,7 +47,7 @@ export function cleanCatalog(c){if(!c||typeof c!=='object'||!c.products||typeof 
  // was: the strike-through price (harga coret) the team set, kept when it is above the selling price (19 Nov 2026: the check before sending
  // needs it from here, not from prices typed into a line's settings that go stale when the list changes)
  for(const [id,p] of Object.entries(c.products)){const price=int(p?.price),was=int(p?.was);if(!ID.test(id)||!(price>=0)||!p?.name)continue;out.products[id]={name:String(p.name).slice(0,120),price,...(was>price?{was}:{}),...(p.label&&/^S-/.test(p.label)?{label:String(p.label)}:{}),...cleanParts(p),...usesOf(p)}}
- for(const [id,s] of Object.entries(c.shipping||{})){const price=int(s?.price);if(!ID.test(id)||!(price>=0))continue;out.shipping[id]={name:String(s.name||id).slice(0,80),price,...(s.default?{default:true}:{})}}
+ for(const [id,s] of Object.entries(c.shipping||{})){const price=int(s?.price),freeOver=int(s?.freeOver);if(!ID.test(id)||!(price>=0))continue;out.shipping[id]={name:String(s.name||id).slice(0,80),price,...(s.default?{default:true}:{}),...(freeOver>=0?{freeOver}:{})}}
  for(const [code,d] of Object.entries(c.discounts||{})){const k=String(code).trim().toUpperCase(),pc=Number(d?.percent),am=int(d?.amount);if(!/^[A-Z0-9][A-Z0-9_-]{1,30}$/.test(k))continue;
   if(pc>0&&pc<=100)out.discounts[k]={percent:pc};else if(am>0)out.discounts[k]={amount:am};else continue;
   if(d.on==='total')out.discounts[k].on='total';if(d.until&&!isNaN(Date.parse(d.until)))out.discounts[k].until=String(d.until);if(int(d.min)>0)out.discounts[k].min=int(d.min);if(d.stack===true)out.discounts[k].stack=true;   // may stack on one other code (CHRISTMAS10)
@@ -96,8 +96,9 @@ export function quote(cat,order={},{now=Date.now()}={}){const fail=why=>({ok:fal
  if(codes.length)discount={code:codes.join('+'),...(codes.length===1&&cat.discounts[codes[0]].percent?{percent:cat.discounts[codes[0]].percent}:{}),on:cat.discounts[codes[0]].on||'products',amount:0,...(codes.length>1?{steps:codes.sort((a,b)=>cat.discounts[a].percent-cat.discounts[b].percent).map(c=>({code:c,percent:cat.discounts[c].percent,amount:0}))}:{})};
  const ship=Object.keys(cat.shipping);let shipping=null;
  if(ship.length){const id=String(order.shipping||'')||ship.find(k=>cat.shipping[k].default)||(ship.length===1?ship[0]:'');
-  if(!cat.shipping[id])return fail('Say which shipping applies: '+ship.map(k=>k+' ('+cat.shipping[k].name+', '+money(cat.shipping[k].price,cat.currency)+')').join(', ')+'.');
-  shipping={id,name:cat.shipping[id].name,price:cat.shipping[id].price}}
+  if(!cat.shipping[id])return fail('Say which shipping applies: '+ship.map(k=>{const s=cat.shipping[k];return k+' ('+s.name+', '+money(s.price,cat.currency)+(s.freeOver!=null?'; free when product subtotal reaches '+money(s.freeOver,cat.currency):'')+')'}).join(', ')+'.');
+  const option=cat.shipping[id],free=option.freeOver!=null&&subtotal>=option.freeOver;
+  shipping={id,name:free&&option.price>0?'Gratis — '+option.name:option.name,price:free?0:option.price,...(free?{free:true}:{})}}
  if(discount){const base=discount.on==='total'?subtotal+(shipping?.price||0):subtotal;
   if(discount.steps){let left=base;for(const st of discount.steps){st.amount=Math.round(left*st.percent/100);left-=st.amount}discount.amount=base-left}
   else{const d=cat.discounts[discount.code];discount.amount=Math.min(base,d.percent?Math.round(base*d.percent/100):d.amount)}}
@@ -115,7 +116,7 @@ export function quoteText(q,cur=''){if(!q.ok)return q.why;
   ...(q.shipping?['Shipping ('+q.shipping.name+'): '+(q.shipping.price?money(q.shipping.price,cur):'free')]:[]),'TOTAL: '+money(q.total,cur),
   ...(q.fee?['Card fee '+q.feePercent+'%: '+money(q.fee,cur),'TOTAL PAID BY CARD: '+money(q.charge,cur)]:[])].join('\n')}
 export const listText=(cat,cur=cat?.currency||'')=>!cat?'This line has no price list in aqeelOS.':['PRODUCTS (id: name, price, usage estimate where the team gave one)',...Object.entries(cat.products).map(([id,p])=>id+': '+p.name+', '+money(p.price,cur)+(p.uses?', '+p.uses:'')),
- ...(Object.keys(cat.shipping).length?['SHIPPING (id: name, price)',...Object.entries(cat.shipping).map(([id,s])=>id+': '+s.name+', '+money(s.price,cur))]:[]),
+ ...(Object.keys(cat.shipping).length?['SHIPPING (id: name, price; free threshold is based on product subtotal before discounts)',...Object.entries(cat.shipping).map(([id,s])=>id+': '+s.name+', '+money(s.price,cur)+(s.freeOver!=null?'; free when product subtotal reaches '+money(s.freeOver,cur):''))]:[]),
  ...(Object.keys(cat.discounts).length?['PROMO CODES: '+Object.entries(cat.discounts).map(([c,d])=>c+' ('+(d.percent?d.percent+'%':money(d.amount,cur))+(d.until?', until '+d.until:'')+')').join(', ')]:['PROMO CODES: none']),
  ...(Object.keys(cat.free).length?['FREE ITEMS: '+Object.entries(cat.free).map(([id,f])=>id+' when the paid products reach '+money(f.over,cur)).join(', ')]:[]),
  ...(cat.fees.card?['CARD FEE: '+cat.fees.card.percent+'% on top, paid by the buyer']:[])].join('\n');
