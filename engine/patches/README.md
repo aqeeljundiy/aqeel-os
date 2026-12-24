@@ -514,6 +514,23 @@ copy for upstream's `asyncio.timeout` and `typing_pause_key` version of the loop
 Tests: `tests/gateway/test_aqeelos_typing_under_load.py` (3; the slow-ping one fails on the old loop). aqeelOS test:
 `scripts/engine-typing-under-load-patch.test.mjs` (runs each copy's own `_keep_typing`; needs python3).
 
+## 2026-12-24-start-recovery-fast.patch (24 Dec 2026, applied by step 17b)
+
+`gateway/session_local_recovery.py` and `gateway/session_local.py`, marked `aqeelos:start-recovery-fast`. A restart on 24 Dec took
+13 minutes. A start restores every saved chat when it builds each agent's authority, then `recover_gateway_native_sessions`
+restored all of them again once the channels were connected, on the event loop and without a pause. With 26,000 saved chats
+(two agents hold 20,800 of them) and a busy processor that second pass took 84 to 96 s, the loop's liveness watchdog ends the
+engine at about 95 s (30 s probe, 10 s wait, 3 strikes), and schedules start only after it. Half of the time was
+`authorize_source` reading every open session for each chat, so it grew with the square of their number. Now:
+- the second pass restores only chats with a queued, started or unknown input, or that are not open under this owner's adapter;
+- `authorize_source` looks the session up by its chat id first (the search stays as the fallback, same answer);
+- the stored owner is checked with three columns instead of `get_session`, which also read the whole system prompt.
+Measured read-only on the real stores (load 12 to 18) for the agent with 11,518 chats: second pass 28.4 s to 0.1 s (21.5 s to
+0.1 s of processor time), first pass 40.8 s to 14.5 s (17.6 s to 10.8 s of processor time). The v0.23.3 and v0.23.6 copies keep the list for `arm_startup_orphan_closes` complete and use
+`admissions.pending_targets`; their owner check is unchanged. Engine test: `tests/gateway/test_aqeelos_start_recovery_fast.py`
+(in the patch). On v0.22.5 the engine's own `test_local_receipt_untracked_compression.py` now counts the reads of a stored
+session row in `_read_one`, so the narrow read counts too (still one). aqeelOS test: `scripts/engine-start-recovery-patch.test.mjs` (runs each copy's own code; needs python3).
+
 ## v0.23.3 copies of the 2-8 Dec fixes (12 Dec 2026)
 
 Every deploy to P&P (engine v0.23.3, caafe538) printed five MISFITs, and the engine ran without them: route-person-waiting,

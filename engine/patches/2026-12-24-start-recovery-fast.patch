@@ -1,0 +1,192 @@
+diff --git a/gateway/session_local.py b/gateway/session_local.py
+--- a/gateway/session_local.py
++++ b/gateway/session_local.py
+@@ -32,8 +32,13 @@ class LocalSessionAdapter(BasePlatformAdapter):
+         if saved is None:
+             return False
+         original, identity = saved
+-        return (source is original and self._identity(source) == identity
+-                and any(live.source is source for live in self.authority.sessions.values()))
++        if source is not original or self._identity(source) != identity:
++            return False
++        # aqeelos:start-recovery-fast: a local session's id is its chat id, so it is looked up first;
++        # reading every open session for each of them took half of a start with 26,000 saved chats.
++        live = self.authority.sessions.get(source.chat_id)
++        return ((live is not None and live.source is source)
++                or any(live.source is source for live in self.authority.sessions.values()))
+ 
+     @staticmethod
+     def _identity(source):
+diff --git a/gateway/session_local_recovery.py b/gateway/session_local_recovery.py
+--- a/gateway/session_local_recovery.py
++++ b/gateway/session_local_recovery.py
+@@ -92,7 +92,8 @@ def _checked_entry(authority, receipt, source, route):
+     if (entry.session_key != route
+             or entry.origin.to_dict() != source.to_dict()):
+         raise ValueError('entry mismatch')
+-    row = authority.db.get_session(entry.session_id)
++    # aqeelos:start-recovery-fast: only the identity columns, not the session's whole stored system prompt.
++    row = authority.db._read_one('SELECT session_key, chat_id, user_id FROM sessions WHERE id = ?', (entry.session_id,))
+     if row is None or (row['session_key'], row['chat_id'], row['user_id']) != (route, source.chat_id, source.user_id):
+         raise ValueError('stored identity mismatch')
+     return entry
+@@ -357,8 +358,28 @@ def local_receipt_ids(authority):
+             'SELECT key FROM state_meta WHERE key LIKE ?', (POLICY_PREFIX + '%',))]
+ 
+ 
++def _aq_unfinished_sessions(authority, sids):
++    """aqeelos:start-recovery-fast (24 Dec 2026): the *sids* a scheduling pass still has work for, in order.
++
++    A start restores every saved chat when it builds the authority, then again here once the adapters
++    are up, on the loop and without a pause. With 26,000 saved chats on a busy server that second pass
++    outlasted the loop's liveness watchdog, which ended the engine in the middle of its start. A chat
++    that is already open under this owner's adapter and has no input waiting is done: only the others
++    are restored (and scheduled) again."""
++    waiting = {row['target_session_id'] for row in authority.db._read_all(
++        "SELECT DISTINCT target_session_id FROM session_admissions WHERE status IN ('queued','started','unknown')")}
++    adapter = local_adapter_map(authority).get(Platform.LOCAL)
++    if getattr(adapter, 'authority', None) is not authority:
++        return sids
++    def open_here(sid):
++        live = authority.sessions.get(sid)
++        return live is not None and live.source is not None and adapter.authorize_source(live.source)
++    return [sid for sid in sids if sid in waiting or not open_here(sid)]
++
++
+ def recover_local_sessions(authority, *, schedule=False):
+-    for sid in local_receipt_ids(authority):
++    sids = local_receipt_ids(authority)
++    for sid in _aq_unfinished_sessions(authority, sids) if schedule else sids:
+         try:
+             ref = restore_local_session(authority, sid)
+             pending = list_session_admissions(authority.db, session_id=sid)
+diff --git a/tests/gateway/test_aqeelos_start_recovery_fast.py b/tests/gateway/test_aqeelos_start_recovery_fast.py
+new file mode 100644
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_start_recovery_fast.py
+@@ -0,0 +1,108 @@
++"""aqeelOS, 24 Dec 2026: the scheduling pass of a start restores only the chats it has work for.
++
++A gateway restored every saved chat when it built the authority and again once its adapters were up.
++With 26,000 saved chats the second pass outlasted the loop's liveness watchdog, which ended the engine
++in the middle of its start (gateway/session_local_recovery.py, ``aqeelos:start-recovery-fast``)."""
++from types import SimpleNamespace
++
++import pytest
++
++from gateway import session_local_recovery as recovery
++
++
++async def _authority(tmp_path, monkeypatch, instance_id, db=None):
++    from gateway import run
++    from gateway.config import GatewayConfig
++    from gateway.session import SessionStore
++    from gateway.session_authority import initialize_session_authority
++    root = tmp_path / '.hermes'
++    root.mkdir(mode=0o700, exist_ok=True)
++    monkeypatch.setenv('HERMES_HOME', str(root))
++    monkeypatch.setattr(run, '_load_gateway_config', lambda: {'platform_toolsets': {'cli': []}})
++    store = SessionStore(tmp_path / 'sessions', GatewayConfig())
++    runner = SimpleNamespace(session_store=store, _session_db=db or store._db, adapters={}, _draining=False)
++    authority = await initialize_session_authority(runner, profile_id=str(root), instance_id=instance_id, db=db)
++    scheduled = []
++    monkeypatch.setattr(authority, '_schedule', lambda ref: scheduled.append(ref.session_id))
++    return authority, scheduled
++
++
++def _chats(authority, tmp_path, names):
++    from gateway.session_contract import Principal
++    from gateway.session_local import create_local_session
++    actor = Principal('owner', authority.profile_id, frozenset({'session:create', 'session:read'}), 'socket')
++    return [create_local_session(authority, actor, {'request_id': name, 'source': 'gui', 'cwd': str(tmp_path),
++                                                    'model': 'frozen', 'toolsets': []}).session_id for name in names]
++
++
++def _wait_for_input(authority, sid):
++    from hermes_state_runtime import admit_session_input
++    admit_session_input(authority.db, epoch=authority.epoch, principal_id='owner', session_id=sid,
++                        request_id='waiting', payload={'text': 'hello'})
++
++
++def _restores(monkeypatch):
++    seen, restore = [], recovery.restore_local_session
++    monkeypatch.setattr(recovery, 'restore_local_session', lambda authority, sid: seen.append(sid) or restore(authority, sid))
++    return seen
++
++
++@pytest.mark.asyncio
++async def test_the_scheduling_pass_restores_only_chats_with_input_waiting(tmp_path, monkeypatch):
++    first, _ = await _authority(tmp_path, monkeypatch, 'first')
++    sids = _chats(first, tmp_path, ['one', 'two', 'three'])
++    _wait_for_input(first, sids[1])
++
++    restarted, scheduled = await _authority(tmp_path, monkeypatch, 'second', db=first.db)
++    assert set(sids) <= set(restarted.sessions)  # the first pass still opens every saved chat
++    seen = _restores(monkeypatch)
++    recovery.recover_local_sessions(restarted, schedule=True)
++    assert seen == [sids[1]]
++    assert scheduled == [sids[1]]
++
++
++@pytest.mark.asyncio
++async def test_a_chat_that_is_not_open_is_restored_by_the_scheduling_pass(tmp_path, monkeypatch):
++    authority, scheduled = await _authority(tmp_path, monkeypatch, 'first')
++    sids = _chats(authority, tmp_path, ['one', 'two'])
++    del authority.sessions[sids[0]]
++    seen = _restores(monkeypatch)
++    recovery.recover_local_sessions(authority, schedule=True)
++    assert seen == [sids[0]]
++    assert sids[0] in authority.sessions and scheduled == []
++
++
++@pytest.mark.asyncio
++async def test_without_this_owners_adapter_every_chat_is_checked_again(tmp_path, monkeypatch):
++    from gateway.config import Platform
++    authority, _ = await _authority(tmp_path, monkeypatch, 'first')
++    sids = _chats(authority, tmp_path, ['one', 'two'])
++    del authority.runner.adapters[Platform.LOCAL]
++    seen = _restores(monkeypatch)
++    recovery.recover_local_sessions(authority, schedule=True)
++    assert sorted(seen) == sorted(sids)
++
++
++@pytest.mark.asyncio
++async def test_a_source_is_authorized_by_its_own_session_and_never_by_a_copy(tmp_path, monkeypatch):
++    from dataclasses import replace
++    from gateway.config import Platform
++    authority, _ = await _authority(tmp_path, monkeypatch, 'first')
++    one, two = _chats(authority, tmp_path, ['one', 'two'])
++    adapter = authority.runner.adapters[Platform.LOCAL]
++    source = authority.sessions[one].source
++    assert adapter.authorize_source(source) is True
++    assert adapter.authorize_source(replace(source)) is False  # equal, but not the open session's own
++    assert adapter.authorize_source(replace(source, chat_id='local-unknown')) is False
++    authority.sessions[one].source = authority.sessions[two].source
++    assert adapter.authorize_source(source) is False  # its session no longer serves it
++
++
++@pytest.mark.asyncio
++async def test_a_receipt_whose_stored_owner_differs_is_still_refused(tmp_path, monkeypatch, caplog):
++    first, _ = await _authority(tmp_path, monkeypatch, 'first')
++    sid, = _chats(first, tmp_path, ['one'])
++    first.db._write_sql('UPDATE sessions SET user_id=? WHERE id=?', ('somebody-else', sid))
++    restarted, _ = await _authority(tmp_path, monkeypatch, 'second', db=first.db)
++    assert sid not in restarted.sessions
++    assert any('stored identity mismatch' in r.getMessage() for r in caplog.records)
+diff --git a/tests/gateway/test_local_receipt_untracked_compression.py b/tests/gateway/test_local_receipt_untracked_compression.py
+index ed6a588..698723c 100644
+--- a/tests/gateway/test_local_receipt_untracked_compression.py
++++ b/tests/gateway/test_local_receipt_untracked_compression.py
+@@ -339,8 +339,10 @@ async def test_a_restore_with_nothing_to_adopt_checks_the_stored_entry_once(tmp_
+     try:
+         ref = create_local_session(authority, connection.actor, {'request_id': 'r', 'source': 'tui',
+                                                                  'cwd': str(tmp_path), 'model': 'm', 'toolsets': []})
+-        reads, get_session = [], authority.db.get_session
+-        monkeypatch.setattr(authority.db, 'get_session', lambda sid, *a, **k: reads.append(sid) or get_session(sid, *a, **k))
++        # aqeelos:start-recovery-fast: counted where the row is read, so a narrow read counts like get_session.
++        reads, read_one = [], authority.db._read_one
++        monkeypatch.setattr(authority.db, '_read_one', lambda sql, params=(): (
++            reads.extend(params) if 'FROM sessions' in sql else None) or read_one(sql, params))
+         assert restore_local_session(authority, ref.session_id) == ref
+         assert reads == [ref.session_id]
+     finally:
