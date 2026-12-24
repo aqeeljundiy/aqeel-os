@@ -14,7 +14,7 @@ import {swr} from './swr.mjs';
 import {createClaudeRenew} from './claude-renew.mjs';
 import {providerUnavailable} from './provider-limits.mjs';import {stuckAgents,STUCK_HOLD} from './stuck-limit.mjs';
 import {providerPlugins} from './code-agent.mjs';import {enableReloaded} from './agent-reload.mjs';
-import {createAgyQuota,claudeHeaderUsage,deadLogins} from './usage-extra.mjs';import {withExtras,chosenAccount,chooseAccount,splitSlug} from './model-accounts.mjs';import {createModelCatalog} from './model-catalog.mjs';import {modelStats} from './ledger.mjs';
+import {createAgyQuota,claudeHeaderUsage,deadLogins,refusedAccount} from './usage-extra.mjs';import {withExtras,chosenAccount,chooseAccount,splitSlug} from './model-accounts.mjs';import {createModelCatalog} from './model-catalog.mjs';import {modelStats} from './ledger.mjs';
 import {accountStates} from './account-state.mjs';
 import {groupEntries,planGroups,normalise,nextPick,rankMembers,moves24,stepAgent,pinState,afterMove,pinFromEvents,upGate,movesToday,singleFlight,DAY_MAX} from './account-pools.mjs';
 
@@ -85,7 +85,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
  // Retry-After, else 5 minutes, doubling up to 30). Only an expired sign-in (401) clears what is shown.
  // Kept on disk too (9 Nov 2026): after a restart the numbers stayed blank until Anthropic answered again, and every restart asked anew.
  const usageSeen=new Map(),USAGE_EVERY=5*60e3,USAGE_FILE=path.join(DATA,'claude-usage.json');let usageLoaded=false;
- const usageSave=()=>{const o={};for(const [k,v] of usageSeen){const {usage,extra,at,next,wait,error,dead,via}=v;o[k]={usage,extra,at,next,wait,error,dead,via}}return writeStore(USAGE_FILE,JSON.stringify(o)).catch(()=>{})};   // 21 Nov 2026: one shared .tmp name let two saves at once leave a stray byte ("}}}"), so the file stopped parsing; writeStore queues per file, own tmp each
+ const usageSave=()=>{const o={};for(const [k,v] of usageSeen){const {usage,extra,at,next,wait,error,dead,via,refused}=v;o[k]={usage,extra,at,next,wait,error,dead,via,refused}}return writeStore(USAGE_FILE,JSON.stringify(o)).catch(()=>{})};   // 21 Nov 2026: one shared .tmp name let two saves at once leave a stray byte ("}}}"), so the file stopped parsing; writeStore queues per file, own tmp each
  async function usageFetch(id,token){if(!usageLoaded){usageLoaded=true;try{for(const [k,v] of Object.entries(JSON.parse(await readFile(USAGE_FILE,'utf8'))))if(!usageSeen.has(k))usageSeen.set(k,v)}catch{}}
   const s=usageSeen.get(id)||{};usageSeen.set(id,s);const now=Date.now();
   if(s.asking)return s;if(s.at&&now-s.at<USAGE_EVERY||now<(s.next||0))return s;
@@ -93,13 +93,16 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
     if(r.ok){const u=await r.json();const win=k=>u[k]?{used:Math.round(Number(u[k].utilization)||0),resets:u[k].resets_at||null}:null;
      s.usage={session:win('five_hour'),week:win('seven_day'),opus:win('seven_day_opus'),sonnet:win('seven_day_sonnet')};
      const ex=u.extra_usage;s.extra=ex?.is_enabled?{used:ex.used_credits,limit:ex.monthly_limit,currency:ex.currency||'USD'}:null;
-     Object.assign(s,{at:Date.now(),next:0,wait:0,error:null,dead:false,via:null})}
+     Object.assign(s,{at:Date.now(),next:0,wait:0,error:null,dead:false,via:null,refused:false})}
     else if(r.status===401){Object.assign(s,{usage:null,extra:null,dead:true,error:'Sign-in expired. It refreshes the next time this account is used.',next:Date.now()+60e3})}
     else{const ra=Number(r.headers.get('retry-after'))||0;s.wait=Math.min(30*60e3,Math.max(5*60e3,ra*1000,(s.wait||0)*2));s.next=Date.now()+s.wait;s.dead=false;
      s.error=r.status===429?'Anthropic is not giving out usage right now. It tries again by itself.':'Usage unavailable ('+r.status+')';
      // 12 Nov 2026: the main account's call answered 429 all day while the account itself was fine (34% / 24%): the engine's gateways ask the
      // same token for the same numbers. A 1-token answer carries them in its headers (also at the limit), so show those instead of a blank.
-     if(r.status===429){const h=await claudeHeaderUsage(token);if(h){s.usage=h;s.via='headers';Object.assign(s,{at:Date.now(),wait:0,next:Date.now()+10*60e3,error:null})}}}}
+     const h=r.status===429?await claudeHeaderUsage(token):r.status===403&&refusedAccount(await r.text().catch(()=>''))?{refused:true}:null;
+     // refused: no room at all, so its agents move on and none comes back; asked again every 10 minutes, so a paid plan is noticed by itself
+     if(h?.refused)Object.assign(s,{usage:null,extra:null,via:null,refused:true,wait:0,next:Date.now()+10*60e3,error:'Claude refuses this account. Its plan has ended or a payment is due.'});
+     else if(h){s.usage=h;s.via='headers';Object.assign(s,{at:Date.now(),wait:0,next:Date.now()+10*60e3,error:null,refused:false})}}}
    catch{s.wait=Math.min(30*60e3,Math.max(5*60e3,(s.wait||0)*2));s.next=Date.now()+s.wait;s.error='Could not reach Anthropic.'}usageSave()})().finally(()=>{s.asking=null});
   await s.asking;return s}
  const details=(a,fresh,quick)=>cache.get(a.id,()=>readDetails(a),{force:!!fresh,partial:quick?()=>({id:a.id,label:a.label,main:a.id==='main',signedIn:false,partial:true}):undefined});
@@ -120,8 +123,9 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
   const lost=renew.out(a.id);if(lost&&v.signedIn){v.signedIn=false;v.usageError=lost.why}
   if(v.signedIn&&creds?.accessToken){const s=await usageFetch(a.id,creds.accessToken);
    if(s.usage){v.usage=s.usage;if(s.extra)v.extra=s.extra;v.usageAt=s.at;if(s.via)v.usageVia=s.via}
+   if(s.refused)v.refused=true;
    if(s.error&&(!s.usage||s.dead))v.usageError=s.error;
-   const ln=limitNote(!!s.error&&!s.usage&&!s.dead,(await limits())[a.id]);if(ln){v.limit={until:ln.until};v.usageError=ln.text}}
+   const ln=limitNote(!!s.error&&!s.usage&&!s.dead&&!s.refused,(await limits())[a.id]);if(ln){v.limit={until:ln.until};v.usageError=ln.text}}
   return v;
  }
  // an agent's answer said its Claude account hit a limit: kept with the reset time, for the Usage page and the cloud fixer
@@ -286,8 +290,8 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
  const acctWins=(p,model)=>{const own=(p.windows||[]).filter(w=>w.scope!=='model'&&w.scope!=='image');if(own.length)return own;
   return (p.windows||[]).filter(w=>w.scope==='model'&&String(w.label||'').startsWith(famOf(model)))};
  // null = unknown (a check that failed or timed out, a subscription that reports no windows): never a reason to move,
- // never a target. A Claude account that answered "signed out" has no room (100).
- function usageOf(key,det,prov,model){if(key.startsWith(PLUGIN_KEY)){const v=det[key.slice(PLUGIN_KEY.length)];if(!v?.checked)return null;if(!v.signedIn)return 100;return v.usage?claudeUsed(v.usage,model):v.limit?100:null}   // v.limit: its last refusal said "at its limit until…"
+ // never a target. A Claude account that answered "signed out", or that Claude refuses, has no room (100).
+ function usageOf(key,det,prov,model){if(key.startsWith(PLUGIN_KEY)){const v=det[key.slice(PLUGIN_KEY.length)];if(!v?.checked)return null;if(!v.signedIn||v.refused)return 100;return v.usage?claudeUsed(v.usage,model):v.limit?100:null}   // v.limit: its last refusal said "at its limit until…"
   const p=(prov||[]).find(x=>x.slug===key.slice(2));if(!p)return null;const ws=acctWins(p,model);
   if(!ws.length)return SUBS.test(p.slug+' '+p.name)?null:0;return providerUsed(ws)}
 
@@ -325,7 +329,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
   const det=Object.fromEntries(await Promise.all(accts.map(async a=>[a.id,await details(a)])));
   // a sign-in that answers "rate limit" on every run for hours (stuck-limit.mjs, AU-10): the agent moves to the signed-in account with the most room
   if(on)for(const profile of stuckAgents(await readFile(path.join(HERMES_HOME,'logs','aqeelos-dropped.jsonl'),'utf8').catch(()=>''),Date.now(),p=>Math.max(0,...(d.events||[]).filter(e=>e.profile===p).map(e=>e.t)))){const cur=d.assign[profile]||'main';
-   const pin0=d.pins?.[profile]||pinFromEvents(d.events,profile);if(movesToday(d.moved?.[profile])>=DAY_MAX||pinState(pin0).hand)continue;const best=accts.filter(a=>a.id!==cur&&det[a.id]?.signedIn).sort((x,y)=>headroom(det[y.id])-headroom(det[x.id]))[0];
+   const pin0=d.pins?.[profile]||pinFromEvents(d.events,profile);if(movesToday(d.moved?.[profile])>=DAY_MAX||pinState(pin0).hand)continue;const best=accts.filter(a=>a.id!==cur&&det[a.id]?.signedIn&&!det[a.id].refused).sort((x,y)=>headroom(det[y.id])-headroom(det[x.id]))[0];
    // pinned for STUCK_HOLD (review 21 Nov 2026: with the usual 60-minute settle the back-home step moved it straight back, since a rate
    // limit uses no quota and the old account still looked free); a person's own placement is never overridden (skipped above)
    if(best)await assign(d,profile,best.id,'rate limit on every run for hours on '+(det[cur]?.label||cur)).then(async()=>{const pin={at:Date.now(),until:Date.now()+STUCK_HOLD,why:'rate limit'};
@@ -366,9 +370,9 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
      if(done){onIt.set(cur,Math.max(0,(onIt.get(cur)||1)-1));onIt.set(c.entry.key,(onIt.get(c.entry.key)||0)+1);console.log('auto-switch:',profile,cur,'to',c.entry.key,'('+c.kind+')',c.why);break}}}
    return}
   if(!on)return;
-  for(const profile of await agents()){const cur=d.assign[profile]||'main';const v=det[cur];if(!v?.usage)continue;
+  for(const profile of await agents()){const cur=d.assign[profile]||'main';const v=det[cur];if(!v?.usage&&!v?.refused)continue;
    {const pin=d.pins?.[profile]||pinFromEvents(d.events,profile),moved=d.moved?.[profile];if(!pinState(pin).settled||movesToday(moved)>=DAY_MAX)continue}   // the same settle time and ceiling without a priority list
-   const worst=claudeUsed(v.usage,(await agentRoute(profile)).model);if(worst<th)continue;
+   const worst=v.refused?100:claudeUsed(v.usage,(await agentRoute(profile)).model);if(worst<th)continue;
    const best=accts.filter(a=>a.id!==cur&&det[a.id]?.signedIn&&det[a.id]?.usage).sort((x,y)=>headroom(det[y.id])-headroom(det[x.id]))[0];
    if(best&&headroom(det[best.id])>100-th)await assign(d,profile,best.id,`${v.label||cur} reached ${worst}%`).catch(e=>console.warn('auto-switch',e.message))}}
  // each round one at a time (audit triage row 12): autoTick has its own guard, the trial check and the sign-in check get oneAtATime
@@ -404,8 +408,8 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
     A Claude account that answers "signed out" always counts (each one was signed in once). A provider counts when it
     was signed in before (seen) and is gone from the main agent's sign-ins now; signing out on purpose forgets it.
     One entry per account (d.signedOut[key]) until it works again. ---------- */
- async function note(det,prov){const now=Date.now();await update(x=>{const so=x.signedOut||={},seen=x.seen||={};let ch=false;const out=(k,name)=>{if(!so[k]){so[k]={key:k,name,since:now};ch=true;console.log('signed out:',name)}};const back=k=>{if(so[k]){delete so[k];ch=true}};
-   for(const a of all(x)){const v=det[a.id],k=PLUGIN_KEY+a.id;if(!v?.checked)continue;if(v.signedIn)back(k);else out(k,x.mainLabel&&a.id==='main'?x.mainLabel:a.label)}
+ async function note(det,prov){const now=Date.now();await update(x=>{const so=x.signedOut||={},seen=x.seen||={};let ch=false;const out=(k,name,state)=>{if(!so[k]){so[k]={key:k,name,since:now,...(state&&{state})};ch=true;console.log(state||'signed out',':',name)}else if(so[k].state!==state){if(state)so[k].state=state;else delete so[k].state;ch=true}};const back=k=>{if(so[k]){delete so[k];ch=true}};
+   for(const a of all(x)){const v=det[a.id],k=PLUGIN_KEY+a.id;if(!v?.checked)continue;if(v.signedIn&&!v.refused)back(k);else out(k,x.mainLabel&&a.id==='main'?x.mainLabel:a.label,v.signedIn?'refused':undefined)}
    for(const k of Object.keys(so))if(k.startsWith(PLUGIN_KEY)&&!all(x).some(a=>PLUGIN_KEY+a.id===k))back(k);   // a removed account
    if(prov){for(const p of prov){const k='p:'+p.slug;if(seen[k]?.name!==p.name){seen[k]={name:p.name};ch=true}back(k)}
     for(const [k,s] of Object.entries(seen))if(!prov.some(p=>'p:'+p.slug===k))out(k,s.name)}
@@ -428,7 +432,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
   for(const [k,v] of Object.entries(x.seen||{}))m.set(k,{key:k,name:x.labels?.[k]||v?.name||k.slice(2),aka:[v?.name].filter(Boolean)});
   for(const e of x.priority||[])if(!m.has(e.key)&&e.key.startsWith('p:'))m.set(e.key,{key:e.key,name:x.labels?.[e.key]||e.key.slice(2)});
   for(const s of await signedOut())if(s.key!=='exhausted')m.set(s.key,{...(m.get(s.key)||{}),key:s.key,name:m.get(s.key)?.name||s.name});
-  return [...m.values()].map(a=>({...a,state:st[a.key]||(x.signedOut?.[a.key]||ks[a.key]?'needs-signin':'connected'),rejected:ks[a.key]?.state==='rejected',listed:pr.has(a.key)}))};
+  return [...m.values()].map(a=>({...a,state:st[a.key]||(x.signedOut?.[a.key]||ks[a.key]?'needs-signin':'connected'),rejected:ks[a.key]?.state==='rejected',refused:x.signedOut?.[a.key]?.state==='refused',listed:pr.has(a.key)}))};
  const unlist=async key=>{let n=0;await update(x=>{const was=x.priority||[];const nz=normalise(was.filter(e=>e.key!==key),x.solo||[]);n=was.length-nz.priority.length;x.priority=nz.priority;x.solo=nz.solo});if(n){autoTick().catch(()=>{});accountHooks.backupSync?.('priority')}return {ok:true,removed:n}};
 
  /* ---------- HTTP ---------- */
@@ -564,7 +568,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
   gKeep();for(const a of lose)await trimSkills(a).catch(()=>0);
   console.log('skill',src.rel,every?'for every agent':'for '+want.join(', '),'· gave',gain.length,'· took from',lose.length);return {owner,holders,gain,lose}};
  accountHooks.moveOff=async(profile,key,why='Google AI Pro signed out')=>{const d=await load();for(const e of orderOf(d,profile)){if(e.key===key)continue;
-  if(e.key.startsWith(PLUGIN_KEY)){const a=all(d).find(x=>x.id===e.key.slice(PLUGIN_KEY.length));if(!a||!(await details(a)).signedIn)continue}
+  if(e.key.startsWith(PLUGIN_KEY)){const a=all(d).find(x=>x.id===e.key.slice(PLUGIN_KEY.length));const v=a&&await details(a);if(!v?.signedIn||v.refused)continue}
   try{await useEntry(d,profile,e,why);return e.key}catch(er){console.warn('move off',profile,e.key,er.message)}}return null};
  /* ---------- Code: a run for an agent uses the account that agent is on here ----------
     Claude: the account's folder (main: Claude's default place, so no folder). Another provider: its name only; Code

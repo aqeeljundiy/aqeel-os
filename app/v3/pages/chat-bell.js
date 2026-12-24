@@ -16,6 +16,7 @@ export function accountWords(a = {}) {
   const claude = /^claude:/.test(a.key || ''), n = String(a.name || '').trim(), main = a.key === 'claude:main' || (!a.key && MAIN.test(n));
   const who = main ? 'The main Claude account' : !n ? 'An AI account' : `The ${n.replace(/^the /i, '').replace(/ account$/i, '')}${claude && !/claude/i.test(n) ? ' Claude' : ''} account`;
   if (a.state === 'rejected') return { title: `${who} refuses its key`, text: 'Agents that use it cannot answer until you paste a new key', tone: 'neg' };
+  if (a.state === 'refused') return { title: `Claude refuses ${who.replace(/^The/, 'the')}`, text: 'Its plan ended or a payment is due. Its agents move to the next account that works', tone: 'neg' };
   if (a.state === 'credit' || a.state === 'exhausted') return null;
   return { title: `${who} is signed out`, text: 'Agents that use it cannot answer until you sign in', tone: 'neg' };
 }

@@ -45,13 +45,17 @@ export function createAgyQuota({every=10*60e3,now=()=>Date.now(),fetchImpl=fetch
 // idle(): resolves when the background ask a read() started has finished (tests wait on this, not on a timer)
  return {read,idle:()=>asking||Promise.resolve()}}
 
+// Claude refuses the account itself: its plan ended or a payment is due (24 Dec 2026: one account answered this for 13 hours on every run while
+// its last reading said 2 % used, so its agents stayed on it). Not a limit and not an expired sign-in; only this code counts, not every 403.
+export const refusedAccount=text=>/oauth_not_allowed_for_organization|OAuth authentication is currently not allowed for this organization/i.test(String(text||''));
+
 // Claude: the usage numbers from the headers of a 1-token answer (what Claude Code itself does at start). Works when /api/oauth/usage refuses,
-// also when the account is at its limit (the 429 carries the same headers). Returns {session,week,opus:null,sonnet:null,status} or null.
+// also when the account is at its limit (the 429 carries the same headers). Returns {session,week,opus:null,sonnet:null,status}, {refused:true} or null.
 export async function claudeHeaderUsage(token,{fetchImpl=fetch}={}){
  try{const r=await fetchImpl('https://api.anthropic.com/v1/messages',{method:'POST',headers:{authorization:'Bearer '+token,'anthropic-beta':'oauth-2025-04-20','anthropic-version':'2023-06-01','content-type':'application/json','user-agent':'claude-code/2.1.0'},
    body:JSON.stringify({model:'claude-haiku-4-5',max_tokens:1,system:"You are Claude Code, Anthropic's official CLI for Claude.",messages:[{role:'user',content:'hi'}]}),signal:AbortSignal.timeout(20000)});
   const h=n=>r.headers.get('anthropic-ratelimit-unified-'+n);const win=k=>{const u=num(h(k+'-utilization'));const rs=num(h(k+'-reset'));return u===null?null:{used:Math.round(u*100),resets:rs?new Date(rs*1000).toISOString():null}};
-  const session=win('5h'),week=win('7d');if(!session&&!week)return null;return {session,week,opus:null,sonnet:null,status:h('status')||''}}
+  const session=win('5h'),week=win('7d');if(!session&&!week)return r.status===403&&refusedAccount(await r.text())?{refused:true}:null;return {session,week,opus:null,sonnet:null,status:h('status')||''}}
  catch{return null}}
 
 // Providers whose sign-in the engine marked dead (auth.json credential_pool: last_status 'dead', 401 / token_revoked). Such a provider
