@@ -139,9 +139,9 @@ export function createBottlenecks({DATA,dash,listAgents,names,onInfo=async()=>{}
  // newer event on the same topic replaces the older one, and resolve(topic) takes it away once it works again. info:
  // "it works again" news, which goes to the bell's list instead (onInfo, news.mjs) and never sits here. Nothing stays longer than 7 days
  const KEEP_MS={down:2*24*3600e3},WEEK=7*24*3600e3;
- const prune=()=>{const now=Date.now();db.events=db.events.filter(e=>now-e.created<(KEEP_MS[e.kind]||WEEK))};
- async function event(kind,text,detail,{topic,info,agent,told,data}={}){await load();if(info){await onInfo(kind,text,detail);return}if(topic)db.events=db.events.filter(e=>e.topic!==topic);
-  db.events.unshift({id:'e'+randomBytes(6).toString('hex'),kind,text,detail,created:Date.now(),...(topic?{topic}:{}),...(agent?{agent}:{}),...(told?{told:true}:{}),...(data?{data}:{})});prune();db.events=db.events.slice(0,20);await save()}
+ const prune=()=>{const now=Date.now();db.events=db.events.filter(e=>now-e.created<(e.keep||KEEP_MS[e.kind]||WEEK))};   // keep: this one's own time (yesterday's summary lasts a day)
+ async function event(kind,text,detail,{topic,info,agent,told,data,keep}={}){await load();if(info){await onInfo(kind,text,detail);return}if(topic)db.events=db.events.filter(e=>e.topic!==topic);
+  db.events.unshift({id:'e'+randomBytes(6).toString('hex'),kind,text,detail,created:Date.now(),...(topic?{topic}:{}),...(agent?{agent}:{}),...(told?{told:true}:{}),...(data?{data}:{}),...(keep?{keep}:{})});prune();db.events=db.events.slice(0,20);await save()}
  async function resolve(topic){await load();const n=db.events.length;const t=String(topic||'');if(!t)return 0;db.events=db.events.filter(e=>!(e.topic===t||e.topic?.startsWith(t+'|')||(!e.topic&&e.kind===t)));
   if(db.events.length!==n)await save();return n-db.events.length}
  let sched={at:0,items:[]};

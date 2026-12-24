@@ -16,13 +16,14 @@ import {oneCopy} from './one-copy.mjs';
 const CHANNELS=['telegram','whatsapp','slack','discord','signal','email','matrix'];
 const TEAM=new Set(['telegram','slack','discord']);   // where the people are the team; elsewhere they may be customers
 // each message once: the engine keeps older copies after a context compression (one-copy.mjs, EN-13)
-const Q=`import sqlite3,sys,json,time
+const Q=`import sqlite3,sys,json,time,hashlib
 c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True,timeout=5)
 since=time.time()-float(sys.argv[2])*3600
 out=[]
-sql="select m.session_id,s.source,m.role,m.timestamp,m.content,s.chat_type from messages m join sessions s on s.id=m.session_id where m.timestamp>? and m.role in ('user','assistant') and s.source in (${CHANNELS.map(c=>"'"+c+"'").join(',')}) and ${oneCopy('timestamp>SINCE','m.id')} order by m.session_id,m.timestamp".replace('SINCE',repr(since))
-for sid,src,role,ts,content,ct in c.execute(sql,(since,)):
-  out.append([sid,src,role,ts,(content or '')[:600] if isinstance(content,str) else '',ct or ''])
+pid='m.platform_message_id' if any(r[1]=='platform_message_id' for r in c.execute('pragma table_info(messages)')) else "''"
+sql="select m.session_id,s.source,m.role,m.timestamp,m.content,s.chat_type,PID from messages m join sessions s on s.id=m.session_id where m.timestamp>? and m.role in ('user','assistant') and s.source in (${CHANNELS.map(c=>"'"+c+"'").join(',')}) and ${oneCopy('timestamp>SINCE','m.id')} order by m.session_id,m.timestamp".replace('SINCE',repr(since)).replace('PID',pid)
+for sid,src,role,ts,content,ct,mid in c.execute(sql,(since,)):
+  out.append([sid,src,role,ts,(content or '')[:600] if isinstance(content,str) else '',ct or '',str(mid or ''),hashlib.md5((content or '').encode('utf-8','replace')).hexdigest() if isinstance(content,str) else ''])
 print(json.dumps(out))`;
 
 export const NOT_PROCESSED=/request (was|is) not processed|could not (be )?process|something went wrong|an error occurred|I hit an error/i;
@@ -38,17 +39,19 @@ const compact=/^\[CONTEXT COMPACTION|^\[PRIOR CONTEXT/;
 // keeps (refs); my_flagged_chat (agent-versions.mjs, flaggedChat below) opens only a chat the agent's own latest review names.
 export const chatRef=sid=>'c'+createHash('sha256').update(String(sid)).digest('hex').slice(0,9);
 const dbOf=(HERMES_HOME,a)=>a==='default'?path.join(HERMES_HOME,'state.db'):path.join(HERMES_HOME,'profiles',a,'state.db');
-// rows: [[session, source, role, ts (s), text]] in session and time order. Returns {unanswered, notProcessed, unhappy, doubled, chats, examples, refs}
+// rows: [[session, source, role, ts (s), text, chat type, the channel's message id, md5 of the whole text]] in session and time order. Returns {unanswered, notProcessed, unhappy, doubled, chats, examples, refs}
 export function reviewRows(rows,{now=Date.now()/1000,answerWithin=30*60}={}){const r={unanswered:0,notProcessed:0,unhappy:0,doubled:0,chats:new Set(),examples:[]},refs=new Map();
  const ex=(src,kind,text,sid,ts)=>{if(r.examples.length<4)r.examples.push(kind+(TEAM.has(src)&&text?': "'+text.slice(0,70)+(text.length>70?'…':'')+'"':' ('+src+')'));if(!refs.has(sid)&&refs.size<3)refs.set(sid,{ref:chatRef(sid),chat:sid,src,kind,ts})};
  const by=new Map();for(const x of rows||[]){if(!by.has(x[0]))by.set(x[0],[]);by.get(x[0]).push(x)}
  for(const [sid,l] of by){r.chats.add(sid);let prev=null;
-  for(let i=0;i<l.length;i++){const [,src,role,ts,raw,ct]=l[i];if(compact.test(raw))continue;
+  for(let i=0;i<l.length;i++){const [,src,role,ts,raw,ct,mid='',sum='']=l[i];if(compact.test(raw))continue;
    if(role==='assistant'){if(NOT_PROCESSED.test(raw)){r.notProcessed++;ex(src,'not processed','',sid,ts)}prev=null;continue}
    // what aqeelOS itself posted in the team's topic (team-post.mjs MIRROR_LABEL: HANDOFF posts and the like) is no team message (9 Dec 2026,
    // Elkiya: Biomarkers' 8 Dec review counted its own HANDOFF post, "…tool menolak permintaan dan belum bisa…", as an unhappy team chat)
    if(SYSTEM_ROW.test(raw)||String(raw).trimStart().startsWith(MIRROR_LABEL))continue;const t=clean(raw);if(!t)continue;
-   if(prev&&prev.t===t&&Math.abs(ts-prev.ts)<=2){r.doubled++;continue}prev={t,ts};
+   // twice = the very same message: the whole text, and the channel's own id where it has one. 24 Dec 2026: only the first 600 characters were
+   // compared, so a corrected order form (Telegram sends the edit with the same id) and four forwards with the same opening each counted as a double
+   if(prev&&prev.t===t&&Math.abs(ts-prev.ts)<=2&&prev.sum===sum&&(!mid||!prev.mid||mid===prev.mid)){r.doubled++;continue}prev={t,ts,mid,sum};
    if(UNHAPPY.test(t.replace(OWN_SLIP,' '))){r.unhappy++;ex(src,'unhappy',t,sid,ts)}
    const answered=l.slice(i+1).some(y=>y[2]==='assistant'&&y[3]-ts<=answerWithin);
    // a group or channel where the agent is meant to stay quiet unless asked is not "unanswered"

@@ -23,7 +23,7 @@ function deliverName(j,names){const d=String(j.deliver||'local');const rl=j.id&&
  if(!id)return app;const who=(names||{})[d]||(names||{})[pf+':'+id.split('@')[0]];return who?who+' on '+app:app}
 // how a schedule starts and why (design-guard.mjs triggers): an event, a script with no AI, a check first, or the AI on a timer
 function schedTrigger(j){return ((SCHED.info||{}).triggers||{})[(j.profile||'default')+'|'+j.id]||null}
-function triggerLine(j){const t=schedTrigger(j);return t?`<span class="sched-meta sched-trig" title="Why this trigger">${esc(t.label)}${t.detail?' ('+esc(t.detail.slice(0,60))+')':''}${t.why?' · '+esc(t.why):''}</span>`:''}
+function triggerLine(j){const t=schedTrigger(j);return t?`<span class="sched-meta sched-trig" data-user-content title="Why this trigger">${esc(t.label)}${t.detail?' ('+esc(t.detail.slice(0,60))+')':''}${t.why?' · '+esc(t.why):''}</span>`:''}
 function schedMeta(j){const i=SCHED.info||{};const k=(j.profile||'default')+'|'+j.id;return {m:(i.meta||{})[k]||{},r:(i.runs||{})[k]||{runs:[],tokens:0,cost:0}}}
 const folderOf=j=>schedMeta(j).m.folder||bracketOf(j.name)||'General';
 // a folder holding one schedule is not shown as a folder: that schedule sits loose in the list where the folder would be
@@ -226,12 +226,12 @@ async function runRules(ag){let v;try{v=await UI('/ui/run-rules?agent='+encodeUR
 
 /* ---------- Models › Usage: where the money goes. This month by agent and by schedule, against last month, with a
    warning when the last week costs much more than usual. Subscription use is shown at pay-per-use prices. ---------- */
-{const base=PAGES.usage;PAGES.usage=async(p,el)=>{const gone=pageTok(el);await base(p,el);if(gone())return;if(S.me?.admin===false)return;
- const panel=document.createElement('div');panel.className='panel card spend';panel.innerHTML='<h2>Spending overview</h2><p class="sub">Estimated at pay-per-use prices. What a subscription covers is included, so you can see what each part would cost.</p><div class="skel" style="height:280px"></div>';
+{const base=PAGES.usage;PAGES.usage=async(p,el)=>{const gone=pageTok(el);if(S.me?.admin===false)return base(p,el);
+ const panel=document.createElement('div');panel.className='panel card spend';panel.innerHTML='<h2>Spending overview</h2><p class="sub">Estimated at pay-per-use prices. What a subscription covers is included, so you can see what each part would cost.</p><div class="skel" style="height:'+(S.viewAll?280:67)+'px"></div>';
  // the space it took last time for this view (core.js Keep: all agents is taller than one, 384 against 225 px on a box with nine). Before that 280 px: right
- // for all agents, and the least wrong for the others
+ // for all agents; one agent's card is about 190 px whole (24 Dec 2026: it was held at 403 and shrank by 213 in the night's check)
  const kk='usage.spend:'+(S.viewAll?'all':S.viewAgent||'own');{const h=Keep.hold(kk,panel);if(h)panel.lastChild.style.height=Math.max(40,h-120)+'px'}
- el.prepend(panel);
+ await Keep.top(el,panel,()=>base(p,el),gone);if(gone())return;
  // the agent shown under Showing, or every agent and Help (1 Nov 2026: it showed every agent's totals for one agent too)
  const vl=await viewAgents().catch(()=>[]),who=usageWho(vl);if(gone())return;const agents=who==='*'?[...(vl.length?vl:['default']),HELP_ID]:[who];   /* the same agents as the rest of the page */
  const now=new Date(),mStart=new Date(now.getFullYear(),now.getMonth(),1),lStart=new Date(now.getFullYear(),now.getMonth()-1,1);const day=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');

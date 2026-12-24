@@ -189,7 +189,7 @@ export function createSelfRuns({DATA,now=()=>Date.now(),day=t=>new Date(t).toISO
    else if(bad)need.push(nameOf(a)+': '+bad+' failed run'+(bad>1?'s':''));
    if(rs.length)lines.push(nameOf(a)+': '+rs.length+' run'+(rs.length>1?'s':'')+', '+ok+' ok'+(bad?', '+bad+' failed':''))}
   const text='Self-runs yesterday'+(need.length?'\nNeeds a look:\n'+need.map(x=>'- '+x).join('\n'):'')+(lines.length?'\n'+lines.join('\n'):'')+'\nDetails: aqeelOS › Automations › Runs itself';
-  await tellOwner(text,{quiet:!need.length}).catch(()=>{});return text});
+  await tellOwner(text,{quiet:!need.length,daily:true}).catch(()=>{});return text});
 
  return {start,check,status,wait,mine,overview,detail,setSettings,resume,stop,newCode,pendingCodes,codeSeen,untrust,cancelCode,settings,trusted,hasTrusted,summary,
   active:async a=>{await load();return active(a).length},_db:async()=>{await load();return db}}}

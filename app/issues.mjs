@@ -758,7 +758,8 @@ export function createIssues({rq:runQueue=null,DATA,home,bin,fixerHome,now=()=>D
   if(db.tokenAsked){db.tokenAsked=0;await save();await tokenOk().catch(()=>{})}
   for(const x of w){if(x.git.state==='error'&&now()-(x.git.tryAt||0)<30*60e3)continue;const was=x.git.state;await publishOne(x);await save();log('issues: '+x.id+' branch '+x.git.branch+': '+was+' → '+x.git.state+(x.git.why?' ('+x.git.why+')':''))}}
  // fixes waiting for review (System › Health): every branch whose issue still waits for the merge and the deploy
- const reviews=async()=>{await load();return db.items.filter(i=>i.git&&['deploy','verify','verifying'].includes(i.state)).map(i=>({issue:i.id,branch:i.git.branch,at:i.git.at,files:i.git.files,note:i.result?.summary||i.missing,url:i.git.url||null,number:i.git.number||null,state:i.git.state,why:i.git.why||null}))};
+ // (24 Dec 2026: 'verify' and 'verifying' are past that, the fix is live; four fixes merged on 3 to 7 Dec still stood here as waiting)
+ const reviews=async()=>{await load();return db.items.filter(i=>i.git&&i.state==='deploy').map(i=>({issue:i.id,branch:i.git.branch,at:i.git.at,files:i.git.files,note:i.result?.summary||i.missing,url:i.git.url||null,number:i.git.number||null,state:i.git.state,why:i.git.why||null}))};
  // a fix run is its own process group (spawnRun: detached), so the whole run ends, the engine inside it too
  const stopRun=async r=>{if(stopProcess)return stopProcess(r);if(r.pid)process.kill(-r.pid,'SIGTERM')};
  async function check(r,pol){const dir=path.join(DIR,r.id);const ex=await readFile(path.join(dir,'exit'),'utf8').catch(()=>null);

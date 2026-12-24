@@ -66,3 +66,12 @@ test('what aqeelOS posted in the team topic (a HANDOFF post) is no unhappy team 
  const rows=[['g1','telegram','user',1000,MIRROR_LABEL+' ❓ HANDOFF (Gilang, …757) Customer asked: untuk apa? Why: tool menolak permintaan dan belum bisa memberikan referensinya','group'],
   ['g1','telegram','user',1100,'  '+MIRROR_LABEL+' 🔁 STILL WAITING: masih belum dijawab','group'],['g1','telegram','user',1200,'[xvr] the pricing is wrong','group'],['g1','telegram','assistant',1210,'Fixed','group']];
  const r=reviewRows(rows,{now:9999});assert.equal(r.unhappy,1,'only the person');assert.deepEqual(r.examples,['unhappy: "[xvr] the pricing is wrong"'])});
+
+// 24 Dec 2026: every "stored twice" of the last ten days on Elkiya was a corrected order form or a run of forwards, never a double
+test('stored twice means the very same message: an edited one, or another with the same opening, is not',()=>{
+ const row=(ts,mid,sum,t='Form Order: Name, address, 1x product')=>['s1','telegram','user',ts,t,'supergroup',mid,sum];
+ const n=(...rows)=>reviewRows(rows,{now:now}).doubled;
+ assert.equal(n(row(now-900,'3773','aa'),row(now-900,'3773','bb')),0,'the edit of a message keeps its id');
+ assert.equal(n(row(now-900,'773','aa'),row(now-899,'774','bb')),0,'forwards with the same first lines');
+ assert.equal(n(row(now-900,'773','aa'),row(now-899,'774','aa')),0,'sent twice by the person');
+ assert.equal(n(row(now-900,'773','aa'),row(now-900,'773','aa')),1);assert.equal(n(row(now-900,'773','aa'),row(now-900,'','aa')),1,'one copy without its id')});
