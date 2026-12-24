@@ -123,6 +123,10 @@ test('what the engine writes since December 2026 is a picture, not text; aqeelOS
   const noted = `Order 12\n\n[Image attached at: ${at}]\n[screenshot]\n[aqeelOS] Sender check: this message is from Rina (team Ops), verified by their telegram account.\n\n[aqeelOS] What you can do right now (this replaces any older list in this chat):\n- A\n- B\n\nAnd one more line`;
   assert.deepEqual(people(noNotes(noted)).map(x => [x.text, x.pics.length]), [['Order 12\n\nAnd one more line', 1]]);
   assert.equal(noNotes('[aqeelOS] is the name of our app'), '[aqeelOS] is the name of our app');
+  // the old design hides the same notes, with its own copy of the words
+  const heads = f => /\\\[aqeelOS\\\] \(\?:([^)]*)\)/.exec(fs.readFileSync(new URL('../app/' + f, import.meta.url), 'utf8'))[1];
+  assert.equal(heads('chat.js'), heads('v3/pages/chat-people.js'));
+  for (const m of fs.readFileSync(new URL('../app/agent-live.mjs', import.meta.url), 'utf8').matchAll(/'\[aqeelOS\] ([A-Z][\w ]+)/g)) assert.ok(heads('chat.js').split('|').some(h => m[1].startsWith(h)), 'a note people would see in chats: ' + m[1]);
   assert.deepEqual(replyOf('[Replying to: "Kit is\n\nready"]\n\nThanks'), {quote: 'Kit is ready', text: 'Thanks'});
   assert.deepEqual(replyOf('[Replying to your previous message: "Yes"]\n\nOk'), {quote: 'Yes', text: 'Ok'}); assert.equal(replyOf('Thanks').quote, '');
   assert.equal(plainTitle(`Look [Image attached at: ${at.slice(0, 40)}`), 'Look'); assert.equal(plainTitle('[Replying to: "Kit is ready"] Thanks'), 'Thanks'); assert.equal(plainTitle('[Replying to: "Kit is rea'), 'Kit is rea');
