@@ -33,11 +33,17 @@ export function whereLogo(d, size = 16) {
   const raw = /^relay:/.test(d) ? d.split('|')[1] || d.slice(6) : d;
   return brandLogo(raw.split(':')[0], size, false);
 }
-// where a result goes, in two lines: the place, then to whom
-export function whereTo(d, names) {
+// a schedule may send through another agent's channel, or a second number of its own agent (25 Dec 2026). The engine knows such a one only as
+// "local"; the channel stands in /ui/channels/job-relays ({"<agent>|<id>": {owner, platform}}). Put into the schedule as relay:<owner>|<platform>,
+// which is also what the server takes back, so nothing that saves or copies a schedule turns it into "this app" by accident.
+export const relaysOf = A => A.ui('/channels/job-relays').catch(() => null);
+export const withRelay = (j, relays) => { const t = j && relays?.[key(j)]; return t && (!j.deliver || j.deliver === 'local') ? { ...j, deliver: `relay:${t.owner}|${t.platform}` } : j; };
+// where a result goes, in two lines: the place, then to whom (A names the agent whose channel it is)
+export function whereTo(d, names, A) {
   if (!d || d === 'local') return ['This app', 'Chat, scheduled runs']; if (d === 'origin') return ['The chat it came from', ''];
   if (/^bot-chat:/.test(d)) return ['Desktop inbox', ''];
   const raw = /^relay:/.test(d) ? d.split('|')[1] || d.slice(6) : d, [pf, ...rest] = raw.split(':'), to = rest.join(':');
+  if (A && /^relay:/.test(d)) { const owner = d.slice(6).split('|')[0], n = /--.+-(\d+)$/.exec(owner)?.[1]; return [(PLATFORM[pf] || nameCase(pf)) + (n ? ' ' + n : ''), 'through ' + A.agentName(owner.split('--')[0])]; }
   return [PLATFORM[pf] || pf.charAt(0).toUpperCase() + pf.slice(1), names?.[d] ? 'to ' + names[d] : to ? (to.startsWith('#') ? to : 'to ' + nameCase(to)) : ''];
 }
 const day0 = v => { const d = new Date(v); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -76,9 +82,10 @@ export async function render(A, r, el) {
   const phTools = tools(A, el, { search: 'Find a schedule', filters,
     buttons: schedButtons(A, canMake) });
   el.innerHTML = skHead() + `<div class="card au-sk">${Array.from({ length: 6 }, () => `<div class="au-sk-row">${sk(4, 20)}${sk(40)}${sk(14)}${sk(14)}${sk(12)}</div>`).join('')}</div>`;
-  const [jobsJ, info] = await Promise.all([A.h('/cron/jobs', 'default', { q: { profile: 'all' } }), A.ui('/schedules/info').catch(() => ({ meta: {}, runs: {}, names: {}, folders: [], order: [], colors: {}, folds: {}, partial: true }))]);
+  const [jobsJ, relays, info] = await Promise.all([A.h('/cron/jobs', 'default', { q: { profile: 'all' } }), relaysOf(A), A.ui('/schedules/info').catch(() => ({ meta: {}, runs: {}, names: {}, folders: [], order: [], colors: {}, folds: {}, partial: true }))]);
   if (!r.alive()) return;
-  let jobs = arr(jobsJ, 'jobs').filter(j => admin || A.agents.includes(prof(j)));
+  const mineOf = x => arr(x, 'jobs').filter(j => admin || A.agents.includes(prof(j))).map(j => withRelay(j, relays));
+  let jobs = mineOf(jobsJ);
   const colors = info.colors || {}, folds = info.folds || {};
   const cost = j => monthRuns(info, j).reduce((s, x) => s + (+x.cost || 0), 0);
   const agentModel = a => (A.profiles || []).find(p => p.name === a)?.model;
@@ -124,7 +131,7 @@ export async function render(A, r, el) {
 
   const row = j => {
     const [w1, w2] = (() => { const s = human(j), i = s.indexOf(' at '); return i > 0 ? [s.slice(0, i), s.slice(i + 1)] : [s, '']; })();
-    const [t1, t2] = whereTo(j.deliver, info.names);
+    const [t1, t2] = whereTo(j.deliver, info.names, A);
     const desc = alone(summaryOf(j, info) || String(j.prompt || '').split('\n')[0]);
     const may = A.mayEdit(prof(j), 'schedules');
     const bad = failedNow(j), late = lateNow(j), due = late ? dayWord(j.next_run_at) : '';
@@ -229,7 +236,7 @@ export async function render(A, r, el) {
   const need = el.querySelector('#s-need');
   need.addEventListener('click', e => { const b = e.target.closest('[data-act="nd-run"]'); if (b) runAgain(A, b).then(v => v !== undefined && setTimeout(fresh, 1500)); const x = e.target.closest('[data-act="restart"]'); if (x) restartAgents(A); });
   // while something runs the list, the card on top, the heading and the menu count follow it together
-  async function fresh() { const n = await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null); if (!n || !r.alive()) return; jobs = arr(n, 'jobs').filter(j => admin || A.agents.includes(prof(j))); draw(); need.innerHTML = needRows(); setHead(el, ...headline()); setN(); }
+  async function fresh() { const n = await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null); if (!n || !r.alive()) return; jobs = mineOf(n); draw(); need.innerHTML = needRows(); setHead(el, ...headline()); setN(); }
   const tick = setInterval(() => { if (document.visibilityState === 'visible' && jobs.some(j => j.state === 'running')) fresh(); }, 10000);
   return () => { clearInterval(tick); stop(); };
 }
@@ -247,10 +254,13 @@ export async function copyTo(A, j, done) {
     { name: 'agent', label: 'Copy to', type: 'select', options: others.map(a => [a, A.agentName(a) + (A.agentTitle(a) ? ', ' + A.agentTitle(a) : '')]) },
     { name: 'name', label: 'Name', value: stripB(j.name) + ' for ' + A.agentName(others[0]), required: true }] });
   if (!v) return;
-  const body = { name: (bracketOf(j.name) ? `[${bracketOf(j.name)}] ` : '') + v.name.trim(), prompt: j.prompt || '', schedule: j.schedule?.expr || j.schedule?.run_at || human(j), deliver: j.deliver || 'local', skills: j.skills || [], enabled_toolsets: j.enabled_toolsets || null, context_from: (j.context_from || []).filter(x => String(x).toLowerCase() === 'self') };
+  // through another agent's channel only when the new agent may use it too
+  const [owner, pf] = /^relay:/.test(j.deliver || '') ? j.deliver.slice(6).split('|') : [];
+  const ok = !owner || arr(await A.ui('/channels/for', { q: { agent: v.agent } }).catch(() => null), 'channels').some(c => c.owner === owner && c.platform === pf);
+  const body = { name: (bracketOf(j.name) ? `[${bracketOf(j.name)}] ` : '') + v.name.trim(), prompt: j.prompt || '', schedule: j.schedule?.expr || j.schedule?.run_at || human(j), deliver: ok ? j.deliver || 'local' : 'local', skills: j.skills || [], enabled_toolsets: j.enabled_toolsets || null, context_from: (j.context_from || []).filter(x => String(x).toLowerCase() === 'self') };
   const made = await A.act(null, () => A.h('/cron/jobs', v.agent, { body }));
   if (!made) return;
   const id = made.id || made.job?.id;
   if (id) await A.h(`/cron/jobs/${encodeURIComponent(id)}/pause`, v.agent, { body: {} }).catch(() => {});
-  A.toast(`Copied to ${A.agentName(v.agent)}, switched off`); done();
+  A.toast(ok ? `Copied to ${A.agentName(v.agent)}, switched off` : `Copied to ${A.agentName(v.agent)}, switched off. It sends to this app, because that agent may not use the channel.`); done();
 }

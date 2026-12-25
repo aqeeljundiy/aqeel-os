@@ -96,6 +96,7 @@
   .ch-qr-img { align-self: center; }
   .ch-rule .ch-rule-k { display: none; }
   .ch-err { flex-wrap: wrap; }
+  .ch-foot { flex-wrap: wrap; }
   .ch-foot .btn, .ab-foot .btn { flex: 1; justify-content: center; }
   .ch-foot .grow { display: none; }
   .km-fact { flex-wrap: wrap; padding: 8px 0; }
@@ -227,4 +228,22 @@ html.drawer-open .ch-need .btn-dark { background: var(--card); color: var(--ink)
   .ch-rows .ab-line:is([data-wait], [data-star]) .ab-end { flex: 1 1 100%; margin: 0; padding-left: 44px; }
   .ch-rows .ab-line:is([data-wait], [data-star]) .ab-end .btn { flex: 1; height: 44px; font-size: 14px; justify-content: center; }
   .ab-ctl .au-show { height: 44px; font-size: 14px; }
+}
+
+/* ---- what one channel can do besides answering for its agent, 25 Dec 2026 (channels-more.js, channels-cloud.js) ---- */
+.ch-can { margin-top: 16px; border-radius: var(--r-btn); box-shadow: inset 0 0 0 1px var(--ring); }
+.ch-can .ab-line { padding: 8px 12px; }
+.ch-can .ab-line small, .ch-share .ab-line small { white-space: normal; }
+.ch-share { margin: 16px 0; border-radius: var(--r-btn); box-shadow: inset 0 0 0 1px var(--ring); }
+.ch-share .ab-line { min-height: 48px; padding: 8px 12px; }
+.ch-share > .ch-quiet { padding: 12px; }
+.ch-down-b { display: flex; flex-wrap: wrap; gap: 8px; }
+.card-body > .ch-cloud > .ab-guide { margin: -16px; }
+.ch-cloud > .ch-quiet { margin-top: 32px; line-height: 20px; }
+.ch-cloud > .fold { margin-top: 16px; background: none; box-shadow: inset 0 0 0 1px var(--ring); }
+.ch-cloud > .ch-row-btn { margin-top: 16px; }
+.ch-cloud > .ch-check { margin-top: 8px; }
+@media (max-width: 640px) {
+  .ch-can .ab-line, .ch-share .ab-line { flex-wrap: nowrap; }
+  .ch-can .btn, .ch-row-btn .btn, .ch-works .btn { height: 44px; font-size: 14px; }
 }
