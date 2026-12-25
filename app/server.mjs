@@ -1005,7 +1005,7 @@ async function toOwner(text){return ownerSend(text,'whatsapp')}
    are fixed by themselves; problems go to Bottlenecks and fixes to the bell's list, a failed fix also goes to WhatsApp at once. Agent copies
    (agent--2) have their own tool servers and logs, so they are watched too. */
 const alertQuiet=createQuiet({DATA,HERMES_HOME});
-const guard=createAutomationGuard({DATA,HERMES_HOME,LIVE:LIVE_APP,quiet:alertQuiet,questions:()=>questions,readConfig,withAgent,setKey,listAgents:()=>agentNames({copies:true}),nameOf:a=>agentName(a),
+const guard=createAutomationGuard({DATA,HERMES_HOME,LIVE:LIVE_APP,quiet:alertQuiet,questions:()=>questions,readConfig,withAgent,setKey,listAgents:async()=>{const out=[];for(const a of await agentNames({copies:true}))if(!await agentReload.paused(a))out.push(a);return out},nameOf:a=>agentName(a),
  dash:dashJson(DASH.origin,DASH_TOKEN,90000),
  busy:()=>liveCount()+engAgents.n,paused:()=>guardPaused({engineUpdate:engineUpd.busy(),gwRestarting:!!gwRestarting,restore:backups.busy()}),zone:async()=>installTz()||(await readConfig('default').catch(()=>null))?.timezone||sysTz(),isDaytime:dayNow,localDate:(ms,tz)=>localAt(ms,tz).date,
  tell:async(text,{detail,whatsapp,bell=true,topic,info,resolve}={})=>{if(resolve)await bottlenecks.resolve(resolve).catch(()=>{});if(!text)return;if(bell)await bottlenecks.event('automations',text,detail||'',{topic,info,told:!!whatsapp}).catch(()=>{});if(whatsapp)await toOwner(text+(detail?'\n'+detail:''))}});
@@ -1410,7 +1410,8 @@ async function approvePerson(agent,pf,id,name){const home=agent==='default'?HERM
  approveChain=run.catch(()=>{});return run}
 let attention={t:0,list:[]};
 async function channelAttention(fresh){if(!fresh&&Date.now()-attention.t<10*60e3)return attention.list;const list=[];
- for(const a of await listAllProfiles()){if(fresh)platCache.delete(a);const pl=await platformsCached(a).catch(()=>null);
+ for(const a of await listAllProfiles()){if(await agentReload.paused(a))continue;   // paused on purpose: its channels are off
+  if(fresh)platCache.delete(a);const pl=await platformsCached(a).catch(()=>null);
   for(const c of (pl?.platforms||pl||[])){if(['api_server','webhook'].includes(c.id)||!(c.configured||c.account))continue;
    if(!c.paused&&(c.needs_link||(c.enabled&&/fatal|error|failed/.test(c.state||''))))list.push({agent:a,base:a.split('--')[0],id:c.id,name:c.name,account:c.account||null,needs_link:!!c.needs_link,state:c.state})}}
  // since: when it first went wrong (Bottlenecks keys on it), kept on disk so a restart of aqeelOS does not bring Cleared items back

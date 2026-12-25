@@ -202,7 +202,9 @@ export function createEngineUpdates({guard=null,DATA,HERMES_HOME,PORT,LIVE,dash,
   const win=await windowNow(),key=R.nightOf(now,win,tz),n=db.night||{};
   if(!R.mayStart(now,win,tz)){
    // the quiet hours ended without a start: the last reason goes in the list (and to the owner when a release was ready)
-   if(n.key&&!n.done&&n.why){const w=n.why;n.done=true;await record({kind:'skipped',trigger:w.manual?'tonight':'night',to:w.to,reason:w.reason,tell:!!(w.ready||w.manual)})}
+   // "Tonight" is this one night (25 Dec 2026: pressed once, it stayed armed for weeks; an hourly schedule is due in every quiet
+   // hour, so it was skipped and tried again each night). It is switched off after a night it was skipped, and the message says so
+   if(n.key&&!n.done&&n.why){const w=n.why;n.done=true;if(w.manual)db.tonight=false;await record({kind:'skipped',trigger:w.manual?'tonight':'night',to:w.to,reason:w.reason,tell:!!(w.ready||w.manual)})}
    return}
   if(n.key===key&&n.done)return;
   const t=await target({manual});
