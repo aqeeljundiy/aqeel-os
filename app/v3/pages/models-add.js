@@ -105,9 +105,25 @@ export async function addAccount(A, o = {}) {
     const end = () => { clearInterval(timer); if (!over) { over = true; F.cancel(); } };
     stop = end;
     let x;
+    // a server without the Claude app or the engine's Claude part (P&P): installed from here, once, then the sign-in goes on by itself
+    if (s.kind === 'claude') {
+      const c = await A.ui('/install/claude').catch(() => null); if (stop !== end) return;
+      if (c && !(c.cli && c.plugin && c.on)) { over = true; stop = null; return install(c); }
+    }
     try { x = await F.start(); } catch (e) { if (stop !== end) return; over = true; stop = null; trouble(e.message || 'The sign-in did not start'); return; }
     if (stop !== end) return F.cancel();
     if (x.done) { over = true; stop = null; return finished(p.name.split(',')[0] + ' is connected'); }
+    function install(c) {
+      const j = c.job || {}, run = j.state === 'running', bad = j.state === 'failed', st = j.steps || [], miss = [!c.cli && 'the Claude app on the server', !(c.plugin && c.on) && 'the Claude part of the engine'].filter(Boolean).join(' and ');
+      view(title, `<p class="md-why">${run || bad ? 'Installing what a Claude sign-in needs. It takes a few minutes and is needed once.' : `A Claude sign-in needs ${miss}. aqeelOS can install it now. It takes a few minutes and is needed once.`}</p>
+        ${st.length ? `<ol class="md-steps">${st.map((t, i) => `<li><i class="num">${i + 1}</i><span>${esc(t)}</span></li>`).join('')}</ol>` : ''}${bad ? `<div class="banner md-trouble">${icon('warn')}<span>${esc(j.error || 'It did not install')}</span></div>` : ''}`,
+      `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : ''}<button class="btn" type="button" data-close>${run ? 'Close' : 'Cancel'}</button><button class="btn btn-dark" type="button" id="mdIns"${run ? ' disabled' : ''}>${run ? 'Installing' : bad ? 'Try Again' : 'Install'}</button>`);
+      let gone = false; const leave = () => { gone = true; }; stop = leave;
+      panel.querySelector('#mdBack')?.addEventListener('click', () => { leave(); back(); });
+      const again2 = async () => { await sleep(2000); if (gone || !panel.isConnected) return; const n = await A.ui('/install/claude').catch(() => c); if (gone) return; gone = true; stop = null; if (n.job?.state === 'done' || (n.cli && n.plugin && n.on)) return signin(p, back, again); install(n); };
+      if (run) again2();
+      panel.querySelector('#mdIns').addEventListener('click', async e => { if (await A.act(e.currentTarget, () => A.ui('/install/claude', { body: {} })) === undefined || gone) return; gone = true; stop = null; install({ ...c, job: { state: 'running', steps: [] } }); });
+    }
     function trouble(msg) {
       view(title, `<div class="banner md-trouble">${icon('warn')}<span>${esc(msg)}</span><button class="btn btn-sm" type="button" id="mdAgain">Start Again</button></div>`, `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : ''}<button class="btn" type="button" data-close>Cancel</button>`);
       panel.querySelector('#mdAgain').addEventListener('click', () => signin(p, back, again)); panel.querySelector('#mdBack')?.addEventListener('click', back);

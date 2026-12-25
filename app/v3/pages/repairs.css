@@ -1,0 +1,14 @@
+/* Things stuck, the bell and one repair on Health (25 Dec 2026): what repairs.js adds to an item. The item itself is in aqeelos.css */
+.st-body > p.st-why { color: var(--ink3); }
+/* the button of a step that waits for its turn, on its own line under the step's words */
+.nsteps .st-sub { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 0 -8px; }
+.nsteps .st-sub .txtbtn { color: var(--blue); }
+/* two instructions that disagree: the letter of each is the letter on its button */
+.st-sides { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.st-sides li { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.5; color: var(--ink2); overflow-wrap: anywhere; }
+.st-sides i { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 500; background: var(--grey-t); color: var(--ink2); }
+/* one item about several schedules: the schedule's name, then its own buttons under it */
+.st-job { display: flex; flex-direction: column; margin-top: 8px; font-size: 12px; font-weight: 500; color: var(--ink); }
+.st-job + .st-acts { margin-top: 8px; }
+.st-body .st-acts { gap: 8px; }
+@media (max-width: 640px) { .nsteps .st-sub .txtbtn { min-height: 44px; } }

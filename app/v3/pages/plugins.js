@@ -11,7 +11,7 @@ import { bar, dot } from './lib.js';
 import { brandLogo } from '../cues.js';
 import { needCard } from './needs.js';
 import { pic, withPic } from '../pictures.js';
-import { linkTabs, pageTabs, wideBar, titleCase, agentPick, abAgent, wireFolds, line, ctl, wireCtl, friendly, nameWithSlug, loadNames, labelOf } from './abilities-kit.js';
+import { linkTabs, pageTabs, wideBar, titleCase, agentPick, abAgent, wireFolds, line, ctl, wireCtl, friendly, nameWithSlug, loadNames, labelOf, explain } from './abilities-kit.js';
 import { copyTargets, copyToAgents, nameIt, nameable } from './abilities-share.js';
 
 const plainName = n => friendly(n, 'plugin');
@@ -19,6 +19,8 @@ const plainName = n => friendly(n, 'plugin');
 const stTag = p => p.update_available ? tag('Update ready', 'blue') : p.runtime_status === 'enabled' || p.enabled ? tag('On', 'pos') : p.runtime_status === 'error' ? tag('Not working', 'neg') : tag('Off', 'grey');
 
 export async function render(A, r, el) {
+  // the page a plugin brings itself; its host is fetched only here
+  if (r.arg[0] === 'page') return (await import('./plugin-page.js')).pluginPage(A, r, el, r.arg[1]);
   await A.css('abilities'); await A.css('channels');
   const view = r.arg[0] === 'browse' ? 'browse' : 'installed', agent = abAgent(A), base = A.href('abilities', 'plugins');
   if (view === 'browse') A.crumb('Browse');
@@ -32,6 +34,7 @@ export async function render(A, r, el) {
   el.innerHTML = skHead() + `<div class="card">${skLines(6)}</div>`;
   let hub;
   try { [hub] = await Promise.all([A.h('/dashboard/plugins/hub', agent), loadNames(A)]); } catch (e) { if (r.alive()) el.innerHTML = A.fail('the plugins', e); return; }
+  await explain(A, 'plugin', (hub.plugins || []).map(p => ({ id: p.name, name: p.name, desc: p.description })));
   if (!r.alive()) return;
   const list = (hub.plugins || []).map(p => ({ ...p, description: labelOf('plugin', p.name)?.description || p.description })), ups = list.filter(p => p.update_available).length;
   const tabs = pageTabs(linkTabs([[base, 'Installed', list.length], [base + '/browse', 'Browse']], view === 'browse' ? base + '/browse' : base, 'Plugin views'));

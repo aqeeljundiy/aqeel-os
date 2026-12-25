@@ -8,7 +8,7 @@ import { icon } from '../icons.js';
 import { esc, plural, wordsLow, words, dmy, alone, sentence } from '../fmt.js';
 import { head, card, btn, tag, empty, note, skHead, skLines, table, toggle, scopes, seg, kv, field, setHead } from '../ui.js';
 import { bar, dot, Count } from './lib.js';
-import { linkTabs, pageTabs, wideBar, titleCase, agentPick, abAgent, radios, wireFolds, line, drawerOf, remark, ctl, ctlSearch, wireCtl, friendly, nameWithSlug, sharedWord, loadNames, labelOf } from './abilities-kit.js';
+import { linkTabs, pageTabs, wideBar, titleCase, agentPick, abAgent, radios, wireFolds, line, drawerOf, remark, ctl, ctlSearch, wireCtl, friendly, nameWithSlug, sharedWord, loadNames, labelOf, explain } from './abilities-kit.js';
 import { copyTargets, copyToAgents, whoGets, duplicate, nameIt, nameable } from './abilities-share.js';
 import { pic, toolPic, withPic } from '../pictures.js';
 import { needCard } from './needs.js';
@@ -63,6 +63,8 @@ export async function render(A, r, el) {
   const list = k => x => (Array.isArray(x) ? x : Array.isArray(x?.[k]) ? x[k] : x);
   // Connections is the one source for who has a skill (audit round 2: Skills said All agents, Connections said Nobody)
   const [skills, sets, pol, cx] = await Promise.all([A.h('/skills', agent).then(list('skills')).catch(e => e), A.h('/tools/toolsets', agent).then(list('toolsets')).catch(e => e), A.ui('/skills-policy').catch(() => ({})), view === 'installed' ? A.ui('/connections').catch(() => null) : null, loadNames(A)]);
+  if (!r.alive()) return;
+  if (Array.isArray(skills)) await explain(A, 'skill', skills.map(s => ({ id: s.name, name: s.name, desc: s.description })));
   if (!r.alive()) return;
   if (Array.isArray(skills)) for (const s of skills) s.description = labelOf('skill', s.name)?.description || s.description;
   const nSk = Array.isArray(skills) ? skills.length : null, nTs = Array.isArray(sets) ? sets.length : null;

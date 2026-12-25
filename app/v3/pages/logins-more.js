@@ -112,3 +112,16 @@ export async function unusedKeys(A, r, box, openApp) {
     if (await A.act(b, () => A.ui('/mcp/keys', { method: 'DELETE', body: { agent: k.agent, key: k.key } }), 'The key is removed') !== undefined) { l.splice(l.indexOf(k), 1); draw(); }
   };
 }
+
+// a Google account's name and what it is for, as its agents read them (/ui/google-accounts, kept per agent): with two accounts,
+// "send it from my work account" picks the right one. Every agent of it that you may change gets the same words
+export async function purpose(A, x) {
+  const own = [...new Set([x.owner, ...(x.users || []).map(u => u.id)])].filter(a => a && A.mayEdit(a)), same = y => String(y.email).toLowerCase() === String(x.id).toLowerCase();
+  const got = await A.act(null, () => Promise.all(own.map(a => A.ui('/google-accounts', { q: { agent: a } }).then(j => (j.accounts || []).filter(same).map(y => ({ ...y, a })))))); if (!got) return;
+  const l = got.flat(), first = l.find(y => y.note || y.label) || l[0], who = l.map(y => A.agentName(y.a));
+  if (!first) return A.toast('No agent you may change uses this account', 'neg');
+  const v = await A.form({ title: 'What this account is for', sub: `${who.length === 1 ? who[0] + ' reads' : 'Its agents read'} this to pick the right account. Nothing has to sign in again.`, yes: 'Save', fields: [
+    { name: 'label', label: 'What you call it', value: first.label || '', placeholder: 'Work' },
+    { name: 'note', label: 'What it is for', type: 'textarea', rows: 3, value: first.note || '', placeholder: 'Client emails and invoices. Use it for anything about the shop' }] });
+  if (v) await A.act(null, () => Promise.all(l.map(y => A.ui('/google-accounts', { method: 'PUT', q: { agent: y.a }, body: { name: y.name, label: v.label.trim(), note: v.note.trim() } }))), `Saved. ${who.length === 1 ? who[0] + ' goes' : 'Its agents go'} by it from the next message`);
+}

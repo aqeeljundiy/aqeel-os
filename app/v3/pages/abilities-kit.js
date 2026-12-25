@@ -128,9 +128,18 @@ export const plainName = s => String(s || '').replace(/^hermes[-_]plugin[-_]/i, 
 // their own spelling. Show the slug small and second where a person needs it (slugNote).
 const WORDS = { google: 'Google', meta: 'Meta', instagram: 'Instagram', facebook: 'Facebook', gmail: 'Gmail', shopify: 'Shopify', shopee: 'Shopee', slack: 'Slack', notion: 'Notion', hubspot: 'HubSpot', github: 'GitHub', telegram: 'Telegram', whatsapp: 'WhatsApp', tiktok: 'TikTok', youtube: 'YouTube', linkedin: 'LinkedIn', excel: 'Excel', aqeelos: 'aqeelOS', langfuse: 'Langfuse', ai: 'AI', api: 'API', pdf: 'PDF', seo: 'SEO', url: 'URL', crm: 'CRM', pii: 'PII', mcp: 'MCP', csv: 'CSV', ui: 'UI' };
 // what people named a skill or a plugin (labels.json, with the built-in names under it): loadNames reads it once per page
-let LABELS = {};
+let LABELS = {}; const WROTE = new Map();
 export const loadNames = A => A.ui('/labels').then(j => { LABELS = j?.labels || {}; }, () => {});
-export const labelOf = (kind, id) => LABELS[`${kind}:${id}`] || null;
+// a person's own words first, then the plain ones aqeelOS wrote (explain)
+export const labelOf = (kind, id) => { const k = `${kind}:${id}`, l = LABELS[k], w = WROTE.get(k); return l || w ? { name: l?.name || w?.title || '', description: l?.description || w?.summary || '' } : null; };
+// POST /ui/explain {kind, items: [{id, name, desc}]}: a title and one line in plain words per skill, tool server or plugin, written
+// once by a small model and kept. A list waits for the known ones for a moment, so it is drawn once and nothing jumps; what is
+// still being written shows the next time the list opens. Call it with the engine's own description, before labelOf replaces it.
+export async function explain(A, kind, items, cap = 800) {
+  const want = (items || []).filter(i => i.id && (i.name || i.desc) && !WROTE.has(`${kind}:${i.id}`)).map(i => ({ id: String(i.id), name: String(i.name || i.id), desc: String(i.desc || '').slice(0, 600) }));
+  const ask = async () => { for (let k = 0; k < want.length; k += 300) { const a = await A.ui('/explain', { body: { kind, items: want.slice(k, k + 300) } }); for (const [id, x] of Object.entries(a?.items || {})) if (x?.title || x?.summary) WROTE.set(`${kind}:${id}`, x); } };
+  if (want.length) await Promise.race([ask().catch(() => {}), new Promise(r => setTimeout(r, cap))]);
+}
 export const friendly = (s, kind) => {
   const named = kind && labelOf(kind, s)?.name; if (named) return named;
   const raw = plainName(s); if (!/^[a-z0-9]+([-_][a-z0-9]+)*$/.test(raw)) return raw;

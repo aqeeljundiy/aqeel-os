@@ -14,11 +14,11 @@ import { bar, dot } from './lib.js';
 import { keyFix, fixBtn, causeOf, onDay, low } from './needs.js';
 import { keyOf, keyName } from './key-panel.js';
 import { nice } from './keys.js';
-import { ASKABLE, askFor, othersCard, ownerMenu, shareOf, shareSay, shareItems, canHtml, setCan, editApp, unusedKeys } from './logins-more.js';
+import { ASKABLE, askFor, othersCard, ownerMenu, shareOf, shareSay, shareItems, canHtml, setCan, editApp, unusedKeys, purpose } from './logins-more.js';
 import { duplicate, renameId, nameIt, nameable } from './abilities-share.js';
 import { isTebar, tebarHook } from './tebar-hook.js';
 import { signInAt, googleForm } from './logins-signin.js';
-import { appLogo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, remark, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord, copyRow, guide, said, wideBar, startSignIn } from './abilities-kit.js';
+import { appLogo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, remark, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord, copyRow, guide, said, wideBar, startSignIn, explain, labelOf } from './abilities-kit.js';
 
 const TYPES = [['need', 'Needs you'], ['all', 'All'], ['app', 'Apps'], ['account', 'Logins'], ['skill', 'Skills'], ['plugin', 'Plugins'], ['key', 'Keys']];
 // round 8: the plain icon a connection shows when its app has no logo of its own
@@ -58,6 +58,9 @@ export async function render(A, r, el) {
   let d, ids = [], stopped = [], paint = () => {};
   const load = async q => {
     d = await A.ui('/connections', { q });
+    // "An app at mcp.example.com" says where, not what: the plain line aqeelOS wrote for it says what it does
+    const bare = (d.rows || []).filter(x => x.kind === 'mcp' && /^An app at /.test(x.what || ''));
+    await explain(A, 'mcp', bare.map(x => ({ id: x.id, name: x.name, desc: x.what }))); for (const x of bare) x.what = labelOf('mcp', x.id)?.description || x.what;
     // admins: which key it is, whether it expired, and the schedules that stopped because of it
     ids = A.isAdmin() && (d.rows || []).some(x => x.type === 'key') ? await A.ui('/keys/identity').then(j => j.items || [], () => []) : [];
     // a key a person named keeps their words, so the row alone does not say the service refused it
@@ -218,7 +221,8 @@ async function panel(A, key, done, root, idOf = () => null) {
     const canDisc = A.isAdmin() && (ca || x.type === 'app' && x.kind === 'mcp' && !x.own);
     const canEdit = x.kind === 'mcp' && !x.own && !!x.id && (A.isAdmin() || A.level(x.owner) === 'owner');
     const at = String(x.key).indexOf(':'), kind = String(x.key).slice(0, at), id = String(x.key).slice(at + 1), app = { kind: 'mcp', name: x.id, label: nameOf(x), from: x.owner || x.users?.[0]?.id || 'default' }, gone = () => { A.closeDrawer(); done(); };
-    acts = [nameable(A, kind) && { label: 'Name and Description', icon: 'note', run: () => nameIt(A, { kind, id, name: nameOf(x), description: x.what }, base) },
+    acts = [x.kind === 'google' && [x.owner, ...(x.users || []).map(u => u.id)].some(a => a && A.mayEdit(a)) && { label: 'What It Is For', two: 'Its agents read this', icon: 'chat', run: () => purpose(A, x) },
+      nameable(A, kind) && { label: 'Name and Description', icon: 'note', run: () => nameIt(A, { kind, id, name: nameOf(x), description: x.what }, base) },
       canEdit && { label: 'Edit Its Address and Key', icon: 'settings', run: () => editApp(A, x, nameOf(x), () => done()) },
       canEdit && A.isAdmin() && { label: 'Make a Second Copy', two: 'For another login', icon: 'copy', run: () => duplicate(A, app, gone) },
       canEdit && { label: 'Change Its ID', icon: 'key', run: () => renameId(A, app, gone) },
