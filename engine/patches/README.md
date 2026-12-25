@@ -553,6 +553,23 @@ Engine test: `tests/agent/test_aqeelos_own_copies.py` (11; 6 of them fail withou
 `scripts/own-copies-patch.test.mjs` runs each copy's own code, and on GitHub's Linux runner `scripts/own-copies-users.sh`: two
 agents' real Linux users made by the functions of `agent-users.sh`; each opens its own picture and not the other's (32 checks).
 
+## 2026-12-25-start-sweep-off-loop.patch (25 Dec 2026, applied by step 17b)
+
+`gateway/session_api_turn.py` and `gateway/session_runtime_workers.py`, marked `aqeelos:start-sweep-off-loop`. A restart on 25 Dec
+ended in the middle of its start, and agents were offline for 11 minutes. When the API channel connects, the engine looks for kept
+API pictures that nothing uses any more, for each agent, and reads every saved message of that agent for it
+(`collect_unheld_api_images`, `_history_mentions`). It did so on the event loop. One agent had one such picture (of 31 Oct) and
+1.4 GB of saved chats; that read took more than 95 s, probably because the file was not in memory yet (the same query took 0.9 s
+afterwards), and the loop's liveness watchdog ended the engine. Nothing starts it again in the `gateway` session.
+This is upstream's own fix from v0.23.6, written for v0.22.5 and v0.23.3: the search runs on its own daemon thread, after the
+waiting API turns are picked up, one per store at a time. What is deleted does not change: `release_unheld_media` checks the
+owners again under the write lock, as the same search after a deleted chat already relies on (that one was off the loop before).
+An agent that is taken out of service waits for its search before its store is released; a stop of the whole engine does not.
+The other callers of the search already ran off the loop. `v0.23.6/` holds an empty copy (upstream does it itself).
+Engine test: `tests/gateway/test_aqeelos_start_sweep_off_loop.py` (4, in the patch); the engine's own
+`test_api_image_delete_scale.py` and `test_api_media_profile_scope.py` now wait for the thread before they look at the files, as
+upstream's do. aqeelOS test: `scripts/engine-start-sweep-patch.test.mjs` (runs each copy's own code; needs python3).
+
 ## v0.23.3 copies of the 2-8 Dec fixes (12 Dec 2026)
 
 Every deploy to P&P (engine v0.23.3, caafe538) printed five MISFITs, and the engine ran without them: route-person-waiting,

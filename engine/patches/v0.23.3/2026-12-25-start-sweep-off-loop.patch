@@ -1,0 +1,323 @@
+diff --git a/gateway/session_api_turn.py b/gateway/session_api_turn.py
+--- a/gateway/session_api_turn.py
++++ b/gateway/session_api_turn.py
+@@ -1,11 +1,13 @@
+ """Trusted API preparation and observation of the canonical durable FIFO."""
+ import asyncio
++import contextvars
+ from contextvars import ContextVar
+ from contextlib import contextmanager
+ from functools import partial
+ import hmac
+ import json
+ import re
++import threading
+ import uuid
+ 
+ from gateway.config import Platform
+@@ -268,27 +270,68 @@ def recover_api_turns(adapter):
+             recover_authority_api_turns(adapter, authority)
+ 
+ 
+-def recover_authority_api_turns(adapter, authority):
++# aqeelos:start-sweep-off-loop: what upstream does from v0.23.6 on, for this version.
++# Profile -> the startup image sweep still running for its store (one in flight per store).
++_STARTUP_SWEEPS: dict = {}
++_STARTUP_SWEEPS_LOCK = threading.Lock()
++
++
++def _collect_unheld_api_images_off_loop(store, authority):
++    """Startup's retained-image sweep reads every transcript row (``_history_mentions``). Run inline it
++    blocked the event loop past the liveness watchdog, which ended the engine in the middle of its start.
++    Run it on a daemon thread in the caller's owner scope (``copy_context`` carries the profile's home
++    override). Concurrent turns are safe: ``release_unheld_media`` re-checks holders under the write lock,
++    as the sweep after a deleted chat in ``api_server`` already relies on; a store failure is logged inside
++    ``collect_unheld_api_images``. An adapter reconnect re-runs recovery: a sweep still running is not
++    started again. Retirement waits for it before the store is released (``track_owner_thread``), and a
++    retiring profile starts none. A sweep the host cannot start is dropped: the files wait for the next."""
+     from gateway.session_ingress_media import collect_unheld_api_images
++    from gateway.session_runtime_workers import track_owner_thread, untrack_owner_thread
++    if getattr(authority, 'retiring', False):
++        return
++    key = str(store.scope.profile_dir)
++    with _STARTUP_SWEEPS_LOCK:
++        running = _STARTUP_SWEEPS.get(key)
++        if running is not None and running.is_alive():
++            return
++        sweep = _STARTUP_SWEEPS[key] = threading.Thread(
++            target=contextvars.copy_context().run, args=(collect_unheld_api_images, store),
++            name='api-image-startup-sweep', daemon=True)
++        track_owner_thread(authority, sweep)
++        try:
++            sweep.start()
++        except RuntimeError:
++            del _STARTUP_SWEEPS[key]
++            untrack_owner_thread(authority, sweep)
++            import logging
++            logging.getLogger(__name__).warning(
++                'Startup API image sweep could not start; files stay for the next sweep', exc_info=True)
++
++
++def recover_authority_api_turns(adapter, authority):
+     import logging
+     store = authority_persistence(authority)
+-    collect_unheld_api_images(store)
+-    from gateway.session_api_media import compact_settled_api_payloads
+-    compact_settled_api_payloads(store)
+-    targets = sorted(store.admissions.pending_targets(statuses=frozenset({'queued'}), principal_id='api'))
+-    for sid in targets:
+-        try:
+-            ref = restore_api_session(authority, sid)
+-            pending = store.admissions.list(session_id=sid)
+-            if any(row.status == 'unknown' for row in pending):
+-                continue
+-            for row in pending:
+-                if row.status == 'queued':
+-                    check_api_turn(authority, ref, row.payload)
+-            authority._schedule(ref)
+-        except AuthorityRefusal as exc:
+-            from gateway.session_local_recovery import _refused_check
+-            logging.getLogger(__name__).warning('API session %s paused: %s', sid, _refused_check(exc))
++    try:
++        from gateway.session_api_media import compact_settled_api_payloads
++        compact_settled_api_payloads(store)
++        targets = sorted(store.admissions.pending_targets(statuses=frozenset({'queued'}), principal_id='api'))
++        for sid in targets:
++            try:
++                ref = restore_api_session(authority, sid)
++                pending = store.admissions.list(session_id=sid)
++                if any(row.status == 'unknown' for row in pending):
++                    continue
++                for row in pending:
++                    if row.status == 'queued':
++                        check_api_turn(authority, ref, row.payload)
++                authority._schedule(ref)
++            except AuthorityRefusal as exc:
++                from gateway.session_local_recovery import _refused_check
++                logging.getLogger(__name__).warning('API session %s paused: %s', sid, _refused_check(exc))
++    finally:
++        # Started after this pass's own reads: on a store without a pooled reader the scan holds the
++        # read path, and recovery here must not queue behind it.
++        _collect_unheld_api_images_off_loop(store, authority)
+ 
+ 
+ async def run_api_turn(adapter, *, approval_notify_callback=None, approval_session_key=None, **kwargs):
+diff --git a/gateway/session_runtime_workers.py b/gateway/session_runtime_workers.py
+--- a/gateway/session_runtime_workers.py
++++ b/gateway/session_runtime_workers.py
+@@ -190,6 +190,28 @@ def physical_workers(authority):
+             yield worker, holder
+ 
+ 
++def track_owner_thread(authority, thread):
++    """aqeelos:start-sweep-off-loop: *thread* (not yet started) does this profile's store work outside any
++    turn: retirement waits for it (``join_authority_work``) before the store and the reservation are released."""
++    threads = getattr(authority, '_owner_threads', None)
++    if threads is None:
++        threads = authority._owner_threads = []
++    threads[:] = [*owner_threads(authority), thread]
++
++
++def untrack_owner_thread(authority, thread):
++    """Drop *thread* from the owner threads (one that never started)."""
++    threads = getattr(authority, '_owner_threads', [])
++    if thread in threads:
++        threads.remove(thread)
++
++
++def owner_threads(authority):
++    """The tracked owner threads that have not finished (one not yet started counts as running)."""
++    return [thread for thread in getattr(authority, '_owner_threads', ())
++            if thread.is_alive() or thread.ident is None]
++
++
+ def stop_authority_work(authority):
+     from gateway.run_runtime import stop_authority_turns
+     from agent.interrupt_compat import request_hard_interrupt
+@@ -206,7 +228,8 @@ async def join_authority_work(authority, timeout):
+     while True:
+         stop_authority_work(authority)
+         if (not list(physical_workers(authority)) and not list(executing_sessions(authority))
+-                and not mutation_tasks(authority) and not side_agents(authority)):
++                and not mutation_tasks(authority) and not side_agents(authority)
++                and not owner_threads(authority)):
+             return
+         if asyncio.get_running_loop().time() >= deadline:
+             raise TimeoutError('Profile workers did not stop; ownership retained')
+diff --git a/tests/gateway/test_api_image_delete_scale.py b/tests/gateway/test_api_image_delete_scale.py
+--- a/tests/gateway/test_api_image_delete_scale.py
++++ b/tests/gateway/test_api_image_delete_scale.py
+@@ -29,6 +29,15 @@ def _mention(owner, digest, name):
+     seed_messages(owner.persistence, 'keeper', {'role': 'user', 'content': f'notes {digest}/{name}'})
+ 
+ 
++def _join_startup_sweeps(timeout=30.0):
++    """aqeelos:start-sweep-off-loop: startup image collection runs off the event loop; wait for it first."""
++    import threading
++    for thread in threading.enumerate():
++        if thread.name == 'api-image-startup-sweep':
++            thread.join(timeout)
++            assert not thread.is_alive(), 'startup image sweep did not finish'
++
++
+ def _remaining(planted):
+     return [digest for digest, path in planted if path.exists()]
+ 
+@@ -105,6 +114,7 @@ def test_startup_recovery_survives_a_thousand_api_images(api, owner, monkeypatch
+     monkeypatch.setattr(owner, '_schedule', lambda ref: scheduled.append(ref.session_id))
+     recover_api_turns(api)
+     assert scheduled == ['queued']
++    _join_startup_sweeps()
+     assert _remaining(planted) == [kept_digest]
+ 
+ 
+@@ -120,4 +130,5 @@ def test_startup_recovery_continues_when_image_collection_fails(api, owner, monk
+     monkeypatch.setattr(owner, '_schedule', lambda ref: scheduled.append(ref.session_id))
+     recover_api_turns(api)
+     assert scheduled == ['queued']
++    _join_startup_sweeps()
+     assert 'API image collection failed' in caplog.text
+diff --git a/tests/gateway/test_api_media_profile_scope.py b/tests/gateway/test_api_media_profile_scope.py
+--- a/tests/gateway/test_api_media_profile_scope.py
++++ b/tests/gateway/test_api_media_profile_scope.py
+@@ -79,6 +79,7 @@ async def test_restart_recovery_keeps_every_profiles_held_images_and_collects_ea
+         assert beta_orphan.is_relative_to(beta) and launch_held.is_relative_to(launch / 'cache')
+ 
+         recover_api_turns(adapter)  # the gateway's unscoped startup pass over every served profile
++        _join_startup_sweeps()
+ 
+         assert launch_held.read_bytes() == PNG + b'launch', 'a secondary profile collected the launch image'
+         assert not launch_orphan.exists()
+@@ -86,6 +87,7 @@ async def test_restart_recovery_keeps_every_profiles_held_images_and_collects_ea
+         with _profile_runtime_scope(beta, hydrate_secrets=False):
+             beta_held = completed_image_turn(authorities['beta'], PNG + b'beta')
+         recover_api_turns(adapter)
++        _join_startup_sweeps()
+         assert beta_held.read_bytes() == PNG + b'beta'
+         assert launch_held.read_bytes() == PNG + b'launch'
+     finally:
+@@ -93,3 +95,12 @@ async def test_restart_recovery_keeps_every_profiles_held_images_and_collects_ea
+         adapter._run_idempotency_store.close()
+         for authority in authorities.values():
+             authority.persistence.close()
++
++
++def _join_startup_sweeps(timeout=30.0):
++    """aqeelos:start-sweep-off-loop: startup image collection runs off the event loop; wait for it first."""
++    import threading
++    for thread in threading.enumerate():
++        if thread.name == 'api-image-startup-sweep':
++            thread.join(timeout)
++            assert not thread.is_alive(), 'startup image sweep did not finish'
+diff --git a/tests/gateway/test_aqeelos_start_sweep_off_loop.py b/tests/gateway/test_aqeelos_start_sweep_off_loop.py
+new file mode 100644
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_start_sweep_off_loop.py
+@@ -0,0 +1,107 @@
++"""aqeelOS, 25 Dec 2026: the picture tidy-up of a start runs beside the event loop, not on it.
++
++At a start the engine looks through every saved message of an agent for kept API pictures nothing uses any
++more. On the loop, with 1.4 GB of saved chats that were not in memory yet, that outlasted the loop's liveness
++watchdog, which ended the engine; nothing started it again and every agent was offline for 11 minutes
++(gateway/session_api_turn.py, ``aqeelos:start-sweep-off-loop``; upstream has the same from v0.23.6 on)."""
++import asyncio
++import threading
++import time
++
++import pytest
++
++from gateway.run_runtime import _retire_profile_authority
++from gateway.session_api_turn import admit_api_turn, recover_api_turns, recover_authority_api_turns
++from tests.gateway.test_api_image_delete_scale import _join_startup_sweeps, _mention, _plant, _remaining
++
++SCAN = 'persistence.sqlite.authority._admission_media._history_mentions'
++
++
++def _slow_scan(monkeypatch):
++    """The history scan waits until it is let go: ``(entered, release)``."""
++    import importlib
++    module, name = SCAN.rsplit('.', 1)
++    real, entered, release = getattr(importlib.import_module(module), name), threading.Event(), threading.Event()
++
++    def scan(conn, references, after_id=0):
++        entered.set()
++        assert release.wait(20.0)
++        return real(conn, references, after_id)
++    monkeypatch.setattr(SCAN, scan)
++    return entered, release
++
++
++def _sweeps():
++    return [t for t in threading.enumerate() if t.name == 'api-image-startup-sweep' and t.is_alive()]
++
++
++@pytest.mark.asyncio
++async def test_the_loop_keeps_answering_while_the_history_is_searched(api, owner, monkeypatch):
++    admit_api_turn(api, session_id='queued', request_id='queued-turn', user_message='pending', conversation_history=[])
++    planted = _plant(3)
++    kept_digest, kept_path = planted[-1]
++    _mention(owner, kept_digest, kept_path.name)
++    entered, release = _slow_scan(monkeypatch)
++    scheduled = []
++    monkeypatch.setattr(owner, '_schedule', lambda ref: scheduled.append(ref.session_id))
++    started = time.monotonic()
++    try:
++        recover_api_turns(api)
++        assert time.monotonic() - started < 5.0, 'the start waited for the search'
++        assert scheduled == ['queued'], 'a waiting turn is picked up before the search ends'
++        assert await asyncio.to_thread(entered.wait, 10.0), 'the search never ran'
++        recover_api_turns(api)  # a reconnect of the API channel runs this again
++        assert len(_sweeps()) == 1, 'one search per store at a time'
++        assert len(_remaining(planted)) == 3
++    finally:
++        release.set()
++    await asyncio.to_thread(_join_startup_sweeps)
++    assert _remaining(planted) == [kept_digest], 'a picture a chat names stays, the others go'
++
++
++@pytest.mark.asyncio
++async def test_a_stopping_agent_waits_for_its_search(api, owner, monkeypatch):
++    planted = _plant(2)
++    entered, release = _slow_scan(monkeypatch)
++    recover_authority_api_turns(api, owner)
++    assert await asyncio.to_thread(entered.wait, 10.0)
++    try:
++        assert await _retire_profile_authority(owner, timeout=0.3) is False, 'released with its search still running'
++        assert len(_remaining(planted)) == 2
++        recover_authority_api_turns(api, owner)
++        assert len(_sweeps()) == 1, 'a stopping agent starts no other search'
++    finally:
++        release.set()
++    assert await _retire_profile_authority(owner, timeout=10.0) is True
++    assert _remaining(planted) == []
++
++
++@pytest.mark.asyncio
++async def test_a_search_that_cannot_start_holds_nothing_up(api, owner, monkeypatch, caplog):
++    planted = _plant(1)
++    start = threading.Thread.start
++
++    def refuse(thread):
++        if thread.name == 'api-image-startup-sweep':
++            raise RuntimeError("can't start new thread")
++        return start(thread)
++    monkeypatch.setattr(threading.Thread, 'start', refuse)
++    recover_authority_api_turns(api, owner)
++    monkeypatch.setattr(threading.Thread, 'start', start)
++    assert 'could not start' in caplog.text and len(_remaining(planted)) == 1
++    recover_authority_api_turns(api, owner)
++    await asyncio.to_thread(_join_startup_sweeps)
++    assert _remaining(planted) == []
++    assert await _retire_profile_authority(owner, timeout=2.0) is True
++
++
++def test_the_search_runs_even_when_the_recovery_before_it_fails(api, owner, monkeypatch):
++    planted = _plant(1)
++
++    def broken(*_a, **_k):
++        raise OSError('disk I/O error')
++    monkeypatch.setattr('gateway.session_api_media.compact_settled_api_payloads', broken)
++    with pytest.raises(OSError):
++        recover_authority_api_turns(api, owner)
++    _join_startup_sweeps()
++    assert _remaining(planted) == []
