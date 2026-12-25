@@ -4,9 +4,9 @@
 // how much of how much, and Back Up Now and Restore wait.
 // Data, all for admins only (app/connected-routes.mjs): /ui/backups (last, test, google, settings, accounts, running, restoring,
 // testing, preparing, progress, skipped, hasKey, keyError, where, local, prepared, restore); GET /ui/backups/list (read when the page
-// opens and after a job, not at every look: it asks Google); POST /ui/backups/run, /test, /prepare { id }, /cancel, /restore; GET and
+// opens and after a job, not at every look: it asks Google); POST /ui/backups/run, /test, /prepare { id }, /cancel, /restore; GET /ui/backups/estimate?id; GET and
 // POST /ui/backups/key; PUT /ui/backups/settings { hour, keep, folder, account }.
-import { esc, plural, words, clock, alone } from '../fmt.js';
+import { esc, plural, words, clock, alone, sentence } from '../fmt.js';
 import { head, card, btn, stateCard, preCard } from '../ui.js';
 import { gb, settle, bad, row, rows, sub, ask, facts, command, wireCopy, loading, memberLock, dayAt, dayTime, dayLong, took, track, ring, cap, barBtn, whyFailed } from './box-lib.js';
 import { needCard } from './needs.js';
@@ -22,6 +22,12 @@ export function backupSay(n, at) {
   if (m) return `the copy from before the restore of ${long(Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`))}`;
   const d = long(Number.isFinite(nameAt(n)) ? nameAt(n) : at); return d ? `the backup from ${d}` : n ? 'the backup ' + n : 'the backup';
 }
+// what preparing a backup takes, before anyone says yes (GET /ui/backups/estimate)
+export const lasts = s => (s < 90 ? 'about a minute' : s < 3600 ? `about ${Math.round(s / 60)} minutes` : `about ${String(Math.round(s / 360) / 10)} hours`);
+export const takes = x => `${x.local ? `It unpacks ${gb(x.size)} on the box` : `It downloads ${gb(x.size)} from Google Drive`} and compares it with the box, ${lasts(x.secs)}${x.measured && !x.local ? ' at the speed of the last time' : ''}. It needs ${gb(x.tmpNeed)} of free space, and there is ${gb(x.tmpFree)}.${x.memFree != null ? ` It needs ${gb(x.memNeed)} of free memory, and there is ${gb(Math.max(0, x.memFree))}.` : ''} Nothing on the box changes, and you can stop it any time.`;
+// why it cannot start now, in the same words and sizes as above; the server's own sentence only when it is about something else
+export const lacks = x => (x.tmpFree < x.tmpNeed ? `The box is short on space: it needs ${gb(x.tmpNeed)} free, and there is ${gb(x.tmpFree)}.`
+  : x.memFree != null && x.memFree < x.memNeed ? `The box is short on memory right now: it needs ${gb(x.memNeed)} free, and there is ${gb(Math.max(0, x.memFree))}. Try again at night, when the agents are quiet.` : sentence(x.why || 'The box has no room for it'));
 const hh = h => String(h ?? 3).padStart(2, '0') + ':00';
 
 export async function render(A, r, el) {
@@ -107,10 +113,13 @@ export async function render(A, r, el) {
     const bits = [['looking at the files', p.scan], ['reading and packing new media', (p.read || 0) + (p.pack || 0)], ['uploading new media', p.uploadMedia], ['packing the archive', p.archive], ['uploading', p.upload]].filter(x => x[1] >= 1);
     return bits.length ? sub(cap(bits.map(([k, s]) => `${k} ${took(s)}`).join(', '))) : '';
   };
-  // Restore on a day: gets that backup and compares it; nothing on the box changes before the second question
+  // Restore on a day: what it takes is read first (download, time, space, memory; 25 Dec 2026, as the old design did), then it gets that
+  // backup and compares it; nothing on the box changes before the second question
   const prepare = async pb => {
-    const drive = !!d?.google?.connected && !pb.dataset.local;
-    if (!await A.confirm({ title: `Get the backup from ${dayTime(+pb.dataset.at) || 'that night'} ready?`, body: drive ? 'It is downloaded and compared with the box. Nothing on the box changes yet.' : 'It is unpacked next to the agents and compared with them. Nothing on the box changes yet.', yes: 'Prepare', no: 'Cancel', danger: false })) return;
+    const x = await A.act(pb, () => A.ui('/backups/estimate', { q: { id: pb.dataset.prep } })); if (x === undefined || !r.alive()) return;
+    const day = dayTime(+pb.dataset.at) || 'that night';
+    if (!x.ok) { if (await A.confirm({ title: 'This backup cannot be prepared now', body: `${lacks(x)} Nothing was changed.`, yes: 'Look Again', no: 'Close', danger: false })) prepare(pb); return; }
+    if (!await A.confirm({ title: `Get the backup from ${day} ready?`, body: takes(x), yes: 'Prepare', no: 'Cancel', danger: false })) return;
     if (await A.act(pb, () => A.ui('/backups/prepare', { body: { id: pb.dataset.prep } }), 'Getting it ready. Nothing on the box changes.') !== undefined) draw();
   };
 
@@ -144,7 +153,8 @@ export async function render(A, r, el) {
     if (what === 'every') { every = true; paint(); }
     if (what === 'cancel') {
       if (!await A.confirm({ title: 'Throw the prepared backup away?', body: 'The downloaded copy is deleted. The backup itself stays where it is.', yes: 'Throw It Away', no: 'Cancel' })) return;
-      if (await A.act(b, () => A.ui('/backups/cancel', { body: {} }), 'Thrown away. Nothing on the box changed.') !== undefined) draw();
+      const v = await A.act(b, () => A.ui('/backups/cancel', { body: {} })); if (v === undefined) return;
+      A.toast(v?.stopped ? 'Stopped. Nothing on the box changed.' : 'The prepared backup is thrown away'); draw();
     }
     if (what === 'preview') {
       const p = d?.prepared; if (!p || !p.preview) { draw(); return; }

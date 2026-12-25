@@ -431,8 +431,13 @@ function openPrefs(btn) {
   ], { alignLeft: true, checks: true, cls: 'pop-wide', title: 'Preferences', again: true });
 }
 async function loadFx() { if (A.fx) return; const r = await A.ui('/fx').catch(() => null); if (r?.rates) A.fx = r.rates; }
+// what the install shows people who never picked a currency (System › Settings); kept here, so the next visit starts with it
+function defaultCurrency(c) {
+  try { localStorage.setItem('aq3-cur-default', c); if (localStorage.getItem('hui-currency')) return; } catch (e) { /* private mode */ }
+  A.currency = c; if (c === 'IDR') loadFx();
+}
 function setCurrency(c) {
-  A.currency = c; try { localStorage.setItem('hui-currency', c); } catch (e) { /* private mode */ }
+  A.currency = c; try { localStorage.setItem('hui-currency', c); localStorage.removeItem('aq3-cur'); } catch (e) { /* private mode */ }
   A.ui('/prefs', { method: 'PUT', body: { set: { 'hui-currency': c }, del: [] } }).catch(() => {});
   (c === 'IDR' ? loadFx() : Promise.resolve()).then(() => { A.toast(c === 'IDR' ? 'Costs now show in Rupiah' : 'Costs now show in US dollars'); A.go(location.hash); });
 }
@@ -622,7 +627,8 @@ export function initFrame(app) {
   });
   $('#account').addEventListener('click', openAccount);
   // Rupiah unless the person picked dollars (21 Dec 2026: the boards are in Rp, and US dollars was ticked while pages showed Rp)
-  A.currency = (() => { try { return localStorage.getItem('hui-currency') || ''; } catch (e) { return ''; } })() || 'IDR';
+  A.currency = (() => { try { return localStorage.getItem('hui-currency') || localStorage.getItem('aq3-cur-default') || ''; } catch (e) { return ''; } })() || 'IDR';
+  A.defaultCurrency = defaultCurrency;
   A.openProfile = openProfile; A.openStuck = openStuck; A.openBell = openBell; A.bellHtml = bellHtml; A.needsNow = () => ({ waits: bell.waits, needs: bell.needs }); A.foldBar = () => { foldBar(); setTimeout(foldBar, 250); setTimeout(foldBar, 900); }; document.fonts?.ready.then(() => foldBar());
   // aqeelOS installs as an app (board Phone Install): the browser offers it once; More and search then list Add to Home Screen
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); A.install = async () => { e.prompt(); await e.userChoice.catch(() => {}); A.install = null; }; });
@@ -641,7 +647,8 @@ export async function startFrame() {
   Object.assign(bell, { items: [], needs: [], waits: [], loaded: false }); Object.assign(stuck, { items: [], loaded: false });
   // preferences saved on the account (old Prefs: hui-theme, hui-currency)
   A.ui('/prefs').then(({ prefs = {} }) => {
-    if (prefs['hui-currency'] && !localStorage.getItem('hui-currency')) A.currency = prefs['hui-currency'];
+    if (localStorage.getItem('hui-currency')) { /* picked in this browser */ } else if (prefs['hui-currency']) A.currency = prefs['hui-currency'];
+    else A.ui('/defaults').then(d => d?.currency && defaultCurrency(d.currency)).catch(() => {});
     if (prefs['hui-theme'] && !localStorage.getItem('aq3-theme')) { document.documentElement.classList.toggle('dark', prefs['hui-theme'] === 'dark'); paintTools(); }
     if (A.currency === 'IDR') loadFx();
   }).catch(() => {});
