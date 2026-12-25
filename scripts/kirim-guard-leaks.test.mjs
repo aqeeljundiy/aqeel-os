@@ -118,3 +118,8 @@ test('a note about the customer or the chat, instead of a message to them, never
   'Thank you! Your order ships tomorrow and we will send the tracking number here.','He said the package arrived? Great to hear kak.',
   'Kakak tidak perlu bayar ongkir ya.','Untuk dosis tetap ikuti arahan tim kami ya kak.','Siap kak, chat ini tetap terbuka kalau ada pertanyaan ya.'])
   assert.deepEqual(leaks(t,CTX).map(x=>x.why),[],t)});
+test('a map link the customer sent is their own address, also with a delivery note beside it; a map link from elsewhere is still stopped (i3cbded1a)',()=>{
+ const own={...OWN,text:OWN.text+'\nCUSTOMER: https://maps.app.goo.gl/AbCdEf12345?g_st=iw\nCUSTOMER: Stay nya disini kak'};
+ const form='Nama: Rania Putri\nAlamat: https://maps.app.goo.gl/AbCdEf12345?g_st=iw (diambil di parkiran motor area bandara, tanggal 30 Desember jam 3-6 sore)\nVoucher Code:\n\nOrder:\n• 1x Retatrutide 10mg';
+ assert.deepEqual(foreign(form,own),[],form);
+ assert.ok(foreign('Alamat: https://maps.app.goo.gl/ZzYyXx99887 (kirim ke sini ya kak)',own).some(x=>/address/.test(x.why)))});

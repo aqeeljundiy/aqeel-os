@@ -27,7 +27,7 @@
 import {reviewPrompt,parseReview} from './kirim-review.mjs';
 import {engineText} from './engine-status.mjs';
 import {createCatalog,money} from './price-catalog.mjs';
-import {customerHistory} from './customer-history.mjs';
+import {customerHistory,customerOrders} from './customer-history.mjs';
 import {createRepeatLookup} from './repeat-customer.mjs';   // returning customers from the team's sales recap, read with the agent's own Google files lock (google-files.mjs) like read_sheet
 import {orderContextOf} from './paid-labels.mjs';
 import {orderFacts,afterPaidPicks,tidyText,squashText,mediaKey,REPEAT_MIN,templateCover,quizData} from './order-facts.mjs';
@@ -991,8 +991,10 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
  async function guardCtx(agent,line,num,{hist=null}={}){const g=line.guard||{},kn=st.known[agent+'|'+num]||{};
   // the team's own QUICK_REPLIES.md is vetted text (office address, phone, names): quoting it is the business's own, not another person's (i251ecb54)
   const qrText=await readFile(path.join(WORK,agent,'QUICK_REPLIES.md'),'utf8').catch(()=>'');
+  // the order forms of this customer's earlier paid orders on this line are their own data: confirming the last address is allowed (ic89f05b9)
+  const pastForms=(await customerOrders(DATA,agent,num,{limit:5}).catch(()=>[])).map(p=>String(p.form||'')).join('\n');
   return {appHost:pub(),blockedHosts:g.blockedHosts||[],allow:g.allow||[],secrets:await secretList(agent),
-   own:{phones:[num,line.phone,...(g.phones||[])].filter(Boolean),names:[kn.name,line.persona,line.business,...(g.names||[])].filter(Boolean),text:(hist||'')+'\n'+await ownText(agent,line,num)+'\n'+(g.allow||[]).join('\n')+'\n'+qrText}}}
+   own:{phones:[num,line.phone,...(g.phones||[])].filter(Boolean),names:[kn.name,line.persona,line.business,...(g.names||[])].filter(Boolean),text:(hist||'')+'\n'+await ownText(agent,line,num)+'\n'+(g.allow||[]).join('\n')+'\n'+qrText+'\n'+pastForms}}}
  // Persist intent before I/O; never replay beyond the provider's bounded idempotency cache.
  function cancelOutbound(agent,to){for(const o of Object.values(st.outbox))if(o.agent===agent&&o.to===to&&!o.receipt)o.status='cancelled'}
  const delivering=new Map();

@@ -91,7 +91,9 @@ export function foreign(text,own={}){const out=[],t=String(text||'');if(!t.trim(
  const ownText=String(own.text||''),ownDigits=ownText.replace(/\D/g,''),ownSquash=' '+squash(ownText+' '+(own.names||[]).join(' '))+' ';
  const phones=new Set((own.phones||[]).map(normPhone).filter(Boolean));for(const m of ownText.match(PHONE)||[])phones.add(normPhone(m));
  for(const m of t.match(PHONE)||[]){const n=normPhone(m),raw=m.replace(/\D/g,'');if(n.length<10||phones.has(n)||ownDigits.includes(raw)||ownDigits.includes(n))continue;out.push({kind:'foreign',why:'a phone number that is not this customer\'s',line:'…'+n.slice(-4)})}
- for(const m of t.replace(EMPTY_ADDRESS,'\n').match(ADDRESS)||[]){const s=squash(m.replace(/^(alamat(\s+lengkap)?|address)\s*:/i,''));if(s.length<6||ownSquash.includes(' '+s+' ')||ownSquash.includes(s))continue;out.push({kind:'foreign',why:'an address that is not from this chat',line:m.slice(0,24)+'…'})}
+ for(const m of t.replace(EMPTY_ADDRESS,'\n').match(ADDRESS)||[]){const s=squash(m.replace(/^(alamat(\s+lengkap)?|address)\s*:/i,''));if(s.length<6||ownSquash.includes(' '+s+' ')||ownSquash.includes(s))continue;
+  // a map link the customer sent is their own address, also with the agent's delivery note beside it (i3cbded1a: a hotel pin + "diambil di parkiran")
+  if((m.match(URLS)||[]).some(u=>{const b=u.replace(/[.,;]+$/,'').split('?')[0];return b.length>=12&&ownText.includes(b)}))continue;out.push({kind:'foreign',why:'an address that is not from this chat',line:m.slice(0,24)+'…'})}
  for(const m of t.matchAll(NAMED)){const toks=squash(m[1]).split(' ').filter(w=>w.length>=3&&!NOT_NAME.has(w));if(!toks.length)continue;
   if(toks.some(w=>ownSquash.includes(' '+w+' ')))continue;out.push({kind:'foreign',why:'a person\'s name that is not from this chat',line:m[0].slice(0,24)})}
  return out}
