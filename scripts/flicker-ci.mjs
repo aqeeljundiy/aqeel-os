@@ -1,4 +1,4 @@
-// The flicker check without a box: GitHub Actions (tests.yml) and any machine with Chrome.
+// The flicker check of the classic design (at /old since 25 Dec 2026) without a box: GitHub Actions (tests.yml) and any machine with Chrome.
 //   node scripts/flicker-ci.mjs            exit 0 = passed, 1 = flicker found, 0 with "skipped" when there is no Chrome
 // Starts this copy of the app on an empty data folder and its own port (no engine, no schedules, nothing sent), signs in
 // as the owner with a password made here, and runs scripts/sweep.js in headless Chrome on the pages that draw without
@@ -38,7 +38,7 @@ try{
  const cdp=(method,params={})=>new Promise(r=>{const i=++id;wait.set(i,r);ws.send(JSON.stringify({id:i,method,params}))});
  await cdp('Network.enable');await cdp('Network.setCookie',{name:ck[0],value:ck.slice(1).join('='),url:BASE});
  await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
- await cdp('Page.enable');await cdp('Page.navigate',{url:BASE+'/#/chat'});await sleep(4000);
+ await cdp('Page.enable');await cdp('Page.navigate',{url:BASE+'/old#/chat'});await sleep(4000);
  const js=`window.SWEEP_ONLY=${JSON.stringify(PAGES)};window.SWEEP_LOOSE=1;window.SWEEP_WATCH=2500;`+readFileSync(path.join(ROOT,'scripts','sweep.js'),'utf8');
  const r=await cdp('Runtime.evaluate',{expression:js,awaitPromise:true,returnByValue:true});ws.close();
  const v=r.result?.result?.value;if(typeof v!=='string')throw new Error('the check did not run: '+JSON.stringify(r.result?.exceptionDetails?.exception?.description||r).slice(0,600));

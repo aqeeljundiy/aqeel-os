@@ -293,7 +293,7 @@ const CAN = [
   ['delegation', 'Hand work to helpers', 'Starts short helper runs for parts of a job'],
 ];
 const appName = n => brandName(n) || friendly(n);   // google-drive reads "Google Drive"
-const AP_STATE = { running: ['Running', 'pos', 'AdsPower is running'], starting: ['Starting', 'blue', 'AdsPower is starting'], 'signed-out': ['Signed out', 'cau', 'AdsPower is open but not signed in'], off: ['Stopped', 'grey', 'AdsPower is closed on the AI box, so it cannot open profiles'], missing: ['Not installed', 'grey', 'AdsPower is not installed on the AI box'] };
+const AP_STATE = { running: ['Running', 'pos', 'AdsPower is running'], starting: ['Starting', 'blue', 'AdsPower is starting'], 'signed-out': ['Signed out', 'cau', 'AdsPower is open but not signed in'], resting: ['Resting', 'grey', 'AdsPower rests until it is used, and starts by itself when the agent needs it'], off: ['Stopped', 'grey', 'AdsPower is closed on the AI box, so it cannot open profiles'], missing: ['Not installed', 'grey', 'AdsPower is not installed on the AI box'] };
 async function abilities(c, box) {
   const { A, id } = c;
   box.innerHTML = card(null, skLines(5));
@@ -311,7 +311,7 @@ async function abilities(c, box) {
     const st = AP_STATE[ap?.state] || null, on = !!apOn.on;
     const line = !on ? `${c.name} cannot open AdsPower profiles` : st ? st[2] : 'The AI box did not say whether AdsPower runs';
     return card('AdsPower profiles', `<div class="rows"><div class="r">${pic('adspower')}<span class="two"><span>Browser profiles (AdsPower)</span><small>${esc(alone(ABIL_SAY.adspower + ' ' + used(apOn.used)))}</small></span>${toggle(on, 'data-ab="adspower"' + (admin ? '' : ' disabled'), 'AdsPower')}</div>
-      ${on ? `<div class="r">${topicPic('monitor')}<span class="two"><span>${esc(line)}</span><small>${esc(ap?.user ? `It runs as ${ap.user}` : 'Profiles are picked inside AdsPower itself')}</small></span>${st ? tag(st[0], st[1]) : ''}${admin && ap && (ap.state === 'off') ? `<button class="btn btn-sm" type="button" data-apstart>Start</button>` : ''}</div>` : ''}</div>`, { flush: true });
+      ${on ? `<div class="r">${topicPic('monitor')}<span class="two"><span>${esc(line)}</span><small>${esc(ap?.user ? `It runs as ${ap.user}` : 'Profiles are picked inside AdsPower itself')}</small></span>${st ? tag(st[0], st[1]) : ''}${admin && ap && (ap.state === 'off' || ap.state === 'resting') ? `<button class="btn btn-sm" type="button" data-apstart>Start</button>` : ''}</div>` : ''}</div>`, { flush: true });
   };
   box.innerHTML = (admin ? '' : lock(`Only admins change what an agent may do. Ask an admin.`))
     + card(`What ${esc(c.name)} may do`, can.length ? `<div class="rows">${can.map(([k, t, sub]) => swRow(t, sub, sets[k].enabled !== false, `data-ts="${k}"`, toolPic(k))).join('')}</div>` : empty('The AI box did not list what it may do', 'Try again in a minute', 'sparkle'), { flush: true, right: '<span class="card-note">Admins change these</span>' })

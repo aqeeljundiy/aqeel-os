@@ -60,6 +60,7 @@ export function channels(st) {
 }
 // { label, tone, busy, needs, run, why } where run says whether its engine is up
 export function agentState(st) {
+  if (st?.aq_paused) return { label: 'Paused', tone: 'grey', run: false, paused: true };   // stopped by a person: no alarm
   if (!st) return { label: 'Not reachable', tone: 'neg', needs: true, run: false, why: 'does not answer' };
   const s = st.gateway_state || (st.gateway_running ? 'running' : 'stopped'), ch = channels(st);
   // round 5 (board Status Words): the tag says which part is down, never "Partly working"
@@ -77,9 +78,12 @@ export const stateTag = s => (s.busy ? `<span class="bx-busy">${ring()}<span>${e
 // every agent's engine state, asked of all agents at once. Round 5 (task test: each page asked again, 2.7 to 5.4 s on first open):
 // one answer is shared for 15 seconds by the frame's badge, Agents, AI box and Health; force asks again (after a start or a stop)
 let SHARED = null;
+// the agents a person stopped, and whether this engine can stop one alone
+export const pausedOf = A => A.ui('/agents/paused').then(j => ({ can: !!j?.can, paused: j?.paused || [] }), () => ({ can: false, paused: [] }));
 export const statuses = (A, force = false) => {
   if (!force && SHARED && SHARED.agents === A.agents.join() && Date.now() - SHARED.at < 15e3) return SHARED.p;
-  const p = Promise.all(A.agents.map(a => A.h('/status', a, { fresh: true }).then(v => [a, v], () => [a, null]))).then(Object.fromEntries);
+  const p = Promise.all([pausedOf(A), ...A.agents.map(a => A.h('/status', a, { fresh: true }).then(v => [a, v], () => [a, null]))])
+    .then(([pz, ...all]) => Object.fromEntries(all.map(([a, v]) => [a, pz.paused.includes(a) ? { ...v, aq_paused: true } : v])));
   const me = SHARED = { at: Date.now(), agents: A.agents.join(), p };
   p.catch(() => { if (SHARED === me) SHARED = null; });
   return p;

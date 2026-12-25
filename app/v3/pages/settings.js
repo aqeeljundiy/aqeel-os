@@ -72,7 +72,7 @@ export async function render(A, r, el) {
   if (!A.isAdmin()) { el.innerHTML = `<div class="card">${empty('Only admins change settings', 'Your own profile and password are under your name, bottom left', 'settings')}</div>`; return; }
   let agent = A.agents.includes(sessionStorage.getItem('aq3-set-agent')) ? sessionStorage.getItem('aq3-set-agent') : (A.agents[0] || 'default');
   let cat = sessionStorage.getItem('aq3-set-cat') || '', adv = localStorage.getItem('aq3-set-adv') === '1', q = '';
-  let S = {}, C = {}, DEF = {}, I = null, M = null, N = null, CF = null, EU = null, MO = [], err = null, saveT, qt = 0, bar = null;
+  let S = {}, C = {}, DEF = {}, I = null, M = null, N = null, CF = null, EU = null, MO = [], err = null, qt = 0, bar = null;
   let mail = null;   // the email form as typed; null while nothing is typed
   let list = A.phone();   // a phone opens on the list of groups
   // search, the agent and YAML are the page's own controls: a row under the heading (the phone top bar rule).
@@ -169,10 +169,18 @@ export async function render(A, r, el) {
     // the sentence leads; the raw key ("agent.max_turns") is only in the tooltip and the search, never a label
     return `<div class="sy-set${wide ? ' wide' : ''}${inl ? ' in' : ''}${changed ? ' changed' : ''}" title="${esc(f.k)}"><span class="two"><span>${esc(settingName(f.description) || pretty(f.k))}</span>${changed ? `<small><button type="button" class="txtbtn" data-reset="${esc(f.k)}">Reset to ${esc(fmtVal(word(f.k, d)))}</button></small>` : ''}</span><span class="ctl">${ctl}</span></div>`;
   };
+  // a save reads the agent's settings again and puts in only what was changed here, one save after the other. The page used to send
+  // back everything it had read when it opened, so an hour later it undid what was changed elsewhere (audit, 25 Dec 2026)
+  let line = Promise.resolve();
+  const put = (ag, change) => (line = line.catch(() => {}).then(async () => {
+    const c = await A.h('/config', ag, { fresh: true }); change(c);
+    await A.h('/config', ag, { method: 'PUT', body: { config: c } });
+    if (ag === agent) C = c;
+  }));
   const save = async (k, v, msg) => {
-    const prev = get(C, k); set(C, k, v);
-    try { await A.h('/config', agent, { method: 'PUT', body: { config: C } }); A.toast(msg || `Saved for ${A.agentName(agent)}`); }
-    catch (e) { set(C, k, prev); A.toast(e.message, 'neg'); }
+    const ag = agent, prev = get(C, k); set(C, k, v);
+    try { await put(ag, c => set(c, k, v)); A.toast(msg || `Saved for ${A.agentName(ag)}`); }
+    catch (e) { if (ag === agent) set(C, k, prev); A.toast(e.message, 'neg'); }
     draw();
   };
   el.addEventListener('click', async e => {
@@ -188,8 +196,7 @@ export async function render(A, r, el) {
     if (t.closest('#s-reset')) {
       const gd = fields().filter(f => f.group === cat && differs(f));
       if (!await A.confirm({ title: `Reset ${gd.length === 1 ? 'one setting' : wordsLow(gd.length) + ' settings'} in ${cat}?`, body: `They go back to the engine’s default for ${A.agentName(agent)}`, yes: 'Reset', no: 'Keep', danger: false })) return;
-      const prev = structuredClone(C); gd.forEach(f => set(C, f.k, structuredClone(get(DEF, f.k))));
-      try { await A.h('/config', agent, { method: 'PUT', body: { config: C } }); A.toast('Reset to the engine’s default'); } catch (x) { C = prev; A.toast(x.message, 'neg'); }
+      try { await put(agent, c => gd.forEach(f => set(c, f.k, structuredClone(get(DEF, f.k))))); A.toast('Reset to the engine’s default'); } catch (x) { A.toast(x.message, 'neg'); }
       return draw();
     }
     const ia = t.closest('[data-inst]'); if (ia) return install(A, ia, I, load);
@@ -200,7 +207,7 @@ export async function render(A, r, el) {
     const x = e.target.closest('[data-k]'); if (!x || x.classList.contains('sw')) return;
     let v = x.value; if (x.dataset.t === 'num') { if (v.trim() === '') v = null; else if (!isFinite(+v)) return A.toast('Use a number', 'neg'); else v = +v; }
     if (x.dataset.t === 'list') v = v.split('\n').map(s => s.trim()).filter(Boolean);
-    clearTimeout(saveT); saveT = setTimeout(() => save(x.dataset.k, v), 50);
+    save(x.dataset.k, v);
   });
   wireMenus(A, el, (n, b) => {
     if (n === 'agent') return A.agents.map(a => ({ label: A.agentName(a), av: A.av(a, 20), on: a === agent, run: () => { agent = a; sessionStorage.setItem('aq3-set-agent', a); load(); } }));

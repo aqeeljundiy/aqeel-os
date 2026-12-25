@@ -1,7 +1,7 @@
 // /v2 (13 Nov 2026): the same app with the v2 layer. Since 14 Nov 2026 (owner: "so make v2 the new UI") every address
 // gets it and the first version is kept, as it was, at /v1. node --test scripts/v2-page.test.mjs
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
-import {isV2,isV1,v2Html,appPage} from '../app/v2-page.mjs';
+import {isV2,isV1,isOld,v2Html,appPage,v3For} from '../app/v2-page.mjs';
 const read=f=>readFileSync(new URL('../'+f,import.meta.url),'utf8');
 const index=read('app/index.html');
 
@@ -18,15 +18,15 @@ test('the v2 page is the app page plus the three v2 files, in the right places',
  // nothing of the app is dropped: every script and stylesheet of / is still there
  for(const m of index.matchAll(/(?:src|href)="(\/app\/[\w.-]+\.(?:js|css))"/g))if(m[1]!=='/app/theme-boot.js')assert.ok(h.includes(m[1]),m[1])});
 
-test('v2 is the UI at / and every address; /v1 is the first version, exactly as it was',()=>{
+test('the classic design is whole at /old and /v2; /v1 is the first version, exactly as it was',()=>{
  assert.ok(!/v2(\.css|\.js|-boot)/.test(index),'index.html itself stays the first version');
  assert.match(read('app/server.mjs'),/appPage\(await readFile\(path\.join\(root,'app','index\.html'\),'utf8'\),p,BUILD\)/);
  for(const p of ['/v1','/v1/'])assert.equal(isV1(p),true,p);for(const p of ['/','/v2','/v1x','/chat','/V1'])assert.equal(isV1(p),false,p);
- for(const p of ['/','/v2','/chat/abc','/reset'])assert.ok(appPage(index,p,'B1').includes('/app/v2.js?v=B1'),p+' has no v2 layer');
+ for(const p of ['/old','/old/','/v2'])assert.ok(appPage(index,p,'B1').includes('/app/v2.js?v=B1'),p+' has no v2 layer');
  const one=appPage(index,'/v1','B1');
  assert.ok(!/v2(\.css|\.js|-boot)|admin-kit/.test(one),'/v1 got a v2 file');
  assert.ok(one.includes('/app/theme-boot.js?v=B1')&&one.includes('<meta name="build" content="B1">'));
- assert.match(read('app/v2.js'),/a\.href='\/v1'\+location\.hash/,'the v2 mark leads to the first version')});
+ assert.match(read('app/v2.js'),/a\.href='\/'\+location\.hash/,'the mark leads to the new design')});
 
 test('v2Html refuses an index.html that lost its anchors (it would serve v1 as /v2 without saying so)',()=>{
  assert.throws(()=>v2Html('<html></html>'),/no longer has the lines/)});
@@ -47,11 +47,11 @@ test('motion in the v2 layer uses the app timing tokens and honours reduce motio
  assert.match(read('app/v2.js'),/prefers-reduced-motion: reduce/)});
 
 // the admin kit on /v2 (owner, 14 Nov 2026: "make aqeelOS with the adminkit ui ... improving the UI, not a redesign")
-test('/v2 loads the admin kit and aqeelOS theme for it, in order; / loads neither',()=>{
+test('/v2 loads the admin kit and aqeelOS theme for it, in order; /v1 loads neither',()=>{
  const h=v2Html(index),at=s=>h.indexOf(s);
  assert.ok(at('/app/pwa.css')<at('/app/vendor/admin-kit/admin-kit.css')&&at('/app/vendor/admin-kit/admin-kit.css')<at('/app/v2-theme.css')&&at('/app/v2-theme.css')<at('/app/v2.css'),'kit css, then the theme, then v2.css');
  assert.ok(at('/app/unified-lists.js')<at('/app/vendor/admin-kit/admin-kit.js')&&at('/app/vendor/admin-kit/admin-kit.js')<at('/app/v2.js'),'kit script after the app scripts, before v2.js');
- assert.ok(!/admin-kit|v2-theme/.test(appPage(index,'/v1','B1')),'/v1 got a kit file');assert.ok(/admin-kit/.test(appPage(index,'/','B1')),'/ has no kit');
+ assert.ok(!/admin-kit|v2-theme/.test(appPage(index,'/v1','B1')),'/v1 got a kit file');assert.ok(/admin-kit/.test(appPage(index,'/old','B1')),'/old has no kit');
  assert.throws(()=>v2Html(index.replace('<script src="/app/boot.js"></script>','')),/no longer has the lines/)});
 
 test('the kit copy is the released kit, byte for byte (never edited here: change aqeel-admin-kit and re-install)',async()=>{
@@ -118,11 +118,23 @@ test('Code inside aqeelOS: a folded conversation is its 56px strip, without butt
  assert.match(c,/body\.embed \.studio\.chat-folded\{grid-template-columns:56px 1px minmax\(280px,1fr\)\}/);
  assert.match(c,/\.chat-folded \.panel-heading>#team-btn,\.chat-folded \.panel-heading>#publish-btn/)});
 
-test('/v3 is the new front end in app/v3/, its own page; every other address keeps the app page',async()=>{
- const {v3For}=await import('../app/v2-page.mjs');
- for(const p of ['/','/v2','/v1','/v3x','/app/v3/app.js','/V3'])assert.equal(await v3For(p,'B1'),null,p);
+// 25 Dec 2026 (owner: "make the v3 our main UI now"): the new design is the app at / and every address but the old ones
+test('/ and every other address open the new design; only /old, /v2 and /v1 keep the old ones',async()=>{
+ for(const p of ['/old','/old/','/v2','/v2/','/v1','/v1/']){assert.equal(isOld(p),true,p);assert.equal(await v3For(p,'B1'),null,p)}
+ const h=await v3For('/','B1');for(const p of ['/v3','/v3/','/chat/abc','/reset','/older','/OLD'])assert.equal(await v3For(p,'B1'),h,p);
  assert.match(read('app/server.mjs'),/const html=await v3For\(p,BUILD\)\?\?appPage\(await readFile\(path\.join\(root,'app','index\.html'\),'utf8'\),p,BUILD\);/);
- const h=await v3For('/v3','B1');assert.equal(await v3For('/v3/','B1'),h);
  // the build is in the path since 21 Dec 2026 (Cloudflare kept round 4's pages/chat.js under round 5's app.js?v=): see v3-build-paths.test.mjs
  assert.ok(h.includes('/app/v3/_b/B1/app.js"')&&h.includes('/app/v3/_b/B1/aqeelos.css"')&&h.includes('<meta name="build" content="B1">'));
- assert.ok(!/\/app\/(core|chat|pages|boot)\.js/.test(h),'/v3 loads none of the first front end')});
+ assert.ok(!/\/app\/(core|chat|pages|boot)\.js/.test(h),'the new design loads none of the first front end');
+ // its own links: the way back opens /old on the same page, a finished invite or reset stays at the main address
+ assert.match(read('app/v3/app.js'),/label: 'Open the classic aqeelOS', icon: 'external', href: '\/old' \+ location\.hash/);
+ for(const f of ['app/v3/app.js','app/v3/signin.js','app/v3/pages/chat-screen.js'])assert.ok(!/'\/v3[/#']/.test(read(f)),f+' still sends people to /v3');
+ // signing in on the old design stays on the old design
+ for(const f of ['app/account-setup.js','app/people.js'])assert.ok(!read(f).includes("'','/#/chat'"),f)});
+
+test('a private Live app gets its visitor back after the sign-in on the new design',()=>{
+ const a=read('app/v3/app.js'),re=/liveOk = n => (\/.*?\/)\.test/.exec(a)?.[1];assert.ok(re);
+ const ok=new Function('n','return '+re+'.test(n)');const sent=/'\/\?live_next='\+encodeURIComponent\('(\/live-login\?to=)'/.exec(read('app/live.mjs'));assert.ok(sent,'the address live.mjs sends people to');
+ assert.ok(ok(sent[1]+encodeURIComponent('https://app.example.test/x')));
+ for(const bad of ['https://evil.test','//evil.test','/live-login?to=http%3A%2F%2Fx','/live-login?to=javascript%3A1'])assert.ok(!ok(bad),bad);
+ assert.match(a,/if \(backToLive\(\)\) return;/)});

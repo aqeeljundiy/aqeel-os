@@ -42,6 +42,13 @@
 .ch-qr-img { width: 192px; height: 192px; flex: none; display: grid; place-items: center; padding: 8px; border-radius: var(--r-btn); box-shadow: 0 0 0 1px var(--ring); }
 .ch-qr-img img { width: 176px; height: 176px; display: block; image-rendering: pixelated; }
 .ch-qr-img .sk-lines { width: 100%; }
+/* a number that works already: a plain row, no frame for a code and no steps for one */
+.ch-works { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: 100%; }
+.ch-works .two { flex: 1 1 160px; }
+.ch-qr[data-state="connected"] { flex-direction: column; gap: 0; }
+.ch-qr[data-state="connected"] .ch-qr-box { width: 100%; }
+.ch-qr[data-state="connected"] .ch-qr-img { width: 100%; height: auto; padding: 0; box-shadow: none; }
+.ch-form:has(.ch-qr[data-state="connected"]) .seg, .ch-qr[data-state="connected"] > :not(.ch-qr-box), .ch-qr[data-state="connected"] .ch-qr-t { display: none; }
 .ch-qr-img .ch-err { margin: 0; flex-direction: column; text-align: center; }
 .ch-linked { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--pos); font-size: 13px; }
 .ch-done { max-width: 560px; }

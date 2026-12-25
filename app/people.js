@@ -66,7 +66,7 @@ async function inviteView(root,code){
  f.onsubmit=async e=>{e.preventDefault();const err=$('#err'),b=f.querySelector('button');b.disabled=true;
   try{const r=await fetch('/auth/accept',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code,name:$('#ivN').value.trim(),email:$('#ivE').value.trim(),password:$('#ivP').value})});const d=await r.json().catch(()=>({}));
    if(!r.ok){err.textContent=d.error||'That did not work.';f.classList.remove('shake');void f.offsetWidth;f.classList.add('shake');return}
-   S.signedIn=true;history.replaceState(null,'','/#/chat');await boot()}finally{b.disabled=false}}}
+   S.signedIn=true;history.replaceState(null,'',location.pathname+'#/chat');await boot()}finally{b.disabled=false}}}
 
 /* ---------- People page (System › People) ---------- */
 PAGES.people=async(p,el)=>{const gone=pageTok(el);

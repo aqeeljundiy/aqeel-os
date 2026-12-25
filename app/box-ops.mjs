@@ -80,9 +80,13 @@ export const AWAKE_WHY='stays awake: uses its own AdsPower profile';
 // The rule (13 Nov 2026): waking an AdsPower profile is slow and signs its sessions out, so an agent that uses AdsPower is never put to
 // sleep by the clock. Its screen defaults to the desktop with no sleep; only an explicit setting for that agent (agents.<name>.sleep_minutes
 // or screen_mode in the file) changes either. The install-wide default does not count as explicit. The wake proxy still listens for it.
+// On demand (25 Dec 2026): an agent whose line says "adspower":"on_demand" uses AdsPower only now and then. Its AdsPower rests when
+// unused (agent-adspower.mjs), so its screen may sleep after ON_DEMAND_SLEEP minutes; while AdsPower runs the root script still keeps
+// it awake. Its cap and desktop stay as they are: another cap would restart its Chrome.
+export const ON_DEMAND_SLEEP=30,onDemand=(a,cfg)=>cfg?.agents?.[a]?.adspower==='on_demand';
 export function limitRule(a,cfg={},keep=()=>false,own=()=>false){const d={...LIMIT_DEFAULTS,...(cfg?.default||{})},o=cfg?.agents?.[a]||{},k=keep(a),w=own(a),big=k||w;
  const gb=Number(o.memory_cap_gb??(big?Math.max(8,Number(d.memory_cap_gb)||0):d.memory_cap_gb));
- const min=Math.max(0,Math.round((k?0:Number(o.sleep_minutes??(w?0:d.sleep_minutes)))||0)),mode=String(o.screen_mode??(w?'desktop':d.screen_mode))==='desktop'?'desktop':'lean';
+ const min=Math.max(0,Math.round((k?0:Number(o.sleep_minutes??(w?(onDemand(a,cfg)?ON_DEMAND_SLEEP:0):d.sleep_minutes)))||0)),mode=String(o.screen_mode??(w?'desktop':d.screen_mode))==='desktop'?'desktop':'lean';
  return {gb,min,mode,why:big&&min===0?AWAKE_WHY:''}}
 export function limitLines(agents,cfg={},keep=()=>false,own=()=>false){
  return agents.filter(a=>NAME.test(a)).map(a=>{const r=limitRule(a,cfg,keep,own);return a+' '+Math.max(0,Math.round((r.gb||0)*1024))+' '+r.min+' '+r.mode}).join('\n')+(agents.length?'\n':'')}

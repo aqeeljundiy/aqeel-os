@@ -51,7 +51,7 @@ function actions(x) {
   if (k === 'report') return [retry(true)];
   if (k === 'accounts') { const id = x.data?.account; return id ? [['Keep It', async () => { await post('/connected-accounts/approve', { id }); await done(); A.toast('Kept. It shows under Connections.'); }, true], ['Disconnect', async () => { if (!await A.confirm({ title: 'Disconnect ' + (x.data.label || 'this login') + '?', body: 'Every agent loses it at once. To use it again, someone has to sign in again.', yes: 'Disconnect', no: 'Keep' })) return 'kept'; await post('/connected-accounts/disconnect', { id }); await done(); A.toast('Disconnected'); }, false]] : [['Open Connections', away('#/abilities/logins'), true]]; }
   if (k === 'apps') return [['Open Apps', away('#/abilities/mcp'), true]];
-  if (k === 'channel') { const c = x.channel || {}; return [[c.id === 'whatsapp' && c.needs_link ? 'Link WhatsApp Again' : 'Reconnect It', c.id === 'whatsapp' && c.needs_link ? away('#/channels/channels') : async () => { await post('/channels/reconnect', { agent: c.agent, platform: String(c.id).split('-')[0] }); A.toast('Reconnecting'); }, true]]; }
+  if (k === 'channel') { const c = x.channel || {}; return [[c.id === 'whatsapp' && c.needs_link ? 'Link WhatsApp Again' : 'Reconnect It', c.id === 'whatsapp' && c.needs_link ? away('#/channels/channels/add/whatsapp/' + encodeURIComponent(String(c.agent || 'default').split('--')[0])) : async () => { await post('/channels/reconnect', { agent: c.agent, platform: String(c.id).split('-')[0] }); A.toast('Reconnecting'); }, true]]; }
   if (k === 'estop') return [['Lift the Stop', async () => { await post('/engine/resume', {}); A.toast('Lifted. The agents take new work again.'); }, true]];
   if (k === 'budget') return [['Open Usage', away('#/system/usage'), true]];
   if (k === 'repeat') return [['Open the Post', () => { const u = x.data?.post || (/https:\/\/\S+?(?=\.?\s|$)/.exec(x.text || '') || [])[0]; if (u) window.open(u, '_blank', 'noopener'); }, true], ['I Deleted It', done, false]];
@@ -70,7 +70,7 @@ function needAct(a, x) {
     case 'google': return away('#/abilities/logins')();
     case 'screen': return away(A.href('chat', a.agent || x.agent || 'default'))();
     case 'copy': return navigator.clipboard.writeText(a.cmd).then(() => A.toast('Copied. Run it on the AI box, then press Check Again.'));
-    case 'go': return away('#' + String(a.to || '/system/health').replace(/^#?\/?/, '/'))();
+    case 'go': return away('#' + (a.tab?.[1] === 'Apps' ? '/abilities/mcp' : String(a.to || '/system/health').replace(/^#?\/?/, '/')))();
     case 'unlist-account': return A.confirm({ title: 'Take ' + a.name + ' out of the priority list?', body: 'Agents stop trying it. It stays on Models, where you can put it back.', yes: 'Take It Out', no: 'Keep', danger: false }).then(ok => ok ? post('/accounts/unlist', { key: a.key }).then(() => A.toast(a.name + ' is out of the priority list')) : 'kept');
     case 'remove-app': return A.confirm({ title: 'Remove ' + (a.app || a.name) + ' from ' + A.agentName(a.agent) + '?', body: 'That agent stops trying to use it. Nothing else changes.', yes: 'Remove', no: 'Keep' }).then(ok => ok ? A.h('/mcp/servers/' + encodeURIComponent(a.name), a.agent, { method: 'DELETE' }).then(() => A.toast((a.app || a.name) + ' is removed')) : 'kept');
     case 'recheck': return post('/health/issues/retry', { id: x.id }).then(() => A.toast('Checking it again'));
@@ -284,10 +284,10 @@ async function checkBanners() {
   if (!A.isAdmin()) return;
   const out = [];
   // agents that stopped answering (the engine's own list)
-  const profs = await A.h('/profiles').catch(() => null);
+  const [profs, pz] = await Promise.all([A.h('/profiles').catch(() => null), A.ui('/agents/paused').then(j => j?.paused || [], () => [])]);   // an agent a person paused is no alarm
   if (profs && Array.isArray(profs.profiles) && profs.profiles.length > 1) {
     A.profiles = profs.profiles;
-    const off = profs.profiles.filter(p => p.gateway_running === false), on = profs.profiles.filter(p => p.gateway_running !== false);
+    const off = profs.profiles.filter(p => p.gateway_running === false && !pz.includes(p.name)), on = profs.profiles.filter(p => p.gateway_running !== false);
     A._boxN = off.length; A.setCount('box', off.length, true); A.setCount('box/running', off.length, true);
     // round 2: the badge counts what the AI box pages call "needs you" (a channel offline, could not start), so the menu
     // says 2 when Overview says "two agents need you"

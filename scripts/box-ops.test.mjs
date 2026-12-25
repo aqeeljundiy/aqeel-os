@@ -145,6 +145,13 @@ test('limits: an agent with its own AdsPower on its own user gets 8 GB without a
  assert.equal(await ops.writeLimits(),['continue-threads 8192 0 desktop','sesa 4096 15 lean',''].join(NL))});
 
 // 13 Nov 2026: an agent on its own AdsPower profile is never put to sleep by the clock: desktop, no sleep, unless the owner set it for that agent
+test('limits: AdsPower on demand: the screen may sleep after 30 min, cap and desktop stay; everybody else keeps the rule',()=>{
+ const own=a=>a==='thr'||a==='oth',cfg={agents:{thr:{adspower:'on_demand'}}};
+ assert.deepEqual(limitRule('thr',cfg,()=>false,own),{gb:8,min:30,mode:'desktop',why:''});
+ assert.equal(limitRule('oth',cfg,()=>false,own).min,0);assert.equal(limitRule('oth',cfg,()=>false,own).gb,8);
+ assert.equal(limitRule('thr',{agents:{thr:{adspower:'on_demand',sleep_minutes:0}}},()=>false,own).min,0);   // its own setting wins
+ assert.equal(limitRule('thr',cfg,()=>true,own).min,0);   // on the engine's screen while AdsPower runs: awake
+ assert.equal(limitRule('new',{agents:{new:{adspower:'on_demand'}}}).min,15)});
 test('limits: an AdsPower agent defaults to desktop with no sleep; an explicit setting for that agent wins; the reason is shown',()=>{
  const own=a=>a==='ads',NL='\n';
  assert.equal(limitLines(['ads','plain'],{default:{sleep_minutes:15,screen_mode:'lean'}},()=>false,own),['ads 8192 0 desktop','plain 4096 15 lean',''].join(NL),'the install default does not reach it');

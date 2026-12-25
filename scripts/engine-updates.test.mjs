@@ -96,3 +96,13 @@ test('owner message',()=>{const t=at('2026-10-27T01:40:00');
  assert.equal(ownerText({kind:'updated',at:t,to:'0.22.6'},TZ),'Updated the engine to v0.22.6 at 01:40, all checks passed.');
  assert.equal(ownerText({kind:'skipped',at:t,to:'v0.22.6',reason:'someone sent a message 5 min before'},TZ),'Skipped the engine update to v0.22.6: someone sent a message 5 min before.');
  assert.match(ownerText({kind:'rolled-back',at:t,from:'0.22.5',problems:['whatsapp did not reconnect'],after:[]},TZ),/^Rolled back: whatsapp did not reconnect\. The engine is on v0\.22\.5 again, and the checks pass\.$/)});
+
+test('Update tonight is one night: skipped, it is off again and the message says so; the automatic nights keep trying',async()=>{
+ const {createEngineUpdates}=await import('../app/engine-updates.mjs');const {mkdtemp,writeFile,readFile,rm}=await import('node:fs/promises');const {tmpdir}=await import('node:os');const path=(await import('node:path')).default;
+ for(const [mode,tonight] of [['ask',true],['adaptive',false]]){const D=await mkdtemp(path.join(tmpdir(),'eu-'));try{
+  const h=(new Date().getUTCHours()+12)%24,win={start:h,end:(h+2)%24,label:'x',at:Date.now(),tz:'UTC'};   // the quiet hours are 12 hours away
+  await writeFile(path.join(D,'engine-updates.json'),JSON.stringify({mode,tonight,win,log:[],night:{key:'2026-12-24',why:{reason:'a schedule is due at 05:02',to:'v0.23.6',ready:true,manual:tonight}}}));
+  const u=createEngineUpdates({DATA:D,HERMES_HOME:D,LIVE:false,dash:async()=>({}),busy:()=>0,readConfig:async()=>({timezone:'UTC'}),python:async()=>'',tellOwner:async()=>{}});
+  await u.tick();const st=await u.status(),kept=JSON.parse(await readFile(path.join(D,'engine-updates.json'),'utf8'));
+  assert.equal(st.tonight,false);assert.equal(kept.tonight,false);assert.equal(st.mode,mode);assert.equal(st.log.length,1);assert.equal(st.log[0].kind,'skipped');
+  assert.equal(/Update tonight is off again/.test(ownerText(st.log[0],'UTC')),tonight)}finally{await rm(D,{recursive:true,force:true})}}});

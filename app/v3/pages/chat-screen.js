@@ -110,7 +110,7 @@ function screenPanel(A, o) {
     const a = b.dataset.s;
     if (a === 'close') o.onClose();
     else if (a === 'copy') { if (frame?.url) copy(A, frame.url, 'Copied the page address'); }
-    else if (a === 'pop') window.open(src === 'box' ? vncSrc(o.agent, false) : '/v3/' + location.hash, '_blank', 'noopener');
+    else if (a === 'pop') window.open(src === 'box' ? vncSrc(o.agent, false) : '/' + location.hash, '_blank', 'noopener');
     else if (a === 'on') { await A.act(b, () => A.ui('/screens/' + encodeURIComponent(o.agent) + '/start', { body: {} })); boxAt = 0; boxRefresh(); }
     else if (a === 'take') { control = true; drawHead(); drawBox(); }
     else if (a === 'done') { control = false; drawHead(); drawBox(); }

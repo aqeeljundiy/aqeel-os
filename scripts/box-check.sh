@@ -5,8 +5,10 @@
 #   what runs at a deploy: every script parses, no browser script clashes (check-globals), and the engine update check (engine-sim.sh).
 #   Not at a deploy any more: the test copy (port 4402) and the four browser checks (pages, fast switching, buttons and tabs, My browser).
 #   FULL_CHECK=1        runs them at the deploy too, as before (for a person who wants them before going live).
-#   BROWSER_ONLY=1     runs only those four, on the test copy; app/browser-checks.mjs does that once a night in the maintenance window
+#   BROWSER_ONLY=1     runs only the browser checks, on the test copy; app/browser-checks.mjs does that once a night in the maintenance window
 #                      and reports a failure on Health, it never undoes a deploy.
+#   Since 25 Dec 2026 the new design is the app (/) and the first check opens every page of it at desk and phone width (2 to 3 minutes). The
+#   three long checks of the classic design (/old: pages, fast switching, buttons and tabs, about 25 minutes) run only with OLD_CHECKS=1.
 # The auto-undo after a failed live test (box-live.sh) is not part of this script and is unchanged.
 set -e
 FULL=${FULL_CHECK:-0}; BO=${BROWSER_ONLY:-0}; HEAVY=0; { [ "$FULL" = 1 ] || [ "$BO" = 1 ]; } && HEAVY=1
@@ -57,7 +59,12 @@ again(){ echo "  · $1 missed once; trying again ($(printf '%s' "$2" | tr '\n' '
 # 5/5 the engine update check (ENG-3, scripts/engine-sim.sh) needs no test copy: it runs alongside the others, under /tmp
 ES=/tmp/aq-engsim-$$.out; [ "$BO" = 1 ] || { nice -n 10 bash scripts/engine-sim.sh /tmp/aq-stage > $ES 2>&1 & ESP=$!; }
 if [ "$HEAVY" = 1 ]; then
-echo "· 1/5 pages"
+echo "· 1/5 every page, at desk and phone width"
+vpages(){ local o; o=$(ONCE=1 BASE=http://127.0.0.1:4402 PWFILE=$D/pw timeout 900 nice -n 5 node scripts/v3-page-check.mjs 2>&1); echo "${o:-it ran out of time (15 minutes) before it finished}"; }
+v=$(vpages); echo "$v" | grep -q '^✓' || { again "the page check" "$v"; v=$(vpages); }
+echo "$v" | grep -q '^✓' || { echo "✗ a page has a problem (twice): $(echo "$v" | tr '\n' ' ' | cut -c1-600)"; exit 1; }
+echo "  $v" | head -1
+if [ "${OLD_CHECKS:-0}" != 1 ]; then echo "· 2/5 and 3/5 the classic design at /old: skipped (OLD_CHECKS=1 runs them)"; else
 pages(){ BASE=http://127.0.0.1:4402 PWFILE=$D/pw OUT=/tmp/aud-check timeout 400 node scripts/pages-check.mjs 2>&1 | tail -1; }
 r=$(pages); echo "$r" | grep -q '"errors":\[\]' || { again pages "$r"; r=$(pages); }
 echo "$r" | grep -q '"errors":\[\]' || { echo "✗ a page did not load: $(echo "$r" | grep -o '"errors":.*' | cut -c1-600)"; exit 1; }   # the errors, not the timings that hid them (19 Nov)
@@ -67,7 +74,7 @@ echo "$r" | grep -q '"errors":\[\]' || { echo "✗ a page did not load: $(echo "
 if [ "${FLICKER_CHECK:-1}" = 0 ]; then echo "· 2/5 fast page switching: skipped (FLICKER_CHECK=0)"; else
 echo "· 2/5 fast page switching and flicker (replays, jumps, pictures loading again, the bell, pop-ups, the shell drawn again, pages that move while they load)"
 # a sweep stopped at its limit prints nothing (8 Dec 2026: "found problems (twice):" with no reason, while the dashboard restarted every 10 min)
-sweep(){ local o; o=$(timeout 840 node scripts/shot.mjs /tmp/sweep.png "#/chat" "" "" 1280 900 "$(cat scripts/sweep.js)" 2>&1 | head -1); echo "${o:-it ran out of time (14 minutes) before it finished}"; }
+sweep(){ local o; o=$(timeout 840 node scripts/shot.mjs /tmp/sweep.png "old#/chat" "" "" 1280 900 "$(cat scripts/sweep.js)" 2>&1 | head -1); echo "${o:-it ran out of time (14 minutes) before it finished}"; }
 s=$(sweep); echo "$s" | grep -q '\\"bad\\":0' || { again "fast page switching" "$s"; s=$(sweep); }
 echo "$s" | grep -q '\\"bad\\":0' || { echo "✗ fast page switching found problems (twice): $(echo "$s" | tr '\n' ' ' | cut -c1-280)"; exit 1; }   # on the ✗ line: the Health item keeps only ✗ lines and showed no reason
 # slow is not a flicker, but it is said: the pages that took over 6 s to settle (Stage.hard: the longest anyone looks at the ring)
@@ -79,6 +86,7 @@ echo "· 3/5 every page keeps its buttons and tabs (owner and team member, All a
 controls(){ local o; o=$(CONTROLS_LOCAL=$HOME/apps/hermes-ui-data/controls-seen.json timeout 900 node scripts/controls-check.mjs 2>&1 | tail -1); echo "${o:-it ran out of time (15 minutes) before it finished}"; }
 c=$(controls); echo "$c" | grep -qF '"missing":[]' || { again "the button check" "$c"; c=$(controls); }
 echo "$c" | grep -qF '"missing":[]' || { echo "✗ a page lost a button or tab (twice): $c" | cut -c1-900; echo "  (on purpose? node scripts/controls-check.mjs --save on the test copy, then commit scripts/controls-baseline.json)"; exit 1; }
+fi   # OLD_CHECKS
 if [ "$MB" = 0 ]; then echo "· 4/5 my browser: skipped (MB_CHECK=0)"; else
 echo "· 4/5 my browser (reports only: it rests on the test agent's choices)"
 m=$(timeout 480 node scripts/mybrowser-check.mjs 2>&1 | tail -1); echo "$m" | grep -q '7/7' || { again "my browser" "$m"; m=$(timeout 480 node scripts/mybrowser-check.mjs 2>&1 | tail -1); }

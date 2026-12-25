@@ -12,7 +12,7 @@ try{
  const cdp=(method,params={})=>new Promise(r=>{const i=++id;wait.set(i,r);ws.send(JSON.stringify({id:i,method,params}))});
  await cdp('Network.enable');await cdp('Network.setCookie',{name:cn,value:cv,domain:new URL(BASE).hostname,path:'/'});
  const ev=async js=>(await cdp('Runtime.evaluate',{expression:js,awaitPromise:true,returnByValue:true})).result?.result?.value;
- await cdp('Page.navigate',{url:BASE+'/#/chat'});await sleep(4000);
+ await cdp('Page.navigate',{url:BASE+'/old#/chat'});await sleep(4000);
  const routes=await ev(`(()=>{const out=['/chat'];for(const s of SECTIONS)for(const p of s.pages||[])out.push('/'+s.id+'/'+p.id);return out})()`)||[];
  const scan=`(()=>{const re=new RegExp(${JSON.stringify(pat)},'i'),hits=new Set();const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
   for(let n;(n=w.nextNode());){const v=n.nodeValue;if(re.test(v)&&!n.parentElement.closest('pre,code,.thread'))hits.add(v.trim().slice(0,120))}

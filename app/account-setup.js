@@ -10,7 +10,7 @@ const Acct={
  // runs a form: the button is busy while it works, an error shakes the card and says why
  form(f,run){f.onsubmit=async e=>{e.preventDefault();const err=f.querySelector('.err'),b=f.querySelector('button.primary');err.textContent='';b.disabled=true;b.classList.add('is-busy');
   try{await run()}catch(x){err.textContent=x.status?x.message:'Could not reach '+Brand.name+'. Check your connection and try again.';Acct.shake(f)}finally{if(b.isConnected){b.disabled=false;b.classList.remove('is-busy')}}}},
- signedIn(){S.signedIn=true;history.replaceState(null,'','/#/chat');boot()},
+ signedIn(){S.signedIn=true;history.replaceState(null,'',location.pathname+'#/chat');boot()},
  pw(id,label='Password',ph='At least 8 characters',auto='new-password'){return `<label for="${id}">${label}</label><div class="pw-wrap"><input id="${id}" type="password" autocomplete="${auto}" placeholder="${ph}" minlength="8"><button type="button" class="ghost icon pw-eye" data-eye="${id}" aria-label="Show password" title="Show password">${icon('eye',16)}</button></div>`},
  eyes(f){f.querySelectorAll('[data-eye]').forEach(b=>b.onclick=()=>{const i=f.querySelector('#'+b.dataset.eye);const show=i.type==='password';i.type=show?'text':'password';b.setAttribute('aria-label',show?'Hide password':'Show password');b.title=b.getAttribute('aria-label');i.focus()})},
 
