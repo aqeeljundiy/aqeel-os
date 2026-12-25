@@ -11,6 +11,7 @@ import { esc, ago, plural, initials, toneOf, listWords, words, alone } from './f
 import { empty, skLines, tag, toggle, field, codeBoxes, wireCode, steps as stepList, banner } from './ui.js';
 import { needWords, waitingChats, choiceOf, askedIn, YES } from './pages/chat-bell.js';
 import { accountHref, loginHref, low } from './pages/needs.js';
+import { designActs, stepsOf, needActs, otherAnswer, placeHref, whyLines } from './pages/repairs.js';
 import { agentTags } from './pages/chat-agents.js';
 
 let A, $, emojis = null, noBoard = false;   // noBoard: the task board plugin is not installed, so it is not asked again
@@ -21,30 +22,38 @@ const poll = (name, fn, every, first = 1500) => {
 };
 
 // ---------------------------------------------------------------- what needs a person: actions per kind (old bottlenecks.js)
-const KIND_IC = { cadence: 'calendar', design: 'calendar', budget: 'pulse', estop: 'pause', conflict: 'warn', instructions: 'doc', access: 'lock', signin: 'key', account: 'key', schedule: 'calendar', invite: 'applicants', report: 'warn', down: 'pulse', update: 'refresh', ticket: 'note', channel: 'chat', system: 'settings', question: 'sparkle', accounts: 'key', apps: 'link', kirimdev: 'phone', group: 'users', stopped: 'calendar', repeat: 'chat', alerts: 'bell', google_api: 'globe', github_token: 'key' };
+const KIND_IC = { cadence: 'calendar', design: 'calendar', budget: 'pulse', estop: 'pause', conflict: 'warn', instructions: 'doc', access: 'lock', signin: 'key', account: 'key', schedule: 'calendar', invite: 'applicants', report: 'warn', down: 'pulse', update: 'refresh', ticket: 'note', channel: 'chat', system: 'settings', question: 'sparkle', accounts: 'key', apps: 'link', kirimdev: 'phone', group: 'users', stopped: 'calendar', repeat: 'chat', alerts: 'bell', wagroup: 'users', dropped: 'chat', handoff: 'chat', customer: 'chat', comment: 'chat', unanswered: 'chat', twice: 'pulse', skill: 'note', google_api: 'globe', github_token: 'key' };
 const KIND_TONE = { estop: 'neg', report: 'neg', down: 'neg', budget: 'cau', conflict: 'cau', account: 'cau', signin: 'cau', question: 'blue', access: 'blue', invite: 'blue', ticket: 'blue' };
 const post = (path, body) => A.ui(path, { body: body || {} });
 const away = href => () => { A.closeDrawer(); A.go(href); return 'away'; };
 
-// [label, run, primary, {step, say, done}]; run returns 'away' when it left the page, 'field' when it opened words
+// one item about several schedules: each schedule stands on its own line with its own buttons (25 Dec 2026: the name after each button, five in a row, could not be read)
+const perJob = (x, j) => (x.jobs.length > 1 ? { job: String(j.name || '').replace(/^\[[^\]]*\]\s*/, '') || 'A schedule', id: j.job } : null);
+// [label, run, primary, {step, say, done} or {job, id}]; run returns 'away' when it left the page, 'field' when it opened words
 function actions(x) {
   const ids = [x.id, ...(x.also || [])];
   const done = () => Promise.all(ids.map(id => post('/bottlenecks/done', { id })));
   const remind = () => Promise.all(ids.map(id => post('/bottlenecks/later', { id }))).then(() => A.toast('It comes back tomorrow'));
-  const short = n => { n = String(n || '').replace(/^\[[^\]]*\]\s*/, ''); return n.length <= 26 ? n : n.slice(0, 26).replace(/\s+\S*$/, ''); };
   const k = x.kind;
   if (k === 'question') return null;   // drawn as choices
   if (k === 'account') { const s = x.account?.state; return s === 'exhausted' || s === 'credit' ? [['Add an Account', away('#/models'), true]] : [s === 'rejected' ? ['Paste a New Key', away('#/models'), true] : ['Sign In Again', away(accountHref(A, x.account?.key)), true]]; }
   if (k === 'google_api') return [['Switch On the Google APIs', () => { if (x.data?.link) window.open(x.data.link, '_blank', 'noopener'); }, true]];
   if (k === 'github_token') return [['Paste the Token', c => wordsField(c, { ph: 'github_pat_', go: 'Save', secret: true }, async v => { await post('/health/fixer-token', { token: v }); A.toast('Saved. The fixer opens its pull requests.'); }), true]];
-  const retry = first => ['Ask ' + (A.agentName(x.agent) || 'the agent') + ' to Retry', async () => { await done(); A.prompt_(x.agent, 'That should be fixed now: ' + needWords(x, A.agentName).title.replace(/\.$/, '') + '. Please try again.'); return 'away'; }, first, { btn: true }];
+  const retry = first => ['Ask ' + (A.agentName(x.agent) || 'the agent') + ' to Retry', async () => { await done(); A.prompt_(x.agent, 'That should be fixed now: ' + needWords(x, A.agentName).title.replace(/\.$/, '') + '. Please try again.', x.from?.chat); return 'away'; }, first, { btn: true }];
   // what repairs it comes first, then asking the agent to go on (board "Things Stuck", 23 Dec 2026: Ask to Retry stood alone)
-  if (x.acts?.length && ['report', 'alerts', 'apps'].includes(k)) return [...x.acts.map((a, i) => [a.label, () => needAct(a, x), i === 0, a.step ? { step: a.step, say: a.say, done: a.do === 'done' } : null]), ...(k === 'report' ? [retry(false)] : [])];
+  if (x.acts?.length && ['report', 'alerts', 'apps'].includes(k)) return [...needActs(x.acts, a => needAct(a, x)), ...(k === 'report' ? [retry(false)] : [])];
   if (k === 'instructions') return [['Read the Changes', away(A.href('agents', 'profiles', x.agent || 'default')), true]];
   if (k === 'signin') return [['Sign In Again', away(loginHref(A, x.signin?.name)), true]];
-  if (k === 'cadence') return (x.jobs || []).flatMap(j => { const n = x.jobs.length > 1 ? ', ' + short(j.name) : ''; return [...(j.suggest ? [['Add a Check' + n, async () => { await post('/run-gates/decide', { agent: x.agent, job: j.job, choice: 'check' }); A.toast('Check added'); }, true]] : []), ['Keep Every ' + j.every + ' Min' + n, async () => { await post('/run-gates/decide', { agent: x.agent, job: j.job, choice: 'keep' }); A.toast('Kept as it is'); }, !j.suggest]]; });
-  if (k === 'design') return (x.jobs || []).flatMap(j => { const n = x.jobs.length > 1 ? ', ' + short(j.name) : ''; return [...(j.mechanical ? [[(j.label || 'Apply It') + n, async () => { await post('/design-guard/decide', { agent: x.agent, job: j.job, choice: 'apply' }); A.toast('Done'); }, true]] : []), ['Keep as It Is' + n, async () => { await post('/design-guard/decide', { agent: x.agent, job: j.job, choice: 'keep' }); A.toast('Kept as it is'); }, !j.mechanical]]; });
-  if (k === 'conflict') return [...(x.sides || []).map(s => [s.label.slice(0, 48), async () => { await post('/conflicts/decide', { cid: x.cid, choice: s.key }); A.toast('Done. The other versions are removed.'); }, false]), ['Keep This One', null, false]].filter(a => a[1]);
+  if (k === 'cadence') return (x.jobs || []).flatMap(j => { const g = perJob(x, j); return [...(j.suggest ? [['Add a Check', async () => { await post('/run-gates/decide', { agent: x.agent, job: j.job, choice: 'check' }); A.toast('Check added'); }, true, g]] : []), ['Keep Every ' + j.every + ' Min', async () => { await post('/run-gates/decide', { agent: x.agent, job: j.job, choice: 'keep' }); A.toast('Kept as it is'); }, !j.suggest, g]]; });
+  // what a button cannot change here, the agent is asked to change: the words come from the server (design-guard.mjs askFor)
+  if (k === 'design') return (x.jobs || []).flatMap(j => designActs(j).map(([label, choice, main]) => [label, async () => {
+    const r = await post('/design-guard/decide', { agent: x.agent, job: j.job, choice });
+    if (choice === 'keep' || choice === 'apply') { A.toast(choice === 'keep' ? 'Kept as it is' : j.how === 'script' ? 'Done. It runs as a script now, with no AI' : 'Done. A check runs before each start now'); return; }
+    A.prompt_(r.agent || x.agent, r.ask); return 'away';
+  }, main, perJob(x, j)]));
+  // the sides stand in the item in full, each with its letter; none is preferred
+  if (k === 'conflict') return [...(x.sides || []).map((d, i) => ['Keep ' + letter(i), async () => { await post('/conflicts/decide', { cid: x.cid, choice: d.key }); A.toast('Done. The other versions are removed.'); }, false, { btn: true }]),
+    ['Something Else', c => wordsField(c, { rows: true, label: 'What should count instead', go: 'Choose' }, async v => { await post('/conflicts/decide', { cid: x.cid, ...otherAnswer(v) }); A.toast('Done. Your words count now.'); }), false]];
   if (k === 'access') return A.isAdmin() ? [['Allow', async () => { await post('/access/decide', { rid: x.rid, ok: true }); A.toast('Allowed. It is ready in about a minute.'); }, true], ['Decline', async () => { await post('/access/decide', { rid: x.rid, ok: false }); A.toast('Declined'); }, false]] : [];
   if (k === 'schedule') return [['Run Again', async () => { await A.h('/cron/jobs/' + encodeURIComponent(x.job.id) + '/trigger', x.agent, { method: 'POST', body: {} }); await done(); A.toast('Running again'); }, true], ['Open Schedules', away('#/automations/schedules'), false]];
   if (k === 'invite') return [['Make a New Link', async () => { const i = x.invite; const r = await post('/people/invite', { name: i.name, role: i.role, roleId: i.roleId, caps: i.caps, agents: i.agents, ownAgent: i.ownAgent }); await navigator.clipboard.writeText(location.origin + '/#invite/' + r.code).catch(() => {}); await done(); A.toast('A new link is copied. It works for 7 days.'); }, true]];
@@ -52,12 +61,13 @@ function actions(x) {
   if (k === 'accounts') { const id = x.data?.account; return id ? [['Keep It', async () => { await post('/connected-accounts/approve', { id }); await done(); A.toast('Kept. It shows under Connections.'); }, true], ['Disconnect', async () => { if (!await A.confirm({ title: 'Disconnect ' + (x.data.label || 'this login') + '?', body: 'Every agent loses it at once. To use it again, someone has to sign in again.', yes: 'Disconnect', no: 'Keep' })) return 'kept'; await post('/connected-accounts/disconnect', { id }); await done(); A.toast('Disconnected'); }, false]] : [['Open Connections', away('#/abilities/logins'), true]]; }
   if (k === 'apps') return [['Open Apps', away('#/abilities/mcp'), true]];
   if (k === 'channel') { const c = x.channel || {}; return [[c.id === 'whatsapp' && c.needs_link ? 'Link WhatsApp Again' : 'Reconnect It', c.id === 'whatsapp' && c.needs_link ? away('#/channels/channels/add/whatsapp/' + encodeURIComponent(String(c.agent || 'default').split('--')[0])) : async () => { await post('/channels/reconnect', { agent: c.agent, platform: String(c.id).split('-')[0] }); A.toast('Reconnecting'); }, true]]; }
+  if (k === 'wagroup') return [['Reconnect WhatsApp', async () => { await post('/channels/reconnect', { agent: x.agent, platform: 'whatsapp' }); A.toast('Reconnecting WhatsApp'); }, true]];
   if (k === 'estop') return [['Lift the Stop', async () => { await post('/engine/resume', {}); A.toast('Lifted. The agents take new work again.'); }, true]];
   if (k === 'budget') return [['Open Usage', away('#/system/usage'), true]];
   if (k === 'repeat') return [['Open the Post', () => { const u = x.data?.post || (/https:\/\/\S+?(?=\.?\s|$)/.exec(x.text || '') || [])[0]; if (u) window.open(u, '_blank', 'noopener'); }, true], ['I Deleted It', done, false]];
   if (k === 'kirimdev' && !x.info) return [['Open Kirimdev', away('#/channels/kirimdev'), true]];
   if (k === 'stopped') return [['Open Schedules', away('#/automations/schedules'), true]];
-  if (k === 'group') { const tt = String(x.title || ''), dg = String(x.data?.group || '').replace(/\.$/, ''), g = (/Telegram group (.+?)\.?$/.exec(tt) || /\bto the (.+?) group\b/i.exec(tt))?.[1] || (dg && dg.split(' ').length <= 4 ? dg : '') || 'the group', bot = x.data?.bot ? '@' + x.data.bot : 'the agent\u2019s bot'; return [['Check Again', async () => { await post('/health/issues/retry', { id: x.id }).catch(() => {}); A.toast('Checking the group again'); }, true, { step: 1, say: 'Open the group ' + g + ' on Telegram' }], ['', null, false, { step: 2, say: 'Tap the group name, then Add members' }], ['', null, false, { step: 3, say: 'Search for ' + bot + ' and add it' }]]; }
+  if (k === 'group') { const tt = String(x.title || ''), dg = String(x.data?.group || '').replace(/\.$/, ''), g = (/Telegram group (.+?)\.?$/.exec(tt) || /\bto the (.+?) group\b/i.exec(tt))?.[1] || (dg && dg.split(' ').length <= 4 ? dg : '') || 'the group', bot = x.data?.bot ? '@' + x.data.bot : 'the agent\u2019s bot'; return [['Check Again', async () => { await post('/health/issues/retry', { id: x.id }).catch(() => {}); A.toast('Checking the group again'); }, true, { step: 1, say: 'Open the group ' + g + ' on Telegram' }], ['', null, false, { step: 2, say: 'Tap the group name, then Add members' }], ['', null, false, { step: 3, say: 'Search for ' + bot + ' and add it' }], ['', null, false, { step: 4, say: 'If it must read every message in the group, make it an admin' }]]; }
   if (k === 'ticket') return [['Answer Tickets', away('#/help/admin'), true]];
   if (k === 'alerts') { const id = /\bissue (i[0-9a-f]{8})\b/.exec((x.title || '') + ' ' + (x.text || ''))?.[1]; return id ? [['Try the Fix Again', async () => { await post('/health/issues/retry', { id }); await done(); A.toast('The fixer tries again'); }, true]] : [['Open Health', away('#/system/health'), true]]; }
   return [];
@@ -67,15 +77,17 @@ function needAct(a, x) {
   switch (a.do) {
     case 'signin-app': return away(loginHref(A, a.name))();
     case 'signin-account': return away(accountHref(A, a.key))();
-    case 'google': return away('#/abilities/logins')();
-    case 'screen': return away(A.href('chat', a.agent || x.agent || 'default'))();
+    // the sign-in belongs to the agent the item is about, so the page opens on that agent
+    case 'google': return import('./pages/abilities-kit.js').then(k => { k.abAgent(A, a.agent || x.agent || 'default'); return away(A.href('abilities', 'logins', 'add', 'google'))(); });
+    case 'screen': return import('./pages/chat-screen.js').then(m => { const id = a.agent || x.agent || 'default'; away(A.href('chat', id))(); m.openScreen(A, 'box', { agent: id }); return 'away'; });
     case 'copy': return navigator.clipboard.writeText(a.cmd).then(() => A.toast('Copied. Run it on the AI box, then press Check Again.'));
-    case 'go': return away('#' + (a.tab?.[1] === 'Apps' ? '/abilities/mcp' : String(a.to || '/system/health').replace(/^#?\/?/, '/')))();
+    case 'go': return away(placeHref(a))();
     case 'unlist-account': return A.confirm({ title: 'Take ' + a.name + ' out of the priority list?', body: 'Agents stop trying it. It stays on Models, where you can put it back.', yes: 'Take It Out', no: 'Keep', danger: false }).then(ok => ok ? post('/accounts/unlist', { key: a.key }).then(() => A.toast(a.name + ' is out of the priority list')) : 'kept');
     case 'remove-app': return A.confirm({ title: 'Remove ' + (a.app || a.name) + ' from ' + A.agentName(a.agent) + '?', body: 'That agent stops trying to use it. Nothing else changes.', yes: 'Remove', no: 'Keep' }).then(ok => ok ? A.h('/mcp/servers/' + encodeURIComponent(a.name), a.agent, { method: 'DELETE' }).then(() => A.toast((a.app || a.name) + ' is removed')) : 'kept');
     case 'recheck': return post('/health/issues/retry', { id: x.id }).then(() => A.toast('Checking it again'));
     case 'done': return Promise.resolve('kept');
-    default: return Promise.reject(new Error('This button is not in the new front end yet. Open the classic aqeelOS for it.'));
+    // a newer server may know a repair this page does not: say what still works, never send anyone to the old design
+    default: return Promise.reject(new Error('This button needs a newer page. Reload aqeelOS, then press it again.'));
   }
 }
 // words typed right in the item: a key, or what to do instead
@@ -115,8 +127,8 @@ function paintActs(box, x, after) {
     return;
   }
   acts = acts || [];
-  const stepped = acts.filter(a => a[3]?.step);
-  if (stepped.length > 1) box.insertAdjacentHTML('beforeend', stepList(stepped.map(a => ({ say: esc(a[3].say || a[0]), done: a[3].done }))));
+  const steps = stepsOf(acts), now = steps.now;
+  if (steps.many) box.insertAdjacentHTML('beforeend', stepList(steps.list.map(p => ({ say: esc(p.say), done: p.done }))));
   const row = document.createElement('div'); row.className = 'st-acts';
   let into = row;
   const mk = (label, run, kind) => {
@@ -124,8 +136,15 @@ function paintActs(box, x, after) {
     b.onclick = async () => { b.disabled = true; let r; try { r = await run(c); } catch (e) { A.toast(e.message || 'That did not work', 'neg'); } finally { if (b.isConnected) b.disabled = false; } if (r !== 'away' && r !== 'field' && r !== 'kept') after(); };
     into.append(b);
   };
+  // the steps that wait for their turn keep their own buttons, in their line of the list: nobody has to finish one to reach the next
+  if (steps.many) steps.list.forEach((p, i) => { if (p === now || !p.acts.length) return; into = document.createElement('span'); into.className = 'st-sub'; box.querySelectorAll('.nsteps li')[i].lastElementChild.append(into); p.acts.forEach(a => mk(a[0], a[1], 'link')); });
   let main = false;
-  for (const a of acts) { if (!a[1] || (a[3]?.done)) continue; if (stepped.length > 1 && a[3]?.step && a !== stepped.find(y => !y[3].done && y[1])) continue; mk(a[0], a[1], !main && a[2] ? 'main' : a[3]?.btn ? 'btn' : 'link'); if (a[2]) main = true; }
+  for (const id of new Set(acts.map(a => a[3]?.id).filter(Boolean))) {
+    const own = acts.filter(a => a[3]?.id === id), g = document.createElement('div'); g.className = 'st-job'; g.innerHTML = `<span>${esc(own[0][3].job)}</span><span class="st-acts"></span>`; box.append(g); into = g.lastElementChild;
+    own.forEach(a => { mk(a[0], a[1], a[2] ? (main ? 'btn' : 'main') : 'link'); if (a[2]) main = true; });
+  }
+  into = row;
+  for (const a of acts) { if (!a[1] || a[3]?.done || a[3]?.id) continue; if (steps.many && a[3]?.step && a[3].step !== now?.n) continue; mk(a[0], a[1], !main && a[2] ? 'main' : a[3]?.btn ? 'btn' : 'link'); if (a[2]) main = true; }
   if (x.kind !== 'system') {
     into = document.createElement('span'); into.className = 'st-q'; row.append(into);
     mk('Remind Me Later', async () => { await remind(); });
@@ -141,7 +160,10 @@ function paintActs(box, x, after) {
 // round 8: a note about an outside app or account shows that app's logo; the app's own notes keep their icons
 const BRAND_KINDS = new Set(['google_api', 'github_token', 'kirimdev', 'channel', 'account', 'signin']);
 const noteMark = x => { if (!BRAND_KINDS.has(x.kind)) return ''; const names = [x.kind === 'kirimdev' ? 'kirimdev' : '', x.platform, x.provider, x.kind.replace(/_.*/, ''), x.title]; return brandOf(...names) || names.some(n => n === 'kirimdev') ? brandLogo(names, 28, false) : ''; };
-const itemHtml = (x, i, when) => { const w = needWords(x, A.agentName), t = w.tone || KIND_TONE[x.kind] || 'cau'; return `<div class="st-item" data-i="${i}">${(!w.tone && noteMark(x)) || `<span class="icbox" data-tone="${t}">${icon(KIND_IC[x.kind] || 'warn')}</span>`}<div class="st-body"><div class="st-top"><b>${esc(w.title)}</b>${when ? `<small class="num">${esc(when)}</small>` : ''}</div>${w.text ? `<p>${esc(w.text)}</p>` : ''}<div class="st-box"></div></div></div>`; };
+// two instructions that disagree: each one in full, so the button that keeps one is never a guess
+const letter = i => String.fromCharCode(65 + i);
+const sidesHtml = x => (x.kind === 'conflict' && x.sides?.length ? `<ul class="st-sides">${x.sides.map((d, i) => `<li><i>${letter(i)}</i><span>${esc(alone(d.text || d.label))}</span></li>`).join('')}</ul>` : '');
+const itemHtml = (x, i, when) => { const w = needWords(x, A.agentName), t = w.tone || KIND_TONE[x.kind] || 'cau'; return `<div class="st-item" data-i="${i}">${(!w.tone && noteMark(x)) || `<span class="icbox" data-tone="${t}">${icon(KIND_IC[x.kind] || 'warn')}</span>`}<div class="st-body"><div class="st-top"><b>${esc(w.title)}</b>${when ? `<small class="num">${esc(when)}</small>` : ''}</div>${w.text ? `<p>${esc(w.text)}</p>` : ''}${sidesHtml(x)}${whyLines(x, x.from?.at ? hhmm(x.from.at) : '').map(l => `<p class="st-why">${esc(l)}</p>`).join('')}<div class="st-box"></div></div></div>`; };
 // a flag stays in one piece at the end of a line ("--all", not "--" and "all")
 const cmdHtml = c => esc(c).replace(/(^|\s)(--?[a-z][\w-]{0,24})(?=\s|$)/gi, '$1<span class="nb">$2</span>');
 // a chat that waits for a yes: what it wants to run, said in full, and the answer here (the same call the open chat makes)
@@ -154,10 +176,19 @@ const urgent = l => [...l].sort((p, q) => (needWords(q).tone === 'neg') - (needW
 // 10:42 today, 12 Dec before that: one format in light and dark (21 Dec 2026 audit: "Sun" next to "21 Dec")
 const hhmm = t => { if (!t) return ''; const d = new Date(t > 1e12 ? t : t * 1000), now = new Date(); if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
 
+// one item on its own in the panel, with its repair: Health shows a problem it has no shorter repair for this way (25 Dec 2026)
+const F_canFix = x => x.kind === 'question' || !!actions(x)?.length;
+function F_showNeed(x, after) {
+  A.css('repairs');
+  const el = A.drawer({ title: 'What repairs it', sub: esc(x.agent ? A.agentName(x.agent) : ''), label: 'What repairs it', body: `<div class="st-list">${itemHtml(x, 0)}</div>` });
+  paintActs(el.querySelector('.st-box'), x, () => { A.closeDrawer(); after?.(); }); oneDark(el);
+}
+
 // ---------------------------------------------------------------- things stuck
 const stuck = { items: [], loaded: false };
 async function loadStuck() { const d = await A.ui('/bottlenecks'); stuck.items = d.items || []; stuck.loaded = true; paintTools(); return stuck.items; }
 function openStuck() {
+  A.css('repairs');
   const draw = () => {
     const n = stuck.items.length;
     const el = A.drawer({ title: 'Things stuck', sub: !stuck.loaded ? 'Loading' : n ? `${plural(n, 'thing waits', 'things wait')} for you` : 'Nothing waits for you', label: 'Things stuck',
@@ -189,6 +220,7 @@ const bellCount = () => needN() || bell.items.filter(x => !x.read).length;
 // a thing stuck that the bell already lists under Needs you (same id, like a signed-out account) is counted once, in the bell
 const stuckOnly = () => stuck.items.filter(x => !bell.needs.some(n => String(n.id) === String(x.id)));
 function openBell() {
+  A.css('repairs');
   const draw = () => {
     const W = bell.waits, nn = needN(), l = bell.items;
     const un = l.filter(x => !x.read).length, sn = phone() ? stuckOnly().length : 0;
@@ -340,7 +372,8 @@ const F_carryDraft = (a, b) => { try { const K = x => `draft:${x}:new`, get = x 
 const F_homeAgent = () => (A.agents.includes(A.me?.agent) ? A.me.agent : A.agents[0] || 'default');
 const F_curAgent = () => (A.agent && A.agents.includes(A.agent) ? A.agent : F_homeAgent());
 // a chat that should open with words already typed (Custom Prompt, Ask to Retry): Chat takes them with A.takePrompt(agent)
-const F_prompt_ = (agent, text) => { A.closeDrawer(); try { sessionStorage.setItem('aq3-prompt', JSON.stringify({ agent: agent || 'default', text })); } catch (e) { /* private mode */ } A.go(A.href('chat', agent || 'default', 'new')); };
+// with sid the words wait in that chat (Ask to Retry goes back to where it was asked), as that chat's own draft
+const F_prompt_ = (agent, text, sid) => { A.closeDrawer(); if (sid) { try { localStorage.setItem(`draft:${agent || 'default'}:${sid}`, JSON.stringify(text)); } catch (e) { /* private mode */ } A.go(A.href('chat', agent || 'default', sid)); return; } try { sessionStorage.setItem('aq3-prompt', JSON.stringify({ agent: agent || 'default', text })); } catch (e) { /* private mode */ } A.go(A.href('chat', agent || 'default', 'new')); };
 const F_takePrompt = agent => { try { const p = JSON.parse(sessionStorage.getItem('aq3-prompt') || 'null'); if (p && (!agent || p.agent === agent)) { sessionStorage.removeItem('aq3-prompt'); return p.text; } } catch (e) { /* none */ } return ''; };
 // the engine's own state (box-lib's agentState, as on Health, Agents and Agents running); the profile is the fallback
 function agentState(id) {
@@ -578,7 +611,7 @@ function watchBar() {
 export const searchPlaces = () => import('./pages/chat-search.js');
 export function initFrame(app) {
   A = app; $ = s => document.querySelector(s);
-  Object.assign(A, { setTheme: F_setTheme, agent: F_agent, setAgent: F_setAgent, curAgent: F_curAgent, homeAgent: F_homeAgent, carryDraft: F_carryDraft, prompt_: F_prompt_, takePrompt: F_takePrompt, personAv: F_personAv, agentRing: F_agentRing, agentSt: agentState });
+  Object.assign(A, { setTheme: F_setTheme, agent: F_agent, setAgent: F_setAgent, curAgent: F_curAgent, homeAgent: F_homeAgent, carryDraft: F_carryDraft, prompt_: F_prompt_, showNeed: F_showNeed, canFix: F_canFix, takePrompt: F_takePrompt, personAv: F_personAv, agentRing: F_agentRing, agentSt: agentState });
   $('#bar-tools').addEventListener('click', e => {
     const b = e.target.closest('[data-tb]'); if (!b) return;
     const v = b.dataset.tb; if (v === 'box' || v === 'mine') { scrMod().then(m => m.toggleScreen(A, v)); return; }
