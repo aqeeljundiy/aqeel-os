@@ -5,10 +5,11 @@
 // 23 Dec 2026, board "Agents": what finds a file (search, agent, sort, List or Grid) is one row under the heading, what changes
 // the folder is on the folder's own card; on a phone that is the three dots of the top bar, and Upload stands beside the search.
 // Data (old front end files.js): /hapi/files?path=, /hapi/files/read, /hapi/files/download, /hapi/files/stream,
-// /hapi/files/mkdir, /hapi/files/upload-stream, DELETE /hapi/files {path, recursive}.
+// /hapi/files/mkdir, /hapi/files/upload-stream, DELETE /hapi/files {path, recursive}, /ui/files/search?path&q&hidden (names in
+// every folder below this one, 200 at most: the words typed in the search look there too, after a short pause; 25 Dec 2026).
 import { icon } from '../icons.js';
 import { esc, ago, bytes as size, plural, n0, whenLong } from '../fmt.js';
-import { head, btn, icbtn, card, empty, seg, sk, skHead, skLines, toggle } from '../ui.js';
+import { head, btn, icbtn, card, empty, seg, sk, skHead, skLines, toggle, working } from '../ui.js';
 import { arr, wirePick } from './lib.js';
 import { md } from '../md.js';
 import { agentHome, workspace, boxHome, readText, showingBtn, pickedAgent, rememberAgent } from './agents-lib.js';
@@ -32,11 +33,13 @@ const bytes = b => size(b).replace(',', '.');   // 1.1 MB in every language, lik
 // the headline and the line under it: "6 items in guldbrev" and "In Donna's workspace"
 export const folderSays = (where, folder, n) => [folder ? `${n ? plural(n, 'item') : 'Nothing'} in ${folder}` : n ? plural(n, 'item') : 'This folder is empty', where ? `In ${where}` : ''];
 const holds = n => (n ? plural(n, 'item') : 'Empty');
+// what the folders below answered: { list, more, err }; this folder's own hits are in the list above already
+export const below = x => ({ list: (x?.results || []).filter(f => f.rel !== '.').map(f => ({ ...f, path: String(f.path).replace(/\\/g, '/'), rel: String(f.rel).replace(/\\/g, '/') })), more: !!x?.more });
 const COUNT = new Map();   // folder path -> how many items it holds, for the Size column
 const fwhen = s => (s ? new Date(s * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
 export async function render(A, r, el) {
-  await A.css('agents');
+  await Promise.all([A.css('agents'), A.css('files')]);
   const admin = A.isAdmin();
   const list = A.agents;
   let id = pickedAgent(A, list, 'files');
@@ -46,7 +49,9 @@ export async function render(A, r, el) {
     : [['My files', boxHome(A), 'folder'], ...list.filter(a => a !== 'default' && ['owner', 'edit'].includes(A.level(a))).map(a => [`${A.agentName(a)}'s workspace`, workspace(A, a), 'folder'])];
   const go = a => { id = a; rememberAgent('files', a); page(); };
 
+  let pg = 0;   // which drawing of the page the search below belongs to
   async function page(keepQ) {
+    const my = ++pg; let deep = null, dt = 0;
     const name = A.agentName(id), path = V.path[id] || places()[0][1];
     if (!keepQ) V.q = '';
     const ph = A.phone();
@@ -56,7 +61,7 @@ export async function render(A, r, el) {
       const fm = e.target.closest('[data-fmore]');
       if (fm) A.popover(fm, [{ label: 'Show hidden files', icon: 'eye', note: V.hidden ? 'On' : 'Off', run: hidden }, { label: 'Check Again', icon: 'refresh', run: again }, { label: 'Go to a folder', icon: 'search', run: goto }, { label: 'New folder', icon: 'folder', run: mkdir }]);
     };
-    const find = () => `<label class="search">${icon('search')}<input type="search" id="ag-fq" placeholder="Find in this folder" aria-label="Find in this folder" value="${esc(V.q)}" autocomplete="off"></label>`;
+    const find = () => `<label class="search">${icon('search')}<input type="search" id="ag-fq" placeholder="Find a file" aria-label="Find a file in this folder and the ones below it" value="${esc(V.q)}" autocomplete="off"></label>`;
     const view = () => seg('fview', [['list', 'List'], ['grid', 'Grid']], V.view, 'Show as');
     const toolsRow = () => (ph
       ? `<div class="ag-tools ag-ft1">${find()}${btn('Upload', { kind: 'dark', icon: 'upload', attrs: 'data-upload' })}</div><div class="ag-tools ag-ft2">${showingBtn(A, id)}<button class="btn ag-show" type="button" data-sortm aria-haspopup="menu"><span><span class="ag-show-k">Sorted by </span>${SORTS.find(x => x[0] === V.sort)?.[1] || 'Changed'}</span>${icon('down', 'chev')}</button></div>`
@@ -83,22 +88,41 @@ export async function render(A, r, el) {
     // what a file or folder is, in one line: "1.1 MB, 3 days ago", or how many items a folder holds
     const sizeOf = f => (f.is_directory ? (COUNT.has(f.path) ? holds(COUNT.get(f.path)) : '') : bytes(f.size)), whenOf = f => (f.mtime ? ago(f.mtime) : '');
     const about = f => `<small${f.is_directory ? ` data-cnt="${esc(f.path)}" data-w="${esc(whenOf(f))}"` : ''}>${esc([sizeOf(f) || (f.is_directory ? 'Folder' : ''), whenOf(f)].filter(Boolean).join(', '))}</small>`;
-    const nameCell = (f, i) => { const b = `<button class="lnk-btn" type="button" data-open="${i}">${esc(f.name)}</button>`; return `<span class="ag-fname"><span class="ag-fk" data-k="${kindOf(f)}">${icon(KIC[kindOf(f)])}</span>${ph ? `<span class="two">${b}${about(f)}</span>` : b}</span>`; };
+    const nameCell = (f, i) => { const b = `<button class="lnk-btn" type="button" data-open="${i}">${esc(f.name)}</button>`; return `<span class="ag-fname"><span class="ag-fk" data-k="${kindOf(f)}">${icon(KIC[kindOf(f)])}</span>${f.rel ? `<span class="two">${b}<small>${esc(['In ' + f.rel, ph ? sizeOf(f) || whenOf(f) : ''].filter(Boolean).join(', '))}</small></span>` : ph ? `<span class="two">${b}${about(f)}</span>` : b}</span>`; };
+    const shown = () => [...items(), ...(deep?.list || [])];   // what the rows count in: this folder, then the folders below
     const moreBtn = (f, i) => icbtn('more', 'More for ' + f.name, { attrs: `data-menu="${i}" aria-haspopup="menu"` });
-    const tableHtml = l => `<div class="tbl-wrap"><table class="tbl ag-ftbl"><thead><tr><th>Name</th><th class="end ag-col-s">Size</th><th class="ag-col-s">Changed</th><th class="end" style="width:48px" aria-label="More"></th></tr></thead><tbody>
-      ${l.map((f, i) => `<tr data-row="${i}"><td>${nameCell(f, i)}</td><td class="end ag-col-s"${f.is_directory ? ` data-cnt="${esc(f.path)}"` : ''}>${esc(sizeOf(f))}</td><td class="ag-col-s" title="${esc(fwhen(f.mtime))}">${esc(whenOf(f))}</td><td class="end">${moreBtn(f, i)}</td></tr>`).join('')}</tbody></table></div>`;
-    const gridHtml = l => `<div class="ag-fgrid">${l.map((f, i) => `<div class="ag-tile" data-row="${i}"><button class="ag-thumb" type="button" data-open="${i}" aria-label="Open ${esc(f.name)}">${kindOf(f) === 'image' && (f.size || 0) < 6e6 ? `<img src="${esc(url(A, id, f.path))}" alt="" loading="lazy">` : `<span class="ag-fk big" data-k="${kindOf(f)}">${icon(KIC[kindOf(f)])}</span>`}</button><div class="ag-tile-t"><span class="two"><span>${esc(f.name)}</span>${about(f)}</span>${moreBtn(f, i)}</div></div>`).join('')}</div>`;
+    const tableHtml = (l, from = 0) => `<div class="tbl-wrap"><table class="tbl ag-ftbl"><thead><tr><th>Name</th><th class="end ag-col-s">Size</th><th class="ag-col-s">Changed</th><th class="end" style="width:48px" aria-label="More"></th></tr></thead><tbody>
+      ${l.map((f, k) => [f, k + from]).map(([f, i]) => `<tr data-row="${i}"><td>${nameCell(f, i)}</td><td class="end ag-col-s"${f.is_directory ? ` data-cnt="${esc(f.path)}"` : ''}>${esc(sizeOf(f))}</td><td class="ag-col-s" title="${esc(fwhen(f.mtime))}">${esc(whenOf(f))}</td><td class="end">${moreBtn(f, i)}</td></tr>`).join('')}</tbody></table></div>`;
+    const gridHtml = (l, from = 0) => `<div class="ag-fgrid">${l.map((f, k) => [f, k + from]).map(([f, i]) => `<div class="ag-tile" data-row="${i}"><button class="ag-thumb" type="button" data-open="${i}" aria-label="Open ${esc(f.name)}">${kindOf(f) === 'image' && (f.size || 0) < 6e6 ? `<img src="${esc(url(A, id, f.path))}" alt="" loading="lazy">` : `<span class="ag-fk big" data-k="${kindOf(f)}">${icon(KIC[kindOf(f)])}</span>`}</button><div class="ag-tile-t"><span class="two"><span>${esc(f.name)}</span>${f.rel ? `<small>${esc('In ' + f.rel)}</small>` : about(f)}</span>${moreBtn(f, i)}</div></div>`).join('')}</div>`;
+    // the folders below: names that hold the typed words, two letters or more, after a pause in the typing
+    const deepHtml = () => {
+      if (V.q.length < 2 || !deep) return '';
+      const l = deep.list, line = t => `<p class="ag-line">${t}</p>`;
+      return `<div class="ag-deep-h"><h4>In the folders below</h4>${deep.busy ? working(14) : l.length ? `<span class="cnt num">${n0(l.length)}</span>` : ''}</div>` + (deep.busy ? '' : deep.err ? `<div class="ag-deep-e">${line(esc(deep.err.message || 'The search did not answer'))}${btn('Try Again', { attrs: 'data-deep' })}</div>`
+        : !l.length ? line(esc(`Nothing there is called ${V.q}`)) : (V.view === 'grid' ? gridHtml : tableHtml)(l, items().length) + (deep.more ? line('Only the first ones are shown. Type more of the name to see fewer.') : ''));
+    };
+    const paintDeep = () => { const h = el.querySelector('#ag-deep'); if (h) h.innerHTML = deepHtml(); };
+    function look() {
+      if (V.q.length < 2 || d.err) { clearTimeout(dt); deep = null; return; }
+      if (deep?.q === V.q) return;
+      clearTimeout(dt); const q = V.q; deep = { q, list: [], busy: true };
+      dt = setTimeout(async () => {
+        const x = await A.ui('/files/search', { q: { path: cur, q, hidden: V.hidden ? 1 : 0 } }).then(below, err => ({ list: [], err }));
+        if (r.alive() && my === pg && deep?.q === q) { deep = { q, ...x }; paintDeep(); }
+      }, 350);
+    }
     function draw() {
+      look();
       const l = items(), tot = l.reduce((s, f) => s + (f.is_directory ? 0 : f.size || 0), 0);
       const body = d.err ? empty(esc(d.err.status === 403 ? `${name}'s user cannot open this folder` : d.err.status === 404 ? 'This folder does not exist' : `Could not open this folder`), esc(d.err.status === 403 ? 'It belongs to another user on the AI box' : d.err.status === 404 ? 'It may have been moved or deleted' : 'The AI box did not answer. Try again in a minute.'), 'warn', 'cau', `<div class="empty-act">${btn('Try Again', { attrs: 'data-again' })}${on && cur !== on[1] ? btn('Back to ' + esc(on[0]), { kind: 'ghost', attrs: `data-cd="${esc(on[1])}"` }) : ''}</div>`)
-        : !l.length ? (V.q ? empty(esc(`Nothing here is called ${V.q}`), 'This looks only in this folder. Open a folder to look inside it.', 'search') : empty('This folder is empty', 'Drop files here, or upload them', 'folder', null, `<div class="empty-act">${btn('Upload', { icon: 'upload', attrs: 'data-upload' })}</div>`))
+        : !l.length ? (V.q.length > 1 ? `<p class="ag-line">${esc(`Nothing in this folder is called ${V.q}`)}</p>` : V.q ? empty(esc(`Nothing in this folder is called ${V.q}`), 'Type one more letter to look in the folders below too', 'search') : empty('This folder is empty', 'Drop files here, or upload them', 'folder', null, `<div class="empty-act">${btn('Upload', { icon: 'upload', attrs: 'data-upload' })}</div>`))
           : V.view === 'grid' ? gridHtml(l) : tableHtml(l);
       const [says, inWhere] = d.err ? [`Could not open ${inner || here}`, inner && placeLabel ? `In ${placeLabel}` : ''] : folderSays(placeLabel, inner, all.filter(f => V.hidden || !f.name.startsWith('.')).length);
       el.innerHTML = head(esc(says), esc(inWhere), admin ? 'Every agent shares Home, Apps and Code projects. Workspace, Memory and Skills are the chosen agent\'s own.' : 'You see your own folder and the workspaces of the agents you can edit.')
         + toolsRow() + `<div class="ag-files"><nav class="card ag-places" aria-label="Places">${pl.map(x => x === '-' ? '<span class="ag-pl-sep">Shared by every agent</span>' : `<button class="ag-pl" type="button" data-cd="${esc(x[1])}"${on === x ? ' aria-current="true"' : ''}>${icon(x[2])}<span>${esc(x[0])}</span></button>`).join('')}</nav>
           <section class="card ag-fmain" id="ag-drop">
             <div class="ag-ftop"><nav class="ag-path" aria-label="Folder path">${crumbs.map(([t, pth], i) => `${i ? '<span class="sl" aria-hidden="true">/</span>' : ''}${i === crumbs.length - 1 ? `<span aria-current="page">${esc(t)}</span>` : `<button class="lnk-btn" type="button" data-cd="${esc(pth)}">${esc(t)}</button>`}`).join('') || '<span>/</span>'}</nav><span class="grow"></span>${ph ? view() : btn('Go to Folder', { icon: 'search', cls: 'btn-sm', attrs: 'data-goto' }) + btn('New Folder', { icon: 'folder', cls: 'btn-sm', attrs: 'data-mkdir' })}</div>
-            <div class="ag-fbody">${body}</div>
+            <div class="ag-fbody">${body}<div id="ag-deep">${deepHtml()}</div></div>
             ${!d.err && (l.length || !ph) ? `<div class="card-foot"><span>${l.length ? `${plural(l.length, 'item')}${tot ? ', ' + esc(bytes(tot)) : ''}` : ''}</span><span class="grow"></span>${ph ? '' : `<span class="ag-hid"><span id="ag-hid-l">Show hidden files</span>${toggle(V.hidden, 'data-hidden aria-labelledby="ag-hid-l"')}</span>`}</div>` : ''}
             <div class="ag-dropzone" aria-hidden="true">${icon('upload')}<b>Drop to upload</b><span>Into ${esc(crumbs.map(x => x[0]).join(' / '))}</span></div>
           </section></div>`;
@@ -122,7 +146,7 @@ export async function render(A, r, el) {
     }
     draw();
 
-    function hidden() { V.hidden = !V.hidden; localStorage.setItem('aq3-files-hidden', V.hidden ? '1' : ''); COUNT.clear(); draw(); }
+    function hidden() { V.hidden = !V.hidden; localStorage.setItem('aq3-files-hidden', V.hidden ? '1' : ''); COUNT.clear(); deep = null; draw(); }
     function again() { COUNT.clear(); page(true); }
     function sortBy(v) { V.sort = v; localStorage.setItem('aq3-files-sort', v); draw(); }
     const cd = p => { V.path[id] = p; V.q = ''; page(true); };
@@ -137,17 +161,19 @@ export async function render(A, r, el) {
       const sm = t.closest('[data-sortm]'); if (sm) return A.popover(sm, SORTS.map(([v, l]) => ({ label: l, on: V.sort === v, run: () => sortBy(v) })), { role: 'listbox', title: 'Sorted by' });
       const shw = t.closest('#ag-show'); if (shw) return A.popover(shw, [{ head: 'Agents' }, ...list.map(a => ({ label: A.agentName(a), av: A.av(a, 20), note: a === 'default' ? 'Main agent' : A.agentTitle(a), on: a === id, run: () => go(a) }))], { role: 'listbox' });
       if (t.closest('[data-hidden]')) return hidden();
-      const mn = t.closest('[data-menu]'); if (mn) return menu(mn, items()[+mn.dataset.menu]);
+      const mn = t.closest('[data-menu]'); if (mn) return menu(mn, shown()[+mn.dataset.menu]);
+      if (t.closest('[data-deep]')) { deep = null; look(); return paintDeep(); }
       const o = t.closest('[data-open]') || (!t.closest('button, a, input, select') && t.closest('[data-row]'));
-      if (o) open(items()[+(o.dataset.open ?? o.dataset.row)]);
+      if (o) open(shown()[+(o.dataset.open ?? o.dataset.row)]);
     };
     const open = f => { if (!f) return; if (f.is_directory) cd(f.path); else A.go(A.href('agents', 'files', 'view', f.path)); };
     function menu(b, f) {
       A.popover(b, [
         { label: 'Open', icon: f.is_directory ? 'folder' : 'eye', run: () => open(f) },
         ...(f.is_directory ? [] : [{ label: 'Download', av: dlIcon(), href: url(A, id, f.path) }]),
+        ...(f.rel ? [{ label: 'Open Its Folder', icon: 'folder', run: () => cd(f.path.slice(0, f.path.lastIndexOf('/')) || '/') }] : []),
         { label: 'Copy path', icon: 'copy', run: () => { navigator.clipboard?.writeText(f.path); A.toast('Path copied'); } },
-        { label: `Ask ${A.agentName(id)} about it`, icon: 'chat', run: () => { localStorage.setItem(`draft:${id}:new`, `Look at ${f.path} and tell me what is in it.`); A.go(A.href('chat', id)); } },
+        { label: `Ask ${A.agentName(id)} about it`, icon: 'chat', run: () => { localStorage.setItem(`draft:${id}:new`, JSON.stringify(`Look at ${f.path} and tell me what is in it.`)); A.go(A.href('chat', id)); } },
         '-', { label: 'Delete', icon: 'trash', danger: true, run: () => remove(f) },
       ]);
     }
