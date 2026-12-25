@@ -145,7 +145,9 @@ export async function render(A, r, el) {
       if (!await A.confirm({ title: 'Stop every agent?', body: 'Channels, schedules and chats stop for every agent until you start them again. Replies in progress end where they are.', yes: 'Stop All', no: 'Cancel' })) return;
       const st = await statuses(A, true);
       const on = A.agents.filter(a => agentState(st[a]).run);
-      const res = await A.act(b, () => Promise.all(on.map(a => A.h('/gateway/stop', a, { method: 'POST', body: {} }))));
+      // agents that share one engine are stopped with one request; one each made the engine refuse the rest, and the press looked failed
+      const engines = new Set(on.map(a => { const sh = (st[a]?.gateway_shared_with || []).map(String); return sh.length > 1 ? (sh.includes('default') ? 'default' : sh[0]) : a; }));
+      const res = await A.act(b, () => Promise.all([...engines].map(a => A.h('/gateway/stop', a, { method: 'POST', body: {} }))));
       if (res === undefined) return;
       A.toast(on.length ? `Stopping ${words(on.length).toLowerCase()} agent${on.length > 1 ? 's' : ''}` : 'Every agent was already stopped');
       setTimeout(() => r.alive() && draw(), 2500);

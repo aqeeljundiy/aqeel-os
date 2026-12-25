@@ -50,7 +50,7 @@ const setModel = (A, body, agent = 'default') => A.h('/model/set', agent, { body
   if (!(await A.confirm({ title: 'This model costs a lot', body: x.confirm_message || x.warning || 'This model has unusually high known pricing', yes: 'Switch Anyway', no: 'Cancel', danger: false }))) return null;
   return A.h('/model/set', agent, { body: { ...body, confirm_expensive_model: true } });
 });
-const patchConfig = async (A, fn, agent) => { const c = await A.h('/config', agent || 'default'); fn(c); await A.h('/config', agent || 'default', { method: 'PUT', body: { config: c } }); return c; };
+const patchConfig = async (A, fn, agent) => { const c = await A.h('/config', agent || 'default', { fresh: true }); fn(c); await A.h('/config', agent || 'default', { method: 'PUT', body: { config: c } }); return c; };
 
 // ------------------------------------------------------------------ Agents' models
 export async function agentsTab({ A, r, el, tabs }) {

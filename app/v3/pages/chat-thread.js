@@ -591,7 +591,16 @@ export function openChat(A, r, host, ctx) {
     const last = [...C.items].reverse().find(it => it.k === 'a');
     let j = null; try { j = await A.api(A.qs('/ui/live', { peek: 1, agent, session: sid })); } catch (e) { A.toast('Still cannot reach the AI box: ' + e.message, 'neg'); return; }
     if (j && j.live) { if (C.run) { C.run.conn = 'reconnecting'; } follow(); return; }
-    if (last?.error?.kind === 'net' && C.run == null) { const u = [...C.items].reverse().find(it => it.k === 'u'); C.items.splice(C.items.lastIndexOf(last), 1); if (u) { C.items.splice(C.items.lastIndexOf(u), 1); go({ text: u.text, images: u.imgs, paths: u.files, tools: [] }); } return; }
+    // the connection can drop after the message arrived: the chat is read first, and a message that is in it is never sent again
+    // (audit, 25 Dec 2026: Reconnect sent it a second time, also when the agent had already answered)
+    if (last?.error?.kind === 'net' && C.run == null) {
+      const u = [...C.items].reverse().find(it => it.k === 'u'), times = l => l.filter(it => it.k === 'u' && String(it.text).trim() === String(u.text).trim()).length;
+      let saved; try { saved = u ? toItems((await fetchMsgs(A, agent, sid, C.limit)).messages || [], ctx.row) : []; } catch (e) { A.toast('Still cannot reach the AI box: ' + e.message, 'neg'); return; }
+      if (C.run || !r.alive()) return;
+      if (!u || times(saved) >= times(C.items)) { load(); return; }
+      C.items.splice(C.items.lastIndexOf(last), 1); C.items.splice(C.items.lastIndexOf(u), 1);
+      go({ text: u.text, images: u.imgs, paths: u.files, tools: [] }); return;
+    }
     load();
   }
   // ---------- a reply that runs in another tab or after a reload: follow it ----------
