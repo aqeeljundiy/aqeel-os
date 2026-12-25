@@ -560,7 +560,8 @@ ended in the middle of its start, and agents were offline for 11 minutes. When t
 API pictures that nothing uses any more, for each agent, and reads every saved message of that agent for it
 (`collect_unheld_api_images`, `_history_mentions`). It did so on the event loop. One agent had one such picture (of 31 Oct) and
 1.4 GB of saved chats; that read took more than 95 s, probably because the file was not in memory yet (the same query took 0.9 s
-afterwards), and the loop's liveness watchdog ended the engine. Nothing starts it again in the `gateway` session.
+afterwards), and the loop's liveness watchdog ended the engine. aqeelOS starts it again within about two minutes
+(`gatewayWatch`, at most 3 times in 30 minutes), so one failed start costs about 10 minutes and several in a row cost more.
 This is upstream's own fix from v0.23.6, written for v0.22.5 and v0.23.3: the search runs on its own daemon thread, after the
 waiting API turns are picked up, one per store at a time. What is deleted does not change: `release_unheld_media` checks the
 owners again under the write lock, as the same search after a deleted chat already relies on (that one was off the loop before).
