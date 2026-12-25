@@ -20,6 +20,7 @@ import { linkTabs, copyBox, wireCopy, pickField, wireSelects, selVal, line, draw
 import { showing, showMenu } from './automations-ui.js';
 import { needCard, fixBtn, agentNeed } from './needs.js';
 import { statuses, agentState } from './box-lib.js';
+import { waLink, digits } from './channels-wa.js';
 
 const PF = {
   telegram: { n: 'Telegram', say: 'A bot people message in Telegram' },
@@ -413,11 +414,11 @@ async function addFlow(A, r, el, pf, agent) {
   };
   const envOut = () => Object.fromEntries(envs.map(e => [e.key, val(e.key)]).filter(([k, v]) => v && el.querySelector(`[name="${k}"]`)));
   const finish = j => {
-    el.innerHTML = head(esc(`${name} is connected to ${A.agentName(ag)}`), esc(j?.hot_served === false ? 'It starts working once the agent restarts' : 'Send it a message to try it'))
+    el.innerHTML = head(esc(`${name} is connected to ${A.agentName(ag)}`), esc(j?.waiting ? `It starts working when ${j.waiting === 1 ? 'the reply' : j.waiting + ' replies'} in progress ${j.waiting === 1 ? 'finishes' : 'finish'}` : j?.hot_served === false ? 'It starts working once the agent restarts' : 'Send it a message to try it'))
       + card('Done', `<div class="ch-done">${steps([{ say: `${name} is saved for ${A.agentName(ag)}`, done: 1 }, { say: 'Choose who may message it' }, { say: 'Send it a message to try it' }])}</div>`, { cls: 'ch-narrow', right: tag('Step 3 of 3', 'blue'), foot: `<div class="ch-foot">${btn('Check the Connection', { act: 'check' })}<span class="grow"></span>${btn('Who Can Message', { href: base + '/who' })}${btn('Back to Channels', { kind: 'dark', href: base })}</div>` });
   };
   const ck = el.querySelector('.ch-check');
-  let ob = null, waMode = 'bot', timer = null;
+  let link = null, waMode = 'bot';
   el.onclick = async e => {
     const g = e.target.closest('[data-ag]'); if (g) return toAgent(g.dataset.ag);
     const b = e.target.closest('[data-act]'); if (!b) return;
@@ -433,7 +434,14 @@ async function addFlow(A, r, el, pf, agent) {
       if (j && ck) { ck.hidden = false; ck.dataset.tone = j.ok === false ? 'neg' : 'pos'; ck.innerHTML = icon(j.ok === false ? 'warn' : 'check') + `<span>${esc(alone(j.message || (j.ok === false ? 'It did not answer' : 'Checked. It answers')))}</span>`; }
     }
     if (b.dataset.act === 'save') {
-      if (wa) { const j = await A.act(b, async () => { if (val('WHATSAPP_ALLOWED_USERS')) await A.h('/messaging/platforms/whatsapp', ag, { method: 'PUT', body: { enabled: true, env: { WHATSAPP_ALLOWED_USERS: val('WHATSAPP_ALLOWED_USERS') } } }); return ob ? A.h(`/messaging/whatsapp/onboarding/${ob}/apply`, ag, { body: { mode: waMode } }) : { ok: true }; }); if (j) { clearTimeout(timer); ob = null; finish(j); } return; }
+      if (wa) {
+        const nums = digits(val('WHATSAPP_ALLOWED_USERS'));
+        const allowed = [...new Set(nums)].join(',');
+        // a number that works already keeps its link: only the allowed numbers can be new here
+        if (!link.linked()) { if (!allowed || await A.act(b, () => A.h('/messaging/platforms/whatsapp', ag, { method: 'PUT', body: { enabled: true, env: { WHATSAPP_ALLOWED_USERS: allowed } } }), 'Saved')) A.go(base); return; }
+        const j = await A.act(b, () => link.apply({ mode: waMode, ...(allowed ? { allowed_users: allowed } : {}) }));
+        if (j) finish(j); return;
+      }
       if (!check()) return;
       const rule = selVal(el, 'rule'), P = p.id.toUpperCase(), e2 = envOut();
       if (!w) { if (rule === 'anyone') e2[P + '_ALLOW_ALL_USERS'] = 'true'; else if (rule === 'ignored') e2[P + '_DM_POLICY'] = 'allowlist'; }
@@ -443,34 +451,47 @@ async function addFlow(A, r, el, pf, agent) {
     }
   };
   if (!wa) return;
-  // WhatsApp: the guided link (a QR from the engine, looked at again every 2 s until the phone links)
-  const qr = el.querySelector('#wa-qr'), tl = el.querySelector('#wa-t');
-  let shown = 0, left = 0, tt = null;
+  // WhatsApp: the guided link, step by step (channels-wa.js holds the order that never harms a link that works)
+  const qr = el.querySelector('#wa-qr'), tl = el.querySelector('#wa-t'), saveB = el.querySelector('[data-act="save"]'), testB = el.querySelector('[data-act="test"]');
   const tline = t => { if (tl) tl.textContent = t; };
-  // the QR timer: seconds until the code changes when the engine says, else how long it has been up
-  const tick = () => { clearTimeout(tt); if (!shown || !qr.isConnected || !qr.querySelector('img')) return; const s = Math.round((Date.now() - shown) / 1000);
-    tline(left > 0 ? (left - s > 0 ? `The code changes in ${left - s} s` : 'A new code is on its way') : `Shown ${s} s ago. It changes on its own.`); tt = setTimeout(tick, 1000); };
-  const stop = () => { clearTimeout(timer); clearTimeout(tt); if (ob) { A.h(`/messaging/whatsapp/onboarding/${ob}`, ag, { method: 'DELETE' }).catch(() => {}); ob = null; } };
-  const poll = j => {
+  let end = 0, tt = null, src = '';
+  const tick = () => { clearTimeout(tt); if (!end || !qr.isConnected || !src) return; const s = Math.max(0, Math.round((end - Date.now()) / 1000));
+    tline(s ? `You have ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} to scan it. The code changes by itself.` : 'The time is up'); tt = setTimeout(tick, 1000); };
+  const box = (ic, title, text, button) => `<div class="ch-err">${icon(ic)}<span class="two"><span>${esc(alone(title))}</span>${text ? `<small>${esc(text)}</small>` : ''}</span>${button}</div>`;
+  const again = '<button class="btn" type="button" data-again>Try Again</button>';
+  const show = (state, d) => {
     if (!r.alive() || !qr.isConnected) return;
-    if (j.status === 'linked' || j.status === 'done') { qr.innerHTML = `<div class="ch-linked">${icon('check')}<span>Linked. Press Test, then Done.</span></div>`; tline(''); const tb = el.querySelector('[data-act="test"]'); if (tb) { tb.disabled = false; tb.removeAttribute('title'); } return; }
-    const src = j.qr_data_url || (j.qr_payload ? '/ui/qr?d=' + encodeURIComponent(j.qr_payload) : '');
-    if (src && qr.dataset.src !== src) {
-      qr.dataset.src = src; qr.innerHTML = `<img src="${esc(src)}" alt="QR code to link WhatsApp" width="176" height="176">`;
-      // a code that does not draw says so, never a broken picture (audit 21 Dec)
-      qr.querySelector('img').onerror = () => { qr.innerHTML = `<div class="ch-err">${icon('warn')}<span class="two"><span>The code did not load</span><small>The AI box could not draw it. Try again in a moment.</small></span><button class="btn" type="button" data-again>Try Again</button></div>`; tline(''); };
-      shown = Date.now(); left = Number(j.expires_in) || (j.expires_at ? Math.round((Date.parse(j.expires_at) - Date.now()) / 1000) : 0);
+    const on = state === 'linked' || state === 'connected'; qr.closest('.ch-qr').dataset.state = state;
+    for (const b of [saveB, testB]) if (b) { b.disabled = !on; b.toggleAttribute('title', !on); if (!on) b.title = 'Link the phone first'; }
+    if (state !== 'code') { src = ''; clearTimeout(tt); tline(''); }
+    if (state === 'wait') { if (!qr.querySelector('.sk')) qr.innerHTML = skLines(3); tline(d.status === 'installing' ? 'Preparing WhatsApp on the AI box' : 'Getting a code'); }
+    if (state === 'code') {
+      const u = d.qr_data_url || '/ui/qr?d=' + encodeURIComponent(d.qr_payload);
+      if (u !== src) {
+        src = u; qr.innerHTML = `<img src="${esc(u)}" alt="QR code to link WhatsApp" width="176" height="176">`;
+        // a code that does not draw says so, never a broken picture (audit 21 Dec)
+        qr.querySelector('img').onerror = () => { src = ''; qr.innerHTML = box('warn', 'The code did not load', 'The AI box could not draw it', again); tline(''); };
+      }
+      end = Date.parse(d.expires_at || '') || 0; tick();
     }
-    tick();
-    timer = setTimeout(async () => { try { poll(await A.h(`/messaging/whatsapp/onboarding/${ob}`, ag)); } catch (e) { timer = setTimeout(() => poll(j), 4000); } }, 2000);
+    if (state === 'linked') qr.innerHTML = `<div class="ch-linked">${icon('check')}<span>${esc(`Linked${d.account_phone ? ` as +${String(d.account_phone).replace(/\D/g, '')}` : ''}${d.account_name ? `, ${d.account_name}` : ''}. Press ${saveB.textContent.trim()} to use it.`)}</span></div>`;
+    if (state === 'connected') qr.innerHTML = `<div class="ch-works"><span class="icbox" data-tone="pos">${icon('check')}</span><span class="two"><span>This number works</span><small>${esc(d.account?.phone ? `Linked as +${String(d.account.phone).replace(/\D/g, '')}` : `${A.agentName(ag)} answers on it now`)}</small></span><button class="btn" type="button" data-replace>Link a Different Phone</button></div>`;
+    if (state === 'failed') qr.innerHTML = box('warn', d.error || 'The link did not start', '', again);
   };
-  const startWa = async () => {
-    stop(); qr.innerHTML = skLines(3); delete qr.dataset.src;
-    try { const j = await A.h('/messaging/whatsapp/onboarding/start', ag, { body: { mode: waMode } }); ob = j.id; poll(j); }
-    catch (e) { qr.innerHTML = `<div class="ch-err">${icon('warn')}<span class="two"><span>${esc(alone(e.message || 'The link did not start'))}</span><small>Try again in a moment</small></span><button class="btn" type="button" data-again>Try Again</button></div>`; }
-  };
-  el.querySelector('[data-seg="wamode"]').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; el.querySelectorAll('[data-seg="wamode"] [data-v]').forEach(x => x.setAttribute('aria-selected', x === b)); waMode = b.dataset.v; startWa(); });
-  qr.addEventListener('click', e => { if (e.target.closest('[data-again]')) startWa(); });
-  startWa();
-  return stop;
+  const ob = id => '/messaging/whatsapp/onboarding/' + encodeURIComponent(id);
+  link = waLink({
+    prepare: replace => A.ui('/channels/whatsapp/prepare', { body: { agent: ag, replace } }),
+    start: mode => A.h('/messaging/whatsapp/onboarding/start', ag, { body: { mode } }),
+    status: id => A.h(ob(id), ag), cancel: id => A.h(ob(id), ag, { method: 'DELETE' }),
+    apply: (id, body) => A.h(ob(id) + '/apply', ag, { body }),
+    restore: (kept, force) => A.ui('/channels/whatsapp/restore', { body: { agent: ag, kept, force } }),
+  }, show);
+  // how it is used is only told to the engine at the end, so changing it keeps the code on screen
+  el.querySelector('[data-seg="wamode"]').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; el.querySelectorAll('[data-seg="wamode"] [data-v]').forEach(x => x.setAttribute('aria-selected', x === b)); waMode = b.dataset.v; });
+  qr.addEventListener('click', async e => {
+    if (e.target.closest('[data-again]')) link.start({ mode: waMode });
+    if (e.target.closest('[data-replace]') && await A.confirm({ title: 'Link a different phone?', body: `The phone linked now stops answering for ${A.agentName(ag)}. Leave before you scan the new one and it comes back. Chats and approved people stay.`, yes: 'Link a Different Phone', no: 'Cancel', danger: false })) link.start({ mode: waMode, replace: true });
+  });
+  link.start({ mode: waMode });
+  return () => { clearTimeout(tt); link.stop(); };
 }
