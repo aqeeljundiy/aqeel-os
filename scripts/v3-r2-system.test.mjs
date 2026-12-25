@@ -34,7 +34,7 @@ test('What uses RAM agrees with the RAM tile when the box sends no breakdown', (
 // own row, and the headline counts the agents (healthTitle, tested in v3-new-system.test.mjs)
 test('Health: every problem of an agent is a line in its row, and the table stacks on a phone', () => {
   const s = page('health.js');
-  assert.match(s, /return \[first, \.\.\.rest\]\.filter\(Boolean\)/);
+  assert.match(s, /return \[first, \.\.\.rest\]\.map\(own\)\.filter\(Boolean\)/);
   assert.match(s, /class="tbl sy-agtbl"/);
   assert.match(page('system.css'), /\.tbl\.sy-agtbl, \.tbl\.sy-agtbl tbody \{ display: block; \}/);
 });

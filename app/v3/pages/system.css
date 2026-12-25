@@ -486,3 +486,41 @@
 .sy-home .chev { margin-left: auto; }
 /* a role on a phone: what it may own stands under its words, not under its picture */
 @media (max-width: 640px) { .rows > .r > .chl + .two + .sy-role-r { padding-left: 48px; } }
+
+/* Health, second half (25 Dec 2026): what each agent uses, the line of the fixer, Efficiency */
+.sy-fact { display: block; }
+.sy-fact + .sy-fact { margin-top: 2px; }
+.sy-fact[data-tone="cau"] { color: var(--cau); }
+.rows > .r.sy-uses { align-items: flex-start; }
+.rows > .r.sy-uses > .btn { align-self: center; }
+.sy-usesmore { border-top: 1px solid var(--line); }
+.sy-seeline { margin-top: 12px; }
+.sy-dh { margin: 8px 0 0; font-size: 13px; font-weight: 500; }
+.sy-dh .num { margin-left: 4px; font-weight: 400; color: var(--ink3); }
+.sy-dtext { margin: 0; font-size: 13px; line-height: 20px; color: var(--ink2); }
+.sy-dtext p { margin: 0; }
+.sy-dtext p + p { margin-top: 12px; }
+.sy-proof > .sy-dh + .sy-dtext { margin-top: -8px; }
+.sy-sections { border: 1px solid var(--line); border-radius: var(--r-card); }
+.drawer .sy-sections > .r { padding: 10px 12px; }
+.sy-lineacts { display: flex; align-items: center; gap: 4px; flex: none; }
+.sy-lineacts .icbtn[disabled] { opacity: .35; cursor: default; }
+.sy-share { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; width: 88px; flex: none; }
+.sy-share b { font-size: 13px; font-weight: 500; }
+.sy-share > i { display: block; flex: none; width: 100%; height: 4px; border-radius: 2px; background: var(--grey-t); overflow: hidden; }
+.sy-share > i > i { display: block; height: 100%; border-radius: 2px; background: var(--s1); }
+.sy-folds .fold > summary > .av, .sy-folds .fold > summary > .sy-lead { flex: none; }
+.sy-kinds td .two small { white-space: normal; }
+/* a list of sentences: plain weight, the icon on the first line */
+.rows > .r.sy-plain { align-items: flex-start; min-height: 0; }
+.rows > .r.sy-plain > .two > span:first-child { font-weight: 400; white-space: normal; }
+.sy-usesmore .sy-lead { width: 24px; }
+.sy-eff > .stack { min-width: 0; }
+@media (max-width: 640px) {
+  .rows > .r.sy-uses { flex-wrap: wrap; }
+  .rows > .r.sy-uses > .two { flex: 1 1 calc(100% - 48px); }
+  .rows > .r.sy-uses > .btn { margin-left: 36px; }
+  .sy-share { width: 64px; }
+  .rows > .r.sy-line.one { flex-wrap: nowrap; }
+  .rows > .r.sy-line:not(.one) > .sy-lineacts { margin-left: 36px; }
+}
