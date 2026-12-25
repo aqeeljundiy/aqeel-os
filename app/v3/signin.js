@@ -127,7 +127,7 @@ export function signinScreens(A, el, start, loaderDone) {
     try { const r = await fetch('/auth/invite?code=' + encodeURIComponent(code), { headers: { 'x-hui': '1' } }); if (r.ok) info = await r.json(); } catch (e) { /* shown as gone */ }
     if (!info) {
       el.innerHTML = card(`<span class="icbox">${icon('link')}</span>${head('This invite link no longer works', 'It was used already or is older than 7 days. Ask the person who sent it for a new link.')}<p class="signin-err" role="alert"></p><button class="btn" type="submit">Go to Sign In</button>`, 'si-gone');
-      wire(el, async () => { history.replaceState(null, '', '/v3#/chat'); S.password(); });
+      wire(el, async () => { history.replaceState(null, '', '/#/chat'); S.password(); });
       return;
     }
     const role = info.role === 'admin' ? 'an admin' : 'a member';
@@ -139,7 +139,7 @@ export function signinScreens(A, el, start, loaderDone) {
       <button class="btn btn-dark" type="submit">Join</button>`);
     wire(el, async d => {
       await post('/auth/accept', { code, name: need(d.name, 'Enter your name'), email: String(d.email || '').trim(), password: need(d.password, 'Enter a password'), username: info.username });
-      history.replaceState(null, '', '/v3#/chat'); await start();
+      history.replaceState(null, '', '/#/chat'); await start();
     });
   };
   // /#reset/<token>: the link from the email
@@ -149,14 +149,14 @@ export function signinScreens(A, el, start, loaderDone) {
     try { const r = await fetch('/auth/reset?t=' + encodeURIComponent(tok), { headers: { 'x-hui': '1' } }); if (r.ok) info = await r.json(); } catch (e) { /* shown as gone */ }
     if (!info) {
       el.innerHTML = card(`<span class="icbox">${icon('link')}</span>${head('This reset link no longer works', 'It was used already or is older than one hour. Ask for a new one.')}<p class="signin-err" role="alert"></p><button class="btn" type="submit">Ask for a New Link</button>`, 'si-gone');
-      wire(el, async () => { history.replaceState(null, '', '/v3#/chat'); S.forgot(); });
+      wire(el, async () => { history.replaceState(null, '', '/#/chat'); S.forgot(); });
       return;
     }
     el.innerHTML = card(`${head('Set a new password', info.name ? esc(info.name) + ', pick a password you do not use anywhere else' : 'Pick a password you do not use anywhere else')}
       ${pwField('password', 'New password', 'new-password', 'At least 8 characters. Other devices are signed out.')}
       <p class="signin-err" role="alert"></p>
       <button class="btn btn-dark" type="submit">Set the Password</button>`);
-    wire(el, async d => { await post('/auth/reset', { t: tok, password: need(d.password, 'Enter a new password') }); history.replaceState(null, '', '/v3#/chat'); await start(); });
+    wire(el, async d => { await post('/auth/reset', { t: tok, password: need(d.password, 'Enter a new password') }); history.replaceState(null, '', '/#/chat'); await start(); });
   };
   return S;
 }

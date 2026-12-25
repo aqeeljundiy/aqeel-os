@@ -1,4 +1,4 @@
-// Every page of a running copy, signed in: a full-length screenshot and its visible text (/tmp/aud/<width>_<route>.png|.txt),
+// Every page of the classic design (/old) of a running copy, signed in: a full-length screenshot and its visible text (/tmp/aud/<width>_<route>.png|.txt),
 // plus how long each page took to show its content. Env: W, H, BASE, PWFILE, NAME (sign in as someone else), ONLY.
 import {spawn} from 'node:child_process';import {readdirSync,readFileSync,mkdirSync,writeFileSync} from 'node:fs';import {homedir} from 'node:os';
 const W=+(process.env.W||1280),H=+(process.env.H||900);const BASE=process.env.BASE||'http://127.0.0.1:4400';const CKF=process.env.COOKIEFILE;const pw=CKF?'':readFileSync(process.env.PWFILE||'/tmp/.ppw','utf8').trim();
@@ -29,7 +29,7 @@ try{
  await cdp('Network.enable');await cdp('Runtime.enable');await cdp('Network.setCookie',{name:cn,value:cv,domain:new URL(BASE).hostname,path:'/'});
  await cdp('Emulation.setDeviceMetricsOverride',{width:W,height:H,deviceScaleFactor:1,mobile:W<700});
  const ev=async js=>(await cdp('Runtime.evaluate',{expression:js,awaitPromise:true,returnByValue:true})).result?.result?.value;
- await cdp('Page.navigate',{url:BASE+'/#/chat'});await sleep(4000);
+ await cdp('Page.navigate',{url:BASE+'/old#/chat'});await sleep(4000);
  let routes=await ev(`(()=>{const out=['/chat'];for(const s of SECTIONS)for(const p of s.pages||[])out.push('/'+s.id+'/'+p.id);return out})()`)||[];if(only.length)routes=only;
  const times={};let cur='';
  // pages are opened the way a person moves between them (the address part after # changes, the app stays loaded), not
