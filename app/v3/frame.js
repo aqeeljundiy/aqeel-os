@@ -284,10 +284,10 @@ async function checkBanners() {
   if (!A.isAdmin()) return;
   const out = [];
   // agents that stopped answering (the engine's own list)
-  const profs = await A.h('/profiles').catch(() => null);
+  const [profs, pz] = await Promise.all([A.h('/profiles').catch(() => null), A.ui('/agents/paused').then(j => j?.paused || [], () => [])]);   // an agent a person paused is no alarm
   if (profs && Array.isArray(profs.profiles) && profs.profiles.length > 1) {
     A.profiles = profs.profiles;
-    const off = profs.profiles.filter(p => p.gateway_running === false), on = profs.profiles.filter(p => p.gateway_running !== false);
+    const off = profs.profiles.filter(p => p.gateway_running === false && !pz.includes(p.name)), on = profs.profiles.filter(p => p.gateway_running !== false);
     A._boxN = off.length; A.setCount('box', off.length, true); A.setCount('box/running', off.length, true);
     // round 2: the badge counts what the AI box pages call "needs you" (a channel offline, could not start), so the menu
     // says 2 when Overview says "two agents need you"

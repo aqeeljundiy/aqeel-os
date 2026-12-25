@@ -3,13 +3,14 @@
 // Restart and Start for each; Restart All and Stop All on the card; the one-engine migration when it is offered.
 // Data: each agent's /hapi/status (gateway_state, gateway_platforms, gateway_shared_with), and the error log of one that could not
 // start; /hapi/cron/jobs for schedules that failed; /ui/box for RAM per agent.
-// Stop: POST /hapi/gateway/stop?profile=<agent> (may return an action to follow). Restart or Start: POST /ui/agent/restart
+// Stop: POST /ui/agent/pause { agent } where the engine can leave one agent out (it stays stopped until Start), else
+// POST /hapi/gateway/stop?profile=<agent> (may return an action to follow). Restart or Start: POST /ui/agent/restart
 // { agent } (whole: true when the main agent restarts the engine). Restart All: POST /ui/gateway/restart ({ waiting }).
 // Migrate: GET /hapi/gateway/migrate/plan, POST /hapi/gateway/migrate (an action). Every one of them asks first.
 import { esc, words } from '../fmt.js';
 import { brandLogo } from '../cues.js';
 import { head, card, btn, icbtn, tag, two, table } from '../ui.js';
-import { gb, settle, bad, statuses, agentState, stateTag, channels, ownPlatforms, needCount, banner, cap, follow, job, loading, memberLock, listWords, ring } from './box-lib.js';
+import { gb, settle, bad, statuses, pausedOf, agentState, stateTag, channels, ownPlatforms, needCount, banner, cap, follow, job, loading, memberLock, listWords, ring } from './box-lib.js';
 import { needRows, agentRows, startReasons, scheduleRows, jobsOf, downTitle, wireNeeds, startAgent, restartAgents } from './box-needs.js';
 import { failedNow } from './needs.js';
 
@@ -108,9 +109,14 @@ export async function render(A, r, el) {
     if (all) { if (all.dataset.act === 'all-more') A.popover(all, [{ label: 'Stop All', icon: 'pause', danger: true, run: () => onBar('stop-all', null) }]); else onBar('restart-all', all); return; }
     const b = e.target.closest('[data-stop],[data-restart],[data-start],[data-act="migrate"]'); if (!b) return;
     if (b.dataset.stop) {
-      const a = b.dataset.stop, name = A.agentName(a), st = await A.h('/status', a).catch(() => null);
+      const a = b.dataset.stop, name = A.agentName(a), [st, pz] = await Promise.all([A.h('/status', a).catch(() => null), pausedOf(A)]);
       const sh = (st?.gateway_shared_with || []).map(String).filter(x => A.agents.includes(x));
       const many = sh.length > 1;
+      if (many && a !== 'default' && pz.can) {
+        if (!await A.confirm({ title: `Stop ${name}?`, body: 'Its channels, schedules and chats stop until you start it again. Nothing is deleted. The other agents keep running.', yes: `Stop ${name}`, no: 'Cancel' })) return;
+        if (await A.act(b, () => A.ui('/agent/pause', { body: { agent: a } }), `${name} is stopped`) !== undefined) setTimeout(() => r.alive() && draw(true), 1500);
+        return;
+      }
       if (!await A.confirm({ title: many ? 'Stop the shared engine?' : `Stop ${name}?`, body: many ? `One engine runs ${listWords(sh.map(A.agentName))}. Their channels, schedules and chats stop until you start them again.` : 'Its channels, schedules and chats stop until you start it again. A reply in progress ends where it is.', yes: many ? 'Stop all ' + words(sh.length).toLowerCase() : `Stop ${name}`, no: 'Cancel' })) return;
       const j = await A.act(b, () => A.h('/gateway/stop', a, { method: 'POST', body: {} }));
       if (j === undefined) return;
