@@ -127,14 +127,19 @@ export const plainName = s => String(s || '').replace(/^hermes[-_]plugin[-_]/i, 
 // a slug written for people (audit round 2): google-ads-reports reads "Google Ads reports"; brands and short forms keep
 // their own spelling. Show the slug small and second where a person needs it (slugNote).
 const WORDS = { google: 'Google', meta: 'Meta', instagram: 'Instagram', facebook: 'Facebook', gmail: 'Gmail', shopify: 'Shopify', shopee: 'Shopee', slack: 'Slack', notion: 'Notion', hubspot: 'HubSpot', github: 'GitHub', telegram: 'Telegram', whatsapp: 'WhatsApp', tiktok: 'TikTok', youtube: 'YouTube', linkedin: 'LinkedIn', excel: 'Excel', aqeelos: 'aqeelOS', langfuse: 'Langfuse', ai: 'AI', api: 'API', pdf: 'PDF', seo: 'SEO', url: 'URL', crm: 'CRM', pii: 'PII', mcp: 'MCP', csv: 'CSV', ui: 'UI' };
-export const friendly = s => {
+// what people named a skill or a plugin (labels.json, with the built-in names under it): loadNames reads it once per page
+let LABELS = {};
+export const loadNames = A => A.ui('/labels').then(j => { LABELS = j?.labels || {}; }, () => {});
+export const labelOf = (kind, id) => LABELS[`${kind}:${id}`] || null;
+export const friendly = (s, kind) => {
+  const named = kind && labelOf(kind, s)?.name; if (named) return named;
   const raw = plainName(s); if (!/^[a-z0-9]+([-_][a-z0-9]+)*$/.test(raw)) return raw;
   const w = raw.split(/[-_]+/).map(x => WORDS[x] || x);
   if (w[0] === w[0].toLowerCase() && !/^aqeelOS$/.test(w[0])) w[0] = w[0].charAt(0).toUpperCase() + w[0].slice(1);
   return w.join(' ').replace(/\bGoogle ads\b/, 'Google Ads').replace(/\bMeta ads\b/, 'Meta Ads');
 };
 // the friendly name with the slug after it, small, only when they differ
-export const nameWithSlug = s => { const f = friendly(s), p = plainName(s); return esc(f) + (f !== p ? ` <small class="ab-slug">${esc(p)}</small>` : ''); };
+export const nameWithSlug = (s, kind) => { const f = friendly(s, kind), p = plainName(s); return esc(f) + (f !== p ? ` <small class="ab-slug">${esc(p)}</small>` : ''); };
 // who has it, said one way on every Abilities page: users = [{id, level}] (level "off" means not using it)
 export const sharedWord = (A, users, total) => { const u = (users || []).filter(y => y.level !== 'off'); return !u.length ? 'Nobody' : u.length === total && u.length > 1 ? 'Everyone' : u.length === 1 ? `Only ${A.agentName(u[0].id)}` : u.length > 2 ? `${u.length} agents` : u.map(y => A.agentName(y.id)).join(', '); };
 

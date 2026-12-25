@@ -56,8 +56,8 @@ test('skill drawer: no unknown values, no dead buttons, friendly Preview heading
   assert.doesNotMatch(s, /'Not given'|'Not known'/);
   assert.doesNotMatch(s, /'Up to Date'/);
   assert.doesNotMatch(s, /disabled title="Built-in skills stay/);
-  assert.match(s, /h\.trim\(\) === s\.name \? friendly\(s\.name\)/);
-  assert.match(s, /sub: same\(s\.description, friendly\(s\.name\)\) \? ''/);
+  assert.match(s, /h\.trim\(\) === s\.name \? friendly\(s\.name, 'skill'\)/);
+  assert.match(s, /sub: same\(s\.description, friendly\(s\.name, 'skill'\)\) \? ''/);
   assert.match(s, /Count\(list\.length, 'skill'\)/, 'the count is spelled out like its siblings');
   assert.match(src('abilities.css'), /\.pl-tbl \.ab-slug, \.sk-tbl \.ab-slug \{ display: none; \}/);
 });

@@ -15,6 +15,8 @@ import { keyFix, fixBtn, causeOf, onDay, low } from './needs.js';
 import { keyOf, keyName } from './key-panel.js';
 import { nice } from './keys.js';
 import { ASKABLE, askFor, othersCard, ownerMenu, shareOf, shareSay, shareItems, canHtml, setCan, editApp, unusedKeys } from './logins-more.js';
+import { duplicate, renameId, nameIt, nameable } from './abilities-share.js';
+import { isTebar, tebarHook } from './tebar-hook.js';
 import { appLogo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, remark, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord, copyRow, guide, said, wideBar, startSignIn } from './abilities-kit.js';
 
 const TYPES = [['need', 'Needs you'], ['all', 'All'], ['app', 'Apps'], ['account', 'Logins'], ['skill', 'Skills'], ['plugin', 'Plugins'], ['key', 'Keys']];
@@ -30,7 +32,7 @@ const expired = (r, id) => /expired/i.test([r.why, r.what, r.error, id?.detail].
 const stTag = (r, id) => r.status === 'signin' ? tag('Needs sign-in', 'cau') : refused(r) ? tag(expired(r, id) ? 'Expired' : 'Not working', 'neg') : r.status === 'paused' ? tag('Paused', 'grey') : r.status === 'off' ? tag('Off', 'grey') : r.registered === false ? tag('Not approved', 'cau') : r.type === 'key' ? tag('Saved', 'pos') : r.type === 'skill' || r.type === 'plugin' ? tag('On', 'pos') : tag('Working', 'pos');
 const envOf = r => String(r.id || '').split('@')[0];
 // a key is called by its service, "Google Sheets", or by the name a person gave it; a slug is written for people
-const nameOf = r => r.type === 'key' ? (r.labelled || !/^[A-Z][A-Z0-9_]*$/.test(envOf(r)) ? plainName(r.name) : nice(envOf(r)).replace(/ key$/, '')) : r.type === 'skill' || r.type === 'plugin' ? friendly(r.id || r.name) : plainName(r.name);
+const nameOf = r => r.type === 'key' ? (r.labelled || !/^[A-Z][A-Z0-9_]*$/.test(envOf(r)) ? plainName(r.name) : nice(envOf(r)).replace(/ key$/, '')) : r.type === 'skill' || r.type === 'plugin' ? (r.labelled ? r.name : friendly(r.id || r.name)) : plainName(r.name);
 // what it is, in one line; for a refused key who refused it
 const sayOf = r => { if (r.type === 'key' && /refused this key/.test(r.why || '')) return r.why; const m = r.type === 'key' && /^Rejected by ([^·]+?)\s*(?:·|$)/.exec(r.what || ''); return m ? `${m[1]} refused this key` : alone(plainName(r.what || r.service || '')); };
 // its own logo; else what it is about, so a list of skills is not one icon repeated (pictures.js)
@@ -202,6 +204,7 @@ async function panel(A, key, done, root, idOf = () => null) {
         ${may.add ? `<div>${btn('Give It to an Agent', { kind: 'ghost', icon: 'plus', act: 'add' })}</div>` : ''}` : ''}
       ${mayAsk() ? `<div>${btn('Ask for an Agent', { kind: 'ghost', icon: 'plus', act: 'ask' })}</div>` : ''}
       ${can ? canHtml(can) : ''}
+      ${isTebar(x) && maySign(A, x) ? `<h4 class="ch-sub">Tebar webhook</h4><div class="ch-rows">${line('', 'What Tebar tells the agent', 'A failed post, an account that needs a new sign-in, a comment', btn('Open', { act: 'hook', cls: 'btn-sm' }))}</div>` : ''}
       ${(x.recent || []).length ? `<h4 class="ch-sub">Recent actions</h4><div class="ch-rows">${x.recent.slice(0, 10).map(a => line(A.av(a.agent, 20), esc(alone(a.text)), esc(`${A.agentName(a.agent)}, ${ago(a.at)}`))).join('')}</div>` : ''}</div>`;
     // the board's actions: Test, Edit, Pause or Resume, Reconnect, Disconnect; each only where the server has a way to do it.
     // Three fit beside each other: Test, the way in, and Edit when it is a page. The rest sit behind More, Disconnect last
@@ -211,7 +214,11 @@ async function panel(A, key, done, root, idOf = () => null) {
     // its own place): never a dead button
     const canDisc = A.isAdmin() && (ca || x.type === 'app' && x.kind === 'mcp' && !x.own);
     const canEdit = x.kind === 'mcp' && !x.own && !!x.id && (A.isAdmin() || A.level(x.owner) === 'owner');
-    acts = [canEdit && { label: 'Edit Its Address and Key', icon: 'settings', run: () => editApp(A, x, nameOf(x), () => done()) },
+    const at = String(x.key).indexOf(':'), kind = String(x.key).slice(0, at), id = String(x.key).slice(at + 1), app = { kind: 'mcp', name: x.id, label: nameOf(x), from: x.owner || x.users?.[0]?.id || 'default' }, gone = () => { A.closeDrawer(); done(); };
+    acts = [nameable(A, kind) && { label: 'Name and Description', icon: 'note', run: () => nameIt(A, { kind, id, name: nameOf(x), description: x.what }, base) },
+      canEdit && { label: 'Edit Its Address and Key', icon: 'settings', run: () => editApp(A, x, nameOf(x), () => done()) },
+      canEdit && A.isAdmin() && { label: 'Make a Second Copy', two: 'For another login', icon: 'copy', run: () => duplicate(A, app, gone) },
+      canEdit && { label: 'Change Its ID', icon: 'key', run: () => renameId(A, app, gone) },
       ca && A.isAdmin() && x.mayPause !== false && { label: x.status === 'paused' ? 'Resume' : 'Pause for Every Agent', icon: x.status === 'paused' ? 'play' : 'pause', run: () => pause() },
       x.kind === 'ads' && A.isAdmin() && { label: x.status === 'off' || x.ads === 'resting' ? 'Start AdsPower' : 'Stop AdsPower', icon: x.status === 'off' || x.ads === 'resting' ? 'play' : 'pause', run: () => ads(x.status === 'off' || x.ads === 'resting') },
       canDisc && { label: 'Disconnect', icon: 'trash', danger: true, run: () => disconnect() }].filter(Boolean);
@@ -233,6 +240,7 @@ async function panel(A, key, done, root, idOf = () => null) {
     const b = e.target.closest('[data-act]'); if (!b) return;
     if (b.dataset.act === 'only') return acts[0].run();
     if (b.dataset.act === 'more') return A.popover(b, acts, { alignLeft: true, title: nameOf(x) });
+    if (b.dataset.act === 'hook') return tebarHook(A, x.owner || x.users?.[0]?.id || 'default');
     if (b.dataset.act === 'owner') return ownerMenu(A, b, x, nameOf(x), base);
     if (b.dataset.act === 'ask') return A.popover(b, lacks().map(a => ({ label: A.agentName(a), av: A.av(a, 18), run: () => askFor(A, { kind: x.kind, id: x.id, name: nameOf(x) }, a) })), { alignLeft: true, title: 'Ask for' });
     if (b.dataset.act === 'approve') return approve(A, b, x, () => { x = { ...x, registered: true }; paint(); return done(); });

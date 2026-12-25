@@ -486,3 +486,6 @@
 .sy-home .chev { margin-left: auto; }
 /* a role on a phone: what it may own stands under its words, not under its picture */
 @media (max-width: 640px) { .rows > .r > .chl + .two + .sy-role-r { padding-left: 48px; } }
+/* the one-time secret links on Keys and secrets: the sentence, then its rows, with the button beside its row on a phone too */
+.rows.sy-links { border-top: 1px solid var(--line); }
+@media (max-width: 640px) { .rows.sy-links > .r { flex-wrap: nowrap; } .rows.sy-links > .r > .two { flex: 1 1 0; } }

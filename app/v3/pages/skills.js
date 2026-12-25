@@ -8,7 +8,8 @@ import { icon } from '../icons.js';
 import { esc, plural, wordsLow, words, dmy, alone, sentence } from '../fmt.js';
 import { head, card, btn, tag, empty, note, skHead, skLines, table, toggle, scopes, seg, kv, field, setHead } from '../ui.js';
 import { bar, dot, Count } from './lib.js';
-import { linkTabs, pageTabs, wideBar, titleCase, agentPick, abAgent, radios, wireFolds, line, drawerOf, remark, ctl, ctlSearch, wireCtl, friendly, nameWithSlug, sharedWord } from './abilities-kit.js';
+import { linkTabs, pageTabs, wideBar, titleCase, agentPick, abAgent, radios, wireFolds, line, drawerOf, remark, ctl, ctlSearch, wireCtl, friendly, nameWithSlug, sharedWord, loadNames, labelOf } from './abilities-kit.js';
+import { copyTargets, copyToAgents, duplicate, nameIt, nameable } from './abilities-share.js';
 import { pic, toolPic, withPic } from '../pictures.js';
 import { needCard } from './needs.js';
 import { md } from '../md.js';
@@ -61,8 +62,9 @@ export async function render(A, r, el) {
   el.innerHTML = skHead() + `<div class="card">${skLines(8)}</div>`;
   const list = k => x => (Array.isArray(x) ? x : Array.isArray(x?.[k]) ? x[k] : x);
   // Connections is the one source for who has a skill (audit round 2: Skills said All agents, Connections said Nobody)
-  const [skills, sets, pol, cx] = await Promise.all([A.h('/skills', agent).then(list('skills')).catch(e => e), A.h('/tools/toolsets', agent).then(list('toolsets')).catch(e => e), A.ui('/skills-policy').catch(() => ({})), view === 'installed' ? A.ui('/connections').catch(() => null) : null]);
+  const [skills, sets, pol, cx] = await Promise.all([A.h('/skills', agent).then(list('skills')).catch(e => e), A.h('/tools/toolsets', agent).then(list('toolsets')).catch(e => e), A.ui('/skills-policy').catch(() => ({})), view === 'installed' ? A.ui('/connections').catch(() => null) : null, loadNames(A)]);
   if (!r.alive()) return;
+  if (Array.isArray(skills)) for (const s of skills) s.description = labelOf('skill', s.name)?.description || s.description;
   const nSk = Array.isArray(skills) ? skills.length : null, nTs = Array.isArray(sets) ? sets.length : null;
   if (view === 'tools') return tools(A, r, el, agent, sets, tabs(nSk, nTs), pick);
   if (view === 'find') return find(A, r, el, agent, skills, tabs(nSk, nTs), pick);
@@ -80,10 +82,10 @@ function installed(A, r, el, agent, list, pol, tabsHtml, pick) {
   const title = !list.length ? `${name} has no skills yet` : bad.length ? `${plural(bad.length, 'skill')} ${bad.length === 1 ? 'is' : 'are'} not working${ups ? `, ${upSay}` : ''}` : `${plural(list.length, 'skill')}, ${ups ? upSay : off ? `${off} ${off === 1 ? 'is' : 'are'} off` : 'all on'}`;
   const how = `A skill is a set of instructions the agent reads when a task needs it. ${!own.length ? 'All came with the engine.' : own.length === list.length ? `All ${list.length === 1 ? 'was' : 'were'} added on this OS.` : `${words(list.length - own.length)} came with the engine and ${wordsLow(own.length)} ${own.length === 1 ? 'was' : 'were'} added on this OS.`} Learn a Skill turns a chat that went well into a new one.`;
   // a broken skill: its own reason when the engine gives one, and the button that opens it
-  const badRows = bad.slice(0, 3).map((s, i) => ({ tone: 'neg', title: `${friendly(s.name)} is not working`, text: `${typeof s.error === 'string' && s.error ? sentence(s.error) + ' ' : ''}${name} cannot use it until it is fixed. Check its instructions${builtIn(s) ? '' : ', or uninstall it'}.`, acts: btn('Open the Skill', { kind: i ? '' : 'dark', act: 'open-bad', attrs: `data-sk="${esc(s.name)}"` }) }));
-  const one = upd[0] && titleCase(friendly(upd[0].name)), upWord = ups === 1 ? `Update ${one.length > 28 ? 'the Skill' : one}` : `Update All ${ups}`;
+  const badRows = bad.slice(0, 3).map((s, i) => ({ tone: 'neg', title: `${friendly(s.name, 'skill')} is not working`, text: `${typeof s.error === 'string' && s.error ? sentence(s.error) + ' ' : ''}${name} cannot use it until it is fixed. Check its instructions${builtIn(s) ? '' : ', or uninstall it'}.`, acts: btn('Open the Skill', { kind: i ? '' : 'dark', act: 'open-bad', attrs: `data-sk="${esc(s.name)}"` }) }));
+  const one = upd[0] && titleCase(friendly(upd[0].name, 'skill')), upWord = ups === 1 ? `Update ${one.length > 28 ? 'the Skill' : one}` : `Update All ${ups}`;
   const pool = S.scope === 'own' ? own : S.scope === 'built' ? list.filter(builtIn) : list;
-  const shown = pool.filter(s => !S.q || (s.name + ' ' + (s.description || '') + ' ' + (s.category || '')).toLowerCase().includes(S.q));
+  const shown = pool.filter(s => !S.q || (s.name + ' ' + friendly(s.name, 'skill') + ' ' + (s.description || '') + ' ' + (s.category || '')).toLowerCase().includes(S.q));
   const cats = [...new Set(shown.map(s => s.category || 'other'))].sort((a, b) => a.localeCompare(b));
   // the same owner Connections shows (connections.mjs): who added it, else the main agent, whose copy new agents get
   const cxRow = s => (pol.cx?.rows || []).find(x => x.type === 'skill' && (x.id || x.name) === s.name);
@@ -93,7 +95,7 @@ function installed(A, r, el, agent, list, pol, tabsHtml, pick) {
   const rows = cats.flatMap(c => {
     const inC = shown.filter(s => (s.category || 'other') === c), open = S.q ? true : S.open[c] ?? (cats.length < 4 || cats.indexOf(c) < 2);
     return [{ cls: 'grp', c: [`<button type="button" data-fold="${esc(c)}" aria-expanded="${open}">${icon('down', 'chev')}${icon('folder')}<span>${esc(pretty(c))}</span><span class="count">${inC.length}</span></button>`, '', '', ''] },
-      ...inC.map(s => ({ a: `data-in="${esc(c)}" data-open="${esc(s.name)}" tabindex="0"${open ? '' : ' hidden'}`, cls: 'click', c: [withPic(pic(s.name, s.description), `<span class="two sk-name"><span>${nameWithSlug(s.name)}</span><small>${esc(alone(s.description || ''))}</small></span>`), owner(s), users(s), skillTag(s)] }))];
+      ...inC.map(s => ({ a: `data-in="${esc(c)}" data-open="${esc(s.name)}" tabindex="0"${open ? '' : ' hidden'}`, cls: 'click', c: [withPic(pic(s.name, s.description), `<span class="two sk-name"><span>${nameWithSlug(s.name, 'skill')}</span><small>${esc(alone(s.description || ''))}</small></span>`), owner(s), users(s), skillTag(s)] }))];
   });
   const tbl = rows.length ? table([{ l: 'Skill' }, { l: 'Belongs to', mid: 1 }, { l: 'Who can use', mid: 1 }, { l: 'Status', end: 1 }], rows, { cls: 'sk-tbl' })
     : S.q ? `<div class="card-body">${empty(`No skill matches ${esc(S.q)}`, 'Try fewer letters, or find one in the catalog', 'search')}</div>` : '';
@@ -120,11 +122,20 @@ async function openSkill(A, r, el, agent, s, owner, users) {
   let mode = 'preview', text = null;
   // round 3: no subline that only repeats the title; the row behind stays highlighted; unknown values are left out
   const same = (a, b) => String(a || '').replace(/\.$/, '').trim().toLowerCase() === String(b || '').replace(/\.$/, '').trim().toLowerCase();
-  const d = drawerOf(A, { title: esc(friendly(s.name)), sub: same(s.description, friendly(s.name)) ? '' : esc(alone(s.description || '')), label: friendly(s.name), body: skLines(5), mark: [el, 'data-open', s.name] });
+  const d = drawerOf(A, { title: esc(friendly(s.name, 'skill')), sub: same(s.description, friendly(s.name, 'skill')) ? '' : esc(alone(s.description || '')), label: friendly(s.name, 'skill'), body: skLines(5), mark: [el, 'data-open', s.name] });
   const changed = s.updated_at || s.installed_at || s.modified_at;
   // the instructions' own first heading is often the raw slug: show the friendly name instead
-  const prose = t => t.replace(/^---[\s\S]*?---\s*/, '').trim().replace(/^#\s+(.+)\n?/, (m, h) => '# ' + (h.trim() === s.name ? friendly(s.name) : h.trim()) + '\n');
+  const prose = t => t.replace(/^---[\s\S]*?---\s*/, '').trim().replace(/^#\s+(.+)\n?/, (m, h) => '# ' + (h.trim() === s.name ? friendly(s.name, 'skill') : h.trim()) + '\n');
   const body = d.querySelector('.drawer-body'), foot = d.querySelector('.drawer-foot');
+  const x = { kind: 'skill', name: s.name, id: s.name, label: friendly(s.name, 'skill'), from: agent }, again = () => { A.closeDrawer(); render(A, r, el); };
+  const uninstall = async () => {
+    if (await A.confirm({ title: `Uninstall ${friendly(s.name, 'skill')}?`, body: `${A.agentName(agent)} stops using it at once. Chats that used it keep their answers.`, yes: 'Uninstall' })
+      && await A.act(foot.querySelector('[data-act="more"]'), () => A.h('/skills/hub/uninstall', agent, { method: 'POST', body: { name: s.name } }), 'Uninstalled') !== undefined) again();
+  };
+  const more = () => [copyTargets(A, agent).length && { label: 'Copy to Other Agents', icon: 'users', run: () => copyToAgents(A, x, () => render(A, r, el)) },
+    A.mayEdit(agent, 'skills') && { label: 'Make a Second Copy', icon: 'copy', run: () => duplicate(A, x, again) },
+    nameable(A, 'skill') && { label: 'Name and Description', icon: 'note', run: () => nameIt(A, { ...x, name: x.label, description: s.description }, again) },
+    !builtIn(s) && { label: 'Uninstall', icon: 'trash', danger: true, run: uninstall }].filter(Boolean);
   const paint = () => {
     body.innerHTML = `<div class="ab-form"><div class="ab-swrow"><span class="two"><span>On for ${esc(A.agentName(agent))}</span><small>Off keeps the skill, but the agent stops reading it</small></span>${toggle(s.enabled !== false, 'data-sk-on', 'On for ' + A.agentName(agent))}</div>
       ${kv([['Status', skillTag(s)], ['Belongs to', owner(s)], ['Who can use', users(s)], ['Came from', builtIn(s) ? 'Built in' : 'Added on this OS'], ['Folder', esc(pretty(s.category))], s.version ? ['Version', esc(s.version + (s.update_available ? ', an update is ready' : ''))] : null, changed ? ['Changed', esc(dmy(changed))] : null])}
@@ -132,7 +143,7 @@ async function openSkill(A, r, el, agent, s, owner, users) {
       ${text == null ? skLines(4) : mode === 'preview' ? `<div class="md sk-md">${prose(text) ? md(prose(text)) : '<p>This skill has no instructions yet</p>'}</div>` : `<label class="field"><span>Instructions</span><textarea class="input sk-edit" rows="14" spellcheck="false">${esc(text)}</textarea></label>`}</div>`;
     foot.innerHTML = mode === 'edit' ? `<span class="grow"></span>${btn('Cancel', { act: 'cancel' })}${btn('Save', { kind: 'dark', act: 'save' })}`
       // never a dead greyed button: Uninstall only for a skill added on this OS, Update only when one is waiting
-      : `${builtIn(s) ? '<span class="card-note">Built in. Turn it off to stop using it.</span>' : btn('Uninstall', { kind: 'danger-ghost', act: 'rm' })}<span class="grow"></span>${s.update_available ? btn('Update', { kind: 'dark', act: 'up' }) : '<span class="card-note">No update is waiting</span>'}`;
+      : `${more().length ? btn('More', { act: 'more', attrs: 'aria-haspopup="menu"' }) : ''}<span class="grow"></span>${s.update_available ? btn('Update', { kind: 'dark', act: 'up' }) : `<span class="card-note">${builtIn(s) ? 'Built in. Turn it off to stop using it' : 'No update is waiting'}</span>`}`;
   };
   paint();
   try { text = (await A.h('/skills/content', agent, { q: { name: s.name } })).content ?? ''; } catch (e) { body.innerHTML = A.fail('the instructions', e); return; }
@@ -145,8 +156,7 @@ async function openSkill(A, r, el, agent, s, owner, users) {
     if (b.dataset.act === 'cancel') { mode = 'preview'; paint(); }
     if (b.dataset.act === 'save') { const t = body.querySelector('textarea').value; if (await A.act(b, () => A.h('/skills/content', agent, { method: 'PUT', body: { name: s.name, content: t } }), 'Saved') !== undefined) { text = t; mode = 'preview'; paint(); } }
     if (b.dataset.act === 'up' && await A.act(b, () => A.h('/skills/hub/update', agent, { method: 'POST', body: { name: s.name } }), 'Updated') !== undefined) { d.querySelector('[data-close]')?.click(); render(A, r, el); }
-    if (b.dataset.act === 'rm' && await A.confirm({ title: `Uninstall ${friendly(s.name)}?`, body: `${A.agentName(agent)} stops using it at once. Chats that used it keep their answers.`, yes: 'Uninstall' })
-      && await A.act(b, () => A.h('/skills/hub/uninstall', agent, { method: 'POST', body: { name: s.name } }), 'Uninstalled') !== undefined) { d.querySelector('[data-close]')?.click(); render(A, r, el); }
+    if (b.dataset.act === 'more') return A.popover(b, more(), { alignLeft: true, title: x.label });
   };
 }
 

@@ -148,18 +148,18 @@ export async function addAccount(A, o = {}) {
     const slug = p.key?.slug || 'custom', title = again ? 'Replace the ' + esc(p.name.split(',')[0]) + ' key' : 'Add an API key';
     view(title, `<div class="form md-form">
       <label class="field"><span>Provider</span><input class="input" value="${esc(p.custom ? 'Another provider' : p.name.split(',')[0])}" disabled></label>
-      ${p.custom ? '<label class="field" for="mdBase"><span>Address</span><input class="input" id="mdBase" placeholder="https://api.example.com/v1" autocomplete="off"></label>' : ''}
+      ${p.custom ? '<label class="field" for="mdBase"><span>Address</span><input class="input" id="mdBase" placeholder="https://api.example.com/v1" autocomplete="off" value="' + esc(p.base || '') + '"></label>' : ''}
       <label class="field" for="mdKey"><span>Key</span><input class="input" id="mdKey" type="password" autocomplete="off" spellcheck="false"><small class="card-note">It is stored on the AI box and shown only as its last 4</small></label>
-      <label class="field" for="mdName"><span>Name</span><input class="input" id="mdName" placeholder="${esc((p.name.split(',')[0]) + ' key')}" autocomplete="off"></label>
+      <label class="field" for="mdName"${p.base ? ' hidden' : ''}><span>Name</span><input class="input" id="mdName" placeholder="${esc((p.name.split(',')[0]) + ' key')}" autocomplete="off"></label>
       <div id="mdRes"></div></div>`,
       `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : ''}<button class="btn" type="button" data-close>Cancel</button><button class="btn btn-dark" type="button" id="mdGo">${again ? 'Replace Key' : 'Add Key'}</button>`);
     panel.querySelector('#mdBack')?.addEventListener('click', back);
     const go = panel.querySelector('#mdGo'), res = panel.querySelector('#mdRes'), k = panel.querySelector('#mdKey');
     go.addEventListener('click', async () => {
-      const v = k.value.trim(); if (!v) { k.setAttribute('aria-invalid', 'true'); res.innerHTML = '<p class="md-bad">Paste the key first</p>'; return; }
+      const v = k.value.trim(); if (!v && !p.custom) { k.setAttribute('aria-invalid', 'true'); res.innerHTML = '<p class="md-bad">Paste the key first</p>'; return; }
       go.disabled = true; res.innerHTML = `<p class="md-why">Testing the key with ${esc(p.name.split(',')[0])}</p>`;
       try {
-        const x = await A.ui('/connect/key', { body: { provider: slug === 'anthropic' && p.id === 'claude' ? 'anthropic' : slug, key: v, base: panel.querySelector('#mdBase')?.value.trim() || undefined, name: panel.querySelector('#mdName').value.trim() || undefined, id: again?.key?.slice(2) } });
+        const x = await A.ui('/connect/key', { body: { provider: slug === 'anthropic' && p.id === 'claude' ? 'anthropic' : slug, key: v, base: panel.querySelector('#mdBase')?.value.trim() || undefined, name: panel.querySelector('#mdName').value.trim() || (p.base ? p.name : undefined), id: again?.key?.slice(2) } });
         if (x.ok === false) throw new Error(x.message || 'The provider refused this key');
         if (x.key) await A.ui('/accounts/allow', { body: { key: x.key } }).catch(() => {});
         res.innerHTML = `<p class="md-good">${icon('check')}<span>${esc(x.message || 'The key works')}</span></p>`;
@@ -171,7 +171,9 @@ export async function addAccount(A, o = {}) {
   // where to start: a reconnect goes straight to its account's way in; a named provider skips the list
   if (o.again) {
     const a = o.again, id = a.kind === 'claude' ? 'claude' : a.kind === 'google' ? 'antigravity-subscription' : a.key.slice(2).split('#')[0];
-    const p = list.find(x => x.id === id) || { id, name: String(a.name).replace(/\.$/, ''), key: { slug: id } };
+    let p = list.find(x => x.id === id);
+    // not a provider the engine knows: one of your own addresses, which keeps its address and name; only the key is new
+    if (!p) { const own = (await A.ui('/connect/custom').catch(() => null))?.endpoints?.find(x => x.id === id); p = own ? { id: 'custom', name: own.name, custom: true, base: own.base_url, key: { slug: 'custom' } } : { id, name: String(a.name).replace(/\.$/, ''), key: { slug: id } }; }
     return p.signin ? signin(p, null, a.kind === 'claude' ? a : { ...a }) : key(p, null, a);
   }
   if (o.provider) { const p = list.find(x => x.id === o.provider); if (p) return p.signin ? signin(p, pick) : key(p, pick); }
