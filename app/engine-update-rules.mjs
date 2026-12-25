@@ -125,4 +125,4 @@ export function ownerText(e,tz){const at=clock(e.at,tz),v=x=>x?'v'+String(x).rep
  if(e.kind==='rolled-back')return 'Rolled back: '+(e.problems||[]).slice(0,3).join('; ')+'. The engine is on '+v(e.from)+' again'+(e.after?.length?', but some checks still fail: '+e.after.slice(0,2).join('; '):', and the checks pass')+'.';
  if(e.kind==='check-failed')return 'Updated the engine to '+v(e.to)+' at '+at+', but checks failed: '+(e.problems||[]).slice(0,3).join('; ')+'. Not rolled back: '+e.reason+'.';
  if(e.kind==='failed')return 'The engine update to '+v(e.to)+' did not finish: '+e.reason+'. The engine is still on '+v(e.from)+'.';
- return 'Skipped the engine update'+(e.to?' to '+v(e.to):'')+': '+e.reason+'.'}
+ return 'Skipped the engine update'+(e.to?' to '+v(e.to):'')+': '+e.reason+'.'+(e.trigger==='tonight'?' Update tonight is off again. Press it once more to try another night.':'')}
