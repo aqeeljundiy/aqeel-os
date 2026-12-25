@@ -69,5 +69,5 @@ test('the page uses it: the engine is only reached through these steps, and the 
   assert.match(s, /prepare: replace => A\.ui\('\/channels\/whatsapp\/prepare', \{ body: \{ agent: ag, replace \} \}\)/);
   assert.match(s, /restore: \(kept, force\) => A\.ui\('\/channels\/whatsapp\/restore', \{ body: \{ agent: ag, kept, force \} \}\)/);
   assert.equal((s.match(/whatsapp\/onboarding\/start/g) || []).length, 1);
-  assert.deepEqual(digits('+62 811-2222 333, 6289876543210'), ['628112222333', '6289876543210']);
+  assert.deepEqual(digits('+62 800-0000 0001, 6289876543210'), ['6280000000001', '6289876543210']);
 });
