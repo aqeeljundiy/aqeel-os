@@ -1,0 +1,10 @@
+/* Files: what the search found in the folders below (25 Dec 2026). The page itself is in agents.css */
+.ag-line { margin: 0; padding: 16px; font-size: 13px; color: var(--ink3); }
+.ag-deep-h { display: flex; align-items: center; gap: 8px; padding: 16px 16px 8px; border-top: 1px solid var(--line); }
+.ag-deep-h h4 { margin: 0; font-size: 13px; font-weight: 500; }
+.ag-deep-h .cnt { font-size: 12px; color: var(--ink3); }
+.ag-deep-h + .ag-line { padding-top: 0; }
+.ag-deep-e { display: flex; align-items: center; gap: 12px; padding-right: 16px; }
+.ag-deep-e .ag-line { flex: 1; }
+.ag-deep-e .btn { flex: none; }
+.ag-fname > .two > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

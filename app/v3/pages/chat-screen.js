@@ -66,8 +66,10 @@ function screenPanel(A, o) {
     const want = vncSrc(o.agent, control);
     const ifr = view.querySelector('iframe');
     if (!ifr || ifr.dataset.src !== want) { view.dataset.h = ''; view.innerHTML = `<iframe title="${esc(o.name)}'s screen" src="${esc(want)}" data-src="${esc(want)}" allow="clipboard-read; clipboard-write"></iframe>`; }
-    foot.innerHTML = control ? `<span>${esc(o.name)} waits until you press Done</span><button class="btn btn-dark" type="button" data-s="done">Done</button>`
-      : `<span>You see what ${esc(o.name)} does</span><button class="btn btn-dark" type="button" data-s="take">Take Over</button>`;
+    // the browser button stands down here: a phone's top row has no room for a sixth button
+    const web = `<button class="icbtn bd" type="button" data-s="browser" aria-label="Open a browser on this screen" title="Open a browser on this screen">${icon('globe')}</button>`;
+    foot.innerHTML = control ? `<span>${esc(o.name)} waits until you press Done</span>${web}<button class="btn btn-dark" type="button" data-s="done">Done</button>`
+      : `<span>You see what ${esc(o.name)} does</span>${web}<button class="btn btn-dark" type="button" data-s="take">Take Over</button>`;
   }
 
   // ---------- your own browser ----------
@@ -112,6 +114,7 @@ function screenPanel(A, o) {
     else if (a === 'copy') { if (frame?.url) copy(A, frame.url, 'Copied the page address'); }
     else if (a === 'pop') window.open(src === 'box' ? vncSrc(o.agent, false) : '/' + location.hash, '_blank', 'noopener');
     else if (a === 'on') { await A.act(b, () => A.ui('/screens/' + encodeURIComponent(o.agent) + '/start', { body: {} })); boxAt = 0; boxRefresh(); }
+    else if (a === 'browser') { await A.act(b, () => A.ui('/screen/browser', { method: 'POST', q: { agent: o.agent }, body: {} }), 'A browser opens on the screen'); }
     else if (a === 'take') { control = true; drawHead(); drawBox(); }
     else if (a === 'done') { control = false; drawHead(); drawBox(); }
     else if (a === 'focus') { await A.act(b, () => A.ui('/local-browser/focus', { method: 'POST', q: { session: o.sid() || '' }, body: {} })); }

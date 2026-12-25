@@ -105,9 +105,25 @@ export async function addAccount(A, o = {}) {
     const end = () => { clearInterval(timer); if (!over) { over = true; F.cancel(); } };
     stop = end;
     let x;
+    // a server without the Claude app or the engine's Claude part (P&P): installed from here, once, then the sign-in goes on by itself
+    if (s.kind === 'claude') {
+      const c = await A.ui('/install/claude').catch(() => null); if (stop !== end) return;
+      if (c && !(c.cli && c.plugin && c.on)) { over = true; stop = null; return install(c); }
+    }
     try { x = await F.start(); } catch (e) { if (stop !== end) return; over = true; stop = null; trouble(e.message || 'The sign-in did not start'); return; }
     if (stop !== end) return F.cancel();
     if (x.done) { over = true; stop = null; return finished(p.name.split(',')[0] + ' is connected'); }
+    function install(c) {
+      const j = c.job || {}, run = j.state === 'running', bad = j.state === 'failed', st = j.steps || [], miss = [!c.cli && 'the Claude app on the server', !(c.plugin && c.on) && 'the Claude part of the engine'].filter(Boolean).join(' and ');
+      view(title, `<p class="md-why">${run || bad ? 'Installing what a Claude sign-in needs. It takes a few minutes and is needed once.' : `A Claude sign-in needs ${miss}. aqeelOS can install it now. It takes a few minutes and is needed once.`}</p>
+        ${st.length ? `<ol class="md-steps">${st.map((t, i) => `<li><i class="num">${i + 1}</i><span>${esc(t)}</span></li>`).join('')}</ol>` : ''}${bad ? `<div class="banner md-trouble">${icon('warn')}<span>${esc(j.error || 'It did not install')}</span></div>` : ''}`,
+      `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : ''}<button class="btn" type="button" data-close>${run ? 'Close' : 'Cancel'}</button><button class="btn btn-dark" type="button" id="mdIns"${run ? ' disabled' : ''}>${run ? 'Installing' : bad ? 'Try Again' : 'Install'}</button>`);
+      let gone = false; const leave = () => { gone = true; }; stop = leave;
+      panel.querySelector('#mdBack')?.addEventListener('click', () => { leave(); back(); });
+      const again2 = async () => { await sleep(2000); if (gone || !panel.isConnected) return; const n = await A.ui('/install/claude').catch(() => c); if (gone) return; gone = true; stop = null; if (n.job?.state === 'done' || (n.cli && n.plugin && n.on)) return signin(p, back, again); install(n); };
+      if (run) again2();
+      panel.querySelector('#mdIns').addEventListener('click', async e => { if (await A.act(e.currentTarget, () => A.ui('/install/claude', { body: {} })) === undefined || gone) return; gone = true; stop = null; install({ ...c, job: { state: 'running', steps: [] } }); });
+    }
     function trouble(msg) {
       view(title, `<div class="banner md-trouble">${icon('warn')}<span>${esc(msg)}</span><button class="btn btn-sm" type="button" id="mdAgain">Start Again</button></div>`, `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : ''}<button class="btn" type="button" data-close>Cancel</button>`);
       panel.querySelector('#mdAgain').addEventListener('click', () => signin(p, back, again)); panel.querySelector('#mdBack')?.addEventListener('click', back);
@@ -148,18 +164,18 @@ export async function addAccount(A, o = {}) {
     const slug = p.key?.slug || 'custom', title = again ? 'Replace the ' + esc(p.name.split(',')[0]) + ' key' : 'Add an API key';
     view(title, `<div class="form md-form">
       <label class="field"><span>Provider</span><input class="input" value="${esc(p.custom ? 'Another provider' : p.name.split(',')[0])}" disabled></label>
-      ${p.custom ? '<label class="field" for="mdBase"><span>Address</span><input class="input" id="mdBase" placeholder="https://api.example.com/v1" autocomplete="off"></label>' : ''}
+      ${p.custom ? '<label class="field" for="mdBase"><span>Address</span><input class="input" id="mdBase" placeholder="https://api.example.com/v1" autocomplete="off" value="' + esc(p.base || '') + '"></label>' : ''}
       <label class="field" for="mdKey"><span>Key</span><input class="input" id="mdKey" type="password" autocomplete="off" spellcheck="false"><small class="card-note">It is stored on the AI box and shown only as its last 4</small></label>
-      <label class="field" for="mdName"><span>Name</span><input class="input" id="mdName" placeholder="${esc((p.name.split(',')[0]) + ' key')}" autocomplete="off"></label>
+      <label class="field" for="mdName"${p.base ? ' hidden' : ''}><span>Name</span><input class="input" id="mdName" placeholder="${esc((p.name.split(',')[0]) + ' key')}" autocomplete="off"></label>
       <div id="mdRes"></div></div>`,
       `${back ? '<button class="btn btn-ghost" type="button" id="mdBack">Back</button>' : ''}<button class="btn" type="button" data-close>Cancel</button><button class="btn btn-dark" type="button" id="mdGo">${again ? 'Replace Key' : 'Add Key'}</button>`);
     panel.querySelector('#mdBack')?.addEventListener('click', back);
     const go = panel.querySelector('#mdGo'), res = panel.querySelector('#mdRes'), k = panel.querySelector('#mdKey');
     go.addEventListener('click', async () => {
-      const v = k.value.trim(); if (!v) { k.setAttribute('aria-invalid', 'true'); res.innerHTML = '<p class="md-bad">Paste the key first</p>'; return; }
+      const v = k.value.trim(); if (!v && !p.custom) { k.setAttribute('aria-invalid', 'true'); res.innerHTML = '<p class="md-bad">Paste the key first</p>'; return; }
       go.disabled = true; res.innerHTML = `<p class="md-why">Testing the key with ${esc(p.name.split(',')[0])}</p>`;
       try {
-        const x = await A.ui('/connect/key', { body: { provider: slug === 'anthropic' && p.id === 'claude' ? 'anthropic' : slug, key: v, base: panel.querySelector('#mdBase')?.value.trim() || undefined, name: panel.querySelector('#mdName').value.trim() || undefined, id: again?.key?.slice(2) } });
+        const x = await A.ui('/connect/key', { body: { provider: slug === 'anthropic' && p.id === 'claude' ? 'anthropic' : slug, key: v, base: panel.querySelector('#mdBase')?.value.trim() || undefined, name: panel.querySelector('#mdName').value.trim() || (p.base ? p.name : undefined), id: again?.key?.slice(2) } });
         if (x.ok === false) throw new Error(x.message || 'The provider refused this key');
         if (x.key) await A.ui('/accounts/allow', { body: { key: x.key } }).catch(() => {});
         res.innerHTML = `<p class="md-good">${icon('check')}<span>${esc(x.message || 'The key works')}</span></p>`;
@@ -171,7 +187,9 @@ export async function addAccount(A, o = {}) {
   // where to start: a reconnect goes straight to its account's way in; a named provider skips the list
   if (o.again) {
     const a = o.again, id = a.kind === 'claude' ? 'claude' : a.kind === 'google' ? 'antigravity-subscription' : a.key.slice(2).split('#')[0];
-    const p = list.find(x => x.id === id) || { id, name: String(a.name).replace(/\.$/, ''), key: { slug: id } };
+    let p = list.find(x => x.id === id);
+    // not a provider the engine knows: one of your own addresses, which keeps its address and name; only the key is new
+    if (!p) { const own = (await A.ui('/connect/custom').catch(() => null))?.endpoints?.find(x => x.id === id); p = own ? { id: 'custom', name: own.name, custom: true, base: own.base_url, key: { slug: 'custom' } } : { id, name: String(a.name).replace(/\.$/, ''), key: { slug: id } }; }
     return p.signin ? signin(p, null, a.kind === 'claude' ? a : { ...a }) : key(p, null, a);
   }
   if (o.provider) { const p = list.find(x => x.id === o.provider); if (p) return p.signin ? signin(p, pick) : key(p, pick); }

@@ -6,7 +6,7 @@
 // /ui/usage/savings, PUT /ui/usage/budget {agent, tokens}, /ui/fx.
 import { icon } from '../icons.js';
 import { brandLogo } from '../cues.js';
-import { esc, big, pct, dm, words, n0, plural, listWords, alone } from '../fmt.js';
+import { esc, big, pct, dm, words, n0, plural, listWords, alone, ago } from '../fmt.js';
 import { head, seg, icbtn, btn, empty, skHead, sk, tag, field, fold, wireSort } from '../ui.js';
 import { usd } from './lib.js';
 import { box, money, cur, setCur, loadRate, stackChart, wireChart, SERIES, rows, kvRows } from './system-lib.js';
@@ -32,7 +32,7 @@ export async function render(A, r, el) {
     if (e.target.closest('#u-re')) load();
   });
   const loading = () => { el.innerHTML = skHead() + tools() + `<div class="stack"><section class="card"><div class="card-head"><h3>Cost per day, by agent</h3></div><div class="card-body">${sk(100, 200)}</div></section><section class="card"><div class="card-head"><h3>What it cost</h3></div><div class="card-body">${sk(80)}${sk(60)}${sk(70)}</div></section></div><p class="sk-note" data-loading>Reading the usage ledger</p>`; };
-  let L, P, U, S, M, J = [], top = [], per = {}, turn = 0, talk = null;
+  let L, P, U, S, M, J = [], top = [], per = {}, turn = 0, talk = null, C = null, cFor = 0;
   const load = async () => {
     // only the newest load draws: a slow answer for 7 days never lands on the 30 days picked after it
     const my = ++turn, mine = () => r.alive() && my === turn;
@@ -53,7 +53,11 @@ export async function render(A, r, el) {
     } catch (e) { if (mine()) el.innerHTML = A.fail('usage', e); return; }
     draw();
   };
+  const foldOf = (t, sub, body, o) => fold(t, esc(sub), `<div class="card-body">${body}</div>`, o).replace('class="card fold"', 'class="fold"');
+  // Code is counted elsewhere and comes in under the page, once per choice of days
+  const askCode = async () => { const d = cFor = days; C = null; const v = await A.ui('/code/usage', { q: { days: d } }).catch(() => null); if (!r.alive() || cFor !== d) return; C = codeUse(A, v); if (C && !el.querySelector('#u-code')) el.querySelector('.sy-folds')?.insertAdjacentHTML('beforeend', foldOf('Code', ...C, { id: 'u-code' })); };
   const draw = () => {
+    if (cFor !== days) askCode();
     // the ledger counts today as well: a 7-day chart shows exactly the last 7 days
     if ((L.days || []).length > days) L.days = L.days.slice(-days);
     const T = L.total || {}, prev = (P.days || []).slice(0, Math.max(0, (P.days || []).length - (L.days || []).length)).reduce((s, d) => s + (d.usd || 0), 0);
@@ -87,8 +91,8 @@ export async function render(A, r, el) {
     const mine = (M?.person || []).find(p => p.key === A.me.id), sv = savings(S);
     const more = [['Chats and tokens', ...talk(), { id: 'u-talk' }],
       ['You today', mine ? `You made ${plural(mine.calls, 'AI call')}, which cost ${money(mine.usd)}` : 'You made no AI calls today', mine ? kvRows([['Cost', money(mine.usd)], ['AI calls', n0(mine.calls)], ['Tokens', big(mine.tokens)]]) : '<p class="sy-empty-line" style="padding:0">Your chats with an agent count here, from midnight</p>'],
-      ...(sv ? [['Token savings, for every agent on this server', sv.say, sv.body]] : [])];
-    el.innerHTML = head(title, line, how) + tools() + `<div class="stack">${chart}${tbl}<section class="card sy-folds">${more.map(([t, s1, body, o]) => fold(t, esc(s1), `<div class="card-body">${body}</div>`, o).replace('class="card fold"', 'class="fold"')).join('')}</section></div>`;
+      ...(sv ? [['Token savings, for every agent on this server', sv.say, sv.body]] : []), ...(C ? [['Code', ...C, { id: 'u-code' }]] : [])];
+    el.innerHTML = head(title, line, how) + tools() + `<div class="stack">${chart}${tbl}<section class="card sy-folds">${more.map(x => foldOf(...x)).join('')}</section></div>`;
     wireChart(el, cols, series, v => money(v));
     wireSort(el);
     A.crumb();
@@ -162,6 +166,17 @@ function short(v) {
   return rp >= 1e6 ? (rp / 1e6).toFixed(rp % 1e6 ? 1 : 0).replace('.', ',') + ' jt' : rp >= 1e3 ? Math.round(rp / 1e3) + ' rb' : String(Math.round(rp));
 }
 
+// Code runs (the desktop app and online), counted apart from the ledger: by person, agent and project; admins also see what agents
+// did in projects on people's computers. /ui/code/usage {byPerson, byAgent, byProject, people, bridge}
+export function codeUse(A, c) {
+  const l = o => Object.entries(o || {}).sort((a, b) => (b[1].input + b[1].output) - (a[1].input + a[1].output)), runs = l(c?.byPerson).reduce((n, x) => n + (x[1].runs || 0), 0) || l(c?.byAgent).reduce((n, x) => n + (x[1].runs || 0), 0), br = c?.bridge || [];
+  if (!runs && !br.length) return null;
+  const part = (t, list, name, pic) => (list.length ? `<h4 class="sy-dh">${t}</h4>${rows(list.map(([k, o]) => ({ cls: 'one', lead: pic?.(k), main: esc(name(k)), sub: esc(`${plural(o.runs || 0, 'run')}, ${big(o.cache || 0)} tokens reused`), right: `<span class="num">${big((o.input || 0) + (o.output || 0))} tokens</span>` })))}` : '');
+  const who = k => (k === A.me.id ? 'You' : c.people?.[k]?.name || k), ag = k => (k === '(no agent)' ? 'No agent' : A.agentName(k));
+  const did = br.length ? `<h4 class="sy-dh">Agents in projects on computers</h4>${rows(br.map(x => ({ cls: 'one', lead: A.av(x.agent, 24), main: esc(`${A.agentName(x.agent)}: ${String(x.tool || '').replace(/^project_/, '').replace(/_/g, ' ')} ${x.what || ''}`.trim()), sub: esc(alone([[x.project, x.userName, x.device].filter(Boolean).join(', '), x.ok ? '' : `Refused: ${x.note || 'no reason given'}`].filter(Boolean).join('. '))), right: `<span class="num">${esc(ago(x.time))}</span>` })))}` : '';
+  return [runs ? `${plural(runs, 'run')} in Code, counted apart from the costs above` : `Agents worked in projects on computers ${plural(br.length, 'time')}`,
+    part('By person', l(c.byPerson), who) + part('By agent', l(c.byAgent), ag, k => (k === '(no agent)' ? '' : A.av(k, 24))) + part('By project', l(c.byProject), k => k) + did];
+}
 // what the server does to spend fewer tokens: long chats folded into summaries, code maps
 function savings(s) {
   if (!s || (!s.compress && !s.maps)) return null;

@@ -3,10 +3,12 @@
 // (which agent runs it, how many runs a day, minutes per run) and test agents nobody is alerted about.
 // New version 23 Dec 2026: the fixer's three numbers wait for Save, as all typed text does; the switch and the agent save at once.
 // Data (old front end teams-page.js; server health-routes.mjs): /ui/teams, PUT /ui/teams {teams, owner},
-// PUT /ui/teams/fixer, PUT /ui/teams/test {agent, on}, PUT /ui/alerts {channel}, POST /ui/alerts/test, PUT /ui/alerts/pause.
+// PUT /ui/teams/fixer, PUT /ui/teams/test {agent, on}, PUT /ui/alerts {kind, channel, chat, chatName},
+// POST /ui/alerts/chats {channel}, POST /ui/alerts/test, PUT /ui/alerts/pause.
 import { icon } from '../icons.js';
 import { esc, listWords, n0, dm, clock, plural } from '../fmt.js';
-import { head, btn, toggle, saveBar, skHead, sk } from '../ui.js';
+import { head, btn, field, toggle, saveBar, skHead, sk } from '../ui.js';
+import { pickField, wireSelects, selVal } from './abilities-kit.js';
 import { box, rows, kvRows, pick, wireMenus, changesSay, quietBar } from './system-lib.js';
 import { brandLogo } from '../cues.js';
 
@@ -43,8 +45,7 @@ export async function render(A, r, el) {
       : box('Teams', `<p class="sy-empty-line" style="padding:0">No teams yet. Make one when other people look after some agents.</p>`, {});
     const pause = D.pause?.until > Date.now() ? D.pause : null;
     // one control in the header (Change); Send Test sits under the facts, so the header stays readable
-    const where = ch ? ch.name.replace(/ \(main\)$/, '') : 'The main agent’s own chat';
-    const rep = D.info?.channel ? (D.channels.find(c => c.id === D.info.channel)?.name || D.info.channel).replace(/ \(main\)$/, '') : `${where}, with the alerts`;
+    const where = placeSay(D, al), rep = D.info?.channel ? placeSay(D, D.info) : `${where}, with the alerts`;
     const alertCard = box(`Alerts for ${Y.you}`, kvRows([
       ['Where', esc(where)],
       ['Reports', esc(rep)],
@@ -91,13 +92,52 @@ export async function render(A, r, el) {
     if (n === 'fx-agent') return D.agents.map(a => ({ label: a.name, on: a.id === D.fixer.agent, run: () => a.id !== D.fixer.agent && saveFixer({ agent: a.id }, b) }));
     if (n === 'alerts') {
       const p = D.pause?.until > Date.now();
-      const set = async (channel) => { if (await A.act(null, () => A.ui('/alerts', { method: 'PUT', body: { kind: '', channel, chat: '' } }), 'Saved. Send a test to check it arrives.') !== undefined) load(); };
       const pz = async ms => { const v = await A.act(null, () => A.ui('/alerts/pause', { method: 'PUT', body: { until: ms ? Date.now() + ms : 0, why: '' } })); if (v !== undefined) { A.toast(ms ? `Alerts are paused until ${dm(Date.now() + ms)} at ${clock(Date.now() + ms)}` : 'Alerts are on again'); load(); } };
-      return [{ head: 'Where alerts go' }, { label: 'The main agent’s own chat', on: !D.alerts?.channel, run: () => set('') }, ...D.channels.map(c => ({ label: c.name, on: c.id === D.alerts?.channel, run: () => set(c.id) })), '-', { head: 'Pause alerts' },
-        ...(p ? [{ label: 'Turn Alerts On Again', run: () => pz(0) }] : [{ label: 'For one hour', run: () => pz(36e5) }, { label: 'Until tomorrow', run: () => pz(864e5) }, { label: 'For a week', run: () => pz(7 * 864e5) }])];
+      return [{ label: 'Where Alerts Go', icon: 'bell', run: () => goesTo(A, D, 'alerts', load) }, { label: 'Where Reports Go', icon: 'note', run: () => goesTo(A, D, 'info', load) }, '-', { head: 'Pause alerts' },
+        ...(p ? [{ label: 'Turn Alerts On Again', run: () => pz(0) }] : [{ label: 'For one hour', run: () => pz(36e5) }, { label: 'Until tomorrow', run: () => pz(864e5) }, { label: 'For a week', run: () => pz(7 * 864e5) }, { label: 'Until a Day and Time', run: () => pauseUntil(A, D, load) }])];
     }
   });
   await load();
+}
+
+// the channel and the chat on it, as people know them: the saved name says both ("Telegram, Family group")
+export const placeSay = (D, t) => { const c = D.channels.find(x => x.id === t?.channel); return !t?.channel ? 'The main agent’s own chat' : (t.name || c?.name || t.channel).replace(/ \(main\)/, ''); };
+// one place for alerts ('alerts') or for reports and model changes ('info'): a channel of the main agent, the chat on it, and
+// for reports in a Telegram group the topic. POST /ui/alerts/chats {channel} names the chats, PUT /ui/alerts saves
+export const splitTopic = chat => { const m = /^(.*?)(?::(\d+))?$/.exec(String(chat || '')); return [m[1], m[2] || '']; };
+function goesTo(A, D, kind, again) {
+  const info = kind === 'info', t = (info ? D.info : D.alerts) || {}, [chat0, topic0] = info ? splitTopic(t.chat) : [String(t.chat || ''), ''], own = info ? 'With the alerts' : 'The main agent’s own chat', first = ['', 'Your own chat on it'];
+  const chans = [['', own], ...D.channels.map(c => [c.id, c.name.replace(/ \(main\)$/, '')])]; let chats = [first];
+  A.css('abilities');
+  const d = A.drawer({ title: info ? 'Where reports go' : 'Where alerts go', sub: info ? 'Model changes and other reports that need nothing from you' : 'The main agent sends them', body: `<div class="form" data-go>${pickField({ name: 'channel', label: 'Channel', value: t.channel || '', options: chans })}<div class="form" data-chat hidden></div></div>`,
+    foot: `<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn('Save', { kind: 'dark', attrs: 'id="go-save"' })}` });
+  const f = d.querySelector('[data-go]'), cb = f.querySelector('[data-chat]'), opts = () => ({ channel: chans, chat: chats });
+  const look = async id => {
+    cb.hidden = !id; if (!id) return; cb.innerHTML = '<p class="card-note">Reading the chats on it</p>';
+    let bad = ''; const l = await A.ui('/alerts/chats', { body: { channel: id } }).then(j => j.chats || [], e => { bad = e.message; return []; });
+    if (!cb.isConnected || selVal(f, 'channel') !== id) return;
+    const same = id === t.channel; chats = [first, ...l.map(c => [c.id, c.name]), ...(same && chat0 && !l.some(c => String(c.id) === chat0) ? [[chat0, (t.name || '').split(', ').slice(1).join(', ') || chat0]] : [])];
+    const tg = info && D.channels.find(c => c.id === id)?.platform === 'telegram';
+    cb.innerHTML = pickField({ name: 'chat', label: 'Chat', value: same ? chat0 : '', options: chats, hint: bad ? 'The chats could not be read, so only your own chat can be picked' : 'The people and groups approved on this channel' })
+      + (tg ? field({ name: 'topic', label: 'Topic number, if the group has topics', value: same ? topic0 : '', placeholder: '2', attrs: 'inputmode="numeric" maxlength="9"', hint: 'The number at the end of a message link in that topic' }) : '');
+    wireSelects(A, f, opts(), pickd);
+  };
+  const pickd = (k, v) => { if (k === 'channel') look(v); };
+  wireSelects(A, f, opts(), pickd); look(t.channel || '');
+  d.querySelector('#go-save').onclick = async e => {
+    const channel = selVal(f, 'channel'), chat = channel ? selVal(f, 'chat') : '', topic = channel && f.querySelector('[name="topic"]')?.value.trim() || '';
+    if (topic && !/^\d{1,9}$/.test(topic)) return A.toast('The topic is a number', 'neg');
+    if (topic && !chat) return A.toast('A topic needs a group. Pick the chat first.', 'neg');
+    const name = chat ? (chats.find(c => String(c[0]) === chat)?.[1] || '') + (topic ? ', topic ' + topic : '') : '';
+    if (await A.act(e.currentTarget, () => A.ui('/alerts', { method: 'PUT', body: { kind: info ? 'info' : '', channel, chat: topic ? `${chat}:${topic}` : chat, chatName: name } }), info ? 'Saved' : 'Saved. Send a test to check it arrives.') !== undefined) { A.closeDrawer(); again(); }
+  };
+}
+// alerts off until a day and time, with a reason people read; two weeks at most (the server's own limit)
+async function pauseUntil(A, D, again) {
+  const p = n => String(n).padStart(2, '0'), s = new Date(D.pause?.until > Date.now() ? D.pause.until : Date.now() + 2 * 36e5);
+  const v = await A.form({ title: 'Pause alerts until', yes: 'Pause', fields: [{ name: 'at', label: 'Day and time', type: 'datetime-local', required: true, value: `${s.getFullYear()}-${p(s.getMonth() + 1)}-${p(s.getDate())}T${p(s.getHours())}:${p(s.getMinutes())}`, hint: 'Two weeks at most. Engine restarts by itself wait too.' }, { name: 'why', label: 'Why', placeholder: 'A long build' }] });
+  if (!v) return; const t = Date.parse(v.at); if (!(t > Date.now())) return A.toast('Pick a time in the future', 'neg');
+  if (await A.act(null, () => A.ui('/alerts/pause', { method: 'PUT', body: { until: t, why: v.why.trim() } }), `Alerts are paused until ${dm(t)} at ${clock(t)}`) !== undefined) again();
 }
 
 const personFields = (p, named = true) => `${named ? `<label class="field"><span>Name</span><input class="input" data-f="name" maxlength="60" value="${esc(p.name || '')}" placeholder="Ari"></label>` : ''}

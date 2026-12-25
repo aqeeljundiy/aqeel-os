@@ -131,7 +131,7 @@ async function conversation(A, r, el) {
   async function load() {
     try {
       const d = await A.ui('/help/state'); if (!r.alive()) return;
-      st = d;
+      st = d; A.helpNew?.(false);   // reading it marks it read
       if (!running) {
         const seen = d.seenBefore || 0, h = (d.turns || []).map(t => ({ ...t }));
         // a ticket sits under the reply that sent it (the closest one before); notices from admins where they happened

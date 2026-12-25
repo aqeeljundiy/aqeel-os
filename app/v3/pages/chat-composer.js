@@ -165,6 +165,8 @@ export function composer(A, o) {
     const c = o.conn(), bad = c !== 'Connected' && c !== 'Offline', hint = el.querySelector('.cx-hint');
     hint.hidden = !bad && !ta.value.trim(); hint.dataset.tone = !bad ? '' : c === 'Reconnecting' ? 'blue' : 'neg';
     hint.textContent = bad ? c : 'Enter to send, Shift Enter for a new line';
+    // Team view on: said to everybody who chats here, as long as nothing else is said there
+    if (hint.hidden && A.teamView) { hint.hidden = false; hint.textContent = 'Admins can review chats here'; }
     if (ready) o.onRow?.();
     ta.placeholder = o.placeholder ? o.placeholder(running, mode) : running ? `Tell ${name} something while it works` : `Message ${name}`;
   };

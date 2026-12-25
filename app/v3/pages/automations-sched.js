@@ -12,7 +12,7 @@ import { tag, btn, toggle, empty, sk, skHead, failBox, fold, saveBar, head } fro
 import { arr, dot } from './lib.js';
 import { failedNow, failedTitle, failedText, scheduleFix, fixBtn, runAgain, needCard } from './needs.js';
 import { money, kvCard, copyLine, wireCopy, swRow, visit, nameCase, saidSaved, showing, showMenu } from './automations-ui.js';
-import { stripB, bracketOf, prof, key, isFailed, isOn, modelLabel, human, whereTo, whereLogo, dayWord, runTs, monthRuns, folderOf, summaryOf, runNow, lateNow, del, copyTo } from './schedules.js';
+import { stripB, bracketOf, prof, key, isFailed, isOn, modelLabel, human, whereTo, whereLogo, dayWord, runTs, monthRuns, folderOf, summaryOf, runNow, lateNow, del, copyTo, relaysOf, withRelay } from './schedules.js';
 
 const V = visit(); // this page's listeners on el and document, dropped on leaving
 
@@ -22,7 +22,15 @@ export async function route(A, r, el) {
   return () => { if (typeof done === 'function') done(); stop(); };
 }
 const lowFirst = s => String(s || '').replace(/^./, x => x.toLowerCase());
-const agentJobs = async (A, agent) => arr(await A.h('/cron/jobs', agent, { q: { profile: agent } }), 'jobs');
+const agentJobs = async (A, agent) => { const [j, relays] = await Promise.all([A.h('/cron/jobs', agent, { q: { profile: agent } }), relaysOf(A)]); return arr(j, 'jobs').map(x => withRelay({ ...x, profile: x.profile || agent }, relays)); };
+// the channels an agent may send through besides its own first ones: its other numbers and bots, the ones other agents share with it, and the
+// main agent's to the owner. The server names each one (relay.mjs channelsFor); here in the words of this page
+export function sharedWays(A, channels, agent) {
+  return (channels || []).filter(c => c.owner !== agent).map(c => {
+    const id = `relay:${c.owner}|${c.platform}`, [place] = whereTo(id, null, A), own = String(c.owner).startsWith(agent + '--');
+    return { id, name: own ? (c.name && c.name !== place ? `${c.name}, ${place}` : place) : c.toYou ? `${place} to the owner, through ${A.agentName(c.owner)}` : `${place}, shared by ${A.agentName(String(c.owner).split('--')[0])}`, note: own ? c.id : '' };
+  });
+}
 const loadJob = async (A, agent, id) => (await agentJobs(A, agent)).find(j => j.id === id);
 // "Mondays at 06:00" reads "on Mondays at 06:00" inside a sentence, "Daily at 07:00" reads "daily at 07:00"
 const whenIn = j => { const h = human(j); return /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.test(h) ? 'on ' + h : lowFirst(h); };
@@ -44,7 +52,7 @@ async function details(A, r, el, agent, id) {
   if (!may) A.bar('');
   const runs = (info.runs?.[key(j)]?.runs || []).slice().sort((x, y) => runTs(y) - runTs(x));
   const mruns = monthRuns(info, j), mcost = mruns.reduce((s, x) => s + (+x.cost || 0), 0);
-  const [t1, t2] = whereTo(j.deliver, info.names);
+  const [t1, t2] = whereTo(j.deliver, info.names, A);
   const agentModel = (A.profiles || []).find(p => p.name === agent)?.model;
   const self = (j.context_from || []).some(x => String(x).toLowerCase() === 'self');
   const uses = (j.context_from || []).filter(x => String(x).toLowerCase() !== 'self');
@@ -188,10 +196,10 @@ async function form(A, r, el, ids) {
   // choices: who it sends to, skills, tool groups, models and templates, per agent; each may fail on its own
   let ch = {};
   const loadChoices = async a => {
-    const [tg, sk_, ts, mo, bp, jobs] = await Promise.all([A.h('/cron/delivery-targets', a).catch(() => null), A.h('/skills', a).catch(() => null), A.h('/tools/toolsets', a).catch(() => null), A.g('/api/model/options', a).catch(() => null), A.h('/cron/blueprints', a).catch(() => null), A.h('/cron/jobs', a, { q: { profile: a } }).catch(() => null)]);
+    const [ways, tg, sk_, ts, mo, bp, jobs] = await Promise.all([A.ui('/channels/for', { q: { agent: a } }).catch(() => null), A.h('/cron/delivery-targets', a).catch(() => null), A.h('/skills', a).catch(() => null), A.h('/tools/toolsets', a).catch(() => null), A.g('/api/model/options', a).catch(() => null), A.h('/cron/blueprints', a).catch(() => null), A.h('/cron/jobs', a, { q: { profile: a } }).catch(() => null)]);
     // a schedule may read the results of another agent's: its name, never its code (23 Dec 2026)
     const all = arr(jobs, 'jobs').some(x => x.id === s.uses) || !s.uses ? [] : arr(await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null), 'jobs');
-    ch = { targets: arr(tg, 'targets'), skills: arr(sk_, 'skills').map(x => (typeof x === 'string' ? { name: x } : x)), toolsets: arr(ts, 'toolsets').map(x => (typeof x === 'string' ? { name: x } : x)),
+    ch = { targets: arr(tg, 'targets'), ways: sharedWays(A, arr(ways, 'channels'), a), skills: arr(sk_, 'skills').map(x => (typeof x === 'string' ? { name: x } : x)), toolsets: arr(ts, 'toolsets').map(x => (typeof x === 'string' ? { name: x } : x)),
       models: (mo?.providers || []).filter(p => p.authenticated !== false).flatMap(p => (p.models || []).map(m => (typeof m === 'string' ? { id: m } : m)).map(m => ({ v: (p.slug || '') + '|' + m.id, l: m.label || modelLabel(m.id) }))),
       blueprints: arr(bp, 'blueprints'), usesName: stripB(all.find(x => x.id === s.uses)?.name || ''), jobs: arr(jobs, 'jobs').filter(x => !j || x.id !== j.id) };
   };
@@ -201,7 +209,7 @@ async function form(A, r, el, ids) {
   const folders = [...new Set(['General', ...(info.folders || []), ...Object.values(info.meta || {}).map(m => m.folder).filter(Boolean)])];
   const tplName = b => b.title || b.name || b.key || 'Template';
   const pickBtn = (label, value, act, wide, fixed) => `<label class="field${wide ? ' wide' : ''}"><span>${label}</span><button class="input au-pick" type="button" data-pick="${act}" aria-haspopup="listbox"${fixed ? ' disabled title="A schedule stays with its agent. Copy it to give it to another one."' : ''}><span>${esc(value)}</span>${icon('down')}</button></label>`;
-  const deliverName = d => { const t = ch.targets.find(x => x.id === d); return t ? t.name : whereTo(d, info.names).filter(Boolean).join(', '); };
+  const deliverName = d => { const t = [...ch.targets, ...(ch.ways || [])].find(x => x.id === d); return t ? t.name : whereTo(d, info.names, A).filter(Boolean).join(', '); };
   const modelName = () => (s.model ? ch.models.find(m => m.v === s.model)?.l || modelLabel(s.model.split('|')[1]) : `Same as the agent, ${agentModel(s.agent)}`);
   const onLabel = () => s.when.kind === 'weekly' ? ['On', DAYS.find(d => d[0] === String(s.when.on))?.[1] || 'Monday'] : s.when.kind === 'monthly' ? ['Day of the month', String(s.when.on || 1)] : s.when.kind === 'hours' ? ['Every', `${s.when.on || 3} hours`] : null;
   const whenFields = () => {
@@ -288,7 +296,8 @@ async function form(A, r, el, ids) {
     const k = p.dataset.pick;
     if (k === 'when') return A.popover(p, PRESETS.map(([v, l]) => ({ label: l, on: v === s.when.kind, run: () => { keep(); setWhen(v); } })), { role: 'listbox', alignLeft: true });
     if (k === 'agent') return choose(p, mine.map(x => [x, A.agentName(x), A.agentTitle(x)]), s.agent, async v => { if (v === s.agent) return; s.agent = v; s.deliver = 'local'; s.skills = []; s.tools = []; s.uses = ''; await loadChoices(v); draw(); });
-    if (k === 'deliver') return choose(p, [['local', 'This app, scheduled runs'], ['origin', 'The chat it came from'], ...ch.targets.map(t => [t.id, t.name])], s.deliver, v => { s.deliver = v; });
+    if (k === 'deliver') return choose(p, [['local', 'This app, scheduled runs'], ['origin', 'The chat it came from'], ...ch.targets.map(t => [t.id, t.name]), ...ch.ways.map(t => [t.id, t.name, t.note]),
+      ...(/^relay:/.test(s.deliver) && !ch.ways.some(t => t.id === s.deliver) ? [[s.deliver, deliverName(s.deliver)]] : [])], s.deliver, v => { s.deliver = v; });
     if (k === 'model') return choose(p, [['', `Same as the agent, ${agentModel(s.agent)}`], ...ch.models.map(m => [m.v, m.l])], s.model, v => { s.model = v; });
     if (k === 'at' && s.when.kind !== 'hourly' && s.when.kind !== 'hours') return timeList(p);
     if (k === 'at') return choose(p, s.when.kind === 'hourly' || s.when.kind === 'hours' ? ['00', '15', '30', '45'].map(m => ['00:' + m, ':' + m]) : [], '00:' + String(s.when.at).split(':')[1], v => { s.when.at = v; });
@@ -307,6 +316,8 @@ async function form(A, r, el, ids) {
     const [provider, model] = s.model ? s.model.split('|') : [null, null];
     const body = { name: s.name.trim(), prompt: s.prompt, schedule, deliver: s.deliver, skills: s.skills, model: model || null, provider: provider || null,
       context_from: [...(s.self ? ['self'] : []), ...(s.uses ? [s.uses] : [])], enabled_toolsets: s.tools.length ? s.tools : null, script: s.script.trim() || null, base_url: s.base.trim() || null };
+    // where it sends goes along only when it was changed: a channel this page could not read is then never overwritten with "this app"
+    if (editing && s.deliver === (j.deliver || 'local')) delete body.deliver;
     let res;
     try {
       b.disabled = true;
@@ -394,7 +405,7 @@ async function rules(A, r, el) {
     bar = saveBar(el, { yes: 'Save Rules', save: saveTyped, discard: () => { const a = s.rules.alert; s = copyOf(v); s.rules.alert = a; draw(); } });
     mark();
   };
-  const alertName = a => !a ? 'Nobody' : targets.find(t => t.id === a)?.name || whereTo(a).filter(Boolean).join(' ');
+  const alertName = a => !a ? 'Nobody' : targets.find(t => t.id === a)?.name || whereTo(a, null, A).filter(Boolean).join(' ');
   const mark = () => { const l = unsaved(s.rules, copyOf(v).rules); bar.set(l.length > 0, l.length === 1 ? `The ${l[0]} ${/^limits/.test(l[0]) ? 'are' : 'is'} not saved yet` : 'Your changes are not saved yet'); };
   // every answer of the server is the new truth; what is typed and not saved stays in its field
   const took = (nv, keep) => { const typed = keep ? s.rules : null; v = nv; s = copyOf(v); if (typed) for (const k of ['perHour', 'perDay', 'quietPerHour', 'checkUrl', 'stopFile', 'subjects']) s.rules[k] = typed[k]; draw(); };

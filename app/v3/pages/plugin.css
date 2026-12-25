@@ -1,0 +1,47 @@
+/* The page a plugin adds (plugin-page.js): the engine's colour names point at this app's own, one font, and the few layout
+   helpers its scripts use. Everything stays inside .pg-host, so a plugin never changes another page. */
+.pg-host { --color-foreground: var(--ink); --color-muted-foreground: var(--ink3); --color-border: var(--ring); --color-card: var(--card); --color-card-subtle: var(--sunk); --color-card-foreground: var(--ink); --color-background: var(--bg); --color-muted: var(--sunk); --color-accent: var(--sunk); --color-accent-foreground: var(--ink); --color-popover: var(--card); --color-popover-foreground: var(--ink); --color-input: var(--ring2); --color-ring: var(--blue); --color-primary: var(--blue); --color-primary-foreground: #fff; --color-secondary: var(--sunk); --color-secondary-foreground: var(--ink); --color-destructive: var(--neg); --color-destructive-foreground: #fff; --color-warning: var(--cau); --color-success: var(--pos); --radius: var(--r-btn); --radius-sm: 6px; --radius-lg: var(--r-card); --font-sans: Inter, system-ui, sans-serif; --font-mono: Inter, system-ui, sans-serif; min-width: 0; overflow-wrap: break-word; }
+.pg-host, .pg-host :not(pre):not(code):not(kbd):not(pre *) { font-family: Inter, system-ui, sans-serif !important; }
+.page > .note + .pg-host { margin-top: 16px; }
+.pg-card-h { display: flex; flex-direction: column; gap: 4px; padding: 16px 16px 0; }
+.pg-card-t { font-size: 15px; line-height: 20px; font-weight: 600; }
+.pg-card-d { font-size: 13px; line-height: 20px; color: var(--ink3); }
+.pg-label { display: block; font-size: 13px; color: var(--ink2); }
+.pg-label > .input { margin-top: 4px; }
+.pg-host .btn { justify-content: center; }
+.pg-host textarea.input { height: auto; min-height: 84px; padding: 8px 10px; line-height: 20px; }
+.pg-check { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--blue); vertical-align: middle; }
+.pg-select { display: inline-flex; min-width: 0; max-width: 100%; vertical-align: middle; }
+.pg-sep { flex: none; height: 1px; margin: 12px 0; background: var(--line); }
+.pg-sep.v { width: 1px; height: auto; align-self: stretch; margin: 0 12px; }
+.pg-tabs > .seg { margin-bottom: 16px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.pg-icon { width: 32px; padding: 0; justify-content: center; }
+.pg-sk { min-height: 12px; }
+.pg-layer { position: fixed; inset: 0; z-index: 56; display: grid; place-items: center; padding: 16px; }
+.pg-dlg { position: relative; z-index: 41; width: min(560px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 24px; border-radius: var(--r-panel); background: var(--card); box-shadow: 0 0 0 1px var(--ring), var(--sh-pop); animation: fade .16s both; }
+.pg-dlg.sm { width: min(440px, 100%); }
+.pg-dlg:focus { outline: none; }
+.pg-x { position: absolute; top: 12px; right: 12px; }
+.pg-dlg-h { display: flex; flex-direction: column; gap: 4px; margin: 0 40px 16px 0; }
+.pg-dlg-t { font-size: 17px; line-height: 24px; font-weight: 600; }
+.pg-dlg-f { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+/* the layout words the engine's plugins use */
+.pg-host .flex { display: flex; } .pg-host .inline-flex { display: inline-flex; } .pg-host .grid { display: grid; } .pg-host .hidden { display: none; }
+.pg-host .flex-col { flex-direction: column; } .pg-host .flex-wrap { flex-wrap: wrap; } .pg-host .flex-1 { flex: 1 1 0%; min-width: 0; } .pg-host .shrink-0 { flex-shrink: 0; }
+.pg-host .items-center { align-items: center; } .pg-host .items-start { align-items: flex-start; } .pg-host .items-end { align-items: flex-end; }
+.pg-host .justify-between { justify-content: space-between; } .pg-host .justify-end { justify-content: flex-end; } .pg-host .justify-center { justify-content: center; }
+.pg-host .gap-1 { gap: 4px; } .pg-host .gap-2 { gap: 8px; } .pg-host .gap-3 { gap: 12px; } .pg-host .gap-4 { gap: 16px; }
+.pg-host .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pg-host .grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (min-width: 640px) { .pg-host .sm\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pg-host .sm\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pg-host .sm\:flex-row { flex-direction: row; } }
+.pg-host .p-2 { padding: 8px; } .pg-host .p-3 { padding: 12px; } .pg-host .p-4 { padding: 16px; } .pg-host .p-6 { padding: 24px; } .pg-host .p-8 { padding: 32px; }
+.pg-host .px-2 { padding-left: 8px; padding-right: 8px; } .pg-host .px-3 { padding-left: 12px; padding-right: 12px; } .pg-host .py-0\.5 { padding-top: 2px; padding-bottom: 2px; } .pg-host .py-1 { padding-top: 4px; padding-bottom: 4px; }
+.pg-host .pt-3 { padding-top: 12px; } .pg-host .pb-2 { padding-bottom: 8px; } .pg-host .pl-2 { padding-left: 8px; }
+.pg-host .mt-1 { margin-top: 4px; } .pg-host .mt-2 { margin-top: 8px; } .pg-host .mt-3 { margin-top: 12px; } .pg-host .mb-1 { margin-bottom: 4px; } .pg-host .mb-2 { margin-bottom: 8px; } .pg-host .mb-3 { margin-bottom: 12px; } .pg-host .ml-1 { margin-left: 4px; } .pg-host .ml-auto { margin-left: auto; }
+.pg-host .text-xs, .pg-host .text-\[10px\], .pg-host .text-\[11px\] { font-size: 12px; line-height: 16px; } .pg-host .text-sm { font-size: 13px; line-height: 20px; } .pg-host .text-base { font-size: 15px; } .pg-host .text-lg { font-size: 17px; }
+.pg-host .text-muted-foreground { color: var(--ink3); } .pg-host .text-destructive { color: var(--neg); } .pg-host .text-yellow-600 { color: var(--cau); } .pg-host .text-primary { color: var(--blue); }
+.pg-host .font-medium { font-weight: 500; } .pg-host .font-semibold, .pg-host .font-bold { font-weight: 600; } .pg-host .italic { font-style: italic; } .pg-host .underline { text-decoration: underline; } .pg-host .underline-offset-2 { text-underline-offset: 2px; }
+.pg-host .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pg-host .whitespace-nowrap { white-space: nowrap; } .pg-host .select-none { user-select: none; } .pg-host .resize-y { resize: vertical; } .pg-host .overflow-auto { overflow: auto; }
+.pg-host .min-w-0 { min-width: 0; } .pg-host .w-full { width: 100%; } .pg-host .max-h-48 { max-height: 192px; } .pg-host .min-h-\[3rem\] { min-height: 48px; } .pg-host .min-w-\[220px\] { min-width: min(220px, 100%); }
+.pg-host .h-7 { height: 28px; } .pg-host .h-8 { height: 32px; } .pg-host .w-3\.5 { width: 14px; } .pg-host .w-16 { width: 64px; } .pg-host .w-20 { width: 80px; } .pg-host .w-24 { width: 96px; } .pg-host .w-44 { width: min(176px, 100%); } .pg-host .w-56 { width: min(224px, 100%); }
+.pg-host .rounded-md { border-radius: var(--r-btn); } .pg-host .rounded-full { border-radius: 999px; } .pg-host .border { border: 1px solid var(--ring); }
+@media (prefers-reduced-motion: reduce) { .pg-dlg { animation: none; } }
