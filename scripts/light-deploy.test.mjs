@@ -75,10 +75,10 @@ test('a run stopped at its limit counts as a failure with a plain reason; nothin
 test('box-check.sh: the browser checks are not part of the default deploy; FULL_CHECK=1 and BROWSER_ONLY=1 run them; the engine update check stays',()=>{
  const s=readFileSync(new URL('./box-check.sh',import.meta.url),'utf8');
  assert.match(s,/FULL=\$\{FULL_CHECK:-0\}; BO=\$\{BROWSER_ONLY:-0\}; HEAVY=0/);
- const heavy=s.indexOf('if [ "$HEAVY" = 1 ]; then\necho "· 1/5 pages"'),end=s.indexOf('fi   # HEAVY');
+ const heavy=s.indexOf('if [ "$HEAVY" = 1 ]; then\necho "· 1/5 every page, at desk and phone width"'),end=s.indexOf('fi   # HEAVY');
  assert.ok(heavy>0&&end>heavy);const inside=s.slice(heavy,end);
- for(const x of ['pages-check.mjs','sweep.js','controls-check.mjs','mybrowser-check.mjs'])assert.ok(inside.includes(x),x+' only runs in the heavy part');
- for(const x of ['pages-check.mjs','sweep.js','controls-check.mjs','mybrowser-check.mjs'])assert.equal(s.slice(0,heavy).includes(x)||s.slice(end).includes(x),false,x+' nowhere else');
+ for(const x of ['v3-page-check.mjs','sweep.js','controls-check.mjs','mybrowser-check.mjs'])assert.ok(inside.includes(x),x+' only runs in the heavy part');
+ for(const x of ['v3-page-check.mjs','sweep.js','controls-check.mjs','mybrowser-check.mjs'])assert.equal(s.slice(0,heavy).includes(x)||s.slice(end).includes(x),false,x+' nowhere else');
  // the test copy is only started when heavy; the light part parses files and checks globals
  assert.ok(s.indexOf('if [ "$HEAVY" != 1 ]; then')>0&&s.indexOf('check-globals.mjs')<s.indexOf('else\n',s.indexOf('if [ "$HEAVY" != 1 ]; then')));
  assert.ok(s.indexOf('UI_PORT=4402')>s.indexOf('else\n',s.indexOf('if [ "$HEAVY" != 1 ]; then')),'the test copy (port 4402) starts only in the heavy branch');

@@ -169,13 +169,13 @@ test('reads go through the last-known answers, and every change forgets them',()
  assert.match(c,/const last=k\?Swr\.take\(base\+path,\(\)=>callRaw\(base,path,opt\)\):undefined/);
  assert.match(c,/if\(!get\)Swr\.clear\(\)/);assert.match(c,/if\(last===undefined\)req\.then\(d=>Swr\.put\(base\+path,d\)/)});
 
-test('the flicker check fails on a redrawn shell and on a page that moves, and runs every night and in GitHub Actions',()=>{
+test('the classic design: its flicker check fails on a redrawn shell and on a page that moves, and runs in GitHub Actions and on the box when asked for',()=>{
  const sw=readFileSync(new URL('./sweep.js',import.meta.url),'utf8');
  assert.match(sw,/const SHIFT_MAX=0\.05/);assert.match(sw,/if\(shift>SHIFT_MAX\)\{bad\+\+/);
  assert.match(sw,/tg\.closest\('\.side-sub,\.crumbs'\)/);assert.match(sw,/if\(shell\.length\)\{bad\+\+/);
  const bc=readFileSync(new URL('./box-check.sh',import.meta.url),'utf8');
  // the nightly run (BROWSER_ONLY=1) reaches the sweep, and only FLICKER_CHECK=0 skips it
- assert.match(bc,/if \[ "\$\{FLICKER_CHECK:-1\}" = 0 \]; then echo "· 2\/5 fast page switching: skipped/);assert.match(bc,/node scripts\/shot\.mjs \/tmp\/sweep\.png "#\/chat" "" "" 1280 900 "\$\(cat scripts\/sweep\.js\)"/);
+ assert.match(bc,/if \[ "\$\{FLICKER_CHECK:-1\}" = 0 \]; then echo "· 2\/5 fast page switching: skipped/);assert.match(bc,/node scripts\/shot\.mjs \/tmp\/sweep\.png "old#\/chat" "" "" 1280 900 "\$\(cat scripts\/sweep\.js\)"/);
  assert.doesNotMatch(readFileSync(new URL('../app/browser-checks.mjs',import.meta.url),'utf8'),/FLICKER_CHECK/,'the nightly run never switches the flicker check off');
  const wf=readFileSync(new URL('../.github/workflows/tests.yml',import.meta.url),'utf8');assert.match(wf,/node scripts\/flicker-ci\.mjs/)});
 
