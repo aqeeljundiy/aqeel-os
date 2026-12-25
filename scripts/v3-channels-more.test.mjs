@@ -41,9 +41,9 @@ test('a refused login needs its setup, anything else is only started again', () 
 
 test('the rows: all for an admin, only its connection for an owner, no save on sharing that did not load', () => {
   const acts = h => [...h.matchAll(/data-act="([a-z]+)"/g)].map(m => m[1]), x = { nm: 'WhatsApp', shares: {}, setup: '#', phone: '' };
-  assert.deepEqual(acts(moreRows(app(), WA, { ...x, admin: true, owns: true })), ['owner', 'share', 'again', 'another']);
+  assert.deepEqual(acts(moreRows(app(), WA, { ...x, admin: true, owns: true })), ['owner', 'share', 'label', 'again', 'another']);
   assert.deepEqual(acts(moreRows(app(), WA, { ...x, admin: false, owns: true })), ['again']);
-  assert.deepEqual(acts(moreRows(app(), WA, { ...x, admin: true, owns: true, shares: null })), ['owner', 'again', 'another']);
+  assert.deepEqual(acts(moreRows(app(), WA, { ...x, admin: true, owns: true, shares: null })), ['owner', 'label', 'again', 'another']);
   assert.match(moreRows(app(), WA, { ...x, admin: true, owns: true, shares: null }), /did not load/);
   assert.deepEqual(acts(moreRows(app(), { agent: 'default--whatsapp-2', id: 'whatsapp', n: 2 }, { ...x, admin: true, owns: true })), ['rename', 'again'], 'a second number has no other owner and is not shared');
   assert.deepEqual(acts(moreRows(app(), { ...WA, moving: { to: 'fixer' } }, { ...x, admin: true, owns: true })), [], 'nothing to press while it moves');

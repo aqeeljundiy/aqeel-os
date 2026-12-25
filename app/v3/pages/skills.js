@@ -9,7 +9,7 @@ import { esc, plural, wordsLow, words, dmy, alone, sentence } from '../fmt.js';
 import { head, card, btn, tag, empty, note, skHead, skLines, table, toggle, scopes, seg, kv, field, setHead } from '../ui.js';
 import { bar, dot, Count } from './lib.js';
 import { linkTabs, pageTabs, wideBar, titleCase, agentPick, abAgent, radios, wireFolds, line, drawerOf, remark, ctl, ctlSearch, wireCtl, friendly, nameWithSlug, sharedWord, loadNames, labelOf } from './abilities-kit.js';
-import { copyTargets, copyToAgents, duplicate, nameIt, nameable } from './abilities-share.js';
+import { copyTargets, copyToAgents, whoGets, duplicate, nameIt, nameable } from './abilities-share.js';
 import { pic, toolPic, withPic } from '../pictures.js';
 import { needCard } from './needs.js';
 import { md } from '../md.js';
@@ -132,7 +132,8 @@ async function openSkill(A, r, el, agent, s, owner, users) {
     if (await A.confirm({ title: `Uninstall ${friendly(s.name, 'skill')}?`, body: `${A.agentName(agent)} stops using it at once. Chats that used it keep their answers.`, yes: 'Uninstall' })
       && await A.act(foot.querySelector('[data-act="more"]'), () => A.h('/skills/hub/uninstall', agent, { method: 'POST', body: { name: s.name } }), 'Uninstalled') !== undefined) again();
   };
-  const more = () => [copyTargets(A, agent).length && { label: 'Copy to Other Agents', icon: 'users', run: () => copyToAgents(A, x, () => render(A, r, el)) },
+  const more = () => [A.isAdmin() && A.agents.length > 1 && { label: 'Who Can Use It', icon: 'eye', run: () => whoGets(A, s, x.label, () => render(A, r, el)) },
+    copyTargets(A, agent).length && { label: 'Copy to Other Agents', icon: 'users', run: () => copyToAgents(A, x, () => render(A, r, el)) },
     A.mayEdit(agent, 'skills') && { label: 'Make a Second Copy', icon: 'copy', run: () => duplicate(A, x, again) },
     nameable(A, 'skill') && { label: 'Name and Description', icon: 'note', run: () => nameIt(A, { ...x, name: x.label, description: s.description }, again) },
     !builtIn(s) && { label: 'Uninstall', icon: 'trash', danger: true, run: uninstall }].filter(Boolean);

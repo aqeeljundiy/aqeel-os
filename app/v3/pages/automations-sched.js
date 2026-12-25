@@ -405,7 +405,7 @@ async function rules(A, r, el) {
     bar = saveBar(el, { yes: 'Save Rules', save: saveTyped, discard: () => { const a = s.rules.alert; s = copyOf(v); s.rules.alert = a; draw(); } });
     mark();
   };
-  const alertName = a => !a ? 'Nobody' : targets.find(t => t.id === a)?.name || whereTo(a).filter(Boolean).join(' ');
+  const alertName = a => !a ? 'Nobody' : targets.find(t => t.id === a)?.name || whereTo(a, null, A).filter(Boolean).join(' ');
   const mark = () => { const l = unsaved(s.rules, copyOf(v).rules); bar.set(l.length > 0, l.length === 1 ? `The ${l[0]} ${/^limits/.test(l[0]) ? 'are' : 'is'} not saved yet` : 'Your changes are not saved yet'); };
   // every answer of the server is the new truth; what is typed and not saved stays in its field
   const took = (nv, keep) => { const typed = keep ? s.rules : null; v = nv; s = copyOf(v); if (typed) for (const k of ['perHour', 'perDay', 'quietPerHour', 'checkUrl', 'stopFile', 'subjects']) s.rules[k] = typed[k]; draw(); };

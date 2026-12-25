@@ -63,3 +63,36 @@ export async function nameIt(A, x, done) {
   if (await A.act(null, () => A.ui('/labels', { method: 'PUT', body: { kind: x.kind, id: x.id, name, description } }), name || description ? 'Saved' : 'Its own name is back') === undefined) return;
   await loadNames(A); done?.();
 }
+
+// ---------- which agents get a skill (admins): every agent and new ones, or only the ones picked ----------
+// The agent that made it and the main agent always keep it. GET /ui/skills-policy/who?skill=, PUT /ui/skills-policy
+// {skill, agents: null | [names]}. An agent that gets it has a copy at once; one that loses it has it put aside, not deleted.
+export const skillKey = s => (s.category ? s.category + '/' : '') + s.name;
+export const skillRule = (pol, s) => { const r = pol?.restricted || {}; return r[skillKey(s)] || Object.entries(r).find(([k]) => k.split('/').pop() === s.name)?.[1] || null; };
+export const skillOpen = (pol, s) => !Array.isArray(pol?.open) || pol.open.some(k => k.split('/').pop() === s.name);
+// what a choice changes, in words, before it is saved
+export function skillChange(A, all, who, every, pick) {
+  const has = new Set(who.holders || []), want = every ? all : all.filter(a => a === who.owner || pick.has(a)), say = l => listOf(l.map(a => A.agentName(a)));
+  const gain = want.filter(a => !has.has(a)), lose = every ? [] : all.filter(a => a !== 'default' && has.has(a) && !want.includes(a));
+  return [gain.length ? `${say(gain)} ${gain.length === 1 ? 'gets' : 'get'} it at once` : '', lose.length ? `${say(lose)} ${lose.length === 1 ? 'loses' : 'lose'} it` : ''].filter(Boolean).join('. ') || 'Nobody gets it or loses it now';
+}
+export async function whoGets(A, s, label, done) {
+  const key = skillKey(s), all = A.agents.filter(a => !a.includes('--'));
+  const d = drawerOf(A, { title: `Who can use ${esc(label)}`, sub: 'The main agent always has it', label: 'Who can use it', body: skLines(5) }), body = d.querySelector('.drawer-body'), foot = d.querySelector('.drawer-foot');
+  let pol, who; try { [pol, who] = await Promise.all([A.ui('/skills-policy'), A.ui('/skills-policy/who', { q: { skill: key } })]); } catch (e) { body.innerHTML = A.fail('who has it', e); return; }
+  const rule = skillRule(pol, s), pick = new Set((rule || who.holders || []).filter(a => a !== 'default')); let every = !rule && skillOpen(pol, s);
+  const was = JSON.stringify([every, [...pick].sort()]), others = all.filter(a => a !== 'default');
+  const paint = () => {
+    body.innerHTML = `<div class="ab-form"><div class="ab-swrow"><span class="two"><span>Every agent</span><small>New agents get it too</small></span>${toggle(every, 'data-every', 'Every agent')}</div>
+      ${every ? '' : `<div class="ch-rows">${others.map(a => line(A.av(a, 24), esc(A.agentName(a)), esc(a === who.owner ? 'Made it, so it always has it' : A.agentTitle(a) || ''), a === who.owner ? tag('Always', 'grey') : toggle(pick.has(a), `data-get="${esc(a)}"`, `${A.agentName(a)} can use it`))).join('') || '<p class="ch-quiet">There is no other agent yet</p>'}</div>`}
+      <p class="ch-quiet" data-change>${esc(skillChange(A, all, who, every, pick))}</p></div>`;
+    foot.innerHTML = `<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn('Save', { kind: 'dark', act: 'save', attrs: JSON.stringify([every, [...pick].sort()]) === was ? 'disabled' : '' })}`;
+  };
+  paint();
+  d.onclick = async e => {
+    if (e.target.closest('[data-every]')) { every = !every; return paint(); }
+    const t = e.target.closest('[data-get]'); if (t) { const a = t.dataset.get; pick.has(a) ? pick.delete(a) : pick.add(a); return paint(); }
+    const b = e.target.closest('[data-act="save"]'); if (!b || b.disabled) return;
+    if (await A.act(b, () => A.ui('/skills-policy', { method: 'PUT', body: { skill: key, agents: every ? null : [...pick] } }), 'Saved') !== undefined) { A.closeDrawer(); done?.(); }
+  };
+}

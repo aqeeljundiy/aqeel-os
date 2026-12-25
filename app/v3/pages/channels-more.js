@@ -43,6 +43,7 @@ export function moreRows(A, c, x) {
     l.push(line(A.av(a, 28), esc(`Belongs to ${who}`), c.paused ? 'Nobody answers it now' : 'Another agent can take it over', btn('Change', { act: 'owner', attrs: 'aria-haspopup="listbox"' })));
     l.push(line(ic('users'), 'Shared with', x.shares ? esc(shareSay(A, shareOf(x.shares, c))) : 'This did not load. Open the page again to change it.', x.shares ? btn('Change', { act: 'share' }) : ''));
   }
+  if (x.admin && !extra) l.push(line(ic('note'), 'Name and description', 'What people read in every list', btn('Change', { act: 'label' })));
   if (x.admin && c.id === 'whatsapp') l.push(line(ic('phone'), 'Linked phone', esc(x.phone || 'Not known yet'), btn('Change', { href: x.setup })));
   if (x.owns && !c.paused && !x.down) l.push(line(ic('refresh'), 'Connection', 'For when messages stop', btn('Reconnect', { act: 'again' })));
   if (x.admin && !extra && c.id !== 'whatsapp_cloud') l.push(line(ic('plus'), esc(`Second ${placeOf(c.id)}`), esc(`For ${who} too`), btn('Add Another', { act: 'another' })));

@@ -17,6 +17,7 @@ import { nice } from './keys.js';
 import { ASKABLE, askFor, othersCard, ownerMenu, shareOf, shareSay, shareItems, canHtml, setCan, editApp, unusedKeys } from './logins-more.js';
 import { duplicate, renameId, nameIt, nameable } from './abilities-share.js';
 import { isTebar, tebarHook } from './tebar-hook.js';
+import { signInAt, googleForm } from './logins-signin.js';
 import { appLogo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, remark, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord, copyRow, guide, said, wideBar, startSignIn } from './abilities-kit.js';
 
 const TYPES = [['need', 'Needs you'], ['all', 'All'], ['app', 'Apps'], ['account', 'Logins'], ['skill', 'Skills'], ['plugin', 'Plugins'], ['key', 'Keys']];
@@ -164,6 +165,8 @@ async function signIn(A, b, x, done) {
   return startSignIn(A, b, { agent: x.owner || 'default', name: x.id || x.name, label: nameOf(x) }, done);
 }
 
+// what one computer reports from Code: its GitHub sign-ins and the apps connected there
+export const codeSay = v => (v.report ? `GitHub: ${(v.report.github || []).map(g => g.user).join(', ') || 'not signed in'}. Apps: ${(v.report.mcp || []).join(', ') || 'none'}` : '');
 async function panel(A, key, done, root, idOf = () => null) {
   const dr = drawerOf(A, { title: 'Connection', body: skLines(6), mark: root && [root, 'data-open', key], onClose: () => tidy(A) });
   const body = dr.querySelector('.drawer-body'), foot = dr.querySelector('.drawer-foot');
@@ -198,7 +201,7 @@ async function panel(A, key, done, root, idOf = () => null) {
     const code = x.kind === 'code', devs = x.code?.devices || [];
     const sharedWith = code ? 'Each person, on their own computer' : sharedWord(A, x.users, A.agents.length);
     body.innerHTML = `<div class="ab-form cn-panel">${kv([['State', stateSay(x)], ['Kind', KIND[x.type] || esc(x.type)], ['Belongs to', may.owner && !x.ownerFixed && A.agents.length > 1 ? `<button class="btn btn-sm ab-pick" type="button" data-act="owner" aria-haspopup="menu"><span>${esc(x.owner ? A.agentName(x.owner) : 'Nobody')}</span>${icon('down', 'chev')}</button>` : esc(x.owner ? A.agentName(x.owner) : x.ownerName || 'Nobody')], ['Shared with', esc(sharedWith)], x.account ? ['Account', esc(x.account)] : null, x.lastUsed ? ['Last used', esc(ago(x.lastUsed))] : null, x.note ? ['Note', esc(plainName(x.note))] : null])}
-      ${code ? `<h4 class="ch-sub">Computers</h4>${devs.length ? `<div class="ch-rows">${devs.map(v => line('', esc(plainName(v.name || v.label || v.id || 'A computer')), esc(v.person || v.owner ? 'Used by ' + (v.person || v.owner) : ''))).join('')}</div>` : '<p class="ch-quiet">No computer is connected to Code yet. Each person connects apps inside Code on their own computer, and they show here.</p>'}
+      ${code ? `<h4 class="ch-sub">Computers</h4>${devs.length ? `<div class="ch-rows">${devs.map(v => line('', esc(plainName(v.name || v.label || v.id || 'A computer')), esc([v.person || v.owner ? 'Used by ' + (v.person || v.owner) : '', codeSay(v)].filter(Boolean).join('. ')))).join('')}</div>` : '<p class="ch-quiet">No computer is connected to Code yet. Each person connects apps inside Code on their own computer, and they show here.</p>'}
         <p class="ch-quiet">${x.code?.live?.connected ? 'Code Live is connected' : 'Code Live is not connected'}</p>` : ''}
       ${x.levels !== 'none' ? `<h4 class="ch-sub">Who can use it</h4><div class="ch-rows">${(x.users || []).map(u => line(A.av(u.id, 24), esc(A.agentName(u.id)), esc(u.id === x.owner ? 'Owner' : shareSay(res, u.id)), may.level ? `<button class="btn ab-pick" type="button" data-lv="${esc(u.id)}" aria-haspopup="menu"><span>${esc(LV[u.level] || u.level)}</span>${icon('down', 'chev')}</button>` : esc(LV[u.level] || u.level))).join('') || '<p class="ch-quiet">No agent uses it yet</p>'}</div>
         ${may.add ? `<div>${btn('Give It to an Agent', { kind: 'ghost', icon: 'plus', act: 'add' })}</div>` : ''}` : ''}
@@ -393,25 +396,25 @@ const MINS = { google: 10, slack: 3, microsoft: 5 };
 // Google, Microsoft and Slack: the install's app once (admins), then accounts per agent, signed in on the provider's page
 async function accountKind(A, box, agent, kind, title) {
   const NAME = { google: 'Google', microsoft: 'Microsoft', slack: 'Slack' }[kind];
-  let s, acc = [];
+  let s, acc = [], change = false; // change: an admin swaps the install's app for another one
   const load = async () => {
     s = await A.ui(`/${kind}/state`);
     acc = kind === 'slack' ? (s.agents || []).filter(a => a.slack?.has).map(a => ({ agent: a.id, name: a.slack.name, ok: !!a.slack.signedIn })) : (s.accounts || []).map(a => ({ ...a, ok: null }));
   };
   const paint = () => {
-    if (!s.client) {
+    if (!s.client || change) {
       if (s.canSetUp === false) { box.innerHTML = card(esc(`Set up ${NAME} once`), `<p class="ch-quiet">An admin sets up ${NAME} for this aqeelOS once. Ask one, then connect your account here.</p>`); return; }
       const bad = kind === 'google' ? s.site?.issue : s.https === false ? `${NAME} only sends people back to an https address. Give this aqeelOS one in Settings first.` : '';
-      box.innerHTML = `<section class="card"><div class="card-head"><h3>${esc(`Set up ${NAME} once`)}</h3></div><p class="ab-lead">${LEAD(MINS[kind])}</p>${bad ? `<div class="cn-warn">${note(esc(alone(bad)), 'warn', 'cau')}</div>` : ''}${setupSteps[kind](s)}<div class="card-foot"><span class="grow"></span>${btn('Save', { kind: 'dark', act: 'client' })}</div></section>`;
+      box.innerHTML = `<section class="card"><div class="card-head"><h3>${esc(change ? `Use another ${NAME} app` : `Set up ${NAME} once`)}</h3></div><p class="ab-lead">${change ? 'Accounts already connected keep working until you sign in to them again' : LEAD(MINS[kind])}</p>${bad ? `<div class="cn-warn">${note(esc(alone(bad)), 'warn', 'cau')}</div>` : ''}${setupSteps[kind](s)}<div class="card-foot">${change ? btn('Remove the App', { kind: 'danger-ghost', act: 'drop' }) : ''}<span class="grow"></span>${change ? btn('Cancel', { act: 'keep' }) : ''}${btn('Save', { kind: 'dark', act: 'client' })}</div></section>`;
       return;
     }
     const n = new Set(acc.map(a => a.agent)).size, out = acc.filter(a => a.ok === false).length;
     title(!acc.length ? `Connect ${A.agentName(agent)} to ${NAME}` : out ? (n === 1 ? `${A.agentName(acc[0].agent)} needs a sign-in to ${NAME}` : `${out} of ${n} agents on ${NAME} ${out === 1 ? 'needs' : 'need'} a sign-in`) : `${plural(n, 'agent')} ${n === 1 ? 'uses' : 'use'} ${NAME}`);
-    let dark = true; const say = a => kind === 'slack' ? (a.ok ? 'Signed in to Slack' : 'Not signed in yet, so it cannot read or post') : a.ok === false ? alone(String(a.why || `Its sign-in ended`).replace(/\s*Press Reconnect\.?/, '')) : a.email ? `Signed in as ${a.email}` : `Signed in to ${NAME}`;
+    let dark = true; const say = a => kind === 'slack' ? (a.ok ? 'Signed in to Slack' : 'Not signed in yet, so it cannot read or post') : a.ok === false ? alone(String(a.why || `Its sign-in ended`).replace(/\s*Press Reconnect\.?/, '')) : a.email ? `Signed in as ${a.email}${a.name ? ', named ' + a.name : ''}` : `Signed in to ${NAME}`;
     const end = a => { if (a.ok === null) return tag('Checking', 'grey'); if (a.ok) return tag('Working', 'pos'); const k = dark ? 'dark' : ''; dark = false; return tag(a.quiet ? 'Not checked' : 'Needs sign-in', a.quiet ? 'grey' : 'cau') + btn(kind === 'slack' ? 'Sign In' : 'Sign In Again', { kind: k, attrs: `data-conn="${esc(a.agent)}" data-n="${esc(a.name || '')}" data-re="1"` }); };
     box.innerHTML = card(esc(`${NAME} accounts`), acc.length ? `<div class="ch-rows cn-acc">${acc.map(a => line(A.av(a.agent, 32), esc(A.agentName(a.agent)), esc(say(a)), end(a))).join('')}</div>`
       : `<div class="card-body">${empty(`No ${NAME} account yet`, `Connect one and ${A.agentName(agent)} can use it`, 'link')}</div>`,
-    { flush: true, foot: `<button class="txtbtn" type="button" data-conn="${esc(agent)}" data-n="">${icon('plus')}<span>${esc(acc.length ? `Connect Another ${NAME} Account` : `Connect a ${NAME} Account`)}</span></button>` });
+    { flush: true, foot: `<button class="txtbtn" type="button" data-conn="${esc(agent)}" data-n="">${icon('plus')}<span>${esc(acc.length ? `Connect Another ${NAME} Account` : `Connect a ${NAME} Account`)}</span></button>${s.canSetUp !== false && A.isAdmin() ? `<span class="grow"></span><button class="txtbtn" type="button" data-act="swap">${esc(`Change the ${NAME} App`)}</button>` : ''}` });
   };
   // Google and Microsoft are asked about each account, so "Working" is what they said and not a guess
   const check = () => { if (kind !== 'slack') for (const a of acc) A.ui(`/${kind}/check`, { body: { agent: a.agent, name: a.name } }).then(j => { a.ok = j.ok !== false; a.why = j.why || j.error; }, () => { a.ok = false; a.quiet = true; a.why = `${NAME} could not be asked about it`; }).then(() => { if (box.isConnected) paint(); }); };
@@ -421,12 +424,20 @@ async function accountKind(A, box, agent, kind, title) {
   box.onclick = async e => {
     const c = e.target.closest('[data-conn]');
     if (c) {
-      let name = c.dataset.n, re = !!c.dataset.re;
+      const re = !!c.dataset.re, done = () => load().catch(() => {}).then(() => { if (box.isConnected) { paint(); check(); } });
+      if (re) return signInAt(A, c, { kind, agent: c.dataset.conn, name: c.dataset.n, reconnect: true, email: acc.find(a => a.agent === c.dataset.conn && (a.name || '') === c.dataset.n)?.email }, done);
       // an agent's second account needs a short name of its own, or the server cannot tell them apart
-      if (!re && kind !== 'slack' && acc.some(a => a.agent === agent && !a.name)) { name = await A.prompt({ title: `Name this ${NAME} account`, label: 'A short name, like work', yes: 'Connect' }); if (!name) return; }
-      const w = window.open('about:blank', '_blank');
-      const j = await A.act(c, () => A.ui(`/${kind}/connect`, { body: { agent: c.dataset.conn, name: name || undefined, reconnect: re } }));
-      if (j?.url && /^https?:\/\//i.test(j.url) && w) { w.opener = null; w.location.href = j.url; A.toast(`Finish on ${NAME}’s page, then come back`); } else { w?.close(); if (j && !w) A.toast('Your browser blocked the sign-in page. Allow pop-ups for this site, then try again.', 'neg'); }
+      const second = kind !== 'slack' && acc.some(a => a.agent === agent && !a.name);
+      if (kind === 'google' && s.services) return googleForm(A, agent, s.services, second, done);
+      const name = second ? await A.prompt({ title: `Name this ${NAME} account`, label: 'A short name, like work', yes: 'Connect' }) : '';
+      if (second && !name) return;
+      signInAt(A, c, { kind, agent, name }, done);
+      return;
+    }
+    const ch = e.target.closest('[data-act="swap"],[data-act="keep"]'); if (ch) { change = ch.dataset.act === 'swap'; return paint(); }
+    const rm = e.target.closest('[data-act="drop"]');
+    if (rm) {
+      if (await A.confirm({ title: `Remove the ${NAME} app?`, body: `New ${NAME} sign-ins stop until an admin sets it up again. Accounts already connected keep working.`, yes: 'Remove' }) && await A.act(rm, () => A.ui(`/${kind}/client`, { method: 'DELETE', body: {} }), 'Removed') !== undefined) { change = false; await load().catch(() => {}); if (box.isConnected) paint(); }
       return;
     }
     const b = e.target.closest('[data-act="client"]'); if (!b) return;
@@ -441,6 +452,6 @@ async function accountKind(A, box, agent, kind, title) {
     const j = await A.act(b, async () => { if (kind === 'google') await A.ui('/google/client/check', { body }); return A.ui(`/${kind}/client`, { body }); }, 'Saved');
     if (j === undefined) return;
     if (kind === 'google') A.ui('/google/client/check', { body: { test: true } }).then(t => { if (t.google?.ok === false) A.toast(alone(t.google.why || 'Google does not take this client yet'), 'neg'); }, () => {});
-    await load().catch(() => {}); if (box.isConnected) { paint(); if (s.client) check(); }
+    change = false; await load().catch(() => {}); if (box.isConnected) { paint(); if (s.client) check(); }
   };
 }

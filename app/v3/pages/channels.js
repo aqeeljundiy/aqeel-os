@@ -24,6 +24,7 @@ import { needCard, fixBtn, agentNeed } from './needs.js';
 import { statuses, agentState } from './box-lib.js';
 import { waLink, digits } from './channels-wa.js';
 import { baseOf, isExtra, extraNo, withExtras, needsSetup, placeOf, moreRows, ownerMenu, again, another, rename, dropExtra, shareDrawer } from './channels-more.js';
+import { nameIt } from './abilities-share.js';
 import { cloudReady, cloudBody, cloudCheck, cloudSave, cloudDone, moreEnv, CLOUD } from './channels-cloud.js';
 
 const PF = {
@@ -245,6 +246,7 @@ function openRow(A, r, el, i, c, all) {
     if (b.dataset.act === 'again' && await again(A, b, c, nm)) all.look(6000);
     if (b.dataset.act === 'another') another(A, b, c, nm, base);
     if (b.dataset.act === 'rename' && await rename(A, c, nm)) redo();
+    if (b.dataset.act === 'label') nameIt(A, { kind: 'channel', id: `${c.agent}|${c.id}`, name: c.label !== nm ? c.label : '', description: c.description }, redo);
   };
   const ps = { agent: c.agent, platform: c.id };
   d.querySelector('.drawer-foot').onclick = async e => {
@@ -282,6 +284,10 @@ async function setRule(A, agent, pf, v, w) {
 }
 
 // ---------------------------------------------------------------- Who can message
+// someone approved by hand carries who added them and the note: GET /ui/channels/approvals-added, { "agent|app|id": { by, t, note } }
+const sameId = (pf, a, b) => { const n = v => (/^whatsapp/.test(pf) ? String(v ?? '').trim().replace('+', '').split(':')[0].split('@')[0] : String(v ?? '').trim().toLowerCase()); return n(a) === n(b); };
+export const addedBy = (all, c, p) => Object.entries(all || {}).find(([k]) => { const [a, pf, ...id] = k.split('|'); return a === c.agent && pf === c.platform && [p.id, ...(p.aliases || [])].some(x => sameId(pf, x, id.join('|'))); })?.[1] || null;
+export const addedSay = v => (v ? `Added by ${v.by || 'someone'}${v.note ? ': ' + v.note : ''}` : '');
 async function whoView(A, r, el, tabs) {
   const pick = sessionStorage.getItem('ch-who') || '*';
   const cur = pick === '*' || A.agents.includes(pick) ? pick : '*';
@@ -291,7 +297,7 @@ async function whoView(A, r, el, tabs) {
   // a second number or bot has people of its own, so it is asked too
   const links = (await linksOf(A) || []).filter(l => ags.includes(l.agent)), every = ags.flatMap(a => [a, ...links.filter(l => l.agent === a).map(l => l.name)]);
   if (!r.alive()) return;
-  const [waiting, who] = await Promise.all([pendingOf(A, every), each(every, a => A.ui('/channels/who', { q: { agent: a } }))]);
+  const [waiting, who, hand] = await Promise.all([pendingOf(A, every), each(every, a => A.ui('/channels/who', { q: { agent: a } })), A.ui('/channels/approvals-added').catch(() => ({}))]);
   if (!r.alive()) return;
   const chans = every.flatMap(a => (who[a]?.channels || []).filter(c => !isExtra(a) || links.some(l => l.name === a && l.platform === c.platform)).map(c => ({ ...c, agent: a })));
   const failed = [...new Set(every.filter(a => !who[a]).map(baseOf))];
@@ -305,7 +311,7 @@ async function whoView(A, r, el, tabs) {
     btn('Decline', { kind: A.phone() ? '' : 'ghost', act: 'decline', attrs: `data-i="${i}"` }) + btn('Approve', { kind: i ? '' : 'dark', act: 'approve', attrs: `data-i="${i}"` }), 'data-wait')).join('')}</div>`
     : empty('Nobody is waiting', 'When someone new messages a channel that asks first, they show up here', 'check', 'pos'),
   { flush: true, right: waiting.length ? btn('Decline All', { kind: 'ghost', act: 'decline-all' }) : '' });
-  const person = (c, p) => line(avatar(p.id, p.name || p.id, 28), esc(p.name || p.id), esc([p.name && p.id !== p.name ? p.id : '', ...(p.aliases || []).filter(x => x !== p.id)].filter(Boolean).join(', ') || (p.blocked ? 'Blocked' : 'Approved')),
+  const person = (c, p) => line(avatar(p.id, p.name || p.id, 28), esc(p.name || p.id), esc([[p.name && p.id !== p.name ? p.id : '', ...(p.aliases || []).filter(x => x !== p.id)].filter(Boolean).join(', ') || (p.blocked ? 'Blocked' : 'Approved'), addedSay(addedBy(hand, c, p))].filter(Boolean).join('. ')),
     `<button class="txtbtn neg" type="button" data-rm="${esc(p.id)}" data-a="${esc(c.agent)}" data-p="${esc(c.platform)}">Remove Access</button>`);
   const ruleBtn = k => `<button class="btn ch-rule" type="button" data-rule="${k}" aria-haspopup="menu"><span class="ch-rule-k">Rule</span><span>${esc(ruleWord(chans[k]))}</span>${icon('down', 'chev')}</button>`;
   const bare = chans.filter(c => !c.star && !(c.rows || []).length), full = chans.filter(c => !bare.includes(c));
