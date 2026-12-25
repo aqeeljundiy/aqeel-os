@@ -2,9 +2,12 @@
 // Run: node --test scripts/agent-adspower.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,stat,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {assignPorts,launchLine,stopLine,marker,baseOf,BASE_PORT,parseListen,apiCandidates} from '../app/agent-adspower.mjs';
-import {guardReply,NOT_SIGNED_IN} from './adspower-mcp-guard.mjs';
+import {createAgentAdspower,restStep,REST_MIN,assignPorts,launchLine,stopLine,marker,baseOf,BASE_PORT,parseListen,apiCandidates} from '../app/agent-adspower.mjs';
+import {guardReply,NOT_SIGNED_IN,wakeResting} from './adspower-mcp-guard.mjs';
 
 import {homedir as __hd} from 'node:os';const H=__hd();
 test('ports: the main agent first, each agent keeps its port, a new one never gets a port used before',()=>{
@@ -75,3 +78,43 @@ test('the list with several agents and no data file yet answers (saves never col
  await Promise.all([1,2,3].map(()=>ads.handle({method:'GET'},res,'/ui/adspower',send,{admin:true})));
  assert.equal(out.length,3);for(const [s,b] of out){assert.equal(s,200);assert.equal(b.items.length,4)}
  const db=JSON.parse(await readFile(path.join(DATA,'agent-adspower.json'),'utf8'));assert.deepEqual(Object.keys(db.ports).sort(),['alpha','beta','default','gamma'])});
+
+test('on demand: rests after 30 unused minutes, never while used, starts when asked',()=>{const m=60e3,t=1e12;
+ assert.deepEqual(restStep({on:true,loop:true,used:false,last:0,now:t}),{last:t,what:''});                      // just seen: the clock starts now
+ assert.deepEqual(restStep({on:true,loop:true,used:false,last:t-29*m,now:t}),{last:t-29*m,what:''});
+ assert.deepEqual(restStep({on:true,loop:true,used:false,last:t-REST_MIN*m,now:t}),{last:0,what:'rest'});
+ assert.deepEqual(restStep({on:true,loop:true,used:true,last:t-99*m,now:t}),{last:t,what:''});                  // a profile is open
+ assert.deepEqual(restStep({on:true,loop:false,used:true,last:t-m,now:t}),{last:t,what:'start'});               // its loop was lost while in use
+ assert.deepEqual(restStep({on:false,loop:false,used:false,last:0,now:t}),{last:0,what:''});                    // at rest: stays at rest
+ assert.deepEqual(restStep({on:false,loop:false,used:false,asked:true,last:0,now:t}),{last:t,what:'start'});
+ assert.deepEqual(restStep({on:true,loop:true,used:false,asked:true,last:t-99*m,now:t}),{last:t,what:''})});
+
+test('tool guard: a resting AdsPower is asked to start and waited for; one that is not resting is left alone',async()=>{
+ const d=await mkdtemp(path.join(tmpdir(),'aq-ask-'));try{const up=async()=>true,no=async()=>false,o={ms:60,step:10};
+  assert.equal(await wakeResting(d,'thr',up,o),false);assert.equal(await stat(path.join(d,'thr.wake')).catch(()=>null),null);
+  await writeFile(path.join(d,'thr.resting'),'');
+  assert.equal(await wakeResting(d,'thr',up,o),true);assert.ok(await stat(path.join(d,'thr.wake')));
+  assert.equal(await wakeResting(d,'thr',no,o),'waking');
+  for(const bad of ['../x','',undefined])assert.equal(await wakeResting(d,bad,up,o),false);assert.equal(await wakeResting('','thr',up,o),false)
+ }finally{await rm(d,{recursive:true,force:true})}});
+
+// the whole round on a real Linux box: started, left alone, rested, asked for by the tool, started again; another agent's stays on
+test('on demand: rests and wakes for real; an agent without the setting is never rested',{skip:process.platform!=='linux'},async()=>{
+ const h=await mkdtemp(path.join(tmpdir(),'aq-ads-')),was=process.env.HOME;process.env.HOME=h;let ads;try{
+  const src=path.join(h,'apps/adspower/opt/adspower-global'),D=path.join(h,'data'),HH=path.join(h,'.hermes');
+  for(const x of [path.join(src,'resources'),D,HH,path.join(h,'workspaces/thr'),path.join(h,'workspaces/oth')])await mkdir(x,{recursive:true});
+  await writeFile(path.join(src,'resources/app.asar'),'x');await writeFile(path.join(src,'adspower_global'),'#!/bin/bash\nexec sleep 300\n',{mode:0o755});
+  for(const a of ['thr','oth']){const e=path.join(h,'screens',a,'bot-desktop');await mkdir(e,{recursive:true});await writeFile(path.join(e,'env'),'DISPLAY=:0\n')}
+  // ports no agent ever has: the stop line goes by port, so with the usual ones this test would stop a live agent's AdsPower on a box
+  await writeFile(path.join(D,'agent-adspower.json'),JSON.stringify({ports:{thr:59401,oth:59402},next:9100,off:{}}));
+  const logs=[];ads=createAgentAdspower({DATA:D,HERMES_HOME:HH,screens:{homeOf:a=>path.join(h,'screens',a),status:async()=>({running:true}),start:async()=>{},watched:()=>0},codeUser:async()=>'',agentNames:async()=>['thr','oth'],
+   readConfig:async()=>({}),pick:()=>undefined,withAgent:async(a,f)=>f(),mcp:async()=>{},onDemand:async a=>a==='thr',restMin:0.02,log:m=>logs.push(m)});
+  const wait=async(a,s)=>{for(let i=0;i<40;i++){if((await ads.status(a)).state===s)return true;await new Promise(r=>setTimeout(r,250))}return false};
+  await ads.start('thr');await ads.tick();
+  assert.notEqual((await ads.status('thr')).state,'resting',logs.join(' | '));assert.notEqual((await ads.status('oth')).state,'off',logs.join(' | '));
+  await new Promise(r=>setTimeout(r,1500));await ads.tick();assert.ok(await wait('thr','resting'),logs.join(' | '));
+  assert.notEqual((await ads.status('oth')).state,'off');assert.equal((await ads.status('oth')).kept,true);assert.equal(ads.keepOn('thr'),false);assert.equal(ads.keepOn('oth'),true);assert.equal(ads.hasOwn('thr'),true);
+  await ads.tick();assert.equal((await ads.status('thr')).state,'resting');   // it stays at rest
+  const ask=path.join(h,'.aqeelos-adspower-ask');assert.ok(await stat(path.join(ask,'thr.resting')));await writeFile(path.join(ask,'thr.wake'),'');
+  await ads.tick();assert.notEqual((await ads.status('thr')).state,'resting',logs.join(' | '));assert.equal(await stat(path.join(ask,'thr.resting')).catch(()=>null),null)
+ }finally{for(const a of ['thr','oth'])await ads?.stop(a).catch(()=>{});process.env.HOME=was;await rm(h,{recursive:true,force:true})}});

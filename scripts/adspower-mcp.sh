@@ -18,4 +18,5 @@ else
   [ -z "$KEY" ] && KEY="$(key_from "$HOME/.hermes/.env")"
 fi
 export API_KEY="$KEY"
+export ADSPOWER_ASK="${H:-$HOME}/.aqeelos-adspower-ask"   # where a resting AdsPower is asked to start (agent-adspower.mjs)
 exec node "$(dirname "$0")/adspower-mcp-guard.mjs" npx -y local-api-mcp-typescript

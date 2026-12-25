@@ -14,12 +14,27 @@
 // The old copy on the shared :99 screen is started by the box's own startup (outside aqeelOS) and is left alone.
 import {execFile} from 'node:child_process';
 import {readFile,writeFile,readdir,readlink,stat,rename,mkdir,rm,utimes} from 'node:fs/promises';
+import {watch} from 'node:fs';
 import {homedir} from 'node:os';
 import {readStore,saveStore} from './store.mjs';
 import path from 'node:path';
 
 export const BASE_PORT=50400,ADS_PORT=50325,ADS_LAST=50425;   // AdsPower's own port and the last one it falls back to
 const NAME=/^[a-z0-9][a-z0-9_-]{0,63}$/;
+// On demand (25 Dec 2026, the owner: the Threads agent works in its normal Chrome, AdsPower is only for when a proxy is needed;
+// it held 0.6 GB and a fifth of a core all day with no profile open). Only for an agent whose line in agent-limits.json says
+// "adspower":"on_demand": every other agent keeps the rule of 13 Nov 2026 (kept on, because a start can sign its sessions out).
+// Its AdsPower rests after REST_MIN minutes with no AdsPower browser open, nobody at its screen and no call of its tool. It
+// starts again with the Start button or when the tool is called (the tool's guard leaves <agent>.wake, see adspower-mcp-guard.mjs).
+export const REST_MIN=30;
+// one look: {on: its loop or app runs, used: something uses it now, asked: its tool or a person asked for it}, last = when it was
+// last used (0 = not known yet, so the clock starts now). what: '' (leave it), 'start' or 'rest'
+export function restStep({on,loop,used,asked,last=0,now,minutes=REST_MIN}){
+ if(asked)return {last:now,what:loop?'':'start'};
+ if(!on)return {last:0,what:''};
+ if(used||!last)return {last:now,what:loop?'':'start'};
+ if(now-last>=minutes*60e3)return {last:0,what:'rest'};
+ return {last,what:loop?'':'start'}}
 export const baseOf=a=>String(a).split('--')[0];   // "default--whatsapp-2" is the main agent: it uses its copy
 
 // the port of each agent: kept for good, a new agent gets the next one never used (the main agent first)
@@ -50,7 +65,7 @@ export const parseListen=t=>String(t).split('\n').slice(1).map(l=>l.trim().split
 // (mine(row) says a socket is this copy's, for agents that share a user); /status then tells which one it is
 export const apiCandidates=(rows,{uid,own,mine=()=>true})=>[...new Set(rows.filter(r=>r.uid===uid&&(r.port===own||r.port>=ADS_PORT&&r.port<=ADS_LAST)&&mine(r)).map(r=>r.port))].sort((a,b)=>(b===own)-(a===own)||a-b);
 
-export function createAgentAdspower({DATA,HERMES_HOME,screens,codeUser,agentNames,readConfig,pick,withAgent,mcp,nameOf=a=>a,skip=async()=>false,help=a=>false,wanted=async()=>true,live=false,log=m=>console.log(m),portsFile=null}){
+export function createAgentAdspower({DATA,HERMES_HOME,screens,codeUser,agentNames,readConfig,pick,withAgent,mcp,nameOf=a=>a,skip=async()=>false,help=a=>false,wanted=async()=>true,onDemand=async()=>false,restMin=REST_MIN,live=false,log=m=>console.log(m),portsFile=null}){
  const HOME=homedir(),FILE=path.join(DATA,'agent-adspower.json'),PORTS=portsFile||path.join(HOME,'.aqeelos-adspower-ports');
  const SRC=path.join(HOME,'apps','adspower','opt','adspower-global'),BIN_DIR=path.join(HOME,'workspaces','.aqeelos-adspower'),BIN=path.join(BIN_DIR,'adspower_global');
  const KEY=path.join(HERMES_HOME,'agent-ssh','id_ed25519'),MCP_SCRIPT=new URL('../scripts/adspower-mcp.sh',import.meta.url).pathname;
@@ -59,6 +74,16 @@ export function createAgentAdspower({DATA,HERMES_HOME,screens,codeUser,agentName
  const wsOf=a=>path.join(HOME,'workspaces',a);
  // through app/store.mjs: an unreadable adspower.json is not an empty one (the next save would forget every agent's port)
  let db=null;const load=async()=>db||=await readStore(FILE,{ports:{},next:0,off:{}});
+ // on demand: when each was last used, and the folder its tool's guard shares (<agent>.resting from here, <agent>.wake from the guard)
+ const lastUse=new Map(),ASK=path.join(HOME,'.aqeelos-adspower-ask');
+ const restNow=new Map();   // agent → what its .resting file says now, so it is written only when that changes
+ const resting=async(a,yes)=>{if(restNow.get(a)===yes)return;restNow.set(a,yes);await (yes?mkdir(ASK,{recursive:true,mode:0o700}).then(()=>writeFile(path.join(ASK,a+'.resting'),'')).catch(()=>{}):rm(path.join(ASK,a+'.resting'),{force:true}).catch(()=>{}))};
+ const askedFor=async a=>{const f=path.join(ASK,a+'.wake');if(!await stat(f).catch(()=>null))return false;await rm(f,{force:true}).catch(()=>{});return true};
+ // an AdsPower browser (SunBrowser) of this agent is open: its own user's, or one under its folder for agents on the box's user
+ async function browserOpen(a){const uid=await uidOf(await codeUser(a).catch(()=>null)),own=await codeUser(a).catch(()=>null);
+  for(const pid of await readdir('/proc').catch(()=>[])){if(!/^\d+$/.test(pid))continue;const c=await readFile('/proc/'+pid+'/cmdline','utf8').catch(()=>'');if(!/SunBrowser/.test(c.split('\0')[0]))continue;
+   if(own?(await stat('/proc/'+pid).catch(()=>null))?.uid===uid:c.includes(wsOf(a)+'/'))return true}
+  return false}
  let realPort={};   // agent → the port its copy really listens on, when not its own (found by tick and tools)
  // the CDP bridge (scripts/adspower-bridge.mjs) reads this to find an agent's own copy
  const writePorts=()=>writeFile(PORTS,Object.entries(db.ports).map(([a,p])=>a+' '+(realPort[a]||p)).join('\n')+'\n').catch(()=>{});
@@ -130,7 +155,7 @@ export function createAgentAdspower({DATA,HERMES_HOME,screens,codeUser,agentName
   if(!await codeUser(a)&&!(await screens.status(a)).running)await screens.start(a);
   const home=wsOf(a);await mkdir(home,{recursive:true}).catch(()=>{});
   await as(a,launchLine({bin:BIN,home,envFile:await envFileOf(a),port,shim:await shimReady()}));
-  await load();if(db.off[a]){delete db.off[a];await save()}log('AdsPower '+why+' for '+a+' on port '+port);return status(a)}
+  await load();if(db.off[a]){delete db.off[a];await save()}lastUse.set(a,Date.now());await resting(a,false);log('AdsPower '+why+' for '+a+' on port '+port);return status(a)}
  async function stop(a){a=baseOf(a);const port=await portOf(a);if(!port)throw Error('This agent gets no AdsPower.');await load();db.off[a]=true;await save();
   await as(a,stopLine({home:wsOf(a),port}));log('AdsPower stopped for '+a);return status(a)}
  // Running (signed in), Not signed in, Off; for one agent or all
@@ -138,7 +163,7 @@ export function createAgentAdspower({DATA,HERMES_HOME,screens,codeUser,agentName
   const lp=!p.loop&&!p.app?null:await livePort(a);
   // not on this server at all (neither the app in ~/apps/adspower nor the agents' copy): say so instead of offering Start
   const missing=!p.loop&&!p.app&&!await installed();
-  const state=missing?'missing':!p.loop&&!p.app?'off':lp?'running':p.app?'signed-out':'starting';
+  const state=missing?'missing':!p.loop&&!p.app?(!db.off[a]&&await onDemand(a).catch(()=>false)?'resting':'off'):lp?'running':p.app?'signed-out':'starting';
   return {agent:a,name:nameOf(a),port:lp||port,own:port,state,kept:!db.off[a],user:(await codeUser(a).catch(()=>null))||'this box user'}}
  async function list(){const r=await running();return Promise.all((await agents()).map(a=>status(a,r)))}
  // kept on while it runs: the agent's engine screen is not stopped as idle (screens.mjs asks this, and the activity file is touched)
@@ -188,7 +213,8 @@ its own data and its own sign-in. No other agent uses it.
   AdsPower there themselves. Never ask for the AdsPower email or password in chat, and never type it yourself.
 - If the tool says the API key is wrong or missing, ask the person to copy the API key from AdsPower (Automation, then
   API) on your screen and send it to you with the lock button, saved as ADSPOWER_API_KEY.
-- Do not start or stop the AdsPower app yourself; aqeelOS keeps it running.
+- Do not start or stop the AdsPower app yourself; aqeelOS does that. If it was resting, your first call wakes it, which can
+  take a minute.
 `;
  async function skill(){for(const a of await agentNames()){if(!NAME.test(a)||await skip(a)||!await wanted(a))continue;const d=path.join(a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a),'skills','web','own-adspower'),f=path.join(d,'SKILL.md');
   if((await readFile(f,'utf8').catch(()=>''))===SKILL)continue;await mkdir(d,{recursive:true}).catch(()=>{});await writeFile(f,SKILL).catch(e=>log('AdsPower skill '+a+': '+e.message))}}
@@ -197,6 +223,13 @@ its own data and its own sign-in. No other agent uses it.
  let ticking=false;const errs=new Map();   // a failure is logged once, not every minute
  async function tick(){if(ticking)return;if(!await installed())return;ticking=true;try{const r=await running(),keep=new Set(),own=new Set();let moved=false;
   for(const a of await agents()){await load();const port=(await ports())[a];if(!port||db.off[a])continue;own.add(a);const p=r.get(port)||{};
+   if(await onDemand(a).catch(()=>false)){
+    const on=!!(p.loop||p.app),s=restStep({on,loop:!!p.loop,used:on&&(screens.watched?.(a)>0||await browserOpen(a)),asked:await askedFor(a),last:lastUse.get(a),now:Date.now(),minutes:restMin});
+    lastUse.set(a,s.last);
+    if(s.what==='rest'){await as(a,stopLine({home:wsOf(a),port})).then(()=>log('AdsPower of '+a+' rests: not used for '+restMin+' min. It starts when its tool or Start is used'),e=>log('AdsPower rest '+a+': '+e.message));await resting(a,true);continue}
+    if(!on&&s.what!=='start'){await resting(a,true);continue}   // at rest: no start, and its screen may sleep
+    await resting(a,false);
+   }else await resting(a,false);
    if(!p.loop){const e=await start(a,{why:p.app?'loop started again':'started'}).then(()=>'',e=>e.message);if(e&&errs.get(a)!==e)log('AdsPower '+a+': '+e);errs.set(a,e)}
    // signed in on another port than its tool knows (just signed in, or restarted with the shim): the tools follow
    // (or back to its own port once its copy no longer listens elsewhere)
@@ -206,7 +239,9 @@ its own data and its own sign-in. No other agent uses it.
   const on=new Set(await agents());for(const [a,port] of Object.entries(db.ports||{})){if(on.has(a)||!NAME.test(a)||help(a))continue;const p=r.get(port)||{};if(p.loop||p.app)await retire(a).catch(()=>{})}
   keepSet=keep;ownSet=own;keepKnown=true;if(moved)tools().catch(()=>{})}finally{ticking=false}}
  if(live){setTimeout(()=>{tick().catch(e=>log('AdsPower tick: '+e.message));tools().catch(()=>{});skill().catch(()=>{})},45000).unref?.();
-  setInterval(()=>tick().catch(()=>{}),60000).unref();setInterval(()=>{tools().catch(()=>{});skill().catch(()=>{})},600000).unref()}
+  setInterval(()=>tick().catch(()=>{}),60000).unref();setInterval(()=>{tools().catch(()=>{});skill().catch(()=>{})},600000).unref();
+  // the tool of a resting AdsPower asked for it: start it now, not at the next minute
+  mkdir(ASK,{recursive:true,mode:0o700}).then(()=>{const w=watch(ASK,(e,f)=>{if(String(f||'').endsWith('.wake'))setTimeout(()=>tick().catch(()=>{}),200)});w.on('error',()=>{});w.unref()}).catch(()=>{})}
 
  // /ui/adspower (all, admins) and /ui/screens/<agent>/adspower[/start|/stop]
  async function handle(req,res,p,send,{admin=false,agent=null}={}){

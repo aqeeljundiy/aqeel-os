@@ -207,5 +207,5 @@ export function createScreens({keepOn=()=>false,wake=async()=>false,tickets=null
   const bd=path.join(homeOf(a),'bot-desktop'),udd=path.join(bd,'browser-profile'),uid=typeof process.getuid==='function'?process.getuid():null;
   for(const p of [bd,udd]){const st=await lstat(p).catch(()=>null);if(!st)continue;if(st.isSymbolicLink()||!st.isDirectory()||uid!=null&&st.uid!==uid)return {error:"This agent's browser profile is not the app's own, so it is not opened from here. Use the agent's own browser."}}
   return {env:e,udd}}
- return {handle,upgrade,status,displayEnv,homeOf,valid,shared,ensure,typeInto,start,alive,browserPlan,woken};
+ return {handle,upgrade,status,displayEnv,homeOf,valid,shared,ensure,typeInto,start,alive,browserPlan,woken,watched:a=>watching.get(a)||0};
 }

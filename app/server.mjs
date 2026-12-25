@@ -73,7 +73,7 @@ import {createRelay} from './relay.mjs';
 import {boxMemory} from './boxmem.mjs';
 import {createMemWatch} from './memwatch.mjs';
 import {planExcess} from './browser-tidy.mjs';
-import {createBoxOps} from './box-ops.mjs';
+import {createBoxOps,onDemand as adsOnDemand} from './box-ops.mjs';
 import {createLinks} from './links.mjs';
 import {createLocalBrowser} from './localbrowser.mjs';
 import {createEngineConsole} from './engine-console.mjs';
@@ -2300,7 +2300,7 @@ async function hermesCall(req,res,u,url){
 /* ---------- live screens: the shared one (noVNC on 127.0.0.1:6080) and one per agent (screens.mjs) ---------- */
 const screenTickets=createScreenTickets({sign}),screens=createScreens({keepOn:a=>agentAds.keepOn(a),wake:a=>boxOps.wake(a),tickets:screenTickets});
 // every agent's own AdsPower on its own screen, as its own user, with its own port and sign-in (app/agent-adspower.mjs, 1 Nov 2026)
-const agentAds=createAgentAdspower({DATA,HERMES_HOME,screens,wanted:a=>optins.on('adspower',a),help:a=>a===HELP_AGENT,codeUser:a=>agentDefaults.codeUser(a),agentNames,readConfig,pick,withAgent,live:LIVE_APP,nameOf:a=>agentName(a),skip:async a=>a===HELP_AGENT||await isTestAgent(a),
+const agentAds=createAgentAdspower({DATA,HERMES_HOME,screens,wanted:a=>optins.on('adspower',a),onDemand:async a=>adsOnDemand(a,JSON.parse(await readFile(path.join(DATA,'agent-limits.json'),'utf8').catch(()=>'{}')||'{}')),help:a=>a===HELP_AGENT,codeUser:a=>agentDefaults.codeUser(a),agentNames,readConfig,pick,withAgent,live:LIVE_APP,nameOf:a=>agentName(a),skip:async a=>a===HELP_AGENT||await isTestAgent(a),
  mcp:(a,m,p,b)=>fetch(`${DASH.origin}/api/mcp/servers${p}?profile=${encodeURIComponent(a)}`,{method:m,headers:{'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'},body:b?JSON.stringify(b):undefined,signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok&&r.status!==404)throw new Error('MCP '+m+' '+r.status+' '+(await r.text().catch(()=>'')).slice(0,120))})});
 const BUILD=computeBuildHash(root);
 // home-screen app (pwa.mjs): icons from the brand's real mark, manifest, service worker
