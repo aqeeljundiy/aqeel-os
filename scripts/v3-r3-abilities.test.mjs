@@ -48,7 +48,7 @@ test('connection drawer: Shared with, Code says what it is, Disconnect only wher
   const s = src('logins.js');
   assert.match(s, /\['Shared with', esc\(sharedWith\)\]/);
   assert.match(s, /No computer is connected to Code yet\./);
-  assert.match(s, /const canDisc = A\.isAdmin\(\) && x\.type === 'app' && x\.kind === 'mcp' && !x\.own/);
+  assert.match(s, /const canDisc = A\.isAdmin\(\) && \(ca \|\| x\.type === 'app' && x\.kind === 'mcp' && !x\.own\)/);
 });
 
 test('skill drawer: no unknown values, no dead buttons, friendly Preview heading, no repeated subline', () => {

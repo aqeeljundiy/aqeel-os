@@ -4,7 +4,7 @@
 import { icon } from '../icons.js';
 import { appPic } from '../pictures.js';
 import { esc, toneOf, alone } from '../fmt.js';
-import { tag } from '../ui.js';
+import { tag, btn, field } from '../ui.js';
 import { dot } from './lib.js';
 
 // tabs that are addresses: [[href, label, n]]; the current one has aria-current
@@ -144,7 +144,7 @@ export async function startSignIn(A, b, x, done) {
   const w = x.tab !== undefined ? x.tab : window.open('about:blank', '_blank');
   const j = await A.act(b, () => A.ui('/mcp/start-signin', { body: { agent: x.agent, name: x.name } }));
   const url = String(j?.authorization_url || j?.auth_url || j?.url || '').trim();
-  if (!/^https?:\/\//i.test(url)) { w?.close(); if (j) A.toast(alone(j.error || 'The app did not give a sign-in page. Try again in a minute'), 'neg'); return; }
+  if (!/^https?:\/\//i.test(url)) { w?.close(); if (j && OWN_APP.test(j.error || '') && A.isAdmin()) return ownApp(A, x, done); if (j) A.toast(alone(j.error || 'The app did not give a sign-in page. Try again in a minute'), 'neg'); return; }
   if (w) { w.opener = null; w.location.href = url; } else A.toast('Your browser blocked the sign-in page', 'neg', { label: 'Open It', run: () => window.open(url, '_blank', 'noopener') });
   if (w) A.toast(`Finish on ${x.label}’s page, then come back`);
   const id = j.flow_id || j.id, here = location.hash;
@@ -154,4 +154,29 @@ export async function startSignIn(A, b, x, done) {
     if (/complete|success|done|approved/.test(st)) { A.toast(`Signed in to ${x.label}`); return done && done(); }
     if (/fail|error|expired|cancel/.test(st)) return A.toast(`The sign-in did not finish. ${s.error ? dot(s.error) + ' ' : ''}Try again.`, 'neg');
   }
+  if (id && location.hash === here) A.toast(`The sign-in to ${x.label} was not finished. Press Sign In to start again`, 'neg');
+}
+
+// A service that does not let apps register themselves (Slack, Google, GitHub, Meta) needs an app of the company's own, once:
+// its client ID and secret, and the return address to give it. The test is the same as NEEDS_OWN_APP in notify-tools-routes.mjs
+const OWN_APP = /client registration|client_id|client id|dynamic(ally)?[ _-]?(client[ _-]?)?regist|registration[ _-]?(is[ _-]?)?not[ _-]?(supported|available|allowed)|registration[ _-]?endpoint/i;
+const META = ['Meta', 'https://developers.facebook.com/apps', 'Create an app with the use case Create & manage ads with ads MCP server. Under Facebook Login for Business, Settings, add the return address to Valid OAuth Redirect URIs. The app ID and secret are under App settings, Basic'];
+const OWN_HELP = [[/slack/, ['Slack', 'https://api.slack.com/apps', 'Create a new app from scratch. Under OAuth & Permissions add the return address and the permissions the app needs. The client ID and secret are under Basic Information']],
+  [/google/, ['Google', 'https://console.cloud.google.com/apis/credentials', 'Create an OAuth client of the kind Web application and add the return address as an authorised redirect URI']],
+  [/github/, ['GitHub', 'https://github.com/settings/developers', 'Make a new OAuth app with the return address as its callback URL']], [/meta-ads|facebook/, META]];
+export async function ownApp(A, x, done) {
+  const [who, link, how] = OWN_HELP.find(([re]) => re.test(String(x.name).toLowerCase()))?.[1] || [x.label, '', 'Create an OAuth app with this service and add the return address to it'];
+  const back = await A.ui('/mcp/oauth-redirect', { q: { name: x.name } }).then(j => j.redirect || '', () => '');
+  const d = drawerOf(A, { title: esc(`Set up ${x.label} once`), sub: esc(`${who} does not let apps register themselves, so it needs an app of your own`),
+    body: `<div class="ab-form">${guide([{ title: esc(`Make an app at ${who}`), say: esc(how), acts: link ? btn(`Open ${who}`, { href: link, blank: 1, icon: 'external', cls: 'btn-sm' }) : '' }, back && { title: 'Give it this return address', body: copyRow('Return address', back) }, { title: 'Paste its client ID and secret here', body: field({ name: 'client_id', label: 'Client ID' }) + field({ name: 'client_secret', label: 'Client secret', type: 'password', hint: 'It is never shown again' }) }])}</div>`,
+    foot: `<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn('Save and Sign In', { kind: 'dark', act: 'own' })}` });
+  wireCopy(A, d);
+  d.onclick = async e => {
+    const b = e.target.closest('[data-act="own"]'); if (!b) return;
+    const v = n => d.querySelector(`[name="${n}"]`).value.trim(); if (!v('client_id')) { d.querySelector('[name="client_id"]').focus(); return A.toast('Paste the client ID first', 'neg'); }
+    const tab = window.open('about:blank', '_blank');   // opened on the press itself, or the browser blocks it
+    // the engine takes a moment to read the new app before it can give a sign-in page
+    if (await A.act(b, async () => { await A.ui('/mcp/oauth-client', { body: { agent: x.agent, name: x.name, client_id: v('client_id'), client_secret: v('client_secret') } }); await new Promise(r => setTimeout(r, 2500)); return 1; }) === undefined) return tab?.close();
+    A.closeDrawer(); startSignIn(A, null, { ...x, tab }, done);
+  };
 }
