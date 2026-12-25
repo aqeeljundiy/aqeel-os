@@ -1,0 +1,429 @@
+diff --git a/agent/aq_own_copies.py b/agent/aq_own_copies.py
+new file mode 100644
+index 0000000..de709f8
+--- /dev/null
++++ b/agent/aq_own_copies.py
+@@ -0,0 +1,93 @@
++"""aqeelOS, 24 Dec 2026: an agent with its own Linux user works on its own copy of a picture sent in chat.
++
++A picture is kept under the profile's ``native-inputs/<sha256>/<name>``, closed to every user but the
++engine's, and the note in the message names that file. An agent whose terminal runs as another user saw
++the picture and could not open it. Its copy was already there: the SSH file sync puts one in the
++agent's own home, which no other agent can enter. Nothing is opened up; three things were missing:
++
++- the note names the copy as well (``name_own_copies``), on the wire only: replay after a restart, the
++  vision tool, delivery and the chat screens all read the original's path from the stored note;
++- a new picture is copied before the next command, not up to five seconds later (``inputs_mark``);
++- the copy is read only and never travels back over the original (``COPY_MODE``, ``is_kept_input``).
++"""
++from __future__ import annotations
++
++import logging
++import os
++import re
++from pathlib import Path
++from typing import Any, Optional
++
++logger = logging.getLogger(__name__)
++
++# Read only, and nothing for other users. The group bit stays: the engine reads what the agent makes
++# with a plain ``cp`` (to send it) through that folder's access list, whose mask is this bit.
++COPY_MODE = 0o440
++_NOTE = "[Image attached, your own copy for terminal and code (read only, save changes as a new file): {}]"
++_LOOPBACK = {"127.0.0.1", "localhost", "::1"}
++
++
++def inputs_mark() -> Optional[int]:
++    """Changes whenever a picture is added to (or leaves) this profile's store; ``None`` without one."""
++    try:
++        from gateway.session_ingress_media import native_inputs_store
++        return os.stat(native_inputs_store()).st_mtime_ns
++    except Exception:
++        return None
++
++
++def is_kept_input(host_path: str | Path) -> bool:
++    """True for a path in a store of kept pictures, any profile's: the name alone decides, so a cleanup
++    that runs outside the agent's own turn answers the same."""
++    parts = Path(host_path).parts
++    return any(name == "native-inputs" and parent in ("documents", "document_cache")
++               for parent, name in zip(parts, parts[1:]))
++
++
++def _own_root(root: str) -> Optional[str]:
++    """Where the agent's terminal finds the copies of *root*; ``None`` when it opens the originals.
++
++    With the SSH user on this same machine the home is known, so the path is a full one: ``~`` means
++    nothing to ``open()`` in the agent's code."""
++    from terminal_backends.credential_files import to_agent_visible_cache_path
++    from terminal_backends.terminal_scope import terminal_env
++    own = to_agent_visible_cache_path(root)
++    if own == root:
++        return None
++    if (own.startswith("~/") and terminal_env("TERMINAL_ENV").strip().lower() == "ssh"
++            and terminal_env("TERMINAL_SSH_HOST").strip().lower() in _LOOPBACK):
++        try:
++            import pwd
++            own = pwd.getpwnam(terminal_env("TERMINAL_SSH_USER").strip()).pw_dir + own[1:]
++        except (ImportError, KeyError):
++            pass
++    return own
++
++
++def name_own_copies(api_messages: list[dict[str, Any]]) -> None:
++    """Under every note that names a kept picture, name the agent's copy too, in place on
++    ``api_messages`` (wire copies). The same row always gets the same bytes, live or rebuilt from the
++    session DB, so the prompt-cache prefix holds."""
++    try:
++        texts = []  # (the dict that holds the text, its key)
++        for msg in api_messages:
++            if msg.get("role") != "user":
++                continue
++            content = msg.get("content")
++            parts = [(msg, "content")] if isinstance(content, str) else [
++                (p, "text") for p in content if isinstance(p, dict) and isinstance(p.get("text"), str)
++            ] if isinstance(content, list) else []
++            texts += [(holder, key) for holder, key in parts if "native-inputs/" in holder[key]]
++        if not texts:
++            return
++        from gateway.session_ingress_media import native_inputs_root
++        root = str(native_inputs_root())
++        own = _own_root(root)
++        if own is None:
++            return
++        note = re.compile(r"^\[.*(?:Image attached at|image_url): " + re.escape(root)
++                          + r"(/[0-9a-f]{64}/[^\n\]]+?)(?: ~)?\]$(?!\n\[Image attached, )", re.MULTILINE)
++        for holder, key in texts:
++            holder[key] = note.sub(lambda m: m[0] + "\n" + _NOTE.format(own + m[1]), holder[key])
++    except Exception as exc:  # the note is a help, never a reason to fail the turn
++        logger.warning("own copies: pictures are sent without the agent's path: %s", exc)
+diff --git a/agent/turn_context.py b/agent/turn_context.py
+index aadf4b0..509fd5b 100644
+--- a/agent/turn_context.py
++++ b/agent/turn_context.py
+@@ -1544,6 +1544,8 @@ def build_api_messages(
+     # images on this wire copy (vision.replay_recent_images; native image input only).
+     from agent.image_replay import replay_for_agent
+     replay_for_agent(agent, api_messages)
++    from agent.aq_own_copies import name_own_copies  # aqeelos:own-copies
++    name_own_copies(api_messages)
+ 
+     # A provider-rejected Anthropic signature is suppressed outside canonical history and
+     # survives fresh request construction / process resume via session model_config.
+diff --git a/terminal_backends/file_sync.py b/terminal_backends/file_sync.py
+index d5e253f..bd2e3e1 100644
+--- a/terminal_backends/file_sync.py
++++ b/terminal_backends/file_sync.py
+@@ -218,6 +218,7 @@ class FileSyncManager:
+         self._upload_only_host_paths: set[str] = set()
+         self._last_sync_time: float = 0.0  # monotonic; 0 ensures first sync runs
+         self._sync_interval = sync_interval
++        self._aq_inputs_mark: int | None = None  # aqeelos:own-copies: the picture store at the last good sync
+ 
+     def sync(self, *, force: bool = False) -> None:
+         """Run a sync cycle: upload changed files, delete removed files. Rate-limited to once
+@@ -240,8 +241,11 @@ class FileSyncManager:
+ 
+     def _sync_transaction(self, *, force: bool = False) -> None:
+         """Execute one sync cycle while holding the per-manager lock."""
++        from agent.aq_own_copies import COPY_MODE, inputs_mark, is_kept_input
++        mark = inputs_mark()  # aqeelos:own-copies: a picture that just came in does not wait for the interval
+         if (
+             not force
++            and mark == self._aq_inputs_mark
+             and not os.environ.get(_FORCE_SYNC_ENV)
+             and _monotonic() - self._last_sync_time < self._sync_interval):
+             return
+@@ -259,6 +263,7 @@ class FileSyncManager:
+             if not to_upload and not to_delete:
+                 self._synced_files = new_files  # content-confirmed keys, nothing to push
+                 self._last_sync_time = _monotonic()
++                self._aq_inputs_mark = mark
+                 return
+ 
+             # Hash and upload the same bytes: the original may be saved while
+@@ -270,6 +275,8 @@ class FileSyncManager:
+                     staged_path = os.path.join(staging, str(index))
+                     shutil.copy2(host_path, staged_path)
+                     pushed_hashes[remote_path] = _sha256_file(staged_path)
++                    if is_kept_input(host_path):
++                        os.chmod(staged_path, COPY_MODE)
+                     staged_files.append((staged_path, remote_path))
+                 self._push(staged_files, to_delete)
+             # Commit (all succeeded).
+@@ -279,6 +286,7 @@ class FileSyncManager:
+                 self._pushed_hashes.pop(p, None)
+             self._synced_files = new_files
+             self._last_sync_time = _monotonic()
++            self._aq_inputs_mark = mark
+         except Exception as exc:
+             self._synced_files = prev_files
+             self._pushed_hashes = prev_hashes
+@@ -486,6 +494,10 @@ class FileSyncManager:
+         if self._is_upload_only_host_path(host_path, upload_only_host_paths):
+             logger.debug("sync_back: skipping upload-only credential file %s", remote_path)
+             return 0
++        from agent.aq_own_copies import is_kept_input
++        if is_kept_input(host_path):  # aqeelos:own-copies: what an agent does to its copy stays there
++            logger.debug("sync_back: skipping the agent's copy of a picture %s", remote_path)
++            return 0
+         try:  # aqeelos:shared-skills: the main profile's skills are read-only to other profiles
+             from agent.skill_utils import is_shared_skill_path
+             if is_shared_skill_path(host_path):
+diff --git a/tests/agent/test_aqeelos_own_copies.py b/tests/agent/test_aqeelos_own_copies.py
+new file mode 100644
+index 0000000..a3b2ecd
+--- /dev/null
++++ b/tests/agent/test_aqeelos_own_copies.py
+@@ -0,0 +1,251 @@
++"""aqeelOS, 24 Dec 2026: an agent with its own Linux user can open the pictures people send it.
++
++It saw them and could not open them: the note named the engine's own file, which only the engine's user
++may read. The agent has a copy in its own home (the SSH file sync); now the note names it, a new picture
++is copied before the next command, and the copy cannot change the original (agent/aq_own_copies.py)."""
++import hashlib
++import json
++import os
++import stat
++from pathlib import Path
++
++import pytest
++
++from agent import aq_own_copies
++from agent.image_routing import build_native_content_parts
++from agent.session_persistence import _durable_content
++from agent.turn_context import build_api_messages
++from gateway.session_ingress_media import capture_native_media, native_inputs_root, native_inputs_store
++from hermes_state import SessionDB
++from terminal_backends import file_sync
++from terminal_backends.file_sync import FileSyncManager, iter_sync_files
++from terminal_backends.terminal_scope import reset_terminal_scope, set_terminal_scope
++
++_PNG = bytes.fromhex(
++    "89504e470d0a1a0a0000000d49484452000000010000000108020000009077"
++    "53de0000000c4944415408d763f8cfc0f00f00050201ff2ecf3ca10000000049454e44ae426082")
++_COPIES = ".hermes/cache/documents/native-inputs"
++
++
++class _Agent:
++    api_mode = "chat_completions"
++    provider, model = "custom", "fake-vision"
++    ephemeral_system_prompt = None
++    _compression_warning = None
++    _current_turn_timestamp = 10_000.0
++
++    @staticmethod
++    def _copy_reasoning_content_for_api(_source, _target):
++        return None
++
++    @staticmethod
++    def _should_sanitize_tool_calls():
++        return False
++
++
++@pytest.fixture(autouse=True)
++def _native_vision():
++    from hermes_constants import get_hermes_home
++    (get_hermes_home() / "config.yaml").write_text(json.dumps({"agent": {"image_input_mode": "native"}}))
++
++
++@pytest.fixture
++def terminal():
++    """The agent's terminal settings for one test."""
++    tokens = []
++    yield lambda **env: tokens.append(set_terminal_scope({f"TERMINAL_{k.upper()}": v for k, v in env.items()}))
++    for token in reversed(tokens):
++        reset_terminal_scope(token)
++
++
++@pytest.fixture
++def own_user(terminal, monkeypatch):
++    """An agent whose terminal is its own user on this machine; returns that user's home."""
++    import pwd
++    home = "/srv/agents/shop"
++    monkeypatch.setattr(pwd, "getpwnam", lambda name: type("U", (), {"pw_dir": home})() if name == "ag-shop" else {}[name])
++    terminal(env="ssh", ssh_host="127.0.0.1", ssh_user="ag-shop")
++    return home
++
++
++def _picture(tmp_path, name="img_0a1b.png", data=_PNG):
++    staged = tmp_path / name
++    staged.write_bytes(data)
++    return capture_native_media([staged])[0]["path"]
++
++
++def _turn(path, text="What is this?"):
++    parts, skipped = build_native_content_parts(text, [path])
++    assert not skipped
++    return {"role": "user", "content": parts}
++
++
++def _wire(messages):
++    request, _ = build_api_messages(
++        _Agent(), messages, current_turn_user_idx=len(messages) - 1, ext_prefetch_cache="",
++        plugin_user_context="", moa_config=None, active_system_prompt=None)
++    return request
++
++
++def _text(message):
++    content = message["content"]
++    return content if isinstance(content, str) else "\n".join(p["text"] for p in content if p["type"] == "text")
++
++
++def _copy_of(path, home):
++    return f"{home}/{_COPIES}/" + "/".join(Path(path).parts[-2:])
++
++
++# --- the note -----------------------------------------------------------------------------------
++
++def test_the_agent_is_told_the_full_path_of_its_own_copy(tmp_path, own_user):
++    path = _picture(tmp_path)
++    turn = _turn(path)
++    before = json.dumps(turn)
++    lines = _text(_wire([turn])[0]).split("\n")
++    at = lines.index(f"[Image attached at: {path}]")
++    assert lines[at + 1] == aq_own_copies._NOTE.format(_copy_of(path, own_user))
++    assert json.dumps(turn) == before, "the stored message keeps only the engine's own note"
++
++
++def test_a_chat_read_back_from_the_database_sends_the_same_bytes(tmp_path, own_user):
++    path = _picture(tmp_path)
++    turn = _turn(path)
++    db = SessionDB(db_path=tmp_path / "state.db")
++    db.create_session(session_id="s", source="api_server")
++    db.append_message("s", role="user", content=_durable_content(turn["content"]), timestamp=1000.0)
++    db.append_message("s", role="assistant", content="a dot", timestamp=1001.0)
++    rebuilt = _wire(db.get_messages_as_conversation("s") + [{"role": "user", "content": "crop it"}])[0]
++    assert rebuilt["content"] == _wire([turn])[0]["content"]
++    assert _copy_of(path, own_user) in _text(rebuilt)
++    assert any(p["type"] == "image_url" for p in rebuilt["content"]), "the picture is still shown again after a restart"
++
++
++def test_the_note_is_added_once_and_for_the_vision_tool_too(tmp_path, own_user):
++    path = _picture(tmp_path)
++    rows = [{"role": "user", "content": f"[If you need a closer look, use vision_analyze with image_url: {path} ~]\n\nhi"}]
++    aq_own_copies.name_own_copies(rows)
++    once = rows[0]["content"]
++    assert once.count(_copy_of(path, own_user)) == 1 and once.endswith("\n\nhi")
++    aq_own_copies.name_own_copies(rows)
++    assert rows[0]["content"] == once
++
++
++def test_only_this_agents_own_pictures_get_a_copy_named(tmp_path, own_user):
++    path = _picture(tmp_path)
++    other = path.replace(str(native_inputs_root()), "/home/x/.hermes/profiles/other/cache/documents/native-inputs")
++    rows = [{"role": "user", "content": f"look\n\n[Image attached at: {other}]"},
++            {"role": "assistant", "content": f"[Image attached at: {path}]"}]
++    before = json.dumps(rows)
++    aq_own_copies.name_own_copies(rows)
++    assert json.dumps(rows) == before
++
++
++def test_a_terminal_on_this_user_or_another_machine(tmp_path, terminal):
++    path = _picture(tmp_path)
++    plain = f"look\n\n[Image attached at: {path}]"
++    terminal(env="local")
++    rows = [{"role": "user", "content": plain}]
++    aq_own_copies.name_own_copies(rows)
++    assert rows[0]["content"] == plain, "it opens the original itself"
++    terminal(env="ssh", ssh_host="build.example.com", ssh_user="root")
++    aq_own_copies.name_own_copies(rows)
++    assert _copy_of(path, "~") in rows[0]["content"], "that machine's home is not known here"
++
++
++# --- the copy -----------------------------------------------------------------------------------
++
++class _Remote:
++    """A sync manager with a folder in place of the other user's home."""
++
++    def __init__(self, home):
++        self.home, self.pushes = Path(home), 0
++        self.manager = FileSyncManager(
++            get_files_fn=lambda: iter_sync_files(f"{self.home}/.hermes"), upload_fn=None,
++            delete_fn=lambda paths: [Path(p).unlink() for p in paths],
++            bulk_upload_fn=self._push, bulk_download_fn=self._pull)
++
++    def _push(self, files):
++        self.pushes += 1
++        for source, target in files:
++            Path(target).parent.mkdir(parents=True, exist_ok=True)
++            Path(target).write_bytes(Path(source).read_bytes())
++            os.chmod(target, stat.S_IMODE(os.stat(source).st_mode))
++
++    def _pull(self, dest):
++        import tarfile
++        with tarfile.open(dest, "w") as tar:
++            tar.add(self.home / ".hermes", arcname=str(self.home / ".hermes").lstrip("/"))
++
++    def copy(self, path):
++        return Path(_copy_of(path, self.home))
++
++
++@pytest.fixture
++def clock(monkeypatch):
++    now = [1000.0]
++    monkeypatch.setattr(file_sync, "_monotonic", lambda: now[0])
++    return now
++
++
++def test_a_new_picture_is_there_for_the_very_next_command(tmp_path, clock):
++    first = _picture(tmp_path)
++    remote = _Remote(tmp_path / "home")
++    remote.manager.sync(force=True)
++    assert remote.copy(first).read_bytes() == _PNG
++    clock[0] += 0.5
++    second = _picture(tmp_path, "img_0c2d.png", _PNG + b"2")
++    remote.manager.sync()
++    assert remote.copy(second).read_bytes() == _PNG + b"2"
++
++
++def test_without_a_new_picture_the_interval_still_holds(tmp_path, clock, monkeypatch):
++    _picture(tmp_path)
++    remote = _Remote(tmp_path / "home")
++    remote.manager.sync(force=True)
++    asked = []
++    monkeypatch.setattr(remote.manager, "_get_files_fn", lambda: asked.append(1) or [])
++    clock[0] += 0.5
++    remote.manager.sync()
++    assert not asked
++
++
++def test_a_failed_copy_is_tried_again_by_the_next_command(tmp_path, clock):
++    remote = _Remote(tmp_path / "home")
++    remote.manager.sync(force=True)
++    clock[0] += 0.5
++    path = _picture(tmp_path)
++    push, remote.manager._bulk_upload_fn = remote.manager._bulk_upload_fn, lambda files: (_ for _ in ()).throw(OSError("busy"))
++    remote.manager.sync()
++    assert not remote.copy(path).exists()
++    remote.manager._bulk_upload_fn = push
++    remote.manager.sync()
++    assert remote.copy(path).read_bytes() == _PNG
++
++
++def test_the_copy_is_read_only_and_closed_to_other_users(tmp_path):
++    path = _picture(tmp_path)
++    remote = _Remote(tmp_path / "home")
++    remote.manager.sync(force=True)
++    assert stat.S_IMODE(remote.copy(path).stat().st_mode) == 0o440
++    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600, "the original stays the engine's alone"
++    assert stat.S_IMODE(native_inputs_store().stat().st_mode) == 0o700
++
++
++def test_what_an_agent_does_to_its_copy_never_reaches_the_original(tmp_path):
++    path = _picture(tmp_path)
++    remote = _Remote(tmp_path / "home")
++    remote.manager.sync(force=True)
++    copy = remote.copy(path)
++    os.chmod(copy, 0o600)
++    copy.write_bytes(b"changed")
++    (copy.parent / "crop.png").write_bytes(b"new")
++    remote.manager.sync_back()
++    assert hashlib.sha256(Path(path).read_bytes()).hexdigest() == Path(path).parent.name
++    assert [p.name for p in Path(path).parent.iterdir()] == [Path(path).name]
++
++
++def test_the_store_and_only_the_store_counts_as_kept(tmp_path):
++    assert aq_own_copies.is_kept_input(_picture(tmp_path))
++    assert not aq_own_copies.is_kept_input("/home/x/.hermes/cache/documents/doc_1.pdf")
++    assert not aq_own_copies.is_kept_input("/home/x/.hermes/skills/native-inputs/SKILL.md")
