@@ -87,13 +87,18 @@ const NAMED=/(?:\b(?:[Kk]ak|[Kk]akak|[Bb]u|[Ii]bu|[Pp]ak|[Bb]apak|[Mm]as|[Mm]bak
 // capitalised words that follow "Kak" without being a name
 const NOT_NAME=new Set('untuk berikut terima mohon silakan silahkan boleh apakah baik oke ok jadi kalau saya kami kita ini itu ada bisa sudah mau total harga pesanan paket qris va dengan dan atau yang jika nanti setelah sebelum maaf halo hai selamat siap noted betul benar tidak ya iya tentu tapi namun karena supaya agar pembayaran pengiriman produk order form formulir alamat nomor email voucher promo gratis ongkir stok ready tersedia lengkap anda kakak customer admin tim team dokter doctor the for and you your please thanks thank yes no'.split(' '));
 const squash=s=>String(s||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+// a link as one place: without what a phone adds when sharing it (g_st, utm_…); '' for a bare site address, which names no place
+const linkKey=u=>{try{const x=new URL(String(u).replace(/[.,;!?]+$/,''));for(const k of [...x.searchParams.keys()])if(/^(g_st|g_ep|entry|coh|skid|si|hl|authuser|utm_\w+)$/.test(k))x.searchParams.delete(k);
+ const q=x.searchParams.toString(),p=x.pathname.replace(/\/+$/,'')+(q?'?'+q:'');return p?x.host.replace(/^www\./,'')+p:''}catch{return ''}};
 export function foreign(text,own={}){const out=[],t=String(text||'');if(!t.trim())return out;
  const ownText=String(own.text||''),ownDigits=ownText.replace(/\D/g,''),ownSquash=' '+squash(ownText+' '+(own.names||[]).join(' '))+' ';
+ const ownLinks=new Set((ownText.match(URLS)||[]).map(linkKey).filter(Boolean));
  const phones=new Set((own.phones||[]).map(normPhone).filter(Boolean));for(const m of ownText.match(PHONE)||[])phones.add(normPhone(m));
  for(const m of t.match(PHONE)||[]){const n=normPhone(m),raw=m.replace(/\D/g,'');if(n.length<10||phones.has(n)||ownDigits.includes(raw)||ownDigits.includes(n))continue;out.push({kind:'foreign',why:'a phone number that is not this customer\'s',line:'…'+n.slice(-4)})}
  for(const m of t.replace(EMPTY_ADDRESS,'\n').match(ADDRESS)||[]){const s=squash(m.replace(/^(alamat(\s+lengkap)?|address)\s*:/i,''));if(s.length<6||ownSquash.includes(' '+s+' ')||ownSquash.includes(s))continue;
   // a map link the customer sent is their own address, also with the agent's delivery note beside it (i3cbded1a: a hotel pin + "diambil di parkiran")
-  if((m.match(URLS)||[]).some(u=>{const b=u.replace(/[.,;]+$/,'').split('?')[0];return b.length>=12&&ownText.includes(b)}))continue;out.push({kind:'foreign',why:'an address that is not from this chat',line:m.slice(0,24)+'…'})}
+  // The whole link has to match (two places on Google Maps can differ only after the "?"), and a street written beside it is checked by itself.
+  if((m.match(URLS)||[]).some(u=>ownLinks.has(linkKey(u)))&&!(m.replace(URLS,' ').replace(/^(alamat(\s+lengkap)?|address)\s*:/i,' ').match(ADDRESS)||[]).some(a=>!ownSquash.includes(squash(a))))continue;out.push({kind:'foreign',why:'an address that is not from this chat',line:m.slice(0,24)+'…'})}
  for(const m of t.matchAll(NAMED)){const toks=squash(m[1]).split(' ').filter(w=>w.length>=3&&!NOT_NAME.has(w));if(!toks.length)continue;
   if(toks.some(w=>ownSquash.includes(' '+w+' ')))continue;out.push({kind:'foreign',why:'a person\'s name that is not from this chat',line:m[0].slice(0,24)})}
  return out}

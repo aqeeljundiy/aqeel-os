@@ -91,5 +91,8 @@ export function createChatHistory({DATA,log=m=>console.log(m)}){
   if(scope==='mine'){if(!conversation)return {text:'This chat has no conversation to look up. Search with scope "answers" for how the team answered a question before.',total:0};
    const r=searchMine(all,q,conversation,{limit:lim,byConv});return {text:format(r,{files:n,scope:'mine'}),total:r.total}}
   const r=searchAnswers(all,q,{limit:lim,byConv});return {text:format(r,{files:n}),total:r.total}}
+ // everything said in one customer's own earlier chat, for the exit guard (kirimdev.mjs guardCtx): what "mine" may show the agent is this
+ // customer's own data, so repeating it to them is not a leak (ic89f05b9). Never shown to anyone from here.
+ async function mine(agent,conversation){if(!conversation)return '';const out=[];for(const f of await filesOf(agent)){const v=await load(f).catch(()=>null);for(const m of v?.byConv.get(String(conversation))||[])out.push(m.x)}return out.join('\n')}
  async function sources(){const c=await conf();const out=[];for(const [a,v] of Object.entries(c.agents||{}))for(const f of [].concat(v.files||[])){const st=await stat(f).catch(()=>null);out.push({agent:a,file:path.basename(String(f)),size:st?.size||0,updated:st?.mtimeMs||null,ok:!!st})}return out}
- return {has,find,sources,filesOf}}
+ return {has,find,mine,sources,filesOf}}

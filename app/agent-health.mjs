@@ -25,6 +25,7 @@ import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {checkSkills,skillMoved} from './skill-check.mjs';
 import {personNeed} from './bottlenecks.mjs';
+import {PARK_FILE} from './agent-reload.mjs';
 
 const H=3600e3,DAY=24*H;
 // one skill problem, whichever agent's copy: the skill's own name plus the missing files
@@ -158,7 +159,8 @@ print(json.dumps(out))`;
  async function checkSchedules(agents){const up=await engineUp().catch(()=>true);
   for(const a of agents){const cron=path.join(home(a),'cron');const ticker=Number((await readFile(path.join(cron,'ticker_last_success'),'utf8').catch(()=>'')).trim())||0;
    let jobs=[];try{const d=JSON.parse(await readFile(path.join(cron,'jobs.json'),'utf8'));jobs=Array.isArray(d)?d:d.jobs||[]}catch{}
-   const found=scheduleProblems(a,{ticker,jobs},{engineUp:up}),keep=new Set(found.map(x=>x.topic));
+   // a paused agent (a person stopped it) runs no schedules on purpose: no problem, and one told before goes away
+   const found=await stat(path.join(home(a),PARK_FILE)).catch(()=>null)?[]:scheduleProblems(a,{ticker,jobs},{engineUp:up}),keep=new Set(found.map(x=>x.topic));
    for(const x of found)await bottlenecks.event('stopped',x.text,x.detail,{topic:x.topic,agent:a});
    // those that work again go away (only this check's own topics)
    for(const t of [a+'|scheduler',...jobs.map(j=>a+'|late|'+j.id)])if(!keep.has('health|'+t))await bottlenecks.resolve('health|'+t)}}
