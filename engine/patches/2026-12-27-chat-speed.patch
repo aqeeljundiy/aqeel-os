@@ -1,0 +1,251 @@
+diff --git a/hermes_state.py b/hermes_state.py
+--- a/hermes_state.py
++++ b/hermes_state.py
+@@ -1718,7 +1718,10 @@
+         if not prefix:
+             return []
+         rows = self._read_all(
+-            "SELECT key, value FROM state_meta WHERE key LIKE ? ESCAPE '\\'", (_escape_like(prefix) + "%",),
++            # aqeelos:meta-range. The range lets the key index answer: a LIKE alone read every row, for every agent on
++            # every heartbeat and loop check.
++            "SELECT key, value FROM state_meta WHERE key >= ? AND key < ? AND key LIKE ? ESCAPE '\\'",
++            (prefix, prefix + "\U0010ffff", _escape_like(prefix) + "%"),
+         )
+         return [(row[0], row[1]) for row in rows]
+ 
+diff --git a/hermes_state_local.py b/hermes_state_local.py
+--- a/hermes_state_local.py
++++ b/hermes_state_local.py
+@@ -157,9 +157,14 @@
+     targets = set(session_ids)
+     if not targets:
+         return
+-    # Prefix scans (GLOB uses the key index), not one LIKE per id: a prune retires thousands.
+-    gone = [key for key, value in conn.execute('SELECT key,value FROM state_meta WHERE key GLOB ?',
+-                                               (POLICY_PREFIX + '*',))
++    # aqeelos:retire-fast. A receipt's target is its own chat or a later segment, and a segment's row carries the
++    # receipt's id as chat_id (advance_local_target): those are looked up by key. Reading every receipt took
++    # 2 s and 235 MB per deleted chat, inside the write transaction every other chat waits for.
++    ids = json.dumps(sorted(targets))
++    gone = [key for key, value in conn.execute(
++                'SELECT key,value FROM state_meta WHERE key IN (SELECT ?1 || value FROM json_each(?2) UNION '
++                'SELECT ?1 || chat_id FROM sessions WHERE id IN (SELECT value FROM json_each(?2)) AND chat_id IS NOT NULL)',
++                (POLICY_PREFIX, ids))
+             if _policy_target(value) in targets]
+     gone += [key for key, value in conn.execute('SELECT key,value FROM state_meta WHERE key GLOB ?',
+                                                 (API_DECLARED_PREFIX + '*',)) if value in targets]
+@@ -205,6 +210,44 @@
+     return list(dict.fromkeys([owner, *(sid for sid in lineage if isinstance(sid, str))]))
+ 
+ 
++# aqeelos:lineage-fast. Database file -> {receipt key: size} of the receipts read before that name one chat only.
++_ONE_CHAT_RECEIPTS: dict = {}
++
++
++def _receipts_with_lineage(conn):
++    """The receipts whose lineage names more than one chat. Every listing and count asks this, and
++    reading all receipts each time took 0.35 s and 220 MB for 9,500 of them, to find none. A receipt
++    holds its whole launch request, so its size changes when a chat is added to its lineage: only
++    receipts with a new size are read; those with a lineage always are."""
++    path = conn.execute('PRAGMA database_list').fetchone()[2]
++    if not path:  # in memory: nothing to remember it by
++        return [raw for (raw,) in conn.execute(
++            "SELECT value FROM state_meta WHERE key GLOB ? AND json_valid(value) "
++            "AND json_array_length(value, '$.lineage') > 1", (POLICY_PREFIX + '*',))]
++    known = _ONE_CHAT_RECEIPTS.get(path, {})
++    sizes = conn.execute('SELECT key,octet_length(value) FROM state_meta WHERE key GLOB ?',
++                         (POLICY_PREFIX + '*',)).fetchall()
++    one = {key: size for key, size in sizes if known.get(key) == size}
++    changed = [key for key, size in sizes if key not in one]
++    if not changed and len(one) == len(known):
++        return []
++    found = []
++    for start in range(0, len(changed), 500):
++        for key, size, raw in conn.execute(
++                "SELECT key,octet_length(value),CASE WHEN json_valid(value) THEN CASE WHEN "
++                "json_array_length(value, '$.lineage') > 1 THEN value END END "
++                "FROM state_meta WHERE key IN (SELECT value FROM json_each(?))",
++                (json.dumps(changed[start:start + 500]),)):
++            if raw is None:
++                one[key] = size
++            else:
++                found.append(raw)
++    if path not in _ONE_CHAT_RECEIPTS and len(_ONE_CHAT_RECEIPTS) >= 64:
++        _ONE_CHAT_RECEIPTS.pop(next(iter(_ONE_CHAT_RECEIPTS)), None)
++    _ONE_CHAT_RECEIPTS[path] = one
++    return found
++
++
+ def local_lineage_index(conn):
+     """``(superseded, heads)`` for listing a local conversation as one row, as
+     ``acp_adapter.catalog`` does: a canonical reset keeps the creation id as the owner and moves the
+@@ -213,9 +256,7 @@
+     reset segment to ``(owner, lineage)`` for the row that represents the conversation. A delete
+     of that row removes the whole lineage (``hermes_state_mutation_guards.delete_targets``)."""
+     superseded, heads = set(), {}
+-    rows = conn.execute("SELECT value FROM state_meta WHERE key GLOB ? AND json_valid(value) "
+-                        "AND json_array_length(value, '$.lineage') > 1", (POLICY_PREFIX + '*',)).fetchall()
+-    for (raw,) in rows:
++    for raw in _receipts_with_lineage(conn):
+         receipt = json.loads(raw)
+         owner, lineage = receipt.get('session_id'), receipt.get('lineage')
+         if not isinstance(owner, str) or not all(isinstance(sid, str) for sid in lineage):
+diff --git a/tests/tools/test_aqeelos_chat_speed.py b/tests/tools/test_aqeelos_chat_speed.py
+new file mode 100644
+--- /dev/null
++++ b/tests/tools/test_aqeelos_chat_speed.py
+@@ -0,0 +1,104 @@
++"""aqeelOS, 27 Dec 2026: a "hello" took 6 to 10 s, and every chat list almost a second, before the model did anything."""
++import json
++import sqlite3
++
++import pytest
++
++import hermes_state_local as local
++from gateway import browser_control_broker as broker_mod
++from gateway.browser_control_broker import BrowserControlBroker, ControllerScope
++from gateway.session_context import clear_session_vars, set_session_vars
++from tools import registry
++
++ME = {"session_id": "s1", "principal_id": "p", "transport_family": "api"}
++
++
++@pytest.fixture
++def app_chat(monkeypatch):
++    """An app chat (the API binds its identity on every request) with the person's-own-browser feature switched on."""
++    broker = BrowserControlBroker()
++    monkeypatch.setattr(broker_mod, "browser_control_enabled", lambda config=None: True)
++    monkeypatch.setattr(broker_mod, "get_browser_control_broker", lambda: broker)
++    token = set_session_vars(platform="api_server", chat_id="c", session_id="s1", browser_control_principal="p",
++                             browser_control_transport_family="api")
++    yield broker
++    clear_session_vars(token)
++
++
++def scope(**kw):
++    fields = {name: kw.get(name, ME.get(name, "x")) for name in ControllerScope.__dataclass_fields__}
++    fields["capabilities"] = frozenset({"browser_navigate"})
++    return ControllerScope(**fields)
++
++
++def test_app_chat_without_a_browser_keeps_the_tool_caches(app_chat):
++    assert registry.check_fn_cache_scope() != registry.CHECK_FN_CACHE_BYPASS
++    app_chat.attach(scope(session_id="someone-else"), lambda frame: None, owner="o")
++    assert registry.check_fn_cache_scope() != registry.CHECK_FN_CACHE_BYPASS
++
++
++def test_attached_or_lost_browser_never_uses_them(app_chat):
++    app_chat.attach(scope(), lambda frame: None, owner="o")
++    assert registry.check_fn_cache_scope() == registry.CHECK_FN_CACHE_BYPASS
++    app_chat.disconnect_owner("o")  # known to this chat, away right now
++    assert registry.check_fn_cache_scope() == registry.CHECK_FN_CACHE_BYPASS
++
++
++def test_unsure_means_no_caches(app_chat, monkeypatch):
++    def broken():
++        raise RuntimeError("no broker")
++    monkeypatch.setattr(broker_mod, "get_browser_control_broker", broken)
++    assert registry.check_fn_cache_scope() == registry.CHECK_FN_CACHE_BYPASS
++
++
++def store(path):
++    conn = sqlite3.connect(path)
++    conn.executescript("CREATE TABLE state_meta(key TEXT PRIMARY KEY, value TEXT);"
++                       "CREATE TABLE sessions(id TEXT PRIMARY KEY, end_reason TEXT);")
++    return conn
++
++
++def put(conn, sid, lineage, pad=200):
++    value = lineage if isinstance(lineage, str) else json.dumps({"session_id": sid, "lineage": lineage, "policy": "x" * pad})
++    conn.execute("INSERT OR REPLACE INTO state_meta VALUES(?,?)", (local.POLICY_PREFIX + sid, value))
++    conn.commit()
++
++
++@pytest.mark.parametrize("where", ["file", ":memory:"])
++def test_same_answer_through_every_change(tmp_path, where):
++    conn = store(str(tmp_path / "s.db") if where == "file" else where)
++    conn.execute("INSERT INTO sessions VALUES('a','session_reset'),('a2',NULL),('b','compression'),('b2',NULL)")
++    for i in range(1200):
++        put(conn, f"one{i}", [f"one{i}"])
++    put(conn, "a", ["a"])
++    put(conn, "broken", "{not json")
++    put(conn, "odd", json.dumps({"session_id": "odd", "lineage": {"x": 1, "y": 2}}))
++    conn.execute("INSERT INTO state_meta VALUES('gateway.local_policy.v2:z','{\"session_id\":\"z\",\"lineage\":[\"z\",\"z2\"]}')")
++    assert local.local_lineage_index(conn) == (set(), {})
++    put(conn, "a", ["a", "a2"])  # a reset adds a chat
++    reset = ({"a"}, {"a2": ("a", ["a", "a2"])})
++    assert local.local_lineage_index(conn) == reset == local.local_lineage_index(conn)
++    put(conn, "b", ["b", "b2"])  # compressed: one conversation, its first part stays listed
++    assert local.local_lineage_index(conn) == (reset[0], {**reset[1], "b": ("b", ["b", "b2"])})
++    conn.execute("DELETE FROM state_meta WHERE key IN (?,?)", (local.POLICY_PREFIX + "a", local.POLICY_PREFIX + "b"))
++    assert local.local_lineage_index(conn) == (set(), {})
++    put(conn, "a", ["a", "a2"])
++    assert local.local_lineage_index(conn) == reset
++
++
++def test_unchanged_receipts_are_not_read_again(tmp_path):
++    conn = store(str(tmp_path / "s.db"))
++    for i in range(20):
++        put(conn, f"one{i}", [f"one{i}"])
++    asked = []
++    conn.set_trace_callback(asked.append)
++    local.local_lineage_index(conn)
++    assert any("json_array_length" in q for q in asked)
++    asked.clear()
++    local.local_lineage_index(conn)
++    assert asked and not any("json_array_length" in q for q in asked)
++    asked.clear()
++    put(conn, "new", ["new"])
++    local.local_lineage_index(conn)
++    read = [q for q in asked if "json_array_length" in q]
++    assert len(read) == 1 and "one1" not in read[0]
+diff --git a/tests/tools/test_browser_extension_router.py b/tests/tools/test_browser_extension_router.py
+--- a/tests/tools/test_browser_extension_router.py
++++ b/tests/tools/test_browser_extension_router.py
+@@ -436,6 +436,13 @@ def test_bound_browser_request_bypasses_availability_caches(monkeypatch):
+         browser_control_principal="principal-fixture",
+         browser_control_transport_family="local-api",
+     )
++    # aqeelos:tools-memo: only for a chat a browser attached to (tests/tools/test_aqeelos_chat_speed.py)
++    broker = browser_control_broker.BrowserControlBroker()
++    fields = dict.fromkeys(browser_control_broker.ControllerScope.__dataclass_fields__, "fixture")
++    fields.update(session_id="session-fixture", principal_id="principal-fixture", transport_family="local-api",
++                  capabilities=frozenset({"browser_navigate"}))
++    monkeypatch.setattr(browser_control_broker, "get_browser_control_broker", lambda: broker)
++    broker.attach(browser_control_broker.ControllerScope(**fields), lambda frame: None, owner="fixture")
+     try:
+         assert check_fn_cache_scope() == CHECK_FN_CACHE_BYPASS
+     finally:
+diff --git a/tools/registry.py b/tools/registry.py
+--- a/tools/registry.py
++++ b/tools/registry.py
+@@ -295,6 +295,20 @@ def _prune_check_fn_caches(now: float) -> None:
+             cache.pop(next(iter(cache)))
+ 
+ 
++def _browser_lane_registered(get_session_env: Callable) -> bool:
++    """aqeelos:tools-memo. Whether a person's own browser ever attached to this chat. Without one, the
++    availability of every tool is the same as for any other chat of the profile, so the caches stay on:
++    with the feature switched on, every message and every tool call of an API chat assembled the whole
++    tool list again (~1 s each for an agent with 700 app tools). Unsure means attached (no caches)."""
++    try:
++        from gateway.browser_control_broker import get_browser_control_broker
++        session_id, principal_id, transport_family = (str(get_session_env(k, "") or "") for k in _BROWSER_IDENTITY_KEYS)
++        return get_browser_control_broker().lane_registered(
++            session_id=session_id, principal_id=principal_id, transport_family=transport_family)
++    except Exception:
++        return True
++
++
+ def check_fn_cache_scope() -> Optional[str]:
+     """Return the active profile key when availability is profile-scoped. Browser-controller
+     availability is request-bound (changes on every attach/detach), so a fully bound
+@@ -309,7 +323,7 @@ def check_fn_cache_scope() -> Optional[str]:
+             # identity-present != controller-attached; only bypass when the extension-control
+             # feature is actually on (#79047).
+             from gateway.browser_control_broker import browser_control_enabled
+-            if browser_control_enabled():
++            if browser_control_enabled() and _browser_lane_registered(get_session_env):
+                 return CHECK_FN_CACHE_BYPASS
+     except Exception:
+         pass

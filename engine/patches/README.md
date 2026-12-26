@@ -571,6 +571,32 @@ Engine test: `tests/gateway/test_aqeelos_start_sweep_off_loop.py` (4, in the pat
 `test_api_image_delete_scale.py` and `test_api_media_profile_scope.py` now wait for the thread before they look at the files, as
 upstream's do. aqeelOS test: `scripts/engine-start-sweep-patch.test.mjs` (runs each copy's own code; needs python3).
 
+## 2026-12-27-chat-speed.patch (27 Dec 2026, applied by step 17b)
+
+`tools/registry.py` (`aqeelos:tools-memo`) and `hermes_state_local.py` (`aqeelos:lineage-fast`). The owner's "hello" took 6 to 10 s.
+Before the model did anything, the engine:
+
+1. assembled the agent's whole tool list, twice for a first message and once for every later one and for every tool call. The engine
+   keeps that list, but not for an app chat while `browser.extension_control.enabled` is on (aqeelOS switches it on for every agent,
+   so a person can lend their own browser). Measured on Elkiya's main agent (701 app tools): 1.0 s and 0.7 s. Now the list is kept
+   unless a browser attached to that very chat (or did before and is away). Anything unclear counts as attached.
+2. read every "creation receipt" for each chat list, count and status (`local_lineage_index`): 9,550 receipts, 224 MB, 0.38 s, to find
+   the few that name more than one chat (none). Now it asks for their sizes only and reads the ones that are new or changed; those
+   with a lineage are always read. The same question takes 0.05 s. The answer was compared on all ten agents' stores: the same.
+3. read all of them again for every deleted chat, inside the write transaction (`retire_local_receipts`, `aqeelos:retire-fast`): 1.2 to
+   1.8 s in which no other chat of that agent could be saved. The Chat page deletes one chat at a time since 27 Dec, so clearing Donna's
+   empty chats would have held her store for many minutes. Now the receipts are looked up by key: under 1 ms, the same receipts
+   (compared on her store, 1 and 60 chats at a time). v0.23.3 and v0.23.6 still read them all (`persistence/sqlite/conversation/_store/local.py`):
+   bring this part along when Elkiya's engine moves up; P&P's stores are small.
+4. looked through every row of `state_meta` for keys that start with `heartbeat:` or `loop:`, for each agent on each check
+   (`list_meta_prefix`, `aqeelos:meta-range`). A few ms while the disk is quiet; on 27 Dec, with the disk busy, it stood out in
+   `gateway-loop.jsonl` beside the chat list while the engine did not answer for 31 and 71 s. Now the key index answers. The same
+   goes for the version copies as for 3.
+
+`tests/tools/test_browser_extension_router.py` asked for the slow path in any app chat; it now attaches a browser first. Engine tests:
+`tests/tools/test_aqeelos_chat_speed.py` (6, in the patch). v0.23.3 and v0.23.6 hold empty copies: upstream took the switch out and
+keeps the lineage answer itself. aqeelOS test: `scripts/engine-chat-speed-patch.test.mjs`.
+
 ## v0.23.3 copies of the 2-8 Dec fixes (12 Dec 2026)
 
 Every deploy to P&P (engine v0.23.3, caafe538) printed five MISFITs, and the engine ran without them: route-person-waiting,
