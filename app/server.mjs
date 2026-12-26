@@ -353,7 +353,7 @@ const keysId=createKeysIdentity({DATA,HERMES_HOME,root,listAgents:()=>listAgents
 if(LIVE_APP){setTimeout(()=>keysId.tick().catch(e=>console.warn('key checks',e.message)),120000).unref();setInterval(()=>keysId.tick().catch(()=>{}),10*60000).unref()}
 const schedules=createSchedules({DATA,DASH:DASH.origin,TOKEN:DASH_TOKEN,HERMES_HOME,listAgents:()=>listAgents(),python:enginePython,root,live:()=>LIVE_APP||process.env.SCHED_DESCRIBE==='1',relays:()=>relay.jobRelays()});
 if(LIVE_APP||process.env.SCHED_DESCRIBE==='1')rec.add('schedule descriptions',{run:()=>schedules.tick(),reads:['jobs'],every:3600e3,why:'was every 10 min'});
-const relay=createRelay({ownerAgent:a=>{const o=users.agentOwner(String(a).split('--')[0]);return !o||o==='owner'},DATA,DASH:DASH.origin,TOKEN:DASH_TOKEN,HERMES_HOME,SECRET:relayKeys.cur,listAgents:()=>listAgents(),links:{list:a=>links.list(a)},platformsOf:a=>platformsCached(a),nameOf:a=>NAMES[a]||a,ownerName:()=>users.people()[0]?.name,kept:o=>teamPost.kept({...o,nameOf:a=>NAMES[a]||a})});
+const relay=createRelay({ownerAgent:a=>{const o=users.agentOwner(String(a).split('--')[0]);return !o||o==='owner'},DATA,DASH:DASH.origin,TOKEN:DASH_TOKEN,HERMES_HOME,SECRET:relayKeys.cur,listAgents:()=>listAgents(),links:{list:a=>links.list(a)},platformsOf:a=>platformsCached(a),nameOf:a=>NAMES[a]||a,ownerName:()=>users.people()[0]?.name,kept:o=>teamPost.kept({...o,nameOf:a=>NAMES[a]||a}),unsure:o=>mayBeMissing(o)});
 const NAMES={};   // agents' display names (refreshed with the agent context), for messages people read
 const agentName=agentNameFrom(NAMES);   // agent-name.mjs: display names everywhere, never a profile id
 // names and notes people give their Google accounts, "<agent>|<account name>" → {label, note}
@@ -996,6 +996,9 @@ if(LIVE_APP){setTimeout(()=>liveDrift.check().catch(e=>console.warn('hand-edit c
 async function ownerChannel(prefer,info){const ch=await relay.channelsFor('default').catch(()=>[]),t=await teamSettings[info?'infoTarget':'alertTarget']();
  if(t){const c=ch.find(x=>x.id===t.channel);if(c)return {...c,chat:t.chat||null}}
  return ch.find(x=>x.platform===prefer&&x.owner==='default')||ch.find(x=>x.owner==='default')||ch[0]||null}
+// a message that got no confirmation is not sent again (send-once.mjs); the people of that agent see it in the bell, with how it began
+async function mayBeMissing({from,owner,platform='telegram',text}){const a=String(from||owner||'default').split('--')[0],o=users.byId(users.agentOwner(a)),on={telegram:'Telegram',whatsapp:'WhatsApp',slack:'Slack',discord:'Discord'}[platform]||platform;
+ return news.add({aud:o&&!users.isAdmin(o)?'u:'+o.id:'admins',group:'unsure|'+a+'|'+platform,icon:'bell',title:(NAMES[a]||a)+': a message may not have arrived',text:on+' did not confirm it, so it is not sent again. Look in the chat. It began: "'+String(text||'').replace(/\s+/g,' ').trim().slice(0,140)+'"',go:'/chat/'+a,label:'Chat'})}
 async function ownerSend(text,prefer,info){const c=await ownerChannel(prefer,info);
  // no channel: a message that needs the owner ("needs a person", "could not fix") is a Bottlenecks item in the bell's
  // Needs you; anything else is Activity (7 Nov 2026), and the Send test the owner pressed is theirs
@@ -1003,7 +1006,7 @@ async function ownerSend(text,prefer,info){const c=await ownerChannel(prefer,inf
  const bell=why=>(need?bottlenecks.event('alerts',first,String(text)+'\n\n'+why,{topic:'alerts|'+String(text).slice(0,60)}):
   news.add({aud:'admins',started:/^Test from /.test(text),group:'alerts|'+first.replace(/[0-9]+/g,'#'),icon:'bell',title:first,text:String(text).slice(cut).trim()+' '+why,go:'/system/teams',label:'Teams'})).catch(()=>{});
  if(!c){await bell('No channel to you is set up yet, so this alert waits here. Pick one under Alerts go to on System › Teams.');return {bell:true}}
- try{await relay.sendAs('default',c.owner,c.platform,text,c.chat||null,{toYou:true});return {sent:c.name}}catch(e){await bell('Not sent on '+c.name+': '+e.message);throw e}}
+ try{await relay.sendAs('default',c.owner,c.platform,text,c.chat||null,{toYou:true,quiet:true});return {sent:c.name}}catch(e){await bell('Not sent on '+c.name+': '+e.message);throw e}}
 async function toOwner(text){return ownerSend(text,'whatsapp')}
 /* Automations guard (automation-guard.mjs, 25 Oct 2026): tool servers that stop connecting or whose Python went away
    are fixed by themselves; problems go to Bottlenecks and fixes to the bell's list, a failed fix also goes to WhatsApp at once. Agent copies
@@ -1238,8 +1241,8 @@ const channelList=fresh=>chList.get('all',()=>channels.list(),{force:fresh,parti
 const platCache=new PlatCache();
 const hapiStatus=swr({fresh:5000,cap:2500});   // GET /hapi/status, per query
 // the engine's pages come from one Python process: a page that asks about twelve agents at once made a chat that was being opened wait behind
-// all of them (27 Dec 2026). At most three of these reads at a time.
-const engineReads=limiter(3);
+// all of them (27 Dec 2026). At most three status reads and two list reads at a time (each its own line: the lists are slow).
+const engineReads=limiter(3),listReads=limiter(2);
 // an agent's tool groups (measured 11.7 s on the box) and skills list (up to 4.4 s): the All agents views ask every agent,
 // so the last answer (20 s) comes at once and is read again behind the scenes; any engine change drops it
 const hapiLists=swr({fresh:20000});
@@ -1539,7 +1542,7 @@ const eventHooks=createEventHooks({DATA,WORK:path.join(homedir(),'workspaces'),e
    "cd '"+path.join(homedir(),'workspaces',String(a).split('--')[0])+"' && "+remote],{timeout:ms,encoding:'utf8',maxBuffer:4e6},(e,out,err)=>res({ok:!e,out:out||'',err:err||(e?e.message:''),code:e?(e.killed?124:typeof e.code==='number'?e.code:1):0})))},
  deliver:async(a,target,text)=>{const m=/^telegram:(-?\d+)(?::(\d+))?$/.exec(String(target||''));if(!m)throw Error('delivery to '+target+' is not supported (telegram:<chat>[:<topic>])');
   const r=await kirimdev.teamPost(a,m[1],m[2]?Number(m[2]):null,text);if(!r)throw Object.assign(Error(r===null?'Telegram did not confirm the message. '+UNSURE:'Telegram did not take the message'),{unsure:r===null})},
- problem:(a,topic,title,fix)=>health.problem(a,'run',title,{topic,fix}),solved:(a,topic)=>health.ok(a,topic),log:m=>console.log(m)});
+ unsure:(a,text)=>mayBeMissing({from:a,text}),problem:(a,topic,title,fix)=>health.problem(a,'run',title,{topic,fix}),solved:(a,topic)=>health.ok(a,topic),log:m=>console.log(m)});
 // keys aqeelOS uses for an agent (agent-keys.mjs), payments (payment-providers.mjs), the price list (price-catalog.mjs)
 const agentKeys=createAgentKeys({DATA,WORK:path.join(homedir(),'workspaces'),log:m=>console.log(m)});
 const payProviders=createPaymentProviders({DATA,keyOf:(a,n)=>agentKeys.get(a,n),log:m=>console.log(m)});
@@ -1547,7 +1550,7 @@ const priceCatalog=createCatalog({DATA,log:m=>console.log(m)});
 const agentOps=createAgentOps({PORT,sign,relayKeys,kirimdev,HERMES_HOME,enginePython,readConfig,googleTools,listAgents});
 const teamHookUrl=a=>`http://127.0.0.1:${PORT}/team-message/${a}/${sign('team-message:'+a).slice(0,32)}`;
 if(LIVE_APP){const t=async()=>{await agentOps.ensureClients().catch(e=>console.warn('agent ops',e.message));for(const a of Object.keys(await kirimdev.lines().catch(()=>({}))))await ensureTeamHook({HERMES_HOME,agent:a,url:teamHookUrl(a),log:m=>console.log(m)}).catch(e=>console.warn('team hook',a,e.message))};setTimeout(t,45e3).unref();setInterval(t,10*60e3).unref()}
-const paidLabels=createPaidLabels({DATA,WORK:path.join(homedir(),'workspaces'),keyOf:(a,n)=>agentKeys.get(a,n),onEvent:(a,ev)=>emitEvent(a,ev),callbackActive:(a,k)=>paymentCallbacks.active(a,k),protocol:kirimdev.paidProtocol,label:(a,o)=>kirimdev.labelContact(a,o),orders:lineOrders,post:(a,t,text)=>kirimdev.teamPost(a,t.chatId,t.threadId,text),failed:(a,topic,title,detail)=>health.problem(a,/^part-paid\|/.test(String(topic))?'customer':'handoff',title,{topic,fix:detail})});
+const paidLabels=createPaidLabels({DATA,WORK:path.join(homedir(),'workspaces'),keyOf:(a,n)=>agentKeys.get(a,n),onEvent:(a,ev)=>emitEvent(a,ev),callbackActive:(a,k)=>paymentCallbacks.active(a,k),protocol:kirimdev.paidProtocol,label:(a,o)=>kirimdev.labelContact(a,o),orders:lineOrders,post:(a,t,text)=>kirimdev.teamPost(a,t.chatId,t.threadId,text),failed:(a,topic,title,detail)=>health.problem(a,/^(part-paid|order-check)\|/.test(String(topic))?'customer':'handoff',title,{topic,fix:detail})});
 // payment callbacks (payment-callbacks.mjs); the minute tick is the fallback
 const paymentCallbacks=createPaymentCallbacks({DATA,WORK:path.join(homedir(),'workspaces'),readSecret:(a,provider)=>agentKeys.get(a,provider==='tripay'?'TRIPAY_PRIVATE_KEY':'XENDIT_CALLBACK_TOKEN'),nudge:a=>paidLabels.nudge(a),log:m=>console.log(m)});
 if(LIVE_APP)setInterval(()=>paidLabels.tick().catch(e=>console.warn('paid labels',e.message)),60e3).unref();
@@ -2292,7 +2295,7 @@ async function hermesCall(req,res,u,url){
   if(hit&&'v' in hit&&!req.headers['x-fresh'])return send(res,200,transform(await hapiStatus.get(k,read,Date.now()-hit.t>60e3?{force:true,partial:()=>hit.v}:{}).catch(()=>hit.v)));
   try{return send(res,200,transform(await hapiStatus.get(k,read,{force:true})))}catch{}}
  if((p==='/hapi/tools/toolsets'||p==='/hapi/skills'||p==='/hapi/profiles'||p==='/hapi/profiles/active')&&req.method==='GET'&&!req.headers['x-fresh']){const pr=q.get('profile')||'',qs=pr?'profile='+encodeURIComponent(pr):'',k=p+'?'+qs;
-  const read=()=>engineReads(()=>fetch(DASH.origin+'/api'+p.slice(5)+(qs?'?'+qs:''),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}));
+  const read=()=>listReads(()=>fetch(DASH.origin+'/api'+p.slice(5)+(qs?'?'+qs:''),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}));
   try{return send(res,200,transform(await hapiLists.get(k,read)))}catch{}}
  if(p.startsWith('/hapi/'))return proxy(req,res,DASH,'/hapi',{'x-hermes-session-token':DASH_TOKEN},{transform,body});
  const live=chatM&&req.method==='POST'?{key:agent+'|'+decodeURIComponent(chatM[1]),user:u.id}:undefined;

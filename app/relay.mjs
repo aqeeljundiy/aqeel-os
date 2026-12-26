@@ -8,7 +8,7 @@ import path from 'node:path';
 import {LIVE_APP} from './agentops.mjs';
 import {neverLeft,mayHaveArrived,UNSURE} from './send-once.mjs';
 
-export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links,platformsOf,nameOf,ownerName,ownerAgent=()=>false,retryMs=2*60e3,sendRetryMs=20e3,kept=null}){
+export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links,platformsOf,nameOf,ownerName,ownerAgent=()=>false,unsure=async()=>{},retryMs=2*60e3,sendRetryMs=20e3,kept=null}){
  // the owner's own chat on the main agent's channel (its home channel), for alerts "to you"
  const homeChat=async p=>{const t=await readFile(path.join(HERMES_HOME,'.env'),'utf8').catch(()=>'');return ((new RegExp('^'+p.toUpperCase()+'_HOME_CHANNEL=["\']?([^"\'\\n]+)','m')).exec(t)||[])[1]||null};
  const FILE=path.join(DATA,'channel-shares.json');let db=null;
@@ -30,7 +30,9 @@ export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links
  // left is tried once more after 20 s; a refused one (no such chat, nothing to send) is not. Nor is one that may have arrived (27 Dec 2026:
  // "Timed out" and "did not confirm in time" were repeated 20 times in six weeks, each possibly a second copy): the caller is told so (send-once.mjs).
  // A message that went out is kept in the chat it went to (team-post.mjs kept), so the agent knows what an answer there is about. Not awaited, never fails the send.
- async function send(o){sending++;try{let r;try{r=await sendNow(o)}catch(e){const w=e.message;if(!neverLeft(e)&&!LATER.test(w)&&!(e.early&&mayHaveArrived(e)))throw mayHaveArrived(e)&&!e.early?Error(w.replace(/[.\s]*$/,'')+'. '+UNSURE):e;console.warn('relay: '+w+'; trying once more');await sleep(sendRetryMs);r=await sendNow(o)}
+ // the error a caller sees; one that may have arrived says so, and a person is told (unsure), since nobody tries it again
+ const lost=(o,e)=>{if(e.early||LATER.test(e.message)||!mayHaveArrived(e))return e;if(!o.quiet)Promise.resolve().then(()=>unsure(o)).catch(()=>{});return Object.assign(Error(e.message.replace(/[.\s]*$/,'')+'. '+UNSURE),{unsure:true})};
+ async function send(o){sending++;try{let r;try{r=await sendNow(o)}catch(e){if(!neverLeft(e)&&!LATER.test(e.message)&&!(e.early&&mayHaveArrived(e)))throw lost(o,e);console.warn('relay: '+e.message+'; trying once more');await sleep(sendRetryMs);r=await sendNow(o).catch(x=>{throw lost(o,x)})}
   if(kept)Promise.resolve().then(()=>kept(o)).catch(e=>console.warn('relay: not kept in the chat:',e.message));return r}finally{sending--}}
  async function sendNow({owner,platform,chat,text,from}){
   if(!/^[a-z_]{2,30}$/.test(platform))throw new Error('Unknown channel');
@@ -73,12 +75,12 @@ export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links
   if(agent!=='default'&&!agent.startsWith('default--')&&ownerAgent(agent))for(const p of await connected('default'))if(!out.some(c=>c.owner==='default'&&c.platform===p))out.push({id:p+'@you',owner:'default',platform:p,toYou:true,name:nice(p)+' to '+(ownerName?.()||'you')+', the owner of aqeelOS (via '+(nameOf?nameOf('default'):'the main agent')+')'});
   return out}
  // an agent sends through a shared channel
- async function sendAs(from,owner,platform,text,chat,{person=false,toYou=false,by=''}={}){await load();const s=db.shares[key(owner,platform)];
+ async function sendAs(from,owner,platform,text,chat,{person=false,toYou=false,by='',quiet=false}={}){await load();const s=db.shares[key(owner,platform)];
   const you=toYou&&owner==='default'&&!person&&ownerAgent(from);if(you&&!chat)chat=await homeChat(platform);
   if(from!==owner&&!owner.startsWith(from+'--')&&!(s&&s.senders.includes(from))&&!you)throw new Error(from+' may not send through '+owner+"'s "+platform+'.');
   if(person&&chat&&!(await recipients(owner,platform)).some(r=>r.id===String(chat)))throw new Error('You can only send to people approved on that channel.');
   const to=chat||s?.chat||(await recipients(owner,platform))[0]?.id;if(!to)throw new Error('Nobody to send to yet: approve someone on that channel first.');
-  return send({owner,platform,chat:to,text,from,by})}
+  return send({owner,platform,chat:to,text,from,by,...(quiet?{quiet}:{})})}
 
  /* schedules that deliver through a shared channel: their results are relayed after each run */
  async function setJobRelay(agent,jobId,target){await load();const k=agent+'|'+jobId;if(target){db.jobs[k]={...target,since:db.jobs[k]?.since||new Date().toISOString()}}else{delete db.jobs[k];delete db.seen[k]}await save()}
@@ -87,7 +89,7 @@ export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links
  // A result is marked as seen only once it went out (before, it was marked first: a channel that was down for a minute, or a restart in the middle of the send, lost the report for ever).
  // A refusal (the provider was down, the engine said "not delivered") is tried again after 2, 4, 6... minutes, five times at most and for two hours at most. A send that was cut off by a
  // restart, or that was not confirmed in time, may have arrived: it is not repeated (a customer must never get a message twice).
- const NO_RETRY=/did not confirm|not sent again|may not send|Nobody to send|Unknown channel|Nothing to send|only send to people approved/i,MAX_FAILS=5,RETRY_FOR=2*3600e3;
+ const NO_RETRY=/did not confirm|may not send|Nobody to send|Unknown channel|Nothing to send|only send to people approved/i,MAX_FAILS=5,RETRY_FOR=2*3600e3;
  async function tick(){await load();for(const [k,t] of Object.entries(db.jobs)){const [agent,jobId]=k.split('|');try{
    if(!(await listAgents()).includes(agent)){delete db.jobs[k];delete db.seen[k];await save();continue}
    const l=await api('/cron/jobs'+q(agent));const j=(Array.isArray(l)?l:l.jobs||[]).find(x=>x.id===jobId);if(!j){delete db.jobs[k];await save();continue}
@@ -105,7 +107,7 @@ export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links
    db.sending[k]=String(j.last_run_at);await save();
    try{await sendAs(agent,t.owner,t.platform,(j.name?j.name+': ':'')+text,null,{toYou:t.owner==='default',by:'agent'})}
    catch(e){delete db.sending[k];const n=(db.fails[k]?.n||0)+1;
-    if(NO_RETRY.test(e.message)||n>=MAX_FAILS||Date.now()-ts(j.last_run_at)>RETRY_FOR){await done();console.warn('relay',k,'not delivered, not tried again:',e.message)}else{db.fails[k]={n,next:Date.now()+retryMs*n};await save();console.warn('relay',k,'not delivered, tried again later ('+n+'):',e.message)}continue}
+    if(e.unsure||NO_RETRY.test(e.message)||n>=MAX_FAILS||Date.now()-ts(j.last_run_at)>RETRY_FOR){await done();console.warn('relay',k,'not delivered, not tried again:',e.message)}else{db.fails[k]={n,next:Date.now()+retryMs*n};await save();console.warn('relay',k,'not delivered, tried again later ('+n+'):',e.message)}continue}
    await done();console.log('relay sent',k,'to',t.owner+'|'+t.platform)}catch(e){console.warn('relay tick',k,e.message)}}}
  let ticking=false;if(LIVE_APP)setInterval(()=>{if(ticking)return;ticking=true;tick().catch(()=>{}).finally(()=>{ticking=false})},45000).unref();
  // a relay cut off halfway (the app restarted mid-send) would leave its one-off job behind, set to fire again next 1 January

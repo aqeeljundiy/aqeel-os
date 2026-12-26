@@ -159,11 +159,11 @@ test('the order post lists the customer\'s earlier orders; the line\'s own "not 
 // paid orders also go to the line's other topics (forwardPaidTo, 30 Nov 2026: the company group's Sales and Packing topics, copied by hand before)
 const MAIN={chatId:-100123,threadId:101,persona:'Sam',currency:'Rp'},FWD=[{chatId:-100999,threadId:7},{chatId:-100999,threadId:8}];
 const where=s=>s.posts.map(x=>[x[1].chatId,x[1].threadId]);
-test('a paid order goes to the Orders topic, then once to each forward topic with the same text; a failed forward changes nothing else',async()=>{
+test('a paid order goes to the Orders topic, then once to each forward topic with the same text; a failed forward is on Health and changes nothing else',async()=>{
  const s=await make({orders:{...MAIN,forward:[...FWD,{chatId:-100777}]}});await s.pay();s.state.v='PAID';await s.P.tick();await s.P.tick();
  assert.deepEqual(where(s),[[-100123,101],[-100999,7],[-100999,8],[-100777,null]],'a target with no topic does not take the Orders topic');assert.ok(s.posts.every(x=>x[2]===s.posts[0][2]),'the same text');
  const sent=[],f=await make({orders:{...MAIN,forward:FWD},post:async(a,o)=>{sent.push(o.threadId);return o.threadId!==7}});await f.pay();f.state.v='PAID';await f.P.tick();f.later(60e3);await f.P.tick();
- assert.deepEqual(sent,[101,7,8],'no retry of the forward, no second main post');assert.equal(f.alerts.length,0);assert.equal(f.labels.length,1);
+ assert.deepEqual(sent,[101,7,8],'no retry of the forward, no second main post');assert.equal(f.alerts.length,1);assert.match(f.alerts[0].join(' '),/^cove-support order-check\|copy\|.*not copied to every topic.*1 of 2 copies/);assert.equal(f.labels.length,1);
  assert.equal(Object.values(JSON.parse(await readFile(path.join(f.D,'paid-labels.json'),'utf8')).done)[0].order.state,'posted');
  const tried=[],m=await make({orders:{...MAIN,forward:FWD},post:async(a,o)=>{tried.push(o.threadId);return false}});await m.pay();m.state.v='PAID';await m.P.tick();assert.deepEqual(tried,[101],'no forward before the main post went through');
  assert.match(await readFile(new URL('../app/server.mjs',import.meta.url),'utf8'),/const lineOrders=[^\n]*forward:l\.forwardPaidTo/,'the line\'s forwardPaidTo reaches sendOrder')});
@@ -196,17 +196,25 @@ const recOf=async s=>Object.values(JSON.parse(await readFile(path.join(s.D,'paid
 test('aqeelOS stops right after the post: the order is not posted again, the team is told to look, and the labels still follow',async()=>{
  let go;const cut=new Promise(r=>{go=r});let posts=0;const s=await make({post:async()=>{posts++;go();return new Promise(()=>{})}});await s.pay();s.state.v='PAID';
  s.P.tick();await cut;assert.equal((await recOf(s)).order.state,'sending','written down before the post leaves');
- const labels=[],alerts=[],evs=[];const P=createPaidLabels({DATA:s.D,WORK:s.W,log:()=>{},now:()=>Date.parse('2026-11-08T05:01:00Z'),fetchImpl:tripay({v:'PAID'}),failed:async(...a)=>{alerts.push(a)},onEvent:(a,e)=>evs.push(e.type),
-  orders:async()=>({chatId:-1,threadId:1,persona:'Sam',currency:'Rp'}),post:async()=>{posts++;return 1},label:async()=>{labels.push(1);return {set:true,changed:[]}}});
- await P.tick();await P.tick();assert.equal(posts,1,'one post, whatever happened');assert.equal(labels.length,1);assert.equal(alerts.length,1);assert.match(alerts[0].join(' '),/not sent again.*Look in the Orders topic/);
- assert.ok(!alerts[0].join(' ').includes(PHONE));const r=await recOf(s);assert.equal(r.state,'labelled');assert.equal(r.order.state,'unsure');await new Promise(r=>setImmediate(r));assert.deepEqual(evs,['payment.paid']);
+ const labels=[],alerts=[],evs=[],notes=[];const P=createPaidLabels({DATA:s.D,WORK:s.W,log:()=>{},now:()=>Date.parse('2026-11-08T05:01:00Z'),fetchImpl:tripay({v:'PAID'}),failed:async(...a)=>{alerts.push(a)},onEvent:(a,e)=>evs.push(e.type),
+  orders:async()=>({chatId:-1,threadId:1,persona:'Sam',currency:'Rp',forward:[{chatId:-2,threadId:2}]}),post:async(a,t,text)=>{if(/PAID ORDER/.test(text))posts++;else notes.push([t.chatId,text]);return 1},label:async()=>{labels.push(1);return {set:true,changed:[]}}});
+ await P.tick();await P.tick();assert.equal(posts,1,'one post, whatever happened');assert.equal(labels.length,1);assert.equal(alerts.length,1);assert.match(alerts[0].join(' '),/not sent again.*A person looks in the Orders topic and the other topics/);assert.equal(alerts[0][1].split('|')[0],'order-check','for people, never for the agent to "fix"');
+ assert.deepEqual(notes.map(n=>n[0]),[-1,-2],'the people who pack read it where the order should be');assert.match(notes[0][1],/^⚠️ CHECK THIS ORDER .*\n.*If you do not see it above/);
+ assert.ok(!alerts[0].join(' ').includes(PHONE));const r=await recOf(s);assert.equal(r.state,'labelled');assert.equal(r.order.state,'unsure');await new Promise(r=>setImmediate(r));assert.deepEqual(evs,[],'payment.paid was told before the cut, and an order nobody confirmed is not "posted"');
  const again=await P.postOrder(A,PHONE,'x');assert.equal(again.posted,false);assert.match(again.why,/Do not post it again/);assert.equal(posts,1)});
-test('Telegram does not answer: not posted again, by the minute check or by the agent',async()=>{let posts=0;const s=await make({post:async()=>{posts++;return null}});await s.pay();s.state.v='PAID';
+test('Telegram does not answer: not posted again, by the minute check or by the agent',async()=>{let posts=0;const s=await make({post:async(a,t,x)=>{if(/PAID ORDER/.test(x))posts++;return null}});await s.pay();s.state.v='PAID';
  for(let i=0;i<3;i++){await s.P.tick();s.later(60e3)}assert.equal(posts,1);assert.equal(s.alerts.length,1);assert.equal(s.labels.length,1);assert.match((await s.P.postOrder(A,PHONE,'x')).why,/not confirmed/);assert.equal(posts,1);
- let n=0;const u=await make({post:async()=>{n++;return null}});await u.pay();u.state.v='PAID';assert.match((await u.P.postOrder(A,PHONE,'x')).why,/not confirmed/);await u.P.tick();assert.equal(n,1,'the minute check leaves the agent\'s post alone')});
+ let n=0;const u=await make({post:async(a,t,x)=>{if(/PAID ORDER/.test(x))n++;return null}});await u.pay();u.state.v='PAID';assert.match((await u.P.postOrder(A,PHONE,'x')).why,/not confirmed/);await u.P.tick();assert.equal(n,1,'the minute check leaves the agent\'s post alone')});
 test('a part-paid order whose message was cut off by a restart: told once in the topic, and Health says to look',async()=>{
  let go;const cut=new Promise(r=>{go=r});let posts=0;const s=await make({post:async()=>{posts++;go();return new Promise(()=>{})}}),st={AAA:'PAID',BBB:'EXPIRED'};
  const f=async u=>({ok:true,json:async()=>({success:true,data:{status:st[new URL(u).searchParams.get('reference')]}})}),alerts=[];
  const mk=(post,t)=>createPaidLabels({DATA:s.D,WORK:s.W,log:()=>{},now:()=>Date.parse(t),fetchImpl:f,failed:async(...a)=>{alerts.push(a)},orders:async()=>({chatId:-1,persona:'Sam',currency:'Rp'}),post,label:async()=>({set:true})});
  await s.pay({refs:['AAA','BBB'],amounts:[1000000,187500]});mk(async()=>{posts++;go();return new Promise(()=>{})},'2026-11-08T05:00:00Z').tick();await cut;assert.equal((await recOf(s)).told,'sending');
  const P=mk(async()=>{posts++;return 1},'2026-11-08T05:01:00Z');await P.tick();await P.tick();assert.equal(posts,1);assert.equal(alerts.length,1);assert.match(alerts[0].join(' '),/look in the Orders topic/);assert.equal((await recOf(s)).state,'partly')});
+test('the Orders topic gave no answer: the copies still go to the other topics, and only the Orders topic is asked to look',async()=>{const got=[];
+ const s=await make({orders:{...MAIN,forward:FWD},post:async(a,t,x)=>{got.push([t.threadId,/PAID ORDER/.test(x)?'order':'check']);return t.threadId===101?null:5}});await s.pay();s.state.v='PAID';await s.P.tick();await s.P.tick();
+ assert.deepEqual(got,[[101,'order'],[7,'order'],[8,'order'],[101,'check']]);assert.equal(s.alerts.length,1);assert.equal((await recOf(s)).order.state,'unsure')});
+test('the events are told as soon as each state is saved: a restart during the labels loses none, and none comes twice',async()=>{const s=await make(),evs=[];let go;const cut=new Promise(r=>{go=r});
+ const mk=label=>createPaidLabels({DATA:s.D,WORK:s.W,log:()=>{},now:()=>Date.parse('2026-11-08T05:00:00Z'),fetchImpl:tripay({v:'PAID'}),onEvent:(a,e)=>evs.push(e.type),orders:async()=>MAIN,post:async()=>7,label});
+ await s.pay();mk(()=>{go();return new Promise(()=>{})}).tick();await cut;await new Promise(r=>setImmediate(r));assert.deepEqual(evs,['payment.paid','order.posted']);
+ await mk(async()=>({set:true,changed:[]})).tick();await new Promise(r=>setImmediate(r));assert.deepEqual(evs,['payment.paid','order.posted']);assert.equal((await recOf(s)).state,'labelled')});

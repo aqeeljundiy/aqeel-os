@@ -30,11 +30,11 @@ async function mk(hooks={[A]:[HOOK]},o={}){const DATA=await mkdtemp(path.join(tm
  await writeFile(path.join(DATA,'event-hooks.json'),JSON.stringify(hooks));
  await writeFile(path.join(DATA,'payments.jsonl'),[{agent:A,at:'t1',total:5,form:'x'},{agent:B,at:'t2',total:6},{agent:A,at:'t3',total:7}].map(p=>JSON.stringify(p)).join('\n')+'\nnot json\n');
  await writeFile(path.join(DATA,'paid-labels.json'),JSON.stringify({done:{[A+'|t1|5']:{state:'labelled',order:{state:'posted'}},[B+'|t2|6']:{state:'labelled'}}}));
- const ran=[],sent=[],probs=[],oks=[],timers=[];let t=1e6,out='',res=null,deliverErr=null,holding=false,waiters=[],active=0,maxActive=0;
+ const ran=[],sent=[],probs=[],oks=[],timers=[],looks=[];let t=1e6,out='',res=null,deliverErr=null,holding=false,waiters=[],active=0,maxActive=0;
  const E=createEventHooks({DATA,WORK,now:()=>t,log:()=>{},setTimer:(fn,ms)=>timers.push({fn,ms}),enabled:()=>o.enabled!==false,
   runAs:async(a,remote,ms)=>{ran.push([a,remote,ms]);active++;maxActive=Math.max(maxActive,active);if(holding)await new Promise(r=>waiters.push(r));active--;return res||{ok:true,out,err:'',code:0}},
-  deliver:async(a,target,text)=>{if(deliverErr)throw Error(deliverErr);sent.push([a,target,text])},problem:async(a,topic,title)=>probs.push([a,topic,title]),solved:async(a,topic)=>oks.push([a,topic])});
- return {E,DATA,WORK,ran,sent,probs,oks,timers,tick:ms=>{t+=ms},say:v=>{out=v},result:v=>{res=v},failDelivery:v=>{deliverErr=v},hold:()=>{holding=true},free:()=>{holding=false},go:async()=>{while(!waiters.length)await new Promise(r=>setImmediate(r));waiters.shift()()},peak:()=>maxActive}}
+  deliver:async(a,target,text)=>{if(deliverErr==='cut'){sent.push([a,target,text]);return new Promise(()=>{})}if(deliverErr)throw deliverErr.message?deliverErr:Error(deliverErr);sent.push([a,target,text])},problem:async(a,topic,title)=>probs.push([a,topic,title]),solved:async(a,topic)=>oks.push([a,topic]),unsure:async(a,text)=>looks.push([a,text])});
+ return {E,looks,DATA,WORK,ran,sent,probs,oks,timers,tick:ms=>{t+=ms},say:v=>{out=v},result:v=>{res=v},failDelivery:v=>{deliverErr=v},hold:()=>{holding=true},free:()=>{holding=false},go:async()=>{while(!waiters.length)await new Promise(r=>setImmediate(r));waiters.shift()()},peak:()=>maxActive}}
 
 test('the feed holds the agent\'s own payments and paid state only, and is rewritten only when it changed',async()=>{const {DATA,WORK}=await mk();
  assert.deepEqual(await writeFeed({DATA,WORK,agent:A,dir:'sales-recap/feed'}),['payments.jsonl','paid-labels.json']);
@@ -125,3 +125,13 @@ test('hooks-wire: a dry run only prints; --apply writes the hook and the fallbac
  const un=await run(WIRE,['--agent',A,'--job',job.id,'--data',DATA,'--home',home,'--undo'],env);assert.equal(un.code,0,un.stderr);
  assert.deepEqual(JSON.parse(eng.calls.filter(c=>c[0]==='PUT')[1][2]),{updates:{no_agent:false,script:'aqeelos-gate-8181388f19ee.sh',schedule:'every 5m'}});assert.deepEqual(JSON.parse(await readFile(path.join(DATA,'event-hooks.json'),'utf8')),{});
  const bad=await run(WIRE,[...base.slice(0,4),'--run','python3 x.py; rm -rf /','--data',DATA,'--home',home],env);assert.equal(bad.code,2);eng.close()});
+
+// 27 Dec 2026: a delivery that may have arrived is never sent a second time, and a person is told
+test('a delivery with no answer is not sent again, and a person is asked to look',async()=>{const s=await mk();s.say('news');s.failDelivery(Object.assign(Error('no answer'),{unsure:true}));
+ await s.E.fire(A,ev());await s.E.idle();assert.equal(s.sent.length,0);assert.deepEqual(s.looks,[[A,'news']]);
+ s.failDelivery(null);s.say('more');s.tick(61e3);await s.E.fire(A,ev());await s.E.idle();assert.deepEqual(s.sent.map(x=>x[2]),['more']);assert.equal(s.looks.length,1)});
+test('aqeelOS stops during a delivery: the next run asks a person to look and does not send that text again',async()=>{const s=await mk();s.say('news');s.failDelivery('cut');s.E.fire(A,ev());
+ while(!s.sent.length)await new Promise(r=>setImmediate(r));
+ const sent=[],looks=[],E=createEventHooks({DATA:s.DATA,WORK:s.WORK,now:()=>5e6,log:()=>{},setTimer:()=>{},enabled:()=>true,runAs:async()=>({ok:true,out:'more',err:'',code:0}),deliver:async(a,t,x)=>{sent.push(x)},unsure:async(a,x)=>looks.push([a,x])});
+ await E.fire(A,ev());await E.idle();assert.deepEqual(looks,[[A,'news']]);assert.deepEqual(sent,['more']);
+ const st=JSON.parse(await readFile(path.join(s.DATA,'event-hooks-state.json'),'utf8'));assert.deepEqual(st.out,{});assert.deepEqual(st.held,{})});
