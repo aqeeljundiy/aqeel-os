@@ -497,7 +497,8 @@ every skills folder). `state.db` moves on every streamed token, so during replie
 Now `sessions.changed` is checked every 2 s (the same as its broadcast floor, so attached clients see no fewer updates while a
 reply streams) and `skills.changed` every 10 s (a newly installed skill can take up to 10 s to show). Made against the live
 engine's file (`git apply --check` passes on the live engine). Engine tests on the box, live tree with the new intervals set:
-`tests/tui_gateway/test_change_watcher.py` 30 passed. aqeelOS test: `scripts/engine-watch-intervals-patch.test.mjs`.
+`tests/tui_gateway/test_change_watcher.py` 30 passed. aqeelOS test: `scripts/engine-watch-intervals-patch.test.mjs` (puts the
+change into each engine version's own table, v0.22.5, v0.23.3 and v0.23.6).
 
 ## 2026-12-09-typing-under-load.patch (9 Dec 2026, applied by step 17b)
 
@@ -608,6 +609,13 @@ Partly upstream (the copy keeps only what upstream lacks):
 - whatsapp-bridge-reconnect: upstream asks WhatsApp Web and the Baileys list at once, ignores an `isLatest: false` answer and
   keeps the last good version (`createVersionSelector`), so the bridge part is gone. The adapter still trusts an adopted bridge
   that stays disconnected, so `_check_bridge_stuck` and its 4 tests stay.
+
+- watch-intervals (25 Dec 2026, the one misfit left on v0.23.6): the same two numbers. Upstream changed the `platforms.changed`
+  line between them, so neither the original nor the v0.23.3 copy fit. Both intervals are still 0.5 s and 2 s upstream. A store
+  that keeps a list revision (`session_projection_revision`) is no longer re-hashed, but each pass still opens and reads the
+  store of every profile that is replying, and the skills walk now covers the skills folders of every profile and repo in use
+  (up to 32), so the change stays. On the patched copy, in one minute of passes: 30 session checks instead of 120 and 6 skills
+  walks instead of 30; the engine's watcher tests: 64 passed.
 
 - admission-conflict-bound: the engine code applies as it is, but its test imported `tools.async_delegation` and
   `tools.process_registry`, which v0.23.6's test run refuses as moved (`agent.subagents.background`,
