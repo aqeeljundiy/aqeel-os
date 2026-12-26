@@ -22,14 +22,21 @@ d=json.loads(os.environ['AQ_MIRROR'])
 os.environ['HERMES_HOME']=d['home']
 sys.path.insert(0,d['src'])
 from gateway.mirror import mirror_to_session
-ok=mirror_to_session('telegram',str(d['chat']),d['text'],source_label='aqeelos',thread_id=(str(d['thread']) if d.get('thread') not in (None,'') else None),role='user')
+pf=d.get('platform') or 'telegram'
+ok=mirror_to_session(pf,str(d['chat']),d['text'],source_label='aqeelos',thread_id=(str(d['thread']) if d.get('thread') not in (None,'') else None),role='user')
+if not ok and pf=='whatsapp' and not str(d['chat']).endswith('@g.us'):
+    # a number approved under Pairing, while the chat is kept under WhatsApp's own id: the person's open chat, by their number
+    import sqlite3
+    n=''.join(c for c in str(d['chat']).split('@')[0].split(':')[0] if c.isdigit())
+    r=n and sqlite3.connect('file:'+os.path.join(d['home'],'state.db')+'?mode=ro',uri=True).execute("SELECT id FROM sessions WHERE source='whatsapp' AND chat_type='dm' AND end_reason IS NULL AND (user_id LIKE ? OR user_id LIKE ?) ORDER BY started_at DESC LIMIT 1",(n+'@%',n+':%')).fetchone()
+    ok=bool(r) and mirror_to_session(pf,str(d['chat']),d['text'],source_label='aqeelos',role='user',session_id=r[0])
 print('mirrored' if ok else 'no-session')`;
 
 export function createTeamPost({HERMES_HOME,homeOf=agentHome,live=true,python=async()=>null,fetchFn=(...a)=>fetch(...a),run=execFile,log=m=>console.log(m),wait=ms=>new Promise(r=>setTimeout(r,ms))}){
  const token=async a=>{const t=await readFile(path.join(HERMES_HOME,'profiles',a,'.env'),'utf8').catch(()=>'');return (/^TELEGRAM_BOT_TOKEN=["']?([^"'\s]+)/m.exec(t)||[])[1]||''};
- // into the topic's conversation; resolves 'mirrored', 'no-session' or 'failed', never throws
- async function mirror(a,chatId,threadId,text){try{const py=await python();if(!py)return 'failed';
-  const input=JSON.stringify({home:homeOf(a),src:path.join(HERMES_HOME,'hermes-agent'),chat:String(chatId),thread:threadId??null,text:MIRROR_LABEL+'\n'+String(text||'').slice(0,4000)});
+ // into the topic's conversation (or another app's chat, kept() below); resolves 'mirrored', 'no-session' or 'failed', never throws
+ async function mirror(a,chatId,threadId,text,{platform='telegram',label=MIRROR_LABEL}={}){try{const py=await python();if(!py)return 'failed';
+  const input=JSON.stringify({home:homeOf(a),src:path.join(HERMES_HOME,'hermes-agent'),chat:String(chatId),thread:threadId??null,platform,text:label+'\n'+String(text||'').slice(0,4000)});
   const env={...process.env,HERMES_HOME:homeOf(a),AQ_MIRROR:input,HERMES_DISABLE_LAZY_INSTALLS:'1'};   // no prepare-and-restart: run in the engine Python the app already checked
   const out=await new Promise(res=>{const c=run(py,['-I','-c',MIRROR_PY],{timeout:60000,maxBuffer:1e6,env},(e,o,er)=>res(e?'failed: '+(e.killed?'stopped after 60 s':String(er||e.message).trim().split('\n').slice(-1)[0]):String(o||'').trim().split('\n').pop()));c?.stdin?.end()});
   if(!/^(mirrored|no-session)$/.test(out))log('team post: not kept in the topic\'s conversation for '+a+' ('+String(out).slice(0,160)+')');return /^(mirrored|no-session)$/.test(out)?out:'failed'}
@@ -47,4 +54,9 @@ export function createTeamPost({HERMES_HOME,homeOf=agentHome,live=true,python=as
   if(!r?.ok||!j.ok){log('team post: '+a+' to '+chatId+(threadId?' topic '+threadId:'')+' refused: '+String(r?(r.status+' '+(j.description||'')):'no answer').slice(0,200));return false}
   mirror(a,chatId,threadId,text);   // not awaited: the post is done; keeping it in the conversation follows
   return j.result?.message_id||true}
- return {send,mirror}}
+ // a message sent through relay.mjs, kept in the chat it went to (26 Dec 2026: "do the second one" reached a chat that did not hold the list).
+ // by: 'agent' when an agent wrote it (from, on the channel of owner), else aqeelOS itself. The engine plugin aqeelos-memory knows this first line.
+ async function kept({owner,platform,chat,text,from,by,nameOf:nm=x=>x}){const [c,t]=platform==='telegram'?String(chat).split(':'):[String(chat),null];
+  const who=by!=='agent'?'aqeelOS; you did not write it':!from||from===owner?'you, from another chat or a schedule':String(nm(from)).replace(/[\[\]\n]/g,' ')+', through your channel; you did not write it';
+  return mirror(owner,c,t||null,String(text||'').slice(0,by==='agent'?4000:600),{platform,label:'[Sent in this chat by '+who+']'})}
+ return {send,mirror,kept}}

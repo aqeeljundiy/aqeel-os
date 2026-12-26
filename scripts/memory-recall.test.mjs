@@ -1,0 +1,14 @@
+// Runs the Python tests of the memory plugin (engine/aqeelos-memory): who may see which past chat, for every pair of reader and room.
+// Then takes the rule out, one part at a time, and runs them again: they must fail, or they prove nothing. Run: node --test scripts/memory-recall.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const f=path.join(path.dirname(fileURLToPath(import.meta.url)),'memory-recall.test.py'),PY=process.env.PYTHON||(process.platform==='win32'?'py':'python3');
+const run=broken=>new Promise(r=>execFile(PY,[f],{encoding:'utf8',maxBuffer:8e6,env:{...process.env,PYTHONDONTWRITEBYTECODE:'1',MEM_BREAK:broken}},(e,out)=>r({failed:!!e,out:String(out)})));
+test('nobody sees a chat that is not theirs, in search, in the note or in the notes about the owner',async()=>{const r=await run('');assert.equal(r.out.trim().split(/\r?\n/).pop(),'ok',r.out.slice(-3000))});
+// each of these removes one lock; the named test has to notice
+const LOCKS={rule:'test_every_reader_and_room',profile:'test_other_agents',offline:'test_a_failing_app_shows_less_never_more',note:'test_the_note_keeps_to_the_reader',owner:'test_owner_notes_stay_out',mask:'test_the_note_hides_secrets_and_copies'};
+test('without a lock the tests fail',async()=>{const l=Object.entries(LOCKS),r=await Promise.all(l.map(([k])=>run(k)));
+ l.forEach(([k,t],i)=>assert.ok(r[i].failed&&r[i].out.includes('FAIL '+t),k+' removed, but '+t+' did not fail: '+r[i].out.slice(-400)))});

@@ -209,6 +209,13 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  // a chat a member (employee) started: admins may read it
  const memberChat=id=>{const p=byId(sessionOwner(id));return !!p&&!isAdmin(p)};
 
+ // which app chats a person may read, by the rule filter() uses for their chat list: {rest} chats nobody is recorded for (older ones,
+ // the owner's), {mine} the ones they may read, {not} the owner's exceptions: another admin's chats, unless Team view shows all, {own} the ones
+ // they opened themselves
+ function readable(u,{all=false}={}){const ids=Object.keys(db.owners),own=ids.filter(id=>u&&db.owners[id]===u.id);
+  if(u?.role==='owner'||u?.id==='owner')return {rest:true,not:all?[]:ids.filter(id=>db.owners[id]!=='owner'&&!memberChat(id)),mine:[],own};
+  return {rest:false,not:[],own,mine:ids.filter(id=>db.owners[id]===u?.id||isAdmin(u)&&memberChat(id))}}
+
  /* ---------- what a member may call ----------
     Returns null (allowed), or {status,error}. `agent` is the profile the call is for. */
  function gate(u,p,method,query,agent){
@@ -502,5 +509,5 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  async function finishReset(tok,pw){const h=await hash(pw);await load();sweep();const GONE={error:'This reset link has expired or was already used. Ask for a new one.'};if(limiter.wait('resettok:any'))return GONE;const r=db.resets.find(y=>safeEq(y.h,tokHash(tok)));const x=r&&byId(r.uid);if(!x||x.disabled){badLink();return GONE}
   if(String(pw||'').length<8)return {error:'Use a password of at least 8 characters.'};
   if(x.id==='owner')db.ownerPw=h;else db.users.find(y=>y.id===x.id).pw=h;db.resets=db.resets.filter(y=>y.uid!==x.id);await save();return {ok:true,user:byId(x.id)}}
- return {statusFor,limits:limiter,loginKey,needsOwner,createOwner,makeRecovery,recoverOwner,forgot,resetInfo,finishReset,hooks,leadOf,leadPerson,setLead,agentPerson,tierOf,agentMayManage,powerOf,needLead,face,expiredInvites,agentOwner,byId,ownerOf,sessionOwner,memberChat,lockedByOwner,modelOk,allowedModels,limitOf,people:()=>[owner(),...db.users],loginNote,emailOnly,applyEmailMoves,loginCode,finishLogin,created,reserve,can,canOn,load,login,user,own,gate,filter,filePathOk,api,inviteInfo,accept,isAdmin,home,level,atLeast,schedOk,dropAgent,restoreAgent,addonCheck};
+ return {readable,isPrivate,statusFor,limits:limiter,loginKey,needsOwner,createOwner,makeRecovery,recoverOwner,forgot,resetInfo,finishReset,hooks,leadOf,leadPerson,setLead,agentPerson,tierOf,agentMayManage,powerOf,needLead,face,expiredInvites,agentOwner,byId,ownerOf,sessionOwner,memberChat,lockedByOwner,modelOk,allowedModels,limitOf,people:()=>[owner(),...db.users],loginNote,emailOnly,applyEmailMoves,loginCode,finishLogin,created,reserve,can,canOn,load,login,user,own,gate,filter,filePathOk,api,inviteInfo,accept,isAdmin,home,level,atLeast,schedOk,dropAgent,restoreAgent,addonCheck};
 }

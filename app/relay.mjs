@@ -7,7 +7,7 @@ import {randomBytes,createHmac,timingSafeEqual} from 'node:crypto';
 import path from 'node:path';
 import {LIVE_APP} from './agentops.mjs';
 
-export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links,platformsOf,nameOf,ownerName,ownerAgent=()=>false,retryMs=2*60e3,sendRetryMs=20e3}){
+export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links,platformsOf,nameOf,ownerName,ownerAgent=()=>false,retryMs=2*60e3,sendRetryMs=20e3,kept=null}){
  // the owner's own chat on the main agent's channel (its home channel), for alerts "to you"
  const homeChat=async p=>{const t=await readFile(path.join(HERMES_HOME,'.env'),'utf8').catch(()=>'');return ((new RegExp('^'+p.toUpperCase()+'_HOME_CHANNEL=["\']?([^"\'\\n]+)','m')).exec(t)||[])[1]||null};
  const FILE=path.join(DATA,'channel-shares.json');let db=null;
@@ -26,7 +26,9 @@ export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links
  // CH-8 (19 Nov 2026): Telegram sends to the owner and the team still timed out now and then after Telegram left the VPN (5e8a0ce): three
  // since 18 Nov, each a notice that was simply lost ("issues: could not reach …: Telegram send failed: Timed out"). A send that fails on
  // the network is tried once more after 20 s; anything else (no such chat, nothing to send, a refused channel) is not.
- async function send(o){sending++;try{try{return await sendNow(o)}catch(e){if(!TRANSIENT.test(e.message))throw e;console.warn('relay: '+e.message+'; trying once more');await sleep(sendRetryMs);return await sendNow(o)}}finally{sending--}}
+ // A message that went out is kept in the chat it went to (team-post.mjs kept), so the agent knows what an answer there is about. Not awaited, never fails the send.
+ async function send(o){sending++;try{let r;try{r=await sendNow(o)}catch(e){if(!TRANSIENT.test(e.message))throw e;console.warn('relay: '+e.message+'; trying once more');await sleep(sendRetryMs);r=await sendNow(o)}
+  if(kept)Promise.resolve().then(()=>kept(o)).catch(e=>console.warn('relay: not kept in the chat:',e.message));return r}finally{sending--}}
  async function sendNow({owner,platform,chat,text,from}){
   if(!/^[a-z_]{2,30}$/.test(platform))throw new Error('Unknown channel');
   const body=(from&&from!==owner?'['+from+'] ':'')+String(text||'').slice(0,4000);if(!String(text||'').trim())throw new Error('Nothing to send');
@@ -66,12 +68,12 @@ export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links
   if(agent!=='default'&&!agent.startsWith('default--')&&ownerAgent(agent))for(const p of await connected('default'))if(!out.some(c=>c.owner==='default'&&c.platform===p))out.push({id:p+'@you',owner:'default',platform:p,toYou:true,name:nice(p)+' to '+(ownerName?.()||'you')+', the owner of aqeelOS (via '+(nameOf?nameOf('default'):'the main agent')+')'});
   return out}
  // an agent sends through a shared channel
- async function sendAs(from,owner,platform,text,chat,{person=false,toYou=false}={}){await load();const s=db.shares[key(owner,platform)];
+ async function sendAs(from,owner,platform,text,chat,{person=false,toYou=false,by=''}={}){await load();const s=db.shares[key(owner,platform)];
   const you=toYou&&owner==='default'&&!person&&ownerAgent(from);if(you&&!chat)chat=await homeChat(platform);
   if(from!==owner&&!owner.startsWith(from+'--')&&!(s&&s.senders.includes(from))&&!you)throw new Error(from+' may not send through '+owner+"'s "+platform+'.');
   if(person&&chat&&!(await recipients(owner,platform)).some(r=>r.id===String(chat)))throw new Error('You can only send to people approved on that channel.');
   const to=chat||s?.chat||(await recipients(owner,platform))[0]?.id;if(!to)throw new Error('Nobody to send to yet: approve someone on that channel first.');
-  return send({owner,platform,chat:to,text,from})}
+  return send({owner,platform,chat:to,text,from,by})}
 
  /* schedules that deliver through a shared channel: their results are relayed after each run */
  async function setJobRelay(agent,jobId,target){await load();const k=agent+'|'+jobId;if(target){db.jobs[k]={...target,since:db.jobs[k]?.since||new Date().toISOString()}}else{delete db.jobs[k];delete db.seen[k]}await save()}
@@ -96,7 +98,7 @@ export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links
    const text=last?.content||(j.last_status!=='ok'?'did not run: '+(j.last_error||j.last_status):'');
    if(!text){if(late)await done();continue}
    db.sending[k]=String(j.last_run_at);await save();
-   try{await sendAs(agent,t.owner,t.platform,(j.name?j.name+': ':'')+text,null,{toYou:t.owner==='default'})}
+   try{await sendAs(agent,t.owner,t.platform,(j.name?j.name+': ':'')+text,null,{toYou:t.owner==='default',by:'agent'})}
    catch(e){delete db.sending[k];const n=(db.fails[k]?.n||0)+1;
     if(NO_RETRY.test(e.message)||n>=MAX_FAILS||Date.now()-ts(j.last_run_at)>RETRY_FOR){await done();console.warn('relay',k,'not delivered, not tried again:',e.message)}else{db.fails[k]={n,next:Date.now()+retryMs*n};await save();console.warn('relay',k,'not delivered, tried again later ('+n+'):',e.message)}continue}
    await done();console.log('relay sent',k,'to',t.owner+'|'+t.platform)}catch(e){console.warn('relay tick',k,e.message)}}}
@@ -113,7 +115,7 @@ export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links
   const reply=result=>({status:200,body:{jsonrpc:'2.0',id:msg.id,result}});
   if(msg.method==='initialize')return reply({protocolVersion:msg.params?.protocolVersion||'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'aqeelos-notify',version:'1.0.0'}});
   if(msg.method==='notifications/initialized'||msg.id==null)return {status:202,body:null};
-  if(msg.method==='tools/list'){const ch=await channelsFor(agent);return reply({tools:[{name:'send_to_person',description:'Send a message to the person on WhatsApp/Telegram (or another connected app). Pick the channel by its ID when the person names one. Replies on that channel come back as a new chat, not to this one. Channels (ID = name): '+(ch.map(c=>c.id+' = '+c.name).join('; ')||'none yet'),
+  if(msg.method==='tools/list'){const ch=await channelsFor(agent);return reply({tools:[{name:'send_to_person',description:'Send a message to the person on WhatsApp/Telegram (or another connected app). Pick the channel by its ID when the person names one. A reply comes in that chat, not in this one; your message is kept there, so you will know what it is about. Channels (ID = name): '+(ch.map(c=>c.id+' = '+c.name).join('; ')||'none yet'),
    inputSchema:{type:'object',properties:{text:{type:'string',description:'The message'},channel:{type:'string',description:'Channel ID from the list, e.g. "whatsapp" or "shop-whatsapp". Optional when there is only one.'}},required:['text']}}]})}
   // only send_to_person is answered here (server.mjs answers the other aqeelos-notify tools first): any other name is refused,
   // never treated as a message to send (a listed tool whose handler is off answered "Not sent: Nothing to send")
@@ -121,7 +123,7 @@ export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links
   if(msg.method==='tools/call'){const a=msg.params?.arguments||{};const ch=await channelsFor(agent);const want=String(a.channel||'').toLowerCase();
    const c=(want&&ch.find(c=>c.id===want||slug(c.name)===slug(want)))||ch.find(c=>!want||want.includes(c.platform)&&(!/ via |@/.test(want)||want.endsWith(c.owner)))||null;
    if(!c)return reply({content:[{type:'text',text:'No channel matches. Available IDs: '+(ch.map(c=>c.id).join(', ')||'none')}],isError:true});
-   try{await sendAs(agent,c.owner,c.platform,a.text,null,{toYou:!!c.toYou});return reply({content:[{type:'text',text:'Sent on '+c.name+' ('+c.id+').'}]})}catch(e){return reply({content:[{type:'text',text:e.message.startsWith('Not ')?e.message:'Not sent: '+e.message}],isError:true})}}
+   try{await sendAs(agent,c.owner,c.platform,a.text,null,{toYou:!!c.toYou,by:'agent'});return reply({content:[{type:'text',text:'Sent on '+c.name+' ('+c.id+').'}]})}catch(e){return reply({content:[{type:'text',text:e.message.startsWith('Not ')?e.message:'Not sent: '+e.message}],isError:true})}}
   return {status:200,body:{jsonrpc:'2.0',id:msg.id,error:{code:-32601,message:'Method not found'}}}}
  return {tick,sending:()=>sending,recipients,send,sendAs,shares,setShare,moveOwner,setJobRelay,jobRelays,mcp,sig,channelsFor};
 }

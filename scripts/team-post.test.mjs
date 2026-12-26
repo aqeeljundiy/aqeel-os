@@ -22,7 +22,7 @@ test('a post goes to the topic with the agent\'s bot, then into that topic\'s co
 
 test('the engine\'s own mirror is used, as a user-role note, scoped to the agent\'s home',()=>{
  assert.match(MIRROR_PY,/from gateway\.mirror import mirror_to_session/);assert.match(MIRROR_PY,/role='user'/);assert.match(MIRROR_PY,/os\.environ\['HERMES_HOME'\]=d\['home'\]/);assert.match(MIRROR_PY,/json\.loads\(os\.environ\['AQ_MIRROR'\]\)/);assert.doesNotMatch(MIRROR_PY,/stdin/);
- assert.match(MIRROR_PY,/mirror_to_session\('telegram',str\(d\['chat'\]\)/)});
+ assert.match(MIRROR_PY,/pf=d\.get\('platform'\) or 'telegram'\nok=mirror_to_session\(pf,str\(d\['chat'\]\)/)});
 
 test('nothing is kept when Telegram did not take the post; a failed mirror never fails the post; no preview when asked',async()=>{
  const no=await make({ok:false});assert.equal(await no.P.send('cove-support',-1,2,'x'),false);await new Promise(r=>setTimeout(r,20));assert.equal(no.ran.length,0);

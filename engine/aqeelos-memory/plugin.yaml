@@ -1,0 +1,6 @@
+name: aqeelos-memory
+version: 0.1.0
+manifest_version: 2
+description: aqeelOS memory across chats. A person who moves from one app to another (Telegram, WhatsApp, the app) finds the agent up to date, and the chat search shows only what the person reading the answer may see. The notes about the owner stay out of customer runs and rooms with outsiders. A one-time code proves two accounts are one person.
+author: aqeelOS contributors
+license: MIT

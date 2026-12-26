@@ -1,0 +1,574 @@
+# Tests for engine/aqeelos-memory: who may see which past chat (every pair of reader and room), the note, the notes about the owner,
+# the one-time code. All people, rooms and chats here are made up. Run: python3 scripts/memory-recall.test.py
+import importlib.util
+import json
+import os
+import pathlib
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import types
+
+here = pathlib.Path(__file__).resolve().parent
+SRC = str(here.parent / "engine" / "aqeelos-memory" / "__init__.py")
+spec = importlib.util.spec_from_file_location("mem", SRC)
+mem = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mem)
+
+import time
+NOW = time.time()
+# memory-recall.test.mjs takes one lock out (MEM_BREAK) to prove that these tests notice it
+BREAK = os.environ.get("MEM_BREAK", "")
+if BREAK in ("rule", "note"):
+    mem.may_see = lambda *a, **k: True
+if BREAK == "profile":
+    mem._names = lambda v: ""
+    _gated = mem.gated_search
+    mem.gated_search = lambda orig, module, *a, **k: orig(*a, **k) if k.get("profile") or "/" in str(k.get("session_id")) else _gated(orig, module, *a, **k)
+if BREAK == "offline":
+    mem.alone = lambda here: {"kind": "owner", "room": "private", "ids": {}, "web": {"rest": True, "not": [], "mine": []}, "offline": True}
+if BREAK == "owner":
+    mem.owner_notes_ok = lambda r: True
+if BREAK == "mask":
+    mem.mask = lambda s: s
+OWNER = {"telegram": ["1001"], "whatsapp": ["628000000001"]}
+BO = {"telegram": ["1002"], "slack": ["U0BO00001"]}
+
+# id, parent, source, user, chat, type, thread, secret word said there
+CHATS = [
+    ("tg-owner", None, "telegram", "1001", "1001", "dm", None, "apricot"),
+    ("wa-owner", None, "whatsapp", "628000000001@s.whatsapp.net", "777000111@lid", "dm", None, "bilberry"),
+    ("app-owner", None, "api_server", "u", "api_1", "dm", None, "cherry"),
+    ("app-owner-2", "app-owner", "api_server", "u", "api_1", "dm", None, "currant"),
+    ("app-admin", None, "api_server", "u", "api_2", "dm", None, "damson"),
+    ("app-bo", None, "api_server", "u", "api_3", "dm", None, "elder"),
+    ("tg-bo", None, "telegram", "1002", "1002", "dm", None, "fig"),
+    ("tg-stranger", None, "telegram", "1999", "1999", "dm", None, "grape"),
+    ("wa-stranger", None, "whatsapp", "628999999999@s.whatsapp.net", "777000999@lid", "dm", None, "hazel"),
+    ("grp-team-5", None, "telegram", "1001", "-100500", "group", "5", "kiwi"),
+    ("grp-team-7", None, "telegram", "1002", "-100500", "group", "7", "lemon"),
+    ("grp-other", None, "telegram", "1001", "-100600", "group", None, "mango"),
+    ("wa-friends", None, "whatsapp", "628000000001@s.whatsapp.net", "120363@g.us", "group", None, "nectarine"),
+    ("cron-1", None, "cron", "1001", "1001", "dm", None, "olive"),
+    ("helper", "grp-other", "subagent", None, None, None, None, "papaya"),
+]
+
+
+def make(path=None):
+    db = pathlib.Path(path or tempfile.mkdtemp()) / "state.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE sessions (id TEXT, parent_session_id TEXT, source TEXT, user_id TEXT, chat_id TEXT, chat_type TEXT, thread_id TEXT, origin_json TEXT, started_at REAL, last_activity_at REAL, title TEXT)")
+    c.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, timestamp REAL, active INTEGER, compacted INTEGER DEFAULT 0, _compressed_summary INTEGER, message_uid TEXT)")
+    for sid, up, src, user, chat, kind, thread, word in CHATS:
+        c.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?,?)", (sid, up, src, user, chat, kind, thread, json.dumps({"chat_name": "Room " + sid, "user_name": "P " + sid}), NOW - 9e5, NOW - 600, "About " + word))
+        say(c, sid, "user", "the plan is " + word + " today", 900)
+    c.commit()
+    return db, c
+
+
+def say(c, sid, role, text, ago, uid=None, active=1, summary=0):
+    c.execute("INSERT INTO messages (session_id, role, content, timestamp, active, _compressed_summary, message_uid) VALUES (?,?,?,?,?,?,?)", (sid, role, text, NOW - ago, active, summary, uid))
+    c.execute("UPDATE sessions SET last_activity_at = MAX(COALESCE(last_activity_at, 0), ?) WHERE id = ?", (NOW - ago, sid))
+
+
+WEB_OWNER = {"rest": True, "not": ["app-admin"], "mine": [], "own": ["app-owner"]}
+WEB_BO = {"rest": False, "not": [], "mine": ["app-bo"], "own": ["app-bo"]}
+NONE = {"rest": False, "not": [], "mine": []}
+
+
+def app(chat, target=""):
+    """The app's answer for each chat, as app/reader.mjs gives it (its own tests: scripts/reader.test.mjs)."""
+    src, uid, kind = chat["source"], chat["user_id"], chat["chat_type"]
+    if src in mem.RUNS:
+        return {"kind": "run", "room": "private", "name": "", "ids": {}, "web": NONE}
+    owner = {"kind": "owner", "room": "private", "name": "Ana", "ids": OWNER, "web": WEB_OWNER, "team": {"telegram": {"1002": "Bo"}}}
+    bo = {"kind": "member", "room": "private", "name": "Bo", "ids": BO, "web": WEB_BO}
+    unknown = {"kind": "unknown", "room": "private", "name": "", "ids": {}, "web": NONE, "listed": True}
+    if src == "api_server":
+        ids = [chat["id"], *chat["chain"]]
+        r = owner if "app-owner" in ids else bo if "app-bo" in ids else unknown
+    else:
+        r = owner if uid in ("1001", "628000000001@s.whatsapp.net") else bo if uid == "1002" else unknown
+    r = dict(r)
+    if kind == "group":
+        r["room"] = "shared"
+    if target:
+        ok = r["kind"] == "owner" and r["room"] == "private" and target == "sales"
+        r["target"] = {"ok": ok, "why": "" if ok else "That agent has not shared its chats with you."}
+    return r
+
+
+asked = []
+
+
+def fake_post(path, data, timeout=3):
+    asked.append((path, data))
+    if path == "/reader":
+        return json.loads(json.dumps(app(data["chat"], data.get("target", ""))))
+    raise AssertionError(path)
+
+
+# a small stand-in for the engine's search tool: same calls on the store, same shapes of answer
+class Store:
+    def __init__(self, path):
+        self._conn = sqlite3.connect(path)
+        self._conn.row_factory = sqlite3.Row
+        self._lock = threading.Lock()
+
+    def search_messages(self, query="", source_filter=None, exclude_sources=None, role_filter=None, limit=20, **_):
+        words = query.split(" OR ") if " OR " in query else query.split()
+        rows = [dict(r) for r in self._conn.execute("SELECT m.id, m.session_id, m.content snippet, s.source FROM messages m JOIN sessions s ON s.id = m.session_id ORDER BY m.id")]
+        hit = any if " OR " in query else all
+        return [r for r in rows if hit(w.lower() in r["snippet"].lower() for w in words) and r["source"] not in (exclude_sources or [])
+                and (not source_filter or r["source"] in source_filter)][:limit]
+
+    def list_recent_sessions_bounded(self, limit=20, exclude_sources=(), timeout_seconds=3):
+        return [dict(r) for r in self._conn.execute("SELECT id, title, source FROM sessions")][:limit]
+
+    def get_session(self, sid):
+        r = self._conn.execute("SELECT * FROM sessions WHERE id = ?", (sid,)).fetchone()
+        return dict(r) if r else None
+
+    def resolve_session_by_title(self, t):
+        r = self._conn.execute("SELECT id FROM sessions WHERE title = ?", (t,)).fetchone()
+        return r["id"] if r else None
+
+    def get_messages(self, sid):
+        return [dict(r) for r in self._conn.execute("SELECT * FROM messages WHERE session_id = ?", (sid,))]
+
+    def get_messages_around(self, sid, mid, window=5):
+        return {"window": self.get_messages(sid), "messages_before": 0, "messages_after": 0}
+
+    get_anchored_view = lambda self, sid, mid, window=5, bookend=3: {"window": self.get_messages(sid)}
+
+    def close(self):
+        self._conn.close()
+
+
+def tool(root):
+    m = types.ModuleType("tools.session_search_tool")
+
+    def _resolve_profile_db(profile):
+        if not profile:
+            return None
+        p = pathlib.Path(root) / "profiles" / profile.lower() / "state.db"
+        return Store(p)
+    m._resolve_profile_db = _resolve_profile_db
+
+    def session_search(query="", role_filter=None, limit=3, db=None, current_session_id=None, session_id=None, around_message_id=None, window=5, sort=None,
+                       profile=None, detail="adaptive", after=None, before=None, exclude_session_ids=None):
+        if isinstance(session_id, str) and "/" in session_id:
+            p, _, session_id = session_id.partition("/")
+            profile = profile or p
+        other = m._resolve_profile_db(profile)
+        db = other or db or Store(pathlib.Path(root) / "state.db")
+        if session_id and around_message_id is not None:
+            with db._lock:
+                r = db._conn.execute("SELECT session_id, active, compacted FROM messages WHERE id = ?", (around_message_id,)).fetchone()
+            w = db.get_messages_around(session_id, around_message_id)["window"] if db.get_session(session_id) else []
+            if not w and r:
+                w = db.get_messages_around(r["session_id"], around_message_id)["window"]
+            return json.dumps({"success": bool(w), "messages": [x["content"] for x in w]})
+        if session_id:
+            if not db.get_session(session_id):
+                return json.dumps({"success": False, "error": "session_id not found"})
+            return json.dumps({"success": True, "messages": [x["content"] for x in db.get_messages(session_id)]})
+        if not query:
+            return json.dumps({"success": True, "results": [{"session_id": s["id"], "title": s["title"]} for s in db.list_recent_sessions_bounded(limit=50)]})
+        out = [{"session_id": r["session_id"], "snippet": r["snippet"]} for r in db.search_messages(query=query, exclude_sources=["subagent", "tool"], limit=300)]
+        t = db.resolve_session_by_title(query)
+        if t:
+            out.insert(0, {"session_id": t, "snippet": "title " + query})
+        return json.dumps({"success": True, "results": out})
+    m.session_search = session_search
+    return m
+
+
+def setup(monkey=True):
+    root = pathlib.Path(tempfile.mkdtemp())
+    make(root)
+    (root / "profiles" / "sales").mkdir(parents=True)
+    (root / "profiles" / "private").mkdir(parents=True)
+    for a in ("sales", "private"):
+        _, c = make(root / "profiles" / a)
+        c.execute("UPDATE messages SET content = REPLACE(content, 'the plan', ?)", ("the " + a + " plan",))
+        c.commit()
+    mem._home = lambda: root
+    mem._cache.clear()
+    mem._post = fake_post
+    mem._open_store = Store
+    m = tool(root)
+    assert mem.install_search(m)
+    return root, m
+
+
+WORD = {c[0]: c[7] for c in CHATS}
+ALL = set(WORD) - {"helper"}
+# who is asking (their chat) -> the chats that may come up. Written out by hand: this is the rule, not a copy of the code
+MAY = {
+    "tg-owner": ALL - {"app-admin"},
+    "wa-owner": ALL - {"app-admin"},
+    "app-owner": ALL - {"app-admin"},
+    "app-owner-2": ALL - {"app-admin"},
+    "app-bo": {"app-bo", "tg-bo"},
+    "tg-bo": {"app-bo", "tg-bo"},
+    "tg-stranger": {"tg-stranger"},
+    "wa-stranger": {"wa-stranger"},
+    "app-admin": {"app-admin"},          # a chat with no known person: itself only
+    "grp-team-5": {"grp-team-5", "grp-team-7"},
+    "grp-team-7": {"grp-team-5", "grp-team-7"},
+    "grp-other": {"grp-other"},
+    "wa-friends": {"wa-friends"},
+    "helper": {"grp-other"},             # a helper started from a group answers into that group
+    "cron-1": ALL,                       # the agent's own background work
+}
+
+
+def seen(text):
+    return {sid for sid, w in WORD.items() if w in text}
+
+
+def test_every_reader_and_room():
+    root, m = setup()
+    for me, may in MAY.items():
+        ways = {
+            "search": m.session_search(query="plan", current_session_id=me, limit=10),
+            "browse": m.session_search(current_session_id=me),
+            "any word": m.session_search(query="plan zebra", current_session_id=me),
+        }
+        for way, out in ways.items():
+            got = seen(out) - {"helper"}
+            assert got <= may, (me, way, "leaked", sorted(got - may))
+            if way != "browse":
+                assert got == may, (me, way, "missing", sorted(may - got))
+        for sid in WORD:
+            n = [c[0] for c in CHATS].index(sid) + 1
+            for way, out in {"read": m.session_search(session_id=sid, current_session_id=me), "scroll": m.session_search(session_id=sid, around_message_id=n, current_session_id=me),
+                             "scroll from own": m.session_search(session_id=me, around_message_id=n, current_session_id=me), "title": m.session_search(query="About " + WORD[sid], current_session_id=me),
+                             "own name": m.session_search(session_id="default/" + sid, current_session_id=me)}.items():
+                got = seen(out.replace(json.dumps("title About " + WORD[sid]), "")) - {"helper"} if way != "title" else ({sid} if '"session_id": "' + sid + '"' in out else set()) - {"helper"}
+                assert got <= may, (me, way, sid, "leaked", sorted(got - may))
+
+
+def test_groups_say_why_less_is_found():
+    _, m = setup()
+    assert "Others read this chat" in m.session_search(query="plan", current_session_id="grp-other")
+    assert "not verified" in m.session_search(query="plan", current_session_id="tg-stranger")
+    assert "note" not in json.loads(m.session_search(query="plan", current_session_id="tg-owner"))
+
+
+def test_other_agents():
+    _, m = setup()
+    for me in MAY:
+        for link in (dict(profile="sales", query="plan"), dict(session_id="sales/tg-owner"), dict(session_id="@session:sales/tg-owner"), dict(profile="private", query="plan"), dict(profile="SALES", session_id="tg-owner")):
+            agent = "private" if link.get("profile") == "private" else "sales"
+            out = m.session_search(current_session_id=me, **link)
+            allowed = me in ("tg-owner", "wa-owner", "app-owner", "app-owner-2") and agent == "sales"
+            assert ("the " + agent + " plan is" in out) == allowed, (me, link, out[:200])
+            assert allowed or "plan is" not in out, (me, link, out[:200])
+    out = m.session_search(profile="sales", query="plan", current_session_id="tg-owner")
+    assert "damson" not in out and "apricot" in out, "another admin's app chats stay closed there too"
+
+
+def test_a_failing_app_shows_less_never_more():
+    _, m = setup()
+
+    def down(*a, **k):
+        raise OSError("down")
+    mem._post = down
+    for me in ("tg-owner", "app-owner", "grp-team-5", "tg-stranger"):
+        got = seen(m.session_search(query="plan", current_session_id=me))
+        same = {"grp-team-5": {"grp-team-5", "grp-team-7"}, "app-owner": {"app-owner", "app-owner-2"}}.get(me, {me})
+        assert got == same, (me, got)
+    assert "plan is" not in m.session_search(profile="sales", query="plan", current_session_id="tg-owner")
+    mem._post = fake_post
+
+
+def test_no_chat_record_means_nothing():
+    _, m = setup()
+    assert not seen(m.session_search(query="plan", current_session_id=None))
+    assert not seen(m.session_search(query="plan", current_session_id="gone"))
+
+
+def test_a_changed_engine_turns_the_search_off():
+    m = types.ModuleType("x")
+    m.session_search = lambda q: q
+    assert not mem.install_search(m)
+    mem._guarded = False
+    assert mem._pre_tool("session_search")["action"] == "block"
+    assert mem._pre_tool("terminal") is None
+    mem._guarded = True
+    assert mem._pre_tool("session_search") is None
+
+
+def test_installing_twice_wraps_once():
+    _, m = setup()
+    first = m.session_search._aqeelos_orig
+    mem.install_search(m)
+    assert m.session_search._aqeelos_orig is first
+
+
+def test_any_word():
+    assert mem.any_word("kapan jadwal launch") == "kapan OR jadwal OR launch"
+    assert mem.any_word("launch") == "" and mem.any_word('"exact words"') == "" and mem.any_word("a OR b") == "" and mem.any_word("launch*") == ""
+
+
+def test_long_answers_are_cut():
+    big = json.dumps({"success": True, "results": [{"session_id": str(i), "messages": [{"id": i, "content": "x" * 4000}] * 4} for i in range(5)]})
+    out = mem.shorten(big)
+    assert len(out) <= mem.MAX_RESULT and "shortened" in json.loads(out) and len(json.loads(out)["results"]) == 5
+    assert mem.shorten('{"a": 1}') == '{"a": 1}'
+
+
+# ---- the note ----
+def note(db, me, typed="", now=None):
+    now = now or NOW
+    con = sqlite3.connect(db)
+    h = mem.origin(con, me)
+    r = app(h)
+    r["web"] = {**r["web"], "not": set(r["web"]["not"]), "mine": set(r["web"]["mine"])}
+    since = mem.last_here(con, h, typed, now)
+    return mem.since_note(con, r, h, since, now)
+
+
+def test_the_note_after_a_move():
+    db, c = make()
+    say(c, "wa-owner", "user", "good morning", 7200)
+    say(c, "tg-owner", "user", "book the hall for Friday, budget 5 million", 600)
+    say(c, "tg-owner", "assistant", "Noted: the hall for Friday, 5 million.", 590)
+    say(c, "wa-owner", "user", "did you do it?", 1)
+    c.execute("DELETE FROM messages WHERE content LIKE 'the plan is%'")
+    c.commit()
+    out = note(db, "wa-owner", "did you do it?")
+    assert "book the hall for Friday" in out and "Telegram private chat, 10 min ago, them: book" in out and "you: Noted" in out
+    assert "good morning" not in out and "did you do it" not in out and "2 h ago" in out and "since Ana last wrote here" in out
+    assert out.index("book the hall") < out.index("Noted:"), "oldest first"
+    assert len(out) <= mem.NOTE_CHARS
+
+
+def test_no_note_when_nothing_happened_elsewhere():
+    db, c = make()
+    c.execute("DELETE FROM messages")
+    say(c, "tg-owner", "user", "old talk", 5000)
+    say(c, "wa-owner", "user", "newer talk here", 3000)
+    say(c, "wa-owner", "user", "and now", 1)
+    c.commit()
+    assert note(db, "wa-owner", "and now") == ""
+    # a report the agent posted elsewhere is not a move
+    say(c, "tg-owner", "user", "[Cron delivery: Daily report]\nall is well", 100)
+    say(c, "tg-owner", "assistant", "Here is your daily report", 90)
+    c.commit()
+    assert note(db, "wa-owner", "and now") == ""
+
+
+def test_the_note_keeps_to_the_reader():
+    for me, may in MAY.items():
+        db, c = make()
+        for sid in mem.origin(c, me)["chain"]:
+            c.execute("UPDATE messages SET timestamp = ? WHERE session_id = ?", (NOW - 5000, sid))
+        c.commit()
+        got = seen(note(db, me))
+        private = me in ("tg-owner", "wa-owner", "app-owner", "app-owner-2", "app-bo", "tg-bo")
+        assert got <= may - {"cron-1"} and (got if private else not got), (me, sorted(got))
+        # never a stranger's, a customer's or an unrecorded app chat, though the owner's search may find them
+        assert not got & {"tg-stranger", "wa-stranger", "app-admin", "helper"}, (me, sorted(got))
+        assert private or note(db, me) == ""
+
+
+def test_the_note_hides_secrets_and_copies():
+    db, c = make()
+    c.execute("DELETE FROM messages")
+    say(c, "tg-owner", "user", "the api_key = " + "abcd1234" + "efgh and password: " + "hunter22" + "secret and link 1234 5678", 50, uid="a")
+    say(c, "tg-owner", "user", "the api_key = " + "abcd1234" + "efgh and password: " + "hunter22" + "secret and link 1234 5678", 50, uid="a")
+    say(c, "tg-owner", "user", "[CONTEXT COMPACTION] summary words", 40)
+    c.commit()
+    out = note(db, "wa-owner")
+    assert "abcd1234" not in out and "hunter22" not in out and "1234 5678" not in out and "summary words" not in out and out.count("api_key") == 1
+
+
+def test_folded_messages_count_and_withdrawn_ones_do_not():
+    db, c = make()
+    c.execute("DELETE FROM messages")
+    say(c, "tg-owner", "user", "folded into a summary since", 300, active=0)
+    c.execute("UPDATE messages SET compacted = 1")
+    say(c, "tg-owner", "user", "taken back by the person", 200, active=0)
+    say(c, "tg-owner", "assistant", "checking the calendar", 190)
+    say(c, "tg-owner", "assistant", "it is on Friday", 180)
+    c.commit()
+    out = note(db, "wa-owner")
+    assert "folded into" in out and "taken back" not in out and "it is on Friday" in out and "checking the calendar" not in out, out
+
+
+def test_a_sent_message_is_the_agents():
+    db, c = make()
+    c.execute("DELETE FROM messages")
+    say(c, "tg-bo", "user", "[Sent in this chat by you, from another chat]\nPlease send the stock list", 300)
+    say(c, "tg-bo", "user", "here it is, 40 boxes", 200)
+    c.commit()
+    out = note(db, "tg-owner")
+    assert "Bo on Telegram, 3 min ago, 1 message, the last: here it is, 40 boxes" in out and "stock list" not in out, out
+    out = note(db, "app-bo")
+    assert "Telegram private chat, 5 min ago, you: Please send the stock list" in out and "them: here it is, 40 boxes" in out, out
+    # the owner hears of a team member in a line, a team member never of the owner
+    say(c, "tg-owner", "user", "secret plan", 100)
+    c.commit()
+    assert "secret plan" not in note(db, "app-bo") and "secret plan" in note(db, "wa-owner")
+
+
+def test_the_hook():
+    root, _ = setup()
+    c = sqlite3.connect(root / "state.db")
+    c.execute("UPDATE messages SET timestamp = ? WHERE session_id = 'wa-owner'", (NOW - 5000,))
+    c.commit()
+    mem._told.clear()
+    a = mem._context(session_id="wa-owner", platform="whatsapp", user_message="hi")
+    assert "apricot" in a["context"]
+    say(c, "wa-owner", "user", "hi", 0)
+    c.commit()
+    assert "apricot" in mem._context(session_id="wa-owner", platform="whatsapp", user_message="and then?")["context"], "still there for the next answers"
+    assert "apricot" in mem._context(session_id="wa-owner", platform="whatsapp", user_message="more")["context"]
+    assert mem._context(session_id="wa-owner", platform="whatsapp", user_message="later") is None, "then it stops"
+    assert mem._context(session_id="wa-friends", platform="whatsapp") is None and mem._context(session_id="cron-1", platform="cron") is None
+    os.environ["TERMINAL_AQEELOS_CUSTOMER_RUN"] = "k"
+    mem._told.clear()
+    c.execute("DELETE FROM messages WHERE session_id = 'wa-owner'")
+    c.commit()
+    assert mem._context(session_id="wa-owner", platform="whatsapp") is None
+    del os.environ["TERMINAL_AQEELOS_CUSTOMER_RUN"]
+    assert mem._context(session_id="wa-owner", platform="whatsapp")
+    try:
+        import yaml  # noqa: F401
+    except ImportError:
+        return
+    mem._told.clear()
+    (root / "config.yaml").write_text("aqeelos:\n  cross_chat: false\n")
+    assert mem._context(session_id="wa-owner", platform="whatsapp") is None, "one switch per agent"
+
+
+# ---- the notes about the owner ----
+def test_owner_notes_stay_out():
+    p = types.ModuleType("agent.system_prompt")
+    p._memory_parts = lambda agent: ["memory"] + (["USER"] if agent._user_profile_enabled else [])
+    assert mem.install_prompt(p)
+    loop = types.ModuleType("agent.conversation_loop")
+    loop._stored_prompt_matches_runtime = lambda agent, prompt: prompt != "old model"
+    assert mem.install_stored(loop) and mem.install_stored(loop) and loop._stored_prompt_matches_runtime._aqeelos_orig.__name__ == "<lambda>"
+    assert not mem.install_stored(types.ModuleType("gone"))
+    a = types.SimpleNamespace(_user_profile_enabled=True)
+    mem._post = fake_post
+    rooms = {("telegram", "1001", "1001", "dm"): True, ("telegram", "1001", "-100500", "group"): False, ("whatsapp", "628000000001@s.whatsapp.net", "120363@g.us", "group"): False,
+             ("telegram", "1999", "1999", "dm"): False, ("telegram", "1002", "1002", "dm"): True, ("cron", "", "", "dm"): True, ("api_server", "", "api_9", "dm"): True}
+    for (src, uid, chat, kind), want in rooms.items():
+        mem._cache.clear()
+        mem._room_now = lambda: {"id": "", "parent_session_id": "", "source": src, "user_id": uid, "chat_id": chat, "chat_type": kind, "thread_id": "", "chain": []}
+        assert ("USER" in p._memory_parts(a)) == want, (src, uid, chat)
+        assert a._user_profile_enabled is True
+        # and the prompt stored for a chat that was open before: built again only where the notes must go
+        assert loop._stored_prompt_matches_runtime(a, "x\nUSER PROFILE (who the user is) [60%]\nlikes tea") == want, (src, uid, chat)
+        assert loop._stored_prompt_matches_runtime(a, "x\nno such block") is True and loop._stored_prompt_matches_runtime(a, "old model") is False
+    os.environ["TERMINAL_AQEELOS_CUSTOMER_RUN"] = "k"
+    assert p._memory_parts(a) == ["memory"], "never in a customer run"
+    del os.environ["TERMINAL_AQEELOS_CUSTOMER_RUN"]
+
+
+# ---- into the engine ----
+START = """
+import sys, threading, time, importlib.util, os, types
+sys.path.insert(0, %r)
+def load():  # as the engine does it (hermes_cli/plugins_loader.py): on another thread, waited for, with a limit
+    s = importlib.util.spec_from_file_location("aq_mem", %r); m = importlib.util.module_from_spec(s); sys.modules["aq_mem"] = m
+    done = []
+    def work():
+        s.loader.exec_module(m); m.register(types.SimpleNamespace(register_hook=lambda *a: None, register_tool=lambda *a: None)); done.append(1)
+    t = threading.Thread(target=work, daemon=True); t.start(); t.join(5)
+    sys.modules["seen"] = types.SimpleNamespace(done=bool(done))
+sys.modules["boot"] = types.SimpleNamespace(load=load)
+import %s
+import agent.conversation_loop as L, agent.system_prompt as P
+m = sys.modules["aq_mem"]
+assert sys.modules["seen"].done, "register() waited for the engine"
+if %r: m._dispatch(types.SimpleNamespace(text="hello", source=None))
+import tools.session_search_tool as S
+assert m._guarded and hasattr(S.session_search, "_aqeelos_orig") and hasattr(L._stored_prompt_matches_runtime, "_aqeelos_orig") and hasattr(P._memory_parts, "_aqeelos_orig"), (m._left, m._guarded)
+os._exit(0)
+"""
+
+
+def test_the_engine_starts_with_it():
+    d = tempfile.mkdtemp()
+    files = {"agent/__init__.py": "", "tools/__init__.py": "", "tools/session_search_tool.py": "def session_search(query='', db=None, current_session_id=None, session_id=None, profile=None): return ''\ndef _resolve_profile_db(p): return None\n",
+             "agent/system_prompt.py": "def _memory_parts(agent): return []\n",
+             "agent/conversation_loop.py": "import model_tools\ndef _stored_prompt_matches_runtime(agent, prompt): return True\n", "model_tools.py": "import sys\nsys.modules['boot'].load()\n"}
+    for f, text in files.items():
+        os.makedirs(os.path.dirname(os.path.join(d, f)) or d, exist_ok=True)
+        with open(os.path.join(d, f), "w") as h:
+            h.write(text)
+    # the plugin loads before all of it, and in the middle of the very part it changes
+    for first, message in (("model_tools", False), ("agent.conversation_loop", True)):
+        r = subprocess.run([sys.executable, "-c", START % (d, SRC, first, message)], capture_output=True, text=True, timeout=30)
+        assert r.returncode == 0, (first, r.stderr[-700:])
+    shutil.rmtree(d, ignore_errors=True)
+
+
+# ---- the code ----
+def test_the_code_message():
+    ev = lambda text, kind="dm": types.SimpleNamespace(text=text, source=types.SimpleNamespace(chat_type=kind, user_id="628000000001@s.whatsapp.net", platform=types.SimpleNamespace(value="whatsapp")))
+    got = []
+
+    def post(path, data, timeout=3):
+        got.append((path, data))
+        return {"ok": True, "name": "Ana"} if data["code"] == "12345678" else {"error": "That code is not valid."}
+    mem._post = post
+    r = mem._dispatch(ev("Link 1234 5678"))
+    assert r["action"] == "rewrite" and "belongs to Ana" in r["text"] and "1234" not in r["text"]
+    assert got[0][1]["platform"] == "whatsapp" and got[0][1]["sender"].startswith("628")
+    assert "did not work" in mem._dispatch(ev("link 87654321"))["text"]
+    assert mem._dispatch(ev("link 12345678", "group")) is None and mem._dispatch(ev("the link 12345678 is old")) is None and mem._dispatch(ev("hello")) is None
+    assert len(got) == 2
+    mem._post = fake_post
+
+
+# ---- a new schedule keeps what it sends; a task for another agent ----
+def test_new_whatsapp_schedules_keep_their_messages():
+    room = {"source": "whatsapp"}
+    assert mem.keeps_messages({"action": "create", "deliver": "whatsapp"}, None) and mem.keeps_messages({"action": "create", "deliver": "whatsapp:777@lid"}, None)
+    assert mem.keeps_messages({"action": "create"}, room) and mem.keeps_messages({"action": "create", "deliver": "origin"}, room)
+    for a, h in (({"action": "create", "deliver": "whatsapp", "attach_to_session": False}, room), ({"action": "update", "deliver": "whatsapp"}, room), ({"action": "create", "deliver": "local"}, room),
+                 ({"action": "create", "deliver": "telegram:-100"}, room), ({"action": "create"}, {"source": "telegram"}), ({"action": "create"}, None), (None, room)):
+        assert not mem.keeps_messages(a, h), (a, h)
+    mem._guarded = True
+    was, mem._room_now = mem._room_now, lambda: room
+    assert mem._pre_tool("cronjob_manage", {"action": "create"}) == {"action": "modify", "args": {"attach_to_session": True}} and mem._pre_tool("cronjob_manage", {"action": "list"}) is None
+    mem._room_now = was
+
+
+def test_ask_agent_sends_the_chat_not_a_claim():
+    root, _ = setup()
+    got = []
+    mem._post = lambda path, data, timeout=3: got.append((path, data)) or ({"id": "h1", "name": "Sales", "working": True} if data["to"] == "slow" else {"id": "h1", "name": "Sales", "answer": "42"})
+    out = json.loads(mem._ask_tool({"agent": "Sales", "task": "count", "kind": "owner"}, session_id="grp-other"))
+    path, d = got[0]
+    assert path == "/ask" and d["to"] == "sales" and d["chat"]["chat_type"] == "group" and d["chat"]["id"] == "grp-other" and "kind" not in d
+    assert out["answer"] == "42" and "not the person's words" in out["note"]
+    assert json.loads(mem._ask_tool({"agent": "slow", "task": "x"}, session_id="tg-owner"))["still_working"]
+    assert "error" in json.loads(mem._ask_tool({"agent": "sales", "task": "x"}, session_id="gone"))
+    mem._post = fake_post
+
+
+if __name__ == "__main__":
+    fails = 0
+    for name, fn in list(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            try:
+                fn()
+            except Exception as e:
+                fails += 1
+                import traceback
+                print("FAIL", name, repr(e)[:600])
+                if not isinstance(e, AssertionError):
+                    traceback.print_exc()
+    print("ok" if not fails else str(fails) + " failed")
+    sys.exit(1 if fails else 0)

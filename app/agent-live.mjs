@@ -105,7 +105,7 @@ export function createAgentLive({HERMES_HOME,DATA,listAgents,readConfig,setKey,p
     const n=await loadNotes();for(const x of fresh)if(n[agent]?.[x.kind]?.[x.key])n[agent][x.kind][x.key].told=true;await saveNotes()}}
   return {text:out.join('\n\n'),hash}}
  // ---- the plugin in every agent's home, switched on ----
- async function install(){const plugins=[];for(const name of ['aqeelos-live','aqeelos-group-context']){const src=name==='aqeelos-live'?engineDir:path.join(path.dirname(engineDir),name);const files=(await readdir(src).catch(()=>[])).filter(f=>/\.(py|yaml)$/.test(f));if(files.length)plugins.push({name,src,files})}if(!plugins.length)return [];
+ async function install(){const plugins=[];for(const name of ['aqeelos-live','aqeelos-group-context','aqeelos-memory']){const src=name==='aqeelos-live'?engineDir:path.join(path.dirname(engineDir),name);const files=(await readdir(src).catch(()=>[])).filter(f=>/\.(py|yaml)$/.test(f));if(files.length)plugins.push({name,src,files})}if(!plugins.length)return [];
   const changed=[];await key();
   for(const a of await homes()){let did=false;
    try{for(const {name,src,files} of plugins){const dst=path.join(home(a),'plugins',name);await mkdir(dst,{recursive:true});for(const f of files){const want=await readFile(path.join(src,f),'utf8');const have=await readFile(path.join(dst,f),'utf8').catch(()=>null);if(have!==want){await writeFile(path.join(dst,f),want);did=true}}}
