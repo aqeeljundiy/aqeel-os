@@ -21,7 +21,7 @@ test('the last visit\'s descriptions and owners are kept and used at first paint
 });
 
 test('each agent is asked on its own and its card fills in when it answers', () => {
-  assert.match(list, /A\.h\('\/status', id, \{ fresh: true \}\)\.then\(v => v, \(\) => null\)\.then\(v => \{ clearTimeout\(timers\[id\]\); if \(!r\.alive\(\)\) return; eng\[id\] = v; refresh\(\); \}\)/);
+  assert.match(list, /A\.h\('\/status', id, fresh \? \{ fresh: true \} : \{\}\)\.then\(v => v, \(\) => null\)\.then\(v => \{ clearTimeout\(timers\[id\]\); if \(!r\.alive\(\)\) return; eng\[id\] = v; refresh\(\); \}\)/);
   assert.match(list, /const st = !\(id in eng\) \? \(late\[id\] \? NOANS : ASK\) : eng\[id\] === null \? NOANS : statusOf\(/);
   // an answer patches the state slot, the ring and the heading; the page is redrawn only when something else changed
   assert.match(list, /if \(sig\(\) !== drawnSig\) draw\(\); else patch\(\);/);
@@ -43,7 +43,7 @@ test('an agent with no answer in 8 s says so on its own card, and Try Again asks
   assert.match(list, /const chev = x => x\.st === NOANS \? retry\(x, true\) : icon\('right', 'ag-chev'\);/);
   assert.match(css, /\.rows > \.r\.ag-prow \.ag-retry \{ width: 44px; height: 44px;/);
   // Try Again shows Asking at once (21 Dec: the late mark stayed, so it went straight back to Not answering)
-  assert.match(list, /const again = id => \{ delete eng\[id\]; late\[id\] = false; refresh\(\); ask\(id\); \};/);
+  assert.match(list, /const again = id => \{ delete eng\[id\]; late\[id\] = false; refresh\(\); ask\(id, true\); \};/);
   assert.match(list, /if \(rt\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); return again\(rt\.dataset\.retry\); \}/, 'Try Again never opens the agent');
 });
 
