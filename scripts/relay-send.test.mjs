@@ -17,7 +17,7 @@ async function engine(results){const jobs=new Map();let n=0,runs=0;
   if(req.method==='DELETE'){jobs.delete(p.split('/').pop());return out({ok:true})}
   res.statusCode=404;out({})})});
  await new Promise(r=>srv.listen(0,'127.0.0.1',r));return {DASH:'http://127.0.0.1:'+srv.address().port,runs:()=>runs,close:()=>srv.close()}}
-const relay=async e=>{const H=await mkdtemp(path.join(tmpdir(),'relay-'));return createRelay({DATA:path.join(H,'data'),DASH:e.DASH,TOKEN:'t',HERMES_HOME:H,SECRET:'s',listAgents:async()=>['cove'],sendRetryMs:10})};
+const relay=async(e,o={})=>{const H=await mkdtemp(path.join(tmpdir(),'relay-'));return createRelay({DATA:path.join(H,'data'),DASH:e.DASH,TOKEN:'t',HERMES_HOME:H,SECRET:'s',listAgents:async()=>['cove'],sendRetryMs:10,...o})};
 
 test('a send that timed out is tried once more and gets through',async()=>{const e=await engine(['delivery error: Telegram send failed: Timed out (target telegram:-100)','']);
  try{const r=await relay(e);assert.deepEqual(await r.send({owner:'cove',platform:'telegram',chat:'-100',text:'Halo tim'}),{ok:true});assert.equal(e.runs(),2)}finally{e.close()}});
@@ -26,3 +26,6 @@ test('a send that is refused is not tried again; two timeouts in a row give up',
  try{const r=await relay(e);await assert.rejects(r.send({owner:'cove',platform:'telegram',chat:'-100',text:'x'}),/Chat not found/);assert.equal(e.runs(),1)}finally{e.close()}
  const e2=await engine(['Timed out','Timed out']);
  try{const r=await relay(e2);await assert.rejects(r.send({owner:'cove',platform:'telegram',chat:'-100',text:'x'}),/Timed out/);assert.equal(e2.runs(),2,'once more, not forever')}finally{e2.close()}});
+test('a message that went out is kept in the chat it went to; one that did not is not, and a failing note never fails the send',async()=>{const e=await engine(['Timed out','','Not Found','']);const kept=[];let bad=false;
+ try{const r=await relay(e,{kept:async o=>{if(bad)throw Error('x');kept.push(o)}}),m={owner:'cove',platform:'whatsapp',chat:'777@lid',text:'Halo',from:'cove',by:'agent'};
+  await r.send(m);await new Promise(r=>setTimeout(r,5));assert.deepEqual(kept,[m],'once, though it was tried twice');await assert.rejects(r.send(m));assert.equal(kept.length,1);bad=true;assert.deepEqual(await r.send(m),{ok:true})}finally{e.close()}});

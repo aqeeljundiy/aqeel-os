@@ -7,7 +7,7 @@
 import {payHook} from './route-handlers.mjs';
 import {LIVE_APP} from './agentops.mjs';
 import {timingSafeEqual} from 'node:crypto';
-export function createHooksRoutes({agentAccess,agentLive,customerTools,designGuard,groupReplies,HOOKS,issues,kirimdev,paymentCallbacks,pressKey,proxy,readBody,readRaw,send,smokeWatch,teamView,tebar,versions,WA_CLOUD}){
+export function createHooksRoutes({askAgent,reader,agentAccess,agentLive,customerTools,designGuard,groupReplies,HOOKS,issues,kirimdev,paymentCallbacks,pressKey,proxy,readBody,readRaw,send,smokeWatch,teamView,tebar,versions,WA_CLOUD}){
  return async function handle(req,res,p,url){
   // Incoming webhooks (GitHub, Stripe…) reach Hermes' webhook listener here. No sign-in: each
   // subscription checks its own secret signature, and nothing but POST /webhooks/<name> passes.
@@ -51,6 +51,15 @@ export function createHooksRoutes({agentAccess,agentLive,customerTools,designGua
   if(p==='/agent-live/group-replies'){if(req.method!=='POST')return send(res,405,{error:'POST only'}),true;let b={};try{b=JSON.parse(await readBody(req,16384))}catch{}
    if(!await agentLive.keyOk(b.key))return send(res,403,{error:'bad key'}),true;const ag=String(b.agent||'');if(!/^[a-z0-9][a-z0-9_-]{0,80}$/.test(ag)||!(await agentLive.homes()).includes(ag))return send(res,404,{error:'no such agent'}),true;
    try{return send(res,200,await groupReplies.call(ag,{session:String(b.session||'').slice(0,120),tagged:String(b.tagged||'').slice(0,20),bot:b.bot===true,who:await agentLive.who('telegram',String(b.sender||'').slice(0,80))},b.args&&typeof b.args==='object'?b.args:{})),true}catch(e){return send(res,200,{error:e.message}),true}}
+  // aqeelos-memory (every agent): who reads this chat and which past chats they may see; a one-time code that links a person's accounts;
+  // a task handed to another agent (ask-agent.mjs)
+  if(p==='/agent-live/reader'||p==='/agent-live/link'||p==='/agent-live/ask'){if(req.method!=='POST')return send(res,405,{error:'POST only'}),true;let b={};try{b=JSON.parse(await readBody(req,65536))}catch{}
+   if(!await agentLive.keyOk(b.key))return send(res,403,{error:'bad key'}),true;const ag=String(b.agent||'');if(!/^[a-z0-9][a-z0-9_-]{0,80}$/.test(ag)||!(await agentLive.homes()).includes(ag))return send(res,404,{error:'no such agent'}),true;
+   const c=b.chat&&typeof b.chat==='object'?b.chat:{},S=(v,n=200)=>String(v??'').slice(0,n),chat={id:S(c.id),source:S(c.source,40).toLowerCase(),chat_type:S(c.chat_type,20),chat_id:S(c.chat_id),thread_id:S(c.thread_id,40),user_id:S(c.user_id),chain:(Array.isArray(c.chain)?c.chain:[]).slice(0,40).map(x=>S(x))};
+   try{if(p==='/agent-live/reader')return send(res,200,await reader.view(ag,chat,S(b.target,80))),true;
+    if(p==='/agent-live/ask')return send(res,200,b.id?await askAgent.check(ag,S(b.id,80)):await askAgent.start(ag,chat,{to:S(b.to,80),task:S(b.task,12000),goal:S(b.goal,2000),decided:S(b.decided,8000),not_to_share:S(b.not_to_share,2000)})),true;
+    return send(res,200,b.op==='start'?await reader.startLink(ag,chat):b.op==='redeem'?await reader.redeem(ag,{platform:S(b.platform,40),sender:S(b.sender),code:S(b.code,20)}):{error:'Unknown.'}),true}
+   catch(e){console.warn('agent-live '+p.slice(12),ag,e.message);return send(res,500,{error:'It did not work just now.'}),true}}
   if(p==='/agent-live/schedule-review'){if(req.method!=='POST')return send(res,405,{error:'POST only'}),true;let b={};try{b=JSON.parse(await readBody(req,65536))}catch{}
    if(!await agentLive.keyOk(b.key))return send(res,403,{error:'bad key'}),true;const ag=String(b.agent||'');if(!/^[a-z0-9][a-z0-9_-]{0,80}$/.test(ag)||!(await agentLive.homes()).includes(ag))return send(res,404,{error:'no such agent'}),true;
    return send(res,200,{block:await designGuard.engineCall(ag,b.args&&typeof b.args==='object'?b.args:{}).catch(()=>null)}),true}

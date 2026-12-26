@@ -8,6 +8,7 @@
 //     automatic engine restarts and fixer reloads wait. An expired pause is ignored.
 //   - test agents (HERMES_HOME/.aqeelos-test-agents): their problems still show on Health, nobody is alerted.
 // Every write keeps the file before it as <file>.prev, so one step back is always there.
+import {linkTo} from './reader.mjs';
 import {readFile,writeFile,mkdir,rename,copyFile} from 'node:fs/promises';
 import {readStore,saveStore,storeBad,atomicWrite} from './store.mjs';
 import path from 'node:path';
@@ -19,10 +20,12 @@ const list=(v,n=80)=>[...new Set((Array.isArray(v)?v:String(v??'').split(/[,\n]/
 const digits=v=>list(v).map(x=>x.replace(/[^\d+]/g,'')).filter(x=>x.replace(/\D/g,'').length>=5);
 const int=(v,lo,hi,d)=>{const n=Math.round(Number(v));return Number.isFinite(n)?Math.min(hi,Math.max(lo,n)):d};
 
-// a person: name, Telegram ids and names, WhatsApp numbers; members can also have full authority over some agents
+// a person: name, Telegram ids and names, WhatsApp numbers, Slack ids, their aqeelOS account (app); members can also have full authority
+// over some agents. Slack ids were dropped by a save on the Teams page (found 26 Dec 2026: P&P's whole team is known by Slack ids)
 export function cleanPerson(p,agents=null){const o={name:str(p?.name,60)};
- const tg=list(p?.telegram).filter(x=>/^-?\d{3,20}$/.test(x)),tn=list(list(p?.telegram_names).map(x=>x.replace(/^@/,''))),wa=digits(p?.whatsapp);
- if(tg.length)o.telegram=tg;if(tn.length)o.telegram_names=tn;if(wa.length)o.whatsapp=wa;
+ const tg=list(p?.telegram).filter(x=>/^-?\d{3,20}$/.test(x)),tn=list(list(p?.telegram_names).map(x=>x.replace(/^@/,''))),wa=digits(p?.whatsapp),
+  sl=list(p?.slack).filter(x=>/^[A-Z][A-Z0-9]{4,20}$/.test(x)),ap=list(p?.app).filter(x=>/^[\w-]{1,64}$/.test(x));
+ if(tg.length)o.telegram=tg;if(tn.length)o.telegram_names=tn;if(wa.length)o.whatsapp=wa;if(sl.length)o.slack=sl;if(ap.length)o.app=ap;
  if(agents){const fa=list(p?.full_authority).filter(a=>agents.includes(a));if(fa.length)o.full_authority=fa}
  return o}
 
@@ -67,8 +70,10 @@ export function createTeamSettings({DATA,HERMES_HOME,listAgents=async()=>[],now=
 
  // owner and teams in one save; unknown keys (notes, _about) stay as they were
  const setTeams=b=>queue(async()=>{const p=await policy(),known=await listAgents().catch(()=>[]);
-  const owner=cleanPerson(b?.owner??p.owner);if(!owner.name)owner.name=p.owner?.name||'Owner';
+  const owner=cleanPerson(b?.owner?{slack:p.owner?.slack,app:p.owner?.app,...b.owner}:p.owner);if(!owner.name)owner.name=p.owner?.name||'Owner';
   const next={...p,owner,teams:cleanTeams(b?.teams??p.teams,known)};await write(POL,next);return next});
+ // one more account for a person, after they proved it with a one-time code (reader.mjs linkTo)
+ const addAccount=(who,platform,id)=>queue(async()=>{const p=await policy();linkTo(p,who,platform,id);await write(POL,p)});
  const setFixer=b=>queue(async()=>{const p=await policy(),known=await listAgents().catch(()=>[]);const fixer=cleanFixer(b,known,p.fixer||{});
   await write(POL,{...p,fixer});return fixer});
 
@@ -93,4 +98,4 @@ export function createTeamSettings({DATA,HERMES_HOME,listAgents=async()=>[],now=
   const known=await listAgents().catch(()=>[]);if(on&&known.length&&!known.includes(a))throw Error('That agent does not exist: '+a);
   await write(TESTS,setTestLine(await readFile(TESTS,'utf8').catch(()=>''),a,!!on));return [...await testAgents()]});
 
- return {view,policy,setTeams,setFixer,setAlerts,alertTarget,infoTarget,setInfo,setPause,setTest,testAgents}}
+ return {view,policy,setTeams,addAccount,setFixer,setAlerts,alertTarget,infoTarget,setInfo,setPause,setTest,testAgents}}

@@ -38,7 +38,7 @@ test('the shipped list: every folder of engine/ with a plugin.yaml, its files wi
  for(const f of ['__pycache__/a.pyc','a/.venv/x','wire.py.bak-20261112','wire.py.bak','run.log','x.tmp','.pytest_cache/v','a.orig'])assert.ok(SKIP.test(f),f);
  for(const f of ['wire.py','assets/card.png','bili.json','tests/test_wire.py','backup_models.py'])assert.ok(!SKIP.test(f),f);
  // the real repo: the plugins it ships, never the patches folder
- const real=(await shipped(path.join(REPO,'engine'))).map(p=>p.name);for(const n of ['claude-subscription-directsdk-experimental','aqeelos-live','aqeelos-group-context','aqeelos-main-rule','gemini-subscription','antigravity-subscription'])assert.ok(real.includes(n),n);
+ const real=(await shipped(path.join(REPO,'engine'))).map(p=>p.name);for(const n of ['claude-subscription-directsdk-experimental','aqeelos-live','aqeelos-group-context','aqeelos-memory','aqeelos-main-rule','gemini-subscription','antigravity-subscription'])assert.ok(real.includes(n),n);
  assert.ok(!real.includes('patches'));await rm(x.T,{recursive:true,force:true})});
 
 test('update: a stale copy becomes the shipped version in the engine home and in the agent\'s own copy, and its old files are kept once',async()=>{const x=await make();

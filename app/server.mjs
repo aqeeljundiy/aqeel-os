@@ -72,7 +72,7 @@ import {createConnectors,notConnected,contextLines as connectLines,isConnector} 
 import {createRelay} from './relay.mjs';
 import {boxMemory} from './boxmem.mjs';
 import {createMemWatch} from './memwatch.mjs';
-import {planExcess} from './browser-tidy.mjs';
+import {createTabLimit} from './tab-limit.mjs';
 import {createBoxOps,onDemand as adsOnDemand} from './box-ops.mjs';
 import {createLinks} from './links.mjs';
 import {createLocalBrowser} from './localbrowser.mjs';
@@ -147,7 +147,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createDesignGuard,RULE_LINES as DESIGN_RULE_LINES} from './design-guard.mjs';   // better design by default (12 Nov 2026)
 import {createAgentVersions,VERSION_TOOLS} from './agent-versions.mjs';   // self-repair kit (workstream E)
-import {createPluginSync} from './plugin-sync.mjs';import {createAgentLive} from './agent-live.mjs';import {createGroupReplies} from './group-replies.mjs';
+import {createPluginSync} from './plugin-sync.mjs';import {createAgentLive} from './agent-live.mjs';import {createReader} from './reader.mjs';import {createRoomPeople} from './room-people.mjs';import {createAskAgent} from './ask-agent.mjs';import {createGroupReplies} from './group-replies.mjs';
 import {createBillionContext} from './billion-context.mjs';
 import {createRunGates} from './run-gates.mjs';
 import {createGraphify} from './graphify.mjs';
@@ -240,6 +240,8 @@ const codeRuns=new Map();   // Code's engine runs (aqeelOS models): handle → a
 // fetch cuts a response body silent for 5 minutes (undici's bodyTimeout): an engine turn waiting on an approval is read
 // through a copy of fetch's own client without that limit (none made yet, or another Node: the default one)
 let longOne=null;const longFetch=()=>{if(!longOne){const d=globalThis[Symbol.for('undici.globalDispatcher.1')];try{if(d?.constructor)longOne=new d.constructor({bodyTimeout:0})}catch{}}return longOne?{dispatcher:longOne}:{}};
+// and one that sends no answer at all before it is done (stream:false) is cut after 5 minutes too (headersTimeout): the caller's own signal is the limit
+let slowOne=null;const slowFetch=()=>{if(!slowOne){const d=globalThis[Symbol.for('undici.globalDispatcher.1')];try{if(d?.constructor)slowOne=new d.constructor({bodyTimeout:0,headersTimeout:0})}catch{}}return slowOne?{dispatcher:slowOne}:{}};
 // a provider's name as the chat's model menu shows it (core.js provLabel)
 const codeProvName=p=>{const s=String(p?.slug||''),n=String(p?.name||s);if(s==='moa')return 'Team of models';if(/claude-subscription|^claude-code/.test(s))return 'Claude';if(/codex/.test(s))return 'ChatGPT';if(s==='openrouter')return 'OpenRouter';if(/gemini/.test(s))return 'Gemini';return n.replace(/\s*\((experimental|beta)\)$/i,'')};
 function liveStart(key,user){const rec={user,chunks:[],size:0,subs:new Set(),done:false,t:Date.now(),last:Date.now(),gw:gwPidNow};LIVE.set(key,rec);return rec}
@@ -334,8 +336,8 @@ accountHooks.afterSetup=n=>{rec.trigger();return agentDefaults.added(n).catch(e=
 const applyDefaults=async({why}={})=>{await defGate.prepare(await agentNames(),{force:why==='start'||why==='safety sweep'});const n=await agentDefaults.all({gate:defGate});if(n){console.log('agent defaults: '+n+' settings applied; restarting the agents when idle');restartLater('agent defaults')}};   // an agent whose settings did not move since its last pass is skipped
 // about every minute: new agents (made any way) get the defaults, every agent gets the main agent's skills it lacks
 const defaultsTick=()=>agentDefaults.tick().then(n=>{if(n){console.log('agent defaults: new agent set up; restarting the agents when idle');restartLater('new agent defaults')}}).catch(e=>console.warn('agent defaults tick:',e.message));
-// the tab an agent works in comes to the front of its screen (screen-follow.mjs)
-if(LIVE_APP)startScreenFollow();
+// the tab an agent works in comes to the front of its screen (screen-follow.mjs); at most 12 tabs per browser (tab-limit.mjs)
+const tabLimit=createTabLimit({DATA,watched:a=>screens.watched(a)});if(LIVE_APP)startScreenFollow({tabs:tabLimit});
 if(LIVE_APP){rec.add('agent defaults',{run:applyDefaults,reads:['cfg','top'],files:[path.join(DATA,'users.json')],why:'was every 10 min, every agent'});setTimeout(()=>{defaultsTick();setInterval(loops.track('new agents and skills (every minute)',defaultsTick),60000).unref()},90000)}   // the minute check only lists agents and compares skill folder times
 const mailer=createMail(DATA);
 const usage=createUsage(DASH.origin,DASH_TOKEN,DATA);
@@ -351,7 +353,7 @@ const keysId=createKeysIdentity({DATA,HERMES_HOME,root,listAgents:()=>listAgents
 if(LIVE_APP){setTimeout(()=>keysId.tick().catch(e=>console.warn('key checks',e.message)),120000).unref();setInterval(()=>keysId.tick().catch(()=>{}),10*60000).unref()}
 const schedules=createSchedules({DATA,DASH:DASH.origin,TOKEN:DASH_TOKEN,HERMES_HOME,listAgents:()=>listAgents(),python:enginePython,root,live:()=>LIVE_APP||process.env.SCHED_DESCRIBE==='1',relays:()=>relay.jobRelays()});
 if(LIVE_APP||process.env.SCHED_DESCRIBE==='1')rec.add('schedule descriptions',{run:()=>schedules.tick(),reads:['jobs'],every:3600e3,why:'was every 10 min'});
-const relay=createRelay({ownerAgent:a=>{const o=users.agentOwner(String(a).split('--')[0]);return !o||o==='owner'},DATA,DASH:DASH.origin,TOKEN:DASH_TOKEN,HERMES_HOME,SECRET:relayKeys.cur,listAgents:()=>listAgents(),links:{list:a=>links.list(a)},platformsOf:a=>platformsCached(a),nameOf:a=>NAMES[a]||a,ownerName:()=>users.people()[0]?.name});
+const relay=createRelay({ownerAgent:a=>{const o=users.agentOwner(String(a).split('--')[0]);return !o||o==='owner'},DATA,DASH:DASH.origin,TOKEN:DASH_TOKEN,HERMES_HOME,SECRET:relayKeys.cur,listAgents:()=>listAgents(),links:{list:a=>links.list(a)},platformsOf:a=>platformsCached(a),nameOf:a=>NAMES[a]||a,ownerName:()=>users.people()[0]?.name,kept:o=>teamPost.kept({...o,nameOf:a=>NAMES[a]||a})});
 const NAMES={};   // agents' display names (refreshed with the agent context), for messages people read
 const agentName=agentNameFrom(NAMES);   // agent-name.mjs: display names everywhere, never a profile id
 // names and notes people give their Google accounts, "<agent>|<account name>" → {label, note}
@@ -754,7 +756,7 @@ async function engineReset(){const r=await shx('git -C ~/.hermes/hermes-agent ch
 if(LIVE_APP){setInterval(()=>engineWatch().catch(()=>{}),5*60000).unref();setTimeout(()=>engineWatch().catch(()=>{}),20000).unref()}
 // tabs agents left open: closed after 3 idle hours, every hour (app/browser-tidy.mjs)
 {const {createBrowserTidy}=await import('./browser-tidy.mjs');
- const tidy=createBrowserTidy({lastActive:async a=>{const r=await fetch(DASH.origin+'/api/sessions?limit=5&profile='+encodeURIComponent(a),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(20000)});if(!r.ok)return null;
+ const tidy=createBrowserTidy({tabs:tabLimit,lastActive:async a=>{const r=await fetch(DASH.origin+'/api/sessions?limit=5&profile='+encodeURIComponent(a),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(20000)});if(!r.ok)return null;
    const l=(await r.json())?.sessions||[];return l.length?Math.max(...l.map(x=>Math.max(Number(x.last_active)||0,Number(x.started_at)||0)))*1000:0}});
  // every 15 minutes: an agent's extra tabs go once it has been quiet 10 minutes, so a busy agent gets a chance often enough
 if(LIVE_APP){setInterval(()=>tidy.tick().catch(e=>console.warn('browser tidy',e.message)),15*60e3).unref();setTimeout(()=>tidy.tick().catch(()=>{}),10*60e3).unref()}}
@@ -850,12 +852,14 @@ const codeAgent=createCodeAgent({DASH:DASH.origin,DASH_TOKEN,API_KEY,live:LIVE_A
 /* A Code run asks one of its attached agents (aqeelos_ask in Code, code_ask_agent on the engine): one chat turn for
    that agent, as the person who sent the run (their daily limit and the models they may use, as in Chat), with a
    folder of its own to save files in. The answer's text and files come back; where the files go is the caller's. */
-async function codeAsk(who,a,task,{project='',plan=false}={}){const pre=a!=='default'?'/p/'+encodeURIComponent(a):'';
- let model='default';if(!users.isAdmin(who)){const lim=users.limitOf(who);if(lim?.tokens){const t=await usage.today(await listAllProfiles(),who.id,users.ownerOf);if(t.tokens+await code.usedToday(who.id)>=lim.tokens)throw Object.assign(Error('You reached today\'s limit. It resets at midnight.'),{status:429})}
+// the model a person's turn on an agent runs on: the agent's own, or their first allowed one; refuses once they are over their daily limit
+async function turnModel(who,a){let model='default';if(who&&!users.isAdmin(who)){const lim=users.limitOf(who);if(lim?.tokens){const t=await usage.today(await listAllProfiles(),who.id,users.ownerOf);if(t.tokens+await code.usedToday(who.id)>=lim.tokens)throw Object.assign(Error('You reached today\'s limit. It resets at midnight.'),{status:429})}
   const allowed=users.allowedModels(who);if(allowed){const d=await agentModel(a);if(!users.modelOk(who,d.provider,d.model)){const [pv,...m]=String(allowed[0]).split('|');model=m.length?m.join('|'):pv}}}
+ return model}
+async function codeAsk(who,a,task,{project='',plan=false}={}){const pre=a!=='default'?'/p/'+encodeURIComponent(a):'',model=await turnModel(who,a);
  const box=await codeAgents.outbox(a).catch(()=>'');
  const note='(Asked from aqeelOS Code by '+(who.name||who.id)+(project?', project '+String(project).slice(0,80):'')+'. Do it with your own tools and reply with exactly what was asked for. You cannot change the Code project yourself.'+(box?' If the answer includes files (a document exported as a file, pictures, attachments), save each one in '+box+' and name them in your reply'+(plan?'':'; they are copied into the project')+'. Never put passwords or keys in a file or in the reply.':'')+')';
- try{const r=await fetch(GATE.origin+pre+'/v1/chat/completions',{method:'POST',headers:{authorization:'Bearer '+API_KEY,'content-type':'application/json'},signal:AbortSignal.timeout(900000),body:JSON.stringify({model,stream:false,messages:[{role:'user',content:note+'\n\n'+String(task).slice(0,20000)}]})});
+ try{const r=await fetch(GATE.origin+pre+'/v1/chat/completions',{method:'POST',headers:{authorization:'Bearer '+API_KEY,'content-type':'application/json'},signal:AbortSignal.timeout(900000),...slowFetch(),body:JSON.stringify({model,stream:false,messages:[{role:'user',content:note+'\n\n'+String(task).slice(0,20000)}]})});
   const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(Error(j.error?.message||j.error||'The agent did not answer ('+r.status+').'),{status:502});
   if(j.usage?.total_tokens)await code.addUsage(who.id,j.usage.total_tokens);const text=j.choices?.[0]?.message?.content||'';
   return {agent:a,agentName:NAMES[a]||await displayName(a),text,files:box?await codeAgents.collect(a,box,text):[]}}
@@ -1665,10 +1669,8 @@ const boxOps=createBoxOps({HOME:homedir(),DATA,HERMES_HOME,fileIssue:o=>issues.f
    per spell. Nothing of an agent at work is touched (its engine session, a reply in aqeelOS, its screen in use). */
 const memWatch=createMemWatch({DATA,HOME:homedir(),HERMES_HOME,sessions:a=>engineSessions(a),busy:()=>[...LIVE].filter(([,r])=>!r.done).map(([k])=>String(k).split('|')[0]),
  keepOn:a=>{try{return !!agentAds.keepOn(a)}catch{return true}},restarting:()=>!!gwRestarting,restartEngine:why=>restartLater(why),
- // the agent's own screen Chrome keeps its 2 newest tabs (repeats of one page go first)
- closeTabs:async a=>{const l=(await readFile(path.join(homedir(),'.aqeelos-agent-ports'),'utf8').catch(()=>'')).split('\n').map(x=>x.trim().split(' ')).find(x=>x[0]===a&&/^\d+$/.test(x[2]||''));if(!l)return 0;
-  const cdp=(q,m='GET')=>fetch('http://127.0.0.1:'+l[2]+q,{method:m,headers:{'x-aqeel-poll':'1'},signal:AbortSignal.timeout(8000)}).then(r=>r.ok?r.json().catch(()=>({})):null).catch(()=>null);
-  const list=await cdp('/json/list');if(!Array.isArray(list))return 0;let n=0;for(const id of planExcess(list,{max:2,keepNewest:1}).close)if(await cdp('/json/close/'+encodeURIComponent(id)))n++;return n},
+ // the agent's own screen Chrome keeps its 2 newest tabs, and those that hold something (tab-limit.mjs)
+ closeTabs:a=>tabLimit.trim(a,{max:2,newest:1,reason:'memory'}),
  tell:async text=>{noteSys('memory',text.split('\n')[0]);await ownerSend(text,'telegram')}});
 if(LIVE_APP){setTimeout(()=>memWatch.tick().catch(e=>console.warn('memory watch',e.message)),90e3).unref();setInterval(()=>memWatch.tick().catch(e=>console.warn('memory watch',e.message)),120e3).unref()}
 // 7 Nov 2026: Health tells nobody; the agent fixes its own problem first (healthFix), then it is filed for the fixer (issues.mjs)
@@ -1886,6 +1888,17 @@ async function telegramChat(agent,chatId){const k=agent+'|'+chatId,c=chatSeen.ge
  if(chatSeen.size>1000)chatSeen.delete(chatSeen.keys().next().value);chatSeen.set(k,{at:Date.now(),v});return v}
 const agentLive=createAgentLive({HERMES_HOME,DATA,chatInfo:(a,pf,id)=>pf==='telegram'?telegramChat(a,id):null,
  topicName:async(a,chatId,thread)=>{const g=await teamGroups.get(a).catch(()=>null);if(!g||String(g.chatId)!==String(chatId))return null;const r=Object.entries(g.topics||{}).find(([,v])=>String(v)===String(thread));return r?pretty0(r[0])+' (topic '+thread+')':null},listAgents:()=>listAgents(),readConfig,setKey,pick,capabilities:a=>versions.capabilities(a),policy:()=>issues.policy(),nameOf:a=>NAMES[a]||a,engineDir:path.join(here,'..','engine','aqeelos-live'),teamEmpty:pf=>bottlenecks.event('channel','Nobody is on the team list','Messages come in on '+pf+' but System › Teams names no owner or member, so agents treat every sender as unverified. Add the people with their '+pf+' accounts.',{topic:'team-empty'})});
+// who is reading a chat, and what of an agent's past chats they may see; one person across apps by a one-time code (reader.mjs)
+const reader=createReader({DATA,users,MAIN:agentAccess.MAIN,policy:()=>issues.policy(),addAccount:(who,pf,id)=>teamSettings.addAccount(who,pf,id),levelOn:(a,b)=>agentAccess.levelOn(a,b),agents:()=>listAllProfiles(),seeAll:()=>installSettings().supervision===true,
+ roomPeople:createRoomPeople({HERMES_HOME,homes:()=>agentLive.homes(),policy:()=>issues.policy()}),
+ notify:({owner,name,platform,tail})=>ownerSend((owner?'Your':name+'’s')+' '+(platform==='whatsapp'?'WhatsApp':platform==='slack'?'Slack':'Telegram')+' account ending in '+tail+' is linked now, with a one-time code. If this was not '+(owner?'you':'them')+', remove it under System › Teams.')});
+// the main agent hands a task to another agent and gets the answer back (ask-agent.mjs); one that took long goes to the chat it was asked in
+const askAgent=createAskAgent({DATA,reader,nameOf:async a=>NAMES[a]||await displayName(a),own:(sid,uid)=>users.own(sid,{id:uid}),
+ turn:async(a,sid,text,uid)=>{const r=await fetch(GATE.origin+(a!=='default'?'/p/'+encodeURIComponent(a):'')+'/v1/chat/completions',{method:'POST',headers:{authorization:'Bearer '+API_KEY,'content-type':'application/json','x-hermes-session-id':sid},signal:AbortSignal.timeout(1800000),...slowFetch(),
+   body:JSON.stringify({model:await turnModel(uid?users.byId(uid):null,a),stream:false,messages:[{role:'user',content:text}]})}),j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(j.error?.message||j.error||'it did not answer ('+r.status+')');return j.choices?.[0]?.message?.content||''},
+ deliver:async({agent,chat,uid,name,text})=>{if(['telegram','whatsapp','slack','discord'].includes(chat.source))return void await relay.send({owner:agent,platform:chat.source,chat:chat.chat_id+(chat.source==='telegram'&&chat.thread_id?':'+chat.thread_id:''),text,from:agent,by:'agent'});
+  if(uid)await news.add({aud:'u:'+uid,group:'handover|'+chat.id,icon:'bell',title:name+' answered',text:text.slice(0,600),go:'/chat/'+agent,label:'Chat'})}});
 // shipped engine plugins stay current in every home; the engine reloads after an update (plugin-sync.mjs)
 const pluginSync=createPluginSync({DATA,engineDir:path.join(root,'engine'),readConfig,pick,restartLater,isTest:isTestAgent,nameOf:agentName,enginePid:gatewayPid,bottlenecks});
 if(LIVE_APP){const liveInstall=()=>agentLive.install().then(async c0=>{const c=[];for(const a of c0)if(!await isTestAgent(typeof a==='string'?a:a?.agent||'').catch(()=>false))c.push(a);if(c.length)agentReload.plugins(c.map(a=>typeof a==='string'?a:a?.agent).filter(Boolean),'aqeelos-live plugin installed').catch(()=>{})}).catch(e=>{console.warn('agent-live install',e.message);throw e});
@@ -2345,7 +2358,7 @@ const accessRoutes=createAccessRoutes({access,accessAsk,agentAccess,bottlenecks,
 const mcpSecretsRoutes=createMcpSecretsRoutes({access,browserAsks,browserCardSeen,channelList,displayName,freshSignins,HERMES_HOME,listAgents,localBrowser,MCP_OAUTH_BASE,memberSecretName,NAMES,optins,ownsAgent,readBody,saveSecret,screens,secretAsks,secretDir,secretHow,security,send,sharing,signinsAt:()=>signinsAt,signinsDue,slackClientFor,startSignin,users,whyOf});
 const schedulesRoutes=createSchedulesRoutes({designGuard,postingLimits,readBody,relay,schedules,send,users});
 const identitiesRoutes=createIdentitiesRoutes({accountsApi,billion,builtins,channels,connect,DASH,DASH_TOKEN,DATA,designGuard,displayName,explain,graphify,HERMES_HOME,keysId,labels,listAgents,listAllProfiles,NAMES,okProfile,ownsAgent,pausedLoad,platCache,readBody,readIds,reconnectOne,restartGateway,runGates,security,send,setChannelOn,setDisplayName,starters,usage,users,waitingNow,withIds,writeIds});
-const hooksRoutes=createHooksRoutes({agentAccess,agentLive,customerTools:()=>customerTools,designGuard,groupReplies:createGroupReplies({readConfig,setKey,versions,restartNow:why=>restartGateway(why,{wait:true}),pid:gatewayPid,python:enginePython,mirror:teamPost.mirror,nameOf:a=>NAMES[a]||a}),HOOKS,issues,kirimdev,paymentCallbacks,pressKey,proxy,readBody,readRaw,send,smokeWatch,teamView,tebar,versions,WA_CLOUD});
+const hooksRoutes=createHooksRoutes({askAgent,reader,agentAccess,agentLive,customerTools:()=>customerTools,designGuard,groupReplies:createGroupReplies({readConfig,setKey,versions,restartNow:why=>restartGateway(why,{wait:true}),pid:gatewayPid,python:enginePython,mirror:teamPost.mirror,nameOf:a=>NAMES[a]||a}),HOOKS,issues,kirimdev,paymentCallbacks,pressKey,proxy,readBody,readRaw,send,smokeWatch,teamView,tebar,versions,WA_CLOUD});
 const oauthCallbackRoutes=createOAuthCallbackRoutes({DASH,DASH_TOKEN,esc,gconnect,googleConnected,HERMES_HOME,listAllProfiles,msconnect,NAMES,PUBLIC_URL,security,sharing,signinFlows:()=>signinFlows,writeAgentContext});
 const boxRoutes=createBoxRoutes({agentLive,agentOps,codeBridge,eventHooks,fixerSandbox,googleFiles,kirimdev,postingLimits,readBody,relayKeys,runGates,selfRuns,send,sign,srBox,srDur,srEligible,users});
 const restartRoutes=createRestartRoutes({users,send,readBody,agentNames,backups:{busy:()=>backups.busy()},agentReload,waitingNow:()=>waitingNow(),restartGateway});
