@@ -118,3 +118,17 @@ test('a note about the customer or the chat, instead of a message to them, never
   'Thank you! Your order ships tomorrow and we will send the tracking number here.','He said the package arrived? Great to hear kak.',
   'Kakak tidak perlu bayar ongkir ya.','Untuk dosis tetap ikuti arahan tim kami ya kak.','Siap kak, chat ini tetap terbuka kalau ada pertanyaan ya.'])
   assert.deepEqual(leaks(t,CTX).map(x=>x.why),[],t)});
+test('a map link the customer sent is their own address, also with a delivery note beside it; a map link from elsewhere is still stopped (i3cbded1a)',()=>{
+ const own={...OWN,text:OWN.text+'\nCUSTOMER: https://maps.app.goo.gl/AbCdEf12345?g_st=iw\nCUSTOMER: Stay nya disini kak'};
+ const form='Nama: Rania Putri\nAlamat: https://maps.app.goo.gl/AbCdEf12345?g_st=iw (diambil di parkiran motor area bandara, tanggal 30 Desember jam 3-6 sore)\nVoucher Code:\n\nOrder:\n• 1x Retatrutide 10mg';
+ assert.deepEqual(foreign(form,own),[],form);
+ assert.ok(foreign('Alamat: https://maps.app.goo.gl/ZzYyXx99887 (kirim ke sini ya kak)',own).some(x=>/address/.test(x.why)))});
+test('the customer\'s own map link excuses only that place: another place on the same map site, or a street that is not theirs beside it, is still stopped',()=>{
+ const own={...OWN,text:OWN.text+'\nCUSTOMER: https://www.google.com/maps?q=-7.1111,110.2222&entry=gps\nCUSTOMER: https://maps.app.goo.gl/AbCdEf12345'};
+ const stopped=t=>foreign(t,own).some(x=>/address/.test(x.why));
+ assert.ok(!stopped('Alamat: https://www.google.com/maps?q=-7.1111,110.2222 (titip satpam ya kak)'),'the same place, without what the phone added');
+ assert.ok(!stopped('Alamat: https://maps.app.goo.gl/AbCdEf12345 Jl. Kenanga 7 No. 12, Sleman'),'their own street beside it');
+ assert.ok(stopped('Alamat: https://www.google.com/maps?q=-7.9999,110.8888 (titip satpam ya kak)'),'another place after the "?"');
+ assert.ok(stopped('Alamat: https://maps.app.goo.gl/AbCdEf12345 Jl. Melati Raya No. 88, Bandung'),'another person\'s street beside the own link');
+ assert.ok(stopped('Alamat: https://maps.app.goo.gl/AbCdEf (dekat gerbang utama)'),'only the start of the link is the same');
+ assert.ok(stopped('Alamat: https://maps.app.goo.gl/ (dekat gerbang utama ya)'),'a bare site address names no place')});

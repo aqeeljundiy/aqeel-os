@@ -1,7 +1,7 @@
 // Tests for agent health and alerts (app/agent-health.mjs). Run: node --test scripts/agent-health.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {alertKey,alertable,dropStats,dropProblem,scheduleProblems,memberProblem,alertPlan,alertText,overview,createAgentHealth,duplicateProcesses} from '../app/agent-health.mjs';
@@ -259,3 +259,13 @@ test('the agent\'s own fix run gets the Health item\'s detail, not only its titl
  await mk().problem('pixel','chatreview','Pixel\'s chats yesterday: 1 unhappy',{topic:'chatreview',fix:'Open it with my_flagged_chat: c0123456789 (unhappy, telegram).'});
  await mk().tick();const f=path.join(DATA,'agent-health.json'),st=JSON.parse(await readFile(f,'utf8'));for(const k in st.seen)st.seen[k]-=4*60e3;await writeFile(f,JSON.stringify(st));
  await mk().tick();assert.equal(asked.length,1);assert.equal(asked[0][0],'pixel');assert.match(asked[0][1].detail||'',/my_flagged_chat: c0123456789/)});
+// 26 Dec 2026 (P&P): six agents a person had paused were reported as "Schedules stopped running" 15 minutes later, one by one.
+test('a paused agent runs no schedules on purpose: nothing is reported, one reported before the pause goes away, and it counts again once started',async()=>{
+ const DATA=await mkdtemp(path.join(tmpdir(),'health-')),HOME=path.join(DATA,'hermes'),dir=path.join(HOME,'profiles','pixel');await mkdir(path.join(dir,'cron'),{recursive:true});await mkdir(path.join(HOME,'logs'),{recursive:true});
+ await writeFile(path.join(dir,'cron','ticker_last_success'),String((Date.now()-60*60e3)/1000));
+ const bn=createBottlenecks({DATA,dash:async()=>[],listAgents:async()=>[],names:a=>a});
+ const h=createAgentHealth({DATA,HERMES_HOME:HOME,bottlenecks:bn,python:async()=>null,link:'L',listAgents:async()=>['default','pixel'],nameOf:a=>a,fileIssue:async()=>({issue:{id:'i1'}}),healthGone:async()=>{},engineUp:async()=>true,botToken:async()=>null,items:()=>bn.list({admin:true,mayUse:()=>true})});
+ const kinds=async()=>{await h.tick();return (await h.view()).agents.find(r=>r.agent==='pixel').problems.map(x=>x.kind)};
+ assert.deepEqual(await kinds(),['stopped'],'running, but its schedules are not');
+ await writeFile(path.join(dir,'gateway.parked'),'');assert.deepEqual(await kinds(),[],'paused by a person');
+ await rm(path.join(dir,'gateway.parked'));assert.deepEqual(await kinds(),['stopped'],'started again')});

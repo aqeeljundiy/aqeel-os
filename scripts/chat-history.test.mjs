@@ -45,3 +45,6 @@ test('mask: forms, numbers, e-mail, street addresses and names go; prices, doses
 test('the pure searches: an inbound match gives the answers that follow it; only the asked conversation is "mine"',()=>{const msgs=parseLines(FILE);
  const a=searchAnswers(msgs,'cartridge');assert.equal(a.hits.length,1);assert.ok(!('context' in a.hits[0]));
  assert.equal(searchMine(msgs,'pen','cnv_mine').hits.length,2);assert.equal(searchMine(msgs,'pen','cnv_other').hits.length,0);assert.equal(searchMine(msgs,'x','nope').none,true)});
+test('mine: the text of one customer\'s own chat for the exit guard, and nothing without a conversation or from another chat',async()=>{const h=await make();
+ const t=await h.mine('a1','cnv_mine');assert.match(t,/Jl\. Kenanga 7/);assert.match(t,/Pen bisa dipakai ulang/);for(const p of PRIVATE)assert.doesNotMatch(t,p);
+ assert.equal(await h.mine('a1',''),'');assert.equal(await h.mine('a1','cnv_nobody'),'');assert.equal(await h.mine('other-agent','cnv_mine'),'','another line\'s agent')});
