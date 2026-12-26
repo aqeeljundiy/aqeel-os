@@ -404,8 +404,13 @@ export async function render(A, r, el) {
   drawHead();
   if (!cur().rows || Date.now() - cur().at > 5000) loadList(); else setTimeout(() => loadList(), 400);
 
-  return () => {
-    clearInterval(tick); clearInterval(steps); clearTimeout(S.lt); chat && chat.leave(); screenContext(null); setTimeout(() => A.netCheck?.(), 0);
+  // the page is drawn for the width it opens in: a turned tablet or a resized window kept the phone's bar beside the wide one.
+  // What you typed is kept per chat, so drawing it again loses nothing
+  const mq = matchMedia('(max-width: 640px)'), turned = () => { if (r.alive()) A.redraw(); }; mq.addEventListener('change', turned);
+
+  return late => {
+    mq.removeEventListener('change', turned);
+    clearInterval(tick); clearInterval(steps); clearTimeout(S.lt); chat && chat.leave(); if (late) return; screenContext(null); setTimeout(() => A.netCheck?.(), 0);
     A.commands = (A.commands || []).filter(c => c !== useMine);
     const cr = document.querySelector('#crumb'); if (cr) { cr.onclick = null; cr.removeAttribute('title'); }
     // a hop to another chat keeps the layout; leaving Chat drops it only when the next page clears this one (app.js swapNow)

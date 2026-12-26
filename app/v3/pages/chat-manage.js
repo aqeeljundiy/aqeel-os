@@ -251,5 +251,5 @@ export async function renderManage(A, r, el, actions) {
     }, { label: 'Delete old chats' });
   }
   await load(false);
-  return () => { el.removeEventListener('click', onClick); el.removeEventListener('input', onInput); el.removeEventListener('keydown', onKey); bar.removeEventListener('click', onBar); A.closeDrawer(); };
+  return late => { el.removeEventListener('click', onClick); el.removeEventListener('input', onInput); el.removeEventListener('keydown', onKey); bar.removeEventListener('click', onBar); if (!late) A.closeDrawer(); };
 }
