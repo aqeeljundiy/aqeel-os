@@ -1,5 +1,6 @@
 # Tests for engine/aqeelos-memory: who may see which past chat (every pair of reader and room), the note, the notes about the owner,
 # the one-time code. All people, rooms and chats here are made up. Run: python3 scripts/memory-recall.test.py
+import dataclasses
 import json
 import os
 import pathlib
@@ -199,6 +200,83 @@ def tool(root):
     return m
 
 
+# the newer engine (from November 2026): the store is three parts, its rows are objects, and opening another agent's store takes a second value
+@dataclasses.dataclass(frozen=True)
+class Browse:
+    limit: int = 20
+    exclude_sources: tuple = ()
+    timeout_seconds: float = 3.0
+    candidate_limit: int = None
+    lineage_limit: int = None
+
+
+class NewStore:
+    def __init__(self, path):
+        db, row = Store(path), lambda r, **k: types.SimpleNamespace(**{**r, **k})
+        view = lambda sid: types.SimpleNamespace(window=tuple(row(m) for m in db.get_messages(sid)), before=0, after=0)
+
+        def hits(*, query, fields=None, sort=None, **k):
+            assert fields is None or "session_id" in fields
+            return tuple(row(r) for r in db.search_messages(query=query, **k))
+
+        def place(mid):
+            r = db._conn.execute("SELECT session_id FROM messages WHERE id = ?", (mid,)).fetchone()
+            return types.SimpleNamespace(session_id=r["session_id"], visibility="active") if r else None
+
+        def recent(q):
+            assert isinstance(q, Browse) and q.candidate_limit is None
+            return tuple(row(r, session_id=r["id"]) for r in db.list_recent_sessions_bounded(limit=q.limit))
+        one = lambda sid: (lambda r: types.SimpleNamespace(**r, session_id=sid) if r else None)(db.get_session(sid))
+        self.sessions = types.SimpleNamespace(get=one, resolve_by_title=db.resolve_session_by_title, list_recent_sessions=recent)
+        self.messages = types.SimpleNamespace(read_transcript=lambda sid: view(sid).window, read_around=lambda sid, mid, window=5: view(sid),
+                                              read_anchored_view=lambda sid, mid, window=5, bookend=3: view(sid), message_storage_state=place)
+        self.search = types.SimpleNamespace(search_messages=hits, search_index_rebuild_status=lambda: None)
+
+
+def new_tool(root):
+    m = types.ModuleType("tools.session_search_tool")
+
+    def _resolve_profile_db(profile, handles):
+        if not str(profile or "").strip():
+            return None
+        handles.append(profile)
+        return NewStore(pathlib.Path(root) / "profiles" / profile.strip().lower() / "state.db")
+    m._resolve_profile_db = _resolve_profile_db
+
+    def session_search(query="", role_filter=None, limit=3, db=None, current_session_id=None, session_id=None, around_message_id=None, window=5, sort=None,
+                       profile=None, detail="adaptive", after=None, before=None, exclude_session_ids=None, persistence=None):
+        if isinstance(session_id, str) and "/" in session_id:
+            p, _, rest = session_id.partition("/")
+            if rest:
+                session_id, profile = rest, profile or p
+        p = m._resolve_profile_db(profile, []) or persistence or NewStore(pathlib.Path(root) / "state.db")
+        session_id = session_id if str(session_id or "").strip() else None
+        said = lambda rows: [x.content for x in rows]
+        if session_id and around_message_id is not None:
+            state = p.messages.message_storage_state(around_message_id)
+            w = p.messages.read_around(session_id, around_message_id).window if p.sessions.get(session_id) else ()
+            if not w and state:
+                w = p.messages.read_around(state.session_id, around_message_id).window
+            return json.dumps({"success": bool(w), "messages": said(w)})
+        if session_id:
+            if not p.sessions.get(session_id):
+                return json.dumps({"success": False, "error": "session_id not found"})
+            return json.dumps({"success": True, "messages": said(p.messages.read_transcript(session_id))})
+        if not query:
+            return json.dumps({"success": True, "results": [{"session_id": s.session_id, "title": s.title} for s in p.sessions.list_recent_sessions(Browse(limit=50))]})
+        out = [{"session_id": r.session_id, "snippet": p.messages.read_anchored_view(r.session_id, r.id).window[0].content}
+               for r in p.search.search_messages(query=query, exclude_sources=["subagent", "tool"], limit=300, fields=("id", "snippet", "session_id"))]
+        t = p.sessions.resolve_by_title(query)
+        if t:
+            out.insert(0, {"session_id": t, "snippet": "title " + query})
+        return json.dumps({"success": True, "results": out})
+    m.session_search = session_search
+    return m
+
+
+NEWER = False
+
+
 def setup(monkey=True):
     root = pathlib.Path(tempfile.mkdtemp())
     make(root)
@@ -211,8 +289,8 @@ def setup(monkey=True):
     mem._home = lambda: root
     mem._cache.clear()
     mem._post = fake_post
-    mem._open_store = Store
-    m = tool(root)
+    mem._open_store = lambda path, newer: (NewStore(path) if newer else Store(path), lambda: None)
+    m = (new_tool if NEWER else tool)(root)
     assert mem.install_search(m)
     return root, m
 
@@ -265,6 +343,32 @@ def test_every_reader_and_room():
                 assert got <= may, (me, way, sid, "leaked", sorted(got - may))
 
 
+def test_each_part_of_the_newer_store_keeps_the_rule():
+    """The search tool asks for the chat first, so a hole in one part would not show there: every part is tried alone."""
+    root, _ = setup()
+    shut, mine = (mem.ScopedStore(NewStore(root / "state.db"), ok) for ok in (lambda sid: False, lambda sid: sid == "tg-bo"))
+    n = [c[0] for c in CHATS].index("tg-bo") + 1
+    calls = {
+        "get": lambda s: s.sessions.get("tg-bo"), "title": lambda s: s.sessions.resolve_by_title("About " + WORD["tg-bo"]),
+        "recent": lambda s: s.sessions.list_recent_sessions(Browse()), "read": lambda s: s.messages.read_transcript("tg-bo"),
+        "around": lambda s: s.messages.read_around("tg-bo", n, window=5).window, "view": lambda s: s.messages.read_anchored_view("tg-bo", n, window=5, bookend=3).window,
+        "place": lambda s: s.messages.message_storage_state(n), "hits": lambda s: s.search.search_messages(query="plan", limit=5, fields=("id", "session_id")),
+    }
+    for name, call in calls.items():
+        try:
+            got = call(shut)
+        except LookupError:
+            got = None
+        assert not got, (name, "is open")
+        assert call(mine), (name, "hides what is allowed")
+    for part, ask in ((shut, "admin"), (shut.sessions, "delete"), (shut.messages, "read_conversation"), (shut.search, "raw")):
+        try:
+            getattr(part, ask)
+        except AttributeError:
+            continue
+        raise AssertionError(ask + " goes past the rule")
+
+
 def test_groups_say_why_less_is_found():
     _, m = setup()
     assert "Others read this chat" in m.session_search(query="plan", current_session_id="grp-other")
@@ -298,15 +402,16 @@ def test_an_agent_name_inside_a_link_opens_nothing():
                 assert seen(out) - {"helper"} <= may, (me, link, more, sorted(seen(out) - may))
     # the second lock: whatever name reaches the engine, it is the one aqeelOS was asked about, or nothing opens
     mem._now_reading.agent = "sales"
-    assert m._resolve_profile_db("Sales")
+    more = ([],) if NEWER else ()
+    assert m._resolve_profile_db("Sales", *more)
     for name in ("private", "default"):
         try:
-            m._resolve_profile_db(name)
+            m._resolve_profile_db(name, *more)
         except ValueError:
             continue
         raise AssertionError(name + " was opened unasked")
     mem._now_reading.agent = ""
-    assert m._resolve_profile_db(None) is None
+    assert m._resolve_profile_db(None, *more) is None
 
 
 def test_a_group_that_was_private_is_asked_again():
@@ -660,14 +765,16 @@ def test_ask_agent_sends_the_chat_not_a_claim():
 
 if __name__ == "__main__":
     fails = 0
-    for name, fn in list(globals().items()):
-        if name.startswith("test_") and callable(fn):
+    tests = [(name, fn) for name, fn in list(globals().items()) if name.startswith("test_") and callable(fn) and os.environ.get("MEM_ONLY", "") in ("", name)]
+    for newer in (False, True):  # everything on the search of both engines we run
+        NEWER = newer
+        for name, fn in tests:
             try:
                 fn()
             except Exception as e:
                 fails += 1
                 import traceback
-                print("FAIL", name, repr(e)[:600])
+                print("FAIL", name, "(newer engine)" if newer else "", repr(e)[:600])
                 if not isinstance(e, AssertionError):
                     traceback.print_exc()
     print("ok" if not fails else str(fails) + " failed")

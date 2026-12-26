@@ -17,6 +17,7 @@ the other places, and keeps it from telling the wrong people. Installed by aqeel
 Who is reading is decided by aqeelOS on this box (app/reader.mjs) from the engine's own record of the chat, never by the model.
 aqeelOS not answering means less is shown (this chat only), never more; it never stops an agent answering.
 """
+import dataclasses
 import functools
 import importlib
 import importlib.abc
@@ -247,6 +248,67 @@ class _Rows:
         return self._r
 
 
+class ScopedStore:
+    """The same rule for the newer engine (from November 2026), whose search reads a store made of three parts. As above: only what the
+    search tool calls is offered, anything else fails."""
+
+    def __init__(self, store, ok, sources=None):
+        self.sessions, self.messages, self.search = _Chats(store, ok), _Messages(store, ok), _Hits(store, ok, sources)
+
+
+class _Part:
+    def __init__(self, store, ok, sources=None):
+        self._s, self._ok_, self._sources_ = store, ok, sources
+
+    def _mine(self, sid):
+        if not self._ok_(sid):
+            raise LookupError("This chat is not open to this search.")
+
+
+class _Chats(_Part):
+    def get(self, sid):
+        return self._s.sessions.get(sid) if self._ok_(sid) else None
+
+    def resolve_by_title(self, title):
+        sid = self._s.sessions.resolve_by_title(title)
+        return sid if sid and self._ok_(sid) else None
+
+    def list_recent_sessions(self, q):
+        q = dataclasses.replace(q, limit=max(q.limit, 300), candidate_limit=None, lineage_limit=None)
+        return tuple(r for r in self._s.sessions.list_recent_sessions(q) if self._ok_(r.session_id))
+
+
+class _Messages(_Part):
+    def read_transcript(self, sid, *a, **k):
+        self._mine(sid)
+        return self._s.messages.read_transcript(sid, *a, **k)
+
+    def read_around(self, sid, *a, **k):
+        self._mine(sid)
+        return self._s.messages.read_around(sid, *a, **k)
+
+    def read_anchored_view(self, sid, *a, **k):
+        self._mine(sid)
+        return self._s.messages.read_anchored_view(sid, *a, **k)
+
+    def message_storage_state(self, message_id):
+        state = self._s.messages.message_storage_state(message_id)
+        return state if state is not None and self._ok_(state.session_id) else None
+
+
+class _Hits(_Part):
+    def search_messages(self, **k):
+        k["limit"] = max(int(k.get("limit") or 20) * 8, 2000)
+        if self._sources_:
+            k["source_filter"] = list(self._sources_)
+        if k.get("fields") is not None:
+            k["fields"] = {*k["fields"], "session_id"}  # without it nobody could say whose chat a hit is
+        return tuple(r for r in self._s.search.search_messages(**k) if self._ok_(r.session_id))
+
+    def search_index_rebuild_status(self):
+        return self._s.search.search_index_rebuild_status()
+
+
 def checker(db_path, reader, here, same_agent=True):
     """ok(session id) for one search, remembering what it looked up."""
     known = {}
@@ -329,9 +391,15 @@ def _names(value):
     return v.split("--")[0].lower() if v else ""
 
 
-def _open_store(db_path):
+def _open_store(db_path, newer):
+    """This agent's own store, only for reading -> (store, how to close it)."""
+    if newer:
+        from persistence_assembly import open_persistence_reader
+        door = open_persistence_reader(db_path)
+        return door.__enter__(), lambda: door.__exit__(None, None, None)
     from hermes_state import SessionDB
-    return SessionDB(db_path=db_path, read_only=True)
+    db = SessionDB(db_path=db_path, read_only=True)
+    return db, db.close
 
 
 def gated_search(orig, module, *a, **k):
@@ -378,22 +446,24 @@ def gated_search(orig, module, *a, **k):
     if whole:
         return _search(orig, args)
     ok = checker(db_path, reader, here, same_agent=not other)
+    newer = "persistence" in inspect.signature(orig).parameters
+    slot, shown = ("persistence", ScopedStore) if newer else ("db", Scoped)
     if other:
-        _now_reading.wrap = lambda db: Scoped(db, ok)
+        _now_reading.wrap = lambda db: shown(db, ok)
         try:
             return _search(orig, args)
         finally:
             _now_reading.wrap = None
-    db, own = args.get("db"), None
+    db, close = args.get(slot), None
     if db is None or type(db).__name__ == "RuntimeSessionStore":
-        db = own = _open_store(db_path)
+        db, close = _open_store(db_path, newer)
     only_room = reader["room"] != "private" or reader["kind"] == "unknown"
     try:
-        out = _search(orig, {**args, "db": Scoped(db, ok, [here["source"]] if only_room and here and here["source"] else None)})
+        out = _search(orig, {**args, slot: shown(db, ok, [here["source"]] if only_room and here and here["source"] else None)})
     finally:
-        if own is not None:
+        if close is not None:
             try:
-                own.close()
+                close()
             except Exception:
                 pass
     return _with(out, note=ONLY_HERE if reader["room"] != "private" else ONLY_ROOM) if only_room else out
@@ -433,10 +503,10 @@ def install_search(module) -> bool:
         return False
 
     @functools.wraps(res0)
-    def _resolve_profile_db(profile):
+    def _resolve_profile_db(profile, *rest):  # the newer engine also passes what closes the store afterwards
         if str(profile or "").strip().lower() != getattr(_now_reading, "agent", ""):
             raise ValueError("aqeelOS was not asked about this agent")
-        db, wrap = res0(profile), getattr(_now_reading, "wrap", None)
+        db, wrap = res0(profile, *rest), getattr(_now_reading, "wrap", None)
         return wrap(db) if db is not None and wrap else db
     _resolve_profile_db._aqeelos_orig = res0
     module._resolve_profile_db = _resolve_profile_db

@@ -52,7 +52,7 @@ test('system: keys, health, model pickers, memory providers and Teams ids carry 
   assert.match(help, /\(set\.model && brandLogo\(\[set\.model, set\.provider\], 16, false\)\) \|\| icon\('sparkle'\)/);
   assert.match(help, /const lg = brandLogo\(\[id, p\.slug, p\.name\], 16, false\)/);
   assert.match(mem, /<div class="r">\$\{key \? pic\(key, sub, 32, 'brain'\) : topicPic\('notebook-pen'\)\}/);
-  assert.match(teams, /\[\[tg, 'telegram'\], \[wa, 'whatsapp'\]\]/);
+  assert.match(teams, /\[\[tg, 'telegram'\], \[wa, 'whatsapp'\], \[p\.slack \|\| \[\], 'slack'\]\]/);
   assert.match(teams, /\['Known as', `<span class="sy-ids">\$\{idsHtml\(o\)\}<\/span>`\]/);
   assert.doesNotMatch(teams, /'Telegram ' \+ n/);
   assert.match(read('pages/system.css'), /\.sy-ids \{ display: inline-flex; flex-wrap: wrap;/);
