@@ -3,16 +3,17 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile} from 'node:fs/promises';import {tmpdir} from 'node:os';import path from 'node:path';
 const HOME=await mkdtemp(path.join(tmpdir(),'reader-'));process.env.HOME=HOME;
-const {createReader,createRoomPeople,personBy}=await import('../app/reader.mjs');
+const {createReader,linkTo,personBy}=await import('../app/reader.mjs');
+const {createRoomPeople}=await import('../app/room-people.mjs');
 const {createUsers}=await import('../app/users.mjs');
 const {createTeamSettings,cleanPerson}=await import('../app/team-settings.mjs');
-const POLICY=()=>({owner:{name:'Ana',telegram:['1001']},teams:[{name:'Sales',members:[{name:'Bo',telegram:['1002'],slack:['U0BO00001'],app:['u-bo']},{name:'Cy',telegram:['1003']}]}]});
+const POLICY=()=>({owner:{name:'Ana',telegram:['1001']},teams:[{name:'Sales',members:[{name:'Bo',telegram:['1002'],slack:['U0BO00001'],app:['u-bo']},{name:'Cy',telegram:['1003']}]},{name:'Stock',members:[{name:'Bo',telegram:['1004']}]}]});
 const chat=(source,o={})=>({id:'s1',source,chat_type:'dm',chat_id:'c',user_id:'',chain:['s1'],...o});
 const PEOPLE={owner:{id:'owner',role:'owner',name:'Ana'},'u-bo':{id:'u-bo',role:'member',name:'Bo'},'u-dee':{id:'u-dee',role:'admin',name:'Dee'},'u-off':{id:'u-off',role:'member',name:'Off',disabled:1}};
 const CHATS={'app-ana':'owner','app-bo':'u-bo','app-dee':'u-dee','app-off':'u-off'};
 const users={byId:i=>PEOPLE[i]||null,sessionOwner:i=>CHATS[i]||null,isPrivate:a=>a==='bos-own',lockedByOwner:a=>a==='dees-own',agentOwner:a=>a==='bos-own'?'u-bo':a==='dees-own'?'u-dee':'owner',
  level:(u,a)=>u.role==='owner'||a==='bos-own'&&u.id==='u-bo'?'owner':u.id==='u-bo'&&a==='shop'?'chat':null,readable:(u,{all}={})=>u.role==='owner'?{rest:true,not:all?[]:['app-dee'],mine:[]}:{rest:false,not:[],mine:Object.keys(CHATS).filter(k=>CHATS[k]===u.id)}};
-const make=(o={})=>{let policy=POLICY(),t=1e6;const said=[],r=createReader({users,policy:async()=>policy,addAccount:async(w,pf,id)=>{const x=w?policy.teams[0].members.find(m=>m.name===w):policy.owner;(x[pf]||=[]).push(id)},
+const make=(o={})=>{let policy=POLICY(),t=1e6;const said=[],r=createReader({users,policy:async()=>policy,addAccount:async(w,pf,id)=>linkTo(policy,w,pf,id),
  agents:async()=>['default','shop','bos-own','dees-own','closed'],levelOn:async(a,b)=>b==='closed'?'none':'viewer',log:()=>{},notify:async m=>{said.push(m)},now:()=>t,...o});return {r,said,policy:()=>policy,wait:ms=>{t+=ms}}};
 
 test('who is reading: the app by its record, a channel by the team list, a schedule by nobody',async()=>{const {r}=make();
@@ -26,9 +27,11 @@ test('who is reading: the app by its record, a channel by the team list, a sched
  assert.deepEqual(await kind(chat('telegram',{user_id:'1999'})),['unknown','private']);assert.deepEqual(await kind(chat('telegram',{user_id:''})),['unknown','private']);
  assert.deepEqual(await kind(chat('whatsapp',{user_id:'1001'})),['unknown','private'],'the same number on another app is not the same person');
  assert.deepEqual(await kind(chat('telegram',{user_id:'1001',chat_type:'group'})),['owner','shared'],'the owner in a group: others read along')});
+test('a group conversation on Slack is no private chat, though Slack calls it a direct message',async()=>{const s=chat_id=>chat('slack',{user_id:'U0BO00001',chat_id});
+ for(const [id,room] of [['D0001','private'],['G0001','shared'],['C0001','shared']]){const {r}=make();assert.equal((await r.view('default',s(id))).room,room,id);assert.equal(!!(await r.startLink('default',s(id))).code,room==='private','a code there: '+id)}});
 test('what goes to the plugin has no policy, and other names only for the owner in private',async()=>{const v=await make().r.view('default',chat('telegram',{user_id:'1002'}));
- assert.deepEqual(v,{kind:'member',room:'private',name:'Bo',ids:{telegram:['1002'],slack:['U0BO00001']},web:{rest:false,not:[],mine:['app-bo']},listed:true});
- const o=await make().r.view('default',chat('telegram',{user_id:'1001'}));assert.deepEqual(o.team,{telegram:{1002:'Bo',1003:'Cy'},slack:{U0BO00001:'Bo'}},'the owner may know who wrote');
+ assert.deepEqual(v,{kind:'member',room:'private',name:'Bo',ids:{telegram:['1002'],slack:['U0BO00001']},web:{rest:false,not:[],mine:['app-bo']}});
+ const o=await make().r.view('default',chat('telegram',{user_id:'1001'}));assert.deepEqual(o.team,{telegram:{1002:'Bo',1003:'Cy',1004:'Bo'},slack:{U0BO00001:'Bo'}},'the owner may know who wrote');
  assert.equal((await make().r.view('default',chat('telegram',{user_id:'1001',chat_type:'group'}))).team,undefined,'not in a group')});
 test('the owner does not see another admin\'s chats unless Team view is on',async()=>{
  assert.deepEqual((await make().r.view('default',chat('telegram',{user_id:'1001'}))).web,{rest:true,not:['app-dee'],mine:[]});
@@ -58,6 +61,13 @@ test('no code for a stranger, in a group or for another agent; an old one is ref
  const go=(agent,code,sender='628000000002@s.whatsapp.net',platform='whatsapp')=>r.redeem(agent,{platform,sender,code});
  assert.ok((await go('default',a)).error,'a new code replaces the old one');assert.ok((await go('shop',b)).error);assert.ok((await go('default',b,'x','email')).error);assert.ok((await go('default',b,'')).error);
  wait(10*60e3+1);assert.ok((await go('default',b)).error,'too old');assert.equal(policy().owner.whatsapp,undefined)});
+test('two people with the same name in two teams stay two people',async()=>{const {r,policy}=make();   // the Bo of the second team asks
+ const {code}=await r.startLink('default',chat('telegram',{user_id:'1004'}));assert.equal((await r.redeem('default',{platform:'whatsapp',sender:'628000000004',code})).ok,true);
+ assert.deepEqual(policy().teams.map(t=>t.members[0].whatsapp),[undefined,['628000000004']]);assert.deepEqual((await r.view('default',chat('whatsapp',{user_id:'628000000004'}))).ids.telegram,['1004'])});
+test('one code links one account, also when two send it in the same moment; what cannot be saved is said',async()=>{const {r,policy}=make();
+ const {code}=await r.startLink('default',chat('telegram',{user_id:'1001'})),two=await Promise.all(['628000000005','628000000006'].map(sender=>r.redeem('default',{platform:'whatsapp',sender,code})));
+ assert.deepEqual(two.map(x=>!!x.ok),[true,false]);assert.deepEqual(policy().owner.whatsapp,['628000000005']);
+ const b=make({addAccount:async()=>{throw Error('disk')}}).r,c=await b.startLink('default',chat('telegram',{user_id:'1001'})),x=await b.redeem('default',{platform:'whatsapp',sender:'628000000005',code:c.code});assert.match(x.error,/could not be saved/);assert.doesNotMatch(x.error,/disk/)});
 test('five wrong codes and the account waits; an account of somebody else is never taken over',async()=>{const {r,wait,policy}=make();
  const c=(await r.startLink('default',chat('telegram',{user_id:'1001'}))).code,s={platform:'whatsapp',sender:'628000000003@s.whatsapp.net'};
  for(let i=0;i<5;i++)assert.match((await r.redeem('default',{...s,code:'1000000'+i})).error,/not valid/);
@@ -66,15 +76,24 @@ test('five wrong codes and the account waits; an account of somebody else is nev
  wait(10*60e3+1);const d=(await r.startLink('default',chat('telegram',{user_id:'1002'}))).code;assert.deepEqual(await r.redeem('default',{...s,code:d}),{ok:true,name:'Bo',owner:false});
  assert.deepEqual(policy().teams[0].members[0].whatsapp,['628000000003']);assert.equal(personBy(policy(),'whatsapp','628000000003@s.whatsapp.net').name,'Bo')});
 
-test('who is in a Telegram group is counted, never guessed',async()=>{
- const T={default:'50:a',shop:'51:b'},room=async(count,inside,o={})=>{let calls=0;const f=createRoomPeople({botTokens:async()=>T,policy:async()=>POLICY(),
-  call:async(tok,m,b)=>{calls++;return m==='getChatMemberCount'?(count==null?null:{ok:true,result:count}):{ok:true,result:{status:inside.includes(b.user_id)?'member':'left',...o}}}});
-  const v=await f('default','telegram','-100500');await f('default','telegram','-100500');return [v,calls]};
- assert.equal((await room(2,[50,1001]))[0],'owner');assert.equal((await room(3,[50,51,1001]))[0],'owner','another agent of this box');
- assert.equal((await room(3,[50,1001]))[0],'shared','one person nobody knows');assert.equal((await room(3,[50,1001,1002]))[0],'team');assert.equal((await room(5,[50,1001,1002,1003]))[0],'shared');
- assert.equal((await room(2,[50,1002]))[0],'shared','the owner is not in it');assert.equal((await room(null,[50,1001]))[0],'shared','Telegram did not answer');
- const [,n]=await room(2,[50,1001]),[,again]=await room(2,[50,1001]);assert.equal(n,again);assert.equal(n,4,'the second look comes from memory: one count, two bots, the owner');
- const f=createRoomPeople({botTokens:async()=>T,policy:async()=>POLICY(),call:async()=>{throw Error('x')}});assert.equal(await f('default','telegram','-100500'),'shared');assert.equal(await f('default','whatsapp','1@g.us'),'shared');assert.equal(await f('default','slack','C1'),'team')});
+const TOK=async(a,n)=>n==='SLACK_BOT_TOKEN'?a==='shop'?'':'xs':{default:'50:a',shop:'51:b'}[a]||'',answer=v=>({json:async()=>v});
+test('who is in a Telegram group is counted, never guessed',async()=>{let t=1e6,calls=0,count,inside,o;
+ const f=()=>createRoomPeople({token:TOK,homes:async()=>['default','shop','none'],policy:async()=>POLICY(),now:()=>t,fetchFn:async(url,q)=>{calls++;const b=JSON.parse(q.body);
+  return answer(url.endsWith('getChatMemberCount')?(count==null?null:{ok:true,result:count}):{ok:true,result:{status:inside.includes(b.user_id)?'member':'left',...o}})}});
+ const room=async(n,i,x)=>{[count,inside,o]=[n,i,x];return f()('default','telegram','-100500')};
+ assert.equal(await room(2,[50,1001]),'owner');assert.equal(await room(3,[50,51,1001]),'owner','another agent of this box');
+ assert.equal(await room(3,[50,1001]),'shared','one person nobody knows');assert.equal(await room(3,[50,1001,1002]),'team');assert.equal(await room(5,[50,1001,1002,1003]),'shared');
+ assert.equal(await room(2,[50,1002]),'shared','the owner is not in it');assert.equal(await room(null,[50,1001]),'shared','Telegram did not answer');
+ assert.equal(await room(2,[50,1001],{status:'restricted',is_member:false}),'shared');
+ // one answer needs four calls; the ones of the same moment come from memory, and somebody who joined is seen at the next message
+ [count,inside,o]=[2,[50,1001],{}];const g=f();calls=0;await g('default','telegram','-100500');await g('default','telegram','-100500');assert.equal(calls,4);
+ count=3;t+=6e3;assert.equal(await g('default','telegram','-100500'),'shared','a stranger joined six seconds ago');
+ const bad=createRoomPeople({token:TOK,homes:async()=>['default'],policy:async()=>POLICY(),fetchFn:async()=>{throw Error('x')}});assert.equal(await bad('default','telegram','-100500'),'shared');assert.equal(await bad('default','whatsapp','1@g.us'),'shared');assert.equal(await bad('default','slack','C1'),'shared')});
+test('a Slack channel is the team\'s only when everybody in it is known or a bot, and no other company is in it',async()=>{
+ const room=async({members=['U0BO00001','UBOT'],channel={},agent='default',more=''}={})=>createRoomPeople({token:TOK,policy:async()=>POLICY(),fetchFn:async(url,q)=>{assert.equal(q.headers.authorization,'Bearer xs');
+  const u=new URL(url),m=u.pathname.split('/').pop();return answer(m==='conversations.info'?{ok:true,channel}:m==='conversations.members'?{ok:true,members,response_metadata:{next_cursor:more}}:{ok:true,user:{is_bot:u.searchParams.get('user')==='UBOT'}})}})(agent,'slack','C0001');
+ assert.equal(await room(),'team');assert.equal(await room({members:['U0BO00001','UBOT','UCLIENT']}),'shared','a guest nobody knows');assert.equal(await room({channel:{is_ext_shared:true}}),'shared','a client\'s company');
+ assert.equal(await room({more:'x'}),'shared','too many to check');assert.equal(await room({agent:'shop'}),'shared','no Slack key')});
 
 test('the chats a person may read follow the chat list\'s own rule',async()=>{const U=createUsers(path.join(HOME,'data-readable'),{deliver:async()=>{}},{ownerCheck:()=>false});await U.load();
  const owner=U.byId('owner'),admin={id:'a',role:'admin',name:'A'},m={id:'m',role:'member',name:'M'};await U.own('s-a',admin);await U.own('s-o',owner);await U.own('s-m',m);
@@ -88,5 +107,5 @@ test('the team list keeps Slack and app accounts, also when the Teams page saves
  const T=createTeamSettings({DATA:D,HERMES_HOME:D,listAgents:async()=>[]}),read=async()=>JSON.parse(await readFile(f,'utf8'));
  await T.setTeams({owner:{name:'Ana',telegram:['1001']},teams:[{name:'Sales',agents:[],members:[{name:'Bo',slack:['U0BO00001']}]}]});
  let p=await read();assert.deepEqual(p.owner.slack,['U0ANA0001']);assert.deepEqual(p.teams[0].members[0].slack,['U0BO00001']);
- await T.addAccount(null,'whatsapp','628000000001');await T.addAccount(null,'whatsapp','628000000001');await T.addAccount('Bo','telegram','1002');await assert.rejects(T.addAccount('Nobody','telegram','1'),/not on the team list/);
+ await T.addAccount(null,'whatsapp','628000000001');await T.addAccount(null,'whatsapp','628000000001');await T.addAccount(['slack','U0BO00001'],'telegram','1002');await assert.rejects(T.addAccount(['slack','U0NOBODY1'],'telegram','1'),/not on the team list/);await assert.rejects(T.addAccount(null,'telegram','1002'),/someone else/);
  p=await read();assert.deepEqual(p.owner.whatsapp,['628000000001']);assert.deepEqual(p.teams[0].members[0].telegram,['1002'])});

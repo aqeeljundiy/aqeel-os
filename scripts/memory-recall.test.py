@@ -1,6 +1,5 @@
 # Tests for engine/aqeelos-memory: who may see which past chat (every pair of reader and room), the note, the notes about the owner,
 # the one-time code. All people, rooms and chats here are made up. Run: python3 scripts/memory-recall.test.py
-import importlib.util
 import json
 import os
 import pathlib
@@ -14,14 +13,26 @@ import types
 
 here = pathlib.Path(__file__).resolve().parent
 SRC = str(here.parent / "engine" / "aqeelos-memory" / "__init__.py")
-spec = importlib.util.spec_from_file_location("mem", SRC)
-mem = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mem)
+# memory-recall.test.mjs takes one lock out (MEM_BREAK) to prove that these tests notice it
+BREAK = os.environ.get("MEM_BREAK", "")
+TAKEN_OUT = {
+    "link": (('"/" in sid or not sid.strip()', "False"), ('!= getattr(_now_reading, "agent", "")', "is None")),
+    "second": (('!= getattr(_now_reading, "agent", "")', "is None"),),
+    "slack": ((' and (source != "slack" or str(chat_id or "").startswith("D"))', ""),),
+    "customer": (("any(CUSTOMER in t for t in sets) and not sets & OWN_TOOLS", "False"),),
+    "away": (("return _notes_ok.get(key, stored)", "return True"),),
+    "joined": (("(5 if hit", "(60 if hit"),),
+}
+code = pathlib.Path(SRC).read_text(encoding="utf-8")
+for a, b in TAKEN_OUT.get(BREAK, ()):
+    assert code.count(a) == 1, (BREAK, a)
+    code = code.replace(a, b)
+mem = types.ModuleType("mem")
+mem.__file__ = SRC
+exec(compile(code, SRC, "exec"), mem.__dict__)
 
 import time
 NOW = time.time()
-# memory-recall.test.mjs takes one lock out (MEM_BREAK) to prove that these tests notice it
-BREAK = os.environ.get("MEM_BREAK", "")
 if BREAK in ("rule", "note"):
     mem.may_see = lambda *a, **k: True
 if BREAK == "profile":
@@ -86,7 +97,7 @@ def app(chat, target=""):
         return {"kind": "run", "room": "private", "name": "", "ids": {}, "web": NONE}
     owner = {"kind": "owner", "room": "private", "name": "Ana", "ids": OWNER, "web": WEB_OWNER, "team": {"telegram": {"1002": "Bo"}}}
     bo = {"kind": "member", "room": "private", "name": "Bo", "ids": BO, "web": WEB_BO}
-    unknown = {"kind": "unknown", "room": "private", "name": "", "ids": {}, "web": NONE, "listed": True}
+    unknown = {"kind": "unknown", "room": "private", "name": "", "ids": {}, "web": NONE}
     if src == "api_server":
         ids = [chat["id"], *chat["chain"]]
         r = owner if "app-owner" in ids else bo if "app-bo" in ids else unknown
@@ -165,6 +176,7 @@ def tool(root):
             profile = profile or p
         other = m._resolve_profile_db(profile)
         db = other or db or Store(pathlib.Path(root) / "state.db")
+        session_id = session_id if str(session_id or "").strip() else None
         if session_id and around_message_id is not None:
             with db._lock:
                 r = db._conn.execute("SELECT session_id, active, compacted FROM messages WHERE id = ?", (around_message_id,)).fetchone()
@@ -271,6 +283,62 @@ def test_other_agents():
             assert allowed or "plan is" not in out, (me, link, out[:200])
     out = m.session_search(profile="sales", query="plan", current_session_id="tg-owner")
     assert "damson" not in out and "apricot" in out, "another admin's app chats stay closed there too"
+
+
+def test_an_agent_name_inside_a_link_opens_nothing():
+    """The engine takes one more <agent>/ out of a link than we did: "default/private/ " searched another agent's chats, from any group."""
+    root, m = setup()
+    for me, may in MAY.items():
+        for link in ("default/private/ ", "default/default/ ", "/private/ ", "//private/ ", "sales/private/ ", "default/private/tg-owner", "default/default/tg-owner", "@session:default/private/tg-owner", "private/ ", "/ ", " "):
+            for more in ({}, {"query": "plan"}, {"around_message_id": 1}):
+                out = m.session_search(session_id=link, current_session_id=me, **more)
+                assert "private plan" not in out, (me, link, more, out[:200])
+                owner = me in ("tg-owner", "wa-owner", "app-owner", "app-owner-2")
+                assert "sales plan" not in out or owner, (me, link, more)
+                assert seen(out) - {"helper"} <= may, (me, link, more, sorted(seen(out) - may))
+    # the second lock: whatever name reaches the engine, it is the one aqeelOS was asked about, or nothing opens
+    mem._now_reading.agent = "sales"
+    assert m._resolve_profile_db("Sales")
+    for name in ("private", "default"):
+        try:
+            m._resolve_profile_db(name)
+        except ValueError:
+            continue
+        raise AssertionError(name + " was opened unasked")
+    mem._now_reading.agent = ""
+    assert m._resolve_profile_db(None) is None
+
+
+def test_a_group_that_was_private_is_asked_again():
+    root, _ = setup()
+    con = sqlite3.connect(root / "state.db")
+    here, clock, was = mem.origin(con, "grp-other"), [100.0], mem.time
+    mem.time = types.SimpleNamespace(monotonic=lambda: clock[0], time=time.time)
+    rooms = ["private", "shared"]
+    mem._post = lambda path, data, timeout=3: {"kind": "owner", "room": rooms[0], "name": "Ana", "ids": OWNER, "web": WEB_OWNER}
+    try:
+        assert mem._reader(here)["room"] == "private"
+        rooms.pop(0)
+        clock[0] += 6
+        assert mem._reader(here)["room"] == "shared", "somebody joined"
+        dm = mem.origin(con, "tg-owner")
+        rooms[0] = "private"
+        assert mem._reader(dm)["room"] == "private"
+        rooms[0] = "shared"
+        clock[0] += 30
+        assert mem._reader(dm)["room"] == "private", "nobody can join a private chat: kept a minute"
+    finally:
+        mem.time, mem._post = was, fake_post
+
+
+def test_a_slack_group_conversation_is_no_private_chat():
+    slack = lambda chat: {"id": "s", "source": "slack", "chat_type": "dm", "chat_id": chat, "user_id": "U0ANA0001", "thread_id": "", "chain": ["s"]}
+    assert mem.alone(slack("D0001"))["room"] == "private" and mem.alone(slack("G0001"))["room"] == "shared" and mem.alone(slack("C0001"))["room"] == "shared"
+    got = []
+    mem._post = lambda path, data, timeout=3: got.append(data) or {"ok": True, "name": "Ana"}
+    ev = lambda chat: types.SimpleNamespace(text="link 1234 5678", source=types.SimpleNamespace(chat_type="dm", chat_id=chat, user_id="U0ANA0001", platform="slack"))
+    assert mem._dispatch(ev("G0001")) is None and not got and mem._dispatch(ev("D0001"))["action"] == "rewrite"
+    mem._post = fake_post
 
 
 def test_a_failing_app_shows_less_never_more():
@@ -405,13 +473,13 @@ def test_folded_messages_count_and_withdrawn_ones_do_not():
 def test_a_sent_message_is_the_agents():
     db, c = make()
     c.execute("DELETE FROM messages")
-    say(c, "tg-bo", "user", "[Sent in this chat by you, from another chat]\nPlease send the stock list", 300)
+    say(c, "tg-bo", "user", "[Sent in this chat by you, from another chat]\n> Please send the stock list\n> \n> thanks\n[End of that message]", 300)
     say(c, "tg-bo", "user", "here it is, 40 boxes", 200)
     c.commit()
     out = note(db, "tg-owner")
     assert "Bo on Telegram, 3 min ago, 1 message, the last: here it is, 40 boxes" in out and "stock list" not in out, out
     out = note(db, "app-bo")
-    assert "Telegram private chat, 5 min ago, you: Please send the stock list" in out and "them: here it is, 40 boxes" in out, out
+    assert "Telegram private chat, 5 min ago, you: Please send the stock list thanks" in out and "End of" not in out and "them: here it is, 40 boxes" in out, out
     # the owner hears of a team member in a line, a team member never of the owner
     say(c, "tg-owner", "user", "secret plan", 100)
     c.commit()
@@ -463,15 +531,47 @@ def test_owner_notes_stay_out():
              ("telegram", "1999", "1999", "dm"): False, ("telegram", "1002", "1002", "dm"): True, ("cron", "", "", "dm"): True, ("api_server", "", "api_9", "dm"): True}
     for (src, uid, chat, kind), want in rooms.items():
         mem._cache.clear()
-        mem._room_now = lambda: {"id": "", "parent_session_id": "", "source": src, "user_id": uid, "chat_id": chat, "chat_type": kind, "thread_id": "", "chain": []}
+        mem._room = lambda: {"id": "", "parent_session_id": "", "source": src, "user_id": uid, "chat_id": chat, "chat_type": kind, "thread_id": "", "chain": []}
         assert ("USER" in p._memory_parts(a)) == want, (src, uid, chat)
         assert a._user_profile_enabled is True
         # and the prompt stored for a chat that was open before: built again only where the notes must go
         assert loop._stored_prompt_matches_runtime(a, "x\nUSER PROFILE (who the user is) [60%]\nlikes tea") == want, (src, uid, chat)
         assert loop._stored_prompt_matches_runtime(a, "x\nno such block") is True and loop._stored_prompt_matches_runtime(a, "old model") is False
-    os.environ["TERMINAL_AQEELOS_CUSTOMER_RUN"] = "k"
-    assert p._memory_parts(a) == ["memory"], "never in a customer run"
-    del os.environ["TERMINAL_AQEELOS_CUSTOMER_RUN"]
+    # an answer to a customer runs in the gateway as "local", like the owner's own chats: known by its tools
+    mem._room = lambda: {"id": "", "parent_session_id": "", "source": "local", "user_id": "", "chat_id": "", "chat_type": "dm", "thread_id": "", "chain": []}
+    a.enabled_toolsets = ["aqeelos-customer", "aqeelos-group-replies"]
+    assert p._memory_parts(a) == ["memory"] and not loop._stored_prompt_matches_runtime(a, "x\nUSER PROFILE (who the user is)"), "never in a customer run"
+    a.enabled_toolsets = ["aqeelos-customer", "aqeelos-notify", "file", "memory", "terminal", "web"]
+    assert "USER" in p._memory_parts(a), "the same agent, asked by its owner"
+    a.enabled_toolsets = None
+    assert "USER" in p._memory_parts(a)
+
+
+def test_owner_notes_while_the_app_is_away():
+    p = types.ModuleType("agent.system_prompt")
+    p._memory_parts = lambda agent: ["memory"] + (["USER"] if agent._user_profile_enabled else [])
+    loop = types.ModuleType("agent.conversation_loop")
+    loop._stored_prompt_matches_runtime = lambda agent, prompt: True
+    assert mem.install_prompt(p) and mem.install_stored(loop)
+    a, stored = types.SimpleNamespace(_user_profile_enabled=True), "x\nUSER PROFILE (who the user is) [60%]"
+
+    def at(src, uid, chat, kind, up):
+        mem._cache.clear()
+        mem._room = lambda: {"id": "", "parent_session_id": "", "source": src, "user_id": uid, "chat_id": chat, "chat_type": kind, "thread_id": "", "chain": []}
+
+        def down(*_, **__):
+            raise OSError("down")
+        mem._post = fake_post if up else down
+        return "USER" in p._memory_parts(a), loop._stored_prompt_matches_runtime(a, stored)
+    mem._notes_ok.clear()
+    owner, stranger, group = ("telegram", "1001", "1001", "dm"), ("telegram", "1999", "1999", "dm"), ("telegram", "1001", "-100500", "group")
+    assert at(*stranger, up=False) == (False, True), "nothing new for anybody; what a chat already has stays until the app is back"
+    assert at(*stranger, up=True) == (False, False)
+    assert at(*stranger, up=False) == (False, False), "and then not again"
+    assert at(*owner, up=False)[0] is False
+    assert at(*owner, up=True) == (True, True) and at(*owner, up=False) == (True, True), "the owner keeps the notes over a restart of the app"
+    assert at(*group, up=False)[0] is False and at("whatsapp_cloud", "628000000001", "628000000001", "dm", up=True) == (False, False), "an app where nobody is known"
+    mem._post = fake_post
 
 
 # ---- into the engine ----
@@ -515,7 +615,7 @@ def test_the_engine_starts_with_it():
 
 # ---- the code ----
 def test_the_code_message():
-    ev = lambda text, kind="dm": types.SimpleNamespace(text=text, source=types.SimpleNamespace(chat_type=kind, user_id="628000000001@s.whatsapp.net", platform=types.SimpleNamespace(value="whatsapp")))
+    ev = lambda text, kind="dm": types.SimpleNamespace(text=text, source=types.SimpleNamespace(chat_type=kind, chat_id="777@lid", user_id="628000000001@s.whatsapp.net", platform=types.SimpleNamespace(value="whatsapp")))
     got = []
 
     def post(path, data, timeout=3):

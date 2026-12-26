@@ -104,11 +104,20 @@ def is_me(source, user_id, ids) -> bool:
     return bool(user_id) and str(user_id) in mine
 
 
+def one_to_one(source, chat_type, chat_id) -> bool:
+    """One person and the agent, nobody else. Slack calls a group conversation a direct message too: only its ids that start with D are."""
+    return chat_type == "dm" and (source != "slack" or str(chat_id or "").startswith("D"))
+
+
+def _dm(here) -> bool:
+    return one_to_one(here["source"], here["chat_type"], here["chat_id"])
+
+
 def alone(here) -> dict:
     """What is assumed when aqeelOS does not answer: background work goes on, a person sees this chat only."""
     src = str((here or {}).get("source") or "").lower()
-    return {"kind": "run" if here and src in RUNS else "unknown", "room": "private" if here and (src in WEB or here.get("chat_type") == "dm") else "shared",
-            "ids": {}, "web": {"rest": False, "not": [], "mine": [], "own": []}, "listed": False, "offline": True}
+    return {"kind": "run" if here and src in RUNS else "unknown", "room": "private" if here and (src in WEB or one_to_one(src, here.get("chat_type"), here.get("chat_id"))) else "shared",
+            "ids": {}, "web": {"rest": False, "not": [], "mine": [], "own": []}, "offline": True}
 
 
 def may_see(row, chain, reader, here, same_agent=True) -> bool:
@@ -136,17 +145,17 @@ _cache, _cache_lock = {}, threading.Lock()
 
 
 def _reader(here, target="") -> dict:
-    """aqeelOS's answer on who is reading, kept 60 s per chat."""
+    """aqeelOS's answer on who is reading, kept 60 s per chat; 5 s for a group it calls private, which somebody may have joined."""
     if not here:
         return alone(here)
     key = (_agent_and_root()[0], here["id"], target)
     with _cache_lock:
         hit = _cache.get(key)
-    if hit and time.monotonic() - hit[0] < 60:
+    if hit and time.monotonic() - hit[0] < (5 if hit[1]["room"] == "private" and here["source"] not in WEB | RUNS and not _dm(here) else 60):
         return hit[1]
     try:
         r = _post("/reader", {"chat": here, "target": target})
-        if r.get("kind") not in ("run", "owner", "member", "unknown"):
+        if r.get("kind") not in ("run", "owner", "member", "unknown") or r.get("room") not in ("private", "team", "shared"):
             raise ValueError("no answer")
         w = r.get("web") or {}
         r["web"] = {"rest": bool(w.get("rest")), **{k: set(w.get(k) or []) for k in ("not", "mine", "own")}}
@@ -334,11 +343,17 @@ def gated_search(orig, module, *a, **k):
     prof, sid = str(args.get("profile") or "").strip(), args.get("session_id")
     if isinstance(sid, str) and "/" in sid:
         prof = prof or sid.partition("/")[0].replace("@session:", "").strip()
-        args["session_id"] = sid.partition("/")[2]
+        sid = args["session_id"] = sid.partition("/")[2]
         args["profile"] = prof
+    if isinstance(sid, str) and ("/" in sid or not sid.strip()):
+        # the engine would take one more agent's name out of it, and open that agent's chats without asking anybody
+        if sid.strip():
+            return json.dumps({"success": False, "error": "That is not a chat id. Use @session:<agent>/<id> or the id alone."})
+        args["session_id"] = None
     if prof.lower() == me:  # its own name: its own chats, by the rule below
         prof, args["profile"] = "", None
     other = prof
+    _now_reading.agent = other.lower()  # the only other agent this search may open, checked again when the engine opens it
     cur = args.get("current_session_id")
     db_path = home / "state.db"
     here = None
@@ -419,6 +434,8 @@ def install_search(module) -> bool:
 
     @functools.wraps(res0)
     def _resolve_profile_db(profile):
+        if str(profile or "").strip().lower() != getattr(_now_reading, "agent", ""):
+            raise ValueError("aqeelOS was not asked about this agent")
         db, wrap = res0(profile), getattr(_now_reading, "wrap", None)
         return wrap(db) if db is not None and wrap else db
     _resolve_profile_db._aqeelos_orig = res0
@@ -457,6 +474,7 @@ HOURS = 48
 NOTE_CHARS, LINE_CHARS, NOTE_LINES, PER_CHAT = 3000, 320, 14, 7
 TEAM_LINES, TEAM_CHARS = 4, 160
 AGAIN_S, AGAIN_TURNS = 30 * 60, 2  # the note is not kept in the chat, so it comes with the next two answers too
+SENT_END = re.compile(r"\s*\[End of that message\]\s*$")
 SENT = re.compile(r"^\s*\[(Sent in this chat|Posted in this topic)[^\]]*\]\s*")  # what the agent or aqeelOS sent here from elsewhere (app/team-post.mjs)
 AUTO = re.compile(r"^\s*\[(CONTEXT COMPACTION|PRIOR CONTEXT|CONTEXT SUMMARY|Cron delivery|Webhook delivery|ASYNC DELEGATION|IMPORTANT: Background|IMPORTANT: The user has|aqeelOS|System note)", re.I)
 SECRET = [(re.compile(r"\b(sk|pk|rk|ghp|gho|ghs|github_pat|xox[abprs]|AIza|ya29|hf|glpat|shpat|shpss)[-_.][A-Za-z0-9_\-.]{12,}"), "[key hidden]"),
@@ -480,6 +498,12 @@ def _text(content) -> str:
         except (ValueError, TypeError):
             pass
     return " ".join(s.split())
+
+
+def _sent_text(t: str) -> str:
+    """What a kept message said, without its first and last line and the quote marks (app/team-post.mjs)."""
+    s = SENT_END.sub("", SENT.sub("", t))
+    return " ".join(re.sub(r"(^| )>(?= |$)", " ", s).split()) if SENT.match(t) else t
 
 
 def _clip(s: str, n: int) -> str:
@@ -609,7 +633,7 @@ def since_note(con, reader, here, since, now) -> str:
             if places[sid] in answered:  # a turn has many messages in between ("checking..."): its last one is the answer
                 continue
             answered.add(places[sid])
-        line = "- %s, %s, %s: %s" % (places[sid], _ago(now - at), by, _clip(mask(SENT.sub("", t)), LINE_CHARS))
+        line = "- %s, %s, %s: %s" % (places[sid], _ago(now - at), by, _clip(mask(_sent_text(t)), LINE_CHARS))
         if len(lines) >= NOTE_LINES or used + len(line) + 1 > room:
             break
         per[places[sid]] = per.get(places[sid], 0) + 1
@@ -681,37 +705,64 @@ def _context(session_id="", platform="", user_message=None, **_):
 
 # ---- 3) the notes about the owner ----
 def owner_notes_ok(reader) -> bool:
-    """May USER.md be in a prompt this reader's answers come from? Not for outsiders in the room, nor for a stranger in a private chat
-    on an app where the owner is known (elsewhere the stranger may be the owner)."""
-    if reader.get("offline"):
-        return reader["kind"] == "run" or reader["room"] == "private"
-    return reader["kind"] == "run" or reader["room"] == "team" or (reader["room"] == "private" and (reader["kind"] != "unknown" or not reader.get("listed", True)))
+    """May USER.md be in a prompt this reader's answers come from? Only for the owner and the team: not with outsiders in the room, and not
+    for a person nobody has verified, also in a private chat (a customer, a stranger, or the owner before they linked that account)."""
+    return reader["kind"] == "run" or reader["room"] == "team" or (reader["room"] == "private" and reader["kind"] != "unknown")
+
+
+CUSTOMER, OWN_TOOLS = "aqeelos-customer", {"terminal", "file", "memory"}
+
+
+def customer_run(agent) -> bool:
+    """An answer to a customer (app/kirimdev-agent.mjs): it has the customer tools and none of the agent's own. The run's own flag is set
+    on the command only; the turn runs in the gateway, which never sees it."""
+    sets = {str(t).lower() for t in getattr(agent, "enabled_toolsets", None) or ()}
+    return any(CUSTOMER in t for t in sets) and not sets & OWN_TOOLS
+
+
+def _room():
+    """The chat being answered, from the engine's own context: the prompt is built before the chat has a row."""
+    from gateway.session_context import get_session_env as g
+    src = str(g("HERMES_SESSION_PLATFORM") or "").lower()
+    if not src:
+        return None
+    return {"id": str(g("HERMES_SESSION_ID") or ""), "parent_session_id": "", "source": src, "user_id": str(g("HERMES_SESSION_USER_ID") or ""),
+            "chat_id": str(g("HERMES_SESSION_CHAT_ID") or ""), "chat_type": str(g("HERMES_SESSION_CHAT_TYPE") or ""), "thread_id": "", "chain": []}
 
 
 def _room_now():
-    """The chat being answered, from the engine's own context: the prompt is built before the chat has a row."""
     try:
-        from gateway.session_context import get_session_env as g
-        src = str(g("HERMES_SESSION_PLATFORM") or "").lower()
-        if not src:
-            return None
-        return {"id": str(g("HERMES_SESSION_ID") or ""), "parent_session_id": "", "source": src, "user_id": str(g("HERMES_SESSION_USER_ID") or ""),
-                "chat_id": str(g("HERMES_SESSION_CHAT_ID") or ""), "chat_type": str(g("HERMES_SESSION_CHAT_TYPE") or ""), "thread_id": "", "chain": []}
+        return _room()
     except Exception:
         return None
 
 
-def _keep_owner_notes() -> bool:
-    """May the notes about the owner be in the prompt of the chat being answered now?"""
+_notes_ok = {}  # a private chat → whether the notes may be there, as aqeelOS last said
+
+
+def _keep_owner_notes(agent=None, stored=False) -> bool:
+    """May the notes about the owner be in the prompt of the chat being answered now? `stored`: they already are, in the prompt this
+    chat has. While aqeelOS is away (it restarts for a few seconds) a private chat, always the same person, keeps its last answer, any
+    other chat keeps what it has, and a new prompt is built without them."""
     try:
-        if os.environ.get("TERMINAL_AQEELOS_CUSTOMER_RUN"):
+        if customer_run(agent) or os.environ.get("TERMINAL_AQEELOS_CUSTOMER_RUN"):
             return False
-        here = _room_now()
-        if here and here["source"] not in WEB | RUNS:
-            return owner_notes_ok(_reader({**here, "id": here["id"] or here["source"] + ":" + here["chat_id"]}))
+        here = _room()
+        if not here or here["source"] in WEB | RUNS:
+            return True
+        key = (_agent_and_root()[0], here["source"], here["chat_id"], here["user_id"]) if _dm(here) else None
+        reader = _reader({**here, "id": here["id"] or here["source"] + ":" + here["chat_id"]})
+        if reader.get("offline"):
+            return _notes_ok.get(key, stored)
+        ok = owner_notes_ok(reader)
+        if key:
+            if len(_notes_ok) > 5000:
+                _notes_ok.clear()
+            _notes_ok[key] = ok
+        return ok
     except Exception as e:
-        logger.debug("aqeelos-memory prompt: %s", e)
-    return True
+        logger.warning("aqeelos-memory prompt: %s", e)
+        return stored
 
 
 OWNER_BLOCK = "USER PROFILE (who the user is)"  # how the engine heads USER.md in a prompt (tools/memory_tool_store.py)
@@ -727,7 +778,7 @@ def install_stored(module) -> bool:
 
     @functools.wraps(orig)
     def _stored_prompt_matches_runtime(agent, prompt):
-        if OWNER_BLOCK in str(prompt or "") and not _keep_owner_notes():
+        if OWNER_BLOCK in str(prompt or "") and not _keep_owner_notes(agent, stored=True):
             return False
         return orig(agent, prompt)
     _stored_prompt_matches_runtime._aqeelos_orig = orig
@@ -744,7 +795,7 @@ def install_prompt(module) -> bool:
     @functools.wraps(orig)
     def _memory_parts(agent):
         was = getattr(agent, "_user_profile_enabled", False)
-        if not was or _keep_owner_notes():
+        if not was or _keep_owner_notes(agent):
             return orig(agent)
         agent._user_profile_enabled = False
         try:
@@ -831,9 +882,9 @@ def _dispatch(event=None, gateway=None, **_):
         _finish()  # before the first prompt of a chat is built
         m = LINK.match(str(getattr(event, "text", "") or ""))
         src = getattr(event, "source", None)
-        if not m or src is None or getattr(src, "chat_type", "") != "dm":
-            return None
         pf = str(getattr(getattr(src, "platform", None), "value", "") or getattr(src, "platform", "") or "").lower()
+        if not m or not one_to_one(pf, getattr(src, "chat_type", ""), getattr(src, "chat_id", "")):
+            return None
         r = _post("/link", {"op": "redeem", "platform": pf, "sender": str(getattr(src, "user_id", "") or ""), "code": m.group(1) + m.group(2)}, 5)
         with _cache_lock:
             _cache.clear()

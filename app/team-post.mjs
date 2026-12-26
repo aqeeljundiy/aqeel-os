@@ -12,6 +12,9 @@ import path from 'node:path';
 import {homeOf as agentHome} from './agentops.mjs';
 
 export const MIRROR_LABEL='[Posted in this topic by aqeelOS, for the team; you did not write it]';
+// every line quoted, and an end line: the engine joins a kept message with the person's next one into one text, and a line of a customer or
+// of another agent in it would read as the person's own words (26 Dec 2026)
+const quoted=t=>String(t||'').split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/).map(l=>'> '+l).join('\n')+'\n[End of that message]';
 // runs in the engine's own Python, with the agent's home as HERMES_HOME so the agent's own session store is used.
 // The input travels in the environment (AQ_MIRROR), not on stdin (21 Nov 2026): the first time the engine meets an agent's home
 // it prepares it and starts the script again in a fresh interpreter, and stdin was already read by then, so the second run got
@@ -23,7 +26,10 @@ os.environ['HERMES_HOME']=d['home']
 sys.path.insert(0,d['src'])
 from gateway.mirror import mirror_to_session
 pf=d.get('platform') or 'telegram'
-ok=mirror_to_session(pf,str(d['chat']),d['text'],source_label='aqeelos',thread_id=(str(d['thread']) if d.get('thread') not in (None,'') else None),role='user')
+th=str(d.get('thread') or '')
+# a Telegram group without a topic given means its General topic (kept as none or 1), never the newest of its topics
+tries=[th] if th else ['','1'] if pf=='telegram' and str(d['chat']).startswith('-') else [None]
+ok=any(mirror_to_session(pf,str(d['chat']),d['text'],source_label='aqeelos',thread_id=t,role='user') for t in tries)
 if not ok and pf=='whatsapp' and not str(d['chat']).endswith('@g.us'):
     # a number approved under Pairing, while the chat is kept under WhatsApp's own id: the person's open chat, by their number
     import sqlite3
@@ -36,7 +42,7 @@ export function createTeamPost({HERMES_HOME,homeOf=agentHome,live=true,python=as
  const token=async a=>{const t=await readFile(path.join(HERMES_HOME,'profiles',a,'.env'),'utf8').catch(()=>'');return (/^TELEGRAM_BOT_TOKEN=["']?([^"'\s]+)/m.exec(t)||[])[1]||''};
  // into the topic's conversation (or another app's chat, kept() below); resolves 'mirrored', 'no-session' or 'failed', never throws
  async function mirror(a,chatId,threadId,text,{platform='telegram',label=MIRROR_LABEL}={}){try{const py=await python();if(!py)return 'failed';
-  const input=JSON.stringify({home:homeOf(a),src:path.join(HERMES_HOME,'hermes-agent'),chat:String(chatId),thread:threadId??null,platform,text:label+'\n'+String(text||'').slice(0,4000)});
+  const input=JSON.stringify({home:homeOf(a),src:path.join(HERMES_HOME,'hermes-agent'),chat:String(chatId),thread:threadId??null,platform,text:label+'\n'+quoted(String(text||'').slice(0,4000))});
   const env={...process.env,HERMES_HOME:homeOf(a),AQ_MIRROR:input,HERMES_DISABLE_LAZY_INSTALLS:'1'};   // no prepare-and-restart: run in the engine Python the app already checked
   const out=await new Promise(res=>{const c=run(py,['-I','-c',MIRROR_PY],{timeout:60000,maxBuffer:1e6,env},(e,o,er)=>res(e?'failed: '+(e.killed?'stopped after 60 s':String(er||e.message).trim().split('\n').slice(-1)[0]):String(o||'').trim().split('\n').pop()));c?.stdin?.end()});
   if(!/^(mirrored|no-session)$/.test(out))log('team post: not kept in the topic\'s conversation for '+a+' ('+String(out).slice(0,160)+')');return /^(mirrored|no-session)$/.test(out)?out:'failed'}

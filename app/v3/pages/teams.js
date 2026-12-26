@@ -13,7 +13,7 @@ import { box, rows, kvRows, pick, wireMenus, changesSay, quietBar } from './syst
 import { brandLogo } from '../cues.js';
 
 // round 9: the ids sit under their app's logo instead of the app's name
-const idsHtml = p => { const tg = [...(p.telegram_names || []).map(n => '@' + n), ...(p.telegram || [])], wa = p.whatsapp || []; return [[tg, 'telegram'], [wa, 'whatsapp']].filter(([l]) => l.length).map(([l, k]) => `<span class="sy-lg">${brandLogo(k, 16)}<span>${esc(l.join(', '))}</span></span>`).join('') || 'No ids yet'; };
+const idsHtml = p => { const tg = [...(p.telegram_names || []).map(n => '@' + n), ...(p.telegram || [])], wa = p.whatsapp || []; return [[tg, 'telegram'], [wa, 'whatsapp'], [p.slack || [], 'slack']].filter(([l]) => l.length).map(([l, k]) => `<span class="sy-lg">${brandLogo(k, 16)}<span>${esc(l.join(', '))}</span></span>`).join('') || 'No ids yet'; };
 const list = v => String(v || '').split(',').map(x => x.trim()).filter(Boolean);
 // the person alerts reach by default, never "the owner": "you" when they are the one reading, else their name
 const youOf = (A, D) => { const nm = D?.owner?.name, me = A.me?.role === 'owner' || !nm; return { you: me ? 'you' : nm, Your: me ? 'Your' : nm + '’s', your: me ? 'your' : nm + '’s' }; };
@@ -143,8 +143,9 @@ async function pauseUntil(A, D, again) {
 const personFields = (p, named = true) => `${named ? `<label class="field"><span>Name</span><input class="input" data-f="name" maxlength="60" value="${esc(p.name || '')}" placeholder="Ari"></label>` : ''}
   <label class="field"><span>Telegram user ID</span><input class="input" data-f="telegram" inputmode="numeric" value="${esc((p.telegram || []).join(', '))}" placeholder="1000000002"></label>
   <label class="field"><span>Telegram name</span><input class="input" data-f="telegram_names" value="${esc((p.telegram_names || []).join(', '))}" placeholder="ari"></label>
-  <label class="field"><span>WhatsApp number</span><input class="input" data-f="whatsapp" inputmode="tel" value="${esc((p.whatsapp || []).join(', '))}" placeholder="+62 812 3456 7890"></label>`;
-const readPerson = b => { const v = f => b.querySelector(`[data-f="${f}"]`)?.value || ''; return { name: v('name').trim(), telegram: list(v('telegram')), telegram_names: list(v('telegram_names')).map(x => x.replace(/^@/, '')), whatsapp: list(v('whatsapp')) }; };
+  <label class="field"><span>WhatsApp number</span><input class="input" data-f="whatsapp" inputmode="tel" value="${esc((p.whatsapp || []).join(', '))}" placeholder="+62 812 3456 7890"></label>
+  <label class="field"><span>Slack member ID</span><input class="input" data-f="slack" value="${esc((p.slack || []).join(', '))}" placeholder="U0123ABCD"></label>`;
+const readPerson = b => { const v = f => b.querySelector(`[data-f="${f}"]`)?.value || ''; return { name: v('name').trim(), telegram: list(v('telegram')), telegram_names: list(v('telegram_names')).map(x => x.replace(/^@/, '')), whatsapp: list(v('whatsapp')), slack: list(v('slack')) }; };
 
 function person(A, p, title, sub, save) {
   const d = A.drawer({ title, sub, body: `<div class="form">${personFields(p)}</div>`, foot: `<span class="grow"></span>${btn('Cancel', { attrs: 'data-close' })}${btn('Save', { kind: 'dark', attrs: 'id="tp-save"' })}` });

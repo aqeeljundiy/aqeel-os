@@ -147,7 +147,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createDesignGuard,RULE_LINES as DESIGN_RULE_LINES} from './design-guard.mjs';   // better design by default (12 Nov 2026)
 import {createAgentVersions,VERSION_TOOLS} from './agent-versions.mjs';   // self-repair kit (workstream E)
-import {createPluginSync} from './plugin-sync.mjs';import {createAgentLive} from './agent-live.mjs';import {createReader,createRoomPeople} from './reader.mjs';import {createAskAgent} from './ask-agent.mjs';import {createGroupReplies} from './group-replies.mjs';
+import {createPluginSync} from './plugin-sync.mjs';import {createAgentLive} from './agent-live.mjs';import {createReader} from './reader.mjs';import {createRoomPeople} from './room-people.mjs';import {createAskAgent} from './ask-agent.mjs';import {createGroupReplies} from './group-replies.mjs';
 import {createBillionContext} from './billion-context.mjs';
 import {createRunGates} from './run-gates.mjs';
 import {createGraphify} from './graphify.mjs';
@@ -1891,9 +1891,8 @@ async function telegramChat(agent,chatId){const k=agent+'|'+chatId,c=chatSeen.ge
 const agentLive=createAgentLive({HERMES_HOME,DATA,chatInfo:(a,pf,id)=>pf==='telegram'?telegramChat(a,id):null,
  topicName:async(a,chatId,thread)=>{const g=await teamGroups.get(a).catch(()=>null);if(!g||String(g.chatId)!==String(chatId))return null;const r=Object.entries(g.topics||{}).find(([,v])=>String(v)===String(thread));return r?pretty0(r[0])+' (topic '+thread+')':null},listAgents:()=>listAgents(),readConfig,setKey,pick,capabilities:a=>versions.capabilities(a),policy:()=>issues.policy(),nameOf:a=>NAMES[a]||a,engineDir:path.join(here,'..','engine','aqeelos-live'),teamEmpty:pf=>bottlenecks.event('channel','Nobody is on the team list','Messages come in on '+pf+' but System › Teams names no owner or member, so agents treat every sender as unverified. Add the people with their '+pf+' accounts.',{topic:'team-empty'})});
 // who is reading a chat, and what of an agent's past chats they may see; one person across apps by a one-time code (reader.mjs)
-const botTokens=async()=>Object.fromEntries((await Promise.all((await agentLive.homes()).map(async a=>[a,(/^TELEGRAM_BOT_TOKEN=["']?([^"'\s]+)/m.exec(await readFile(path.join(a==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',a),'.env'),'utf8').catch(()=>''))||[])[1]]))).filter(([,t])=>t));
 const reader=createReader({DATA,users,MAIN:agentAccess.MAIN,policy:()=>issues.policy(),addAccount:(who,pf,id)=>teamSettings.addAccount(who,pf,id),levelOn:(a,b)=>agentAccess.levelOn(a,b),agents:()=>listAllProfiles(),seeAll:()=>installSettings().supervision===true,
- roomPeople:createRoomPeople({botTokens,policy:()=>issues.policy(),call:(tok,m,b)=>fetch('https://api.telegram.org/bot'+tok+'/'+m,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(4000)}).then(r=>r.json()).catch(()=>null)}),
+ roomPeople:createRoomPeople({HERMES_HOME,homes:()=>agentLive.homes(),policy:()=>issues.policy()}),
  notify:({owner,name,platform,tail})=>ownerSend((owner?'Your':name+'’s')+' '+(platform==='whatsapp'?'WhatsApp':platform==='slack'?'Slack':'Telegram')+' account ending in '+tail+' is linked now, with a one-time code. If this was not '+(owner?'you':'them')+', remove it under System › Teams.')});
 // the main agent hands a task to another agent and gets the answer back (ask-agent.mjs); one that took long goes to the chat it was asked in
 const askAgent=createAskAgent({DATA,reader,nameOf:async a=>NAMES[a]||await displayName(a),own:(sid,uid)=>users.own(sid,{id:uid}),

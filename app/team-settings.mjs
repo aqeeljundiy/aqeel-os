@@ -8,6 +8,7 @@
 //     automatic engine restarts and fixer reloads wait. An expired pause is ignored.
 //   - test agents (HERMES_HOME/.aqeelos-test-agents): their problems still show on Health, nobody is alerted.
 // Every write keeps the file before it as <file>.prev, so one step back is always there.
+import {linkTo} from './reader.mjs';
 import {readFile,writeFile,mkdir,rename,copyFile} from 'node:fs/promises';
 import {readStore,saveStore,storeBad,atomicWrite} from './store.mjs';
 import path from 'node:path';
@@ -71,10 +72,8 @@ export function createTeamSettings({DATA,HERMES_HOME,listAgents=async()=>[],now=
  const setTeams=b=>queue(async()=>{const p=await policy(),known=await listAgents().catch(()=>[]);
   const owner=cleanPerson(b?.owner?{slack:p.owner?.slack,app:p.owner?.app,...b.owner}:p.owner);if(!owner.name)owner.name=p.owner?.name||'Owner';
   const next={...p,owner,teams:cleanTeams(b?.teams??p.teams,known)};await write(POL,next);return next});
- // one more account for a person (reader.mjs, after they proved it with a one-time code). who: a member's name, or null for the owner
- const addAccount=(who,platform,id)=>queue(async()=>{const p=await policy(),add=x=>{x[platform]=[...new Set([...(Array.isArray(x[platform])?x[platform]:x[platform]?[x[platform]]:[]),String(id)])]};
-  if(who==null){p.owner||={name:'Owner'};add(p.owner)}else{const l=(p.teams||[]).flatMap(t=>t.members||[]).filter(m=>m.name===who);if(!l.length)throw Error(who+' is not on the team list.');l.forEach(add)}
-  await write(POL,p)});
+ // one more account for a person, after they proved it with a one-time code (reader.mjs linkTo)
+ const addAccount=(who,platform,id)=>queue(async()=>{const p=await policy();linkTo(p,who,platform,id);await write(POL,p)});
  const setFixer=b=>queue(async()=>{const p=await policy(),known=await listAgents().catch(()=>[]);const fixer=cleanFixer(b,known,p.fixer||{});
   await write(POL,{...p,fixer});return fixer});
 
