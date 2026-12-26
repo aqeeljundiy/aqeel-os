@@ -1,3 +1,18 @@
+diff --git a/hermes_state.py b/hermes_state.py
+--- a/hermes_state.py
++++ b/hermes_state.py
+@@ -1718,7 +1718,10 @@
+         if not prefix:
+             return []
+         rows = self._read_all(
+-            "SELECT key, value FROM state_meta WHERE key LIKE ? ESCAPE '\\'", (_escape_like(prefix) + "%",),
++            # aqeelos:meta-range. The range lets the key index answer: a LIKE alone read every row, for every agent on
++            # every heartbeat and loop check.
++            "SELECT key, value FROM state_meta WHERE key >= ? AND key < ? AND key LIKE ? ESCAPE '\\'",
++            (prefix, prefix + "\U0010ffff", _escape_like(prefix) + "%"),
+         )
+         return [(row[0], row[1]) for row in rows]
+ 
 diff --git a/hermes_state_local.py b/hermes_state_local.py
 --- a/hermes_state_local.py
 +++ b/hermes_state_local.py

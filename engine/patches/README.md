@@ -588,6 +588,10 @@ Before the model did anything, the engine:
    empty chats would have held her store for many minutes. Now the receipts are looked up by key: under 1 ms, the same receipts
    (compared on her store, 1 and 60 chats at a time). v0.23.3 and v0.23.6 still read them all (`persistence/sqlite/conversation/_store/local.py`):
    bring this part along when Elkiya's engine moves up; P&P's stores are small.
+4. looked through every row of `state_meta` for keys that start with `heartbeat:` or `loop:`, for each agent on each check
+   (`list_meta_prefix`, `aqeelos:meta-range`). A few ms while the disk is quiet; on 27 Dec, with the disk busy, it stood out in
+   `gateway-loop.jsonl` beside the chat list while the engine did not answer for 31 and 71 s. Now the key index answers. The same
+   goes for the version copies as for 3.
 
 `tests/tools/test_browser_extension_router.py` asked for the slow path in any app chat; it now attaches a browser first. Engine tests:
 `tests/tools/test_aqeelos_chat_speed.py` (6, in the patch). v0.23.3 and v0.23.6 hold empty copies: upstream took the switch out and

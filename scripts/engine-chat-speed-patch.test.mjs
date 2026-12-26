@@ -60,4 +60,15 @@ c.execute('INSERT INTO state_meta VALUES(?,?)', (POLICY_PREFIX + 'broken', 'no')
 go(c, 'n3'); go(c, 'n1', 'n2'); go(c, 'later'); go(c, 'first'); go(c, 'telegram', 'bare', 'unknown', 'broken')
 `),["['n3'] 1","['n1', 'n2'] 2","['first'] 1","[] 1",'[] 1'])});
 
+test('keys by their beginning: the key index answers, and the answer is the same',{skip:!python&&'needs python3'},()=>{
+ const sql=/"(SELECT key, value FROM state_meta WHERE key >= \? AND key < \? AND key LIKE \? ESCAPE '\\\\')"/.exec(added('hermes_state.py'));assert.ok(sql,'the question is in the patch');
+ assert.deepEqual(py(`
+import sqlite3
+c = sqlite3.connect(':memory:'); c.execute('CREATE TABLE state_meta(key TEXT PRIMARY KEY, value TEXT)')
+c.executemany('INSERT INTO state_meta VALUES(?,1)', [(k,) for k in ('loop:1', 'loop:zz\u00e9', 'loop', 'loops', 'a_b:1', 'aXb:1', 'z')])
+q = "${sql[1]}"
+for p, e in (('loop:', 'loop:'), ('a_b:', 'a\\\\_b:')):
+    print(len(c.execute(q, (p, p + chr(0x10ffff), e + '%')).fetchall()), c.execute('EXPLAIN QUERY PLAN ' + q, (p, p, e)).fetchone()[-1].split()[0])
+`),['2 SEARCH','1 SEARCH'])});
+
 test('newer engines do this themselves: their copies are empty and say why',()=>{for(const v of ['v0.23.3','v0.23.6']){const c=read(v+'/'+N);assert.doesNotMatch(c,/^diff --git|^@@/m);assert.match(c,/_cached_local_lineage_index/)}});
