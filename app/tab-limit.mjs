@@ -80,7 +80,7 @@ export function createTabLimit({DATA,watched=()=>0,homeOf=agentHome,log=m=>conso
   return c.driven.has(t.id)?'driven':''}
  // idle (the tidy-up after 3 quiet hours): nobody works here, so only what a page holds or a person looks at counts. One window shows one tab;
  // a flood in many windows must not make every tab "the one in front", hence the newest few
- async function facts(b,list,{idle=false,newest=RUN_TABS}={}){const p=await person(b.agent).catch(()=>true);if(p)idle=false;const few=l=>new Set(idle?[]:l.slice(0,RUN_TABS).map(t=>t.id));
+ async function facts(b,list,{idle=false,newest=RUN_TABS}={}){const p=await person(b.agent).catch(()=>true);if(p){idle=false;newest=RUN_TABS}const few=l=>new Set(idle?[]:l.slice(0,RUN_TABS).map(t=>t.id));
   return {run:await working(b.agent),person:p,newest:new Set(idle?[]:list.slice(0,newest).map(t=>t.id)),shown:few(list),driven:few(list.filter(t=>MARK.test(t.title||'')))}}
  const kept=l=>Object.entries(l.reduce((o,w)=>({...o,[w]:(o[w]||0)+1}),{})).map(([w,n])=>n+' '+w).join(', ');
  async function note(agent,l){const seen=l.filter(t=>/^https?:/.test(t.url||'')).map(t=>({at:new Date(now()).toISOString(),url:cleanAddress(t.url),title:cleanTitle(t.title),why:t.why}));if(!seen.length||!DATA)return;

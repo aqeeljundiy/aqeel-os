@@ -76,7 +76,9 @@ def start(G, here, state):
             return r
         r = raw(method, *a, **p)
         if method == "Target.closeTarget":
-            save(tabs=[t for t in load().get("tabs") or [] if t != p.get("targetId")])
+            s = load()
+            own = [t for t in s.get("tabs") or [] if t != p.get("targetId")]
+            save(tabs=own, current=s.get("current") if s.get("current") in own else own[-1] if own else "")
         return r
 
     calls = []

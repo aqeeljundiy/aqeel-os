@@ -83,7 +83,7 @@ test('the tab a run works in stays: the one its helper marks, and the one writte
  assert.ok(await until(()=>r.c.pages()===LIMIT));assert.deepEqual(r.tabs.map(r.has),[true,true,false,false])});
 
 test('everything over the limit is in use: nothing is closed and the log says so once',async t=>{const r=await rig(t,{open:Array.from({length:12},(_,i)=>['https://shop.example/f'+i,{holds:'form'}])});await wait(WARM);
- for(let i=0;i<5;i++){r.c.open('https://shop.example/g'+i,{holds:'form'});await wait(250)}await wait(400);
+ for(let i=0;i<5;i++){r.c.open('https://shop.example/g'+i,i<3?{holds:'form'}:{});await wait(250)}   // the last two are empty, but the newestawait wait(400);
  assert.equal(r.c.pages(),17);assert.ok(!r.c.calls.includes('Target.closeTarget'));assert.equal(r.logs.length,1,r.logs.join('\n'));assert.match(r.logs[0],/none was closed/);assert.ok(!/shop\.example/.test(r.logs[0]),'no address in the log')});
 
 test('without the page check nothing is closed',async t=>{const r=await rig(t,{probeFile:'/nowhere/at/all.py'});await wait(WARM);for(let i=0;i<14;i++)r.c.open(pageUrl(i));await wait(900);assert.equal(r.c.pages(),14)});
@@ -137,7 +137,8 @@ test('the 15-minute round covers the main agent, with the same protection, and l
  assert.equal(await tidy.tick(),0);assert.equal(r.c.pages(),3)});
 
 test('after 3 quiet hours the tab a person watches still stays',async t=>{const r=await rig(t,{main:true,watched:()=>1,open:Array.from({length:6},(_,i)=>pageUrl(i))});await wait(WARM);r.c.front(r.tabs[0].id);
- const tidy=createBrowserTidy({tabs:r.lim,portsFile:r.root+'/none',log(){},lastActive:async()=>Date.now()-IDLE-1});await tidy.tick();assert.ok(r.has(r.tabs[0]))});
+ const tidy=createBrowserTidy({tabs:r.lim,portsFile:r.root+'/none',log(){},lastActive:async()=>Date.now()-IDLE-1});await tidy.tick();
+ assert.ok(r.has(r.tabs[0]),'the one in front');assert.deepEqual(r.c.tabs.map(x=>x.url),['about:blank',pageUrl(0),pageUrl(5)],'and the newest, which they may go back to')});
 
 test('memory guard: down to 2, but never what holds something, and never the last tab',async t=>{const r=await rig(t,{open:[['https://shop.example/form',{holds:'form'}],...Array.from({length:6},(_,i)=>pageUrl(i))]});await wait(WARM);
  assert.equal(await r.lim.trim(r.agent,{max:2,newest:1,reason:'memory'}),5);assert.deepEqual(r.c.tabs.map(x=>x.url),[pageUrl(5),'https://shop.example/form']);
