@@ -17,7 +17,7 @@ import { askWords, stepWords, logHref, startReason } from './needs.js';
 import { agentState } from './box-lib.js';
 import { reply } from './chat-md.js';
 import { composer, EFFORT_LABEL, EFFORTS } from './chat-composer.js';
-import { ring, markIn, stepInfo, stepSum, lightbox, copy, dur, baseName, kindWord, clockDur, listMenu } from './chat-ui.js';
+import { ring, markIn, stepInfo, stepSum, lightbox, copy, dur, baseName, kindWord, clockDur, listMenu, srcName } from './chat-ui.js';
 
 // chats with a reply running or messages waiting, kept while you move between chats and pages
 export const LIVE = new Map();
@@ -59,6 +59,18 @@ const STEER = /^\[OUT-OF-BAND USER MESSAGE[^\]]*\]\s*/;
 const NOTE = /^\[System note from aqeelOS[^\]]*\]?\s*/;
 const TOOLS = /^\[Use these tools for this: ([^\]]*)\]\s*/;
 const FILE = /\n?\[Attached file: ([^\]]+)\]/g;
+// The engine takes messages only in chats made in this app and in Bot Rooms. In a WhatsApp, Telegram, Slack or schedule's chat it
+// refuses them, and that refusal showed as an empty answer (owner, 27 Dec 2026: "What the hell is going on?"). What you write in
+// such a chat goes into a new one, and a line at its end names this chat, so the agent can look back at it. (At the end, because
+// the engine makes a chat's title from its first words.)
+const HERE = ['api_server', 'bot_room', 'kirimdev'];
+export const takesMessages = source => !source || HERE.includes(source);
+const FROM = /\s*\[This carries on the chat "([^"\]]*)" \(([^)\]]+)\)\.[^\]]*\]\s*$/;
+export const fromLine = f => `\n\n[This carries on the chat "${String(f.title || 'Chat').replace(/["\[\]\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)}" (${f.id}). Look back at it with session_search when you need what was said there.]`;
+const bare = t => String(t || '').replace(FROM, '').replace(TOOLS, '').replace(FILE, '').trim();
+// what the next new chat with an agent carries on, and the message that starts it: { from: { id, title }, start }
+const NEXT = new Map();
+export function carryOn(A, agent, from, start = null) { NEXT.set(agent, { from, start }); A.go(A.href('chat', agent, 'new')); }
 // a Kirimdev WhatsApp run (owner, 21 Dec 2026: the chat showed the whole instructions and the run key): the user bubble shows only
 // the customer's messages, and the run key of the customer tools is never drawn, in the text or in a step's details
 const KIRIM = /^WHATSAPP (TEST )?CHAT\b/;
@@ -98,6 +110,7 @@ export function toItems(msgs, sess) {
       if (COMPACT.test(text)) { out.push({ k: 'sys', text: 'The chat was shortened' + (isFinite(at) ? ' at ' + clock(at) : ''), body: text.replace(COMPACT, '').slice(0, 4000) }); ai = null; continue; }
       if (NOTE.test(text)) { out.push({ k: 'sys', text: alone(text.replace(NOTE, '').split('\n')[0].slice(0, 160)) || 'A note from aqeelOS', body: text.replace(NOTE, '') }); continue; }
       const steer = STEER.test(text); text = text.replace(STEER, '');
+      const fm = text.match(FROM); if (fm) { out.push({ k: 'from', id: fm[2], title: fm[1] }); text = text.replace(FROM, ''); }
       const tl = (text.match(TOOLS) || [])[1]; text = text.replace(TOOLS, '');
       const files = [...text.matchAll(FILE)].map(x => x[1].trim()); text = noNotes(text.replace(FILE, '').trim());
       lastUser = { k: 'u', text: noThink(text), imgs: imagesOf(m.content), files, tools: tl ? tl.split(/,\s*/) : [], at, steer: steer ? 'delivered' : null };
@@ -136,6 +149,7 @@ export function openChat(A, r, host, ctx) {
   const agent = ctx.agent, name = A.agentName(agent);
   let sid = ctx.sid;
   const C = (sid && LIVE.get(key(agent, sid))) || { agent, sid, items: [], run: null, queue: [], paused: false, limit: 150, more: false, secrets: [], secretLog: [], open: new Set() };
+  const next = !sid && NEXT.get(agent); if (next) { NEXT.delete(agent); C.from = next.from; }
   C.readOnly = ctx.row && ctx.row.person ? `This is ${ctx.row.person}'s chat with ${name}. You can read it, not write in it.` : '';
   let cleanup = [], raf = 0, loaded = !sid || !!C.run, browser = { linked: false }, runOpen = false;
   host.innerHTML = `<div class="cx-conv">
@@ -160,6 +174,15 @@ export function openChat(A, r, host, ctx) {
     browser: () => browser, onBrowserOff: async () => { await A.act(null, () => A.ui('/local-browser/off', { body: { session: sid } }), 'Stopped using your browser'); browser = { linked: false }; comp.update(); },
   });
   dock.append(comp.el);
+  // a chat that takes no messages here: what you write starts a new one. The list may come later than the chat, so it is asked again
+  const closed = () => !!sid && !C.readOnly && (C.closed || !takesMessages((ctx.row || ctx.find?.())?.source));
+  const goesNote = document.createElement('div'); goesNote.className = 'cx-off'; goesNote.hidden = true; dock.insertBefore(goesNote, comp.el);
+  const drawGoes = () => {
+    const src = (ctx.row || ctx.find?.())?.source, t = closed() ? `${src === 'cron' ? 'This is a scheduled run' : src && !C.closed ? `This chat is on ${srcName(src)}` : 'This chat takes no messages here'}. What you send starts a new chat, and ${name} can look back at this one.`
+      : C.from && !C.items.length ? `This new chat carries on from ${alone(C.from.title || 'the other chat')}. ${name} can look back at it.` : '';
+    if (goesNote.dataset.t === t) return;
+    goesNote.dataset.t = t; goesNote.hidden = !t; goesNote.innerHTML = t ? `<div class="note" data-tone="grey">${icon('chat')}<span>${esc(t)}</span></div>` : '';
+  };
   const keep = () => { if (!sid) return; if (running() || C.queue.length) LIVE.set(key(agent, sid), C); else LIVE.delete(key(agent, sid)); };
 
   // ---------- drawing ----------
@@ -208,8 +231,10 @@ export function openChat(A, r, host, ctx) {
     const turns = C.items.slice(at).filter(it => it.k === 'u' && !it.steer).length;
     try { await A.ui('/chat/rewind', { body: { agent, sid, turns, text: u.text } }); }
     catch (x) { A.toast(x.message || 'Could not take the message back', 'neg'); return; }
-    C.items.splice(at); C.edit = null; editNote.hidden = true; paint();
-    return go(p);
+    // the first message of a chat that carries on another one keeps naming that chat
+    const f = C.items[at - 1]?.k === 'from' ? C.items[at - 1] : null;
+    C.items.splice(f ? at - 1 : at); C.edit = null; editNote.hidden = true; paint();
+    return go(f ? { ...p, from: { id: f.id, title: f.title } } : p);
   }
   const userHtml = (u, i) => {
     if (isGroup(u.text)) return groupHtml(u, i);
@@ -264,6 +289,7 @@ export function openChat(A, r, host, ctx) {
     const m = String(e.text || e), net = e.kind === 'net' || /Failed to fetch|NetworkError|network|ECONN|reach/i.test(m), key2 = /api.?key|no key|credential|unauthori[sz]ed|401/i.test(m), upd = e.kind === 'update' || /reload|version/i.test(m);
     if (net) return `<div class="cx-err">${icon('warn')}<span>Could not reach the AI box. Your message is kept.</span><button class="btn btn-sm" type="button" data-x="reconnect" data-i="${i}">Reconnect</button><a class="btn btn-ghost btn-sm" href="#/box/overview">Check Server</a></div>`;
     if (key2) return `<div class="cx-err">${icon('key')}<span>${esc(alone((modelLabel(a.model) || 'This model') + ' has no API key on this box'))}</span><a class="btn btn-sm" href="#/system/keys">Add a Key</a><button class="btn btn-ghost btn-sm" type="button" data-x="model">Switch Model</button></div>`;
+    if (e.kind === 'none') return `<div class="cx-err">${icon('warn')}<span>${esc(name)} finished without an answer. Your message is still here, so you can send it again.</span></div>`;
     if (upd) return `<div class="cx-err">${icon('refresh')}<span>aqeelOS was updated. Reload to keep chatting.</span><button class="btn btn-sm" type="button" data-x="reload">Reload</button></div>`;
     return `<div class="cx-err">${icon('terminal')}<span class="two"><span>The engine stopped with an error${a.steps.length ? ' at step ' + a.steps.length : ''}</span><small>${esc(alone(m.slice(0, 240)))}</small></span><a class="btn btn-sm" href="#/system/logs">Open Logs</a></div>`;
   };
@@ -294,6 +320,7 @@ export function openChat(A, r, host, ctx) {
       ${!live ? endHtml(a, i, last) : ''}</div></div>`;
   };
   const sysHtml = (s, i) => { const open = C.open.has(i + ':sys'); return `<div class="cx-sys"><button type="button" class="cx-fold" data-fold="${i}:sys" aria-expanded="${open}">${icon(s.k === 'hand' ? 'users' : 'menu')}<span>${esc((s.k === 'hand' ? '' : 'System note: ') + s.text.replace(/\.$/, '').replace(/^./, c => (s.k === 'hand' ? c : c.toLowerCase())))}</span>${icon(open ? 'down' : 'right', 'chev')}</button>${open && s.body ? `<div class="cx-think">${esc(s.body.slice(0, 6000))}</div>` : ''}</div>`; };
+  const fromHtml = f => `<div class="cx-sys"><a class="cx-fold" href="${A.href('chat', agent, f.id)}">${icon('chat')}<span>Carries on from ${esc(alone(f.title || 'another chat'))}</span>${icon('right', 'chev')}</a></div>`;
   const secretHtml = x => {
     const left = Math.max(0, Math.round(((x.expires || 0) - Date.now()) / 1000));
     if (x.kind === 'browser') {
@@ -317,14 +344,14 @@ export function openChat(A, r, host, ctx) {
     let h = '';
     if (C.more) h += `<div class="cx-earlier"><button class="btn btn-sm" type="button" data-x="earlier">Show Earlier</button></div>`;
     if (!sid && !C.items.length) h += startHtml();
-    else h += C.items.map((it, i) => it.k === 'u' ? userHtml(it, i) : it.k === 'a' ? aiHtml(it, i, i === lastA) : sysHtml(it, i)).join('');
+    else h += C.items.map((it, i) => it.k === 'u' ? userHtml(it, i) : it.k === 'a' ? aiHtml(it, i, i === lastA) : it.k === 'from' ? fromHtml(it) : sysHtml(it, i)).join('');
     if (C.secretLog.length) h += `<div class="cx-lines">${C.secretLog.map(l => `<div class="cx-line">${icon(l.ic, l.tone)}<span>${esc(l.text)}</span></div>`).join('')}</div>`;
     if (C.secrets.length) h += `<div class="cx-asks">${C.secrets.map(secretHtml).join('')}</div>`;
     if (C.newer) h += `<div class="cx-newer">${icon('forward')}<span class="two"><span>This chat continues in a newer one</span><small>It carried on in a follow-up chat because it got long. The newer chat has everything from here.</small></span><a class="btn btn-sm" href="${A.href('chat', agent, C.newer)}">Open the Newer Chat</a></div>`;
     tin.innerHTML = h;
     tin.classList.toggle('start', !sid && !C.items.length);
     if (atEnd || C.stick) { thread.scrollTop = thread.scrollHeight; C.stick = false; }
-    comp.update(); drawRun();
+    drawGoes(); comp.update(); drawRun();
   };
   // the view on screen draws; a reply keeps running when you leave, and the next view of this chat takes it over
   const view = { soon: () => { if (!raf) raf = requestAnimationFrame(paint); }, paint: () => paint(), changed: () => ctx.onChanged && ctx.onChanged() };
@@ -470,7 +497,8 @@ export function openChat(A, r, host, ctx) {
   // ---------- sending ----------
   const compose = p => {
     const toolsPre = p.tools && p.tools.length ? `[Use these tools for this: ${p.tools.map(t => t.label).join(', ')}]\n\n` : '';
-    const full = toolsPre + p.text + (p.paths || []).map(x => `\n[Attached file: ${x}]`).join('');
+    let full = toolsPre + p.text + (p.paths || []).map(x => `\n[Attached file: ${x}]`).join('');
+    if (p.from) full += fromLine(p.from);
     return p.images && p.images.length ? [{ type: 'text', text: full }, ...p.images.map(u => ({ type: 'image_url', image_url: { url: u.url } }))] : full;
   };
   async function send(p) {
@@ -482,19 +510,25 @@ export function openChat(A, r, host, ctx) {
     if (!online() || down()) { C.queue.push(p); C.paused = false; keep(); comp.update(); paint(); return; }
     return go(p);
   }
+  // carry on in a new chat with this message, with the model and the effort chosen here
+  const moveOn = p => carryOn(A, agent, { id: sid, title: ctx.title?.() || '' }, { ...p, s: comp.sendSettings() });
   async function go(p) {
-    const s = comp.sendSettings();
+    if (closed() && r.alive()) return moveOn(p);
+    const s = p.s || comp.sendSettings();
     if (!sid) {
+      if (C.from) { p = { ...p, from: C.from }; C.from = null; }
       try { const j = await A.g('/api/sessions', agent, { body: s.cwd ? { cwd: s.cwd } : {} }); sid = j.session?.id || j.id; }
       catch (x) { A.toast(x.message || 'Could not start a chat', 'neg'); comp.setText(p.text); return; }
       C.sid = sid; comp.moveDraft('new');
       if (r.alive()) history.replaceState(null, '', A.href('chat', agent, sid));   // you may have gone to another agent meanwhile
       ctx.onCreated && ctx.onCreated(sid, p.text);
     }
-    C.items.push({ k: 'u', text: p.text, imgs: p.images || [], files: p.paths || [], tools: (p.tools || []).map(t => t.label), at: Date.now(), steer: null });
+    if (p.from) C.items.push({ k: 'from', ...p.from });
+    const mine = { k: 'u', text: p.text, imgs: p.images || [], files: p.paths || [], tools: (p.tools || []).map(t => t.label), at: Date.now(), steer: null };
+    C.items.push(mine);
     const ai = { k: 'a', at: Date.now(), end: Date.now(), steps: [], text: '', think: '', live: true, model: s.modelName, effort: s.effort };
     C.items.push(ai);
-    const rn = C.run = { ai, ctl: new AbortController(), started: Date.now(), lastAct: Date.now(), conn: 'connecting', done: false, payload: p, allowAll: s.allowAll };
+    const rn = C.run = { ai, ctl: new AbortController(), started: Date.now(), lastAct: Date.now(), conn: 'connecting', done: false, payload: p, mine, allowAll: s.allowAll };
     keep(); C.stick = true; C.view && C.view.paint(); C.view && C.view.changed();
     try {
       const res = await A.g(`/api/sessions/${encodeURIComponent(sid)}/chat/stream`, agent, { body: { message: compose(p), ...s.body }, raw: true, signal: rn.ctl.signal });
@@ -546,6 +580,12 @@ export function openChat(A, r, host, ctx) {
       case 'aqeelos.steer': if (e.text && !C.items.some(it => it.k === 'u' && it.steer && it.text === e.text)) { C.items.push({ k: 'u', text: e.text, imgs: [], files: [], tools: [], at: Date.now(), steer: 'sent' }); } break;
       case 'run.steered': { const u = [...C.items].reverse().find(it => it.k === 'u' && (it.steer === 'sending' || it.steer === 'sent')); if (u) u.steer = 'delivered'; break; }
       case 'run.failed': ai.error = { text: e.error?.message || e.error || `${name} stopped with an error` }; break;
+      // the engine could not run this message at all. A chat from elsewhere refuses it: then it goes into a new chat, once
+      case 'error': {
+        const why = String(e.message || e.error?.message || e.error || '');
+        if (/^permission_denied\b/.test(why) && rn.payload && !rn.payload.from && !ai.text && !ai.steps.length) { rn.moved = C.closed = true; break; }
+        ai.error = { text: why || `${name} stopped with an error` }; break;
+      }
       case 'run.cancelled': case 'run.interrupted': ai.stopped = true; break;
       default: return;
     }
@@ -553,6 +593,9 @@ export function openChat(A, r, host, ctx) {
   }
   function finish(rn) {
     rn.done = true; const ai = rn.ai; ai.live = false;
+    if (rn.moved && r.alive()) { C.items = C.items.filter(it => it !== ai && it !== rn.mine); if (C.run === rn) C.run = null; keep(); paint(); moveOn(rn.payload); return; }
+    // an answer with nothing in it is said, never left as an empty line
+    if (!ai.error && !ai.stopped && !rn.following && !ai.text.trim() && !ai.steps.length) ai.error = { kind: 'none', text: 'No answer' };
     ai.steps.forEach(s => { if (!s.done) { s.done = true; s.secs = (Date.now() - (s.t0 || Date.now())) / 1000; } });
     ai.text = ai.text.replace(/\n*\*Stopped\.\*\s*$/, '');
     ai.result = { state: ai.stopped ? 'stopped' : ai.error ? 'failed' : 'done', ms: Date.now() - rn.started, steps: ai.steps.length, failed: ai.steps.filter(s => s.failed).length, model: ai.model, effort: ai.effort };
@@ -623,8 +666,8 @@ export function openChat(A, r, host, ctx) {
           const um = ev.type === 'run.started' ? textOf(ev.user_message?.content || '') : '';
           // the reply in progress takes the place of what the history already holds of it
           const lu = C.items.map(x => x.k).lastIndexOf('u');
-          if (lu >= 0 && (!um || C.items[lu].text === um.replace(TOOLS, '').replace(FILE, '').trim())) C.items.splice(lu + 1);
-          else if (um) C.items.push({ k: 'u', text: um.replace(TOOLS, '').replace(FILE, '').trim(), imgs: [], files: [], tools: [], at: Date.now(), steer: null });
+          if (lu >= 0 && (!um || C.items[lu].text === bare(um))) C.items.splice(lu + 1);
+          else if (um) C.items.push({ k: 'u', text: bare(um), imgs: [], files: [], tools: [], at: Date.now(), steer: null });
           C.items.push(ai); keep();
         }
         onEvent(rn, ev);
@@ -741,7 +784,7 @@ export function openChat(A, r, host, ctx) {
   });
   addEventListener('online', onOnline); addEventListener('offline', onOnline);
   cleanup.push(() => { removeEventListener('online', onOnline); removeEventListener('offline', onOnline); });
-  if (C.run && !C.run.done) { C.stick = true; paint(); } else load();
+  if (C.run && !C.run.done) { C.stick = true; paint(); } else if (next?.start) { loaded = true; paint(); go(next.start); } else load();
   readEng();
   if (C.run && !C.run.done) secretsCheck();
   return {
@@ -750,6 +793,7 @@ export function openChat(A, r, host, ctx) {
       if (!sid && C.queue.length) comp.keepText(C.queue.map(q => q.text).filter(Boolean).join('\n\n'));
       cleanup.forEach(f => f()); comp.destroy(); cancelAnimationFrame(raf); if (C.view === view) C.view = null;
     },
+    known: () => drawGoes(),   // the list came: now it is known where this chat is from
     running, sid: () => sid, stop, setText: t => { comp.setText(t); comp.focus(); },
   };
 }

@@ -16,7 +16,7 @@ import { AUTO, srcName, srcIcon, listMenu, menu, row, ring, markIn, cssReady, st
 import { chatsNow, stepWords } from './needs.js';
 import { agentTags } from './chat-agents.js';
 import { keep } from '../snap.js';
-import { openChat, LIVE, liveSay, askLine, whyNot, prefetchChat } from './chat-thread.js';
+import { openChat, carryOn, takesMessages, LIVE, liveSay, askLine, whyNot, prefetchChat } from './chat-thread.js';
 import { openScreen, screenContext } from './chat-screen.js';
 import { renderManage } from './chat-manage.js';
 
@@ -25,7 +25,7 @@ const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v 
 const S = { by: {}, of: '', top: '', scope: ls.get('aq3-chat-scope', 'chats'), q: '', lt: 0 };
 const listOf = (a, scope = S.scope) => (S.by[a + '|' + scope] ||= { rows: null, total: 0, at: 0, err: null, ask: 0 });
 const listsOf = a => Object.keys(S.by).filter(k => k.startsWith(a + '|')).map(k => S.by[k]);
-const strip = s => String(s || '').replace(/^\[Use these tools for this:[^\]]*\]\s*/, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/\n?\[Attached file: [^\]]+\]/g, '').trim();
+const strip = s => String(s || '').replace(/\s*\[This carries on the chat [\s\S]*$/, '').replace(/^\[Use these tools for this:[^\]]*\]\s*/, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/\n?\[Attached file: [^\]]+\]/g, '').trim();
 const titleOf = s => s.kd ? (s.kd.name || (s.kd.phone ? '+' + s.kd.phone.replace(/^(\d{2})(\d{3})(\d{4})(\d+)$/, '$1 $2 $3 $4') : 'A Kirimdev customer')) : alone(plainTitle(s.title) || plainTitle(s.preview) || 'Untitled chat');
 // round 5 (owner: chats were titled "kirimdev-<id>"): a Kirimdev chat is titled by the person, from the names aqeelOS saved per thread
 const KD = /^kirimdev-[a-f0-9]{64}$/;
@@ -59,6 +59,10 @@ export function chatActions(A, hooks = {}) {
     },
     pin(s) { const l = pinned(), k = s.agent + '|' + s.id, on = l.includes(k); ls.set('aq3-pinned', on ? l.filter(x => x !== k) : [k, ...l]); A.toast(on ? 'Unpinned' : 'Pinned to the top of the list'); hooks.changed && hooks.changed(s); },
     async fork(s) {
+      // a copy ends the chat it came from, and a WhatsApp or Telegram chat would start again from nothing at the next message there.
+      // So a chat from elsewhere stays as it is, and the new one carries on from it
+      const row = listsOf(s.agent).map(L => (L.rows || []).find(x => x.id === s.id)).find(Boolean) || s;
+      if (!takesMessages(row.source)) return carryOn(A, s.agent, { id: s.id, title: titleOf(row) });
       const j = await A.act(null, () => A.g(`/api/sessions/${ref(s)}/fork`, s.agent, { body: {} }));
       const id = j && (j.session?.id || j.id);
       if (id) { A.toast('Copied into a new chat'); for (const L of listsOf(s.agent)) L.at = 0; A.go(A.href('chat', s.agent, id)); }
@@ -220,12 +224,16 @@ export async function render(A, r, el) {
     const ask = ++L.ask, me = A.me?.id, namesP = kdNames(A), nowP = loadNow(A);
     const draw = () => { if (mine() && !renaming) drawList(); };
     try {
-      const j = await A.h('/sessions', a, { q: { limit: 60, offset: 0, order: 'recent', ...(scope === 'chats' ? { exclude_sources: AUTO.join(',') } : scope === 'runs' ? { sources: AUTO.join(',') } : {}) } });
+      // a schedule that only runs a script leaves a record with no message in it, about 90 a day for one agent: those are not chats
+      const j = await A.h('/sessions', a, { q: { limit: 60, offset: 0, order: 'recent', ...(scope === 'chats' ? {} : { min_messages: 1 }), ...(scope === 'chats' ? { exclude_sources: AUTO.join(',') } : scope === 'runs' ? { sources: AUTO.join(',') } : {}) } });
       const names = await namesP, was = new Map((L.rows || []).map(s => [s.id, s.said]));
       const got = (j.sessions || []).map(s => ({ ...s, agent: a, title: strip(s.title), preview: strip(s.preview), said: LAST.get(a + '|' + s.id)?.t || was.get(s.id) || '' }));
       for (const s of got) if (KD.test(s.title || '')) { s.kd = names[a]?.[s.title] || {}; s.source = 'kirimdev'; }
       if (L.ask !== ask) return;
+      // a chat you just started here has no message on the box yet, and stays
+      if (scope === 'all') for (const s of L.rows || []) if (LIVE.get(a + '|' + s.id)?.run && !got.some(x => x.id === s.id)) got.unshift(s);
       Object.assign(L, { rows: got, total: j.total ?? got.length, at: Date.now(), err: null });
+      if (mine()) chat?.known();
       const save = () => { if (me && A.me?.id === me) kept.set(key, { rows: L.rows, total: L.total }); };
       save(); draw();
       // the last words and what works now come after the rows, so the list never waits for them
@@ -370,8 +378,8 @@ export async function render(A, r, el) {
   if (showThread) {
     drawBar(); setCrumb();
     chat = openChat(A, r, host, {
-      agent, sid, row: sid ? rowOf(agent, sid) : null, actions,
-      title: () => chatTitle || (sid && rowOf(agent, sid)?.title) || '',
+      agent, sid, row: sid ? rowOf(agent, sid) : null, find: () => sid && rowOf(agent, sid), actions,
+      title: () => { const s = sid && rowOf(agent, sid); return chatTitle || (s && titleOf(s)) || ''; },
       onCreated: (id, text) => { chatTitle = alone(String(text || '').replace(/\s+/g, ' ').slice(0, 80)); if (r.alive()) { crumb(chatTitle || 'Chat'); drawPhoneHead(); } for (const k of ['chats', 'all']) { const L = listOf(agent, k); if (L.rows) { L.rows.unshift({ id, agent, title: '', preview: text, source: 'api_server', started_at: Date.now() / 1000, last_active: Date.now() / 1000, message_count: 1 }); L.total++; } } drawList(); setTimeout(() => loadList(), 1500); },
       onChanged: () => { drawList(); clearTimeout(S.lt); S.lt = setTimeout(() => r.alive() && loadList(), 1200); },
       onState: () => { drawHead(); drawPhoneHead(); },   // the ring on the agent's picture

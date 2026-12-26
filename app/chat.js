@@ -52,7 +52,7 @@ const Chat={
  async loadSessions(quiet){
   // the tab's sources go to the engine, so scheduled runs never crowd chats out of the newest 100 (and the reverse)
   const src=S.chatFilter==='chats'?{exclude_sources:AUTOMATION_SOURCES.join(',')}:S.chatFilter==='automation'?{sources:AUTOMATION_SOURCES.join(',')}:{};
-  try{const d=await H('/sessions'+qp({limit:100,offset:0,order:'recent',...src}),{keep:quiet});const noTools=s=>String(s||'').replace(/^\[Use these tools for this: [^\]]*\]\s*/,'');S.sessions=(d.sessions||[]).map(x=>({...x,preview:noThink(noTools(x.preview)),title:noTools(x.title)}));S.sessionsTotal=d.more?num(d.total??S.sessions.length)+'+':d.total;S.sessionsLoaded=true;S.sessionsErr=null}catch(e){if(e?.stale)return;S.sessionsLoaded=true;S.sessionsErr=e;if(!quiet&&S.sessions.length)fail(e)}
+  try{const d=await H('/sessions'+qp({limit:100,offset:0,order:'recent',...src}),{keep:quiet});const noTools=s=>String(s||'').replace(/\s*\[This carries on the chat [\s\S]*$/,'').replace(/^\[Use these tools for this: [^\]]*\]\s*/,'');S.sessions=(d.sessions||[]).map(x=>({...x,preview:noThink(noTools(x.preview)),title:noTools(x.title)}));S.sessionsTotal=d.more?num(d.total??S.sessions.length)+'+':d.total;S.sessionsLoaded=true;S.sessionsErr=null}catch(e){if(e?.stale)return;S.sessionsLoaded=true;S.sessionsErr=e;if(!quiet&&S.sessions.length)fail(e)}
   if(route().sec.id==='chat'&&$('.side')){const f=document.activeElement?.id==='chatSearch'?document.activeElement.selectionStart:null,top=$('.side-list')?.scrollTop||0;paintSide();placePills();if($('.topbar'))paintTop();const sl=$('.side-list');if(sl&&top)sl.scrollTop=top;
    if(f!=null){const i=$('#chatSearch');if(i&&document.activeElement!==i){i.focus();i.setSelectionRange(f,f)}}}
  },
@@ -345,7 +345,7 @@ const Chat={
  ATT_RE:/\n*\[Attached file: ([^\]\n]+)\]/g,
  SENT_RE:/\n*\[Image attached at: ([^\]\n]+)\](?:\s*\[screenshot[^\]\n]*\])?/g,   // a picture a channel sent, as the engine writes it since December 2026
  AQ_NOTE_RE:/(^|\n)\[aqeelOS\] (?:Sender check|This chat now|Where you are answering|What you can do right now|A reply of yours|To fix in your own work)[\s\S]*?(?=\n[ \t]*\n|$)/g,   // aqeelOS's notes for the agent (agent-live.mjs), never the person's words
- userText(t){return String(t||'').replace(this.TOOL_RE,'').replace(this.ATT_RE,'').replace(this.SENT_RE,'').trim()},
+ userText(t){return String(t||'').replace(/\s*\[This carries on the chat [\s\S]*$/,'').replace(this.TOOL_RE,'').replace(this.ATT_RE,'').replace(this.SENT_RE,'').trim()},
  takeSent(){const l=this._sentAtt||[];this._sentAtt=null;const m={};for(const f of l)if(f.blob)m[f.name]=f.blob;return m},
  // the attachments of a sent message, as previews: pictures and videos play right in the chat
  attHtml(paths,imgs,local){const one=p=>{const name=p.split('/').pop().replace(/^\d{4}-\d\d-\d\d-(?:[a-z0-9]{8,12}-)?/,''),k=attKind(name),src=(local||{})[name]||fileUrl(p,k==='video'?'stream':'download');
@@ -355,7 +355,7 @@ const Chat={
   const all=[...(imgs||[]).filter(Boolean).map(u=>`<img class="att-img" src="${esc(u)}" alt="" loading="lazy" data-act="att-zoom">`),...paths.map(one)];
   return all.length?`<div class="att-row">${all.join('')}</div>`:''},
  sentUrl(p){const m=/\/cache\/(?:images|documents\/native-inputs\/([0-9a-f]{64}))\/([\w.-]+)$/.exec(p),sid=this.id;return m&&sid?`/ui/chat/pic?agent=${encodeURIComponent(S.profile||'default')}&sid=${encodeURIComponent(sid)}&name=${encodeURIComponent(m[2])}${m[1]?'&dir='+m[1]:''}`:''},
- userHtml(text,t={}){const m=this.TOOL_RE.exec(text||'');let body=m?text.slice(m[0].length):text||'';const paths=[];const sent=[];body=body.replace(this.ATT_RE,(x,p)=>{paths.push(p.trim());return ''}).replace(this.SENT_RE,(x,p)=>{sent.push(p.trim());return ''}).trim();if(sent.length)body=body.replace(/\[image received\]\s*/g,'').trim();if(body.includes('[aqeelOS] '))body=body.replace(this.AQ_NOTE_RE,'').replace(/\n{3,}/g,'\n\n').trim()||body;
+ userHtml(text,t={}){text=String(text||'').replace(/\s*\[This carries on the chat [\s\S]*$/,'');const m=this.TOOL_RE.exec(text);let body=m?text.slice(m[0].length):text;const paths=[];const sent=[];body=body.replace(this.ATT_RE,(x,p)=>{paths.push(p.trim());return ''}).replace(this.SENT_RE,(x,p)=>{sent.push(p.trim());return ''}).trim();if(sent.length)body=body.replace(/\[image received\]\s*/g,'').trim();if(body.includes('[aqeelOS] '))body=body.replace(this.AQ_NOTE_RE,'').replace(/\n{3,}/g,'\n\n').trim()||body;
   return (m?`<span class="tchips">${m[1].split(', ').map(x=>`<span class="tchip">${icon(/\(MCP\)$/.test(x)?'plug':'zap',12)}${esc(x.replace(/ \(MCP\)$/,''))}</span>`).join('')}</span>`:'')+this.attHtml(paths,(t.imgs||[]).length?t.imgs:sent.map(p=>this.sentUrl(p)),t.local)+(body?`<div class="u-text">${esc(body).replace(/\n/g,'<br>')}</div>`:'')},
  async toolsMenu(el){const k=S.profile||'default';const c=this._toolCache?.[k];let d=c&&Date.now()-c.t<60000?c.d:null;
   // a person who may only chat with this agent cannot read its tools (403): the menu says so instead of "No MCP tools yet"
@@ -472,7 +472,7 @@ const Chat={
    case 'assistant.completed':{let c=this.contentText(e.content||'');const prev=(s.runTurns||[]).filter(t=>t!==ai).map(t=>t.text).join('');if(prev&&c.startsWith(prev))c=c.slice(prev.length).trim();if(c)ai.text=this.settle(ai,c)}ai.model=e.runtime?.model||ai.model;break;
    case 'run.completed':this.refreshUsage();if(!e.pending_steer)for(const t of s.turns){if(t.steer==='sent')t.steer='delivered'}   // nothing left unread: the agent took every steer in
    if(e.pending_steer){/* the reply ended before the agent read it: send it as the next message instead */const u=[...s.turns].reverse().find(t=>t.steer&&t.steer!=='delivered');if(u){const i=s.turns.indexOf(u);const nx=s.turns[i+1];s.turns.splice(i,nx&&nx.role==='ai'&&!nx.text&&!(nx.steps||[]).length?2:1);if(s.ai===nx)s.ai=s.turns[s.turns.length-1];(s.queue??=[]).unshift({text:u.text,images:[]})}}if(e.messages){/* fill tool outputs from the final transcript */const t=this.toTurns(e.messages.map(m=>({...m,active:1})));const last=t[t.length-1];if(last?.role==='ai'){last.steps.forEach((x,k)=>{if(ai.steps[k]&&!ai.steps[k].out)ai.steps[k].out=x.out});if(!ai.text)ai.text=last.text}}const u=e.usage;if(u)ai.usage=u;break;
-   case 'run.failed':ai.error=e.error?.message||e.error||AGENT()+' stopped with an error.';Oops.add('chat',AGENT()+': '+ai.error);break;
+   case 'error':case 'run.failed':ai.error=/^permission_denied\b/.test(e.message||'')?'This chat came from another place and takes no messages here. Start a new chat instead.':e.error?.message||e.error||e.message||AGENT()+' stopped with an error.';Oops.add('chat',AGENT()+': '+ai.error);break;
    case 'aqeelos.steer':{if(e.text&&!s.turns.some(t=>t.steer&&t.text===e.text)){const n={role:'ai',steps:[],text:'',think:''};s.turns.push({role:'user',text:e.text,steer:'sent'},n);s.ai=n;(s.runTurns??=[]).push(n)}break}
    case 'run.steered':{const u=[...s.turns].reverse().find(t=>t.steer==='sending'||t.steer==='sent');if(u)u.steer='delivered';break}
    case 'run.cancelled':case 'run.interrupted':ai.text+=(ai.text?'\n\n':'')+'*Stopped.*';break;

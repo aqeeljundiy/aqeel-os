@@ -66,7 +66,9 @@ const REWIND_PY=`import sys,json,re
 from pathlib import Path
 from hermes_state import SessionDB
 db=SessionDB(Path(sys.argv[1]));sid=sys.argv[2];n=int(sys.argv[3]);want=sys.argv[4]
-norm=lambda t:re.sub(r'\\s+',' ',t or '').strip()[:200]
+# the app shows a message without what it added itself: the chat it carries on, the tools picked for it and the files' lines
+bare=lambda t:re.sub(r'\\n?\\[Attached file: [^\\]]+\\]','',re.sub(r'^\\[Use these tools for this: [^\\]]*\\]\\s*','',re.sub(r'\\s*\\[This carries on the chat [^\\]]*\\]\\s*$','',t or '')))
+norm=lambda t:re.sub(r'\\s+',' ',bare(t)).strip()[:200]
 def text(m):
   c=m.get('content') or m.get('api_content')
   if isinstance(c,list): c=' '.join(x.get('text','') for x in c if isinstance(x,dict))
