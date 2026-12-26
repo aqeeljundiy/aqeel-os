@@ -60,6 +60,14 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
  const contextOf=t=>orderContextOf({orderContext:t?.context}),filled=(c,o)=>{const s=o?.context||o||{};return Object.fromEntries(c.fields.map(f=>[f.key,String(s[f.key]||'').trim()]))};
  const buyerContext=(c,v)=>'*'+c.title+'*\n'+c.fields.map(f=>'- '+f.label+': '+(v[f.key]||c.missing)).join('\n');
  const orderText=(p,refs,form,t,ctx,hist='')=>(p.mode==='test'?'🧪 TEST ':'')+(p.simulated?'SIMULATED, NO MONEY RECEIVED ':'')+'🧾 PAID ORDER ('+t.persona+', '+(p.name||'customer')+', +'+p.phone+')\n'+money(p.total,t.currency)+', '+String(p.kind||'qris').toUpperCase()+(refs.length?', ref '+refs.join(' '):'')+((p.products||[]).length?'\nProducts: '+p.products.join(', '):'')+((p.lines||[]).some(l=>l.bundle)?'\nItems: '+p.lines.map(l=>l.qty+'x '+l.name+' '+money(l.amount,t.currency)).join(', '):'')+'\n\n'+(form||p.form||'The order form was not recorded with this payment; it is in the customer\'s chat.')+(contextOf(t).fields.length?'\n\n'+buyerContext(contextOf(t),filled(contextOf(t),ctx||p)):'')+(hist?'\n\n'+hist:'');
+ // Once (27 Dec 2026): Telegram gave no answer, or aqeelOS restarted between the post and its record. The order may be in the topic already, so it
+ // is never posted again (the parcel would be packed twice): the team is told to look.
+ async function unsureOrder(p,t){log('paid orders: '+p.agent+' order of '+p.total+' may or may not have arrived; not posted again');
+  await failed(p.agent,'paid-order|'+p.at,'A paid order may be missing from the Orders topic','Payment of '+money(p.total,t?.currency)+' from …'+String(p.phone).slice(-4)+'. The post was not confirmed, so it is not sent again. Look in the Orders topic, and post the order by hand if it is not there.').catch(()=>{});
+  return {state:'unsure',at:now()}}
+ // the record says "sending" before the post leaves and gets the result right after it, so a restart in between can never post an order twice
+ async function postOnce(db,key,p,refs,form,rest,ctx){const prev=db.done[key]?.order;db.done[key]={...rest,at:now(),order:{...prev,state:'sending'}};await put(db);
+  const o=await sendOrder(rest.simulated?{...p,simulated:true}:p,refs,form,prev||undefined,ctx);db.done[key].order=o;await put(db);return o}
  async function sendOrder(p,refs,form,prev={tries:0},ctx=null){const t=await orders(p.agent).catch(()=>null);if(!t?.chatId)return {state:'none'};
   // the customer's earlier orders and their past-use answers go with the order (owner, 14 Nov 2026: a forwarded order needs the context of
   // the customer's previous use), from the payments the install already keeps (customer-history.mjs)
@@ -71,9 +79,11 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
    await Promise.all((t.forward||[]).filter(f=>p.mode!=='test'||f.test===true).map(f=>post(p.agent,{...t,chatId:f.chatId,threadId:f.threadId||null},text).catch(()=>false).then(ok=>ok||log('paid orders: '+p.agent+' order of '+p.total+' not forwarded to '+f.chatId+(f.threadId?' topic '+f.threadId:'')))));
    const c=contextOf(t),v=filled(c,ctx||p),gap=c.fields.filter(f=>!v[f.key]||v[f.key].toLowerCase()===String(c.missing).toLowerCase());/* the line's own "not asked" word is a gap too */if(gap.length)await failed(p.agent,'order-context|'+p.at,'A paid order went to the Orders topic without buyer context','Order of '+money(p.total,t.currency)+' from …'+String(p.phone).slice(-4)+': '+gap.map(f=>f.label).join(' and ')+' not asked. Ask the customer and send it to the team, then always pass them to create_payment.').catch(()=>{});
    return {state:'posted',at:now()}}
+  if(mid===null)return unsureOrder(p,t);   // no answer: it may be there already
   const tries=(prev.tries||0)+1;log('paid orders: '+p.agent+' could not post an order (try '+tries+')');
   if(tries>=TRIES){await failed(p.agent,'paid-order|'+p.at,'A paid order could not be posted to the Orders topic','Payment of '+money(p.total,t.currency)+' from …'+String(p.phone).slice(-4)+'. Check that the agent\'s bot is in the Orders group and may post in that topic.').catch(()=>{});return {state:'gave-up',tries}}
   return {state:'failed',tries}}
+ const toldPart=(p,d,mid,cur='')=>failed(p.agent,'part-paid|'+p.at,'A split payment is only partly paid','Order of '+money(p.total,cur)+' from …'+String(p.phone).slice(-4)+': '+(d.what||d.why)+'. '+(mid?'The team was told in the Orders topic.':mid===null?'The message to the team was not confirmed: look in the Orders topic, and tell them if it is not there.':'The team could NOT be told in Telegram (no Orders topic, or the post failed): tell them.')+' The order stays open until a person settles it.').catch(()=>{});
  // the provider's answer for each part of a payment, as one word
  const overall=s=>!s.length?'UNKNOWN':s.every(x=>x==='PAID')?'PAID':s.some(x=>x==='PAID')?'PARTLY_PAID':s.some(x=>x==='UNPAID')?'UNPAID':s[0];
  const paymentsOf=async(agent,phone,limit)=>{const ph=String(phone||'').replace(/\D/g,''),t=now();return (await lines(path.join(DATA,'payments.jsonl'))).filter(p=>p.agent===agent&&p.phone===ph&&p.ok&&t-Date.parse(p.at)<7*86400e3).slice(-limit).reverse()};
@@ -94,10 +104,12 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
  })}
  // post_order: the newest paid payment of this customer that has no post yet
  const postOrder=(agent,phone,form,ctx=null)=>serial(async()=>{const mine=await paymentsOf(agent,phone,3);if(!mine.length)return {posted:false,why:'No payment was made through you for this customer.'};
-  const db=await readStore(F,{done:{}});db.done||={};let seen=false;if(storeBad(F))return {posted:false,why:'The record of posted orders cannot be read right now. Tell the team.'};
+  const db=await readStore(F,{done:{}});db.done||={};let seen=false,unsure=false;if(storeBad(F))return {posted:false,why:'The record of posted orders cannot be read right now. Tell the team.'};
   for(const p of mine){const key=p.agent+'|'+p.at+'|'+p.total,d=db.done[key]||{tries:0};let x;try{x=await look(p,d)}catch(e){log('paid check: '+agent+' '+e.message);continue}if(overall(x.states)!=='PAID')continue;if(d.order?.state==='posted'){seen=true;continue}
-   const o=await sendOrder(d.simulated?{...p,simulated:true}:p,x.refs,form,d.order,ctx);if(o.state==='none')return {posted:false,why:'No Orders topic is set for this line.'};db.done[key]={...d,order:o,at:now()};await put(db);if(o.state==='posted')tell([{agent:p.agent,type:'order.posted',kind:p.kind||'qris'}]);
-   return o.state==='posted'?{posted:true}:{posted:false,why:'Telegram did not take the post. Tell the team.'}}
+   if(['sending','unsure'].includes(d.order?.state)){unsure=true;continue}
+   if(!(await orders(p.agent).catch(()=>null))?.chatId)return {posted:false,why:'No Orders topic is set for this line.'};const o=await postOnce(db,key,p,x.refs,form,d,ctx);if(o.state==='posted')tell([{agent:p.agent,type:'order.posted',kind:p.kind||'qris'}]);
+   if(o.state==='unsure'){unsure=true;break}return o.state==='posted'?{posted:true}:{posted:false,why:'Telegram did not take the post. Tell the team.'}}
+  if(unsure)return {posted:false,already:true,why:'The post of this order was not confirmed. The team was told to look in the Orders topic. Do not post it again.'};
   return seen?{posted:false,already:true,why:'This order is already in the Orders topic.'}:{posted:false,why:'No payment of this customer is PAID yet.'}});
  let running=false,again=false;const forced=new Set();
  // a provider's paid callback arrived (payment-callbacks.mjs): ask the provider about this agent's payments now, whatever the slow poll says
@@ -111,7 +123,9 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
    const at=Date.parse(p.at),key=p.agent+'|'+p.at+'|'+p.total;
    const card=p.kind==='card';
    // a paid order whose post did not go through: tried again each minute, a few times
-   if(db.done[key]?.order?.state==='failed'&&p.ok){db.done[key].order=await sendOrder(db.done[key].simulated?{...p,simulated:true}:p,db.done[key].refs||[],'',db.done[key].order);changed=true;if(db.done[key].order.state==='posted')evs.push({agent:p.agent,type:'order.posted',kind:p.kind||'qris'});if(db.done[key].state)continue}
+   if(db.done[key]?.order?.state==='sending'&&p.ok){db.done[key].order=await unsureOrder(p,await orders(p.agent).catch(()=>null));changed=true}   // cut off by a restart
+   if(db.done[key]?.told==='sending'){await toldPart(p,db.done[key],null);db.done[key].told=false;changed=true}
+   if(db.done[key]?.order?.state==='failed'&&p.ok){await postOnce(db,key,p,db.done[key].refs||[],'',db.done[key]);changed=true;if(db.done[key].order.state==='posted')evs.push({agent:p.agent,type:'order.posted',kind:p.kind||'qris'});if(db.done[key].state)continue}
    // the protocol after a paid order: the next of its checks, once it is due (shortcut: it runs inside this serial tick, so a slow member app delays post_order; move it out if that shows)
    const pr=db.done[key]?.protocol;if(protocol&&pr&&!pr.end&&t-pr.at>=PROTO[pr.n]){const r=await protocol(p.agent,{phone:p.phone,conversation:p.conversation,since:at,paidAt:pr.at,last:pr.n===PROTO.length-1}).catch(e=>{log('paid orders: '+p.agent+' protocol check: '+e.message);return 'wait'});
     pr.n++;if(r!=='wait'||pr.n>=PROTO.length)pr.end=r;changed=true}
@@ -132,14 +146,14 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
     if(st.some(s=>s==='PAID')){const amts=(p.amounts||[]).length===st.length?p.amounts:null,paid=amts?amts.filter((_,i)=>st[i]==='PAID').reduce((a,b)=>a+b,0):null,tgt=await orders(p.agent).catch(()=>null),cur=tgt?.currency||'';
      const what=(paid!=null?money(paid,cur)+' of '+money(p.total,cur):st.filter(s=>s==='PAID').length+' of '+st.length+' parts')+' paid; the rest '+st.filter(s=>s!=='PAID').join(', ').toLowerCase();
      const text='⚠️ PARTLY PAID ORDER ('+(tgt?.persona||p.agent)+', '+(p.name||'customer')+', +'+p.phone+')\n'+what+'. Ref '+refs.join(' ')+'\nThe customer has paid part of this order. It stays open: send them a new payment for the rest, or refund what they paid.\n\n'+(p.form||'');
+     db.done[key]={state:'partly',why:st.join(','),what,at:t,refs,...(paid!=null?{paid}:{}),told:'sending'};await put(db);   // saved before the post: never twice
      const mid=tgt?.chatId?await post(p.agent,tgt,text).catch(()=>false):false;
-     await failed(p.agent,'part-paid|'+p.at,'A split payment is only partly paid','Order of '+money(p.total,cur)+' from …'+String(p.phone).slice(-4)+': '+what+'. '+(mid?'The team was told in the Orders topic.':'The team could NOT be told in Telegram (no Orders topic, or the post failed): tell them.')+' The order stays open until a person settles it.').catch(()=>{});
-     db.done[key]={state:'partly',why:st.join(','),at:t,refs,...(paid!=null?{paid}:{}),told:!!mid};changed=true;log('paid labels: '+p.agent+' payment of '+p.total+' only partly paid ('+st.join(', ')+'); the team was told, the order stays open');continue}
+     await toldPart(p,db.done[key],mid,cur);db.done[key].told=!!mid;await put(db);log('paid labels: '+p.agent+' payment of '+p.total+' only partly paid ('+st.join(', ')+'); the team was told, the order stays open');continue}
     db.done[key]={state:'closed',why:st.join(','),at:t};changed=true;continue}
    if(!st.length||!st.every(s=>s==='PAID'))continue;
    // the order goes to the team whatever happens with the labels, and only once
-   if(!d.paid){d.paid=true;if(protocol)d.protocol={at:t,n:0};evs.push({agent:p.agent,type:'payment.paid',kind:p.kind||'qris'})}
-   if(!d.order){d.order=await sendOrder(sim?{...p,simulated:true}:p,refs,'');d.refs=refs;changed=true;if(d.order.state==='posted')evs.push({agent:p.agent,type:'order.posted',kind:p.kind||'qris'})}
+   if(!d.order){d.order=await postOnce(db,key,p,refs,'',{...d,refs});d.refs=refs;changed=true;if(d.order.state==='posted')evs.push({agent:p.agent,type:'order.posted',kind:p.kind||'qris'})}
+   if(!d.paid){d.paid=true;if(protocol)d.protocol={at:t,n:0};evs.unshift({agent:p.agent,type:'payment.paid',kind:p.kind||'qris'})}
    try{const r=await label(p.agent,{conversationId:p.conversation,phone:p.phone,add:['Customer',...(p.products||[])],remove:['Checkout'],source:'payment',run:p.run||'pay',...(p.form?{form:p.form}:{})});
     db.done[key]={state:'labelled',at:t,refs,changed:r?.changed||[],...(r?.set===false?{why:r.why}:{}),order:d.order,protocol:d.protocol,simulated:d.simulated};res.push({agent:p.agent,total:p.total,...r})}
    // the record of a failed try carries its time like every other: without it the clean-up below took it for 1970 and deleted it in the same

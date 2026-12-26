@@ -167,7 +167,7 @@ import {readPicture,emojiSlugs,emojiAuto,AVATAR_TYPES} from './avatar-file.mjs';
 import {parseEnv,setEnvLine,channelWho,globalWho,removePerson,engineChange,approvedWithout,samePerson as allowSame} from './allowlist.mjs';
 import {createNotifyToolsRoutes,appSettings} from './notify-tools-routes.mjs';import {createCodeDeviceRoutes} from './code-device-routes.mjs';import {createChannelsRoutes} from './channels-routes.mjs';import {createHealthRoutes} from './health-routes.mjs';import {createConnectedRoutes} from './connected-routes.mjs';import {createSystemRoutes} from './system-routes.mjs';import {createAbilitiesRoutes} from './abilities-routes.mjs';import {createInstructionsRoutes} from './instructions-routes.mjs';import {createAccessRoutes} from './access-routes.mjs';import {createMcpSecretsRoutes} from './mcp-secrets-routes.mjs';import {createSchedulesRoutes} from './schedules-routes.mjs';import {createIdentitiesRoutes} from './identities-routes.mjs';import {createHooksRoutes} from './hooks-routes.mjs';import {createOAuthCallbackRoutes} from './oauth-callback-routes.mjs';import {createBoxRoutes} from './box-routes.mjs';import {createChatExtras} from './chat-extras.mjs';   // the routes that used to sit in this file (one module each)
 import {createScreenLink,createScreenTickets} from './screen-link.mjs';import {appPage,v3For} from './v2-page.mjs';
-import {computeBuildHash,createStaticServe} from './static-serve.mjs';import {createTeamPost} from './team-post.mjs';   // the screen viewer's own connection, ticket per connection (AUD-15)
+import {computeBuildHash,createStaticServe} from './static-serve.mjs';import {createTeamPost} from './team-post.mjs';import {UNSURE} from './send-once.mjs';   // the screen viewer's own connection, ticket per connection (AUD-15)
 import {createAgentReload} from './agent-reload.mjs';
 import {createRestartRoutes} from './restart-routes.mjs';
 
@@ -1236,7 +1236,10 @@ class PlatCache extends Map{all=0;g=new Map();clear(){this.all++;chList.drop();r
 const chList=swr({fresh:20000,cap:3000});
 const channelList=fresh=>chList.get('all',()=>channels.list(),{force:fresh,partial:()=>channels.list({wait:0})}).then(d=>channels.live(d));
 const platCache=new PlatCache();
-const hapiStatus=swr({fresh:5000});   // GET /hapi/status, per query
+const hapiStatus=swr({fresh:5000,cap:2500});   // GET /hapi/status, per query
+// the engine's pages come from one Python process: a page that asks about twelve agents at once made a chat that was being opened wait behind
+// all of them (27 Dec 2026). At most three of these reads at a time.
+const engineReads=limiter(3);
 // an agent's tool groups (measured 11.7 s on the box) and skills list (up to 4.4 s): the All agents views ask every agent,
 // so the last answer (20 s) comes at once and is read again behind the scenes; any engine change drops it
 const hapiLists=swr({fresh:20000});
@@ -1246,7 +1249,7 @@ if(LIVE_APP)setTimeout(()=>{for(const p of ['/profiles','/profiles/active'])hapi
 setTimeout(()=>{channelList(false).catch(()=>{});antigravity.status().catch(()=>{});n8n.spaces().catch(()=>{})},15000).unref();
 // System › Usage's engine reports (last 7 days, and the 62 the Spending overview needs) for every agent, once after start, so
 // the first visit answers at once; later visits refresh in the background (usage.mjs, 1 Nov 2026). Live app only
-if(LIVE_APP)setTimeout(async()=>{for(const a of [...await listAgents().catch(()=>[]),HELP_AGENT])for(const [k,d] of [['usage',7],['usage',62],['models',7]])usage.report(k,a,d).catch(()=>{})},25000).unref();
+if(LIVE_APP)setTimeout(async()=>usage.warm([...await listAgents().catch(()=>[]),HELP_AGENT]),25000).unref();
 /* The engine reports WhatsApp on any agent but the main one as "not set up", even when linked and connected (its
    check needs env keys WhatsApp doesn't have). The truth: switched on + a saved login (creds.json) = set up, and the
    live state the gateway records for "<agent>:whatsapp". */
@@ -1535,7 +1538,7 @@ const eventHooks=createEventHooks({DATA,WORK:path.join(homedir(),'workspaces'),e
   const {execFile}=await import('node:child_process');return new Promise(res=>execFile('ssh',['-i',path.join(HERMES_HOME,'agent-ssh','id_ed25519'),'-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=accept-new','-o','ConnectTimeout=20',user+'@127.0.0.1',
    "cd '"+path.join(homedir(),'workspaces',String(a).split('--')[0])+"' && "+remote],{timeout:ms,encoding:'utf8',maxBuffer:4e6},(e,out,err)=>res({ok:!e,out:out||'',err:err||(e?e.message:''),code:e?(e.killed?124:typeof e.code==='number'?e.code:1):0})))},
  deliver:async(a,target,text)=>{const m=/^telegram:(-?\d+)(?::(\d+))?$/.exec(String(target||''));if(!m)throw Error('delivery to '+target+' is not supported (telegram:<chat>[:<topic>])');
-  if(!await kirimdev.teamPost(a,m[1],m[2]?Number(m[2]):null,text))throw Error('Telegram did not take the message')},
+  const r=await kirimdev.teamPost(a,m[1],m[2]?Number(m[2]):null,text);if(!r)throw Object.assign(Error(r===null?'Telegram did not confirm the message. '+UNSURE:'Telegram did not take the message'),{unsure:r===null})},
  problem:(a,topic,title,fix)=>health.problem(a,'run',title,{topic,fix}),solved:(a,topic)=>health.ok(a,topic),log:m=>console.log(m)});
 // keys aqeelOS uses for an agent (agent-keys.mjs), payments (payment-providers.mjs), the price list (price-catalog.mjs)
 const agentKeys=createAgentKeys({DATA,WORK:path.join(homedir(),'workspaces'),log:m=>console.log(m)});
@@ -2284,11 +2287,12 @@ async function hermesCall(req,res,u,url){
    if(page.length<100){end=true;break}if(out.length>=lim||Date.now()-t0>8000)break}
   return send(res,200,{...raw,sessions:out,total:seen,...(end?{}:{more:true})})}
  if(p==='/hapi/status'&&req.method==='GET'){const pr=q.get('profile')||'',k=pr?'profile='+encodeURIComponent(pr):'',hit=hapiStatus.peek(k);
-  const read=()=>fetch(DASH.origin+'/api/status'+(k?'?'+k:''),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()});
-  if(hit&&'v' in hit&&!req.headers['x-fresh'])return send(res,200,transform(await hapiStatus.get(k,read)));
+  const read=()=>engineReads(()=>fetch(DASH.origin+'/api/status'+(k?'?'+k:''),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}));
+  // the last answer at once, read again behind it; one older than a minute waits up to 2.5 s for the new one first
+  if(hit&&'v' in hit&&!req.headers['x-fresh'])return send(res,200,transform(await hapiStatus.get(k,read,Date.now()-hit.t>60e3?{force:true,partial:()=>hit.v}:{}).catch(()=>hit.v)));
   try{return send(res,200,transform(await hapiStatus.get(k,read,{force:true})))}catch{}}
  if((p==='/hapi/tools/toolsets'||p==='/hapi/skills'||p==='/hapi/profiles'||p==='/hapi/profiles/active')&&req.method==='GET'&&!req.headers['x-fresh']){const pr=q.get('profile')||'',qs=pr?'profile='+encodeURIComponent(pr):'',k=p+'?'+qs;
-  const read=()=>fetch(DASH.origin+'/api'+p.slice(5)+(qs?'?'+qs:''),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()});
+  const read=()=>engineReads(()=>fetch(DASH.origin+'/api'+p.slice(5)+(qs?'?'+qs:''),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}));
   try{return send(res,200,transform(await hapiLists.get(k,read)))}catch{}}
  if(p.startsWith('/hapi/'))return proxy(req,res,DASH,'/hapi',{'x-hermes-session-token':DASH_TOKEN},{transform,body});
  const live=chatM&&req.method==='POST'?{key:agent+'|'+decodeURIComponent(chatM[1]),user:u.id}:undefined;

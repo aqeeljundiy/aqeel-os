@@ -190,3 +190,23 @@ test('simulate: a Test-mode payment goes through the paid path once with no prov
  assert.deepEqual(await P.simulate(A,PHONE),{found:true,already:true});await P.tick();assert.equal(s.posts.length,2,'a second "tes lunas" or tick posts nothing more');
  assert.equal((await P.statusFor(A,PHONE))[0].status,'PAID','check_payment answers PAID for it, still with no provider call');assert.equal(fetched,0);
 });
+
+// ---- 27 Dec 2026: an order is never posted twice. Before, the record was saved only when the whole minute's work was done.
+const recOf=async s=>Object.values(JSON.parse(await readFile(path.join(s.D,'paid-labels.json'),'utf8')).done)[0];
+test('aqeelOS stops right after the post: the order is not posted again, the team is told to look, and the labels still follow',async()=>{
+ let go;const cut=new Promise(r=>{go=r});let posts=0;const s=await make({post:async()=>{posts++;go();return new Promise(()=>{})}});await s.pay();s.state.v='PAID';
+ s.P.tick();await cut;assert.equal((await recOf(s)).order.state,'sending','written down before the post leaves');
+ const labels=[],alerts=[],evs=[];const P=createPaidLabels({DATA:s.D,WORK:s.W,log:()=>{},now:()=>Date.parse('2026-11-08T05:01:00Z'),fetchImpl:tripay({v:'PAID'}),failed:async(...a)=>{alerts.push(a)},onEvent:(a,e)=>evs.push(e.type),
+  orders:async()=>({chatId:-1,threadId:1,persona:'Sam',currency:'Rp'}),post:async()=>{posts++;return 1},label:async()=>{labels.push(1);return {set:true,changed:[]}}});
+ await P.tick();await P.tick();assert.equal(posts,1,'one post, whatever happened');assert.equal(labels.length,1);assert.equal(alerts.length,1);assert.match(alerts[0].join(' '),/not sent again.*Look in the Orders topic/);
+ assert.ok(!alerts[0].join(' ').includes(PHONE));const r=await recOf(s);assert.equal(r.state,'labelled');assert.equal(r.order.state,'unsure');await new Promise(r=>setImmediate(r));assert.deepEqual(evs,['payment.paid']);
+ const again=await P.postOrder(A,PHONE,'x');assert.equal(again.posted,false);assert.match(again.why,/Do not post it again/);assert.equal(posts,1)});
+test('Telegram does not answer: not posted again, by the minute check or by the agent',async()=>{let posts=0;const s=await make({post:async()=>{posts++;return null}});await s.pay();s.state.v='PAID';
+ for(let i=0;i<3;i++){await s.P.tick();s.later(60e3)}assert.equal(posts,1);assert.equal(s.alerts.length,1);assert.equal(s.labels.length,1);assert.match((await s.P.postOrder(A,PHONE,'x')).why,/not confirmed/);assert.equal(posts,1);
+ let n=0;const u=await make({post:async()=>{n++;return null}});await u.pay();u.state.v='PAID';assert.match((await u.P.postOrder(A,PHONE,'x')).why,/not confirmed/);await u.P.tick();assert.equal(n,1,'the minute check leaves the agent\'s post alone')});
+test('a part-paid order whose message was cut off by a restart: told once in the topic, and Health says to look',async()=>{
+ let go;const cut=new Promise(r=>{go=r});let posts=0;const s=await make({post:async()=>{posts++;go();return new Promise(()=>{})}}),st={AAA:'PAID',BBB:'EXPIRED'};
+ const f=async u=>({ok:true,json:async()=>({success:true,data:{status:st[new URL(u).searchParams.get('reference')]}})}),alerts=[];
+ const mk=(post,t)=>createPaidLabels({DATA:s.D,WORK:s.W,log:()=>{},now:()=>Date.parse(t),fetchImpl:f,failed:async(...a)=>{alerts.push(a)},orders:async()=>({chatId:-1,persona:'Sam',currency:'Rp'}),post,label:async()=>({set:true})});
+ await s.pay({refs:['AAA','BBB'],amounts:[1000000,187500]});mk(async()=>{posts++;go();return new Promise(()=>{})},'2026-11-08T05:00:00Z').tick();await cut;assert.equal((await recOf(s)).told,'sending');
+ const P=mk(async()=>{posts++;return 1},'2026-11-08T05:01:00Z');await P.tick();await P.tick();assert.equal(posts,1);assert.equal(alerts.length,1);assert.match(alerts[0].join(' '),/look in the Orders topic/);assert.equal((await recOf(s)).state,'partly')});

@@ -6,6 +6,7 @@ import {readFile,writeFile,mkdir,rename,rm,readdir} from 'node:fs/promises';
 import {randomBytes,createHmac,timingSafeEqual} from 'node:crypto';
 import path from 'node:path';
 import {LIVE_APP} from './agentops.mjs';
+import {neverLeft,mayHaveArrived,UNSURE} from './send-once.mjs';
 
 export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links,platformsOf,nameOf,ownerName,ownerAgent=()=>false,retryMs=2*60e3,sendRetryMs=20e3,kept=null}){
  // the owner's own chat on the main agent's channel (its home channel), for alerts "to you"
@@ -17,30 +18,34 @@ export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links
  const api=(p,o={})=>fetch(DASH+'/api'+p,{signal:AbortSignal.timeout(o.timeout||60000),...o,headers:{'x-hermes-session-token':TOKEN,'content-type':'application/json'}}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.detail||j.error||('HTTP '+r.status));return j});
  const q=a=>'?profile='+encodeURIComponent(a);const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const key=(owner,platform)=>owner+'|'+platform;
- const TRANSIENT=/timed out|timeout|ETIMEDOUT|ECONNRESET|did not confirm in time|network ?error|temporarily/i;
+ // the platform said "not now" itself: the message was not taken
+ const LATER=/temporarily|too many requests|retry after|flood control/i;
 
  // people the owner agent may message on that platform: the ones approved under Pairing
  async function recipients(owner,platform){try{const p=await api('/pairing'+q(owner));return (p.approved||[]).filter(x=>x.platform===platform).map(x=>({id:String(x.user_id),name:x.user_name||String(x.user_id)}))}catch{return []}}
 
  let sending=0;   // relays on their way (counted by /healthz, so a deploy waits for them)
  // CH-8 (19 Nov 2026): Telegram sends to the owner and the team still timed out now and then after Telegram left the VPN (5e8a0ce): three
- // since 18 Nov, each a notice that was simply lost ("issues: could not reach …: Telegram send failed: Timed out"). A send that fails on
- // the network is tried once more after 20 s; anything else (no such chat, nothing to send, a refused channel) is not.
+ // since 18 Nov, each a notice that was simply lost ("issues: could not reach …: Telegram send failed: Timed out"). A send that surely never
+ // left is tried once more after 20 s; a refused one (no such chat, nothing to send) is not. Nor is one that may have arrived (27 Dec 2026:
+ // "Timed out" and "did not confirm in time" were repeated 20 times in six weeks, each possibly a second copy): the caller is told so (send-once.mjs).
  // A message that went out is kept in the chat it went to (team-post.mjs kept), so the agent knows what an answer there is about. Not awaited, never fails the send.
- async function send(o){sending++;try{let r;try{r=await sendNow(o)}catch(e){if(!TRANSIENT.test(e.message))throw e;console.warn('relay: '+e.message+'; trying once more');await sleep(sendRetryMs);r=await sendNow(o)}
+ async function send(o){sending++;try{let r;try{r=await sendNow(o)}catch(e){const w=e.message;if(!neverLeft(e)&&!LATER.test(w)&&!(e.early&&mayHaveArrived(e)))throw mayHaveArrived(e)&&!e.early?Error(w.replace(/[.\s]*$/,'')+'. '+UNSURE):e;console.warn('relay: '+w+'; trying once more');await sleep(sendRetryMs);r=await sendNow(o)}
   if(kept)Promise.resolve().then(()=>kept(o)).catch(e=>console.warn('relay: not kept in the chat:',e.message));return r}finally{sending--}}
  async function sendNow({owner,platform,chat,text,from}){
   if(!/^[a-z_]{2,30}$/.test(platform))throw new Error('Unknown channel');
   const body=(from&&from!==owner?'['+from+'] ':'')+String(text||'').slice(0,4000);if(!String(text||'').trim())throw new Error('Nothing to send');
   const name='aqeelos-relay-'+randomBytes(5).toString('hex')+'.py';const dir=path.join(homeOf(owner),'scripts');await mkdir(dir,{recursive:true});
   await writeFile(path.join(dir,name),'print('+JSON.stringify(body)+')\n',{mode:0o600});
-  let job;try{const r=await api('/cron/jobs'+q(owner),{method:'POST',body:JSON.stringify({name:'aqeelOS relay',schedule:'0 3 1 1 *',no_agent:true,script:name,deliver:platform+':'+chat})});job=r.job||r;
+  // early: the message cannot have left yet, the engine had not been told to send it
+  let job;try{const r=await api('/cron/jobs'+q(owner),{method:'POST',body:JSON.stringify({name:'aqeelOS relay',schedule:'0 3 1 1 *',no_agent:true,script:name,deliver:platform+':'+chat})}).catch(e=>{throw Object.assign(e,{early:true})});job=r.job||r;
    if(!job?.id)throw new Error('The engine did not accept the relay job');
    const before=job.last_run_at||null;await api('/cron/jobs/'+job.id+'/trigger'+q(owner),{method:'POST',body:'{}'});
    for(let i=0;i<40;i++){await sleep(1500);const l=await api('/cron/jobs'+q(owner)).catch(()=>[]);const j=(Array.isArray(l)?l:l.jobs||[]).find(x=>x.id===job.id);
     if(j&&j.last_run_at&&j.last_run_at!==before){if(j.last_status&&j.last_status!=='ok')throw new Error('Not sent: '+(j.last_error||j.last_delivery_error||j.last_status));if(j.last_delivery_error)throw new Error('Not delivered: '+j.last_delivery_error);return {ok:true}}}
    throw new Error('The channel did not confirm in time')}
-  finally{if(job?.id)await api('/cron/jobs/'+job.id+q(owner),{method:'DELETE'}).catch(()=>{});await rm(path.join(dir,name),{force:true})}}
+  finally{if(!job?.id){const l=await api('/cron/jobs'+q(owner)).catch(()=>[]);job=(Array.isArray(l)?l:l.jobs||[]).find(x=>x.script===name)}   // made, though its answer was lost
+   if(job?.id)await api('/cron/jobs/'+job.id+q(owner),{method:'DELETE'}).catch(()=>{});await rm(path.join(dir,name),{force:true})}}
 
  /* settings: for each owner|platform, which agents may send and who receives by default */
  async function shares(){await load();return db.shares}
@@ -82,7 +87,7 @@ export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links
  // A result is marked as seen only once it went out (before, it was marked first: a channel that was down for a minute, or a restart in the middle of the send, lost the report for ever).
  // A refusal (the provider was down, the engine said "not delivered") is tried again after 2, 4, 6... minutes, five times at most and for two hours at most. A send that was cut off by a
  // restart, or that was not confirmed in time, may have arrived: it is not repeated (a customer must never get a message twice).
- const NO_RETRY=/did not confirm|may not send|Nobody to send|Unknown channel|Nothing to send|only send to people approved/i,MAX_FAILS=5,RETRY_FOR=2*3600e3;
+ const NO_RETRY=/did not confirm|not sent again|may not send|Nobody to send|Unknown channel|Nothing to send|only send to people approved/i,MAX_FAILS=5,RETRY_FOR=2*3600e3;
  async function tick(){await load();for(const [k,t] of Object.entries(db.jobs)){const [agent,jobId]=k.split('|');try{
    if(!(await listAgents()).includes(agent)){delete db.jobs[k];delete db.seen[k];await save();continue}
    const l=await api('/cron/jobs'+q(agent));const j=(Array.isArray(l)?l:l.jobs||[]).find(x=>x.id===jobId);if(!j){delete db.jobs[k];await save();continue}

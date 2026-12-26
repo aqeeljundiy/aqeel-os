@@ -89,7 +89,8 @@ export function createEventHooks({DATA,WORK,runAs,runLocal=runHere,deliver,probl
    if(!r.ok)throw Error(failText(r,h));
    const {text,lines}=shape(r.out,h,s,k),all=[s.held[k],text].filter(Boolean).join('\n');   // a delivery that failed last time goes out first
    if(all){if(!h.deliver)throw Error('the hook has no deliver target');
-    try{await deliver(agent,h.deliver,clip(all,3900))}catch(e){s.held[k]=clip(all,3000);throw Error('not delivered: '+e.message)}
+    // held back for the next run only when it surely did not arrive (27 Dec 2026: an unanswered post was sent a second time)
+    try{await deliver(agent,h.deliver,clip(all,3900))}catch(e){if(e.unsure){delete s.held[k];if(h.dedupe)for(const l of lines)s.sent[sha(k+'|'+l)]=now()}else s.held[k]=clip(all,3000);throw Error('not delivered: '+e.message)}
     delete s.held[k];sent=all.split('\n').length;if(h.dedupe)for(const l of lines)s.sent[sha(k+'|'+l)]=now()}
   }catch(e){err=clip(String(e.message||e).replace(/\s+/g,' '),240)}
   row.n++;row.at=now();row.by=type;row.ok=!err;row.sent=sent;

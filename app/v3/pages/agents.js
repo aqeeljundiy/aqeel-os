@@ -202,15 +202,15 @@ async function list(A, r, el) {
   if (admin) got(A.ui('/install').catch(() => null), v => { if (v) { inst = v; keep(); } });
   // each agent's state: asked of each agent on its own, so each card fills in as its agent answers. The answer the frame's badge
   // shares (box-lib statuses, 15 s) fills every card at once when it is already there.
-  const ask = id => {
+  const ask = (id, fresh = false) => {
     clearTimeout(timers[id]); late[id] = false; delete why[id];
     timers[id] = setTimeout(() => { if (!(id in eng)) { late[id] = true; refresh(); } }, LATE);
-    A.h('/status', id, { fresh: true }).then(v => v, () => null).then(v => { clearTimeout(timers[id]); if (!r.alive()) return; eng[id] = v; refresh(); });
+    A.h('/status', id, fresh ? { fresh: true } : {}).then(v => v, () => null).then(v => { clearTimeout(timers[id]); if (!r.alive()) return; eng[id] = v; refresh(); });
   };
   let shared = false;
   got(statuses(A).catch(() => null), m => { if (!m) return; shared = true; A.agents.forEach(id => { if (!(id in eng)) eng[id] = m[id] ?? null; }); });
   setTimeout(() => { if (!shared && r.alive()) A.agents.forEach(id => { if (!(id in eng)) ask(id); }); }, 250);
-  const again = id => { delete eng[id]; late[id] = false; refresh(); ask(id); };
+  const again = id => { delete eng[id]; late[id] = false; refresh(); ask(id, true); };
 
   el.onclick = async e => {
     const t = e.target;
