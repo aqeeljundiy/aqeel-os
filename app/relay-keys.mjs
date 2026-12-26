@@ -52,7 +52,7 @@ const SIGNED_URLS=[
  {label:'self-runs:',rx:()=>new RegExp('(/mcp/self/)([\\w-]+)(/)('+SIG+')','g')},
  {label:'code-bridge:',rx:()=>new RegExp('(/mcp/code/)([\\w-]+)(/)('+SIG+')','g')}];
 const GUARD_SIG=/("sig"\s*:\s*")([^"]*)(")/;
-const isGuardConf=t=>{try{const j=JSON.parse(t);return !!j&&typeof j.agent==='string'&&typeof j.sig==='string'&&typeof j.base==='string'}catch{return false}};
+const isGuardConf=t=>{if(!t.includes('"sig"'))return false;try{const j=JSON.parse(t);return !!j&&typeof j.agent==='string'&&typeof j.sig==='string'&&typeof j.base==='string'}catch{return false}};
 // the signatures in a text: [{label, agent, sig}]
 export function signedIn(text){const out=[],t=String(text);for(const u of SIGNED_URLS)for(const m of t.matchAll(u.rx()))out.push({label:u.label,agent:m[2],sig:m[4]});
  if(isGuardConf(t)){const j=JSON.parse(t);out.push({label:'relay:',agent:j.agent,sig:j.sig})}return out}

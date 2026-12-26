@@ -58,3 +58,12 @@ test('a post Telegram asks to wait for is sent again once after the wait; a seco
  const u=mk([busy,busy]);assert.equal(await u.P.send('cove-support',-1001,3,'x'),false);assert.equal(u.bodies.length,2,'only once more');assert.ok(u.logs.some(l=>/refused: 429/.test(l)));
  const v=mk([{ok:false,status:429,json:async()=>({ok:false,parameters:{retry_after:600}})}]);assert.equal(await v.P.send('cove-support',-1001,3,'x'),false);assert.deepEqual(v.waited,[],'a long wait is not held');
  const w=mk([{ok:false,status:400,json:async()=>({ok:false,description:'Bad Request'})}]);assert.equal(await w.P.send('cove-support',-1001,3,'x'),false);assert.deepEqual(w.waited,[])});
+
+// 27 Dec 2026: "no answer" was the same as "refused", so a paid order Telegram had taken was posted again a minute later
+test('a post without an answer may be there already (null); one that never left, or that Telegram refused, may be tried again (false)',async()=>{
+ const H=await mkdtemp(path.join(tmpdir(),'tp-'));await mkdir(path.join(H,'profiles','cove-support'),{recursive:true});await writeFile(path.join(H,'profiles','cove-support','.env'),'TELEGRAM_BOT_TOKEN=123:abc\n');
+ const post=f=>createTeamPost({HERMES_HOME:H,homeOf:a=>path.join(H,'profiles',a),live:true,python:async()=>null,log:()=>{},fetchFn:f}).send('cove-support',-1,3,'x');
+ const err=(m,code)=>async()=>{throw Object.assign(new TypeError(m),code?{cause:{code}}:{})},says=(status,j)=>async()=>({ok:status<300,status,json:j});
+ assert.equal(await post(err('The operation was aborted due to timeout')),null);assert.equal(await post(err('fetch failed','ECONNRESET')),null);assert.equal(await post(err('fetch failed','UND_ERR_SOCKET')),null);
+ assert.equal(await post(says(502,async()=>({}))),null);assert.equal(await post(says(200,async()=>{throw Error('cut')})),null);
+ assert.equal(await post(err('fetch failed','ECONNREFUSED')),false);assert.equal(await post(err('fetch failed','UND_ERR_CONNECT_TIMEOUT')),false);assert.equal(await post(says(403,async()=>({ok:false}))),false)});

@@ -6,7 +6,7 @@
 // session with the engine's own mirror (gateway/mirror.py mirror_to_session), as a user-role note marked as aqeelOS's, the way
 // the engine mirrors its own deliveries. A topic with no conversation yet gets nothing (the engine starts it with the next message);
 // a mirror that fails never fails the post.
-import {execFile} from 'node:child_process';
+import {neverLeft} from './send-once.mjs';import {execFile} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {homeOf as agentHome} from './agentops.mjs';
@@ -48,17 +48,18 @@ export function createTeamPost({HERMES_HOME,homeOf=agentHome,live=true,python=as
   const out=await new Promise(res=>{const c=run(py,['-I','-c',MIRROR_PY],{timeout:60000,maxBuffer:1e6,env},(e,o,er)=>res(e?'failed: '+(e.killed?'stopped after 60 s':String(er||e.message).trim().split('\n').slice(-1)[0]):String(o||'').trim().split('\n').pop()));c?.stdin?.end()});
   if(!/^(mirrored|no-session)$/.test(out))log('team post: not kept in the topic\'s conversation for '+a+' ('+String(out).slice(0,160)+')');return /^(mirrored|no-session)$/.test(out)?out:'failed'}
   catch(e){log('team post: not kept in the topic\'s conversation for '+a+' ('+e.message+')');return 'failed'}}
- // the post; its message id once Telegram confirmed it (false when not sent). preview:false turns link previews off.
+ // the post; its message id once Telegram confirmed it. false: not sent, may be tried again. null: Telegram did not answer, so it may be there
+ // already and must not be sent again (27 Dec 2026, send-once.mjs). preview:false turns link previews off.
  async function send(a,chatId,threadId,text,{preview=true}={}){const tok=await token(a);if(!tok||!live)return false;
   const body=JSON.stringify({chat_id:chatId,...(threadId?{message_thread_id:Number(threadId)}:{}),text:String(text).slice(0,4000),...(preview?{}:{disable_web_page_preview:true})});
-  const once=async()=>{const r=await fetchFn('https://api.telegram.org/bot'+tok+'/sendMessage',{method:'POST',headers:{'content-type':'application/json'},body,signal:AbortSignal.timeout(30000)}).catch(()=>null);
+  let unsure=false;const once=async()=>{const r=await fetchFn('https://api.telegram.org/bot'+tok+'/sendMessage',{method:'POST',headers:{'content-type':'application/json'},body,signal:AbortSignal.timeout(30000)}).catch(e=>{unsure=!neverLeft(e);return null});
    return [r,r?await r.json().catch(()=>({})):{}]};
   let [r,j]=await once();
   // Telegram asked to wait (9 Dec 2026: a paid order's second forward, a second after the first, got "429 ... retry after 10" and was lost): wait as asked, once
   const after=Number(j?.parameters?.retry_after)||0;
   if(r?.status===429&&after>0&&after<=60){log('team post: '+a+' to '+chatId+(threadId?' topic '+threadId:'')+' waits '+after+' s as Telegram asked');await wait(after*1000+250);[r,j]=await once()}
   // Telegram's own reason when it refuses (7 Dec 2026: a paid order "not forwarded to … topic 3" said nothing more)
-  if(!r?.ok||!j.ok){log('team post: '+a+' to '+chatId+(threadId?' topic '+threadId:'')+' refused: '+String(r?(r.status+' '+(j.description||'')):'no answer').slice(0,200));return false}
+  if(!r?.ok||!j.ok){log('team post: '+a+' to '+chatId+(threadId?' topic '+threadId:'')+' refused: '+String(r?(r.status+' '+(j.description||'')):'no answer').slice(0,200));return unsure||r?.status>=500||(r?.ok&&j.ok!==false)?null:false}
   mirror(a,chatId,threadId,text);   // not awaited: the post is done; keeping it in the conversation follows
   return j.result?.message_id||true}
  // a message sent through relay.mjs, kept in the chat it went to (26 Dec 2026: "do the second one" reached a chat that did not hold the list).

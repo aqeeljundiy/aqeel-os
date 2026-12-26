@@ -42,7 +42,10 @@ export function createRelayHeal({HERMES_HOME,WORK,sign,readConfig=async()=>null,
   try{if((await h.stat()).size>MAX)return false;const t=await h.readFile('utf8'),n=fn(t);if(n==null||n===t)return false;
    if(ro){if(await writeAs(agent,file,n))return true;throw ro}
    await h.truncate(0);await h.write(n,0);return true}finally{await h.close()}}
- const filesIn=async d=>{const out=[];for(const f of await readdir(d).catch(()=>[])){if(SKIP.test(f))continue;const p=path.join(d,f),st=await lstat(p).catch(()=>null);if(st?.isFile()&&st.size<=MAX)out.push(p)}return out};
+ // Files read before and found right are not read again (27 Dec 2026: 2,786 files, 30 MB, every ten minutes; the app stood still for up to a second
+ // each time). Known by inode, size and both times; ctime cannot be set back by the file's owner. A new key makes every file unknown again.
+ const known=new Map();let keyNow='',reads=0,gone=new Set();const mark=st=>[st.ino,st.size,st.mtimeMs,st.ctimeMs].join(':');
+ const filesIn=async d=>{const out=[];for(const f of await readdir(d).catch(()=>[])){if(SKIP.test(f))continue;const p=path.join(d,f),st=await lstat(p).catch(()=>null);if(st?.isFile()&&st.size<=MAX){gone.delete(p);if(known.get(p)!==mark(st))out.push([p,mark(st)])}}return out};
  // in a workspace only the signatures of that workspace's own agent are made again: a file there is the agent's to write, and a made-up address
  // that names ANOTHER agent must not come back carrying that agent's signature (review of 12 Nov 2026)
  const own=a=>(label,ag)=>ag===a||String(ag).startsWith(a+'--')?sign(label,ag):null;
@@ -56,13 +59,15 @@ export function createRelayHeal({HERMES_HOME,WORK,sign,readConfig=async()=>null,
   return 'written'}
  // one pass. Returns {changed:[files], failed:[files]}; no signature is ever logged.
  async function sweep(){const changed=[],failed=[];const todo=[];
+  const k=['relay:','google-files:','tool-call:','self-runs:','code-bridge:'].map(l=>sign(l,'default')).join();if(k!==keyNow){known.clear();keyNow=k}gone=new Set(known.keys());reads=0;
   const scripts=[path.join(HERMES_HOME,'scripts')];for(const p of await readdir(path.join(HERMES_HOME,'profiles')).catch(()=>[]))scripts.push(path.join(HERMES_HOME,'profiles',p,'scripts'));
-  for(const d of scripts)for(const f of await filesIn(d))todo.push({f,agent:path.basename(path.dirname(d)),atomic:true});
-  for(const a of await readdir(WORK).catch(()=>[]))for(const f of await filesIn(path.join(WORK,a,'.tools')))todo.push({f,agent:a});
-  for(const {f,agent,atomic} of todo){
-   try{if(atomic){const t=await readFile(f,'utf8').catch(()=>null);if(t==null||t.includes('\0'))continue;const h=healText(t,sign);if(!h.n)continue;await putWhole(f,h.text);changed.push(f)}
-    else if(await edit(agent,f,t=>{if(t.includes('\0'))return null;const h=healText(t,own(agent));return h.n?h.text:null}))changed.push(f)}
+  for(const d of scripts)for(const [f,m] of await filesIn(d))todo.push({f,m,agent:path.basename(path.dirname(d)),atomic:true});
+  for(const a of await readdir(WORK).catch(()=>[]))for(const [f,m] of await filesIn(path.join(WORK,a,'.tools')))todo.push({f,m,agent:a});
+  for(const f of gone)known.delete(f);
+  for(const {f,m,agent,atomic} of todo){reads++;
+   try{if(atomic){const t=await readFile(f,'utf8').catch(()=>null);if(t==null)continue;const h=t.includes('\0')?{n:0}:healText(t,sign);if(!h.n){known.set(f,m);continue}await putWhole(f,h.text);changed.push(f)}
+    else if(await edit(agent,f,t=>{if(t.includes('\0'))return null;const h=healText(t,own(agent));return h.n?h.text:null}))changed.push(f);else known.set(f,m)}
    catch(e){if(!atomic&&(DENIED.includes(e.code)||e.code==='ENOENT'))continue;   // not the app's to read, or gone meanwhile: left alone, as before
     failed.push(f);log('relay heal: could not write '+f+': '+e.code)}}
-  return {changed,failed}}
+  return {changed,failed,reads}}
  return {sweep,guardFile,writeAs}}

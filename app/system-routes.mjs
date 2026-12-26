@@ -41,7 +41,7 @@ async function knownApps(a){const own=appNames(await readConfig(a).catch(()=>nul
      await pwa.current().catch(e=>console.warn('icons:',e.message));
      console.log('branding changed by',u.name||u.id,'→',r.name);return send(res,200,r),true}catch(e){return send(res,400,{error:e.message}),true}}
    {const lm=/^\/ui\/people\/([\w-]+)\/lead$/.exec(p);if(lm&&req.method==='POST'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins.'}),true;const x=users.byId(lm[1]);if(!x||x.id==='owner')return send(res,404,{error:'Unknown person'}),true;try{return send(res,200,{ok:true,lead:await makeLead(x)}),true}catch(e){return send(res,502,{error:'The lead agent could not be made: '+e.message}),true}}}
-   if(p==='/ui/me'||p.startsWith('/ui/me/')||p.startsWith('/ui/people')||p.startsWith('/ui/agents')||p.startsWith('/ui/mail')||p.startsWith('/ui/roles'))return users.api(u,req,res,p,send,readBody),true;
+   if(p==='/ui/me'||p.startsWith('/ui/me/')||p.startsWith('/ui/people')||(p.startsWith('/ui/agents')&&p!=='/ui/agents/paused')||p.startsWith('/ui/mail')||p.startsWith('/ui/roles'))return users.api(u,req,res,p,send,readBody),true;
    // A true gateway restart (stop and start the service). The engine's own restart only reloads agents inside
    // the running process, so things read at startup (shell hooks) would not change.
    // extra connections of one app for one agent (WhatsApp 2…): admins, or whoever may edit that agent

@@ -2,13 +2,14 @@
 // The real-life test after every deploy (8 Nov 2026, the owner's stability plan). box-live.sh runs it on the box right
 // after the new version answers; when it fails, box-live.sh puts the previous version back by itself. Token-light: the only
 // model call is one short reply from a throwaway test agent (and the one Kirimdev tester reply).
-//   node scripts/live-test.mjs [--since <ms>] [--sha <commit>] [--only tools,schedules,engine,kirimdev,agent]
+//   node scripts/live-test.mjs [--since <ms>] [--sha <commit>] [--only tools,schedules,engine,media,kirimdev,agent,chats]
 // Checks:
 //   tools      every live agent's aqeelOS tool servers (aqeelos-*) answer initialize and list their tools
 //   schedules  no switched-on schedule of a live agent is overdue (missed its window by more than 20 minutes)
 //   engine     the engine had no unclean or failed exit since the deploy began
 //   kirimdev   a signed tester message to a Test-mode Kirimdev line gets its reply sent
 //   agent      the test agent answers one short message (text, and the voice note and photo once media checks are on)
+//   chats      a made-up chat of the test agent is imported, renamed and deleted the way the Chat pages do it (reported, never undoes a deploy)
 // Writes the result to DATA/live-test.json (System › Health shows the latest) and exits 1 when anything failed.
 import {readFile,writeFile,rename,stat,mkdir,rm} from 'node:fs/promises';
 import os,{homedir} from 'node:os';
@@ -207,7 +208,22 @@ async function checkMedia(since){const {execFile}=await import('node:child_proce
  let j={};try{j=JSON.parse(tx.out.split('\n').filter(l=>l.trim().startsWith('{')).pop())}catch{}   // stderr comes along: take the JSON line, not the last line
  return heard(j.transcript)?{ok:true,why:'media fixes in place, engine media tests pass, a voice note transcribes ("'+String(j.transcript).slice(0,60)+'")'}:{ok:false,why:'the voice note did not transcribe ('+String(j.transcript||j.error||tx.out).slice(0,120)+')'}}
 
-const CHECKS={tools:checkTools,schedules:checkSchedules,engine:checkEngine,media:checkMedia,kirimdev:checkKirimdev,agent:checkAgent};
+// 27 Dec 2026: since the engine update of October, Rename, Delete Selected, Clear empty, Delete old and Import in Chat were refused (409),
+// and nothing said so. The same calls as app/v3/pages/chat-change.js, on a made-up chat. ask(door,method,path,body): 'gate' or 'dash'
+export async function chatChanges(ask,agent,id){const g='/p/'+agent+'/api/sessions/'+id,q='?profile='+agent,now=Date.now()/1000;let step='import',in_=false;
+ try{const rev=await ask('dash','GET','/api/sessions/'+id+'/mutation-snapshot'+q);
+  const chat={id,source:'cli',title:'Live test',started_at:now-60,ended_at:now-30,messages:[{role:'user',content:'Made-up question',timestamp:now-50},{role:'assistant',content:'Made-up answer',timestamp:now-40}]};
+  const i=await ask('dash','POST','/api/sessions/import'+q,{sessions:[chat],profile:agent,request_id:id,expected_revision:rev.runtime_revision});in_=true;if(i.imported!==1)throw new Error('nothing was imported');
+  step='rename';await ask('gate','PATCH',g,{title:'Live test '+id});
+  step='the list of old chats';const l=await ask('dash','POST','/api/sessions/prune'+q,{older_than_days:3650,dry_run:true,profile:agent});if(!Array.isArray(l.sessions))throw new Error('no list');
+  step='delete';await ask('gate','DELETE',g);return {ok:true,why:'a chat is imported, renamed and deleted'}}
+ catch(e){if(in_&&step!=='delete')await ask('gate','DELETE',g).catch(()=>{});return {ok:false,advisory:true,why:'changing a chat fails at '+step+': '+String(e.message).slice(0,160)}}}
+async function checkChats(){const {isAgent}=await import('../app/agentops.mjs');if(!await isAgent(TEST_AGENT))return {skipped:true,setup:true,why:'the test agent is not set up'};
+ const head={gate:{authorization:'Bearer '+(process.env.API_SERVER_KEY||'')},dash:{'x-hermes-session-token':process.env.HERMES_DASHBOARD_SESSION_TOKEN||''}};
+ return chatChanges(async(door,method,p,body)=>{const r=await fetch((door==='gate'?GATE:DASH)+p,{method,headers:{...head[door],'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(60000)});
+  const t=await r.text();if(!r.ok)throw new Error(r.status+' '+t.slice(0,120));try{return JSON.parse(t)}catch{return {}}},TEST_AGENT,'livetest-'+Date.now().toString(36))}
+
+const CHECKS={tools:checkTools,schedules:checkSchedules,engine:checkEngine,media:checkMedia,kirimdev:checkKirimdev,agent:checkAgent,chats:checkChats};
 
 export async function run({since=Date.now()-15*60e3,sha='',only=null}={}){const results=[];
  for(const [name,fn] of Object.entries(CHECKS)){if(only&&!only.includes(name))continue;const t0=Date.now();

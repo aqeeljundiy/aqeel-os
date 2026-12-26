@@ -147,3 +147,15 @@ test('a refused signature while the guard file already holds the key in use rais
  await writeFile(path.join(x.W,'shop','.tools','posting_guard.py'),'# guard\n');await pl.set('shop',{rules:RULES});
  assert.equal(JSON.parse(await readFile(path.join(x.W,'shop','.tools','posting-guard.json'),'utf8')).sig,keys.sign('relay:','shop'),'the file is right');
  for(let i=0;i<3;i++){t+=61e3;assert.equal(await pl.staleKey('shop'),'ignored')}assert.deepEqual(events,[],'no Health item about a key that is not out of date')});
+
+// 27 Dec 2026: every pass read all 2,786 files again and held the app up; now only new or changed ones, and all of them after a key change
+test('a file found right is not read again until it changes, its key changes, or it is replaced by one of the same size and date',async()=>{
+ const x=await box(),k1=createRelayKeys(x.D,UI);let keys=k1;const heal=createRelayHeal({HERMES_HOME:x.H,WORK:x.W,sign:(l,a)=>keys.sign(l,a)});
+ const tools=path.join(x.W,'shop','.tools'),f=path.join(tools,'sheet'),line=s=>'U="http://127.0.0.1:'+PORT+'/google-files/shop/'+s+'"\n',ok=line(keys.sign('google-files:','shop')),stale=line('o'.repeat(32));
+ await writeFile(f,ok);await writeFile(path.join(tools,'notes'),'nothing signed\n');await writeFile(path.join(x.H,'scripts','a.sh'),'#!/bin/sh\n');
+ assert.equal((await heal.sweep()).reads,3);assert.equal((await heal.sweep()).reads,0,'nothing changed, nothing read');
+ const {utimes,rm}=await import('node:fs/promises'),st=await stat(f);await new Promise(r=>setTimeout(r,20));await writeFile(f,stale);await utimes(f,st.atime,st.mtime);   // same size, same date: only ctime tells
+ const r=await heal.sweep();assert.deepEqual([r.reads,r.changed.length],[1,1]);assert.equal(await readFile(f,'utf8'),ok);assert.equal((await heal.sweep()).reads,1,'its own repair is looked at once');assert.equal((await heal.sweep()).reads,0);
+ await rm(f);assert.equal((await heal.sweep()).reads,0);await writeFile(f,stale);assert.equal((await heal.sweep()).changed.length,1,'made again with the same name');
+ const now=Date.parse('2026-11-13T00:00:00Z');rotateRelay(x.D,UI,{graceMinutes:30,now});keys=createRelayKeys(x.D,UI,()=>now+60e3);
+ const n=await heal.sweep();assert.deepEqual([n.reads,n.changed.length],[3,1]);assert.equal(await readFile(f,'utf8'),line(keys.sign('google-files:','shop')))});

@@ -68,11 +68,11 @@ export const fallbackScript=({agent,id,port,sig})=>['#!/bin/bash','# Written by 
 export function safePattern(p){const s=String(p||'');if(!s||s.length>120)return null;
  if(/\\[1-9]/.test(s)||/\)\s*(?:[+*]|\{)/.test(s)||/(?:[+*]|\{\d+,?\d*\})\s*(?:[+*]|\{)/.test(s))return null;   // a repeated group, a back-reference, a repeat of a repeat
  try{return new RegExp(s)}catch{return null}}
-export function createEventHooks({DATA,WORK,runAs,runLocal=runHere,deliver,problem=async()=>{},solved=async()=>{},enabled=()=>true,now=()=>Date.now(),log=m=>console.log(m),setTimer=(fn,ms)=>{const t=setTimeout(fn,ms);t.unref?.();return t}}){
+export function createEventHooks({DATA,WORK,runAs,runLocal=runHere,deliver,problem=async()=>{},solved=async()=>{},unsure=async()=>{},enabled=()=>true,now=()=>Date.now(),log=m=>console.log(m),setTimer=(fn,ms)=>{const t=setTimeout(fn,ms);t.unref?.();return t}}){
  const CFG=path.join(DATA,'event-hooks.json'),ST=path.join(DATA,'event-hooks-state.json');let cache={at:0,v:{}},st=null;const last=new Map(),pending=new Map(),chains=new Map();
  const config=async()=>{if(now()-cache.at>30e3){let v={};try{v=JSON.parse(await readFile(CFG,'utf8'))}catch{}if(v&&typeof v.hooks==='object'&&!Array.isArray(v.hooks))v=v.hooks;
    cache={at:now(),v:Object.fromEntries(Object.entries(v||{}).filter(([a,l])=>AGENT.test(a)&&Array.isArray(l)).map(([a,l])=>[a,l.map(cleanHook).filter(Boolean)]))}}return cache.v};
- const load=async()=>{if(!st){st=await readStore(ST);st.runs||={};st.sent||={};st.held||={}}return st};
+ const load=async()=>{if(!st){st=await readStore(ST);st.runs||={};st.sent||={};st.held||={};st.out||={}}return st};
  const save=async()=>{const t=now();for(const [k,v] of Object.entries(st.sent))if(t-v>DEDUPE_MS)delete st.sent[k];await mkdir(DATA,{recursive:true});await writeStore(ST,JSON.stringify(st,null,1))};
  // the text to send: lines kept by the hook's filter, not sent before when the hook dedupes, with its prefix
  const shape=(out,h,s,k)=>{let lines=String(out||'').split('\n').map(l=>l.replace(/\s+$/,'')).filter(l=>l.trim());
@@ -81,16 +81,22 @@ export function createEventHooks({DATA,WORK,runAs,runLocal=runHere,deliver,probl
   return {text:lines.map(l=>h.prefix+l).join('\n'),lines}};
  const failText=(r,h)=>r.code===124?'it ran longer than '+h.timeoutSec+' s and was stopped':r.code===BUSY?'another script of this agent held the lock for '+LOCK_WAIT+' s':
   clip(String(r.err||'').trim().split('\n').filter(Boolean).slice(-2).join(' | ')||String(r.out||'').trim().split('\n').filter(Boolean).slice(-1)[0]||('exit '+r.code),240);
+ // Sent, perhaps (27 Dec 2026): no answer, or aqeelOS restarted before it was written down (s.out says what was on its way). Never sent a second
+ // time; a person is told, because nothing else would say so.
+ const perhaps=async(s,agent,k)=>{const o=s.out[k];delete s.out[k];delete s.held[k];for(const x of o.sent||[])s.sent[x]=now();log('event hook: '+k+': a delivery was not confirmed; not sent again');await Promise.resolve(unsure(agent,o.text)).catch(()=>{})};
  async function execute(agent,h,type){const k=agent+'/'+h.id;last.set(k,now());pending.delete(k);const s=await load(),row=(s.runs[k]||={n:0,fails:0});let err=null,sent=0;
   try{
+   if(s.out[k])await perhaps(s,agent,k);
    if(h.feed)await writeFeed({DATA,WORK,agent,dir:h.feed});
    const cmd=remoteCommand(h.run,{timeoutSec:h.timeoutSec}),ms=(h.timeoutSec+LOCK_WAIT+60)*1000;let r=await runAs(agent,cmd,ms);
    if(!r.ok&&/no own user/.test(r.err||'')&&!/'/.test(WORK)&&await isTrusted(DATA,agent))r=await runLocal(path.join(WORK,base(agent)),cmd,ms);
    if(!r.ok)throw Error(failText(r,h));
    const {text,lines}=shape(r.out,h,s,k),all=[s.held[k],text].filter(Boolean).join('\n');   // a delivery that failed last time goes out first
    if(all){if(!h.deliver)throw Error('the hook has no deliver target');
-    try{await deliver(agent,h.deliver,clip(all,3900))}catch(e){s.held[k]=clip(all,3000);throw Error('not delivered: '+e.message)}
-    delete s.held[k];sent=all.split('\n').length;if(h.dedupe)for(const l of lines)s.sent[sha(k+'|'+l)]=now()}
+    // held back for the next run only when it surely did not arrive (27 Dec 2026: an unanswered post was sent a second time)
+    try{s.out[k]={text:clip(all,3000),sent:h.dedupe?lines.map(l=>sha(k+'|'+l)):[]};await save();await deliver(agent,h.deliver,clip(all,3900))}
+    catch(e){if(e.unsure)await perhaps(s,agent,k);else{delete s.out[k];s.held[k]=clip(all,3000)}throw Error('not delivered: '+e.message)}
+    delete s.out[k];delete s.held[k];sent=all.split('\n').length;if(h.dedupe)for(const l of lines)s.sent[sha(k+'|'+l)]=now()}
   }catch(e){err=clip(String(e.message||e).replace(/\s+/g,' '),240)}
   row.n++;row.at=now();row.by=type;row.ok=!err;row.sent=sent;
   if(err){row.fails=(row.fails||0)+1;row.error=err;log('event hook: '+k+' failed ('+row.fails+'): '+err);

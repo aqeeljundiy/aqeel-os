@@ -82,7 +82,7 @@ let SHARED = null;
 export const pausedOf = A => A.ui('/agents/paused').then(j => ({ can: !!j?.can, paused: j?.paused || [] }), () => ({ can: false, paused: [] }));
 export const statuses = (A, force = false) => {
   if (!force && SHARED && SHARED.agents === A.agents.join() && Date.now() - SHARED.at < 15e3) return SHARED.p;
-  const p = Promise.all([pausedOf(A), ...A.agents.map(a => A.h('/status', a, { fresh: true }).then(v => [a, v], () => [a, null]))])
+  const p = Promise.all([pausedOf(A), ...A.agents.map(a => A.h('/status', a, force ? { fresh: true } : {}).then(v => [a, v], () => [a, null]))])
     .then(([pz, ...all]) => Object.fromEntries(all.map(([a, v]) => [a, pz.paused.includes(a) ? { ...v, aq_paused: true } : v])));
   const me = SHARED = { at: Date.now(), agents: A.agents.join(), p };
   p.catch(() => { if (SHARED === me) SHARED = null; });
