@@ -1,0 +1,3 @@
+# Not needed on v0.23.6: upstream runs the startup image sweep on its own thread (gateway/session_api_turn.py
+# _collect_unheld_api_images_off_loop) and retirement waits for it (gateway/session_runtime_workers.py track_owner_thread); its own
+# tests are in tests/gateway/test_api_image_delete_scale.py. An empty copy counts as in place (engine-patch-layers.mjs).
