@@ -2,8 +2,7 @@
 // reads inside the messages, Shift selects a range, a row opens a peek without leaving the list; import, clear the
 // empty chats and prune old ones. Server calls (old front end pages.js manageChats), asked of each agent's engine:
 //   /hapi /sessions/stats, /sessions?limit&offset&order&sources|exclude_sources, /sessions/search?q, /sessions/empty/count,
-//   DELETE /sessions/empty, POST /sessions/prune {older_than_days}, POST /sessions/bulk-delete {ids}, /sessions/<id>/export,
-//   POST /sessions/import {sessions}, /sessions/<id>/messages (the peek)
+//   /sessions/<id>/export, /sessions/<id>/messages (the peek). Deleting and importing: chat-change.js
 import { icon } from '../icons.js';
 import { esc, n0, when, plural, words as numWord, wordsLow, listWords, alone } from '../fmt.js';
 import { plainTitle } from './chat-people.js';
@@ -13,6 +12,7 @@ import { chatNeeds } from './chat-agents.js';
 import { chatsNow } from './needs.js';
 import { toItems } from './chat-thread.js';
 import { reply } from './chat-md.js';
+import { deleteMany, emptyChats, importChats, oldChats } from './chat-change.js';
 
 const M = { scope: 'chats', q: '', agent: '', sources: [], order: 'recent', shown: 50, peek: null, picked: new Set(), last: null };
 const srcIn = s => srcName(s).replace(/^This app$/, 'this app');   // inside a sentence
@@ -173,9 +173,7 @@ export async function renderManage(A, r, el, actions) {
       case 'clear': M.picked.clear(); draw(true); break;
       case 'bulk': {
         const ks = [...M.picked]; if (!await A.confirm({ title: `Delete ${plural(ks.length, 'chat')}?`, body: 'They and all their messages are removed. Chats running now are kept. This cannot be undone.', yes: 'Delete Chats', no: 'Cancel', danger: false })) return;
-        const by = {}; ks.forEach(k => { const [a, ...id] = k.split('|'); (by[a] = by[a] || []).push(id.join('|')); });
-        const res = await A.act(b, () => Promise.all(Object.entries(by).map(([a, ids]) => A.h('/sessions/bulk-delete', a, { body: { ids, profile: a } }))));
-        if (res) { const n = res.reduce((x, y) => x + (y?.deleted ?? 0), 0) || ks.length, kept = res.reduce((x, y) => x + (y?.skipped_active?.length || 0), 0); A.toast(`Deleted ${plural(n, 'chat')}${kept ? `, kept ${plural(kept, 'running chat')}` : ''}`); changed(); }
+        await sweep(b, ks.map(k => { const [a, ...id] = k.split('|'); return { agent: a, id: id.join('|') }; }), 'chat');
         break;
       }
       case 'more': { M.shown += 50; if (M.shown > data.rows.length) await loadMore(); draw(true); break; }
@@ -220,24 +218,46 @@ export async function renderManage(A, r, el, actions) {
         try { const txt = await f.text(); try { const d = JSON.parse(txt); sessions = Array.isArray(d) ? d : d.sessions || [d]; } catch (x) { sessions = txt.split(/\r?\n/).filter(l => l.trim()).map((l, i) => { try { return JSON.parse(l); } catch (y) { throw new Error(`Line ${i + 1} of ${f.name} is not JSON`); } }); } }
         catch (x) { A.toast(x.message, 'neg'); return; }
         const agent = agents()[0];
-        const r2 = await A.act(b, () => A.h('/sessions/import', agent, { body: { sessions, profile: agent } }));
+        const r2 = await A.act(b, () => importChats(A, agent, sessions));
         if (r2) { A.toast(`Imported ${plural(r2.imported ?? sessions.length, 'chat')} into ${A.agentName(agent)}`); changed(); }
       };
       inp.click();
     } else if (what === 'empty') {
       if (!await A.confirm({ title: `Clear ${whose()}${plural(data.empty, 'empty chat')}?`, body: 'Chats with no messages are removed. Nothing else changes.', yes: 'Clear Them', no: 'Cancel', danger: false })) return;
-      const res = await A.act(b, () => Promise.all(agents().map(a => A.h('/sessions/empty', a, { method: 'DELETE' }).catch(() => null))));
-      if (res) { A.toast(`Cleared ${plural(res.reduce((s, x) => s + (x?.deleted || 0), 0) || data.empty, 'empty chat')}`); changed(); }
+      const list = await A.act(b, () => Promise.all(agents().map(a => emptyChats(A, a))));
+      if (list) await sweep(b, list.flat(), 'empty chat');
     } else if (what === 'prune') prune();
   };
   bar.addEventListener('click', onBar);
+  // deletes a list and says what really happened. More than a few chats take a while, so the count stands on the screen, with Stop
+  async function sweep(b, list, noun) {
+    if (!list.length) { A.toast(`There is no ${noun} to delete`); return; }
+    let on = true, shown = null;
+    const total = plural(list.length, noun);
+    if (list.length > 9) shown = dialog(`<h3>Deleting ${total}</h3><p><span class="num" data-n>0</span> of ${n0(list.length)} done</p>
+      <div class="dialog-acts"><button class="btn" type="button" data-no>Stop</button></div>`, null, { label: `Deleting ${total}`, onClose: () => { on = false; } });
+    const res = await A.act(b, () => deleteMany(A, list, n => { const x = shown?.box.querySelector('[data-n]'); if (x) x.textContent = n0(n); }, () => on));
+    const stopped = !on; if (shown && on) shown.end();
+    if (!res) return;
+    const kept = [res.running && `kept ${plural(res.running, 'running chat')}`, stopped && res.left && `${plural(res.left, 'chat')} left`].filter(Boolean).join(', ');
+    if (res.failed) A.toast(`${res.deleted ? `Deleted ${plural(res.deleted, noun)}, but ` : ''}${plural(res.failed + (stopped ? 0 : res.left), 'chat')} could not be deleted. ${res.why}`, 'neg');
+    else A.toast(`Deleted ${plural(res.deleted, noun)}${kept ? ', ' + kept : ''}`);
+    changed();
+  }
   function prune() {
     let days = 90;
-    const partial = data.total > data.rows.length;
-    const old = d => data.rows.filter(x => !x.is_active && (x.last_active || x.started_at || 0) < Date.now() / 1000 - d * 86400).length;
-    const say = box => { const n = old(days); box.querySelector('[data-d]').textContent = opts.find(o => o[0] === days)[1]; box.querySelector('[data-n]').textContent = n ? `${partial ? 'At least ' : ''}${plural(n, 'chat')} ${n === 1 ? 'goes' : 'go'}` : partial ? 'None of the chats loaded here is that old. Older ones may still go.' : 'No chat is that old, so nothing goes'; const go = box.querySelector('[data-go]'); go.disabled = !n && !partial; go.textContent = n ? `Delete ${plural(n, 'Chat')}` : 'Delete Old Chats'; };
+    // the engine picks them, and the number on the button is the number that goes
+    const lists = {}, take = d => (lists[d] ||= Promise.all(agents().map(a => oldChats(A, a, d))).then(x => x.flat()).catch(e => { delete lists[d]; throw e; }));
+    const say = async box => {
+      const d = days, n = box.querySelector('[data-n]'), go = box.querySelector('[data-go]');
+      box.querySelector('[data-d]').textContent = opts.find(o => o[0] === d)[1]; n.textContent = 'Counting them.'; go.disabled = true; go.textContent = 'Delete Old Chats';
+      let l; try { l = await take(d); } catch (e) { if (d === days) n.textContent = `They could not be counted. ${alone(e.message || 'The engine did not answer')}`; return; }
+      if (d !== days) return;
+      n.textContent = l.length ? `${plural(l.length, 'chat')} ${l.length === 1 ? 'goes' : 'go'}.` : 'No chat is that old, so nothing goes.';
+      go.disabled = !l.length; if (l.length) go.textContent = `Delete ${plural(l.length, 'Chat')}`;
+    };
     const opts = [[30, '30 days'], [90, '90 days'], [180, '180 days'], [365, '1 year']];
-    dialog(`<h3>Delete ${esc(whose())}chats with no message in <span data-d>90 days</span>?</h3><p><span data-n></span> Chats running now are kept. Agents keep what they learned.</p>
+    dialog(`<h3>Delete ${esc(whose())}chats with no message in <span data-d>90 days</span>?</h3><p><span data-n></span> Chats that are still open are kept, and agents keep what they learned.</p>
       <div class="seg cx-prune" role="tablist" aria-label="How old">${opts.map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${v === days}">${l}</button>`).join('')}</div>
       <p class="card-note">This cannot be undone</p>
       <div class="dialog-acts"><button class="btn btn-ghost" type="button" data-no>Cancel</button><button class="btn btn-dark" type="button" data-go>Delete Old Chats</button></div>`, (box, end) => {
@@ -245,11 +265,10 @@ export async function renderManage(A, r, el, actions) {
       box.addEventListener('click', async e => {
         const s = e.target.closest('[data-v]'); if (s) { days = +s.dataset.v; box.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-selected', x === s)); say(box); return; }
         const go = e.target.closest('[data-go]'); if (!go) return;
-        const res = await A.act(go, () => Promise.all(agents().map(a => A.h('/sessions/prune', a, { body: { older_than_days: days, profile: a } }))));
-        if (res) { end(); A.toast(`Removed ${plural(res.reduce((s2, x) => s2 + (x?.removed || 0), 0), 'chat')}`); changed(); }
+        const l = await A.act(go, () => take(days)); if (l) { end(); sweep(null, l, 'chat'); }
       });
     }, { label: 'Delete old chats' });
   }
   await load(false);
-  return () => { el.removeEventListener('click', onClick); el.removeEventListener('input', onInput); el.removeEventListener('keydown', onKey); bar.removeEventListener('click', onBar); A.closeDrawer(); };
+  return late => { el.removeEventListener('click', onClick); el.removeEventListener('input', onInput); el.removeEventListener('keydown', onKey); bar.removeEventListener('click', onBar); if (!late) A.closeDrawer(); };
 }
