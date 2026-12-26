@@ -110,11 +110,12 @@ export function createTabLimit({DATA,watched=()=>0,homeOf=agentHome,log=m=>conso
  // a run that ended: its extra tabs go; the one it worked in stays when a person may go on in that chat, for a schedule it goes too
  async function ended(b){const dir=dirOf(b.agent),m=(await stat(dir).catch(()=>null))?.mtimeMs;if(!m||m===b.dirAt)return;b.dirAt=m;
   for(const s of await runTabs(b.agent)){const k=s.file+'|'+s.run;
-   if(!s.ended){if(now()-s.at*1000>24*3600e3)await unlink(s.file).catch(()=>{});continue}if(b.ends.has(k))continue;b.ends.set(k,1);if(b.ends.size>200)b.ends.delete(b.ends.keys().next().value);
+   if(now()-s.at*1000>24*3600e3){await unlink(s.file).catch(()=>{});continue}   // a chat of days ago: what is still open is for the limit
+   if(!s.ended||b.ends.has(k))continue;b.ends.set(k,1);if(b.ends.size>200)b.ends.delete(b.ends.keys().next().value);
    const ids=new Set(s.tabs.filter(id=>!s.person||id!==s.current));
    if(ids.size)await turn(b,async()=>{const list=await pages(b);if(!list)return;const cand=list.filter(t=>ids.has(t.id)).reverse();if(!cand.length)return;
     const r=await shut(b,list,cand,cand.length,'run ended',{idle:true});if(r.n)log('tab limit: a run of '+b.agent+' ended, '+r.n+' of its tabs closed'+(r.stay.length?' (kept '+kept(r.stay)+')':''))});
-   if(!s.person||now()-s.at*1000>24*3600e3)await unlink(s.file).catch(()=>{})}}
+   if(!s.person)await unlink(s.file).catch(()=>{})}}
 
  /* ---- the tidy-up's and the memory watch's side: the same rules, by tab id or down to a number ---- */
  const of=agent=>[...open.values()].filter(b=>b.agent===agent);

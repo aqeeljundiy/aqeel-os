@@ -1,0 +1,6 @@
+name: aqeelos-tabs
+version: 0.1.0
+manifest_version: 2
+description: aqeelOS browser tabs. One run works in its own tab and opens at most 3; the extra ones are closed when it ends. After the same browser step failed 3 times in the same way, the agent is told to stop and ask instead of opening another tab.
+author: aqeelOS contributors
+license: MIT
