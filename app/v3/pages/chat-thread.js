@@ -336,7 +336,7 @@ export function openChat(A, r, host, ctx) {
     // round 4 (live, 21 Dec): "Donna AI is ready." showed under "No agent is answering. They all stopped." The line uses the
     // agent's engine state, the same one as the ring on its picture and its card on Agents.
     const d = down(); if (d) return downHtml(d);
-    return `<div class="cx-start">${A.av(agent, 56, A.agentRing?.(agent) || '')}<h2>${esc(name)} is ready</h2>${desc ? `<p>${esc(alone(desc))}</p>` : ''}<div class="cx-sugs">${sug.map(s => `<button type="button" class="cx-sug" data-sug="${esc(s)}">${icon('chat')}<span>${esc(s)}</span>${icon('right', 'chev')}</button>`).join('')}</div></div>`;
+    return `<div class="cx-start">${A.av(agent, 56, A.agentRing?.(agent) || '')}<h2>${esc(name)} is ready</h2>${desc ? `<p>${esc(alone(desc))}</p>` : ''}${A.teamView ? '<p class="cx-seen">Admins can review chats here</p>' : ''}<div class="cx-sugs">${sug.map(s => `<button type="button" class="cx-sug" data-sug="${esc(s)}">${icon('chat')}<span>${esc(s)}</span>${icon('right', 'chev')}</button>`).join('')}</div></div>`;
   };
   // boards "Donna Is Stopped" and "Finance Clerk Could Not Start" (23 Dec 2026): an agent that cannot answer says so, says what
   // happens to your message, and starts from here. The buttons are only for who may use them (restart-routes.mjs)
@@ -591,7 +591,16 @@ export function openChat(A, r, host, ctx) {
     const last = [...C.items].reverse().find(it => it.k === 'a');
     let j = null; try { j = await A.api(A.qs('/ui/live', { peek: 1, agent, session: sid })); } catch (e) { A.toast('Still cannot reach the AI box: ' + e.message, 'neg'); return; }
     if (j && j.live) { if (C.run) { C.run.conn = 'reconnecting'; } follow(); return; }
-    if (last?.error?.kind === 'net' && C.run == null) { const u = [...C.items].reverse().find(it => it.k === 'u'); C.items.splice(C.items.lastIndexOf(last), 1); if (u) { C.items.splice(C.items.lastIndexOf(u), 1); go({ text: u.text, images: u.imgs, paths: u.files, tools: [] }); } return; }
+    // the connection can drop after the message arrived: the chat is read first, and a message that is in it is never sent again
+    // (audit, 25 Dec 2026: Reconnect sent it a second time, also when the agent had already answered)
+    if (last?.error?.kind === 'net' && C.run == null) {
+      const u = [...C.items].reverse().find(it => it.k === 'u'), times = l => l.filter(it => it.k === 'u' && String(it.text).trim() === String(u.text).trim()).length;
+      let saved; try { saved = u ? toItems((await fetchMsgs(A, agent, sid, C.limit)).messages || [], ctx.row) : []; } catch (e) { A.toast('Still cannot reach the AI box: ' + e.message, 'neg'); return; }
+      if (C.run || !r.alive()) return;
+      if (!u || times(saved) >= times(C.items)) { load(); return; }
+      C.items.splice(C.items.lastIndexOf(last), 1); C.items.splice(C.items.lastIndexOf(u), 1);
+      go({ text: u.text, images: u.imgs, paths: u.files, tools: [] }); return;
+    }
     load();
   }
   // ---------- a reply that runs in another tab or after a reload: follow it ----------

@@ -26,6 +26,7 @@ import {TOOL_HELP,TOOL_PROPS} from './design-guard.mjs';
 import {providerUnavailable,retryAt} from './provider-limits.mjs';
 import {readStore,writeStore,updateStore} from './store.mjs';
 import {tailSync} from './shutdown.mjs';
+import {PARK_FILE} from './agent-reload.mjs';
 import {ENGINE_NOT_READY,ENGINE_UNREACHABLE} from './engine-status.mjs';
 import {flaggedChat} from './chat-review.mjs';
 
@@ -262,6 +263,8 @@ export function createAgentVersions({guard=()=>null,DATA,HERMES_HOME,DASH,DASH_T
  async function watchPass(){for(const a of (await listAgents()).filter(x=>x!=='default'&&!x.includes('--'))){const d=await load(a);const w=d.watch;if(!w||w.due>now())continue;
   // a deleted agent (tombstone in profiles/.deleted, its dir may linger) is gone on purpose, not broken: disarm, never roll back
   if(await stat(path.join(HERMES_HOME,'profiles','.deleted',a)).catch(()=>null)){await lock(a,async()=>{const d1=await load(a);if(d1.watch){d1.watch=null;d1.events.push({kind:'ok',at:now(),text:'agent deleted; watch stopped'});await save(a)}});continue}
+  // a paused agent (agent-reload.mjs) does not answer on purpose: nothing of it is undone
+  if(await stat(path.join(home(a),PARK_FILE)).catch(()=>null)){await lock(a,async()=>{const d1=await load(a);if(d1.watch){d1.watch=null;d1.events.push({kind:'ok',at:now(),text:'agent paused; watch stopped'});await save(a)}});continue}
   // its own chats running right now count as answering; otherwise a short ping run of its own
   // the engine carries too many runs (run-queue.mjs): a ping would add to it and could only time out; asked again later, no miss
   if(rq&&!rq.room('check')){await lock(a,async()=>{const d1=await load(a);if(d1.watch){d1.watch.due=now()+4*60e3;await save(a)}});continue}

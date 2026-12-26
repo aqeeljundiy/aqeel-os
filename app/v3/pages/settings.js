@@ -16,10 +16,11 @@ import { brandLogo } from '../cues.js';
 import { box, rows, lead, pick, agentPick, wireMenus, copy, changesSay } from './system-lib.js';
 import { accountHref, groupTitle } from './needs.js';
 import { topicSvg } from '../pictures.js';
+import { countsCard, countMenu, readCounts } from './usage-counts.js';
 
 const CAT = { agent: 'Chat', model: 'Model', memory: 'Memory', compression: 'Memory', tools: 'Tools', terminal: 'Tools', browser: 'Tools', platforms: 'Channels', gateway: 'Channels', cron: 'Schedules', security: 'Safety', approvals: 'Safety', display: 'Display', voice: 'Voice', tts: 'Voice', stt: 'Voice', logging: 'Logs' };
-const GROUP_PIC = { model: 'bot', chat: 'message-circle', memory: 'brain', tools: 'wrench', display: 'monitor', voice: 'mic', safety: 'shield-check', install: 'server', mail: 'mail', summary: 'moon', cloud: 'cloud-cog' };
-const OWN = [['install', 'This install'], ['mail', 'Email sending'], ['summary', 'Evening summary'], ['cloud', 'Cloud fixer']];
+const GROUP_PIC = { model: 'bot', chat: 'message-circle', memory: 'brain', tools: 'wrench', display: 'monitor', voice: 'mic', safety: 'shield-check', install: 'server', mail: 'mail', summary: 'moon', cloud: 'cloud-cog', counts: 'bar-chart-3' };
+const OWN = [['install', 'This install'], ['mail', 'Email sending'], ['summary', 'Evening summary'], ['cloud', 'Cloud fixer'], ['counts', 'Anonymous usage']];
 // what went wrong with a load, as a sentence; a bare "Server error" says nothing more than that it did not answer
 const whyNot = e => (e?.message && !/^(server error|http \d+)/i.test(e.message) ? dot(e.message) : 'The server did not answer.');
 const get = (o, p) => p.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
@@ -72,7 +73,8 @@ export async function render(A, r, el) {
   if (!A.isAdmin()) { el.innerHTML = `<div class="card">${empty('Only admins change settings', 'Your own profile and password are under your name, bottom left', 'settings')}</div>`; return; }
   let agent = A.agents.includes(sessionStorage.getItem('aq3-set-agent')) ? sessionStorage.getItem('aq3-set-agent') : (A.agents[0] || 'default');
   let cat = sessionStorage.getItem('aq3-set-cat') || '', adv = localStorage.getItem('aq3-set-adv') === '1', q = '';
-  let S = {}, C = {}, DEF = {}, I = null, M = null, N = null, CF = null, EU = null, MO = [], err = null, saveT, qt = 0, bar = null;
+  let S = {}, C = {}, DEF = {}, I = null, M = null, N = null, CF = null, EU = null, DF = {}, MO = [], err = null, qt = 0, bar = null;
+  let U = null, asking = null;   // the agents' answers about anonymous usage: read when that group is opened, not with the page
   let mail = null;   // the email form as typed; null while nothing is typed
   let list = A.phone();   // a phone opens on the list of groups
   // search, the agent and YAML are the page's own controls: a row under the heading (the phone top bar rule).
@@ -87,7 +89,7 @@ export async function render(A, r, el) {
   const load = async () => {
     try { [S, C, DEF] = await Promise.all([A.h('/config/schema', agent), A.h('/config', agent), A.h('/config/defaults', agent).catch(() => ({}))]); err = null; }
     catch (e) { err = e; S = { fields: {} }; C = {}; }
-    [I, M, N, CF, EU, MO] = await Promise.all([A.ui('/install').catch(e => ({ _err: e })), A.ui('/mail').catch(e => ({ _err: e })), A.ui('/notify-settings').catch(e => ({ _err: e })), A.ui('/cloud-fixer').catch(e => ({ _err: e })), A.ui('/engine-updates').catch(() => null),
+    [I, M, N, CF, EU, DF, MO] = await Promise.all([A.ui('/install').catch(e => ({ _err: e })), A.ui('/mail').catch(e => ({ _err: e })), A.ui('/notify-settings').catch(e => ({ _err: e })), A.ui('/cloud-fixer').catch(e => ({ _err: e })), A.ui('/engine-updates').catch(() => null), A.ui('/defaults').catch(() => ({})),
       A.h('/model/options', agent).then(o => (o?.providers || []).filter(p => p.authenticated !== false).flatMap(p => (p.models || []).map(m => typeof m === 'string' ? { id: m, label: m, from: p.name } : { ...m, from: p.name }))).catch(() => [])]);
     if (r.alive()) draw();
   };
@@ -102,9 +104,9 @@ export async function render(A, r, el) {
   const mailOk = () => !!M && !M._err && (M.mode === 'smtp' ? !!(M.host && M.user) : true);
   const ownLine = id => id === 'install' ? (!I || I._err ? 'Did not load' : `${esc(host(I))}, ${esc(city(I))} time`)
     : id === 'mail' ? (!M || M._err ? 'Did not load' : !mailOk() ? 'Not set up yet' : M.mode === 'smtp' ? `Goes out through ${esc(M.user)}` : 'Goes out from the server itself')
-    : id === 'summary' ? (!N || N._err ? 'Did not load' : N.daily ? 'On' : 'Off') : !CF || CF._err ? 'Did not load' : cloudTitle(CF.rows || [], true);
+    : id === 'summary' ? (!N || N._err ? 'Did not load' : N.daily ? 'On' : 'Off') : id === 'counts' ? 'Each agent’s own choice' : !CF || CF._err ? 'Did not load' : cloudTitle(CF.rows || [], true);
   const ownTitle = id => id === 'install' ? installTitle(I) : id === 'mail' ? (!M || M._err ? didNotLoad('Email settings') : !mailOk() ? 'Email has no mail account yet' : M.mode === 'smtp' ? `Email goes out through ${esc(M.user)}` : 'Email goes out from the server itself, and may land in spam')
-    : id === 'summary' ? (!N || N._err ? didNotLoad('The evening summary') : N.daily ? 'A summary goes out every evening' : 'No summary goes out in the evening') : !CF || CF._err ? didNotLoad('The cloud fixer') : cloudTitle(CF.rows || []);
+    : id === 'summary' ? (!N || N._err ? didNotLoad('The evening summary') : N.daily ? 'A summary goes out every evening' : 'No summary goes out in the evening') : id === 'counts' ? 'What the makers of the engine may count' : !CF || CF._err ? didNotLoad('The cloud fixer') : cloudTitle(CF.rows || []);
   const draw = () => {
     const F = fields(), nm = esc(A.agentName(agent)), ph = A.phone(), groups = [...new Set(F.map(f => f.group))];
     const own = OWN.find(x => x[0] === cat);
@@ -122,22 +124,23 @@ export async function render(A, r, el) {
     const about = 'Each agent has its own settings. Changes save as you make them; the engine picks them up on the next message.';
     if (q) {
       const has = t => lower(t).includes(q), hit = F.filter(f => has(f.k + ' ' + (f.description || '') + ' ' + f.group));
-      const inst = I && !I._err ? installRows(A, I, EU).filter(x => has(`${x.t} ${x.s}`)) : [], sum = N && !N._err && has('Send a summary every evening. 1 message with what aqeelOS did by itself that day.');
-      const ml = M && !M._err && has(`How email goes out. Email sending mail smtp test ${M.user || ''}`), cl = CF && !CF._err && has('Cloud fixer accounts. The cloud fixer repairs aqeelOS’s own code.');
+      const inst = I && !I._err ? installRows(A, I, EU, DF).filter(x => has(`${x.t} ${x.s}`)) : [], sum = N && !N._err && has('Send a summary every evening. 1 message with what aqeelOS did by itself that day.');
+      const ml = M && !M._err && has(`How email goes out. Email sending mail smtp test ${M.user || ''}`), cl = CF && !CF._err && has('Cloud fixer accounts. The cloud fixer repairs aqeelOS’s own code.'), cn = has('Anonymous usage counts. Share statistics metrics telemetry privacy with the makers of the engine.');
       const pages = q.length < 3 ? [] : PAGES.filter(p => A.can(p[0]) && has.call(null, `${p[2](A.agentName(agent))} ${p[5]}`));
-      [title, sub] = matchTitle(esc(q), nm, hit.length, inst.length + (sum ? 1 : 0) + (ml ? 1 : 0) + (cl ? 1 : 0)); how = about;
+      [title, sub] = matchTitle(esc(q), nm, hit.length, inst.length + (sum ? 1 : 0) + (ml ? 1 : 0) + (cl ? 1 : 0) + (cn ? 1 : 0)); how = about;
       const openRow = (t, s, id) => `<div class="sy-set in"><span class="two"><span>${t}</span><small>${s}</small></span><span class="ctl">${btn('Open', { attrs: `data-cat="${id}"` })}</span></div>`;
       const cards = [...[...new Set(hit.map(f => f.group))].map(g => box(`${nm}, ${esc(g)}`, hit.filter(f => f.group === g).map(setRow).join(''), { flush: true })),
         inst.length ? box('The whole install, This install', inst.map(instRow).join(''), { flush: true }) : '', ml ? box('The whole install, Email sending', openRow('How email goes out', ownLine('mail'), 'mail'), { flush: true }) : '',
-        sum ? box('The whole install, Evening summary', summaryRow(N, false), { flush: true }) : '', cl ? box('The whole install, Cloud fixer', openRow('Cloud fixer accounts', ownLine('cloud'), 'cloud'), { flush: true }) : ''].join('');
+        sum ? box('The whole install, Evening summary', summaryRow(N, false), { flush: true }) : '', cl ? box('The whole install, Cloud fixer', openRow('Cloud fixer accounts', ownLine('cloud'), 'cloud'), { flush: true }) : '', cn ? box('The whole install, Anonymous usage', openRow('Anonymous usage counts', ownLine('counts'), 'counts'), { flush: true }) : ''].join('');
       main = (cards || pages.length ? cards : `<section class="card">${empty(`No setting matches “${esc(q)}”`, 'Try one word, like memory or model. Advanced settings show with the Advanced switch.', 'search')}</section>`)
         + (pages.length ? box('On other pages', rows(pages.map(p => ({ lead: lead(p[1]), main: esc(p[2](A.agentName(agent))), sub: esc(p[3]), right: btn(p[4], { href: A.href(...p[0].split('/')) }) })), { cls: 'sy-mid' }), { flush: true }) : '');
     } else if (listing) { [title, sub] = err ? [`${nm}’s settings did not load`, 'The settings of the whole install still work'] : defaultsTitle(nm, diff.length); }
     else if (inOwn) {
       title = ownTitle(cat); sub = cat === 'install' && I && !I._err ? `On ${esc(city(I))} time` : ''; how = cat === 'install' && I && !I._err ? 'Settings for the whole install, not one agent. Some take effect after aqeelOS restarts; it says so when they do.' : cat === 'cloud' ? 'The cloud fixer repairs aqeelOS’s own code.' : '';
+      if (cat === 'counts' && !U) asking ||= readCounts(A).then(v => { U = v; asking = null; if (r.alive() && cat === 'counts') draw(); });
       const x = { install: I, mail: M, summary: N, cloud: CF }[cat];
-      main = !x || x._err ? stateCard('', `${esc(whyNot(x?._err))} Nothing was changed.`, tryAgain())
-        : cat === 'install' ? installCard(A, I, EU) : cat === 'mail' ? mailCard(M, mailNow(), mailOk()) : cat === 'summary' ? `<section class="card">${summaryRow(N, true)}</section>` : cloudCard(A, CF);
+      main = cat === 'counts' ? countsCard(A, U) : !x || x._err ? stateCard('', `${esc(whyNot(x?._err))} Nothing was changed.`, tryAgain())
+        : cat === 'install' ? installCard(A, I, EU, DF) : cat === 'mail' ? mailCard(M, mailNow(), mailOk()) : cat === 'summary' ? `<section class="card">${summaryRow(N, true)}</section>` : cloudCard(A, CF);
     } else if (err) { title = `${nm}’s settings did not load`; sub = 'The settings of the whole install still work'; main = failed(); }
     else {
       const gf = F.filter(f => f.group === cat), gd = gf.filter(f => diff.includes(f));
@@ -169,10 +172,18 @@ export async function render(A, r, el) {
     // the sentence leads; the raw key ("agent.max_turns") is only in the tooltip and the search, never a label
     return `<div class="sy-set${wide ? ' wide' : ''}${inl ? ' in' : ''}${changed ? ' changed' : ''}" title="${esc(f.k)}"><span class="two"><span>${esc(settingName(f.description) || pretty(f.k))}</span>${changed ? `<small><button type="button" class="txtbtn" data-reset="${esc(f.k)}">Reset to ${esc(fmtVal(word(f.k, d)))}</button></small>` : ''}</span><span class="ctl">${ctl}</span></div>`;
   };
+  // a save reads the agent's settings again and puts in only what was changed here, one save after the other. The page used to send
+  // back everything it had read when it opened, so an hour later it undid what was changed elsewhere (audit, 25 Dec 2026)
+  let line = Promise.resolve();
+  const put = (ag, change) => (line = line.catch(() => {}).then(async () => {
+    const c = await A.h('/config', ag, { fresh: true }); change(c);
+    await A.h('/config', ag, { method: 'PUT', body: { config: c } });
+    if (ag === agent) C = c;
+  }));
   const save = async (k, v, msg) => {
-    const prev = get(C, k); set(C, k, v);
-    try { await A.h('/config', agent, { method: 'PUT', body: { config: C } }); A.toast(msg || `Saved for ${A.agentName(agent)}`); }
-    catch (e) { set(C, k, prev); A.toast(e.message, 'neg'); }
+    const ag = agent, prev = get(C, k); set(C, k, v);
+    try { await put(ag, c => set(c, k, v)); A.toast(msg || `Saved for ${A.agentName(ag)}`); }
+    catch (e) { if (ag === agent) set(C, k, prev); A.toast(e.message, 'neg'); }
     draw();
   };
   el.addEventListener('click', async e => {
@@ -188,8 +199,7 @@ export async function render(A, r, el) {
     if (t.closest('#s-reset')) {
       const gd = fields().filter(f => f.group === cat && differs(f));
       if (!await A.confirm({ title: `Reset ${gd.length === 1 ? 'one setting' : wordsLow(gd.length) + ' settings'} in ${cat}?`, body: `They go back to the engine’s default for ${A.agentName(agent)}`, yes: 'Reset', no: 'Keep', danger: false })) return;
-      const prev = structuredClone(C); gd.forEach(f => set(C, f.k, structuredClone(get(DEF, f.k))));
-      try { await A.h('/config', agent, { method: 'PUT', body: { config: C } }); A.toast('Reset to the engine’s default'); } catch (x) { C = prev; A.toast(x.message, 'neg'); }
+      try { await put(agent, c => gd.forEach(f => set(c, f.k, structuredClone(get(DEF, f.k))))); A.toast('Reset to the engine’s default'); } catch (x) { A.toast(x.message, 'neg'); }
       return draw();
     }
     const ia = t.closest('[data-inst]'); if (ia) return install(A, ia, I, load);
@@ -200,7 +210,7 @@ export async function render(A, r, el) {
     const x = e.target.closest('[data-k]'); if (!x || x.classList.contains('sw')) return;
     let v = x.value; if (x.dataset.t === 'num') { if (v.trim() === '') v = null; else if (!isFinite(+v)) return A.toast('Use a number', 'neg'); else v = +v; }
     if (x.dataset.t === 'list') v = v.split('\n').map(s => s.trim()).filter(Boolean);
-    clearTimeout(saveT); saveT = setTimeout(() => save(x.dataset.k, v), 50);
+    save(x.dataset.k, v);
   });
   wireMenus(A, el, (n, b) => {
     if (n === 'agent') return A.agents.map(a => ({ label: A.agentName(a), av: A.av(a, 20), on: a === agent, run: () => { agent = a; sessionStorage.setItem('aq3-set-agent', a); load(); } }));
@@ -210,6 +220,8 @@ export async function render(A, r, el) {
     if (n.startsWith('model:')) { const k = n.slice(6); return [...new Set(MO.map(m => m.from))].flatMap((g, i) => [...(i ? ['-'] : []), { head: g }, ...MO.filter(m => m.from === g).map(m => ({ label: m.label || m.id, av: brandLogo([m.id, m.from], 16, false), on: get(C, k) === m.id, run: () => save(k, m.id, `New chats start with ${m.label || m.id}`) }))]); }
     if (n.startsWith('opt:')) { const k = n.slice(4), f = S.fields[k]; return (f.options || []).map(o => ({ label: String(word(k, o)), on: same(get(C, k), o), run: () => save(k, o) })); }
     if (n === 'tz') return TZ.filter(z => /^(Asia|Europe|America|Australia|Africa|Pacific)\//.test(z) || z === 'UTC').map(z => ({ label: z, on: z === (I.timezone.zone || I.timezone.box), run: () => A.act(null, () => A.ui('/install/timezone', { method: 'POST', body: { zone: z } }), `Times now show in ${z}`).then(v => v !== undefined && load()) }));
+    if (n === 'money') return [['IDR', 'Rupiah'], ['USD', 'US dollars']].map(([v, l]) => ({ label: l, on: DF.currency ? DF.currency === v : v === 'IDR', run: async () => { const d = await A.act(null, () => A.ui('/defaults', { method: 'POST', body: { currency: v } }), `Costs show in ${l} for people who have not picked`); if (d !== undefined) { DF = d; A.defaultCurrency?.(v); draw(); } } }));
+    if (n.startsWith('count:')) return countMenu(A, U, n.slice(6), (a, v) => { U = { ...U, [a]: v }; if (r.alive()) draw(); });
     if (n === 'mode') return [['direct', 'From the server'], ['smtp', 'Through a mail account']].map(([v, l]) => ({ label: l, on: mailNow().mode === v, run: () => { mail = { ...mailNow(), mode: v }; draw(); } }));
   });
   const mailSave = async b => { const m = mailNow();
@@ -227,13 +239,16 @@ const installTitle = I => !I || I._err ? didNotLoad('This install') : esc(host(I
 // ---------- this install
 // one row: a switch or a tag stays beside its words on a phone, other controls go under them
 const instRow = ({ t, s, ctl }) => `<div class="sy-set${/^<(button[^>]*role="switch"|span class="tag)/.test(ctl) ? ' in' : ''}"><span class="two"><span>${t}</span><small>${s}</small></span><span class="ctl">${ctl}</span></div>`;
-function installRows(A, I, EU) {
+// the money of people who picked none. The old design knew more currencies: one of those saved here shows in dollars, and it says so
+export const moneyWord = c => (!c || c === 'IDR' ? 'Rupiah' : c === 'USD' ? 'US dollars' : `${c}, shown in US dollars`);
+function installRows(A, I, EU, DF) {
   const row = (t, s, ctl) => ({ t, s, ctl });
   const sw = (k, on, lbl, dis) => toggle(on, `data-inst="${k}"${dis ? ' disabled' : ''}`, lbl);
   const H = I.hosts || {}, mw = I.maintenance || {};
   return [
     row('Address', I.address.local ? 'Only this computer reaches it now. Set the address people open it at.' : 'Where people open aqeelOS. Invite links and emails use it.', `<span class="sy-val">${esc(I.address.url)}</span>${btn('Change', { attrs: 'data-inst="address"' })}`),
     row('Time zone', `Schedules and times in the app use it. The AI box itself runs on ${esc(I.timezone.box || 'UTC')}.`, pick('tz', I.timezone.zone || I.timezone.box || 'UTC')),
+    row('Costs show in', 'For people who have not picked a currency. Everyone picks their own under their name, in Preferences.', pick('money', moneyWord(DF?.currency))),
     row('Online Code', I.onlineCode.from === 'env' ? 'Set in this install’s environment, so it can’t be changed here' : 'Code opens on its own address, so you can use it from your phone. aqeelOS restarts to apply it', sw('online-code', I.onlineCode.on, 'Online Code', I.onlineCode.from === 'env')),
     row('App addresses', esc(['Code at ' + (H.codeHost?.value || ''), 'previews at ' + (H.codePreviewHost?.value || ''), 'live apps at ' + (H.liveDomain?.value || '')].join(', ')), btn('Change', { attrs: 'data-inst="hosts"' })),
     // the same three choices as the AI box's Updates page, saved to the same place
@@ -241,13 +256,16 @@ function installRows(A, I, EU) {
       : row('Automatic updates', I.autoUpdate.last ? `The last update came ${esc(new Date(I.autoUpdate.last).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }))}` : 'New versions install by themselves in the install window', sw('auto-update', I.autoUpdate.on, 'Automatic updates')),
     row('Install window', `${esc(dot(mw.text || `${mw.from} to ${mw.to}`))} Updates and engine reloads wait for it, so no reply is cut off.`, btn('Change', { attrs: 'data-inst="maintenance"' })),
     row('Frequent schedules', 'Asks before an agent makes a schedule that runs more than once an hour', sw('cadence-rule', I.cadenceRule.on, 'Frequent schedules rule')),
-    row('Supervision', 'A second model reads risky steps before an agent takes them', sw('supervision', I.supervision.on, 'Supervision')),
+    row('Team view', (I.supervision.on ? 'The main agent can review everyone’s chats for admins, and the team sees a note in the chat' : 'Admins can still read members’ chats, without changing them. Each look is written down, and an admin’s own chats stay private.'),
+      `${I.supervision.recent?.length ? btn('Who Looked', { attrs: 'data-inst="looks"' }) : ''}${sw('supervision', I.supervision.on, 'Team view')}`),
     row('Engine', I.engine?.state === 'ok' ? 'It answers. Its version and uptime are on Health.' : esc(alone(I.engine?.why || 'It does not answer')), I.engine?.state === 'ok' ? tag('Running', 'pos') : tag('Down', 'neg')),
   ];
 }
-const installCard = (A, I, EU) => box('This install', installRows(A, I, EU).map(instRow).join(''), { flush: true, foot: `<span>Memory, disk, backups and restarts are in the AI box section</span><span class="grow"></span><a class="lnk" href="${A.href('box', 'overview')}">Open the AI Box</a>` });
+const LOOKED = { overview: 'looked at who chats how much', list: 'read the list of chats', read: 'read a chat', where: 'looked up people’s folders', opened: 'opened a chat', 'opened private agent': 'opened a private agent' };
+const installCard = (A, I, EU, DF) => box('This install', installRows(A, I, EU, DF).map(instRow).join(''), { flush: true, foot: `<span>Memory, disk, backups and restarts are in the AI box section</span><span class="grow"></span><a class="lnk" href="${A.href('box', 'overview')}">Open the AI Box</a>` });
 async function install(A, b, I, again) {
   const k = b.dataset.inst;
+  if (k === 'looks') return void A.drawer({ title: 'Who looked at chats', sub: 'The last 10 times, newest first', label: 'Who looked at chats', body: rows(I.supervision.recent.map(e => ({ lead: lead('eye'), main: esc(`${e.who || 'Someone'} ${LOOKED[e.action] || 'looked at chats'}`), sub: esc([e.person, e.agent && A.agentName(e.agent), when(e.at)].filter(Boolean).join(', ')) }))) });
   if (b.classList.contains('sw')) { const on = b.getAttribute('aria-checked') !== 'true'; const v = await A.act(b, () => A.ui('/install/' + k, { method: 'POST', body: { on } }), on ? 'Turned on' : 'Turned off'); if (v !== undefined) { if (v?.restart) A.toast('Saved. aqeelOS restarts to apply it'); again(); } return; }
   if (k === 'address') {
     const f = await A.form({ title: 'The address of this install', sub: 'The full address people open, like https://ai.example.com. aqeelOS checks that it reaches this install', fields: [{ name: 'url', label: 'Address', value: I.address.url, required: true }], yes: 'Check and Save' });

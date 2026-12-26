@@ -12,6 +12,7 @@
   .cx-scr-h { height: 56px; }
   .cx-scr-h .icbtn, .cx-scr .btn { height: 44px; }
   .cx-scr-h .icbtn { width: 44px; }
+  .cx-scr-f .icbtn { width: 44px; height: 44px; }
   .cx-scr-h .seg button { height: 40px; }
   .cx-scr-scrim { position: fixed; z-index: 45; inset: 0; background: rgba(11, 22, 51, .32); }
 }
@@ -36,6 +37,7 @@
 .cx-scr-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .cx-scr-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 8px 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink2); flex: none; }
 .cx-scr-f:empty { display: none; }
+.cx-scr-f .icbtn { flex: none; margin-left: auto; }
 .cx-scr-f > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 

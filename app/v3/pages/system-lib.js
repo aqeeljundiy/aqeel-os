@@ -6,7 +6,8 @@ import { esc, idr, ok, words, alone } from '../fmt.js';
 import { groupTitle, needCard } from './needs.js';
 
 // ---------- money: rupiah by default (the boards), dollars when the person picks them; the choice is kept per browser
-export const cur = () => (localStorage.getItem('aq3-cur') === 'USD' ? 'USD' : 'IDR');
+// (Usage's own switch); without one, what the person picked in Preferences, else what the install shows by default (25 Dec 2026)
+export const cur = () => { const own = localStorage.getItem('aq3-cur') || globalThis.AQ?.currency || 'IDR'; return own === 'IDR' ? 'IDR' : 'USD'; };
 export const setCur = c => localStorage.setItem('aq3-cur', c === 'USD' ? 'USD' : 'IDR');
 let RATE = +localStorage.getItem('aq3-idr') || 16500;
 export async function loadRate(A) {

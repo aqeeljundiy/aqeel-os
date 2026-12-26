@@ -48,8 +48,8 @@ test('friendly names: google-ads-reports reads "Google Ads reports", the slug sm
   assert.equal(kit.friendly('aqeelos-sheets-sync'), 'aqeelOS sheets sync');
   assert.equal(kit.friendly('hermes-plugin-pii-guard'), 'PII guard');
   assert.match(kit.nameWithSlug('cost-guard'), /^Cost guard <small class="ab-slug">cost-guard<\/small>$/);
-  assert.match(src('skills.js'), /nameWithSlug\(s\.name\)/);
-  assert.match(src('plugins.js'), /nameWithSlug\(p\.name\)/);
+  assert.match(src('skills.js'), /nameWithSlug\(s\.name, 'skill'\)/);
+  assert.match(src('plugins.js'), /nameWithSlug\(p\.name, 'plugin'\)/);
 });
 
 test('achievements: no Recently unlocked, one date format, 44 px chips, Tier and Kind together', () => {

@@ -7,11 +7,11 @@
 // Data (old front end pages.js PAGES.keys, keys-identity.js): /hapi/env (GET, PUT {key,value}, DELETE {key}),
 // /hapi/env/reveal {key}, /ui/keys/identity, POST /ui/keys/identity/check {id}.
 import { icon } from '../icons.js';
-import { esc, wordsLow, ago, listWords, plural, alone } from '../fmt.js';
+import { esc, wordsLow, ago, listWords, plural, alone, clock } from '../fmt.js';
 import { head, tag, btn, icbtn, toggle, empty, skHead, sk } from '../ui.js';
 import { lower, each, dot } from './lib.js';
 import { pic } from '../pictures.js';
-import { box, kvRows, agentPick, wireMenus, copy, needBlock, quietBar } from './system-lib.js';
+import { box, rows, lead, kvRows, agentPick, wireMenus, copy, needBlock, quietBar } from './system-lib.js';
 import { causeOf, failedNow, low, onDay } from './needs.js';
 import { keyPanel, keyName, keyOf } from './key-panel.js';
 
@@ -43,17 +43,20 @@ export function stoppedBy(x, jobs, items) {
   const nm = j => 'the ' + low(String(j.name || 'schedule').replace(/^\s*\[[^\]]*\]\s*/, '').replace(/\.$/, ''));
   return !l.length ? '' : l.length > 2 ? `${wordsLow(l.length)} schedules stopped` : `${listWords(l.map(nm))} stopped${l.length === 1 ? ` ${onDay(l[0].last_run_at) || 'last time'}` : ''}`;
 }
+// how a one-time secret link ended (secret-links.mjs audit events)
+const ENDED = { saved: ['Saved', 'pos'], expired: ['Not used', 'grey'], cancelled: ['Cancelled', 'grey'], replaced: ['Replaced', 'grey'], interrupted: ['Cut off', 'cau'] };
 const withKey = l => (/ (key|token)$/i.test(l) ? l : l + ' key');
 
 export async function render(A, r, el) {
   await A.css('system');
   if (!A.isAdmin()) { el.innerHTML = `<div class="card">${empty('Only admins see keys', 'Ask an admin to add a key an agent needs', 'key')}</div>`; return; }
   let adv = localStorage.getItem('aq3-keys-adv') === '1', q = '', agent = A.agents.includes(r.arg?.[0]) ? r.arg[0] : A.agents.includes(sessionStorage.getItem('aq3-keys-agent')) ? sessionStorage.getItem('aq3-keys-agent') : (A.agents[0] || 'default');
-  let env = {}, others = {}, ids = [], jobs = [];
+  let env = {}, others = {}, ids = [], jobs = [], links = {};
   let replace = r.arg?.[1] === 'replace'; // Replace Key on Agents and Schedules: open the panel of the key that was refused
   // the bar keeps Add a Key; search, the agent and Show advanced are a row under the heading (the phone top bar rule)
   A.bar(btn('Add a Key', { kind: 'dark', icon: 'plus', attrs: 'id="k-add" data-main', cls: 'sy-barbtn' })).addEventListener('click', e => { if (e.target.closest('#k-add')) edit(A, agent, null, load); });
   const tools = () => `<div class="sy-toolrow"><label class="search sy-search">${icon('search')}<input type="search" id="k-q" placeholder="Find a key" aria-label="Find a key" value="${esc(q)}" autocomplete="off"></label>${agentPick(A, agent)}<label class="sy-live">${toggle(adv, 'id="k-adv"', 'Show advanced')}<span>Show advanced</span></label></div>`;
+  el.addEventListener('click', async e => { const c = e.target.closest('[data-slx]'); if (c && await A.act(c, () => A.ui('/secret-links/cancel', { body: { id: c.dataset.slx } }), 'The link is cancelled') !== undefined) { links = await A.ui('/secret-links').catch(() => links); draw(); } });
   let qt = 0;
   el.addEventListener('input', e => { if (e.target.id !== 'k-q') return; q = lower(e.target.value.trim()); clearTimeout(qt); qt = setTimeout(() => { draw(); const i = el.querySelector('#k-q'); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); }, 200); });
   el.addEventListener('click', e => { const a = e.target.closest('#k-adv'); if (a) { adv = !adv; localStorage.setItem('aq3-keys-adv', adv ? '1' : '0'); draw(); } });
@@ -61,7 +64,7 @@ export async function render(A, r, el) {
   const skel = () => { el.innerHTML = skHead() + GROUPS.slice(0, 2).map(([, t]) => `<section class="card"><div class="card-head"><h3>${t}</h3></div><div class="card-body">${sk(70)}${sk(55)}${sk(62)}</div></section>`).join(''); };
   const load = async () => {
     skel();
-    try { [env, ids, jobs] = await Promise.all([A.h('/env', agent), A.ui('/keys/identity', { fresh: true }).then(j => j.items || [], () => []), A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).then(j => (Array.isArray(j) ? j : j?.jobs || []), () => [])]); }
+    try { [env, ids, jobs, links] = await Promise.all([A.h('/env', agent), A.ui('/keys/identity', { fresh: true }).then(j => j.items || [], () => []), A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).then(j => (Array.isArray(j) ? j : j?.jobs || []), () => []), A.ui('/secret-links').catch(() => ({}))]); }
     catch (e) { if (r.alive()) el.innerHTML = A.fail('keys', e); return; }
     if (!r.alive()) return;
     draw();
@@ -98,8 +101,14 @@ export async function render(A, r, el) {
     };
     el.innerHTML = head(esc(title), line, how) + tools() + need + (!shown.length ? `<section class="card">${empty(q ? `No key matches “${esc(q)}”` : 'No keys yet', q ? 'Try part of the name, like OPENAI' : 'Add a key an agent needs, like a service’s API key', 'key')}</section>`
       : `<div class="stack">${groups.filter(([, , l]) => l.some(([k]) => !isBad(k))).map(([g, t, l]) => box(t, `<div class="tbl-wrap"><table class="tbl sy-keys"><thead><tr><th>Key</th><th>Value</th><th>Set for</th><th class="end"></th></tr></thead><tbody>${l.filter(([k]) => !isBad(k)).sort((a, b) => (b[1].is_set - a[1].is_set) || a[0].localeCompare(b[0])).map(row).join('')}</tbody></table></div>`, { flush: true, right: `<span class="sy-dim sy-r">${l.filter(x => x[1].is_set).length} of ${l.length} set${(n => (n ? `, ${wordsLow(n)} ${n === 1 ? 'is' : 'are'} above` : ''))(l.filter(([k]) => isBad(k)).length)}</span>` })).join('')}
-        ${box('Ask someone for a secret', '<p class="sy-empty-line" style="padding:0">Need a key someone else holds? Send them a link from Connections, under Abilities: they paste it there, and it is saved without passing through a chat.</p>', { right: btn('Open Connections', { href: A.href('abilities', 'logins') }) })}</div>`);
+        ${linksBox()}</div>`);
     A.crumb(); quietBar(bad.length > 0);
+  };
+  // one-time secret links (secret-links.mjs): open ones can be cancelled, and what became of the last ones; never a value
+  const linksBox = () => {
+    const past = (links.audit || []).filter(x => x.event !== 'created').slice(0, 5), open = links.open || [];
+    return box('Secret links', `<p class="sy-empty-line">Someone else holds a key, or you are on your phone? Ask the agent for a secret link. The key is pasted there, works once within 30 minutes, and never passes through a chat.</p>${open.length || past.length ? rows([...open.map(x => ({ lead: lead('link', 'blue'), main: esc(x.label || nice(x.name)), sub: esc(`${nice(x.name)} for ${x.agentName}, open until ${clock(x.exp)}`), right: btn('Cancel', { cls: 'btn-sm', attrs: `data-slx="${esc(x.id)}"` }) })),
+        ...past.map(x => ({ lead: lead(x.event === 'saved' ? 'check' : 'x', x.event === 'saved' ? 'pos' : ''), main: esc(nice(x.name)), sub: esc(`${x.agentName}, ${ago(x.at)}`), right: tag(...(ENDED[x.event] || [x.event, 'grey'])) }))], { cls: 'sy-links' }) : ''}`, { flush: true });
   };
   const reveal = async (k, b) => {
     const c = el.querySelector(`[data-red="${CSS.escape(k)}"]`); if (!c) return;

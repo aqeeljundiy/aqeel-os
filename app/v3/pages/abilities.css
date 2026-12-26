@@ -32,6 +32,13 @@
 .ab-end { display: flex; align-items: center; gap: 8px; flex: none; }
 .card-body .ab-line { padding-left: 0; padding-right: 0; }
 .ab-form { display: flex; flex-direction: column; gap: 16px; }
+/* rows inside a panel's form stand on the form's own edge */
+.ab-form .ch-rows .ab-line { padding-left: 0; padding-right: 0; }
+.ab-swrow:has(+ .ch-rows) { margin-bottom: -8px; }
+/* signing in at Google, Microsoft or Slack: what to press there, while this panel waits */
+.cn-wait { display: flex; align-items: flex-start; gap: 12px; }
+.cn-wait .two { min-width: 0; }
+.cn-wait .two small { white-space: normal; }
 .ab-foot { display: flex; align-items: center; gap: 8px; width: 100%; }
 .ab-sec { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .ab-sec + .ab-sec { border-top: 1px solid var(--line); }

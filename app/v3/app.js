@@ -64,7 +64,7 @@ const SECTIONS = [
 const HELP = { id: 'help', label: 'Help', ic: 'note', mod: () => import('./pages/help.js') };
 const ALL_SECS = [...SECTIONS, HELP];
 // pages that moved keep their old addresses (core.js ROUTE_MOVED)
-const MOVED = { 'automations/channels': 'channels/channels', 'automations/pairing': 'channels/channels', 'system/status': 'system/health', 'system/host': 'box/overview', 'abilities/memory': 'agents/memory', 'abilities/files': 'agents/files', 'models/keys': 'system/keys', 'system/guide': 'help', 'abilities/accounts': 'abilities/logins', 'models/models': 'models' };
+const MOVED = { 'automations/channels': 'channels/channels', 'automations/pairing': 'channels/channels', 'system/status': 'system/health', 'system/host': 'box/overview', 'abilities/memory': 'agents/memory', 'abilities/files': 'agents/files', 'models/keys': 'system/keys', 'system/guide': 'help', 'abilities/accounts': 'abilities/logins', 'models/models': 'models', 'abilities/connections': 'abilities/logins' };
 
 A.sections = () => SECTIONS.map(s => ({ ...s, pages: s.pages ? s.pages.filter(p => A.can(s.id + '/' + p.id)) : null })).filter(s => (s.pages ? s.pages.length : A.can(s.id)));
 // what a person may open (people.js applyRole): admins everything; a member by their level on each agent
@@ -343,6 +343,11 @@ function swapPage(page, dir, still, onClear) {
 
 // ---------- render the current page ----------
 const cur = { r: null, leave: null, n: 0 };
+// every visit draws in a page element of its own. Pages listen on the element they are given; on one element kept for good, the
+// second visit listened twice and one press acted twice: a switch in Settings changed two agents, Run Again started two runs
+// (audit, 25 Dec 2026). What an earlier page still draws after you left it now lands in its own, removed element.
+const blankPage = $('#page').cloneNode(false);
+const freshPage = old => { const p = blankPage.cloneNode(false); old.replaceWith(p); return p; };
 async function render() {
   if (!A.me) return;
   const r = route(), n = ++cur.n, prev = cur.r;
@@ -361,11 +366,12 @@ async function render() {
   cur.r = r; r.alive = () => cur.n === n;
   drawNav(r); placeTabPill();
   A.noTabs(false);
-  const page = $('#page');
+  let page = $('#page');
   // round 11 (owner, 22 Dec 2026: "Why is the margin and padding for both pages different?"): the old page keeps its own
   // layout, top bar and title until the moment it is cleared, so the chat list is never seen inside another page's edges
   const swapNow = () => {
     if (!r.alive()) return;
+    page = freshPage(page);
     document.documentElement.classList.toggle('full', r.sec.id === 'chat' || (r.sec.id === 'help'));
     if (!chatHop) { A.bar(''); A.crumb(); }
     const undo = A._afterClear; A._afterClear = null; if (undo) undo();
@@ -647,7 +653,7 @@ document.addEventListener('keydown', e => {
 // the workspace row: the other Elkiya apps and the old front end
 $('#brand').addEventListener('click', e => A.popover(e.currentTarget, [
   { head: 'Apps' }, { label: 'aqeelOS', icon: 'check', on: true, run: () => A.go('#/chat') },
-  { label: 'Open the classic aqeelOS', icon: 'external', href: '/' + location.hash },
+  { label: 'Open the classic aqeelOS', icon: 'external', href: '/old' + location.hash },
 ], { alignLeft: true, checks: true, title: 'Apps' }));
 
 // ---------- search window (Ctrl K): one search for pages, agents, chats, tasks, schedules, people, settings and commands ----------
@@ -813,6 +819,16 @@ function drawSignin() {
 }
 // ---------- start: who is signed in, the agents and their faces, then the page ----------
 let framed = false;
+// a private Live app sends people here to sign in, as /?live_next=/live-login?to=<its address>; once signed in they go back to it.
+// Kept for this tab, because an emailed code or a passkey can take a while. Only that one address is followed.
+const LIVE = 'aq3-live-next', liveOk = n => /^\/live-login\?to=https%3A%2F%2F/.test(n || '');
+function backToLive() {
+  let n = new URLSearchParams(location.search).get('live_next');
+  try { n ||= sessionStorage.getItem(LIVE); sessionStorage.removeItem(LIVE); } catch (e) { /* private mode */ }
+  if (!liveOk(n)) return false;
+  location.replace(n); return true;
+}
+{ const n = new URLSearchParams(location.search).get('live_next'); if (liveOk(n)) { try { sessionStorage.setItem(LIVE, n); } catch (e) { /* private mode */ } } }
 A.paintMe = () => {
   const me = A.me || {}, name = me.name || me.username || 'You';
   $('#me-name').textContent = name;
@@ -826,10 +842,13 @@ async function start() {
   try {
     const r = await fetch('/auth/me', { credentials: 'same-origin', headers: { 'x-hui': '1' } });
     if (!r.ok) { if (r.status === 401) noAgent(); showApp(false); drawSignin(); return; }
+    if (backToLive()) return;
     me = await A.api('/ui/me');
   } catch (e) { if (e.status === 401) { showApp(false); drawSignin(); return; } $('#signin').innerHTML = `<div class="signin-card">${failHtml('aqeelOS', e)}</div>`; showApp(false); loader.done(); return; }
   loader.step(60);
   A.me = me || {}; ownDrafts(A.me.id);
+  // the small service worker: it caches nothing, Chrome on Android wants one before it offers Install (it was only registered by the old design)
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(r => r.update()).catch(() => {});
   const admin = me.admin !== false;
   const [ids, profs] = await Promise.all([A.ui('/identities').catch(() => ({})), admin ? A.h('/profiles').catch(() => null) : null]);
   A.ids = ids || {};

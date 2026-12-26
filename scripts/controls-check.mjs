@@ -24,7 +24,7 @@ async function browse(ck,EXPECT){const tools=homedir()+'/.hermes/tools',dir=read
   const cdp=(method,params={})=>new Promise(r=>{const i=++id;wait.set(i,r);ws.send(JSON.stringify({id:i,method,params}))});
   const ev=async js=>(await cdp('Runtime.evaluate',{expression:js,awaitPromise:true,returnByValue:true})).result?.result?.value;
   const [cn,cv]=ck.split('=');await cdp('Network.enable');await cdp('Network.setCookie',{name:cn,value:cv,domain:new URL(BASE).hostname,path:'/'});
-  await cdp('Page.navigate',{url:BASE+'/#/chat'});await sleep(4000);
+  await cdp('Page.navigate',{url:BASE+'/old#/chat'});await sleep(4000);
   const routes=await ev(`(()=>{const out=[];for(const s of SECTIONS)for(const p of s.pages||[])out.push('/'+s.id+'/'+p.id);return out})()`)||[];const seen={};
   for(const view of ['all','one'])for(const r of routes){
    await ev(`S.viewAll=${view==='all'};S.viewAgent=null;location.hash='#${r}'`);

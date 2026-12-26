@@ -14,7 +14,11 @@ import { bar, dot } from './lib.js';
 import { keyFix, fixBtn, causeOf, onDay, low } from './needs.js';
 import { keyOf, keyName } from './key-panel.js';
 import { nice } from './keys.js';
-import { appLogo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, remark, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord, copyRow, guide, said, wideBar, startSignIn } from './abilities-kit.js';
+import { ASKABLE, askFor, othersCard, ownerMenu, shareOf, shareSay, shareItems, canHtml, setCan, editApp, unusedKeys, purpose } from './logins-more.js';
+import { duplicate, renameId, nameIt, nameable } from './abilities-share.js';
+import { isTebar, tebarHook } from './tebar-hook.js';
+import { signInAt, googleForm } from './logins-signin.js';
+import { appLogo, line, pickField, wireSelects, selVal, abAgent, agentPick, wireCopy, drawerOf, remark, ctl, ctlSearch, wireCtl, plainName, friendly, sharedWord, copyRow, guide, said, wideBar, startSignIn, explain, labelOf } from './abilities-kit.js';
 
 const TYPES = [['need', 'Needs you'], ['all', 'All'], ['app', 'Apps'], ['account', 'Logins'], ['skill', 'Skills'], ['plugin', 'Plugins'], ['key', 'Keys']];
 // round 8: the plain icon a connection shows when its app has no logo of its own
@@ -29,7 +33,7 @@ const expired = (r, id) => /expired/i.test([r.why, r.what, r.error, id?.detail].
 const stTag = (r, id) => r.status === 'signin' ? tag('Needs sign-in', 'cau') : refused(r) ? tag(expired(r, id) ? 'Expired' : 'Not working', 'neg') : r.status === 'paused' ? tag('Paused', 'grey') : r.status === 'off' ? tag('Off', 'grey') : r.registered === false ? tag('Not approved', 'cau') : r.type === 'key' ? tag('Saved', 'pos') : r.type === 'skill' || r.type === 'plugin' ? tag('On', 'pos') : tag('Working', 'pos');
 const envOf = r => String(r.id || '').split('@')[0];
 // a key is called by its service, "Google Sheets", or by the name a person gave it; a slug is written for people
-const nameOf = r => r.type === 'key' ? (r.labelled || !/^[A-Z][A-Z0-9_]*$/.test(envOf(r)) ? plainName(r.name) : nice(envOf(r)).replace(/ key$/, '')) : r.type === 'skill' || r.type === 'plugin' ? friendly(r.id || r.name) : plainName(r.name);
+const nameOf = r => r.type === 'key' ? (r.labelled || !/^[A-Z][A-Z0-9_]*$/.test(envOf(r)) ? plainName(r.name) : nice(envOf(r)).replace(/ key$/, '')) : r.type === 'skill' || r.type === 'plugin' ? (r.labelled ? r.name : friendly(r.id || r.name)) : plainName(r.name);
 // what it is, in one line; for a refused key who refused it
 const sayOf = r => { if (r.type === 'key' && /refused this key/.test(r.why || '')) return r.why; const m = r.type === 'key' && /^Rejected by ([^·]+?)\s*(?:·|$)/.exec(r.what || ''); return m ? `${m[1]} refused this key` : alone(plainName(r.what || r.service || '')); };
 // its own logo; else what it is about, so a list of skills is not one icon repeated (pictures.js)
@@ -54,6 +58,9 @@ export async function render(A, r, el) {
   let d, ids = [], stopped = [], paint = () => {};
   const load = async q => {
     d = await A.ui('/connections', { q });
+    // "An app at mcp.example.com" says where, not what: the plain line aqeelOS wrote for it says what it does
+    const bare = (d.rows || []).filter(x => x.kind === 'mcp' && /^An app at /.test(x.what || ''));
+    await explain(A, 'mcp', bare.map(x => ({ id: x.id, name: x.name, desc: x.what }))); for (const x of bare) x.what = labelOf('mcp', x.id)?.description || x.what;
     // admins: which key it is, whether it expired, and the schedules that stopped because of it
     ids = A.isAdmin() && (d.rows || []).some(x => x.type === 'key') ? await A.ui('/keys/identity').then(j => j.items || [], () => []) : [];
     // a key a person named keeps their words, so the row alone does not say the service refused it
@@ -75,7 +82,7 @@ export async function render(A, r, el) {
     const rows = d.rows || [], need = rows.filter(needs), cnt = k => k === 'all' ? rows.length : k === 'need' ? need.length : rows.filter(x => x.type === k).length, total = (d.agents || A.agents).length;
     drawBar(!rows.length ? 'empty' : need.length ? 'need' : '');
     const part = d.partial === true || d.partial?.length ? `<div class="cn-note">${note('Some agents did not answer, so this list may miss a few of their connections', 'warn', 'cau')}</div>` : '';
-    if (!rows.length) { el.innerHTML = head('No connections yet', '', `${ABOUT} Open one to choose which agents may use it and how much.`) + part + said('Add an app, a login or a key to start', btn('Add a Connection', { kind: 'dark', icon: 'plus', href: path[0] })); return; }
+    if (!rows.length) { el.innerHTML = head('No connections yet', '', `${ABOUT} Open one to choose which agents may use it and how much.`) + part + said('Add an app, a login or a key to start', btn('Add a Connection', { kind: 'dark', icon: 'plus', href: path[0] })); el.append(more); return; }
     // a chip with nothing in it is not shown, so the page never opens on one
     if (S.t !== 'all' && !cnt(S.t)) S.t = 'all';
     const pool = (S.t === 'all' ? rows : S.t === 'need' ? need : rows.filter(x => x.type === S.t)).filter(x => !S.q || [nameOf(x), x.name, x.service, x.what, x.ownerName, A.agentName(x.owner)].join(' ').toLowerCase().includes(S.q));
@@ -89,7 +96,10 @@ export async function render(A, r, el) {
       + (need.length ? needRows(A, need, { idOf, stopped, total }) : '')
       + ctl(ctlSearch('Find a connection', S.q), scopes('cx', TYPES.filter(([k]) => k === 'all' || cnt(k)).map(([k, l]) => [k, l, cnt(k)]), S.t))
       + part + card('Every connection', tbl, { flush: true, right: `<span class="ch-meta">${pool.length} of ${rows.length}</span>`, cls: 'ab-cxlist' });
+    el.append(more);
   };
+  // under the list, read after it is drawn: for a member what other agents have, for an admin the keys nothing uses
+  const more = document.createElement('div'); more.className = 'cn-more';
   const paint0 = paint; paint = () => { paint0(); wireCtl(el, { onSearch: q => { S.q = q; paint(); } }); remark(el); };
   try { await load(); } catch (e) {
     if (!r.alive()) return;
@@ -104,6 +114,7 @@ export async function render(A, r, el) {
     if (stopped.length && r.alive()) paint();
   }).catch(() => {});
   const openRow = key => panel(A, key, async () => { await load({ fresh: 1 }).catch(() => {}); if (r.alive()) paint(); }, el, idOf);
+  othersCard(A, r, more); unusedKeys(A, r, more, k => { const x = (d.rows || []).find(y => y.kind === 'mcp' && y.id === k.server); if (x) openRow(x.key); else A.toast('That app is not here any more', 'neg'); });
   // #/abilities/logins/open/<id>: buttons on other pages open that connection's panel at once (its key, its id or its name)
   if (r.arg[0] === 'open') {
     const id = r.arg.slice(1).join('/'), low1 = id.toLowerCase(), x = !id ? (d.rows || []).find(needs) : d.rows.find(y => y.key === id) || d.rows.find(y => [y.id, envOf(y), y.caId].includes(id)) || d.rows.find(y => [y.name, y.service, nameOf(y)].some(n => String(n || '').toLowerCase() === low1));
@@ -157,46 +168,88 @@ async function signIn(A, b, x, done) {
   return startSignIn(A, b, { agent: x.owner || 'default', name: x.id || x.name, label: nameOf(x) }, done);
 }
 
+// what one computer reports from Code: its GitHub sign-ins and the apps connected there
+export const codeSay = v => (v.report ? `GitHub: ${(v.report.github || []).map(g => g.user).join(', ') || 'not signed in'}. Apps: ${(v.report.mcp || []).join(', ') || 'none'}` : '');
 async function panel(A, key, done, root, idOf = () => null) {
   const dr = drawerOf(A, { title: 'Connection', body: skLines(6), mark: root && [root, 'data-open', key], onClose: () => tidy(A) });
   const body = dr.querySelector('.drawer-body'), foot = dr.querySelector('.drawer-foot');
-  let x;
-  try { x = await A.ui('/connections/detail', { q: { key } }); } catch (e) { body.innerHTML = A.fail('this connection', e); return; }
+  // for an admin a login also has what it may do and who may share it; both are read with it, so nothing moves afterwards
+  let x, can = null, res = null; const caId = A.isAdmin() && String(key).startsWith('ca:') ? String(key).slice(3) : '';
+  try { [x, can, res] = await Promise.all([A.ui('/connections/detail', { q: { key } }), caId ? A.ui('/connected-accounts').then(j => (j.items || []).find(y => y.id === caId) || null, () => null) : null, caId ? shareOf(A, caId) : null]); } catch (e) { body.innerHTML = A.fail('this connection', e); return; }
   const h = dr.querySelector('.drawer-head h3'), hp = dr.querySelector('.drawer-head p'); if (h) h.textContent = alone(nameOf(x));
   if (hp) { hp.textContent = x.type === 'key' ? 'A key or token, kept hidden on the AI box' : alone(plainName(x.what || '')); hp.hidden = !hp.textContent; }
   const lv = x.levels === 'onoff' ? ['on', 'off'] : x.kind === 'google' ? ['read', 'edit', 'draft', 'full'] : ['read', 'draft', 'full'];
   // the state, and under it the reason in small words
   const stateSay = y => { const why = refused(y) && y.type === 'key' ? sayOf(y) : needs(y) ? alone(plainName(y.why || '')) : ''; return `<span class="ab-state">${stTag(y, idOf(y))}${why ? `<small>${esc(why)}</small>` : ''}</span>`; };
+  // someone who cannot give it themselves may ask an admin for it, for another agent of theirs
+  const lacks = () => A.agents.filter(a => !(x.users || []).some(u => u.id === a)), mayAsk = () => !A.isAdmin() && !x.may?.add && !x.own && ASKABLE.includes(x.kind) && lacks().length > 0;
+  const base = () => A.ui('/connections/detail', { q: { key, fresh: 1 } }).then(y => { x = y; }, () => {}).then(() => { paint(); done(); });
+  let acts = [];
+  const more = () => foot.querySelector('[data-act="more"], [data-act="only"]');
+  const pause = async () => {
+    const on = x.status !== 'paused';
+    if (await A.act(more(), () => A.ui('/connected-accounts/pause', { body: { id: x.caId || caId, on } }), on ? 'Paused. Agents cannot use it until you resume it.' : 'Resumed') !== undefined) { x.status = on ? 'paused' : 'connected'; paint(); done(); }
+  };
+  const ads = async on => { if (await A.act(more(), () => A.ui(`/screens/${encodeURIComponent(x.id)}/adspower/${on ? 'start' : 'stop'}`, { body: {} }), on ? 'AdsPower is starting' : 'AdsPower is stopping') !== undefined) base(); };
+  const disconnect = async () => {
+    const ca = x.caId || caId, out = ca && (x.kind === 'google' || x.service === 'Slack'), who = (x.users || []).map(u => A.agentName(u.id));
+    if (!await A.confirm({ title: `Disconnect ${nameOf(x)}?`, body: `${who.length > 1 ? 'Every agent loses it' : (who[0] || 'The agent') + ' loses it'} at once. ${out ? `aqeelOS signs out at ${x.service} and deletes the saved sign-in. ` : ''}To use it again, someone has to connect it again.`, yes: 'Disconnect' })) return;
+    const j = await A.act(more(), () => (ca ? A.ui('/connected-accounts/disconnect', { body: { id: ca } }) : A.ui('/connections/disconnect', { body: { key } })));
+    if (j === undefined) return;
+    A.toast(j.revoked === false ? `Disconnected here. ${x.service} could not be told` : 'Disconnected'); A.closeDrawer(); done();
+  };
   const paint = () => {
     const may = x.may || {};
     // round 3: Shared with on every connection; Code on people's computers says what it really is, with its computers
     const code = x.kind === 'code', devs = x.code?.devices || [];
     const sharedWith = code ? 'Each person, on their own computer' : sharedWord(A, x.users, A.agents.length);
-    body.innerHTML = `<div class="ab-form cn-panel">${kv([['State', stateSay(x)], ['Kind', KIND[x.type] || esc(x.type)], ['Belongs to', esc(x.owner ? A.agentName(x.owner) : x.ownerName || 'Nobody')], ['Shared with', esc(sharedWith)], x.account ? ['Account', esc(x.account)] : null, x.lastUsed ? ['Last used', esc(ago(x.lastUsed))] : null])}
-      ${code ? `<h4 class="ch-sub">Computers</h4>${devs.length ? `<div class="ch-rows">${devs.map(v => line('', esc(plainName(v.name || v.label || v.id || 'A computer')), esc(v.person || v.owner ? 'Used by ' + (v.person || v.owner) : ''))).join('')}</div>` : '<p class="ch-quiet">No computer is connected to Code yet. Each person connects apps inside Code on their own computer, and they show here.</p>'}
+    body.innerHTML = `<div class="ab-form cn-panel">${kv([['State', stateSay(x)], ['Kind', KIND[x.type] || esc(x.type)], ['Belongs to', may.owner && !x.ownerFixed && A.agents.length > 1 ? `<button class="btn btn-sm ab-pick" type="button" data-act="owner" aria-haspopup="menu"><span>${esc(x.owner ? A.agentName(x.owner) : 'Nobody')}</span>${icon('down', 'chev')}</button>` : esc(x.owner ? A.agentName(x.owner) : x.ownerName || 'Nobody')], ['Shared with', esc(sharedWith)], x.account ? ['Account', esc(x.account)] : null, x.lastUsed ? ['Last used', esc(ago(x.lastUsed))] : null, x.note ? ['Note', esc(plainName(x.note))] : null])}
+      ${code ? `<h4 class="ch-sub">Computers</h4>${devs.length ? `<div class="ch-rows">${devs.map(v => line('', esc(plainName(v.name || v.label || v.id || 'A computer')), esc([v.person || v.owner ? 'Used by ' + (v.person || v.owner) : '', codeSay(v)].filter(Boolean).join('. ')))).join('')}</div>` : '<p class="ch-quiet">No computer is connected to Code yet. Each person connects apps inside Code on their own computer, and they show here.</p>'}
         <p class="ch-quiet">${x.code?.live?.connected ? 'Code Live is connected' : 'Code Live is not connected'}</p>` : ''}
-      ${x.levels !== 'none' ? `<h4 class="ch-sub">Who can use it</h4><div class="ch-rows">${(x.users || []).map(u => line(A.av(u.id, 24), esc(A.agentName(u.id)), '', may.level ? `<button class="btn ab-pick" type="button" data-lv="${esc(u.id)}" aria-haspopup="menu"><span>${esc(LV[u.level] || u.level)}</span>${icon('down', 'chev')}</button>` : esc(LV[u.level] || u.level))).join('') || '<p class="ch-quiet">No agent uses it yet</p>'}</div>
+      ${x.levels !== 'none' ? `<h4 class="ch-sub">Who can use it</h4><div class="ch-rows">${(x.users || []).map(u => line(A.av(u.id, 24), esc(A.agentName(u.id)), esc(u.id === x.owner ? 'Owner' : shareSay(res, u.id)), may.level ? `<button class="btn ab-pick" type="button" data-lv="${esc(u.id)}" aria-haspopup="menu"><span>${esc(LV[u.level] || u.level)}</span>${icon('down', 'chev')}</button>` : esc(LV[u.level] || u.level))).join('') || '<p class="ch-quiet">No agent uses it yet</p>'}</div>
         ${may.add ? `<div>${btn('Give It to an Agent', { kind: 'ghost', icon: 'plus', act: 'add' })}</div>` : ''}` : ''}
-      ${(x.recent || []).length ? `<h4 class="ch-sub">Recent actions</h4><div class="ch-rows">${x.recent.slice(0, 8).map(a => line(A.av(a.agent, 20), esc(alone(a.text)), esc(`${A.agentName(a.agent)}, ${ago(a.at)}`))).join('')}</div>` : ''}</div>`;
-    // the board's actions: Test, Edit, Pause or Resume, Reconnect, Disconnect; each only where the server has a way to do it
+      ${mayAsk() ? `<div>${btn('Ask for an Agent', { kind: 'ghost', icon: 'plus', act: 'ask' })}</div>` : ''}
+      ${can ? canHtml(can) : ''}
+      ${isTebar(x) && maySign(A, x) ? `<h4 class="ch-sub">Tebar webhook</h4><div class="ch-rows">${line('', 'What Tebar tells the agent', 'A failed post, an account that needs a new sign-in, a comment', btn('Open', { act: 'hook', cls: 'btn-sm' }))}</div>` : ''}
+      ${(x.recent || []).length ? `<h4 class="ch-sub">Recent actions</h4><div class="ch-rows">${x.recent.slice(0, 10).map(a => line(A.av(a.agent, 20), esc(alone(a.text)), esc(`${A.agentName(a.agent)}, ${ago(a.at)}`))).join('')}</div>` : ''}</div>`;
+    // the board's actions: Test, Edit, Pause or Resume, Reconnect, Disconnect; each only where the server has a way to do it.
+    // Three fit beside each other: Test, the way in, and Edit when it is a page. The rest sit behind More, Disconnect last
     const ca = x.caId || (String(x.key).startsWith('ca:') ? String(x.key).slice(3) : '');
     const oauth = (x.kind === 'mcp' || x.auth === 'oauth') && maySign(A, x);
-    // Disconnect only where the server can (an app added by address, not one that lives in its own place): never a dead button
-    const canDisc = A.isAdmin() && x.type === 'app' && x.kind === 'mcp' && !x.own;
+    // Disconnect only where the server can (an app added by address, or a login agents use as a person; not one that lives in
+    // its own place): never a dead button
+    const canDisc = A.isAdmin() && (ca || x.type === 'app' && x.kind === 'mcp' && !x.own);
+    const canEdit = x.kind === 'mcp' && !x.own && !!x.id && (A.isAdmin() || A.level(x.owner) === 'owner');
+    const at = String(x.key).indexOf(':'), kind = String(x.key).slice(0, at), id = String(x.key).slice(at + 1), app = { kind: 'mcp', name: x.id, label: nameOf(x), from: x.owner || x.users?.[0]?.id || 'default' }, gone = () => { A.closeDrawer(); done(); };
+    acts = [x.kind === 'google' && [x.owner, ...(x.users || []).map(u => u.id)].some(a => a && A.mayEdit(a)) && { label: 'What It Is For', two: 'Its agents read this', icon: 'chat', run: () => purpose(A, x) },
+      nameable(A, kind) && { label: 'Name and Description', icon: 'note', run: () => nameIt(A, { kind, id, name: nameOf(x), description: x.what }, base) },
+      canEdit && { label: 'Edit Its Address and Key', icon: 'settings', run: () => editApp(A, x, nameOf(x), () => done()) },
+      canEdit && A.isAdmin() && { label: 'Make a Second Copy', two: 'For another login', icon: 'copy', run: () => duplicate(A, app, gone) },
+      canEdit && { label: 'Change Its ID', icon: 'key', run: () => renameId(A, app, gone) },
+      ca && A.isAdmin() && x.mayPause !== false && { label: x.status === 'paused' ? 'Resume' : 'Pause for Every Agent', icon: x.status === 'paused' ? 'play' : 'pause', run: () => pause() },
+      x.kind === 'ads' && A.isAdmin() && { label: x.status === 'off' || x.ads === 'resting' ? 'Start AdsPower' : 'Stop AdsPower', icon: x.status === 'off' || x.ads === 'resting' ? 'play' : 'pause', run: () => ads(x.status === 'off' || x.ads === 'resting') },
+      canDisc && { label: 'Disconnect', icon: 'trash', danger: true, run: () => disconnect() }].filter(Boolean);
     const bad = x.type === 'key' && refused(x) && A.isAdmin() && x.users?.length, f = bad && keyFix(A, x.users[0].id, idOf(x)?.detail || 'The service refused the key');
-    foot.innerHTML = `${canDisc ? btn('Disconnect', { kind: 'danger-ghost', act: 'disc' }) : ''}<span class="grow"></span>`
+    foot.innerHTML = `${acts.length === 1 && canDisc ? btn('Disconnect', { kind: 'danger-ghost', act: 'only' }) : acts.length ? btn('More', { act: 'more', attrs: 'aria-haspopup="menu"' }) : ''}<span class="grow"></span>`
       + (x.type === 'skill' ? btn('Edit', { href: A.href('abilities', 'skills') }) : x.type === 'key' && A.can('system/keys') ? btn('Edit', { href: A.href('system', 'keys') }) : code ? btn('Open Code', { href: A.href('code') }) : '')
-      + (ca && A.isAdmin() ? btn(x.status === 'paused' ? 'Resume' : 'Pause', { act: 'pause' }) : '')
-      + (x.type !== 'skill' && !code ? btn('Test', { act: 'test' }) : '')
+      + (x.kind === 'ads' ? btn('Open Its Screen', { href: A.href('box', 'console', x.id) }) : '')
+      + (x.type !== 'skill' && !code && x.kind !== 'ads' ? btn('Test', { act: 'test' }) : '')
       + (mayApprove(A, x) ? btn('Approve', { kind: 'dark', act: 'approve' }) : '')
       + (bad ? fixBtn({ ...f, attrs: `${f.attrs} data-key="${esc(envOf(x))}"` }, true) : x.status === 'signin' ? signBtn(A, x) : oauth ? btn('Reconnect', { attrs: `data-signin="${esc(key)}"` }) : '');
   };
   paint();
   dr.onclick = async e => {
+    const cb = e.target.closest('[data-can]'); if (cb && can) return setCan(A, cb, can);
     const l = e.target.closest('[data-lv]');
-    if (l) return A.popover(l, lv.map(k => ({ label: LV[k], run: async () => { if (await A.act(null, () => A.ui('/connections/level', { body: { key, agent: l.dataset.lv, level: k } }), 'Saved') !== undefined) { x.users.find(u => u.id === l.dataset.lv).level = k; paint(); done(); } } })).concat(['-', { label: 'Take it away', danger: true, run: async () => { if (await A.act(null, () => A.ui('/connections/remove', { body: { key, agent: l.dataset.lv } }), 'Taken away') !== undefined) { x.users = x.users.filter(u => u.id !== l.dataset.lv); paint(); done(); } } }]));
+    const owns = l && l.dataset.lv === x.owner && x.kind !== 'skill';
+    if (l) return A.popover(l, lv.map(k => ({ label: LV[k], run: async () => { if (await A.act(null, () => A.ui('/connections/level', { body: { key, agent: l.dataset.lv, level: k } }), 'Saved') !== undefined) { x.users.find(u => u.id === l.dataset.lv).level = k; paint(); done(); } } })).concat(shareItems(A, res, caId, l.dataset.lv, paint), ['-', { label: 'Take It Away', danger: !owns, disabled: owns, two: owns ? 'Move it to another agent first' : '', run: async () => { if (await A.act(null, () => A.ui('/connections/remove', { body: { key, agent: l.dataset.lv } }), 'Taken away') !== undefined) { x.users = x.users.filter(u => u.id !== l.dataset.lv); paint(); done(); } } }]));
     const si = e.target.closest('[data-signin]'); if (si) return signIn(A, si, x, async () => { x = await A.ui('/connections/detail', { q: { key, fresh: 1 } }).catch(() => x); paint(); done(); });
     const b = e.target.closest('[data-act]'); if (!b) return;
+    if (b.dataset.act === 'only') return acts[0].run();
+    if (b.dataset.act === 'more') return A.popover(b, acts, { alignLeft: true, title: nameOf(x) });
+    if (b.dataset.act === 'hook') return tebarHook(A, x.owner || x.users?.[0]?.id || 'default');
+    if (b.dataset.act === 'owner') return ownerMenu(A, b, x, nameOf(x), base);
+    if (b.dataset.act === 'ask') return A.popover(b, lacks().map(a => ({ label: A.agentName(a), av: A.av(a, 18), run: () => askFor(A, { kind: x.kind, id: x.id, name: nameOf(x) }, a) })), { alignLeft: true, title: 'Ask for' });
     if (b.dataset.act === 'approve') return approve(A, b, x, () => { x = { ...x, registered: true }; paint(); return done(); });
     if (b.dataset.act === 'add') { const others = A.agents.filter(a => !(x.users || []).some(u => u.id === a)); if (!others.length) return A.toast('Every agent has it already'); A.popover(b, others.map(a => ({ label: A.agentName(a), av: A.av(a, 18), run: async () => { if (await A.act(null, () => A.ui('/connections/add', { body: { key, agent: a } }), 'Given') !== undefined) { x.users = [...(x.users || []), { id: a, level: lv[0] }]; paint(); done(); } } }))); }
     if (b.dataset.act === 'test') {
@@ -208,12 +261,6 @@ async function panel(A, key, done, root, idOf = () => null) {
       });
       if (j) { x = j.y; paint(); done(); const no = j.t?.ok === false ? alone(j.t.error || 'It does not answer') : x.status === 'signin' ? 'It needs a new sign-in' : refused(x) ? 'The service still refuses it' : ''; A.toast(no || (x.status === 'off' ? 'It is off' : 'Checked. It answers.'), no ? 'neg' : undefined); }
     }
-    if (b.dataset.act === 'pause') {
-      const ca = x.caId || String(x.key).slice(3), on = x.status !== 'paused';
-      if (await A.act(b, () => A.ui('/connected-accounts/pause', { body: { id: ca, on } }), on ? 'Paused. Agents cannot use it until you resume it.' : 'Resumed') !== undefined) { x.status = on ? 'paused' : 'on'; paint(); done(); }
-    }
-    if (b.dataset.act === 'disc' && await A.confirm({ title: `Disconnect ${nameOf(x)}?`, body: 'Every agent loses it at once. Chats that used it keep their answers.', yes: 'Disconnect' })
-      && await A.act(b, () => A.ui('/connections/disconnect', { body: { key } }), 'Disconnected') !== undefined) { dr.querySelector('[data-close]')?.click(); done(); }
   };
 }
 
@@ -353,25 +400,25 @@ const MINS = { google: 10, slack: 3, microsoft: 5 };
 // Google, Microsoft and Slack: the install's app once (admins), then accounts per agent, signed in on the provider's page
 async function accountKind(A, box, agent, kind, title) {
   const NAME = { google: 'Google', microsoft: 'Microsoft', slack: 'Slack' }[kind];
-  let s, acc = [];
+  let s, acc = [], change = false; // change: an admin swaps the install's app for another one
   const load = async () => {
     s = await A.ui(`/${kind}/state`);
     acc = kind === 'slack' ? (s.agents || []).filter(a => a.slack?.has).map(a => ({ agent: a.id, name: a.slack.name, ok: !!a.slack.signedIn })) : (s.accounts || []).map(a => ({ ...a, ok: null }));
   };
   const paint = () => {
-    if (!s.client) {
+    if (!s.client || change) {
       if (s.canSetUp === false) { box.innerHTML = card(esc(`Set up ${NAME} once`), `<p class="ch-quiet">An admin sets up ${NAME} for this aqeelOS once. Ask one, then connect your account here.</p>`); return; }
       const bad = kind === 'google' ? s.site?.issue : s.https === false ? `${NAME} only sends people back to an https address. Give this aqeelOS one in Settings first.` : '';
-      box.innerHTML = `<section class="card"><div class="card-head"><h3>${esc(`Set up ${NAME} once`)}</h3></div><p class="ab-lead">${LEAD(MINS[kind])}</p>${bad ? `<div class="cn-warn">${note(esc(alone(bad)), 'warn', 'cau')}</div>` : ''}${setupSteps[kind](s)}<div class="card-foot"><span class="grow"></span>${btn('Save', { kind: 'dark', act: 'client' })}</div></section>`;
+      box.innerHTML = `<section class="card"><div class="card-head"><h3>${esc(change ? `Use another ${NAME} app` : `Set up ${NAME} once`)}</h3></div><p class="ab-lead">${change ? 'Accounts already connected keep working until you sign in to them again' : LEAD(MINS[kind])}</p>${bad ? `<div class="cn-warn">${note(esc(alone(bad)), 'warn', 'cau')}</div>` : ''}${setupSteps[kind](s)}<div class="card-foot">${change ? btn('Remove the App', { kind: 'danger-ghost', act: 'drop' }) : ''}<span class="grow"></span>${change ? btn('Cancel', { act: 'keep' }) : ''}${btn('Save', { kind: 'dark', act: 'client' })}</div></section>`;
       return;
     }
     const n = new Set(acc.map(a => a.agent)).size, out = acc.filter(a => a.ok === false).length;
     title(!acc.length ? `Connect ${A.agentName(agent)} to ${NAME}` : out ? (n === 1 ? `${A.agentName(acc[0].agent)} needs a sign-in to ${NAME}` : `${out} of ${n} agents on ${NAME} ${out === 1 ? 'needs' : 'need'} a sign-in`) : `${plural(n, 'agent')} ${n === 1 ? 'uses' : 'use'} ${NAME}`);
-    let dark = true; const say = a => kind === 'slack' ? (a.ok ? 'Signed in to Slack' : 'Not signed in yet, so it cannot read or post') : a.ok === false ? alone(String(a.why || `Its sign-in ended`).replace(/\s*Press Reconnect\.?/, '')) : a.email ? `Signed in as ${a.email}` : `Signed in to ${NAME}`;
+    let dark = true; const say = a => kind === 'slack' ? (a.ok ? 'Signed in to Slack' : 'Not signed in yet, so it cannot read or post') : a.ok === false ? alone(String(a.why || `Its sign-in ended`).replace(/\s*Press Reconnect\.?/, '')) : a.email ? `Signed in as ${a.email}${a.name ? ', named ' + a.name : ''}` : `Signed in to ${NAME}`;
     const end = a => { if (a.ok === null) return tag('Checking', 'grey'); if (a.ok) return tag('Working', 'pos'); const k = dark ? 'dark' : ''; dark = false; return tag(a.quiet ? 'Not checked' : 'Needs sign-in', a.quiet ? 'grey' : 'cau') + btn(kind === 'slack' ? 'Sign In' : 'Sign In Again', { kind: k, attrs: `data-conn="${esc(a.agent)}" data-n="${esc(a.name || '')}" data-re="1"` }); };
     box.innerHTML = card(esc(`${NAME} accounts`), acc.length ? `<div class="ch-rows cn-acc">${acc.map(a => line(A.av(a.agent, 32), esc(A.agentName(a.agent)), esc(say(a)), end(a))).join('')}</div>`
       : `<div class="card-body">${empty(`No ${NAME} account yet`, `Connect one and ${A.agentName(agent)} can use it`, 'link')}</div>`,
-    { flush: true, foot: `<button class="txtbtn" type="button" data-conn="${esc(agent)}" data-n="">${icon('plus')}<span>${esc(acc.length ? `Connect Another ${NAME} Account` : `Connect a ${NAME} Account`)}</span></button>` });
+    { flush: true, foot: `<button class="txtbtn" type="button" data-conn="${esc(agent)}" data-n="">${icon('plus')}<span>${esc(acc.length ? `Connect Another ${NAME} Account` : `Connect a ${NAME} Account`)}</span></button>${s.canSetUp !== false && A.isAdmin() ? `<span class="grow"></span><button class="txtbtn" type="button" data-act="swap">${esc(`Change the ${NAME} App`)}</button>` : ''}` });
   };
   // Google and Microsoft are asked about each account, so "Working" is what they said and not a guess
   const check = () => { if (kind !== 'slack') for (const a of acc) A.ui(`/${kind}/check`, { body: { agent: a.agent, name: a.name } }).then(j => { a.ok = j.ok !== false; a.why = j.why || j.error; }, () => { a.ok = false; a.quiet = true; a.why = `${NAME} could not be asked about it`; }).then(() => { if (box.isConnected) paint(); }); };
@@ -381,12 +428,20 @@ async function accountKind(A, box, agent, kind, title) {
   box.onclick = async e => {
     const c = e.target.closest('[data-conn]');
     if (c) {
-      let name = c.dataset.n, re = !!c.dataset.re;
+      const re = !!c.dataset.re, done = () => load().catch(() => {}).then(() => { if (box.isConnected) { paint(); check(); } });
+      if (re) return signInAt(A, c, { kind, agent: c.dataset.conn, name: c.dataset.n, reconnect: true, email: acc.find(a => a.agent === c.dataset.conn && (a.name || '') === c.dataset.n)?.email }, done);
       // an agent's second account needs a short name of its own, or the server cannot tell them apart
-      if (!re && kind !== 'slack' && acc.some(a => a.agent === agent && !a.name)) { name = await A.prompt({ title: `Name this ${NAME} account`, label: 'A short name, like work', yes: 'Connect' }); if (!name) return; }
-      const w = window.open('about:blank', '_blank');
-      const j = await A.act(c, () => A.ui(`/${kind}/connect`, { body: { agent: c.dataset.conn, name: name || undefined, reconnect: re } }));
-      if (j?.url && /^https?:\/\//i.test(j.url) && w) { w.opener = null; w.location.href = j.url; A.toast(`Finish on ${NAME}’s page, then come back`); } else { w?.close(); if (j && !w) A.toast('Your browser blocked the sign-in page. Allow pop-ups for this site, then try again.', 'neg'); }
+      const second = kind !== 'slack' && acc.some(a => a.agent === agent && !a.name);
+      if (kind === 'google' && s.services) return googleForm(A, agent, s.services, second, done);
+      const name = second ? await A.prompt({ title: `Name this ${NAME} account`, label: 'A short name, like work', yes: 'Connect' }) : '';
+      if (second && !name) return;
+      signInAt(A, c, { kind, agent, name }, done);
+      return;
+    }
+    const ch = e.target.closest('[data-act="swap"],[data-act="keep"]'); if (ch) { change = ch.dataset.act === 'swap'; return paint(); }
+    const rm = e.target.closest('[data-act="drop"]');
+    if (rm) {
+      if (await A.confirm({ title: `Remove the ${NAME} app?`, body: `New ${NAME} sign-ins stop until an admin sets it up again. Accounts already connected keep working.`, yes: 'Remove' }) && await A.act(rm, () => A.ui(`/${kind}/client`, { method: 'DELETE', body: {} }), 'Removed') !== undefined) { change = false; await load().catch(() => {}); if (box.isConnected) paint(); }
       return;
     }
     const b = e.target.closest('[data-act="client"]'); if (!b) return;
@@ -401,6 +456,6 @@ async function accountKind(A, box, agent, kind, title) {
     const j = await A.act(b, async () => { if (kind === 'google') await A.ui('/google/client/check', { body }); return A.ui(`/${kind}/client`, { body }); }, 'Saved');
     if (j === undefined) return;
     if (kind === 'google') A.ui('/google/client/check', { body: { test: true } }).then(t => { if (t.google?.ok === false) A.toast(alone(t.google.why || 'Google does not take this client yet'), 'neg'); }, () => {});
-    await load().catch(() => {}); if (box.isConnected) { paint(); if (s.client) check(); }
+    change = false; await load().catch(() => {}); if (box.isConnected) { paint(); if (s.client) check(); }
   };
 }

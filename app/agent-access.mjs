@@ -116,6 +116,7 @@ export function createAgentAccess({guard=()=>null,sharing,HERMES_HOME,listAgents
    // restart one agent (owner, 16 Nov 2026: "I want Donna to have control of it"): that agent alone, the others keep answering; the main
    // agent is the engine itself, so restarting it restarts every agent (agent-reload.mjs). Manager level, like its settings; itself always.
    if(part==='restart'){if(!restartAgent)return {isError:true,text:'Restarting cannot be reached right now.'};const r=await restartAgent(t,'asked by '+names(me)+(args.why?': '+String(args.why).slice(0,120):''));
+    if(r?.paused)return {text:names(t)+' is paused, so it was not restarted. An admin can start it again under AI box, Agents running.'};
     await record({agent:t,kind:'restart',by,why:args.why});
     return {text:r?.whole?'Restarting the engine: '+names(t)+' is the main agent, so every agent stops for one to three minutes and comes back by itself. Replies in progress finish first.':names(t)+' was restarted on its own in a few seconds; every other agent kept answering.'}}
    if(part==='show')return {text:await show(t)};

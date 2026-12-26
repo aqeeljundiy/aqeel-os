@@ -49,7 +49,9 @@ test('retryAt: after the reset (a minute later), never more than 3 hours away, e
 test('the shared hold: set by a limit text, ends at the reset, survives a restart',async()=>{
  const DATA=await mkdtemp(path.join(tmpdir(),'pl-'));let t=T;const s=createLimitState({DATA,now:()=>t});
  assert.equal(s.hold(),null);assert.equal(s.note('all fine'),null);assert.ok(s.note("hit your session limit · resets 6pm (UTC)"));assert.equal(s.until(),Date.UTC(2026,10,11,18,1));
- await new Promise(r=>setTimeout(r,50));assert.equal(createLimitState({DATA,now:()=>t}).until(),Date.UTC(2026,10,11,18,1));
+ // written in the background: waited for, not timed (50 ms was too short on a busy runner, 3 of 40 runs)
+ for(let i=0;i<200&&!createLimitState({DATA,now:()=>t}).until();i++)await new Promise(r=>setTimeout(r,25));
+ assert.equal(createLimitState({DATA,now:()=>t}).until(),Date.UTC(2026,10,11,18,1));
  t=Date.UTC(2026,10,11,18,2);assert.equal(s.hold(),null);await rm(DATA,{recursive:true,force:true})});
 
 // ---- the fixer ----

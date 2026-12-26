@@ -73,7 +73,7 @@ import {createRelay} from './relay.mjs';
 import {boxMemory} from './boxmem.mjs';
 import {createMemWatch} from './memwatch.mjs';
 import {planExcess} from './browser-tidy.mjs';
-import {createBoxOps} from './box-ops.mjs';
+import {createBoxOps,onDemand as adsOnDemand} from './box-ops.mjs';
 import {createLinks} from './links.mjs';
 import {createLocalBrowser} from './localbrowser.mjs';
 import {createEngineConsole} from './engine-console.mjs';
@@ -1005,7 +1005,7 @@ async function toOwner(text){return ownerSend(text,'whatsapp')}
    are fixed by themselves; problems go to Bottlenecks and fixes to the bell's list, a failed fix also goes to WhatsApp at once. Agent copies
    (agent--2) have their own tool servers and logs, so they are watched too. */
 const alertQuiet=createQuiet({DATA,HERMES_HOME});
-const guard=createAutomationGuard({DATA,HERMES_HOME,LIVE:LIVE_APP,quiet:alertQuiet,questions:()=>questions,readConfig,withAgent,setKey,listAgents:()=>agentNames({copies:true}),nameOf:a=>agentName(a),
+const guard=createAutomationGuard({DATA,HERMES_HOME,LIVE:LIVE_APP,quiet:alertQuiet,questions:()=>questions,readConfig,withAgent,setKey,listAgents:async()=>{const out=[];for(const a of await agentNames({copies:true}))if(!await agentReload.paused(a))out.push(a);return out},nameOf:a=>agentName(a),
  dash:dashJson(DASH.origin,DASH_TOKEN,90000),
  busy:()=>liveCount()+engAgents.n,paused:()=>guardPaused({engineUpdate:engineUpd.busy(),gwRestarting:!!gwRestarting,restore:backups.busy()}),zone:async()=>installTz()||(await readConfig('default').catch(()=>null))?.timezone||sysTz(),isDaytime:dayNow,localDate:(ms,tz)=>localAt(ms,tz).date,
  tell:async(text,{detail,whatsapp,bell=true,topic,info,resolve}={})=>{if(resolve)await bottlenecks.resolve(resolve).catch(()=>{});if(!text)return;if(bell)await bottlenecks.event('automations',text,detail||'',{topic,info,told:!!whatsapp}).catch(()=>{});if(whatsapp)await toOwner(text+(detail?'\n'+detail:''))}});
@@ -1410,7 +1410,8 @@ async function approvePerson(agent,pf,id,name){const home=agent==='default'?HERM
  approveChain=run.catch(()=>{});return run}
 let attention={t:0,list:[]};
 async function channelAttention(fresh){if(!fresh&&Date.now()-attention.t<10*60e3)return attention.list;const list=[];
- for(const a of await listAllProfiles()){if(fresh)platCache.delete(a);const pl=await platformsCached(a).catch(()=>null);
+ for(const a of await listAllProfiles()){if(await agentReload.paused(a))continue;   // paused on purpose: its channels are off
+  if(fresh)platCache.delete(a);const pl=await platformsCached(a).catch(()=>null);
   for(const c of (pl?.platforms||pl||[])){if(['api_server','webhook'].includes(c.id)||!(c.configured||c.account))continue;
    if(!c.paused&&(c.needs_link||(c.enabled&&/fatal|error|failed/.test(c.state||''))))list.push({agent:a,base:a.split('--')[0],id:c.id,name:c.name,account:c.account||null,needs_link:!!c.needs_link,state:c.state})}}
  // since: when it first went wrong (Bottlenecks keys on it), kept on disk so a restart of aqeelOS does not bring Cleared items back
@@ -2300,7 +2301,7 @@ async function hermesCall(req,res,u,url){
 /* ---------- live screens: the shared one (noVNC on 127.0.0.1:6080) and one per agent (screens.mjs) ---------- */
 const screenTickets=createScreenTickets({sign}),screens=createScreens({keepOn:a=>agentAds.keepOn(a),wake:a=>boxOps.wake(a),tickets:screenTickets});
 // every agent's own AdsPower on its own screen, as its own user, with its own port and sign-in (app/agent-adspower.mjs, 1 Nov 2026)
-const agentAds=createAgentAdspower({DATA,HERMES_HOME,screens,wanted:a=>optins.on('adspower',a),help:a=>a===HELP_AGENT,codeUser:a=>agentDefaults.codeUser(a),agentNames,readConfig,pick,withAgent,live:LIVE_APP,nameOf:a=>agentName(a),skip:async a=>a===HELP_AGENT||await isTestAgent(a),
+const agentAds=createAgentAdspower({DATA,HERMES_HOME,screens,wanted:a=>optins.on('adspower',a),onDemand:async a=>adsOnDemand(a,JSON.parse(await readFile(path.join(DATA,'agent-limits.json'),'utf8').catch(()=>'{}')||'{}')),help:a=>a===HELP_AGENT,codeUser:a=>agentDefaults.codeUser(a),agentNames,readConfig,pick,withAgent,live:LIVE_APP,nameOf:a=>agentName(a),skip:async a=>a===HELP_AGENT||await isTestAgent(a),
  mcp:(a,m,p,b)=>fetch(`${DASH.origin}/api/mcp/servers${p}?profile=${encodeURIComponent(a)}`,{method:m,headers:{'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'},body:b?JSON.stringify(b):undefined,signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok&&r.status!==404)throw new Error('MCP '+m+' '+r.status+' '+(await r.text().catch(()=>'')).slice(0,120))})});
 const BUILD=computeBuildHash(root);
 // home-screen app (pwa.mjs): icons from the brand's real mark, manifest, service worker

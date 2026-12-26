@@ -77,7 +77,7 @@ export function searcher(A) {
       return { label: alone(t.title), sub: matches(q, t.id, t.title) || !t.body ? S?.[2] || (who ? `Waits for ${who}` : 'No agent has it yet') : around(t.body, q), lead: box('today'), end: S ? tag(S[0], S[1]) : '', href: A.href('automations', 'kanban', t.id) };
     })],
     ['Schedules', 'automations/schedules', async q => (await jobs()).map(j => {
-      const [place, to] = whereTo(j.deliver), h = human(j);
+      const [place, to] = whereTo(j.deliver, null, A), h = human(j);
       return { label: alone(up(stripB(j.name))), sub: `${h ? up(h) + ', ' : ''}${h ? 's' : 'S'}ends to ${place}${to ? ', ' + to.replace(/^to /, '') : ''}`, lead: box('calendar', failedNow(j) ? 'neg' : ''), end: failedNow(j) ? tag('Failed', 'neg') : '', href: schedHref(j), all: j.name };
     }).filter(x => matches(q, x.all, x.sub))],
     ['Apps', 'abilities/mcp', async q => {

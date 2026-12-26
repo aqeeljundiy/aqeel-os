@@ -52,7 +52,12 @@ jobs:
       - run: node --test --test-concurrency=2 --test-timeout=120000 scripts/*.test.mjs
         env:
           TMPDIR: ${{ runner.temp }}
-      # the flicker check in a real browser (12 Nov 2026): headless Chrome on the runner, this copy of the app on an empty data
+      # every page of the design at / in a real browser, at desk and phone width (25 Dec 2026): a page whose script breaks, that never stops
+      # loading, is wider than the screen, moves while it loads or answers a press twice fails. The nightly run on the box adds real data.
+      - run: node scripts/v3-page-check.mjs
+        env:
+          TMPDIR: ${{ runner.temp }}
+      # the classic design (/old): the flicker check in a real browser (12 Nov 2026): headless Chrome on the runner, this copy of the app on an empty data
       # folder, no engine. Fails when the sidebar or topbar is drawn again while pages change, or a page moves while it loads.
       # The full run (every page, real data) is the nightly one on the box (scripts/box-check.sh, app/browser-checks.mjs).
       - run: node scripts/flicker-ci.mjs
