@@ -161,9 +161,9 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
    // told as soon as both are saved, before the labels: what waited for the end of the tick was lost by a restart in between. The order comes
    // first: whoever listens to payment.paid counts the paid orders in this very record (scripts/proof-events.test.mjs)
    const fresh=!d.order;if(fresh){d.order=await postOnce(db,key,p,refs,'',{...d,refs});d.refs=refs;changed=true}
-   const evs=d.paid?[]:['payment.paid'];if(fresh&&d.order.state==='posted')evs.push('order.posted');
+   const who={agent:p.agent,kind:p.kind||'qris'},evs=d.paid?[]:[{...who,type:'payment.paid'}];if(fresh&&d.order.state==='posted')evs.push({...who,type:'order.posted'});
    if(!d.paid){d.paid=true;d.refs=refs;d.at=t;if(protocol)d.protocol={at:t,n:0};db.done[key]=d;await put(db)}
-   if(evs.length)tell(evs.map(type=>({agent:p.agent,type,kind:p.kind||'qris'})));
+   if(evs.length)tell(evs);
    try{const r=await label(p.agent,{conversationId:p.conversation,phone:p.phone,add:['Customer',...(p.products||[])],remove:['Checkout'],source:'payment',run:p.run||'pay',...(p.form?{form:p.form}:{})});
     db.done[key]={state:'labelled',at:t,refs,changed:r?.changed||[],...(r?.set===false?{why:r.why}:{}),order:d.order,protocol:d.protocol,simulated:d.simulated};res.push({agent:p.agent,total:p.total,...r})}
    // the record of a failed try carries its time like every other: without it the clean-up below took it for 1970 and deleted it in the same

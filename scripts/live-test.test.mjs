@@ -1,7 +1,7 @@
 // The real-life test after every deploy (scripts/live-test.mjs): its decisions, without a box.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ownServers,mustList,overdue,replied,answered,summary,heard,sawRed,startFault,warnings,withRetry,waitGate} from './live-test.mjs';
+import {ownServers,mustList,overdue,replied,answered,summary,heard,sawRed,startFault,warnings,withRetry,waitGate,chatChanges} from './live-test.mjs';
 
 test('only the agent’s own local aqeelOS tool servers are checked',()=>{
  assert.deepEqual(ownServers({mcp_servers:{'aqeelos-notify':{url:'http://127.0.0.1:4400/mcp/notify/a/x'},'aqeelos-self':{url:'http://127.0.0.1:4400/mcp/self/a/y'},'aqeelos-off':{url:'http://127.0.0.1:4400/x',enabled:false},
@@ -105,4 +105,12 @@ test('the chat check waits for a restarting gateway, and still stops after its l
   const src = (await import('node:fs')).readFileSync(new URL('./live-test.mjs', import.meta.url), 'utf8');
   assert.match(src, /const gate=await waitGate\(GATE\+'\/'\);/, 'checkAgent waits before asking for a chat');
   assert.match(src, /\{ok:false,why:'the test agent could not start a chat'\+why\+/, 'a chat that does not start still fails the check');
+});
+test('changing a chat: imported, renamed, deleted; a refusal names the step, takes the made-up chat away and undoes no deploy', async () => {
+  const engine = refuse => { const log = []; return { log, ask: async (door, method, p) => { const k = door + ' ' + method + ' ' + p.replace(/\?.*/, ''); log.push(k); if (refuse && k.startsWith(refuse)) throw new Error('409 client_upgrade_required');
+    return /snapshot/.test(p) ? { runtime_revision: 0 } : /import/.test(p) ? { imported: 1 } : /prune/.test(p) ? { sessions: [] } : {}; } }; };
+  let e = engine(); assert.equal((await chatChanges(e.ask, 'aq-livetest', 'made-up')).ok, true); assert.equal(e.log.at(-1), 'gate DELETE /p/aq-livetest/api/sessions/made-up');
+  e = engine('gate PATCH'); const r = await chatChanges(e.ask, 'aq-livetest', 'made-up'); assert.match(r.why, /at rename: 409/); assert.equal(e.log.at(-1), 'gate DELETE /p/aq-livetest/api/sessions/made-up');
+  assert.equal(summary([{ name: 'chats', ...r }]).ok, true); assert.equal(warnings([{ name: 'chats', ...r }]).length, 1);
+  e = engine('dash POST /api/sessions/import'); assert.match((await chatChanges(e.ask, 'aq-livetest', 'x')).why, /at import/); assert.ok(!e.log.some(k => k.startsWith('gate')), 'nothing to take away');
 });
