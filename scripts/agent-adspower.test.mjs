@@ -107,14 +107,17 @@ test('on demand: rests and wakes for real; an agent without the setting is never
   for(const a of ['thr','oth']){const e=path.join(h,'screens',a,'bot-desktop');await mkdir(e,{recursive:true});await writeFile(path.join(e,'env'),'DISPLAY=:0\n')}
   // ports no agent ever has: the stop line goes by port, so with the usual ones this test would stop a live agent's AdsPower on a box
   await writeFile(path.join(D,'agent-adspower.json'),JSON.stringify({ports:{thr:59401,oth:59402},next:9100,off:{}}));
-  const logs=[];ads=createAgentAdspower({DATA:D,HERMES_HOME:HH,screens:{homeOf:a=>path.join(h,'screens',a),status:async()=>({running:true}),start:async()=>{},watched:()=>0},codeUser:async()=>'',agentNames:async()=>['thr','oth'],
+  // somebody watches its screen until the test says otherwise, so it cannot rest before that, however slow the machine is
+  let eyes=1;const logs=[];ads=createAgentAdspower({DATA:D,HERMES_HOME:HH,screens:{homeOf:a=>path.join(h,'screens',a),status:async()=>({running:true}),start:async()=>{},watched:()=>eyes},codeUser:async()=>'',agentNames:async()=>['thr','oth'],
    readConfig:async()=>({}),pick:()=>undefined,withAgent:async(a,f)=>f(),mcp:async()=>{},onDemand:async a=>a==='thr',restMin:0.02,log:m=>logs.push(m)});
   const wait=async(a,s)=>{for(let i=0;i<40;i++){if((await ads.status(a)).state===s)return true;await new Promise(r=>setTimeout(r,250))}return false};
-  await ads.start('thr');await ads.tick();
-  assert.notEqual((await ads.status('thr')).state,'resting',logs.join(' | '));assert.notEqual((await ads.status('oth')).state,'off',logs.join(' | '));
-  await new Promise(r=>setTimeout(r,1500));await ads.tick();assert.ok(await wait('thr','resting'),logs.join(' | '));
+  // start() answers before its program is in the list of processes; on a busy machine the next tick then took it for one at rest
+  const up=async a=>{for(let i=0;i<80;i++){if(!['resting','off','missing'].includes((await ads.status(a)).state))return true;await new Promise(r=>setTimeout(r,100))}return false};
+  await ads.start('thr');assert.ok(await up('thr'),logs.join(' | '));await ads.tick();
+  assert.notEqual((await ads.status('thr')).state,'resting',logs.join(' | '));assert.ok(await up('oth'),logs.join(' | '));
+  eyes=0;await new Promise(r=>setTimeout(r,1500));await ads.tick();assert.ok(await wait('thr','resting'),logs.join(' | '));
   assert.notEqual((await ads.status('oth')).state,'off');assert.equal((await ads.status('oth')).kept,true);assert.equal(ads.keepOn('thr'),false);assert.equal(ads.keepOn('oth'),true);assert.equal(ads.hasOwn('thr'),true);
   await ads.tick();assert.equal((await ads.status('thr')).state,'resting');   // it stays at rest
   const ask=path.join(h,'.aqeelos-adspower-ask');assert.ok(await stat(path.join(ask,'thr.resting')));await writeFile(path.join(ask,'thr.wake'),'');
-  await ads.tick();assert.notEqual((await ads.status('thr')).state,'resting',logs.join(' | '));assert.equal(await stat(path.join(ask,'thr.resting')).catch(()=>null),null)
+  await ads.tick();assert.ok(await up('thr'),logs.join(' | '));assert.equal(await stat(path.join(ask,'thr.resting')).catch(()=>null),null)
  }finally{for(const a of ['thr','oth'])await ads?.stop(a).catch(()=>{});process.env.HOME=was;await rm(h,{recursive:true,force:true})}});

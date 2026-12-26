@@ -341,7 +341,7 @@ async function accountsTab({ A, r, el, tabs }) {
       const re = e.target.closest('[data-act="md-re"]'); if (re) { const s = byKey[re.dataset.key] || { key: re.dataset.key, name: (d.signedOut || []).find(x => x.key === re.dataset.key)?.name || 'this account', kind: kindOf(re.dataset.key) }; addAccount(A, { again: s, done: load }); return; }
       if (e.target.closest('[data-act="md-claude"]')) { addAccount(A, { provider: 'claude', done: load }); return; }
       if (e.target.closest('[data-act="md-add2"]')) { addAccount(A, { done: load }); return; }
-      const rf = e.target.closest('[data-act="md-refresh"]'); if (rf) { fresh = true; rf.disabled = true; rf.querySelector('span').textContent = 'Checking'; load(); return; }
+      const rf = e.target.closest('[data-act="md-refresh"]'); if (rf) { fresh = true; rf.disabled = true; rf.querySelector('span').textContent = 'Checking'; Promise.all([A.isAdmin() && A.ui('/connect/check', { body: {} }), A.g('/api/model/options', undefined, { q: { refresh: 1 } })].map(p => p && p.catch(() => null))).then(load); return; }
       if (e.target.closest('[data-act="md-pri-all"]')) { const l = [...src.filter(s => s.ok), ...src.filter(s => !s.ok)].filter(s => !s.gone && !(d.priority || []).some(e2 => e2.key === s.key)); savePri([...copy(), ...l.map(s => ({ members: [{ key: s.key, model: '' }] }))], 'Priority saved. Agents use the accounts from the top down.'); return; }
       if (e.target.closest('[data-act="md-xkey"]')) { extraKey(); return; }
       const pm = e.target.closest('[data-pool-mode]');

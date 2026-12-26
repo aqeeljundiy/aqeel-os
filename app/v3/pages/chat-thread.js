@@ -336,7 +336,7 @@ export function openChat(A, r, host, ctx) {
     // round 4 (live, 21 Dec): "Donna AI is ready." showed under "No agent is answering. They all stopped." The line uses the
     // agent's engine state, the same one as the ring on its picture and its card on Agents.
     const d = down(); if (d) return downHtml(d);
-    return `<div class="cx-start">${A.av(agent, 56, A.agentRing?.(agent) || '')}<h2>${esc(name)} is ready</h2>${desc ? `<p>${esc(alone(desc))}</p>` : ''}<div class="cx-sugs">${sug.map(s => `<button type="button" class="cx-sug" data-sug="${esc(s)}">${icon('chat')}<span>${esc(s)}</span>${icon('right', 'chev')}</button>`).join('')}</div></div>`;
+    return `<div class="cx-start">${A.av(agent, 56, A.agentRing?.(agent) || '')}<h2>${esc(name)} is ready</h2>${desc ? `<p>${esc(alone(desc))}</p>` : ''}${A.teamView ? '<p class="cx-seen">Admins can review chats here</p>' : ''}<div class="cx-sugs">${sug.map(s => `<button type="button" class="cx-sug" data-sug="${esc(s)}">${icon('chat')}<span>${esc(s)}</span>${icon('right', 'chev')}</button>`).join('')}</div></div>`;
   };
   // boards "Donna Is Stopped" and "Finance Clerk Could Not Start" (23 Dec 2026): an agent that cannot answer says so, says what
   // happens to your message, and starts from here. The buttons are only for who may use them (restart-routes.mjs)

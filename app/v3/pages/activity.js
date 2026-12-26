@@ -34,6 +34,15 @@ export function channelNeed(A, x, agents) {
   return null;
 }
 
+// the engine's own events since the web app started, for admins (/ui/system-events {t, kind, why}), so a channel that dropped for a moment is explained
+const BECAUSE = [[/^restart from the app/, 'Someone pressed Restart.'], [/WhatsApp linked/, 'A WhatsApp number was linked.'], [/removed from/, 'A channel was removed.'], [/^reconnect/, 'A channel of the main agent was reconnected.'], [/^(paused|resumed)/, 'A channel was paused or resumed.'], [/no gateway was running/, 'It had stopped, so it was started again.'], [/restored/, 'An agent was restored.']];
+export function eventItem(e) {
+  const why = String(e.why || '');
+  if (e.kind === 'memory') return { t: e.t, title: 'The AI box was low on memory', text: `${alone(why)}. Idle browsers close by themselves.`, icon: 'pulse', go: 'system/health' };
+  if (e.kind === 'memory-freed') return { t: e.t, title: 'Memory was freed on the AI box', text: why, icon: 'pulse', go: 'system/health' };
+  return { t: e.t, title: 'Agents restarted for a moment', text: `${e.kind === 'restart-self' ? 'The engine restarted on its own, usually after a settings change.' : BECAUSE.find(b => b[0].test(why))?.[1] || (why ? alone(why).replace(/^./, c => c.toUpperCase()) + '.' : 'aqeelOS restarted them.')} Channels reconnected by themselves.`, icon: 'refresh', go: 'channels/channels' };
+}
+
 export async function render(A, r, el) {
   await A.css('system');
   let q = '', kind = 'all', items = [], health = [];
@@ -46,7 +55,7 @@ export async function render(A, r, el) {
   el.innerHTML = skHead() + `<section class="card"><div class="card-head"><h3>Today</h3></div><div class="card-body">${sk(70)}${sk(55)}${sk(62)}${sk(48)}</div></section>`;
   const load = async () => {
     // the activity feed, plus what ran and what was fixed: each schedule's last run, and problems the fixer closed
-    const [act, jobs, iss, ag] = await Promise.all([A.ui('/activity').then(v => v, e => ({ _err: e })), A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null), A.ui('/health/issues').catch(() => null), A.isAdmin() ? A.ui('/health/agents').catch(() => null) : null]);
+    const [act, jobs, iss, ag, sys] = await Promise.all([A.ui('/activity').then(v => v, e => ({ _err: e })), A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null), A.ui('/health/issues').catch(() => null), A.isAdmin() ? A.ui('/health/agents').catch(() => null) : null, A.isAdmin() ? A.ui('/system-events').catch(() => null) : null]);
     health = ag?.agents || [];
     if (act._err && !jobs && !iss) { if (r.alive()) { el.innerHTML = A.fail('activity', act._err); } return; }
     const ms = v => (v == null ? 0 : typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(v) || 0);
@@ -54,7 +63,7 @@ export async function render(A, r, el) {
     const runs = jl.filter(j => ms(j.last_run_at) > Date.now() - 7 * 864e5).map(j => { const who = A.agentName(j.profile || j.agent || 'default'), nm = String(j.name || 'A schedule').replace(/\[[^\]]{1,40}\]\s*/g, ''), bad = /error|fail/i.test(j.last_status || j.state || '');
       return { t: ms(j.last_run_at), title: bad ? `${nm} failed` : `${who} ran ${nm}`, text: bad ? (j.last_error || j.error || '') : '', icon: 'clock', agent: j.profile || j.agent || 'default', go: 'automations/schedules', job: bad ? { id: j.id || j.job_id, agent: j.profile || j.agent || 'default', error: j.last_error || j.error || '' } : null }; });
     const fixes = (iss?.items || []).filter(i => ['fixed', 'gone'].includes(i.state) && ms(i.updated) > Date.now() - 7 * 864e5).map(i => ({ t: ms(i.updated), title: `${String(i.title || 'A problem').replace(/\[[^\]]{1,40}\]\s*/g, '').replace(/\.$/, '')}: ${i.state === 'fixed' ? 'fixed and proven' : 'back to normal by itself'}`, text: i.agentName || '', go: 'system/health/history' }));
-    items = [...(act.items || []), ...runs, ...fixes].sort((a, b) => b.t - a.t);
+    items = [...(act.items || []), ...runs, ...fixes, ...(sys?.events || []).map(eventItem)].sort((a, b) => b.t - a.t);
     // a feed that did not load is said, never shown as a week in which nothing happened (23 Dec 2026)
     part = !!act._err; if (part && !items.length) { if (r.alive()) el.innerHTML = A.fail('activity', act._err); return; }
     if (r.alive()) draw();
