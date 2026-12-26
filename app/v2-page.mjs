@@ -1,4 +1,4 @@
-import {readFile} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';import {readFileSync} from 'node:fs';
 // /v2 (owner, 13 Nov 2026: "Make a /v2 for aqeelOS now"): the same app page as /, with the v2 layer on top. / is never
 // changed by this; /v2 only adds app/v2-boot.js (before first paint, instead of theme-boot.js), the admin kit's two files
 // (app/vendor/admin-kit/, locked copies of aqeel-admin-kit, 14 Nov 2026) with aqeelOS's theme for it (app/v2-theme.css), app/v2.css
@@ -27,4 +27,11 @@ export const v3For=async(p,BUILD,file=new URL('./v3/index.html',import.meta.url)
 // 21 Dec 2026: the build goes in the PATH, not a ?v= on the first file only. Cloudflare keeps every .js for 4 hours (it turns the
 // box's no-cache into max-age=14400), and app.js imports its pages by relative address: with ?v= on app.js alone, round 5's app.js
 // ran with round 4's chat.js. Under /app/v3/_b/BUILD/ every relative import carries the build, so a deploy can never mix versions.
-const v3Page=(page,BUILD)=>page.replace(/\/app\/v3\/([\w./-]+\.(?:js|css))"/g,`/app/v3/_b/${BUILD}/$1"`).replace('<meta charset="utf-8">',`<meta charset="utf-8"><meta name="build" content="${BUILD}">`);
+// 27 Dec 2026: the page names every module it needs to open a chat. The browser used to find them layer by layer (app.js, then what it
+// imports, then what those import), one trip to the server per layer: 7 s before the first chat after an update.
+const V3=new URL('./v3/',import.meta.url),IMP=/^\s*(?:import|export)\s(?:[^'"]*?\sfrom\s*)?['"](\.[^'"]+)['"]/gm;
+export function v3Modules(entry,read=f=>readFileSync(new URL(f,V3),'utf8')){const out=[],go=f=>{if(out.includes(f))return;out.push(f);
+ for(const m of read(f).matchAll(IMP))go(new URL(m[1],new URL(f,V3)).href.slice(V3.href.length))};go(entry);return out}
+let pre=null;const preload=()=>{if(pre==null)try{const app=v3Modules('app.js');pre=[...app.slice(1),...v3Modules('pages/chat.js').filter(f=>!app.includes(f))].map(f=>`\n<link rel="modulepreload" href="/app/v3/${f}">`).join('')}catch(e){console.warn('v3 modules',e.message);pre=''}return pre};
+const APP='<link rel="modulepreload" href="/app/v3/app.js">';
+const v3Page=(page,BUILD)=>page.replace(APP,()=>APP+preload()).replace(/\/app\/v3\/([\w./-]+\.(?:js|css))"/g,`/app/v3/_b/${BUILD}/$1"`).replace('<meta charset="utf-8">',`<meta charset="utf-8"><meta name="build" content="${BUILD}">`);

@@ -835,22 +835,26 @@ A.paintMe = () => {
   $('#me-av').outerHTML = A.personAv ? A.personAv(me, 24).replace('<span class="av', '<span id="me-av" class="av') : `<span class="av" id="me-av" data-tone="${toneOf(name)}" style="--sz:24px">${esc(initials(name))}</span>`;
 };
 // nobody is signed in: the next person opens in their own agent, not in the last one of this tab
-const noAgent = () => { A.agent = ''; try { sessionStorage.removeItem('aq3-agent'); } catch (e) { /* private mode */ } };
+const noAgent = () => { A.agent = ''; try { sessionStorage.removeItem('aq3-agent'); localStorage.removeItem('aq3-adm'); } catch (e) { /* private mode */ } };
 async function start() {
   if (/^#\/?(invite|reset)\//.test(location.hash)) { noAgent(); showApp(false); drawSignin(); return; }
   let me;
+  // the three first reads go out together; the last visit here tells whether this person may ask for every agent (27 Dec 2026: one after
+  // the other they took 2.7 s before a page began)
+  let was = null; try { was = localStorage.getItem('aq3-adm'); } catch (e) { /* private mode */ }
+  const ahead = p => { p.catch(() => {}); return p; }, readIds = () => A.ui('/identities'), readProfs = () => A.h('/profiles');
+  const ids0 = was && ahead(readIds()), profs0 = was === '1' && ahead(readProfs());
   try {
-    const r = await fetch('/auth/me', { credentials: 'same-origin', headers: { 'x-hui': '1' } });
-    if (!r.ok) { if (r.status === 401) noAgent(); showApp(false); drawSignin(); return; }
-    if (backToLive()) return;
     me = await A.api('/ui/me');
-  } catch (e) { if (e.status === 401) { showApp(false); drawSignin(); return; } $('#signin').innerHTML = `<div class="signin-card">${failHtml('aqeelOS', e)}</div>`; showApp(false); loader.done(); return; }
+    if (backToLive()) return;
+  } catch (e) { if (e.status === 401) { noAgent(); showApp(false); drawSignin(); return; } $('#signin').innerHTML = `<div class="signin-card">${failHtml('aqeelOS', e)}</div>`; showApp(false); loader.done(); return; }
   loader.step(60);
   A.me = me || {}; ownDrafts(A.me.id);
   // the small service worker: it caches nothing, Chrome on Android wants one before it offers Install (it was only registered by the old design)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(r => r.update()).catch(() => {});
   const admin = me.admin !== false;
-  const [ids, profs] = await Promise.all([A.ui('/identities').catch(() => ({})), admin ? A.h('/profiles').catch(() => null) : null]);
+  try { localStorage.setItem('aq3-adm', admin ? '1' : '0'); } catch (e) { /* private mode */ }
+  const [ids, profs] = await Promise.all([(ids0 || readIds()).catch(() => ({})), admin ? (profs0 || readProfs()).catch(() => null) : null]);
   A.ids = ids || {};
   const fromEngine = profs && Array.isArray(profs.profiles) ? profs.profiles.map(p => p.name) : null;
   A.profiles = profs?.profiles || [];

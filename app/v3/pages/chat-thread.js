@@ -515,21 +515,26 @@ export function openChat(A, r, host, ctx) {
   async function go(p) {
     if (closed() && r.alive()) return moveOn(p);
     const s = p.s || comp.sendSettings();
+    if (!sid && C.from) { p = { ...p, from: C.from }; C.from = null; }
+    const mine = { k: 'u', text: p.text, imgs: p.images || [], files: p.paths || [], tools: (p.tools || []).map(t => t.label), at: Date.now(), steer: null };
+    const ai = { k: 'a', at: Date.now(), end: Date.now(), steps: [], text: '', think: '', live: true, model: s.modelName, effort: s.effort };
+    const put = [...(p.from ? [{ k: 'from', ...p.from }] : []), mine, ai];
+    C.items.push(...put);
+    const rn = C.run = { ai, ctl: new AbortController(), started: Date.now(), lastAct: Date.now(), conn: 'connecting', done: false, payload: p, mine, allowAll: s.allowAll };
+    const draw = () => { keep(); C.stick = true; C.view && C.view.paint(); C.view && C.view.changed(); };
+    // drawn before the chat exists: the engine needs up to 1.5 s to make one, and until then it looked as if nothing happened (27 Dec 2026)
+    draw();
     if (!sid) {
-      if (C.from) { p = { ...p, from: C.from }; C.from = null; }
       try { const j = await A.g('/api/sessions', agent, { body: s.cwd ? { cwd: s.cwd } : {} }); sid = j.session?.id || j.id; }
-      catch (x) { A.toast(x.message || 'Could not start a chat', 'neg'); comp.setText(p.text); return; }
+      catch (x) {
+        rn.done = true; C.run = null; C.items = C.items.filter(it => !put.includes(it)); if (p.from) C.from = p.from; draw();
+        A.toast(x.message || 'Could not start a chat', 'neg'); comp.setText(p.text); return;
+      }
       C.sid = sid; comp.moveDraft('new');
       if (r.alive()) history.replaceState(null, '', A.href('chat', agent, sid));   // you may have gone to another agent meanwhile
       ctx.onCreated && ctx.onCreated(sid, p.text);
+      keep();
     }
-    if (p.from) C.items.push({ k: 'from', ...p.from });
-    const mine = { k: 'u', text: p.text, imgs: p.images || [], files: p.paths || [], tools: (p.tools || []).map(t => t.label), at: Date.now(), steer: null };
-    C.items.push(mine);
-    const ai = { k: 'a', at: Date.now(), end: Date.now(), steps: [], text: '', think: '', live: true, model: s.modelName, effort: s.effort };
-    C.items.push(ai);
-    const rn = C.run = { ai, ctl: new AbortController(), started: Date.now(), lastAct: Date.now(), conn: 'connecting', done: false, payload: p, mine, allowAll: s.allowAll };
-    keep(); C.stick = true; C.view && C.view.paint(); C.view && C.view.changed();
     try {
       const res = await A.g(`/api/sessions/${encodeURIComponent(sid)}/chat/stream`, agent, { body: { message: compose(p), ...s.body }, raw: true, signal: rn.ctl.signal });
       rn.conn = 'live';
