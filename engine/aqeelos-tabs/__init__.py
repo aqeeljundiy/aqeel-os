@@ -173,7 +173,7 @@ def _end(session_id="", turn_id="", task_id="", platform="", **_):
         logger.debug("aqeelos-tabs: %s", e)
 
 
-def register(ctx) -> None:
+def register(ctx) -> None:   # nothing of the engine is imported here or above: plugins load in the middle of its start, against a clock
     ctx.register_middleware("tool_execution", _around)
     ctx.register_hook("pre_tool_call", _pre_tool)
     ctx.register_hook("on_session_end", _end)

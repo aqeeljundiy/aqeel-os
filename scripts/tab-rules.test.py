@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -268,6 +269,24 @@ class OneRunOneTab(Case):
             self.assertEqual(w(c), c)
         self.assertEqual(self.call("x = (")["exit_code"], 1)
 
+    def test_loading_it_asks_nothing_of_the_engine(self):
+        """The engine loads plugins during its own start with 10 seconds for all; a plugin that imports the engine there hangs it."""
+        code = """
+import builtins, importlib.util, json, sys, types
+from pathlib import Path
+real, asked, std = builtins.__import__, set(), sys.stdlib_module_names
+def watch(name, *a, **k):
+    if not (len(a) > 3 and a[3]) and name.split(".")[0] not in std and not name.startswith("made_up"): asked.add(name)
+    return real(name, *a, **k)
+builtins.__import__ = watch
+d = Path(sys.argv[1]); spec = importlib.util.spec_from_file_location("made_up", d / "__init__.py", submodule_search_locations=[str(d)])
+m = importlib.util.module_from_spec(spec); sys.modules["made_up"] = m; spec.loader.exec_module(m)
+got = []
+m.register(types.SimpleNamespace(register_hook=lambda n, f: got.append(n), register_middleware=lambda n, f: got.append(n)))
+print(json.dumps([sorted(asked), got]))"""
+        r = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(PLUGIN)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(json.loads(r.stdout or "null"), [[], ["tool_execution", "pre_tool_call", "on_session_end"]], r.stderr)
+
     def test_a_fault_of_ours_never_stops_the_script(self):
         with mock.patch.object(P, "_save", side_effect=OSError("disk full")):
             self.assertTrue(self.call('new_tab("https://shop.example/a")')["success"])
@@ -294,7 +313,7 @@ class Stuck(Case):
         self.assertIn("Stop trying it", a[2]["aqeelos"])
         self.assertIn("do not open another tab", a[2]["aqeelos"])
         ran = self.ran
-        for tool in ("browser_exec", "browser_navigate"):
+        for tool in ("browser_exec", "browser_navigate", "browser_cdp"):   # every browser tool of the engine starts like this
             self.assertIn("[aqeelOS loop guard]", self.call('new_tab("https://shop.example/")', tool=tool)["error"])
         self.assertEqual(self.ran, ran, "no browser call goes through any more")
         self.assertTrue(self.call('new_tab("https://shop.example/")', turn="turn-2")["success"], "the person answered: a new run")
@@ -329,6 +348,8 @@ class Stuck(Case):
         self.assertEqual(stuck.failure("browser_exec", {}, '{"success": true, "exit_code": 0, "stderr": "a warning"}'), "")
         self.assertEqual(stuck.failure("browser_exec", {}, {"success": True}), "")
         self.assertEqual(stuck.failure("browser_exec", {}, json.dumps({"error": "[aqeelOS loop guard] You already made this exact call"})), "")
+        self.assertEqual(stuck.failure("browser_exec", {}, {"error": "x", "stderr": "", "success": False}) == "", False)
+        self.assertEqual(stuck.failure("browser_exec", {}, {"error": "The tool was NOT invoked"}), "")
         cut = '{"success": false, "exit_code": 1, "output": "' + "x" * 50 + '\nTimeoutError: #buy ... [cut]'
         self.assertEqual(stuck.failure("browser_exec", {}, cut), f("TimeoutError: #buy ... [cut]"))
         self.assertTrue(stuck.with_note(cut).startswith(cut) and stuck.STOP in stuck.with_note(cut))

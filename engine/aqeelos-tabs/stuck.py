@@ -22,7 +22,7 @@ PAUSED = (
 # more, does not: that is what a stuck run does between two tries.
 DID = re.compile(
     r"\b(click_at_xy|type_text|fill_input|press_key|dispatch_key|upload_file)\s*\(|Input\.(dispatch|insert)|\.(click|submit)\(\)|\.value\s*=[^=]")
-DID_TOOLS = {"browser_click", "browser_type", "browser_press", "browser_select", "browser_upload"}
+DID_TOOLS = {"browser_click", "browser_type", "browser_press", "browser_dialog", "browser_vault"}   # the engine's own names (26 Dec 2026)
 _LAST = re.compile(r"^\s*([\w.]*(?:Error|Exception|Exit|Interrupt|Timeout|Warning)\b.*)$", re.M)
 _IN = re.compile(r'^\s*File "[^"]*(?:browser_harness|agent_helpers)[^"]*", line \d+, in (\w+)', re.M)
 _OURS = re.compile(r"The tool was NOT invoked|\[aqeelOS (?:loop guard|turn stop|turn abort)\]")   # a refusal is not a failed step
