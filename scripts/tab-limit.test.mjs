@@ -112,7 +112,7 @@ test('an address without its secrets',()=>{const eq=(a,b)=>assert.equal(cleanAdd
  eq('https://wa.me/628120000000?text=hi','https://wa.me/…?text=hi');
  eq('https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-made/edit#gid=0','https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-made/edit#gid=0');
  eq('https://app.example/#/board?sessionId=4&view=list','https://app.example/#/board?view=list');eq('https://app.example/#9f8e7d6c5b4a39281706','https://app.example/');
- eq('data:text/html,secret','data:');eq('file:///home/made/up','file:');eq('nonsense','')});
+ eq('data:text/html,secret','data:');eq('file:///srv/made/up','file:');eq('nonsense','')});
 
 /* ---- a sleeping browser, the 15-minute round and the memory guard ---- */
 test('a sleeping browser is not woken: nothing but housekeeping calls reach its door',async t=>{const root=mkdtempSync(path.join(tmpdir(),'aq-tabs-')),got=[];t.after(()=>rmSync(root,{recursive:true,force:true}));

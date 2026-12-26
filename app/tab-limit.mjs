@@ -96,14 +96,14 @@ export function createTabLimit({DATA,watched=()=>0,homeOf=agentHome,log=m=>conso
  const trimOne=(b,{max=limit,newest=RUN_TABS,reason='limit'}={})=>turn(b,async()=>{const list=await pages(b);if(!list)return 0;b.looked=now();
   if(list.length<=max){if(list.length<=limit)b.told=false;return 0}
   const r=await shut(b,list,[...list].reverse(),list.length-max,reason,{newest});
-  if(r.n)log('tab limit: closed '+r.n+' of '+list.length+' tabs of '+b.agent+' ('+reason+', oldest first'+(r.stay.length?'; kept '+kept(r.stay):'')+')');
+  b.sum+=r.n;if(r.n&&now()-b.said>60e3){log('tab limit: closed '+b.sum+' tab(s) of '+b.agent+' ('+reason+', oldest first'+(r.stay.length?'; kept '+kept(r.stay):'')+'), '+r.left+' left');b.said=now();b.sum=0}   // at most a line a minute
   if(r.left<=limit)b.told=false;else if(!r.n&&!b.told){b.told=true;log('tab limit: '+b.agent+' has '+r.left+' tabs open and every one over '+limit+' is in use or holds something ('+kept(r.stay)+'), so none was closed')}
   return r.n});
  const due=b=>{if(b.timer||b.at.size<=limit)return;b.timer=setTimeout(()=>{b.timer=null;trimOne(b).catch(e=>log('tab limit: '+b.agent+': '+e.message))},settle);b.timer.unref?.()};
 
  /* ---- screen-follow's side ---- */
  // call(method, params, sessionId) answers with the result, or null when Chrome refuses or says nothing in time
- function join(agent,port,call){const b={agent,port,call,at:new Map(),looked:0,told:false,ends:new Map()};open.set(port,b);
+ function join(agent,port,call){const b={agent,port,call,at:new Map(),looked:0,said:0,sum:0,told:false,ends:new Map()};open.set(port,b);
   return {seen(id,fresh){b.at.set(id,fresh?now():b.at.get(id)||0);if(fresh)due(b)},gone(id){b.at.delete(id)},ready(){due(b)},leave(){clearTimeout(b.timer);if(open.get(port)===b)open.delete(port)},
    // with screen-follow's own pass: runs that ended, and a browser that stayed over the limit is looked at again once a minute
    async pass(){await ended(b);if(b.at.size>limit&&now()-b.looked>60e3)due(b)}}}
