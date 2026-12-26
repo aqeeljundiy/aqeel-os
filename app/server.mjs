@@ -147,7 +147,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createDesignGuard,RULE_LINES as DESIGN_RULE_LINES} from './design-guard.mjs';   // better design by default (12 Nov 2026)
 import {createAgentVersions,VERSION_TOOLS} from './agent-versions.mjs';   // self-repair kit (workstream E)
-import {createPluginSync} from './plugin-sync.mjs';import {createAgentLive} from './agent-live.mjs';import {createReader} from './reader.mjs';import {createRoomPeople} from './room-people.mjs';import {createAskAgent} from './ask-agent.mjs';import {createGroupReplies} from './group-replies.mjs';
+import {createPluginSync} from './plugin-sync.mjs';import {createAgentLive} from './agent-live.mjs';import {createReader} from './reader.mjs';import {createRoomPeople} from './room-people.mjs';import {createAskAgent} from './ask-agent.mjs';import {createUnsure,UNSURE} from './send-once.mjs';import {createGroupReplies} from './group-replies.mjs';
 import {createBillionContext} from './billion-context.mjs';
 import {createRunGates} from './run-gates.mjs';
 import {createGraphify} from './graphify.mjs';
@@ -167,7 +167,7 @@ import {readPicture,emojiSlugs,emojiAuto,AVATAR_TYPES} from './avatar-file.mjs';
 import {parseEnv,setEnvLine,channelWho,globalWho,removePerson,engineChange,approvedWithout,samePerson as allowSame} from './allowlist.mjs';
 import {createNotifyToolsRoutes,appSettings} from './notify-tools-routes.mjs';import {createCodeDeviceRoutes} from './code-device-routes.mjs';import {createChannelsRoutes} from './channels-routes.mjs';import {createHealthRoutes} from './health-routes.mjs';import {createConnectedRoutes} from './connected-routes.mjs';import {createSystemRoutes} from './system-routes.mjs';import {createAbilitiesRoutes} from './abilities-routes.mjs';import {createInstructionsRoutes} from './instructions-routes.mjs';import {createAccessRoutes} from './access-routes.mjs';import {createMcpSecretsRoutes} from './mcp-secrets-routes.mjs';import {createSchedulesRoutes} from './schedules-routes.mjs';import {createIdentitiesRoutes} from './identities-routes.mjs';import {createHooksRoutes} from './hooks-routes.mjs';import {createOAuthCallbackRoutes} from './oauth-callback-routes.mjs';import {createBoxRoutes} from './box-routes.mjs';import {createChatExtras} from './chat-extras.mjs';   // the routes that used to sit in this file (one module each)
 import {createScreenLink,createScreenTickets} from './screen-link.mjs';import {appPage,v3For} from './v2-page.mjs';
-import {computeBuildHash,createStaticServe} from './static-serve.mjs';import {createTeamPost} from './team-post.mjs';import {UNSURE} from './send-once.mjs';   // the screen viewer's own connection, ticket per connection (AUD-15)
+import {computeBuildHash,createStaticServe} from './static-serve.mjs';import {createTeamPost} from './team-post.mjs';   // the screen viewer's own connection, ticket per connection (AUD-15)
 import {createAgentReload} from './agent-reload.mjs';
 import {createRestartRoutes} from './restart-routes.mjs';
 
@@ -996,9 +996,6 @@ if(LIVE_APP){setTimeout(()=>liveDrift.check().catch(e=>console.warn('hand-edit c
 async function ownerChannel(prefer,info){const ch=await relay.channelsFor('default').catch(()=>[]),t=await teamSettings[info?'infoTarget':'alertTarget']();
  if(t){const c=ch.find(x=>x.id===t.channel);if(c)return {...c,chat:t.chat||null}}
  return ch.find(x=>x.platform===prefer&&x.owner==='default')||ch.find(x=>x.owner==='default')||ch[0]||null}
-// a message that got no confirmation is not sent again (send-once.mjs); the people of that agent see it in the bell, with how it began
-async function mayBeMissing({from,owner,platform='telegram',text}){const a=String(from||owner||'default').split('--')[0],o=users.byId(users.agentOwner(a)),on={telegram:'Telegram',whatsapp:'WhatsApp',slack:'Slack',discord:'Discord'}[platform]||platform;
- return news.add({aud:o&&!users.isAdmin(o)?'u:'+o.id:'admins',group:'unsure|'+a+'|'+platform,icon:'bell',title:(NAMES[a]||a)+': a message may not have arrived',text:on+' did not confirm it, so it is not sent again. Look in the chat. It began: "'+String(text||'').replace(/\s+/g,' ').trim().slice(0,140)+'"',go:'/chat/'+a,label:'Chat'})}
 async function ownerSend(text,prefer,info){const c=await ownerChannel(prefer,info);
  // no channel: a message that needs the owner ("needs a person", "could not fix") is a Bottlenecks item in the bell's
  // Needs you; anything else is Activity (7 Nov 2026), and the Send test the owner pressed is theirs
@@ -1128,6 +1125,7 @@ async function agentModel(a){const y=await readFile(path.join(a==='default'?HERM
 const signInGuard=createSignInGuard({file:path.join(DATA,'signin-guard.json'),free:Number(env.UI_SIGNIN_FREE_TRIES)||5,ipOf:r=>clientIp(r),deviceOf:r=>cookieId(r),onLock:({kind,id,count,addresses,windowMin})=>{const x=users.byId(id),who=x?(x.email||x.name||id):id;
  bottlenecks.event('signin','Many failed sign-ins for '+who,count+' wrong '+(kind==='pw'?'passwords':kind==='recover'?'recovery codes':'codes')+' from '+addresses+' address'+(addresses===1?'':'es')+' (counted over '+windowMin+' minutes). Further tries for this account now wait, up to 15 minutes; the person on a browser that is already signed in is not held up. Nothing needs doing unless it was you.',{topic:'signin|'+kind+'|'+id}).catch(()=>{})}});
 const users=createUsers(DATA,mailer,{limiter:signInGuard,ownerCheck:pw=>!!PW_HASH&&checkPassword(pw),envOwner:()=>!!PW_HASH,brandName:()=>brand.name(),relaxed:!LIVE_APP,ownerSeesAll:()=>installSettings().supervision===true});
+const mayBeMissing=createUnsure({news,users,nameOf:a=>NAMES[a]||a});
 const addons=createAddons({DATA});
 // who an add-on was added by, for the admins' list: the person, or the person an agent acts for
 const addonBy=u=>({id:u?.id||null,name:u?.name||(u?.role==='owner'?'Owner':null)});
@@ -1241,7 +1239,7 @@ const channelList=fresh=>chList.get('all',()=>channels.list(),{force:fresh,parti
 const platCache=new PlatCache();
 const hapiStatus=swr({fresh:5000,cap:2500});   // GET /hapi/status, per query
 // the engine's pages come from one Python process: a page that asks about twelve agents at once made a chat that was being opened wait behind
-// all of them (27 Dec 2026). At most three status reads and two list reads at a time (each its own line: the lists are slow).
+// all of them (27 Dec 2026). At most three status and two (slower) list reads at a time.
 const engineReads=limiter(3),listReads=limiter(2);
 // an agent's tool groups (measured 11.7 s on the box) and skills list (up to 4.4 s): the All agents views ask every agent,
 // so the last answer (20 s) comes at once and is read again behind the scenes; any engine change drops it

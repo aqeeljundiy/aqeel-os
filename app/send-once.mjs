@@ -8,3 +8,8 @@ const wordsOf=e=>typeof e==='string'?e:[e?.name,e?.code,e?.message,e?.cause?.cod
 export const neverLeft=e=>NEVER_LEFT.test(wordsOf(e));
 export const mayHaveArrived=e=>{const w=wordsOf(e);return NO_ANSWER.test(w)&&!NEVER_LEFT.test(w)};
 export const UNSURE='It may have arrived, so it is not sent again. Look in the chat before sending it yourself.';
+// the people of that agent see it in the bell, with how the message began: nobody sends it a second time, so nobody else would tell them
+const ON={telegram:'Telegram',whatsapp:'WhatsApp',slack:'Slack',discord:'Discord'};
+export const createUnsure=({news,users,nameOf})=>async({from,owner,platform='telegram',text})=>{const a=String(from||owner||'default').split('--')[0],o=users.byId(users.agentOwner(a)),on=ON[platform]||platform;
+ return news.add({aud:o&&!users.isAdmin(o)?'u:'+o.id:'admins',group:'unsure|'+a+'|'+platform,icon:'bell',title:nameOf(a)+': a message may not have arrived',go:'/chat/'+a,label:'Chat',
+  text:on+' did not confirm it, so it is not sent again. Look in the chat. It began: "'+String(text||'').replace(/\s+/g,' ').trim().slice(0,140)+'"'})};
