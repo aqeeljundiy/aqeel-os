@@ -8,7 +8,7 @@ import {readFile,writeFile,mkdir,rename} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import path from 'node:path';
 
-const clean=t=>String(t||'').replace(/^\s*\[[^\]|]{1,40}\|\d+\]\s*/,'').replace(/\[Use these tools for this:[^\]]*\]\s*/g,'').replace(/\[(Image|File) attached[^\]]*\]/g,'').replace(/\[(image|file) received\]/gi,'').replace(/\s+/g,' ').trim().slice(0,280);
+const clean=t=>String(t||'').replace(/^\s*\[[^\]|]{1,40}\|\d+\]\s*/,'').replace(/\[Use these tools for this:[^\]]*\]\s*/g,'').replace(/\s*\[This carries on the chat [^\]]*(\]|$)/,'').replace(/\[(Image|File) attached[^\]]*\]/g,'').replace(/\[(image|file) received\]/gi,'').replace(/\s+/g,' ').trim().slice(0,280);
 // an app's own "who am I" tool: no required input, named like get-self / whoami / read_user_profile / get_me / current_user
 const SELF=/(^|[-_.])(get[-_]?self|self|whoami|who[-_]?am[-_]?i|read[-_]?user[-_]?profile|get[-_]?me|me|current[-_]?user|my[-_]?profile|get[-_]?profile|get[-_]?account|account[-_]?info|auth[-_]?test|viewer)$/i;
 async function whoAmI(url,tok){let sid='';

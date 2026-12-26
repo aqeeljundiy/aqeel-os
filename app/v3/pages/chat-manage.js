@@ -16,7 +16,7 @@ import { reply } from './chat-md.js';
 
 const M = { scope: 'chats', q: '', agent: '', sources: [], order: 'recent', shown: 50, peek: null, picked: new Set(), last: null };
 const srcIn = s => srcName(s).replace(/^This app$/, 'this app');   // inside a sentence
-const strip = s => plainTitle(String(s || '').replace(/^\[Use these tools for this:[^\]]*\]\s*/, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '')).trim();
+const strip = s => plainTitle(String(s || '').replace(/\s*\[This carries on the chat [\s\S]*$/, '').replace(/^\[Use these tools for this:[^\]]*\]\s*/, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '')).trim();
 
 export async function renderManage(A, r, el, actions) {
   document.documentElement.classList.remove('full');
