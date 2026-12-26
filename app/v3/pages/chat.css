@@ -399,7 +399,7 @@ button.cx-did:hover { color: var(--ink); }
 .cx-dialog .input.bad { box-shadow: 0 0 0 1px var(--neg); }
 .cx-dialog .card-note.neg { color: var(--neg); }
 .cx-prune { display: flex; margin-top: 16px; }
-.cx-prune button { flex: 1; }
+.cx-prune button { flex: 1; padding: 0 4px; white-space: nowrap; }
 .cx-dialog .card-note { margin: 12px 0 0; font-size: 12px; color: var(--ink3); }
 
 /* ---------- Manage chats ---------- */
