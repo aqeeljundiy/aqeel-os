@@ -1,7 +1,25 @@
 diff --git a/hermes_state_local.py b/hermes_state_local.py
 --- a/hermes_state_local.py
 +++ b/hermes_state_local.py
-@@ -205,6 +205,44 @@ def local_conversation_ids(conn, session_id):
+@@ -157,9 +157,14 @@
+     targets = set(session_ids)
+     if not targets:
+         return
+-    # Prefix scans (GLOB uses the key index), not one LIKE per id: a prune retires thousands.
+-    gone = [key for key, value in conn.execute('SELECT key,value FROM state_meta WHERE key GLOB ?',
+-                                               (POLICY_PREFIX + '*',))
++    # aqeelos:retire-fast. A receipt's target is its own chat or a later segment, and a segment's row carries the
++    # receipt's id as chat_id (advance_local_target): those are looked up by key. Reading every receipt took
++    # 2 s and 235 MB per deleted chat, inside the write transaction every other chat waits for.
++    ids = json.dumps(sorted(targets))
++    gone = [key for key, value in conn.execute(
++                'SELECT key,value FROM state_meta WHERE key IN (SELECT ?1 || value FROM json_each(?2) UNION '
++                'SELECT ?1 || chat_id FROM sessions WHERE id IN (SELECT value FROM json_each(?2)) AND chat_id IS NOT NULL)',
++                (POLICY_PREFIX, ids))
+             if _policy_target(value) in targets]
+     gone += [key for key, value in conn.execute('SELECT key,value FROM state_meta WHERE key GLOB ?',
+                                                 (API_DECLARED_PREFIX + '*',)) if value in targets]
+@@ -205,6 +210,44 @@
      return list(dict.fromkeys([owner, *(sid for sid in lineage if isinstance(sid, str))]))
  
  
@@ -46,7 +64,7 @@ diff --git a/hermes_state_local.py b/hermes_state_local.py
  def local_lineage_index(conn):
      """``(superseded, heads)`` for listing a local conversation as one row, as
      ``acp_adapter.catalog`` does: a canonical reset keeps the creation id as the owner and moves the
-@@ -213,9 +251,7 @@ def local_lineage_index(conn):
+@@ -213,9 +256,7 @@
      reset segment to ``(owner, lineage)`` for the row that represents the conversation. A delete
      of that row removes the whole lineage (``hermes_state_mutation_guards.delete_targets``)."""
      superseded, heads = set(), {}

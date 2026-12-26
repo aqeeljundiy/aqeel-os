@@ -583,6 +583,11 @@ Before the model did anything, the engine:
 2. read every "creation receipt" for each chat list, count and status (`local_lineage_index`): 9,550 receipts, 224 MB, 0.38 s, to find
    the few that name more than one chat (none). Now it asks for their sizes only and reads the ones that are new or changed; those
    with a lineage are always read. The same question takes 0.05 s. The answer was compared on all ten agents' stores: the same.
+3. read all of them again for every deleted chat, inside the write transaction (`retire_local_receipts`, `aqeelos:retire-fast`): 1.2 to
+   1.8 s in which no other chat of that agent could be saved. The Chat page deletes one chat at a time since 27 Dec, so clearing Donna's
+   empty chats would have held her store for many minutes. Now the receipts are looked up by key: under 1 ms, the same receipts
+   (compared on her store, 1 and 60 chats at a time). v0.23.3 and v0.23.6 still read them all (`persistence/sqlite/conversation/_store/local.py`):
+   bring this part along when Elkiya's engine moves up; P&P's stores are small.
 
 `tests/tools/test_browser_extension_router.py` asked for the slow path in any app chat; it now attaches a browser first. Engine tests:
 `tests/tools/test_aqeelos_chat_speed.py` (6, in the patch). v0.23.3 and v0.23.6 hold empty copies: upstream took the switch out and

@@ -42,4 +42,22 @@ def go():
 go(); go(); put('n5', ['n5', 'x']); go(); go(); put('n5', ['n5']); go(); go(); c.close(); os.remove(os.path.join(d, 's.db')); os.rmdir(d)
 `),['[] 2','[] 0',"['n5'] 1","['n5'] 1",'[] 1','[] 0'])});
 
+test('deleting a chat takes the receipts that end at it, also through a later segment, and reads no others',{skip:!python&&'needs python3'},()=>{
+ const code=added('hermes_state_local.py');const q=code.slice(code.indexOf('    ids = json.dumps(sorted(targets))'),code.indexOf('# aqeelos:lineage-fast'));assert.match(q,/POLICY_PREFIX, ids/);
+ assert.deepEqual(py(`
+import json, sqlite3
+POLICY_PREFIX = 'gateway.local_policy.v1:'; seen = []
+def _policy_target(raw): seen.append(raw); return json.loads(raw)['entry']['session_id'] if raw[0] == '{' else None
+def go(conn, *ids):
+    seen.clear(); targets = set(ids)
+${q}            if _policy_target(value) in targets]
+    print(sorted(k.split(':')[1] for k in gone), len(seen))
+c = sqlite3.connect(':memory:'); c.execute('CREATE TABLE state_meta(key TEXT PRIMARY KEY, value TEXT)'); c.execute('CREATE TABLE sessions(id TEXT, chat_id TEXT)')
+def chat(i, target, own=None): c.execute('INSERT INTO state_meta VALUES(?,?)', (POLICY_PREFIX + i, json.dumps({'entry': {'session_id': target}}))); c.execute('INSERT INTO sessions VALUES(?,?)', (i, own or i))
+for i in range(50): chat('n%d' % i, 'n%d' % i)
+chat('first', 'later'); c.execute("INSERT INTO sessions VALUES('later','first')"); c.execute("INSERT INTO sessions VALUES('telegram','555')"); c.execute("INSERT INTO sessions VALUES('bare',NULL)")
+c.execute('INSERT INTO state_meta VALUES(?,?)', (POLICY_PREFIX + 'broken', 'no'))
+go(c, 'n3'); go(c, 'n1', 'n2'); go(c, 'later'); go(c, 'first'); go(c, 'telegram', 'bare', 'unknown', 'broken')
+`),["['n3'] 1","['n1', 'n2'] 2","['first'] 1","[] 1",'[] 1'])});
+
 test('newer engines do this themselves: their copies are empty and say why',()=>{for(const v of ['v0.23.3','v0.23.6']){const c=read(v+'/'+N);assert.doesNotMatch(c,/^diff --git|^@@/m);assert.match(c,/_cached_local_lineage_index/)}});
