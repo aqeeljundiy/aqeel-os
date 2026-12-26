@@ -14,17 +14,17 @@ async function follow(name){for(let i=0;i<80;i++){const s=await H('/actions/'+en
 
 let sid;
 await step('HIST-04','Start a chat to work with',async()=>{const r=await call('/gapi/api/sessions',{method:'POST',body:{title:'actions-check'}});sid=r.id||r.session?.id||r.session_id;must(sid,JSON.stringify(r).slice(0,100))});
-await step('HIST-04','Rename a chat',async()=>{await H('/sessions/'+sid,{method:'PATCH',body:{title:'actions-check renamed'}});const l=await H('/sessions?limit=50');must((l.sessions||[]).some(s=>s.id===sid&&s.title==='actions-check renamed'),'title not changed')});
+await step('HIST-04','Rename a chat',async()=>{await call('/gapi/api/sessions/'+sid,{method:'PATCH',body:{title:'actions-check renamed'}});const l=await H('/sessions?limit=50');must((l.sessions||[]).some(s=>s.id===sid&&s.title==='actions-check renamed'),'title not changed')});
 let exported;
 await step('HIST-04','Export a chat as JSON',async()=>{const r=await fetch(BASE+'/hapi/sessions/'+sid+'/export?profile=default',{headers:{cookie:ck}});must(r.ok,'status '+r.status);exported=await r.json();must(exported&&typeof exported==='object','not JSON')});
 await step('HIST-06','History stats',async()=>{const s=await H('/sessions/stats');must(s&&typeof s==='object','no stats');return Object.keys(s).slice(0,5).join(',')});
 await step('HIST-03','Search inside chats',async()=>{const s=await H('/sessions/search?q=renamed&limit=5');must(Array.isArray(s.results),'no results array')});
 await step('HIST-05','Count empty chats',async()=>{const s=await H('/sessions/empty/count');must(s&&('count' in s||'empty' in s||typeof s==='object'),'no count');return JSON.stringify(s).slice(0,60)});
-await step('HIST-05','Prune (older than 10 years: removes nothing real)',async()=>{const r=await H('/sessions/prune',{method:'POST',body:{older_than_days:3650,profile:'default'}});return 'removed '+(r.removed??'?')});
+await step('HIST-05','What Delete old would take (only asked, nothing goes)',async()=>{const r=await H('/sessions/prune',{method:'POST',body:{older_than_days:3650,dry_run:true,profile:'default'}});return 'would take '+(r.matched??'?')});
 let imported=[];
 await step('HIST-07','Import the exported chat',async()=>{const sessions=Array.isArray(exported)?exported:exported.sessions||[exported];const before=new Set(((await H('/sessions?limit=100')).sessions||[]).map(s=>s.id));
- const r=await H('/sessions/import',{method:'POST',body:{sessions}});imported=((await H('/sessions?limit=100')).sessions||[]).filter(s=>!before.has(s.id)).map(s=>s.id);return 'imported '+(r.imported??'?')});
-await step('HIST-04','Delete chats',async()=>{for(const id of [sid,...imported])await H('/sessions/'+id,{method:'DELETE'})});
+ const now=await H('/sessions/'+encodeURIComponent(sessions[0].id)+'/mutation-snapshot');const r=await H('/sessions/import',{method:'POST',body:{sessions,request_id:'actions-check-'+Date.now(),expected_revision:now.runtime_revision}});imported=((await H('/sessions?limit=100')).sessions||[]).filter(s=>!before.has(s.id)).map(s=>s.id);return 'imported '+(r.imported??'?')});
+await step('HIST-04','Delete chats',async()=>{for(const id of [sid,...imported])await call('/gapi/api/sessions/'+id,{method:'DELETE'})});
 await step('AUTO-04','Create and delete a webhook',async()=>{await H('/webhooks',{method:'POST',body:{name:'actions-check',description:'',events:['push'],deliver_only:false,prompt:'x'}});await H('/webhooks/actions-check',{method:'DELETE'})});
 await step('AUTO-04','Public webhook address answers',async()=>{const r=await fetch(BASE+'/webhooks/does-not-exist',{method:'POST'});must(r.status===404||r.status===401||r.status===403,'status '+r.status)});
 await step('AUTO-07','Pairing list',async()=>{const p=await H('/pairing');must(p&&typeof p==='object','no data')});
