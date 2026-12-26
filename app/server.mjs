@@ -1246,7 +1246,7 @@ if(LIVE_APP)setTimeout(()=>{for(const p of ['/profiles','/profiles/active'])hapi
 setTimeout(()=>{channelList(false).catch(()=>{});antigravity.status().catch(()=>{});n8n.spaces().catch(()=>{})},15000).unref();
 // System › Usage's engine reports (last 7 days, and the 62 the Spending overview needs) for every agent, once after start, so
 // the first visit answers at once; later visits refresh in the background (usage.mjs, 1 Nov 2026). Live app only
-if(LIVE_APP)setTimeout(async()=>usage.warm([...await listAgents().catch(()=>[]),HELP_AGENT]),25000).unref();
+if(LIVE_APP)setTimeout(async()=>{for(const a of [...await listAgents().catch(()=>[]),HELP_AGENT])for(const [k,d] of [['usage',7],['usage',62],['models',7]])usage.report(k,a,d).catch(()=>{})},25000).unref();
 /* The engine reports WhatsApp on any agent but the main one as "not set up", even when linked and connected (its
    check needs env keys WhatsApp doesn't have). The truth: switched on + a saved login (creds.json) = set up, and the
    live state the gateway records for "<agent>:whatsapp". */

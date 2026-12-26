@@ -36,21 +36,13 @@ export function createUsage(DASH,TOKEN,DATA,opt={}){
  const REP_TTL=opt.ttl??60000,REP_STALE=opt.stale??6*3600e3;
  const rep=new Map();const repSet=(k,v)=>{if(rep.has(k))rep.delete(k);rep.set(k,v);while(rep.size>64)rep.delete(rep.keys().next().value)};let running=0;const waiting=[];
  const slot=()=>running<3?(running++,Promise.resolve()):new Promise(r=>waiting.push(r)),free=()=>{const n=waiting.shift();n?n():running--};
- // Kept on disk too (27 Dec 2026): every update restarted the app, which then asked the engine for some 30 reports, three at a time, and for
- // minutes every page and chat waited behind them. Now a restart starts from the last answers, and warm() reads only what is missing or too
- // old to show, one after the other with a pause.
- const REPF=DATA?path.join(DATA,'usage-reports.json'):null;let saveT=null;
- const kept=REPF?readStore(REPF,{},{replace:true}).then(o=>{for(const [k,v] of Object.entries(o||{}))if(v?.d&&v.t&&!rep.has(k))repSet(k,{t:v.t,d:v.d})}).catch(()=>{}):null;
- const saveReps=()=>{if(!REPF||saveT)return;saveT=setTimeout(()=>{saveT=null;writeStore(REPF,JSON.stringify(Object.fromEntries([...rep].filter(([,v])=>v.d).map(([k,v])=>[k,{t:v.t,d:v.d}])))).catch(e=>console.warn('usage reports',e.message))},opt.saveMs??20000);saveT.unref?.()};
- async function warm(agents,pause=4000){await kept;for(const a of agents)for(const [kind,days] of [['usage',7],['usage',62],['models',7]]){const h=rep.get(kind+'|'+a+'|'+days);
-  if(h?.p||h?.d&&Date.now()-h.t<REP_STALE)continue;await report(kind,a,days).catch(()=>{});await new Promise(r=>setTimeout(r,pause))}}
- async function report(kind,agent,days,{fresh=false}={}){if(kept)await kept;const k=kind+'|'+agent+'|'+days,hit=rep.get(k),age=hit?.d?Date.now()-hit.t:Infinity;
+ async function report(kind,agent,days,{fresh=false}={}){const k=kind+'|'+agent+'|'+days,hit=rep.get(k),age=hit?.d?Date.now()-hit.t:Infinity;
   if(!fresh&&age<REP_STALE){if(age>=REP_TTL&&!hit.p)reread(k,kind,agent,days,hit).catch(()=>{});return hit.d}
   if(hit?.p)return hit.p;return reread(k,kind,agent,days,hit)}
  function reread(k,kind,agent,days,hit){
   const p=(async()=>{await slot();try{for(let i=0;;i++){try{const r=await fetch(`${DASH}/api/analytics/${kind}?days=${days}&profile=${encodeURIComponent(agent)}`,{headers:{'x-hermes-session-token':TOKEN},signal:AbortSignal.timeout(45000)});
      if(!r.ok){const t=await r.text().catch(()=>'');throw Object.assign(new Error((()=>{try{const j=JSON.parse(t);return j.detail?.message||j.detail||j.error}catch{}})()||'the engine answered '+r.status),{status:r.status})}
-     const d=await r.json();if(d&&typeof d==='object')d.read_at=Math.round(Date.now()/1000);repSet(k,{t:Date.now(),d});saveReps();return d}
+     const d=await r.json();if(d&&typeof d==='object')d.read_at=Math.round(Date.now()/1000);repSet(k,{t:Date.now(),d});return d}
     catch(e){if(i<1&&e.name!=='TimeoutError'&&!(e.status>=400&&e.status<500))continue;if(hit?.d&&Date.now()-hit.t<1800000){console.warn('usage report',agent,e.message,'(serving the last one)');repSet(k,{...hit,p:null});return {...hit.d,stale_at:Math.round(hit.t/1000)}}
      repSet(k,{...(hit||{t:0}),p:null});console.warn('usage report',agent,e.message);throw e}}}finally{free()}})();
   repSet(k,{...(hit||{t:0}),p});return p}
@@ -79,5 +71,5 @@ export function createUsage(DASH,TOKEN,DATA,opt={}){
    if(!b[k]){b[k]=(s.started_at||0)>=since?{t:0,m:0}:{t:tok,m:msg};added=true}
    if(ownerOf(s.id,s)===uid){t+=Math.max(0,tok-b[k].t);m+=Math.ceil(Math.max(0,msg-b[k].m)/2)}}});
   if(added)keep();return {tokens:t,messages:m}}
- return {breakdown,today,report,warm,forget:()=>{cache.clear();rep.clear()}};
+ return {breakdown,today,report,forget:()=>{cache.clear();rep.clear()}};
 }

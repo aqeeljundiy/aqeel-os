@@ -1,16 +1,12 @@
 // 27 Dec 2026, the owner: "for a hello it should be fast", "idk why its slow". Opening the app took 7 s after an update: the browser found
-// its files layer by layer and the page asked for its first three reads one after the other; for minutes after each restart some 30 usage
-// reports kept the engine busy; and a sent message was not drawn until the engine had made the chat.
+// its files layer by layer and the page asked for its first three reads one after the other; and a sent message was not drawn until the
+// engine had made the chat.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
-import os from 'node:os';
+import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { v3For, v3Modules } from '../app/v2-page.mjs';
-import { createUsage } from '../app/usage.mjs';
 const src = f => readFileSync(new URL('../app/' + f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 test('the page names every file it needs for a chat, once, under its build address', async () => {
   const h = await v3For('/', 'b1'), pre = [...h.matchAll(/rel="modulepreload" href="\/app\/v3\/_b\/b1\/([^"]+)"/g)].map(m => m[1]);
@@ -36,18 +32,4 @@ test('a sent message is drawn before the engine has made the chat, and taken bac
   assert.ok(go.indexOf('draw();') > 0 && go.indexOf('draw();') < go.indexOf("A.g('/api/sessions', agent"));
   assert.match(go, /rn\.done = true; C\.run = null; C\.items = C\.items\.filter\(it => !put\.includes\(it\)\)/);
   assert.match(go, /comp\.setText\(p\.text\); return;/);
-});
-
-test('usage reports survive a restart, and only missing ones are read, one after the other', async t => {
-  let n = 0, now = 0, most = 0;
-  const srv = createServer((q, r) => { n++; most = Math.max(most, ++now); setTimeout(() => { now--; r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ read: n })); }, 15); });
-  await new Promise(r => srv.listen(0, '127.0.0.1', r)); const dir = mkdtempSync(path.join(os.tmpdir(), 'aq-use-'));
-  t.after(() => { srv.closeAllConnections?.(); srv.close(); rmSync(dir, { recursive: true, force: true }); });
-  const url = 'http://127.0.0.1:' + srv.address().port, make = () => createUsage(url, 't', dir, { saveMs: 10 });
-  const a = make(); await a.warm(['one', 'two'], 0); assert.equal(n, 6); assert.equal(most, 1, 'one at a time');
-  for (let i = 0; i < 100 && !existsSync(path.join(dir, 'usage-reports.json')); i++) await sleep(20);
-  await sleep(150);
-  const b = make(); await b.warm(['one', 'two', 'three'], 0); assert.equal(n, 9, 'only the new agent was read');
-  assert.ok((await b.report('usage', 'one', 7)).read <= 6, 'answered from the copy');
-  assert.match(src('server.mjs'), /usage\.warm\(\[\.\.\.await listAgents\(\)/);
 });
