@@ -32,7 +32,9 @@ test('a Telegram group without a topic is its General topic, never the newest of
  await writeFile(path.join(D,'gateway','mirror.py'),"import json,os\ndef mirror_to_session(pf,chat,text,source_label='',thread_id=None,role='',session_id=None):\n    open(os.environ['OUT'],'a').write(json.dumps(thread_id)+' ')\n    return thread_id in json.loads(os.environ['HAS'])\n");
  const go=async(d,has)=>{const OUT=path.join(D,'o'+Math.random());const out=await new Promise((ok,no)=>execFile(process.env.PYTHON||(process.platform==='win32'?'py':'python3'),['-I','-c',MIRROR_PY],{env:{...process.env,OUT,HAS:JSON.stringify(has),AQ_MIRROR:JSON.stringify({home:D,src:D,text:'x',thread:null,...d})}},(e,o)=>e?no(e):ok(o.trim())));return [out,(await readFile(OUT,'utf8')).trim()]};
  assert.deepEqual(await go({chat:'-1001'},['1']),['mirrored','"" "1"']);assert.deepEqual(await go({chat:'-1001'},['7']),['no-session','"" "1"'],'topic 7 is another conversation');
- assert.deepEqual(await go({chat:'-1001',thread:'7'},['7']),['mirrored','"7"']);assert.deepEqual(await go({chat:'1001'},[null]),['mirrored','null'])});
+ assert.deepEqual(await go({chat:'-1001',thread:'7'},['7']),['mirrored','"7"']);assert.deepEqual(await go({chat:'1001'},[null]),['mirrored','null']);
+ // a Slack channel without a thread: the channel itself, never its newest thread; a private Slack chat has one reader
+ assert.deepEqual(await go({platform:'slack',chat:'C01'},[null]),['no-session','""']);assert.deepEqual(await go({platform:'slack',chat:'C01',thread:'17.5'},['17.5']),['mirrored','"17.5"']);assert.deepEqual(await go({platform:'slack',chat:'D01'},[null]),['mirrored','null'])});
 
 test('nothing is kept when Telegram did not take the post; a failed mirror never fails the post; no preview when asked',async()=>{
  const no=await make({ok:false});assert.equal(await no.P.send('cove-support',-1,2,'x'),false);await new Promise(r=>setTimeout(r,20));assert.equal(no.ran.length,0);

@@ -27,8 +27,9 @@ sys.path.insert(0,d['src'])
 from gateway.mirror import mirror_to_session
 pf=d.get('platform') or 'telegram'
 th=str(d.get('thread') or '')
-# a Telegram group without a topic given means its General topic (kept as none or 1), never the newest of its topics
-tries=[th] if th else ['','1'] if pf=='telegram' and str(d['chat']).startswith('-') else [None]
+# a Telegram group without a topic given means its General topic (kept as none or 1), never the newest of its topics;
+# a Slack channel without a thread means the channel itself, never its newest thread
+tries=[th] if th else ['','1'] if pf=='telegram' and str(d['chat']).startswith('-') else [''] if pf=='slack' and not str(d['chat']).startswith('D') else [None]
 ok=any(mirror_to_session(pf,str(d['chat']),d['text'],source_label='aqeelos',thread_id=t,role='user') for t in tries)
 if not ok and pf=='whatsapp' and not str(d['chat']).endswith('@g.us'):
     # a number approved under Pairing, while the chat is kept under WhatsApp's own id: the person's open chat, by their number

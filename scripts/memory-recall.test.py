@@ -21,7 +21,12 @@ TAKEN_OUT = {
     "second": (('!= getattr(_now_reading, "agent", "")', "is None"),),
     "slack": ((' and (source != "slack" or str(chat_id or "").startswith("D"))', ""),),
     "customer": (("any(CUSTOMER in t for t in sets) and not sets & OWN_TOOLS", "False"),),
-    "away": (("return _notes_ok.get(key, stored)", "return True"),),
+    "away": (("return bool(key) and _notes_ok.get(key, bool(has))", "return True"),),
+    "awaygroup": (("bool(key) and _notes_ok", "_notes_ok"),),
+    "kept": (("and not prompt_fits(agent, kept)", "and False"),),
+    "back": (("    if has:\n        return False\n    store,", "    if has:\n        return False\n    return True\n    store,"),),
+    "hourly": (("        _put_back[sid] = now\n", ""),),
+    "narrow": (('if here and here["source"] not in WEB | RUNS', "if False"),),
     "joined": (("(5 if hit", "(60 if hit"),),
 }
 code = pathlib.Path(SRC).read_text(encoding="utf-8")
@@ -628,6 +633,7 @@ def test_owner_notes_stay_out():
     assert mem.install_prompt(p)
     loop = types.ModuleType("agent.conversation_loop")
     loop._stored_prompt_matches_runtime = lambda agent, prompt: prompt != "old model"
+    loop.build_turn_context = lambda agent: None
     assert mem.install_stored(loop) and mem.install_stored(loop) and loop._stored_prompt_matches_runtime._aqeelos_orig.__name__ == "<lambda>"
     assert not mem.install_stored(types.ModuleType("gone"))
     a = types.SimpleNamespace(_user_profile_enabled=True)
@@ -650,6 +656,11 @@ def test_owner_notes_stay_out():
     assert "USER" in p._memory_parts(a), "the same agent, asked by its owner"
     a.enabled_toolsets = None
     assert "USER" in p._memory_parts(a)
+    # an agent with the customer tools and nothing else, asked by its owner in their own chat, is no customer run
+    a.enabled_toolsets = ["aqeelos-customer"]
+    mem._cache.clear()
+    mem._room = lambda: {"id": "", "parent_session_id": "", "source": "telegram", "user_id": "1001", "chat_id": "1001", "chat_type": "dm", "thread_id": "", "chain": []}
+    assert "USER" in p._memory_parts(a)
 
 
 def test_owner_notes_while_the_app_is_away():
@@ -657,6 +668,7 @@ def test_owner_notes_while_the_app_is_away():
     p._memory_parts = lambda agent: ["memory"] + (["USER"] if agent._user_profile_enabled else [])
     loop = types.ModuleType("agent.conversation_loop")
     loop._stored_prompt_matches_runtime = lambda agent, prompt: True
+    loop.build_turn_context = lambda agent: None
     assert mem.install_prompt(p) and mem.install_stored(loop)
     a, stored = types.SimpleNamespace(_user_profile_enabled=True), "x\nUSER PROFILE (who the user is) [60%]"
 
@@ -676,7 +688,92 @@ def test_owner_notes_while_the_app_is_away():
     assert at(*owner, up=False)[0] is False
     assert at(*owner, up=True) == (True, True) and at(*owner, up=False) == (True, True), "the owner keeps the notes over a restart of the app"
     assert at(*group, up=False)[0] is False and at("whatsapp_cloud", "628000000001", "628000000001", "dm", up=True) == (False, False), "an app where nobody is known"
+    assert at(*group, up=False) == (False, False), "somebody may have joined a group: without them until aqeelOS answers"
     mem._post = fake_post
+
+
+class Chat:
+    """One chat as the engine runs it: a stored prompt, and an agent object kept between answers (gateway/session_execution.py) that only
+    looks at the store when it has no prompt yet (agent/turn_context.py)."""
+
+    def __init__(self, where, notes="likes tea"):
+        self.where, self.stored, self.built, self.notes, self.agent = where, None, 0, notes, None
+        p, self.loop = types.ModuleType("agent.system_prompt"), types.ModuleType("agent.conversation_loop")
+        p._memory_parts = lambda a: [b for b in ("MEMORY", a._memory_store.format_for_system_prompt("user") if a._user_profile_enabled else None) if b]
+        self.loop._stored_prompt_matches_runtime = lambda a, prompt: True
+
+        def build_turn_context(a, message, *, more=None):
+            if a._cached_system_prompt is None:
+                if self.stored and self.loop._stored_prompt_matches_runtime(a, self.stored):
+                    a._cached_system_prompt = self.stored
+                else:
+                    self.built += 1
+                    a._cached_system_prompt = self.stored = "\n".join(p._memory_parts(a))
+            return message, more
+        self.loop.build_turn_context = build_turn_context
+        assert mem.install_prompt(p) and mem.install_stored(self.loop)
+
+    def answer(self, reader, restarted=False):
+        """-> were the notes about the owner in the prompt of this answer?"""
+        src, uid, chat, kind = self.where
+        mem._cache.clear()
+        mem._room = lambda: {"id": "", "parent_session_id": "", "source": src, "user_id": uid, "chat_id": chat, "chat_type": kind, "thread_id": "", "chain": []}
+
+        def post(*_, **__):
+            if reader is None:
+                raise OSError("down")
+            return {"kind": "owner", "name": "Ana", "ids": OWNER, "web": WEB_OWNER, "room": "private", **reader}
+        mem._post = post
+        if restarted or not self.agent:
+            block = "USER PROFILE (who the user is)\n" + self.notes if self.notes else None
+            self.agent = types.SimpleNamespace(_user_profile_enabled=True, _cached_system_prompt=None, _cached_system_prompt_static=None, session_id="chat-" + chat,
+                                               _memory_store=types.SimpleNamespace(format_for_system_prompt=lambda kind: block))
+        assert self.loop.build_turn_context(self.agent, "hi", more=1) == ("hi", 1)
+        return "USER PROFILE" in self.agent._cached_system_prompt
+
+
+def test_owner_notes_follow_who_is_there():
+    mem._notes_ok.clear()
+    mem._put_back.clear()
+    clock, was = [5000.0], mem.time
+    mem.time = types.SimpleNamespace(monotonic=lambda: clock[0], time=time.time)
+    try:
+        dm, group = ("telegram", "1001", "1001", "dm"), ("telegram", "1001", "-100700", "group")
+        # an outsider joins the owner's own group, while the engine keeps the agent object
+        g = Chat(group)
+        assert g.answer({}) and g.answer({}) and g.built == 1
+        assert not g.answer({"room": "shared"}), "the next answer already goes without them"
+        assert not g.answer({"room": "shared"}) and not g.answer({"room": "shared"}, restarted=True) and g.built == 2, "built once, not for every answer"
+        # aqeelOS away: a group goes without them, also after a restart of the engine; and they come back
+        g = Chat(("telegram", "1001", "-100701", "group"))
+        assert g.answer({}) and not g.answer(None, restarted=True) and g.answer({}) and g.built == 3
+        # the owner's private chat began while aqeelOS was away: the notes come once it answers, and stay when it is away again
+        d = Chat(dm)
+        assert not d.answer(None) and d.answer({}) and d.answer(None) and d.answer(None, restarted=True) and d.built == 2
+        # an account linked by code in a chat that was open: known from the next answer on
+        w = Chat(("whatsapp", "628000000001", "777@lid", "dm"))
+        assert not w.answer({"kind": "unknown"}) and w.answer({}) and w.built == 2
+        # nothing is known about the owner: no prompt is built again for that
+        e = Chat(("telegram", "1001", "1002", "dm"), notes="")
+        assert not e.answer(None) and not e.answer({}) and not e.answer({}, restarted=True) and e.built == 1
+        # a prompt that never shows them (an engine that leaves them out for its own reason) is tried once an hour, not for every answer
+        x = Chat(("telegram", "1001", "1003", "dm"))
+        x.answer(None)
+        x.agent._memory_store = types.SimpleNamespace(format_for_system_prompt=lambda kind: "other words")
+        for _ in range(4):
+            x.answer({})
+        assert x.built == 2, x.built
+        clock[0] += 3601
+        x.answer({})
+        assert x.built == 3
+        # the engine's own maintenance on a seeded prompt is left alone
+        s = Chat(("telegram", "1001", "-100702", "group"))
+        s.answer({})
+        s.agent._retain_seeded_system_prompt = True
+        assert s.answer({"room": "shared"}) and s.built == 1
+    finally:
+        mem.time = was
+        mem._post = fake_post
 
 
 # ---- into the engine ----
@@ -706,7 +803,7 @@ def test_the_engine_starts_with_it():
     d = tempfile.mkdtemp()
     files = {"agent/__init__.py": "", "tools/__init__.py": "", "tools/session_search_tool.py": "def session_search(query='', db=None, current_session_id=None, session_id=None, profile=None): return ''\ndef _resolve_profile_db(p): return None\n",
              "agent/system_prompt.py": "def _memory_parts(agent): return []\n",
-             "agent/conversation_loop.py": "import model_tools\ndef _stored_prompt_matches_runtime(agent, prompt): return True\n", "model_tools.py": "import sys\nsys.modules['boot'].load()\n"}
+             "agent/conversation_loop.py": "import model_tools\ndef _stored_prompt_matches_runtime(agent, prompt): return True\ndef build_turn_context(agent): return None\n", "model_tools.py": "import sys\nsys.modules['boot'].load()\n"}
     for f, text in files.items():
         os.makedirs(os.path.dirname(os.path.join(d, f)) or d, exist_ok=True)
         with open(os.path.join(d, f), "w") as h:

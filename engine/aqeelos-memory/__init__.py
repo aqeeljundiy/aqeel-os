@@ -783,9 +783,11 @@ def owner_notes_ok(reader) -> bool:
 CUSTOMER, OWN_TOOLS = "aqeelos-customer", {"terminal", "file", "memory"}
 
 
-def customer_run(agent) -> bool:
+def customer_run(agent, here) -> bool:
     """An answer to a customer (app/kirimdev-agent.mjs): it has the customer tools and none of the agent's own. The run's own flag is set
-    on the command only; the turn runs in the gateway, which never sees it."""
+    on the command only; the turn runs in the gateway, which never sees it. Such a run never comes from a chat app itself."""
+    if here and here["source"] not in WEB | RUNS:
+        return False
     sets = {str(t).lower() for t in getattr(agent, "enabled_toolsets", None) or ()}
     return any(CUSTOMER in t for t in sets) and not sets & OWN_TOOLS
 
@@ -810,20 +812,20 @@ def _room_now():
 _notes_ok = {}  # a private chat → whether the notes may be there, as aqeelOS last said
 
 
-def _keep_owner_notes(agent=None, stored=False) -> bool:
-    """May the notes about the owner be in the prompt of the chat being answered now? `stored`: they already are, in the prompt this
-    chat has. While aqeelOS is away (it restarts for a few seconds) a private chat, always the same person, keeps its last answer, any
-    other chat keeps what it has, and a new prompt is built without them."""
+def _keep_owner_notes(agent=None, has=None) -> bool:
+    """Should the notes about the owner be in the prompt of the chat being answered now? `has`: whether they are in it (None: it is being
+    built). While aqeelOS is away (it restarts for a few seconds) a private chat, always the same person, keeps its last answer or what it
+    has; a new prompt and every group go without them, and get them back by the same rule once aqeelOS answers."""
     try:
-        if customer_run(agent) or os.environ.get("TERMINAL_AQEELOS_CUSTOMER_RUN"):
-            return False
         here = _room()
+        if customer_run(agent, here) or os.environ.get("TERMINAL_AQEELOS_CUSTOMER_RUN"):
+            return False
         if not here or here["source"] in WEB | RUNS:
-            return True
+            return has is None or has
         key = (_agent_and_root()[0], here["source"], here["chat_id"], here["user_id"]) if _dm(here) else None
         reader = _reader({**here, "id": here["id"] or here["source"] + ":" + here["chat_id"]})
         if reader.get("offline"):
-            return _notes_ok.get(key, stored)
+            return bool(key) and _notes_ok.get(key, bool(has))
         ok = owner_notes_ok(reader)
         if key:
             if len(_notes_ok) > 5000:
@@ -832,27 +834,59 @@ def _keep_owner_notes(agent=None, stored=False) -> bool:
         return ok
     except Exception as e:
         logger.warning("aqeelos-memory prompt: %s", e)
-        return stored
+        return False
 
 
 OWNER_BLOCK = "USER PROFILE (who the user is)"  # how the engine heads USER.md in a prompt (tools/memory_tool_store.py)
 
 
+_put_back = {}  # chat → when its prompt was last built again to put the notes back
+
+
+def prompt_fits(agent, prompt, build=False) -> bool:
+    """Are the notes about the owner in this prompt exactly when they may be? `build`: a no is followed by a new prompt. Putting them back
+    is tried once an hour at most, so a prompt that never shows them is not built again for every answer."""
+    has = OWNER_BLOCK in str(prompt or "")
+    if _keep_owner_notes(agent, has) == has:
+        return True
+    if has:
+        return False
+    store, sid, now = getattr(agent, "_memory_store", None), getattr(agent, "session_id", None), time.monotonic()
+    if not store or not getattr(agent, "_user_profile_enabled", False) or not store.format_for_system_prompt("user"):
+        return True  # there is nothing to put back
+    if now - _put_back.get(sid, -3600) < 3600:
+        return True
+    if build:
+        if len(_put_back) > 5000:
+            _put_back.clear()
+        _put_back[sid] = now
+    return False
+
+
 def install_stored(module) -> bool:
-    """A chat goes on with the prompt stored for it, so a group that was open before this rule (or that an outsider joined since) would
-    keep the notes: such a stored prompt counts as out of date, and the engine builds it again, once."""
-    cur = getattr(module, "_stored_prompt_matches_runtime", None)
-    orig = getattr(cur, "_aqeelos_orig", cur)
-    if not callable(orig):
+    """A chat goes on with the prompt it has, from the store or in the agent object that is kept between answers. So a group that was open
+    before this rule, or that an outsider joined since, would keep the notes, and a chat that once started without them would never get
+    them. Such a prompt counts as out of date: the engine builds it again, once."""
+    cur, turn = getattr(module, "_stored_prompt_matches_runtime", None), getattr(module, "build_turn_context", None)
+    orig, turn0 = getattr(cur, "_aqeelos_orig", cur), getattr(turn, "_aqeelos_orig", turn)
+    if not callable(orig) or not callable(turn0):
         return False
 
     @functools.wraps(orig)
     def _stored_prompt_matches_runtime(agent, prompt):
-        if OWNER_BLOCK in str(prompt or "") and not _keep_owner_notes(agent, stored=True):
-            return False
-        return orig(agent, prompt)
-    _stored_prompt_matches_runtime._aqeelos_orig = orig
-    module._stored_prompt_matches_runtime = _stored_prompt_matches_runtime
+        return prompt_fits(agent, prompt, build=True) and orig(agent, prompt)
+
+    @functools.wraps(turn0)
+    def build_turn_context(agent, *a, **k):
+        try:
+            kept = getattr(agent, "_cached_system_prompt", None)  # empty or seeded: the engine's own maintenance, not a chat
+            if kept and not getattr(agent, "_retain_seeded_system_prompt", False) and not prompt_fits(agent, kept):
+                agent._cached_system_prompt = agent._cached_system_prompt_static = None
+        except Exception as e:
+            logger.warning("aqeelos-memory prompt: %s", e)
+        return turn0(agent, *a, **k)
+    _stored_prompt_matches_runtime._aqeelos_orig, build_turn_context._aqeelos_orig = orig, turn0
+    module._stored_prompt_matches_runtime, module.build_turn_context = _stored_prompt_matches_runtime, build_turn_context
     return True
 
 
