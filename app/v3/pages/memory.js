@@ -24,19 +24,22 @@ export async function render(A, r, el) {
   if (!list.length) { el.innerHTML = `<section class="card">${empty('You have full control of no agent yet', 'Memory shows what the agents you have full control of remember', 'users')}</section>`; return; }
   let id = pickedAgent(A, list, 'memory');
   const go = a => { id = a; rememberAgent('memory', a); page(); };
+  let turn = 0; // the newest showing wins: an answer for the agent shown before is dropped
   async function page() {
+    const mine = ++turn, on = () => mine === turn && r.alive();
     const name = A.agentName(id), dir = agentHome(A, id) + '/memories';
     // the top bar stays empty: the Showing picker and the three dots sit on the page under the heading (21 Dec phone bar rule)
     A.bar('');
     el.innerHTML = skHead() + `<div class="two-col">${card(null, skLines(5))}${card(null, skLines(4))}</div>` + card(null, skLines(3));
-    const [ls, t1, t2, mem, hub] = await Promise.all([
+    // The notes are quick to read, the memory providers and the engine's plugin list take seconds (27 Dec 2026: 1 to 6 s and
+    // 10 s, and the whole page waited for them). So the notes come first, then the rest, one question at a time.
+    let mem, hub; // undefined = still asked
+    const [ls, t1, t2] = await Promise.all([
       A.h('/files', id, { q: { path: dir } }).catch(() => null),
       readText(A, id, dir + '/MEMORY.md').catch(e => (e.status === 404 ? '' : { _err: e })),
       readText(A, id, dir + '/USER.md').catch(e => (e.status === 404 ? '' : { _err: e })),
-      A.h('/memory', id).catch(e => ({ _err: e })),
-      A.h('/dashboard/plugins/hub', id).catch(() => null),
     ]);
-    if (!r.alive()) return;
+    if (!on()) return;
     const meta = Object.fromEntries(arr(ls, 'entries').map(f => [f.name, f]));
     const S = { 'MEMORY.md': { text: t1 }, 'USER.md': { text: t2 } };
     for (const [f] of FILES) { const s = S[f]; s.err = s.text?._err; if (s.err) s.text = ''; s.notes = splitNotes(s.text); s.edit = null; s.conflict = null; }
@@ -62,6 +65,7 @@ export async function render(A, r, el) {
       return `<section class="card ag-mem" data-f="${f}"><div class="card-head"><h3>${esc(title(name))}</h3>${right}</div><div class="card-body">${body}</div>${foot ? `<div class="card-foot">${foot}</div>` : ''}</section>`;
     };
     const provHtml = () => {
+      if (mem === undefined) return card('Memory provider', skLines(3));
       if (mem?._err) return card('Memory provider', `<p class="card-note">The memory providers did not load</p>`);
       const ps = arr(mem, 'providers'), act = mem?.active || '';
       // On or Off; what still has to happen first is a sentence beside it, not a second tag
@@ -75,8 +79,14 @@ export async function render(A, r, el) {
       const opts = arr(pv, 'context_options'), cur = pv.context_engine || '';
       return card('Long chats', `<div class="ag-ctx"><span class="ag-ctx-say">What ${esc(name)} does when a chat grows past what it can read at once</span><select class="input ag-ctx-sel" name="ctx" aria-label="Long chats">${[...(opts.some(o => o.name === cur) || !cur ? [] : [{ name: cur }]), ...opts].map(o => `<option value="${esc(o.name)}"${o.name === cur ? ' selected' : ''}>${esc(o.description ? alone(o.description) : pretty(o.name))}</option>`).join('')}</select></div>`);
     };
-    const draw = () => { el.innerHTML = headHtml() + (allErr() ? stateCard('The notes did not load', 'The AI box did not send them. Try again in a moment. If it keeps failing, look at Health.', tryAgain()) : `<div class="two-col ag-mems">${FILES.map(noteCard).join('')}</div>`) + provHtml() + ctxHtml(); };
+    const draw = () => { el.innerHTML = headHtml() + (allErr() ? stateCard('The notes did not load', 'The AI box did not send them. Try again in a moment. If it keeps failing, look at Health.', tryAgain()) : `<div class="two-col ag-mems">${FILES.map(noteCard).join('')}</div>`) + `<div class="ag-mlate">${provHtml() + ctxHtml()}</div>`; };
     draw();
+    // only the lower part is drawn again when it arrives: a note someone is writing above it stays as it is
+    const late = () => { const b = el.querySelector('.ag-mlate'); if (b) b.innerHTML = provHtml() + ctxHtml(); };
+    (async () => {
+      const m = await A.h('/memory', id).catch(e => ({ _err: e })); if (!on()) return; mem = m; late();
+      const h = await A.h('/dashboard/plugins/hub', id).catch(() => null); if (!on()) return; hub = h; late();
+    })();
 
     const cardOf = t => t.closest('[data-f]')?.dataset.f;
     const collect = f => { const s = S[f]; el.querySelectorAll(`[data-f="${f}"] textarea[data-i]`).forEach(t => { s.edit[+t.dataset.i] = t.value; }); };
