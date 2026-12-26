@@ -23,7 +23,7 @@ const LINKABLE=['telegram','whatsapp','slack'];
 const digits=s=>String(s||'').split('@')[0].split(':')[0].replace(/\D/g,'');
 const PHONE=new Set(['whatsapp','sms']);
 export const idsOf=(p,pf)=>[].concat(p?.[pf]||[]).map(String).filter(Boolean);
-export const sameId=(pf,a,b)=>PHONE.has(pf)?!!digits(a)&&digits(a)===digits(b):!!a&&String(a)===String(b);
+const sameId=(pf,a,b)=>PHONE.has(pf)?!!digits(a)&&digits(a)===digits(b):!!a&&String(a)===String(b);
 // the person behind an account in the team policy, or null. {owner,name,person}
 export function personBy(policy,pf,id){pf=String(pf||'').toLowerCase();if(!policy||!String(id||'').trim())return null;
  if(idsOf(policy.owner,pf).some(x=>sameId(pf,x,id)))return {owner:true,name:policy.owner.name||'the owner',person:policy.owner};

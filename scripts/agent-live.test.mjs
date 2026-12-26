@@ -53,7 +53,7 @@ test('the plugin goes into every home (copies too) and is switched on once; a sw
  assert.equal(await readFile(path.join(H,'profiles','cove-support','plugins','aqeelos-live','__init__.py'),'utf8'),await readFile(path.join(ENGINE,'__init__.py'),'utf8'));
  assert.deepEqual(sets.map(s=>s[0]).sort(),['cove-support','default','default--whatsapp-2']);assert.deepEqual(await L.install(),[]);
  assert.ok((await readFile(path.join(H,'profiles','cove-support','plugins','aqeelos-group-context','plugin.yaml'),'utf8')).includes('aqeelos-group-context'));
- assert.deepEqual(cfg['default--whatsapp-2'].plugins.enabled,['aqeelos-group-context','aqeelos-memory'],'each plugin has its own off switch');assert.deepEqual([...cfg['cove-support'].plugins.enabled].sort(),['aqeelos-group-context','aqeelos-live','aqeelos-memory']);
+ assert.deepEqual(cfg['default--whatsapp-2'].plugins.enabled,['aqeelos-group-context','aqeelos-memory','aqeelos-tabs'],'each plugin has its own off switch');assert.deepEqual([...cfg['cove-support'].plugins.enabled].sort(),['aqeelos-group-context','aqeelos-live','aqeelos-memory','aqeelos-tabs']);
  assert.equal((await L.homes()).includes('.deleted'),false);assert.ok(await L.keyOk(await L.key()));assert.equal(await L.keyOk('nope'),false)});
 
 test('the engine guard holds tracebacks back: a note in team chats, silence for schedules, own words kept',()=>{

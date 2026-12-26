@@ -72,7 +72,7 @@ import {createConnectors,notConnected,contextLines as connectLines,isConnector} 
 import {createRelay} from './relay.mjs';
 import {boxMemory} from './boxmem.mjs';
 import {createMemWatch} from './memwatch.mjs';
-import {planExcess} from './browser-tidy.mjs';
+import {createTabLimit} from './tab-limit.mjs';
 import {createBoxOps,onDemand as adsOnDemand} from './box-ops.mjs';
 import {createLinks} from './links.mjs';
 import {createLocalBrowser} from './localbrowser.mjs';
@@ -336,8 +336,8 @@ accountHooks.afterSetup=n=>{rec.trigger();return agentDefaults.added(n).catch(e=
 const applyDefaults=async({why}={})=>{await defGate.prepare(await agentNames(),{force:why==='start'||why==='safety sweep'});const n=await agentDefaults.all({gate:defGate});if(n){console.log('agent defaults: '+n+' settings applied; restarting the agents when idle');restartLater('agent defaults')}};   // an agent whose settings did not move since its last pass is skipped
 // about every minute: new agents (made any way) get the defaults, every agent gets the main agent's skills it lacks
 const defaultsTick=()=>agentDefaults.tick().then(n=>{if(n){console.log('agent defaults: new agent set up; restarting the agents when idle');restartLater('new agent defaults')}}).catch(e=>console.warn('agent defaults tick:',e.message));
-// the tab an agent works in comes to the front of its screen (screen-follow.mjs)
-if(LIVE_APP)startScreenFollow();
+// the tab an agent works in comes to the front of its screen (screen-follow.mjs); at most 12 tabs per browser (tab-limit.mjs)
+const tabLimit=createTabLimit({DATA,watched:a=>screens.watched(a)});if(LIVE_APP)startScreenFollow({tabs:tabLimit});
 if(LIVE_APP){rec.add('agent defaults',{run:applyDefaults,reads:['cfg','top'],files:[path.join(DATA,'users.json')],why:'was every 10 min, every agent'});setTimeout(()=>{defaultsTick();setInterval(loops.track('new agents and skills (every minute)',defaultsTick),60000).unref()},90000)}   // the minute check only lists agents and compares skill folder times
 const mailer=createMail(DATA);
 const usage=createUsage(DASH.origin,DASH_TOKEN,DATA);
@@ -756,7 +756,7 @@ async function engineReset(){const r=await shx('git -C ~/.hermes/hermes-agent ch
 if(LIVE_APP){setInterval(()=>engineWatch().catch(()=>{}),5*60000).unref();setTimeout(()=>engineWatch().catch(()=>{}),20000).unref()}
 // tabs agents left open: closed after 3 idle hours, every hour (app/browser-tidy.mjs)
 {const {createBrowserTidy}=await import('./browser-tidy.mjs');
- const tidy=createBrowserTidy({lastActive:async a=>{const r=await fetch(DASH.origin+'/api/sessions?limit=5&profile='+encodeURIComponent(a),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(20000)});if(!r.ok)return null;
+ const tidy=createBrowserTidy({tabs:tabLimit,lastActive:async a=>{const r=await fetch(DASH.origin+'/api/sessions?limit=5&profile='+encodeURIComponent(a),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(20000)});if(!r.ok)return null;
    const l=(await r.json())?.sessions||[];return l.length?Math.max(...l.map(x=>Math.max(Number(x.last_active)||0,Number(x.started_at)||0)))*1000:0}});
  // every 15 minutes: an agent's extra tabs go once it has been quiet 10 minutes, so a busy agent gets a chance often enough
 if(LIVE_APP){setInterval(()=>tidy.tick().catch(e=>console.warn('browser tidy',e.message)),15*60e3).unref();setTimeout(()=>tidy.tick().catch(()=>{}),10*60e3).unref()}}
@@ -1669,10 +1669,8 @@ const boxOps=createBoxOps({HOME:homedir(),DATA,HERMES_HOME,fileIssue:o=>issues.f
    per spell. Nothing of an agent at work is touched (its engine session, a reply in aqeelOS, its screen in use). */
 const memWatch=createMemWatch({DATA,HOME:homedir(),HERMES_HOME,sessions:a=>engineSessions(a),busy:()=>[...LIVE].filter(([,r])=>!r.done).map(([k])=>String(k).split('|')[0]),
  keepOn:a=>{try{return !!agentAds.keepOn(a)}catch{return true}},restarting:()=>!!gwRestarting,restartEngine:why=>restartLater(why),
- // the agent's own screen Chrome keeps its 2 newest tabs (repeats of one page go first)
- closeTabs:async a=>{const l=(await readFile(path.join(homedir(),'.aqeelos-agent-ports'),'utf8').catch(()=>'')).split('\n').map(x=>x.trim().split(' ')).find(x=>x[0]===a&&/^\d+$/.test(x[2]||''));if(!l)return 0;
-  const cdp=(q,m='GET')=>fetch('http://127.0.0.1:'+l[2]+q,{method:m,headers:{'x-aqeel-poll':'1'},signal:AbortSignal.timeout(8000)}).then(r=>r.ok?r.json().catch(()=>({})):null).catch(()=>null);
-  const list=await cdp('/json/list');if(!Array.isArray(list))return 0;let n=0;for(const id of planExcess(list,{max:2,keepNewest:1}).close)if(await cdp('/json/close/'+encodeURIComponent(id)))n++;return n},
+ // the agent's own screen Chrome keeps its 2 newest tabs, and those that hold something (tab-limit.mjs)
+ closeTabs:a=>tabLimit.trim(a,{max:2,newest:1,reason:'memory'}),
  tell:async text=>{noteSys('memory',text.split('\n')[0]);await ownerSend(text,'telegram')}});
 if(LIVE_APP){setTimeout(()=>memWatch.tick().catch(e=>console.warn('memory watch',e.message)),90e3).unref();setInterval(()=>memWatch.tick().catch(e=>console.warn('memory watch',e.message)),120e3).unref()}
 // 7 Nov 2026: Health tells nobody; the agent fixes its own problem first (healthFix), then it is filed for the fixer (issues.mjs)

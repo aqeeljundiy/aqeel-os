@@ -32,6 +32,6 @@ test('keys and passwords do not travel; a sheet link does',()=>{const t=withoutK
 test('a sent message is kept in the chat it went to, and says who wrote it',async()=>{const got=[],p=createTeamPost({HERMES_HOME:'/h',homeOf:a=>'/h/'+a,python:async()=>'py',log:()=>{},run:(py,args,o,cb)=>{got.push(JSON.parse(o.env.AQ_MIRROR));cb(null,'mirrored\n');return {stdin:{end(){}}}}});
  const nameOf=a=>NAME[a]||a,k=o=>p.kept({owner:'default',platform:'whatsapp',chat:'777@lid',text:'The list',nameOf,...o});
  assert.equal(await k({from:'default',by:'agent'}),'mirrored');await k({from:'shop',by:'agent'});await k({from:'default',text:'x'.repeat(900)});await k({platform:'telegram',chat:'-100500:7',from:'default',by:'agent'});
- assert.equal(got[0].text,'[Sent in this chat by you, from another chat or a schedule]\nThe list');assert.equal(got[0].platform,'whatsapp');assert.equal(got[0].chat,'777@lid');assert.equal(got[0].home,'/h/default');
+ assert.equal(got[0].text,'[Sent in this chat by you, from another chat or a schedule]\n> The list\n[End of that message]');assert.equal(got[0].platform,'whatsapp');assert.equal(got[0].chat,'777@lid');assert.equal(got[0].home,'/h/default');
  assert.match(got[1].text,/^\[Sent in this chat by Shop agent, through your channel; you did not write it\]/);assert.match(got[2].text,/^\[Sent in this chat by aqeelOS; you did not write it\]/);assert.ok(got[2].text.length<700,'an alert is kept short');
  assert.deepEqual([got[3].platform,got[3].chat,got[3].thread],['telegram','-100500','7'])});
