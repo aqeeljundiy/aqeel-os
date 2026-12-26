@@ -20,5 +20,5 @@ await step('Set a 1-token daily limit',async()=>{const r=await call(owner,'/ui/p
 await step('Next message is blocked',async()=>{await new Promise(r=>setTimeout(r,61000));const r=await call(m,'/gapi/api/sessions/'+sid+'/chat/stream',{method:'POST',body:{message:'again'}});must(r.s===429,'status '+r.s+' '+r.t.slice(0,80))});
 await step('Usage shows the member',async()=>{const r=await call(owner,'/ui/usage?days=1');must(r.j.byPerson?.[mid]?.chats>=1,JSON.stringify(r.j.byPerson||{}).slice(0,120))});
 await step('Member sees only their own usage',async()=>{const r=await call(m,'/ui/usage?days=1');must(Object.keys(r.j.byPerson||{}).length===1&&r.j.today,JSON.stringify(r.j).slice(0,120))});
-await step('Clean up',async()=>{await call(m,'/gapi/api/sessions/'+sid,{method:'DELETE'});await call(owner,'/ui/people/'+mid,{method:'DELETE'})});
+await step('Clean up',async()=>{await call(m,'/hapi/sessions/'+sid+'?profile=default',{method:'DELETE'});await call(owner,'/ui/people/'+mid,{method:'DELETE'})});
 for(const r of res)console.log(r.join(' | '));console.log(res.filter(r=>r[0]==='PASS').length+'/'+res.length+' passed');

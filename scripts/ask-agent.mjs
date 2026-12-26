@@ -9,4 +9,4 @@ const r=await fetch(G+'/api/sessions/'+encodeURIComponent(id)+'/chat/stream',{me
 const dec=new TextDecoder();let buf='',text='';
 for await(const c of r.body){buf+=dec.decode(c,{stream:true}).split('\r').join('');let i;while((i=buf.indexOf('\n\n'))>=0){const b=buf.slice(0,i);buf=buf.slice(i+2);const ev=(b.split('\n').find(x=>x.startsWith('event:'))||'').slice(6).trim();const d=b.split('\n').filter(x=>x.startsWith('data:')).map(x=>x.slice(5)).join('');if(!d)continue;let e;try{e=JSON.parse(d)}catch{continue}const t=e.type||ev;if(t==='assistant.delta')text+=e.delta||'';if(t==='assistant.completed'&&typeof e.content==='string')text=e.content}}
 console.log(text.trim());
-await fetch(B+'/gapi'+(ag?'/p/'+encodeURIComponent(ag):'')+'/api/sessions/'+encodeURIComponent(id),{method:'DELETE',headers:h}).catch(()=>{});
+await fetch(B+'/hapi/sessions/'+encodeURIComponent(id)+(ag?'?profile='+ag:''),{method:'DELETE',headers:h}).catch(()=>{});

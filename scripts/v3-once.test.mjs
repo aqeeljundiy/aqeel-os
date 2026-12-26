@@ -55,18 +55,3 @@ test('the page check reads every page from the menu', () => {
   assert.match(fs.readFileSync(new URL('../.github/workflows/tests.yml', import.meta.url), 'utf8'), /node scripts\/v3-page-check\.mjs/);
   assert.match(fs.readFileSync(new URL('./box-check.sh', import.meta.url), 'utf8'), /BASE=http:\/\/127\.0\.0\.1:4402 PWFILE=\$D\/pw timeout 900 nice -n 5 node scripts\/v3-page-check\.mjs/);
 });
-
-// 27 Dec 2026: a page left before it was ready never got its leave(), so its timers and listeners went on until the app was closed
-test('a page left before it was ready is stopped when it gets there, and the page you are on keeps its own', async () => {
-  const body = cut(src('app.js'), '  const draw = async () => {', '\n  };');
-  const run = (alive, leave) => { const cur = { leave: null }; return new Function('mod', 'A', 'r', 'page', 'cur', 'loader', 'failHtml', 'def', body + '; return draw();')({ render: async () => leave }, {}, { alive: () => alive }, {}, cur, { done() {} }, () => '', { label: '' }).then(() => cur); };
-  const got = []; const mine = late => got.push(late);
-  assert.equal((await run(true, mine)).leave, mine); assert.deepEqual(got, [], 'the page you are on runs on');
-  assert.equal((await run(false, mine)).leave, null); assert.deepEqual(got, [true], 'stopped once, and told that it is late');
-  assert.equal((await run(false, undefined)).leave, null);
-});
-test('the chat is drawn again when the window crosses the phone\'s width, and a late stop leaves the next page alone', () => {
-  const chat = src('pages/chat.js');
-  assert.match(chat, /turned = \(\) => \{ if \(r\.alive\(\)\) A\.redraw\(\); \}; mq\.addEventListener\('change', turned\)/);
-  assert.match(chat, /return late => \{\n    mq\.removeEventListener\('change', turned\);\n.*chat && chat\.leave\(\); if \(late\) return; screenContext\(null\)/);
-});

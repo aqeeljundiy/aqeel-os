@@ -30,6 +30,6 @@ await step('Upload a PDF the way the chat does',async()=>{const fd=new FormData(
 await step('A chat with a picture and that PDF',async()=>{const s=await A('/gapi/api/sessions',{method:'POST',body:{}});const id=s.j.session?.id||s.j.id;
  const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
  const r=await fetch(B+'/gapi/api/sessions/'+encodeURIComponent(id)+'/chat/stream',{method:'POST',headers:{'x-hui':'1',cookie:(await login()),'content-type':'application/json'},body:JSON.stringify({message:[{type:'text',text:`Reply in one line: did you get a picture, and is there a file attached?\n\n[Attached file: ${H}/uploads/e2e-test.pdf]`},{type:'image_url',image_url:{url:png}}]})});
- const t=await r.text();const done=/event: run.completed/.test(t);await A('/gapi/api/sessions/'+encodeURIComponent(id),{method:'DELETE'});must(done,'no answer');const m=[...t.matchAll(/"content": "([^"]{0,200})"/g)].map(x=>x[1]).pop()||'';return m.slice(0,120)});
+ const t=await r.text();const done=/event: run.completed/.test(t);await A('/hapi/sessions/'+encodeURIComponent(id),{method:'DELETE'});must(done,'no answer');const m=[...t.matchAll(/"content": "([^"]{0,200})"/g)].map(x=>x[1]).pop()||'';return m.slice(0,120)});
 await A(`/hapi/files?path=${H}/uploads/e2e-test.pdf`,{method:'DELETE',body:{path:`${H}/uploads/e2e-test.pdf`}}).catch(()=>{});
 console.log(out.join('\n'));
