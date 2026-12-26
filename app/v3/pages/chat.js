@@ -19,6 +19,7 @@ import { keep } from '../snap.js';
 import { openChat, carryOn, takesMessages, LIVE, liveSay, askLine, whyNot, prefetchChat } from './chat-thread.js';
 import { openScreen, screenContext } from './chat-screen.js';
 import { renderManage } from './chat-manage.js';
+import { renameChat, deleteChat } from './chat-change.js';
 
 const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } } };
 // what each agent's list holds, per agent and kind (chats, scheduled runs, all), for the person signed in
@@ -53,7 +54,7 @@ export function chatActions(A, hooks = {}) {
       if (title === undefined && hooks.renameInPlace && hooks.renameInPlace(s)) return false;
       const v = title ?? await A.prompt({ title: 'Rename this chat', label: 'Name', value: s.title || '' });
       if (!v) return false;
-      const ok = await A.act(null, () => A.h(`/sessions/${ref(s)}`, s.agent, { method: 'PATCH', body: { title: v } }), 'Renamed');
+      const ok = await A.act(null, () => renameChat(A, s.agent, s.id, v), 'Renamed');
       if (ok === undefined) return false;
       s.title = v; hooks.changed && hooks.changed(s); return true;
     },
@@ -77,7 +78,7 @@ export function chatActions(A, hooks = {}) {
     async del(s) {
       const n = s.message_count;
       if (!await A.confirm({ title: 'Delete this chat?', body: `${titleOf(s).replace(/\.$/, '')}${n != null ? ', ' + plural(n, 'message') : ''}. ${A.agentName(s.agent)} keeps what it learned.`, yes: 'Delete Chat', no: 'Cancel', danger: false })) return false;
-      const ok = await A.act(null, async () => { try { await A.g(`/api/sessions/${ref(s)}`, s.agent, { method: 'DELETE' }); } catch (x) { if (x.status !== 404 && !/not.?found/i.test(x.message)) throw x; await A.h(`/sessions/${ref(s)}`, s.agent, { method: 'DELETE' }); } return true; }, 'Chat deleted');
+      const ok = await A.act(null, async () => { if (await deleteChat(A, s.agent, s.id) === 'running') throw new Error(`${A.agentName(s.agent)} is answering in this chat. Stop the answer first, then delete it`); return true; }, 'Chat deleted');
       if (!ok) return false;
       LIVE.delete(s.agent + '|' + s.id);
       for (const L of listsOf(s.agent)) if (L.rows?.some(x => x.id === s.id)) { L.rows = L.rows.filter(x => x.id !== s.id); L.total = Math.max(0, L.total - 1); }
@@ -404,8 +405,13 @@ export async function render(A, r, el) {
   drawHead();
   if (!cur().rows || Date.now() - cur().at > 5000) loadList(); else setTimeout(() => loadList(), 400);
 
-  return () => {
-    clearInterval(tick); clearInterval(steps); clearTimeout(S.lt); chat && chat.leave(); screenContext(null); setTimeout(() => A.netCheck?.(), 0);
+  // the page is drawn for the width it opens in: a turned tablet or a resized window kept the phone's bar beside the wide one.
+  // What you typed is kept per chat, so drawing it again loses nothing
+  const mq = matchMedia('(max-width: 640px)'), turned = () => { if (r.alive()) A.redraw(); }; mq.addEventListener('change', turned);
+
+  return late => {
+    mq.removeEventListener('change', turned);
+    clearInterval(tick); clearInterval(steps); clearTimeout(S.lt); chat && chat.leave(); if (late) return; screenContext(null); setTimeout(() => A.netCheck?.(), 0);
     A.commands = (A.commands || []).filter(c => c !== useMine);
     const cr = document.querySelector('#crumb'); if (cr) { cr.onclick = null; cr.removeAttribute('title'); }
     // a hop to another chat keeps the layout; leaving Chat drops it only when the next page clears this one (app.js swapNow)

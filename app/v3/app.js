@@ -384,7 +384,13 @@ async function render() {
   try { mod = await def.mod(); } catch (e) { swapNow(); page.innerHTML = failHtml('this page', e); return; }
   if (!r.alive()) return;
   const draw = async () => {
-    try { const leave = await mod.render(A, r, page); if (r.alive()) cur.leave = typeof leave === 'function' ? leave : null; }
+    try {
+      const leave = await mod.render(A, r, page);
+      if (typeof leave !== 'function') return;
+      // left before it was ready (27 Dec 2026): its timers and listeners stop now. They went on until the app was closed: Help
+      // put its Tickets button on every page after a turn of the screen, and unseen pages kept asking the server
+      if (r.alive()) cur.leave = leave; else leave(true);
+    }
     catch (e) { if (r.alive() && e.status !== 401) { console.error(e); page.innerHTML = failHtml(def.label.toLowerCase(), e); } }
     finally { loader.done(); }
   };
@@ -420,6 +426,7 @@ const failHtml = failBox;
 A.fail = failHtml;
 A.wire = el => { wireSort(el); };
 addEventListener('hashchange', render);
+A.redraw = render;
 document.addEventListener('click', e => {
   if (e.target.closest('[data-retry]')) { render(); return; }
   const a = e.target.closest('a[href^="#/"]');
