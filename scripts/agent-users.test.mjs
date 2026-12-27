@@ -369,3 +369,32 @@ test('AU-35: a test copy numbers its screens from :140, so it never holds a real
  const d=tmp();const r=sh('port_of t1; port_of t2',d);assert.deepEqual(r.out.trim().split('\n'),['t1 140 29600','t2 141 29601']);
  const real=spawnSync('bash',['-c',`export AQ_AGENT_USERS_LIB=1 AQEELOS_HOME=/home/user; source '${SCRIPT}'; echo $DISP0 $CDP0`],{encoding:'utf8'});assert.equal(real.stdout.trim(),'40 9600');
 });
+
+// 27 Dec 2026: regular Google Chrome for the agents on ~/.aqeelos-agent-chrome. A Chrome profile cannot go back to an older
+// version, so the copy made before the first start is the way back.
+test('regular Chrome: the profile is copied before its first start, once, and comes back when the agent leaves the list',()=>{
+ const d=tmp(),ws=d+'/workspaces/a1';mkdirSync(ws+'/.browser/Default',{recursive:true});writeFileSync(ws+'/.browser/Default/Cookies','old');
+ const go=k=>{const r=sh(`browser_profile a1 ag-a1 ${k}; echo rc=$?`,d);assert.equal(r.out,'rc=0',r.err)};const read=f=>readFileSync(ws+'/'+f,'utf8');
+ go('testing');assert.deepEqual(readdirSync(ws),['.browser']);                       // never on regular Chrome: nothing moves
+ go('regular');assert.equal(read('.browser.before-regular/Default/Cookies'),'old');assert.equal(existsSync(ws+'/.browser.before-regular/.aq-regular'),false);
+ writeFileSync(ws+'/.browser/Default/Cookies','new');go('regular');                   // a second start keeps the first copy
+ assert.equal(read('.browser.before-regular/Default/Cookies'),'old');assert.equal(read('.browser/Default/Cookies'),'new');
+ go('testing');assert.equal(read('.browser/Default/Cookies'),'old');assert.equal(existsSync(ws+'/.browser/.aq-regular'),false);
+ const kept=readdirSync(ws).filter(x=>x.startsWith('.browser.regular.'));assert.equal(kept.length,1);assert.equal(read(kept[0]+'/Default/Cookies'),'new')});
+
+test('regular Chrome: a copy that fails leaves the profile as it was and says so',()=>{
+ const d=tmp(),ws=d+'/workspaces/a1';mkdirSync(ws+'/.browser',{recursive:true});writeFileSync(ws+'/.browser/x','old');mkdirSync(d+'/bin');
+ writeFileSync(d+'/bin/cp','#!/bin/sh\nexit 1\n',{mode:0o755});
+ const r=sh(`PATH="$(cd '${d}/bin' && pwd):$PATH"; browser_profile a1 ag-a1 regular; echo rc=$?`,d);
+ assert.equal(r.out,'rc=1',r.err);assert.deepEqual(readdirSync(ws),['.browser']);assert.deepEqual(readdirSync(ws+'/.browser'),['x'])});
+
+test('regular Chrome: only a listed agent gets it, its screen waits while it is missing, and an empty list installs nothing',()=>{
+ const d=tmp();mkdirSync(d+'/workspaces/a1/.screen',{recursive:true});mkdirSync(d+'/workspaces/a2/.screen',{recursive:true});
+ const stub='restart_gate(){ echo "gate $1 $CHROME"; return 1; }; limit_of(){ echo "4096 0"; }; regular_chrome(){ echo install; }; ';
+ const up=(n,bin)=>sh(`REGULAR='${bin}'; ${stub} screen_up ${n} ag-${n}`,d).out;
+ assert.equal(up('a1','/none'),'gate a1 /opt/aqeelos/chrome/chrome');                 // no list
+ writeFileSync(d+'/.aqeelos-agent-chrome','a1\n');
+ assert.match(up('a1','/none'),/^install\nscreen for a1: waits until regular Chrome is installed$/);
+ assert.equal(up('a1','/bin/sh'),'gate a1 /bin/sh');assert.equal(up('a2','/bin/sh'),'gate a2 /opt/aqeelos/chrome/chrome');
+ writeFileSync(d+'/.aqeelos-agent-chrome','');
+ assert.equal(sh('apt-get(){ echo APT; }; curl(){ echo CURL; }; regular_chrome; wait',d).out,'')});

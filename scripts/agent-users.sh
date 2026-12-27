@@ -31,6 +31,12 @@ KEYS=/etc/ssh/agent-keys
 PUB=$HOMEC/.hermes/agent-ssh/id_ed25519.pub
 CHROME_SRC=$(ls -d $HOMEC/.hermes/tools/chromium-*/chrome-linux64 2>/dev/null | sort | tail -1)
 CHROME=/opt/aqeelos/chrome/chrome
+# 27 Dec 2026: the agents whose browser is regular Google Chrome instead of the engine's Chrome for Testing, one name per
+# line, written by hand by the owner. No file or an empty one: every agent stays on the browser above and nothing is installed.
+# It applies when the agent's screen next starts; taking a name off the list is the way back (browser_profile).
+REGULAR_LIST=$HOMEC/.aqeelos-agent-chrome
+REGULAR=${AQ_REGULAR:-/opt/google/chrome/chrome}
+REGULAR_DEB=https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
 # OPS-17 (11 Nov 2026): agent Chromes held up to 3.4 GB on a box with a 28 GB container limit. Tabs share renderer
 # processes once 6 are running, and pages left behind are not kept alive in the back/forward cache. Applies when a
 # Chrome next starts (a restart, a wake, a box start).
@@ -140,6 +146,7 @@ setup_box(){
   fixer_step
   devtools_fw full
   if [ -n "$CHROME_SRC" ] && [ ! -x "$CHROME" ]; then mkdir -p /opt/aqeelos; rm -rf /opt/aqeelos/chrome; cp -a --no-preserve=ownership "$CHROME_SRC" /opt/aqeelos/chrome; chmod -R a+rX /opt/aqeelos; fi
+  regular_chrome
 }
 
 # CR-6, H-10, H-12 (security audit of 12 Nov 2026). The engine's dashboard (9119) gives its session token to whoever asks,
@@ -531,6 +538,46 @@ legacy_screen_stop(){
   done
   for p in "${pats[@]}"; do pgrep -u "$OWNER" -f -- "$p" >/dev/null 2>&1 && return 1; done
   return 0
+}
+wants_regular(){ ok_name "$1" && grep -qxF -- "$1" "$REGULAR_LIST" 2>/dev/null; }
+# Regular Chrome: installed when an agent is on the list and it is missing (a rebuilt box starts without it), brought up to
+# date once a day from Google's own package source, which its package sets up. In the background, one at a time: a download
+# never holds up the watcher. A running browser keeps its version until it next starts.
+regular_chrome(){
+  [ "$EUID" = 0 ] && [ -s "$REGULAR_LIST" ] || return 0
+  local st=/var/lib/aqeelos/regular-chrome
+  [ -x "$REGULAR" ] && [ -n "$(find "$st" -mmin -1440 2>/dev/null)" ] && return 0
+  # a failed try waits 10 minutes
+  [ -n "$(find "$st.try" -mmin -10 2>/dev/null)" ] && return 0
+  mkdir -p /var/lib/aqeelos; touch "$st.try"
+  ( flock -n 9 || exit 0
+    export DEBIAN_FRONTEND=noninteractive; apt=(apt-get -qq -o DPkg::Lock::Timeout=300)
+    if [ -x "$REGULAR" ]; then "${apt[@]}" update && "${apt[@]}" install -y --only-upgrade google-chrome-stable
+    else
+      d=$(mktemp -d /var/lib/aqeelos/chrome.XXXXXX) && chmod 755 "$d" && curl -fsSL --max-time 600 -o "$d/chrome.deb" "$REGULAR_DEB" && "${apt[@]}" update && "${apt[@]}" install -y "$d/chrome.deb"
+      rc=$?; [ -n "$d" ] && rm -rf -- "$d"; [ "$rc" = 0 ]
+    fi >/dev/null && [ -x "$REGULAR" ] && touch "$st" && echo "regular Chrome: $("$REGULAR" --version 2>/dev/null)" \
+      || echo "regular Chrome: could not be installed or updated, tried again in 10 minutes"
+  ) 9>/var/lib/aqeelos/regular-chrome.lock </dev/null &
+}
+# A Chrome profile cannot go back to an older version, so each browser keeps its own. browser_profile <agent> <user> regular:
+# before its first start there the profile is copied to .browser.before-regular. "testing": that copy comes back, and the
+# profile regular Chrome used is kept as .browser.regular.<time> (sign-ins made in it are there, not in the copy). The
+# browser must not be running. Fails when the profile is not ready for that browser; .browser is then as it was.
+browser_profile(){
+  as_user "$2" sh -c 'cd "$1" || exit 1; old=.browser.before-regular
+    if [ "$2" = regular ]; then
+      [ -e .browser/.aq-regular ] && exit 0
+      if [ -d .browser ]; then
+        [ ! -e "$old" ] || mv -- "$old" "$old.$(date +%s)" || exit 1
+        rm -rf -- "$old.tmp"; cp -a -- .browser "$old.tmp" && mv -- "$old.tmp" "$old" || { rm -rf -- "$old.tmp"; exit 1; }
+      fi
+      mkdir -p .browser && : > .browser/.aq-regular
+    else
+      [ -e .browser/.aq-regular ] || exit 0
+      mv -- .browser ".browser.regular.$(date +%s)" || exit 1
+      [ ! -d "$old" ] || mv -- "$old" .browser
+    fi' sh "$HOMEC/workspaces/$1" "$3" </dev/null
 }
 # the sign-ins: the engine screen's profile becomes the own user's .browser (the one it had is kept beside it), once, as the
 # agent's user; the engine screen's profile stays where it is for the way back
@@ -1057,9 +1104,17 @@ screen_up(){
     local lay; lay=$(ag_read "$u" "$sd/layout"); [ "${lay:-$cdp}" = "$cport" ] && return 0
     echo "screen for $n: Chrome moves to port $cport"; rm -f -- "$RST/$n"
   fi
+  # its browser: regular Chrome when it is on the list. Not installed yet (a rebuilt box): the screen waits for it, because
+  # the older browser must never open the profile regular Chrome used
+  local CHROME=$CHROME kind=testing
+  if wants_regular "$n"; then
+    kind=regular; CHROME=$REGULAR
+    [ -x "$CHROME" ] || { regular_chrome; echo "screen for $n: waits until regular Chrome is installed"; return 0; }
+  fi
   # waiting before trying again, or given up on after 5 failures (OPS-3): not started now
   restart_gate "$n" || return 0
   screen_kill "$u" "$disp" "$ws"
+  browser_profile "$n" "$u" "$kind" || { report "$n" "browser-profile" "its browser profile could not be copied or put back for the $kind browser (is the disk full?), so its browser is not started. The profile is as it was; it is tried again by itself." "Browser not started"; return 0; }
   # its Chrome's two ports are this agent's (and the box user's) before Chrome listens on them
   [ "$EUID" = 0 ] && devtools_fw >/dev/null
   ag_dir "$u" "$sd"
@@ -1549,5 +1604,5 @@ case "${1:-watch}" in
   reset) ok_name "${2:-}" && echo "$2" | own_add "$RESET" && take_resets ;;
   janitor) janitor ;;
   stop) ok_name "${2:-}" && echo "$2" | own_add "$REQ.stop" && take_stops ;;
-  watch) last=""; n=0; while true; do take_resets; take_stops; take_mem; take_wakes; proxy_up; if [ $((n % 12)) -eq 0 ]; then devtools_fw full; else devtools_fw; fi; [ $((n % 12)) -eq 0 ] && [ -f "$REQ" ] && { janitor; sleep_idle; setup_wake; local_fw; fixer_step; }; [ $((n % 720)) -eq 0 ] && [ -f "$REQ" ] && trim_logs; [ $((n % 60)) -eq 0 ] && [ -f "$REQ" ] && { uploads_fix; orphan_sweep; }; [ $((n % 60)) -eq 0 ] && shell_sweep; [ $((n % 6)) -eq 0 ] && { date +%s | own_put "$ALIVE"; }; self_update && exec "$0" watch; s=$(stat -c %Y "$REQ" 2>/dev/null || echo none); if [ "$s" != "$last" ]; then once; last=$s; fi; n=$((n+1)); [ $((n % 6)) -eq 0 ] && [ -f "$REQ" ] && screens; sleep 5; done ;;
+  watch) last=""; n=0; while true; do take_resets; take_stops; take_mem; take_wakes; proxy_up; if [ $((n % 12)) -eq 0 ]; then devtools_fw full; else devtools_fw; fi; [ $((n % 12)) -eq 0 ] && [ -f "$REQ" ] && { janitor; sleep_idle; setup_wake; local_fw; fixer_step; }; [ $((n % 12)) -eq 0 ] && regular_chrome; [ $((n % 720)) -eq 0 ] && [ -f "$REQ" ] && trim_logs; [ $((n % 60)) -eq 0 ] && [ -f "$REQ" ] && { uploads_fix; orphan_sweep; }; [ $((n % 60)) -eq 0 ] && shell_sweep; [ $((n % 6)) -eq 0 ] && { date +%s | own_put "$ALIVE"; }; self_update && exec "$0" watch; s=$(stat -c %Y "$REQ" 2>/dev/null || echo none); if [ "$s" != "$last" ]; then once; last=$s; fi; n=$((n+1)); [ $((n % 6)) -eq 0 ] && [ -f "$REQ" ] && screens; sleep 5; done ;;
 esac
