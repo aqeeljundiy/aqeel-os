@@ -26,23 +26,27 @@ try: s=json.load(open(sys.argv[1]))
 except Exception: s={}
 k=sys.argv[2]
 if k=='channels': print('\n'.join(sorted(n for n,v in (s.get('platforms') or {}).items() if (v or {}).get('state')=='connected')))
+elif k=='active': print(s.get('active_agents',''))
 else: print(s.get({'pid':'pid','state':'gateway_state','version':'code_version'}[k]) or '')
 P
 }
 # (a finished process nobody collected yet still answers kill -0)
 alive(){ [ -n "$1" ] && kill -0 "$1" 2>/dev/null && ! grep -q "^State:.Z" "/proc/$1/status" 2>/dev/null; }
-active(){ curl -s -m 8 http://127.0.0.1:9119/api/status | python3 -I -c 'import json,sys;print(json.load(sys.stdin).get("active_agents",0))' 2>/dev/null; }
+dash(){ curl -s -m 8 http://127.0.0.1:9119/api/status | python3 -I -c 'import json,sys;print(json.load(sys.stdin).get("active_agents",0))' 2>/dev/null; }
+active(){ local n; n=$(dash); echo "${n:-$(gw active)}"; }   # (a dashboard that is away must not hold up a move, least of all the way back)
 # every engine process of this user, by what it is: gateway, dashboard (the shell around them loads no engine code)
 procs(){ local p c; for p in /proc/[0-9]*; do [ -O "$p" ] || continue; c=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null) || continue
  case "$c" in *"$1"*) case "$c" in "bash -c"*|"tmux "*|*engine-move.sh*) ;; *) grep -q "$H/" "$p/maps" 2>/dev/null && echo "${p#/proc/}" ;; esac ;; esac; done; }
 
-# What a version needs besides its code: its tools, its Python packages, pm's own runtime, WhatsApp's packages, and the three records
-# that say which of them are in use. ~/engine-packs/<version> holds a full set (outside the backup; linked, so it takes no extra
+# What a version needs besides its code: its tools, its Python packages, pm's own runtime, the parts in PARTS (WhatsApp's packages, the
+# dashboard's and the terminal's built pages: a dashboard without them builds them at its first start, minutes and downloads), and the
+# three records that say which of them are in use. ~/engine-packs/<version> holds a full set (outside the backup; linked, so it takes no extra
 # disk), so nothing is downloaded while the agents are away, in either direction. On 27 Dec one of GitHub's four download addresses
 # did not answer from Elkiya's server and the package step hung on it, and without a network the way back could not be made at all:
 # the records only name the version in use. The set of a new version is made on a test copy (`pack`) and brought to the box first.
 # Nothing is deleted here: what gets replaced is moved to ~/engine-packs/replaced/<time>.
-PACKS=$HOME/engine-packs; I=installs/$(printf %s "$(readlink -f "$E")" | sha256sum | cut -c1-16); W=hermes-agent/scripts/whatsapp-bridge/node_modules
+PACKS=$HOME/engine-packs; I=installs/$(printf %s "$(readlink -f "$E")" | sha256sum | cut -c1-16)
+PARTS="hermes-agent/scripts/whatsapp-bridge/node_modules hermes-agent/hermes_cli/web_dist hermes-agent/ui-tui/dist"
 RECORDS="tools/facts.json $I/facts.json $I/pm-runtime/selected.json"
 used(){ python3 -I - "$H" "$I" <<'P'
 import json,os,sys
@@ -56,13 +60,13 @@ aside(){ [ -e "$1" ] || return 0; local d=$PACKS/replaced/$(date -u +%Y%m%dT%H%M
 keep(){ local d=$PACKS/$1 n=$PACKS/$1.new f l; l=$(used) && [ -n "$l" ] || { say "✗ could not read what $1 uses"; return 1; }
  aside "$n" && mkdir -p "$n/$I/pm-runtime" "$n/tools" || return 1
  for f in $l; do mkdir -p "$(dirname "$n/$f")" && cp -al "$H/$f" "$n/$f" || { say "✗ could not keep $f"; return 1; }; done
- [ ! -d "$H/$W" ] || cp -al "$H/$W" "$n/bridge" || return 1
+ for f in $PARTS; do [ -d "$H/$f" ] || continue; mkdir -p "$(dirname "$n/$f")" && cp -a "$H/$f" "$n/$f" || return 1; done
  for f in $RECORDS; do cp -p "$H/$f" "$n/$f" || return 1; done
  touch "$n/whole" && aside "$d" && mv "$n" "$d" && say "what $1 needs is kept in $d"; }
 unpack(){ local d=$PACKS/$1 f; [ -f "$d/whole" ] || { say "no set kept for $1: its packages are fetched now"; return 0; }
  for f in $(cd "$d" && ls -d tools/*/ "$I"/environments/*/ "$I"/pm-runtime/generations/*/); do f=${f%/}; [ -e "$H/$f" ] && continue
   mkdir -p "$(dirname "$H/$f")" && cp -al "$d/$f" "$H/$f" || return 1; done
- [ ! -d "$d/bridge" ] || { aside "$H/$W" && cp -al "$d/bridge" "$H/$W" || return 1; }
+ for f in $PARTS; do [ -d "$d/$f" ] || continue; aside "$H/$f" && mkdir -p "$(dirname "$H/$f")" && cp -a "$d/$f" "$H/$f" || return 1; done
  # tools: this version's rows over what is there (another program's tool stays known)
  python3 -I - "$H/tools/facts.json" "$d/tools/facts.json" <<'P' || return 1
 import json,os,sys
@@ -130,14 +134,18 @@ put(){ local v=$1 out rc; say "checking out $2"
  { [ $rc = 0 ] || [ $rc = 3 ]; } || { say "✗ the patch steps failed:"; printf '%s\n' "$out" | tail -5; return 1; }
  say "$(printf '%s\n' "$out" | grep -oE '[0-9]+ change\(s\)' | tail -1) in place"; }
 
-# up = the version we asked for runs, every channel that was connected is again, and the schedules tick
+# up = the version we asked for runs, every channel that was connected is again, the schedules tick, and the dashboard answers (aqeelOS
+# asks it for everything; the practice of 27 Dec ended "fine" with a dashboard that could not build its pages)
 start(){ local want=${1#v} t0=$(date +%s) stamp miss='the engine itself' p; stamp=$(date '+%Y-%m-%d %H:%M:%S')
  # the dashboard stays until here: aqeelOS starts a missing one again within minutes, and that one would load a half-made engine
  tmux kill-session -t '=dashboard' 2>/dev/null; sweep dashboard gateway; tmux kill-session -t '=gateway' 2>/dev/null; say "starting the engine"; bash -c "$START" >/dev/null 2>&1
  while [ $(( $(date +%s)-t0 )) -lt "$WAIT" ]; do sleep 5; p=$(gw pid)
   [ "$(gw state)" = running ] && alive "$p" && [ "$(gw version)" = "$want" ] || continue
   miss=; [ "${MOVE_CHANNELS:-1}" = 0 ] || miss=$(comm -23 "$R/channels" <(gw channels))
-  [ -z "$miss" ] && awk -v s="$stamp" 'substr($0,1,19)>=s' "$H/logs/gateway.log" | grep -q 'Cron scheduler will tick' && { say "✓ up after $(( $(date +%s)-t0 )) s: $(gw version), channels: $(gw channels | tr '\n' ' ')"; return 0; }
+  [ -z "$miss" ] || continue
+  awk -v s="$stamp" 'substr($0,1,19)>=s' "$H/logs/gateway.log" | grep -q 'Cron scheduler will tick' || { miss='the schedules'; continue; }
+  [ -n "$(dash)" ] || { miss='the dashboard'; continue; }
+  say "✓ up after $(( $(date +%s)-t0 )) s: $(gw version), channels: $(gw channels | tr '\n' ' ')"; return 0
  done
  say "✗ not whole after $WAIT s: state $(gw state), version $(gw version), missing: $(echo $miss)"; return 1; }
 
