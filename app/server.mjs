@@ -2336,12 +2336,13 @@ const screenLink=createScreenLink({tickets:screenTickets,me,users,screens,validC
 async function openBrowser(res,agent){
  const {spawn}=await import('node:child_process');const {existsSync,readdirSync}=await import('node:fs');
  const tools=path.join(HERMES_HOME,'tools');const dir=existsSync(tools)?readdirSync(tools).find(d=>d.startsWith('chromium')):null;
- const bin=dir?path.join(tools,dir,'chrome-linux64','chrome'):'chromium';
+ let bin=dir?path.join(tools,dir,'chrome-linux64','chrome'):'chromium';
  // An agent with its own screen: open the window there, on the same browser profile the agent uses.
  let disp={DISPLAY:env.DISPLAY||':99'},udd=path.join(homedir(),'.config','aqeelos-browser');
  if(agent&&await screens.valid(agent)&&(await screens.status(agent)).kind==='desktop'){const pl=await screens.browserPlan(agent);   // never the owner's Chrome on an agent's own profile (screens.mjs)
   if(pl.wake)return await screens.woken(agent).catch(()=>false)?send(res,200,{ok:true}):send(res,409,{error:"This agent's screen did not start. Try again in a minute."});
-  if(pl.error)return send(res,409,{error:pl.error});disp=pl.env;udd=pl.udd}
+  if(pl.error)return send(res,409,{error:pl.error});disp=pl.env;udd=pl.udd;
+  if(agent==='default')bin=fileURLToPath(new URL('../scripts/agent-chrome.sh',import.meta.url))}   // the browser the engine uses on this profile
  // --no-sandbox: Chrome's own sandbox can't start inside this container (Hermes' browser runs the same way);
  // the container plus the network lock are the isolation here.
  const p=spawn(bin,['--no-sandbox','--test-type','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--start-maximized','--user-data-dir='+udd,'about:blank'],{env:{...process.env,...(disp.DISPLAY?{DISPLAY:disp.DISPLAY}:{}),...(disp.XAUTHORITY?{XAUTHORITY:disp.XAUTHORITY}:{})},detached:true,stdio:'ignore'});
