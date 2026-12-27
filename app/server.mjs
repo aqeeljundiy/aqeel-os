@@ -2334,9 +2334,8 @@ const plugins=createPluginHost({DASH,DASH_TOKEN,users,send,security,proxy,me,val
 const screenLink=createScreenLink({tickets:screenTickets,me,users,screens,validCookie,sameOrigin,screenUrl:new URL(env.UI_SCREEN||'http://127.0.0.1:6080'),security});
 // Spare browser window on the screen for manual use (aqeelOS's own browser opens itself when it browses).
 async function openBrowser(res,agent){
- const {spawn}=await import('node:child_process');const {existsSync,readdirSync}=await import('node:fs');
- const tools=path.join(HERMES_HOME,'tools');const dir=existsSync(tools)?readdirSync(tools).find(d=>d.startsWith('chromium')):null;
- const bin=dir?path.join(tools,dir,'chrome-linux64','chrome'):'chromium';
+ const {spawn}=await import('node:child_process');
+ const bin=fileURLToPath(new URL('../scripts/agent-chrome.sh',import.meta.url));   // picks the browser the engine uses
  // An agent with its own screen: open the window there, on the same browser profile the agent uses.
  let disp={DISPLAY:env.DISPLAY||':99'},udd=path.join(homedir(),'.config','aqeelos-browser');
  if(agent&&await screens.valid(agent)&&(await screens.status(agent)).kind==='desktop'){const pl=await screens.browserPlan(agent);   // never the owner's Chrome on an agent's own profile (screens.mjs)
