@@ -2334,15 +2334,13 @@ const plugins=createPluginHost({DASH,DASH_TOKEN,users,send,security,proxy,me,val
 const screenLink=createScreenLink({tickets:screenTickets,me,users,screens,validCookie,sameOrigin,screenUrl:new URL(env.UI_SCREEN||'http://127.0.0.1:6080'),security});
 // Spare browser window on the screen for manual use (aqeelOS's own browser opens itself when it browses).
 async function openBrowser(res,agent){
- const {spawn}=await import('node:child_process');const {existsSync,readdirSync}=await import('node:fs');
- const tools=path.join(HERMES_HOME,'tools');const dir=existsSync(tools)?readdirSync(tools).find(d=>d.startsWith('chromium')):null;
- let bin=dir?path.join(tools,dir,'chrome-linux64','chrome'):'chromium';
+ const {spawn}=await import('node:child_process');
+ const bin=fileURLToPath(new URL('../scripts/agent-chrome.sh',import.meta.url));   // picks the browser the engine uses
  // An agent with its own screen: open the window there, on the same browser profile the agent uses.
  let disp={DISPLAY:env.DISPLAY||':99'},udd=path.join(homedir(),'.config','aqeelos-browser');
  if(agent&&await screens.valid(agent)&&(await screens.status(agent)).kind==='desktop'){const pl=await screens.browserPlan(agent);   // never the owner's Chrome on an agent's own profile (screens.mjs)
   if(pl.wake)return await screens.woken(agent).catch(()=>false)?send(res,200,{ok:true}):send(res,409,{error:"This agent's screen did not start. Try again in a minute."});
-  if(pl.error)return send(res,409,{error:pl.error});disp=pl.env;udd=pl.udd;
-  if(agent==='default')bin=fileURLToPath(new URL('../scripts/agent-chrome.sh',import.meta.url))}   // the browser the engine uses on this profile
+  if(pl.error)return send(res,409,{error:pl.error});disp=pl.env;udd=pl.udd}
  // --no-sandbox: Chrome's own sandbox can't start inside this container (Hermes' browser runs the same way);
  // the container plus the network lock are the isolation here.
  const p=spawn(bin,['--no-sandbox','--test-type','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--start-maximized','--user-data-dir='+udd,'about:blank'],{env:{...process.env,...(disp.DISPLAY?{DISPLAY:disp.DISPLAY}:{}),...(disp.XAUTHORITY?{XAUTHORITY:disp.XAUTHORITY}:{})},detached:true,stdio:'ignore'});

@@ -16,7 +16,7 @@ if grep -qxF default "$H/.aqeelos-agent-chrome" 2>/dev/null; then
   [ "$own" = 0 ] || [ -e "$P/.aq-regular" ] || say "copy $P to $P.before-regular first, then make the file $P/.aq-regular"
 else
   bin=$(ls -d "$H"/.hermes/tools/chromium-*/chrome-linux64/chrome 2>/dev/null | sort | tail -1)
-  [ -n "$bin" ] || say "no browser found"
+  bin=${bin:-$(command -v chromium)}; [ -n "$bin" ] || say "no browser found"
   [ "$own" = 0 ] || [ ! -e "$P/.aq-regular" ] || say "regular Chrome used this profile: put $P.before-regular back first"
 fi
 [ "$own" = 1 ] || exec "$bin" "$@"
