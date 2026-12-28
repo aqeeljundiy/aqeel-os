@@ -1,6 +1,6 @@
 import {spawn} from 'node:child_process';
 import {EFFORTS,modelIdOk} from './models.mjs';
-import {readFile,access,appendFile,readdir,stat} from 'node:fs/promises';
+import {readFile,access,appendFile,readdir,stat,lstat,cp,rm} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {taskInstructions,RESULT_TYPES} from './outputs.mjs';
 import path from 'node:path';
@@ -642,6 +642,18 @@ const shorten=(t,n)=>{t=String(t).replace(/\s+/g,' ').trim();if(t.length<=n)retu
    errors.sort((a,b)=>b.time-a.time);const sched=await readScheduleState();for(const s of (await readSettings()).schedules||[])if(sched[s.id]?.error)errors.push({time:sched[s.id].lastRun,where:'Schedule · '+s.name,text:sched[s.id].error})
    return send(200,{app:{node:process.version,platform:process.platform+' '+process.arch,uptime:Math.round(process.uptime()),data:path.join(root,'data'),projects:store.state.projects.length},tools,providers,browser:await findBrowser().catch(()=>null),errors:errors.slice(0,20)}),true}
   if(url.pathname==='/api/workspace/prompts'&&req.method==='GET'){const id=url.searchParams.get('projectId');const cwd=await store.folder(id),s=await readSettings();return send(200,{prompts:await loadPrompts(cwd,s),skills:(await loadSkills(cwd,s)).filter(k=>k.enabled).map(k=>({name:k.name,description:k.description,source:k.source}))}),true}
+  // Skills and schedules of every project at once, for Abilities and Automations. Reading may come from another computer, changing not
+  const skillsOf=async s=>{const l=(await loadSkills(root,s)).filter(x=>x.source!=='Project');for(const p of store.state.projects.filter(p=>!p.archived))for(const x of await loadSkills(await store.folder(p.id),s).catch(()=>[]))if(x.source==='Project')l.push({...x,projectId:p.id,project:p.name});return l};
+  if(url.pathname==='/api/workspace/skills'&&req.method==='GET'){const s=await readSettings();return send(200,{skills:await skillsOf(s),disabled:s.disabledSkills||[]}),true}
+  if(url.pathname==='/api/workspace/schedules'&&req.method==='GET'){const s=await readSettings(),state=await readScheduleState();return send(200,{schedules:(s.schedules||[]).map(x=>({...x,lastRun:state[x.id]?.lastRun||null,lastChat:state[x.id]?.chatId||null,lastError:state[x.id]?.error||null,next:x.enabled?nextRun(x,state[x.id]?.lastRun||state[x.id]?.since||Date.now()):null})),projects:store.state.projects.filter(p=>!p.archived).map(p=>({id:p.id,name:p.name}))}),true}
+  if(url.pathname==='/api/workspace/skill'||url.pathname==='/api/workspace/skill/delete'){const q=req.method==='GET'?Object.fromEntries(url.searchParams):data;
+   // found by its name in the list, never by a path the page sends
+   const k=(await skillsOf(await readSettings())).find(x=>x.name===q.name&&(x.projectId||'')===(q.projectId||''));if(!k)throw Error('That skill is gone.');
+   if(req.method==='GET')return send(200,{text:await readFile(k.path,'utf8')}),true;
+   if(!isLoopback(req.socket.remoteAddress))throw Error('Skills: '+HOST_ONLY);const dir=path.dirname(k.path);
+   if(url.pathname.endsWith('/delete')){if((await lstat(dir)).isSymbolicLink())throw Error('This skill is a link to another folder. Delete it there.');
+    const bin=path.join(root,'data','deleted-skills');await makeDir(bin,{recursive:true});await cp(dir,path.join(bin,path.basename(dir)+'-'+Date.now()),{recursive:true});await rm(dir,{recursive:true});return send(200,{ok:true}),true}
+   const text=String(q.text||'');if(!text.trim()||text.length>100000)throw Error('Write the instructions, up to 100,000 characters.');await writeFileAsync(k.path,text);return send(200,{ok:true}),true}
   if(url.pathname==='/api/workspace/extensions'&&req.method==='GET'){const s=await readSettings(),id=url.searchParams.get('projectId'),cwd=id?await store.folder(id):root,state=await readScheduleState();
    return send(200,{prompts:s.prompts||[],commandFiles:(await loadPrompts(cwd,{})),skills:await loadSkills(cwd,s),hooks:s.hooks||[],hookEvents:HOOK_EVENTS,schedules:(s.schedules||[]).map(x=>({...x,lastRun:state[x.id]?.lastRun||null,lastChat:state[x.id]?.chatId||null,lastError:state[x.id]?.error||null,next:x.enabled?nextRun(x,state[x.id]?.lastRun||state[x.id]?.since||Date.now()):null})),projects:store.state.projects.filter(p=>!p.archived).map(p=>({id:p.id,name:p.name}))}),true}
   if(url.pathname==='/api/workspace/extensions'&&req.method==='POST'){const s=await readSettings();if(data.prompts!==undefined)s.prompts=validatePrompts(data.prompts);if(data.hooks!==undefined){const next=validateHooks(data.hooks),plain=h=>JSON.stringify(h.map(({id,...x})=>x));if(!isLoopback(req.socket.remoteAddress)&&plain(next)!==plain(s.hooks||[]))throw Error('Hooks: '+HOST_ONLY);s.hooks=next}

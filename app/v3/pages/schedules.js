@@ -7,6 +7,7 @@
 // colours, folds, descriptions, runs and cost per schedule, names of who it sends to, how each starts);
 // /hapi/cron/jobs/<id>/pause|resume|trigger; DELETE /hapi/cron/jobs/<id>; PUT /ui/schedules/meta {folder|summary};
 // POST /ui/schedules/folder {create|fold|color|delete|from,to}; a copy is a new job on the other agent, switched off.
+// Under the list: the prompts Code runs by itself on the person's own computers (code-parts.js).
 import { icon } from '../icons.js';
 import { brandLogo } from '../cues.js';
 import { esc, words, clock, dm, t as tms, alone } from '../fmt.js';
@@ -125,6 +126,8 @@ export async function render(A, r, el) {
       + '<div class="card au-st-card" id="sc"></div>';
   };
   page();
+  let own = null; const leave = () => { own?.leave(); stop(); };
+  import('./code-parts.js').then(m => { if (r.alive()) (own = m.schedulesPart(A, r, el, { day: dayWord })).place(); }).catch(() => {});
   const setN = () => A.setPageCount('automations', 'schedules', jobs.filter(failedNow).length);
   setN();
   const box = el.querySelector('#sc');
@@ -181,7 +184,7 @@ export async function render(A, r, el) {
     if (await A.act(null, () => A.ui('/schedules/folder', { body: { create: n } }), j ? undefined : 'Folder made') === undefined) return;
     if (j) setFolder(j, n); else reload();
   };
-  if (!jobs.length) { document.querySelector('#bar-extra [data-act="folder"]')?.addEventListener('click', () => newFolder(null)); return stop; }
+  if (!jobs.length) { document.querySelector('#bar-extra [data-act="folder"]')?.addEventListener('click', () => newFolder(null)); return leave; }
   wireSwitch(A, box, (sw, on) => { const j = jobOf(sw.dataset.k); return A.h(`/cron/jobs/${encodeURIComponent(j.id)}/${on ? 'resume' : 'pause'}`, prof(j), { body: {} }).then(() => { j.enabled = on; j.state = on ? 'scheduled' : 'paused'; A.toast(on ? `${stripB(j.name)} runs again` : `${stripB(j.name)} is paused`); return true; }); });
 
   const menu = (b, j) => {
@@ -238,7 +241,7 @@ export async function render(A, r, el) {
   // while something runs the list, the card on top, the heading and the menu count follow it together
   async function fresh() { const n = await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null); if (!n || !r.alive()) return; jobs = mineOf(n); draw(); need.innerHTML = needRows(); setHead(el, ...headline()); setN(); }
   const tick = setInterval(() => { if (document.visibilityState === 'visible' && jobs.some(j => j.state === 'running')) fresh(); }, 10000);
-  return () => { clearInterval(tick); stop(); };
+  return () => { clearInterval(tick); leave(); };
 }
 
 export const runNow = (A, j) => A.act(null, () => A.h(`/cron/jobs/${encodeURIComponent(j.id)}/trigger`, prof(j), { body: {} }), `${stripB(j.name)} started. The result goes where it sends to.`);

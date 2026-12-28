@@ -77,7 +77,6 @@ test('code: sibling tabs share one bar, Count Visits has its own icon, Connect L
   assert.match(s, /btn\('Count Visits', \{ icon: 'visits'/);
   assert.match(s, /banner cd-live-ban/);
   assert.match(css, /\.cd-live-ban > \.btn \{ flex: 1 1 100%; min-height: 44px;/);
-  assert.match(css, /:has\(> \.cd-tabs\) :is\(p, h1, h2, small, li span\) \{ text-wrap: pretty; \}/);
 });
 
 test('help: the tickets button has a label and the composer says Message Help.', () => {

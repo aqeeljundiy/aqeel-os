@@ -3,7 +3,7 @@
 // agent, model, person, schedule or provider (with each agent's daily budget), then chats and tokens, you today and token
 // savings folded. New version 23 Dec 2026: every split of the cost is a tab of the one table; on a phone an agent opens a panel.
 // Data (old front end pages.js PAGES.usage; server ledger.mjs): /ui/usage/ledger?days=N[&agent=], /ui/usage?days=N,
-// /ui/usage/savings, PUT /ui/usage/budget {agent, tokens}, /ui/fx.
+// /ui/usage/savings, PUT /ui/usage/budget {agent, tokens}, /ui/fx. At the end what Code used on the person's own computers (code-usage.js).
 import { icon } from '../icons.js';
 import { brandLogo } from '../cues.js';
 import { esc, big, pct, dm, words, n0, plural, listWords, alone, ago } from '../fmt.js';
@@ -29,9 +29,12 @@ export async function render(A, r, el) {
     const b = e.target.closest('#u-tools .seg [data-v]'); if (b) { const s = b.closest('.seg').dataset.seg || b.closest('.seg').getAttribute('aria-label');
       if (/cur/i.test(s)) setCur(b.dataset.v); else { days = +b.dataset.v; localStorage.setItem('aq3-usage-days', days); }
       b.closest('.seg').querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-selected', x === b)); load(); }
-    if (e.target.closest('#u-re')) load();
+    if (e.target.closest('#u-re')) { own?.load(); load(); }
   });
-  const loading = () => { el.innerHTML = skHead() + tools() + `<div class="stack"><section class="card"><div class="card-head"><h3>Cost per day, by agent</h3></div><div class="card-body">${sk(100, 200)}</div></section><section class="card"><div class="card-head"><h3>What it cost</h3></div><div class="card-body">${sk(80)}${sk(60)}${sk(70)}</div></section></div><p class="sk-note" data-loading>Reading the usage ledger</p>`; };
+  // the part of the person's own computers stands under the page once the page is drawn, and never holds it up
+  let own = null, drawn = false; const putOwn = () => { drawn = true; own?.place(days); };
+  import('./code-usage.js').then(m => { if (!r.alive()) return; own = m.usagePart(A, r, el); if (drawn) putOwn(); }).catch(() => {});
+  const loading = () => { drawn = false; el.innerHTML = skHead() + tools() + `<div class="stack"><section class="card"><div class="card-head"><h3>Cost per day, by agent</h3></div><div class="card-body">${sk(100, 200)}</div></section><section class="card"><div class="card-head"><h3>What it cost</h3></div><div class="card-body">${sk(80)}${sk(60)}${sk(70)}</div></section></div><p class="sk-note" data-loading>Reading the usage ledger</p>`; };
   let L, P, U, S, M, J = [], top = [], per = {}, turn = 0, talk = null, C = null, cFor = 0;
   const load = async () => {
     // only the newest load draws: a slow answer for 7 days never lands on the 30 days picked after it
@@ -50,7 +53,7 @@ export async function render(A, r, el) {
       const each = Object.fromEntries(await Promise.all(top.map(a => A.ui('/usage/ledger', { q: { days, agent: a } }).then(j => [a, j], () => [a, null]))));
       if (!mine()) return;
       per = each;
-    } catch (e) { if (mine()) el.innerHTML = A.fail('usage', e); return; }
+    } catch (e) { if (mine()) { el.innerHTML = A.fail('usage', e); putOwn(); } return; }
     draw();
   };
   const foldOf = (t, sub, body, o) => fold(t, esc(sub), `<div class="card-body">${body}</div>`, o).replace('class="card fold"', 'class="fold"');
@@ -69,7 +72,7 @@ export async function render(A, r, el) {
     const title = !T.calls ? `No AI calls ${span}` : `${money(T.usd)} ${span}`;
     const line = !T.calls || ch == null ? '' : Math.abs(ch) < 0.005 ? 'The same as before' : `${pct(Math.abs(ch))} ${ch > 0 ? 'more' : 'less'} than ${days === 7 ? 'last week' : 'the days before'}`;
     const how = 'Every AI call the agents make is written down: which agent, for whom, on which model, and what it cost at list prices. A Claude or ChatGPT plan is paid monthly, so its cost here is what the same calls would cost through an API key.';
-    if (!T.calls) { el.innerHTML = head(title, line, how) + tools() + `<div class="card">${empty(`No AI calls in these ${words(days).toLowerCase()} days`, 'Calls show here as soon as an agent answers a chat or runs a schedule', 'pulse', '', `<a class="btn" href="${A.href('chat')}">Open Chat</a>`)}</div>`; A.crumb(); return; }
+    if (!T.calls) { el.innerHTML = head(title, line, how) + tools() + `<div class="card">${empty(`No AI calls in these ${words(days).toLowerCase()} days`, 'Calls show here as soon as an agent answers a chat or runs a schedule', 'pulse', '', `<a class="btn" href="${A.href('chat')}">Open Chat</a>`)}</div>`; A.crumb(); putOwn(); return; }
 
     // cost per day, by the top three agents and the rest
     const series = [...top.map((a, i) => ({ name: esc(A.agentName(a)), c: SERIES[i] })), { name: 'Other agents', c: SERIES[3] }];
@@ -95,7 +98,7 @@ export async function render(A, r, el) {
     el.innerHTML = head(title, line, how) + tools() + `<div class="stack">${chart}${tbl}<section class="card sy-folds">${more.map(x => foldOf(...x)).join('')}</section></div>`;
     wireChart(el, cols, series, v => money(v));
     wireSort(el);
-    A.crumb();
+    A.crumb(); putOwn();
   };
   // an agent's average list price per token over the shown days (dollars), for budgets shown in money
   const perTok = a => { const x = (L.agent || []).find(y => y.key === a); return x && x.tokens ? x.usd / x.tokens : 0; };
@@ -158,6 +161,7 @@ export async function render(A, r, el) {
     const go = d.querySelector('[data-bs]'); if (go) go.onclick = async () => { if (await saveBudget(go, a, d.querySelector('[name=amt]').value)) A.closeDrawer(); };
   };
   await load();
+  return () => own?.leave();
 }
 
 function short(v) {
