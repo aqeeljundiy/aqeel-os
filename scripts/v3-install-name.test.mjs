@@ -46,6 +46,10 @@ test('what people, agents and logs say is on the list that is never reworded', (
   for (const c of ['.md', '.cx-u', '.cx-think', '.cx-step', '.cx-rows', '.sy-log', '.ag-pv', 'textarea', 'pre']) assert.ok(raw.includes(c), c);
 });
 
+test('every place that shows the mark takes the install\'s own, the loader between pages too', () => {
+  for (const f of fs.readdirSync(new URL('../app/v3/', import.meta.url), { recursive: true }).filter(x => /\.js$/.test(x) && !/^icons\.js$/.test(x))) assert.doesNotMatch(read('app/v3/' + f.replace(/\\/g, '/')), /\bMARK\.(chevron|dots)/, f);
+});
+
 test('the server hands the name to the page, and the frame uses it', () => {
   assert.match(read('app/server.mjs'), /brandPage\(p,html,await brand\.page\(\)/);
   assert.match(read('app/v3/app.js'), /startBrand\(\);/); assert.match(read('app/v3/app.js'), /' · ' \+ NAME/); assert.match(read('app/v3/signin.js'), /esc\(NAME\)/);

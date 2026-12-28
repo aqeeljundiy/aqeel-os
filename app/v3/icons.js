@@ -33,7 +33,9 @@ D.server = "<path d=\"M3 3 H15 V8 H3 Z\"/><path d=\"M3 10 H15 V15 H3 Z\"/><path 
 export const icon = (n, cls = '') => D[n] ? `<svg class="ic ${cls}" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${D[n]}</svg>` : '';
 export const MARK = {"chevron": "M0 78.201 L16.161 92.567 L53.999 50 L16.161 7.433 L0 21.799 L25.067 50 L0 78.201 Z", "dots": [[64.512, 29.556, 3.841], [64.512, 39.778, 4.236], [64.512, 50.0, 4.416], [64.512, 60.222, 4.236], [64.512, 70.444, 3.841], [74.734, 29.556, 3.488], [74.734, 39.778, 3.774], [74.734, 50.0, 3.884], [74.734, 60.222, 3.774], [74.734, 70.444, 3.488], [84.957, 29.556, 3.056], [84.957, 39.778, 3.274], [84.957, 50.0, 3.353], [84.957, 60.222, 3.274], [84.957, 70.444, 3.056], [95.179, 39.778, 2.76], [95.179, 50.0, 2.821], [95.179, 60.222, 2.76]]};
 // the dots in the order the loader fills them: column by column, left to right
-// an install with its own logo (brand.js) draws that one, its circles filled the same way; a logo of other shapes is a picture
-const OWN = BRAND?.mark || null;
-export const mark = (cls = '') => BRAND?.logo && !OWN ? `<img class="mark ${cls}" src="${esc(BRAND.logo)}" alt="">` : markSvg(OWN || { vb: '0 0 100 100', path: MARK.chevron, dots: MARK.dots }, cls);
-const markSvg = (m, cls) => `<svg class="mark ${cls}" viewBox="${m.vb}" aria-hidden="true">${m.path ? `<path d="${m.path}"/>` : ''}${m.dots.map(([x, y, r], i) => `<circle cx="${x}" cy="${y}" r="${r}" data-n="${i}"/>`).join('')}</svg>`;
+// an install with its own logo (brand.js) draws that one, its circles filled the same way; a logo of other shapes is a picture.
+// Every place that shows the mark takes it from here (28 Dec 2026: the loader between pages still drew aqeelOS's on a named install)
+export const DRAWN = BRAND?.mark || { vb: '0 0 100 100', path: MARK.chevron, dots: MARK.dots };
+const PICTURE = !!BRAND?.logo && !BRAND.mark;
+export const mark = (cls = '', each = i => ` data-n="${i}"`) => PICTURE ? `<img class="mark ${cls}" src="${esc(BRAND.logo)}" alt="">`
+  : `<svg class="mark ${cls}" viewBox="${DRAWN.vb}" aria-hidden="true">${DRAWN.path ? `<path d="${DRAWN.path}"/>` : ''}${DRAWN.dots.map(([x, y, r], i, l) => `<circle cx="${x}" cy="${y}" r="${r}"${each(i, l.length)}/>`).join('')}</svg>`;
