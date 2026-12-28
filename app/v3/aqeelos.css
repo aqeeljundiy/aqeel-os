@@ -1014,8 +1014,6 @@ html.dark .brand-mark .mark { fill: #0b1020; }
 html.branded .brand-mark { background: var(--brand-tile, var(--ink)); }
 html.branded .brand-mark .mark { width: 80%; height: 80%; fill: var(--brand-ink, #fff); }
 html.dark.branded .brand-mark { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
-html.branded .ldr-mk .mark path, html.branded .ldr-mk .mark circle.on { fill: color-mix(in srgb, var(--brand-ink, var(--blue)) 72%, #000); }
-html.dark.branded .ldr-mk .mark path, html.dark.branded .ldr-mk .mark circle.on { fill: var(--brand-ink, var(--blue)); }
 html.dark .btn-dark { background: var(--ink); color: #0b1020; }
 html.dark .btn-dark:hover { background: #c9d3e6; }
 html.dark .btn-dark .ic { color: #0b1020; }
