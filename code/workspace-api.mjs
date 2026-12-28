@@ -314,7 +314,7 @@ const shorten=(t,n)=>{t=String(t).replace(/\s+/g,' ').trim();if(t.length<=n)retu
  // and, since 28 Dec 2026, the person's own page in another browser (from-browser.mjs)
  const fromBrowser=createFromBrowser({root,store,agents,aqeelos,appUrl,token});
  if(aqeelos&&!process.env.NODE_TEST_CONTEXT){const persist=store.persist.bind(store);store.persist=async()=>{await persist();fromBrowser.changed()};fromBrowser.changed(12000)}
- aqeelos?.serve({back:()=>fromBrowser.changed(500),work:async job=>{if(job.kind==='browser')return browserJob(job);if(job.kind==='bridge')return bridge.job(job);if(job.kind==='api')return fromBrowser.job(job);throw Error('Agents cannot work on Code projects. Ask in Code instead.')}});
+ aqeelos?.serve({back:()=>fromBrowser.changed(500),work:async job=>{if(job.kind==='browser')return browserJob(job);if(job.kind==='bridge')return bridge.job(job);if(job.kind==='api')return fromBrowser.job(job);if(job.kind==='sync'){fromBrowser.changed(100);return {state:'done'}}throw Error('Agents cannot work on Code projects. Ask in Code instead.')}});
  aqeelos?.autoUpdate(()=>[...agents.values()].some(live)||[...builds.values(),...commands.values()].some(j=>j.state==='running')||[...dev.servers.values()].some(s=>s.state==='running')||terminals.busy());
  // tell aqeelOS what this computer's Code has connected (shown under Connected apps › Code)
  {const tellAqeelos=async()=>{try{let github=[];const gh=await locate('gh',findExecutable).catch(()=>null);if(gh){const r=await tool(gh,['auth','status','--hostname','github.com'],{env,timeout:20000}).catch(()=>null);if(r)github=parseAccounts(r.stdout+'\n'+r.stderr)}

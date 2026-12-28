@@ -33,12 +33,13 @@ export function createFromBrowser({root,store,agents,aqeelos,appUrl,token,os=pro
   const b=Buffer.from(await r.arrayBuffer());if(b.length>12e6)return {status:413,json:{error:'This file is too big to open from another computer. Open it on the computer itself.'}};
   return {status:r.status,type,b64:b.toString('base64'),seq:Number(r.headers.get('x-frame-seq'))||0,name:r.headers.get('content-disposition')||''}}
 
- /* The copy. A change is sent a few seconds after the last one; aqeelOS answers with the chats it does not have in that
+ /* The copy. A change is sent within seconds; aqeelOS answers with the chats it does not have in that
     state and with the messages waiting for this computer. */
- let timer=0,busy=false,again=false,answered=[];
+ let timer=0,due=0,last=0,busy=false,again=false,answered=[];
  const kept=()=>store.state.projects.filter(p=>!p.owner||!process.env.CBA_ONLINE).map(p=>({...p,chats:(p.chats||[]).filter(c=>!c.temporary)}));
- function changed(ms=4000){if(process.env.CBA_ONLINE)return;clearTimeout(timer);timer=setTimeout(()=>void sync(),ms);timer.unref?.()}
- async function sync(){if(busy){again=true;return}busy=true;
+ // soon after the first change, then at most every 6 s: a run that saves all the time must not push it back for ever
+ function changed(ms=1500){if(process.env.CBA_ONLINE)return;const at=Math.max(Date.now()+ms,last+6000);if(timer&&due<=at)return;clearTimeout(timer);due=at;timer=setTimeout(()=>{timer=0;void sync()},at-Date.now());timer.unref?.()}
+ async function sync(){if(busy){again=true;return}busy=true;last=Date.now();
   try{const s=await aqeelos.state();if(!s.paired)return;
    if(!await on()){if(!st.cleared){await aqeelos.work('sync',{off:true});st.cleared=true;await save()}return}
    if(st.cleared){delete st.cleared;await save()}

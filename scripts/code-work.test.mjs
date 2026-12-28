@@ -21,13 +21,16 @@ test('a message waits for a computer that is off, goes once it answers, and stay
  await assert.rejects(w.wait('ben',id,{projectId:'p1',prompt:'x'}),/not found/);await assert.rejects(w.wait('ana',id,{projectId:'other',prompt:'x'}),/not found/);
  assert.equal((await w.chat('ana',id,'c1')).waiting.length,1);assert.deepEqual((await w.sync(dev,{projects:[project()]})).waiting.map(x=>x.id),[a.id,b.id]);
  assert.deepEqual((await w.sync(dev,{projects:[project()],answered:[{id:a.id,ok:true},{id:b.id,ok:false,error:'No such model'}]})).waiting,[]);
- const left=(await w.overview('ana')).computers[0].waiting;assert.equal(left.length,1);assert.equal(left[0].error,'No such model');assert.deepEqual(await w.cancel('ana',id,b.id),{ok:true});assert.equal((await w.overview('ana')).computers[0].waiting.length,0)}finally{await rm(D,{recursive:true,force:true,maxRetries:5,retryDelay:100})}});
+ assert.equal(await w.due(dev),null,'nothing waits without a reason');const left=(await w.overview('ana')).computers[0].waiting;assert.equal(left.length,1);assert.equal(left[0].error,'No such model');assert.deepEqual(await w.cancel('ana',id,b.id),{ok:true});assert.equal((await w.overview('ana')).computers[0].waiting.length,0)}finally{await rm(D,{recursive:true,force:true,maxRetries:5,retryDelay:100})}});
 
 test('a request goes to the computer that is on and its answer comes back; another computer cannot answer it',async()=>{const {D,code,dev,other,id}=await setup();try{const w=code.work;
  await assert.rejects(w.relay(dev.key,'PC',{route:'/api/workspace/list'}),/off/);
+ await w.sync(dev,{projects:[project()]});await w.wait('ana',id,{projectId:'p1',prompt:'Later'});assert.equal((await w.due(dev)).kind,'sync','a computer that asks for work hears that a message waits');assert.equal(await w.due(dev),null,'and not again right away');
  const poll=code.poll(dev),ask=w.relay(dev.key,'PC',{route:'/api/workspace/list'}),job=await poll;assert.equal(job.kind,'api');assert.equal(job.route,'/api/workspace/list');
  assert.equal(w.done(other,{id:job.id,status:200,json:{}}),false);assert.equal(w.done(dev,{id:job.id,status:200,json:{projects:[]}}),true);assert.deepEqual((await ask).json,{projects:[]});assert.equal((await w.overview('ana')).computers[0].on,true);
- assert.equal((await w.overview('ana')).computers[0].id,id)}finally{await rm(D,{recursive:true,force:true,maxRetries:5,retryDelay:100})}});
+ assert.equal((await w.overview('ana')).computers[0].id,id);
+ // its long-poll drops: off after some seconds, not after 75
+ const t=Date.now,p2=code.poll(dev);code.left(dev);await p2;try{Date.now=()=>t()+9000;assert.equal((await w.overview('ana')).computers[0].on,false)}finally{Date.now=t}code.poll(dev);assert.equal((await w.overview('ana')).computers[0].on,true);code.left(dev)}finally{await rm(D,{recursive:true,force:true,maxRetries:5,retryDelay:100})}});
 
 test('turning it off on the computer, or removing the computer, deletes the copy',async()=>{const {D,code,dev,id}=await setup();try{const w=code.work;await w.sync(dev,{projects:[project()]});await w.chats(dev,{chats:[{id:'c1',mark:'m1',messages:[]}]});
  await w.sync(dev,{off:true});const o=(await w.overview('ana')).computers[0];assert.equal(o.off,true);assert.deepEqual(o.projects,[]);await assert.rejects(w.wait('ana',id,{projectId:'p1',prompt:'x'}),/turned off/);assert.ok(!(await readdir(path.join(D,'code-work'))).includes(dev.key));

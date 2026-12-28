@@ -116,7 +116,7 @@ function refresh(now) {
   return asking = (async () => {
     const jobs = [];
     if (C.hello) jobs.push(direct(W + '/list', undefined, { ms: 12000 }).then(x => { live = x.json; }).catch(e => { if (e.status === 0) { C.hello = null; live = null; frame?.remove(); frame = null; open(); } C.err = e; }));
-    if (now || Date.now() - slow > 15000 || !over) { slow = Date.now(); jobs.push(A.ui('/code/work', { fresh: true }).then(x => { over = x; }).catch(e => { if (!over) C.err = e; })); }
+    if (now || Date.now() - slow > (C.hello ? 15000 : 4500) || !over) { slow = Date.now(); jobs.push(A.ui('/code/work', { fresh: true }).then(x => { over = x; }).catch(e => { if (!over) C.err = e; })); }
     await Promise.all(jobs);
     const was = JSON.stringify([C.state, C.computers]);
     if (over || live) { merge(); C.state = 'on'; C.err = null; } else if (C.err && C.state === 'load') C.state = 'fail';

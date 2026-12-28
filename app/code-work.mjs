@@ -55,6 +55,9 @@ export function createCodeWork({DATA,code}){
   return save(d.key,w=>{if(w.off)throw bad('Using this computer from a browser is turned off on it.',403);if(w.waiting.length>=50)throw bad('50 messages already wait for '+d.name+'. Turn it on first.');if(!w.projects.some(p=>p.id===b.projectId))throw bad('That project was not found.',404);
    const m={id:randomBytes(9).toString('hex'),at:Date.now(),projectId:b.projectId,chatId:ID.test(b.chatId||'')?b.chatId:'',prompt,provider:S(b.provider,20)||'aqeelos',model:S(b.model,120),effort:S(b.effort,20),mode:MODES.includes(b.mode)?b.mode:'ask',kind:S(b.kind,20),agent:S(b.agent,64),agents:(Array.isArray(b.agents)?b.agents:[]).slice(0,6).map(a=>S(a,64))};w.waiting.push(m);return m})}
  async function cancel(user,id,mid){const d=await one(user,id);return save(d.key,w=>{const n=w.waiting.length;w.waiting=w.waiting.filter(x=>x.id!==mid);return {ok:w.waiting.length<n}})}
+ // messages wait and this computer just asked for work: it is told to look at them (after 30 s again, so one that cannot is not asked all day)
+ const told=new Map();
+ async function due(dev){if(dev.box||Date.now()-(told.get(dev.key)||0)<30e3)return null;const d=await read(dev.key);if(!d.waiting.some(w=>!w.error))return null;told.set(dev.key,Date.now());return {id:'s'+randomBytes(9).toString('hex'),kind:'sync'}}
  // removed computers leave no copy behind
  async function clean(){const keep=new Set((await code.allKeys()));for(const f of await readdir(DIR).catch(()=>[])){const k=f.replace(/\.json(\.last-good)?$/,'');if(/^[0-9a-f]{16}$/.test(k)&&!keep.has(k))await forget(k)}}
 
@@ -77,4 +80,4 @@ export function createCodeWork({DATA,code}){
     return send(res,Math.min(599,Math.max(200,Number(r.status)||200)),r.json&&typeof r.json==='object'?r.json:{}),true}
    return send(res,404,{error:'Not found'}),true}
   catch(e){return send(res,e.status||500,{error:e.message}),true}}
- return {device,user,clean,overview,chat,wait,cancel,sync,chats,relay,done}}
+ return {device,user,clean,due,overview,chat,wait,cancel,sync,chats,relay,done}}

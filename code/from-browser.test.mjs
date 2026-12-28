@@ -28,3 +28,8 @@ test('a change is copied, a waiting message starts once, and the switch deletes 
   waiting=[];assert.deepEqual(await fb.set(false),{on:false});assert.deepEqual(calls.at(-1),['sync',{off:true}]);assert.equal((await fb.job({route:'/api/workspace/list'})).status,403);
   assert.equal(JSON.parse(await readFile(path.join(root,'data','from-browser.json'),'utf8')).on,false)}
  finally{srv.close();await rm(root,{recursive:true,force:true})}});
+
+test('a computer that saves all the time still sends its list',async()=>{const root=await mkdtemp(path.join(os.tmpdir(),'cba-fb-'));let n=0;
+ try{const fb=createFromBrowser({root,store:{state:{projects:[]}},agents:new Map(),aqeelos:{state:async()=>({paired:true}),work:async()=>{n++;return {need:[],waiting:[]}}},appUrl:()=>'',token:'T'});
+  const busy=setInterval(()=>fb.changed(300),50);await new Promise(r=>setTimeout(r,900));clearInterval(busy);assert.equal(n,1,'sent once in the first second, and the next one waits its turn')}
+ finally{await rm(root,{recursive:true,force:true})}});
