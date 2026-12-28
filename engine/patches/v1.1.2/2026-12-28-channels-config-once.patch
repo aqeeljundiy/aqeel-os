@@ -1,0 +1,3 @@
+# Not needed on v1.1.2: upstream reads the config once per answer itself (hermes_cli/web_routers/messaging.py _platform_payloads:
+# read_config = cache(load_config if scoped else gateway_config_module.load_gateway_config), handed to every card; the gateway's
+# liveness is asked once there too). An empty copy counts as in place (engine-patch-layers.mjs).
