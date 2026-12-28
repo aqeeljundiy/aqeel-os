@@ -2,10 +2,15 @@
 // Until 1.0.9 it only asked: "Later" kept it silent until the next start, the app hardly ever starts anew because closing its
 // window hides it, and on a Mac the new app had to be dragged in by hand. Now it goes in by itself when nobody would notice.
 // main.cjs downloads and checks the installer; here is the moment (step), and the commands for each system.
-const path=require('node:path'),fs=require('node:fs'),{execFile,spawn}=require('node:child_process'),{once}=require('node:events');
+const path=require('node:path'),fs=require('node:fs'),{execFile,spawn}=require('node:child_process'),{once}=require('node:events'),{setTimeout:wait}=require('node:timers/promises');
 // Electron's fs takes the app.asar inside an app for a folder and cannot delete it: the old Mac app stayed behind, and would have stopped the
 // next update (28 Dec 2026). original-fs is the plain one, and is there only inside Electron
 const bare=(()=>{try{return require('original-fs')}catch{return fs}})(),clear=d=>bare.rmSync(d,{recursive:true,force:true});
+// After an update Windows can still hold the installer for a moment, and one try left its 140 MB behind (seen on GitHub, 28 Dec 2026): so several
+// tries over about a minute. done() forgets the update and comes only once the files are gone, so otherwise the next start tries again.
+// still(): asked before every try, false once a newer version is being put there, which must stay. Gives back why the files stay, or ''
+async function tidy({dir,still,done,remove=clear,waits=[0,2e3,5e3,10e3,20e3,30e3]}){let why='';for(const ms of waits){if(ms)await wait(ms);if(!still())return '';
+ try{remove(dir);done();return ''}catch(e){why=e.message}}return why}
 // ms, idle in seconds: how often it asks and looks, how long the computer must be untouched while the window is open, when it asks the person
 const T={first:90e3,every:3*3600e3,look:60e3,idle:15*60,ask:24*3600e3,typed:3600e3,tries:2};
 
@@ -44,4 +49,4 @@ const macSwap=({pid,app,neu,old,hidden,profile})=>({cmd:'/bin/sh',opts:{detached
  +'set -- "$2" "$5" "$6"\n'
  +'if [ -n "$3" ]; then open -n "$1" --env "AQEELOS_TEST_PROFILE=$3" --args ${2:+"$2"}; elif [ -n "$2" ]; then open -g "$1" --args "$2"; else open "$1"; fi',
  'aqeelos-update',String(pid),app,neu,old,hidden?'--background':'',profile||'']});
-module.exports={T,step,clear,launch,winBack,macApp,macUnpack,macSwap};
+module.exports={T,step,clear,tidy,launch,winBack,macApp,macUnpack,macSwap};
