@@ -610,7 +610,7 @@ is not brought along. The `v0.23.3/` copy also fits v0.23.6 (from v0.23.3 on, th
 an empty copy (upstream does it itself). v1.1.1 has the old code, slightly changed: neither copy fits it.
 Engine test: `tests/hermes_cli/test_aqeelos_channels_config_once.py` (4, in the patch). aqeelOS test:
 `scripts/engine-channels-config-once-patch.test.mjs` (runs each copy's own code; needs python3). aqeelOS itself waits less for this list
-since the same day (`app/relay.mjs`, `scripts/relay-list-wait.test.mjs`), so either fix alone is enough for a go-live.
+since the same day (`app/relay.mjs`, `scripts/relay-list-wait.test.mjs`), so either fix alone should be enough for a go-live.
 
 ## v0.23.3 copies of the 2-8 Dec fixes (12 Dec 2026)
 
