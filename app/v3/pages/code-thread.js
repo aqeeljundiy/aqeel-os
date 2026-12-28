@@ -178,6 +178,8 @@ export function openThread(A, r, host, X, w0, o) {
     const lr = [...runs.values()].filter(x => !x.kept), drafts = lr.filter(x => x.view.draft), rest = lr.filter(x => !x.view.draft);
     if (drafts.length) items.push(['drafts', `<div class="cx-a">${whoAv(A, '')}<div class="cx-ab">${whoLine('', 'Now')}<p class="cn-cl">${plural(drafts.length, 'model')} work side by side</p><div class="cn-cmp">${drafts.map(x => `<div><div class="h">${modelLogo({ id: x.view.model, harness: x.view.provider, name: mName(x.view) }, 20)}<span>${esc(mName(x.view))}</span>${x.done ? icon('check', 'pos') : ring(14)}</div><div class="t">${liveHtml(x).slice(-3).join('')}</div></div>`).join('')}</div></div></div>`]);
     for (const x of rest) { items.push(['w' + x.id, `<div class="cx-a cn-live">${whoAv(A, x.view.agent)}<div class="cx-ab" data-run="${x.id}">${whoLine(x.view.agent, 'Now', x.view.team ? `${mName(x.view)} ${DOES[x.view.team.stage] || ''}` : '')}</div></div>`]); }
+    // the last message has no answer and nothing works on it: the computer or Code was restarted in between
+    const z = l[at]; if (z?.role === 'user' && !z.tmp && !z.steered && !runs.size && !W.c?.busy && !off() && Date.now() - z.time > 20000 && !(W.pc.waiting || []).some(m => m.chatId === W.c?.id)) items.push(['cut', errHtml({ role: 'error', time: z.time, text: 'The computer or Code was restarted before the answer came' }, at, true)]);
     const end = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 140;
     patch(tin, items, els);
     for (const x of rest) { const box = tin.querySelector(`[data-run="${x.id}"]`); if (box) patch(box, liveHtml(x).map((h, n) => ['p' + n, h]), x.els, 1); }

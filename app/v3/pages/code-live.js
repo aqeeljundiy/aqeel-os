@@ -84,7 +84,7 @@ async function live({ A, r, el }) {
   return () => clearInterval(tick);
 }
 const teamCard = (A, tf) => card('Team folders', tf.length ? `<div class="cd-teams">${tf.map(f => `<div class="cd-team"><span class="two"><span>${esc(f.name)}</span><small>${esc(f.ownerName || 'Someone')} shared it${f.members?.length ? '. ' + listWords(f.members.map(m => m.name + (m.role === 'pull' ? ' can pull' : ' can push'))) : '. No members yet'}. ${f.last ? 'Last push ' + String(when(f.last.at)).toLowerCase() + ' by ' + f.last.name + '.' : 'No pushes yet.'}</small></span>${f.role ? '' : tag('Not in it', 'grey')}</div>`).join('')}</div>`
-  : empty('No team folders yet', 'In Code, open a project and choose Team, then Share to team', 'folder'), { flush: true, foot: '<span>Everyone works in their own copy and uses Push and Pull in Code</span>' });
+  : empty('No team folders yet', 'Open a project’s page in Code and press Share under Team', 'folder'), { flush: true, foot: '<span>Everyone works in their own copy and uses Push and Pull in Code</span>' });
 
 // the app menu, who can open it, take offline, put online and delete: the same on Live and All apps
 async function appActions(A, e, d, again) {
