@@ -41,6 +41,11 @@ test('the name changes in the app\'s words, and real things keep theirs', () => 
   assert.equal(renamed('a aqeelOS b', '$& x'), 'a $& x b');
 });
 
+test('what people, agents and logs say is on the list that is never reworded', () => {
+  const raw = /const RAW = '([^']+)'/.exec(read('app/v3/brand.js'))[1].split(',');
+  for (const c of ['.md', '.cx-u', '.cx-think', '.cx-step', '.cx-rows', '.sy-log', '.ag-pv', 'textarea', 'pre']) assert.ok(raw.includes(c), c);
+});
+
 test('the server hands the name to the page, and the frame uses it', () => {
   assert.match(read('app/server.mjs'), /v3For\(p,BUILD,undefined,await brand\.page\(\)/);
   assert.match(read('app/v3/app.js'), /startBrand\(\);/); assert.match(read('app/v3/app.js'), /' · ' \+ NAME/); assert.match(read('app/v3/signin.js'), /esc\(NAME\)/);

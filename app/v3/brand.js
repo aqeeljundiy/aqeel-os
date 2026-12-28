@@ -9,7 +9,7 @@ export const NAME = BRAND?.name || NAME0;
 const WORD = /aqeelOS(?! (?:Code|app|helper|Backups)\b)/g;
 export const renamed = (s, name = NAME) => String(s).replace(WORD, () => name);
 // what people, agents, files and logs say is never reworded
-const RAW = '.md,.cx-u,.cx-quote,.cx-title,.cx-rows,.cx-log,.ag-pv,.ag-quote,.ag-log,.sy-log,.sy-raw,.bx-log,.bx-raw,pre,code,textarea,script,style,[contenteditable],[data-raw]';
+const RAW = '.md,.cx-u,.cx-think,.cx-step,.cx-sys > :not(.cx-fold),.cx-quote,.cx-title,.cx-rows,.cx-log,.ag-pv,.ag-quote,.ag-log,.sy-log,.sy-raw,.bx-log,.bx-raw,pre,code,textarea,script,style,[contenteditable],[data-raw]';
 const ATTRS = ['placeholder', 'title', 'aria-label'];
 const text = n => { if (n.nodeValue.includes(NAME0) && !n.parentElement?.closest(RAW)) { const v = renamed(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; } };
 const attrs = e => { for (const k of ATTRS) { const v = e.getAttribute(k); if (v && v.includes(NAME0)) { const t = renamed(v); if (t !== v) e.setAttribute(k, t); } } };
