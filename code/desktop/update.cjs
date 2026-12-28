@@ -3,6 +3,9 @@
 // window hides it, and on a Mac the new app had to be dragged in by hand. Now it goes in by itself when nobody would notice.
 // main.cjs downloads and checks the installer; here is the moment (step), and the commands for each system.
 const path=require('node:path'),fs=require('node:fs'),{execFile,spawn}=require('node:child_process'),{once}=require('node:events');
+// Electron's fs takes the app.asar inside an app for a folder and cannot delete it: the old Mac app stayed behind, and would have stopped the
+// next update (28 Dec 2026). original-fs is the plain one, and is there only inside Electron
+const bare=(()=>{try{return require('original-fs')}catch{return fs}})(),clear=d=>bare.rmSync(d,{recursive:true,force:true});
 // ms, idle in seconds: how often it asks and looks, how long the computer must be untouched while the window is open, when it asks the person
 const T={first:90e3,every:3*3600e3,look:60e3,idle:15*60,ask:24*3600e3,typed:3600e3,tries:2};
 
@@ -28,7 +31,7 @@ const winBack=({pid,app,hidden})=>({cmd:'cmd.exe',opts:{windowsVerbatimArguments
 const macApp=exe=>{const m=/^(.*?\.app)\/Contents\/MacOS\//.exec(exe);return m&&!/^\/Volumes\/|\/AppTranslocation\//.test(m[1])?m[1]:''};
 const run=(cmd,args)=>new Promise((ok,no)=>execFile(cmd,args,{timeout:300000},(e,out,err)=>e?no(new Error(path.basename(cmd)+': '+String(err||e.message).trim().slice(0,200))):ok(String(out).trim())));
 // the new app out of the disk image, whole and the version it should be, before the old one is touched
-async function macUnpack({dmg,dir,version}){const mnt=path.join(dir,'disk'),neu=path.join(dir,'new.app');for(const f of [neu,path.join(dir,'old.app')])fs.rmSync(f,{recursive:true,force:true});fs.mkdirSync(mnt,{recursive:true});
+async function macUnpack({dmg,dir,version}){const mnt=path.join(dir,'disk'),neu=path.join(dir,'new.app');for(const f of [neu,path.join(dir,'old.app')])clear(f);fs.mkdirSync(mnt,{recursive:true});
  await run('/usr/bin/hdiutil',['attach','-nobrowse','-readonly','-noautoopen','-mountpoint',mnt,dmg]);
  try{const name=fs.readdirSync(mnt).find(f=>f.endsWith('.app'));if(!name)throw new Error('the disk image holds no app');await run('/usr/bin/ditto',[path.join(mnt,name),neu])}finally{await run('/usr/bin/hdiutil',['detach','-force',mnt]).catch(()=>{})}
  await run('/usr/bin/codesign',['--verify','--deep',neu]);
@@ -41,4 +44,4 @@ const macSwap=({pid,app,neu,old,hidden,profile})=>({cmd:'/bin/sh',opts:{detached
  +'set -- "$2" "$5" "$6"\n'
  +'if [ -n "$3" ]; then open -n "$1" --env "AQEELOS_TEST_PROFILE=$3" --args ${2:+"$2"}; elif [ -n "$2" ]; then open -g "$1" --args "$2"; else open "$1"; fi',
  'aqeelos-update',String(pid),app,neu,old,hidden?'--background':'',profile||'']});
-module.exports={T,step,launch,winBack,macApp,macUnpack,macSwap};
+module.exports={T,step,clear,launch,winBack,macApp,macUnpack,macSwap};

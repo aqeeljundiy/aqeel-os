@@ -212,7 +212,7 @@ async function wanted(){if(DEV||!win||!HOME_URL||!win.webContents.getURL().start
 async function checkAppUpdate(){if(fetching)return;fetching=true;let why='';try{
  const want=await wanted();if(!want||!newer(want,app.getVersion())||ready?.version===want)return;
  const name=PC==='mac'?'aqeelOS.dmg':'aqeelOS-Setup.exe',to=path.join(UPDATES,name);
- if(memo().version!==want){fs.rmSync(UPDATES,{recursive:true,force:true});memo({version:want,since:Date.now(),tries:0,asked:0})}
+ if(memo().version!==want){upd.clear(UPDATES);memo({version:want,since:Date.now(),tries:0,asked:0})}
  if(!fs.existsSync(to)){fs.mkdirSync(UPDATES,{recursive:true});const r=await win.webContents.session.fetch(HOME_URL+'/ui/code/download/'+PC);if(!r.ok||!r.body)throw new Error('the download answered '+r.status);
   await require('node:stream/promises').pipeline(require('node:stream').Readable.fromWeb(r.body),fs.createWriteStream(to+'.part'));fs.renameSync(to+'.part',to)}
  // run only what matches the release's own checksum, read from GitHub, not from the server (update-check.cjs)
@@ -243,6 +243,6 @@ async function checkNow(){showWin();const v=app.getVersion(),want=await wanted()
  if(!want||!newer(want,v))return say(appName()+' '+v+' is the newest version');
  if(ready?.version===want)return askUpdate();
  asap=true;void checkAppUpdate();return say(appName()+' '+want+' is downloading','You can keep working. It asks to restart when it is ready.')}
-app.whenReady().then(()=>{const u=memo();if(u.version&&!newer(u.version,app.getVersion())){addr.saveSettings(SETTINGS,{update:undefined});fs.rm(UPDATES,{recursive:true,force:true},()=>{})}
+app.whenReady().then(()=>{const u=memo();if(u.version&&!newer(u.version,app.getVersion())){addr.saveSettings(SETTINGS,{update:undefined});try{upd.clear(UPDATES)}catch(e){console.warn('app update: the old files stay:',e.message)}}
  session.defaultSession.on('will-download',countDownload);setInterval(()=>lookForAMoment().catch(e=>console.warn('app update:',e.message)),T.look)});
 app.whenReady().then(()=>{setTimeout(checkAppUpdate,T.first);setInterval(checkAppUpdate,T.every)});
