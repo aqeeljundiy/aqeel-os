@@ -4,7 +4,7 @@
 // The part is one element that outlives the page's own redraws (a page draws itself again on every key in its search field), so
 // the page puts it back with place() and nothing is asked twice. Handlers are on that element, never on the page's.
 import { icon } from '../icons.js';
-import { esc, plural, alone } from '../fmt.js';
+import { esc, alone } from '../fmt.js';
 import { btn, icbtn, tag, toggle, card, table, two, kv, seg, note, field, preCard, tryAgain, whyFailed } from '../ui.js';
 import { brandLogo } from '../cues.js';
 import { pic, withPic } from '../pictures.js';

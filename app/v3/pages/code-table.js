@@ -9,7 +9,7 @@ export const colName = i => { let s = ''; for (i++; i > 0; i = Math.floor((i - 1
 const colAt = s => s.toUpperCase().split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
 const FN = { SUM: a => a.reduce((x, y) => x + y, 0), AVERAGE: a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0), COUNT: a => a.length, MIN: a => (a.length ? Math.min(...a) : 0), MAX: a => (a.length ? Math.max(...a) : 0) };
 
-export function evaluate(formula, rows, seen = new Set()) {
+function evaluate(formula, rows, seen = new Set()) {
   const src = String(formula).slice(1); let p = 0;
   const cell = (c, r) => { const key = c + ':' + r; if (seen.has(key)) throw Error('loop'); const v = rows[r]?.[c]; if (typeof v === 'string' && v.startsWith('=')) return asNumber(evaluate(v, rows, new Set(seen).add(key))) ?? bad(); return asNumber(v); };
   const bad = () => { throw Error('bad'); };
@@ -32,7 +32,7 @@ export const value = (v, rows) => (typeof v === 'string' && v.startsWith('=') ? 
 // a row with a sum, an average and so on is about the others: it stays at the end and is not counted with them
 export const isTotal = r => r.some(v => /^=(SUM|AVERAGE|COUNT|MIN|MAX)\(/i.test(v));
 export const order = (rows, c, dir) => rows.map((_, i) => i).slice(1).sort((a, b) => { const t = isTotal(rows[a]) - isTotal(rows[b]); if (t) return t; const x = value(rows[a][c], rows), y = value(rows[b][c], rows), i = asNumber(x), j = asNumber(y); return x === '' ? 1 : y === '' ? -1 : (i != null && j != null ? i - j : String(x).localeCompare(String(y), undefined, { numeric: true })) * dir; });
-export const isNumbers = (rows, c) => { let n = 0, all = 0; for (let i = 1; i < rows.length && i < 300; i++) { const v = value(rows[i][c], rows); if (v !== '') { all++; if (asNumber(v) != null) n++; } } return n > 0 && n >= all / 2; };
+const isNumbers = (rows, c) => { let n = 0, all = 0; for (let i = 1; i < rows.length && i < 300; i++) { const v = value(rows[i][c], rows); if (v !== '') { all++; if (asNumber(v) != null) n++; } } return n > 0 && n >= all / 2; };
 
 // host: a box that scrolls. o: { rows(), locked(), change(fn) runs fn as one step you can undo, col(button, c), row(button, r), cell(r, c), see: { filter, sort: { c, dir }, group } }
 export function grid(host, o) {

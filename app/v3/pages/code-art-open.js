@@ -4,7 +4,6 @@ import { full, askSide } from './code-full.js';
 import { btn } from '../ui.js';
 import { icon } from '../icons.js';
 import { mid, ib } from './code-ui.js';
-import { listMenu } from './chat-ui.js';
 import { preMark } from '../ui.js';
 import { kindOf, typeOf } from './code-art-kit.js';
 
@@ -89,7 +88,6 @@ export function toolbar(E, html, press) {
 export const drop = (k, label, o = {}) => `<button class="cn-drop${o.cls ? ' ' + o.cls : ''}" type="button" data-k="${k}" aria-haspopup="menu" aria-expanded="false"${o.title ? ` title="${o.title}" aria-label="${o.title}"` : ''}${o.disabled ? ' disabled' : ''}>${o.icon ? icon(o.icon) : ''}<span>${label}</span>${icon('down', 'chev')}</button>`;
 export const tb = (ic, label, k, on, dis) => ib(ic, label, on ? 'cn-on' : '', `data-k="${k}"${on !== undefined ? ` aria-pressed="${!!on}"` : ''}${dis ? ' disabled' : ''}`);
 export const tl = (html, label, k, on, dis) => `<button class="icbtn${on ? ' cn-on' : ''}" type="button" data-k="${k}" aria-label="${label}" title="${label}" aria-pressed="${!!on}"${dis ? ' disabled' : ''}>${html}</button>`;
-export const menuAt = (b, items, o = {}) => listMenu(b, items, { width: 240, ...o });
 // the pictures of lining things up, for slides and designs
 export const svg = d => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 export const AL = { left: ['Left edges', 'M4 3v18M8 7h10v4H8zM8 14h6v4H8z'], hcenter: ['Middles, across', 'M12 3v18M6 7h12v4H6zM9 14h6v4H9z'], right: ['Right edges', 'M20 3v18M6 7h10v4H6zM10 14h6v4h-6z'], top: ['Top edges', 'M3 4h18M7 8v10h4V8zM14 8v6h4V8z'], vcenter: ['Middles, down', 'M3 12h18M7 6v12h4V6zM14 9v6h4V9z'], bottom: ['Bottom edges', 'M3 20h18M7 6v10h4V6zM14 10v6h4v-6z'], 'dist-h': ['Same space across', 'M4 4v16M20 4v16M10 8h4v8h-4z'], 'dist-v': ['Same space down', 'M4 4h16M4 20h16M8 10h8v4H8z'], front: ['To the front', 'M9 9h11v11H9zM15 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h4'], back: ['To the back', 'M4 4h11v11H4zM9 15v4a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-4'] };

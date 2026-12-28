@@ -5,7 +5,6 @@ import { esc, plural } from '../fmt.js';
 import { icon } from '../icons.js';
 import { btn } from '../ui.js';
 import { listMenu, closeMenu } from './chat-ui.js';
-import { ib } from './code-ui.js';
 import { parse, source, tableMd, headings, inline } from './code-md.js';
 import { toolbar, drop, tb, tl } from './code-art-open.js';
 import { loadComments, saveComments, unpack, pack } from './code-comments.js';

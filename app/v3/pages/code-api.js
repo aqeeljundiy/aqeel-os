@@ -158,6 +158,5 @@ function stop() { users = Math.max(0, users - 1); if (!users) { clearInterval(ti
 export const chatTitle = c => String(c?.title || '').trim() || 'New chat';
 export const busyIn = p => (p.chats || []).some(c => c.busy);
 export const shownChats = p => (p.chats || []).filter(c => !c.archived);
-export const allChats = pc => (pc?.projects || []).flatMap(p => (p.chats || []).map(c => ({ ...c, p })));
 export const link = (A2, p, c, more) => A2.href('code', 'build', p, c, more);
 export const e = esc;

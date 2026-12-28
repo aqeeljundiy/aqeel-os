@@ -5,7 +5,7 @@ import { icon } from '../icons.js';
 import { btn } from '../ui.js';
 import { listMenu, menu, closeMenu } from './chat-ui.js';
 import { mid } from './code-ui.js';
-import { slideBlock, ratioOf, LAYOUTS, LAYOUT_NAMES, SIZES, FONTS, ICONS, iconSvg } from './code-deck-render.js';
+import { slideBlock, ratioOf, LAYOUTS, LAYOUT_NAMES, SIZES, ICONS, iconSvg, FONTS } from './code-deck-render.js';
 import { slideEditor } from './code-deck-edit.js';
 import { toolbar, drop, tb, tl, svg, AL, TA } from './code-art-open.js';
 import { present, notesWindow } from './code-present.js';

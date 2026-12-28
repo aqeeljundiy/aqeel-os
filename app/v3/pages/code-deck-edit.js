@@ -4,8 +4,8 @@
 // sizes are in hundredths of the slide's width (cqw), so they are the same on every screen and in the export.
 import { slideBlock, fieldCss, itemCss, cropCss, ratioOf } from './code-deck-render.js';
 
-export const getAt = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
-export function setAt(o, p, v) { const ks = p.split('.'); let a = o; for (let i = 0; i < ks.length - 1; i++) { const k = ks[i]; if (a[k] == null || typeof a[k] !== 'object') a[k] = /^\d+$/.test(ks[i + 1]) ? [] : {}; a = a[k]; } a[ks.at(-1)] = v; }
+const getAt = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
+function setAt(o, p, v) { const ks = p.split('.'); let a = o; for (let i = 0; i < ks.length - 1; i++) { const k = ks[i]; if (a[k] == null || typeof a[k] !== 'object') a[k] = /^\d+$/.test(ks[i + 1]) ? [] : {}; a = a[k]; } a[ks.at(-1)] = v; }
 const r2 = n => Math.round(n * 100) / 100, HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'], isItem = k => /^items\.\d+$/.test(k || '');
 
 // o: { deck(), at(), ds(), resolve(src), locked(), save(ms), picked(), open(kind) } ; frame: the element that holds the slide

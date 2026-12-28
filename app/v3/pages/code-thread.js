@@ -2,11 +2,11 @@
 // answers with what it did, the files it changed and what to do next, and the work that is going on now. It is drawn with Chat's
 // parts. An answer comes from the computer the project is on (code-api.js); with that computer off, from the copy aqeelOS keeps.
 import { icon } from '../icons.js';
-import { esc, clock, when, plural, n0, alone } from '../fmt.js';
+import { esc, clock, when, plural, alone } from '../fmt.js';
 import { btn, preMark } from '../ui.js';
 import { ring, listMenu, copy, lightbox, dur } from './chat-ui.js';
 import { reply } from './chat-md.js';
-import { C, store, pcName, chatTitle, link } from './code-api.js';
+import { C, store, pcName, link } from './code-api.js';
 import { ib, sm, mid, whoAv, whoName, took, stepRow, didBtn, filesCard, modelLogo, modelName, EFFORT, win, cancel, col, check, radio } from './code-ui.js';
 import { codeComposer } from './code-comp.js';
 import { KINDS, kindOf, kindHint } from './code-kinds.js';

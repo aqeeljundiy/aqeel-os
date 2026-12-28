@@ -11,7 +11,7 @@ const FONTS = ['Plus Jakarta Sans', 'Inter', 'Arial', 'Helvetica', 'Georgia', 'T
 const WEIGHT = [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra bold']];
 const SHADOW = [['', 'As designed'], ['none', 'None'], ['0 1px 3px rgba(0,0,0,.12)', 'Soft'], ['0 6px 20px rgba(0,0,0,.14)', 'Medium'], ['0 18px 48px rgba(0,0,0,.22)', 'Strong']];
 const ITEMS = [['', 'Auto'], ['flex-start', 'Start'], ['center', 'Middle'], ['flex-end', 'End'], ['stretch', 'Fill']], SPREAD = [['', 'Auto'], ['flex-start', 'Start'], ['center', 'Middle'], ['flex-end', 'End'], ['space-between', 'Spread out']];
-export const hex = c => { const m = String(c).match(/[\d.]+/g); return m?.length >= 3 ? '#' + m.slice(0, 3).map(n => Math.round(+n).toString(16).padStart(2, '0')).join('') : ''; };
+const hex = c => { const m = String(c).match(/[\d.]+/g); return m?.length >= 3 ? '#' + m.slice(0, 3).map(n => Math.round(+n).toString(16).padStart(2, '0')).join('') : ''; };
 // a part without words or a name of its own is called what it is
 export const plainName = (l, empty) => (empty && /^(div|span|section)\b/.test(l) ? 'Shape' : /^(img|picture)\b/.test(l) ? 'Picture' : /^svg\b/.test(l) ? 'Drawing' : /^video\b/.test(l) ? 'Video' : /^(input|textarea|select)\b/.test(l) ? 'Field' : /^(div|section|main|header|footer|nav|article|aside|ul|ol|form|table|figure|span|a|button)( \.[\w-]+)?$/.test(l) ? 'Group' : l);
 const none = c => /rgba\(.*,\s*0\)|transparent/.test(String(c)), px = v => { const n = parseFloat(v); return Number.isFinite(n) ? Math.round(n) : ''; };

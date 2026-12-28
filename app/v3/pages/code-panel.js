@@ -2,7 +2,6 @@
 // One panel for the whole of Code: it stays while you go from one chat to another and is only pointed at the other one, so
 // what is open in it (a file, a site, a terminal) stays too. Every tab is a module of its own, loaded when it is first shown:
 //   tab(ctx, tools, body) -> { leave(), shown?(), hid?(), changed?(done), pointed?(), go?(…) }
-import { esc } from '../fmt.js';
 import { icon } from '../icons.js';
 import { seg } from '../ui.js';
 import { listMenu } from './chat-ui.js';

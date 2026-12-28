@@ -4,9 +4,9 @@
 import { icon } from '../icons.js';
 import { esc, alone } from '../fmt.js';
 import { btn } from '../ui.js';
-import { ring, menu, closeMenu, listMenu, row, clockDur, kindWord } from './chat-ui.js';
-import { C, store, pcName, chatTitle } from './code-api.js';
-import { EFFORT, MODES, modeOf, allowAll, modelLogo, modelName, twin, whoAv, whoName, win, field, sel, pickOne, cancel, col, inp, ib, sm, radio } from './code-ui.js';
+import { ring, menu, closeMenu, listMenu, row, clockDur } from './chat-ui.js';
+import { C, store, pcName } from './code-api.js';
+import { EFFORT, modeOf, allowAll, modelLogo, modelName, twin, whoAv, whoName, win, field, sel, pickOne, cancel, col, inp, ib, sm, MODES } from './code-ui.js';
 import { known, models, find, effortsOf, startEffort, canTeam } from './code-models.js';
 
 const PIC = /^image\/(png|jpeg|webp|gif)$/, DOC = /\.(pptx|docx|xlsx|xls|pdf|txt|md|csv|tsv|json|xml|yaml|yml|toml|ini|log|html|css|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|h|cpp|cs|php|sh|ps1|sql|vue|svelte)$/i;

@@ -117,7 +117,7 @@ const CATALOG = [
   ['Playwright', 'Clicks through a site and tests it', 'npx', '-y @playwright/mcp', []],
   ['A server on the web', 'One with its own address, such as Higgsfield', 'npx', '-y mcp-remote https://example.com/mcp --header Authorization:${AUTH_HEADER}', ['AUTH_HEADER'], { AUTH_HEADER: 'Bearer ' }],
 ];
-export const toolPicture = (name, about = '') => brandLogo(name, 32, false) || tile(topicSvg(topicOf(name, about, 'shapes')));
+const toolPicture = (name, about = '') => brandLogo(name, 32, false) || tile(topicSvg(topicOf(name, about, 'shapes')));
 // what went wrong in one line; the row's menu shows all of it
 const why = e => { const t = String(e || '').split(/\n|(?<=[.!?])\s/)[0].replace(/[.\s]+$/, ''); return t ? t[0].toLowerCase() + t.slice(1, 120) : 'it gave no reason'; };
 const words = args => (args || []).map(a => (/\s/.test(a) ? `"${a}"` : a)).join(' ');

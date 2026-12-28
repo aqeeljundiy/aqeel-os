@@ -6,7 +6,7 @@ import { esc, plural, alone, when, listWords } from '../fmt.js';
 import { btn, two, note, empty, avatar, skLines } from '../ui.js';
 import { listMenu, cssReady } from './chat-ui.js';
 import { C, link } from './code-api.js';
-import { win, field, inp, check, cancel, col, sm, sel, codeAv } from './code-ui.js';
+import { win, field, inp, check, cancel, sm, sel, codeAv } from './code-ui.js';
 import { askCode, diffHtml } from './code-git.js';
 
 const ROLES = { push: 'Can edit', pull: 'Can look' }, ROLE_BTN = { push: 'Can Edit', pull: 'Can Look' };

@@ -4,11 +4,11 @@ import { btn, seg } from '../ui.js';
 import { esc } from '../fmt.js';
 import { win, field, inp } from './code-ui.js';
 
-export const CHART_COLORS = ['#0158cb', '#2f7bff', '#646875', '#0b0c10'];
+const CHART_COLORS = ['#0158cb', '#2f7bff', '#646875', '#0b0c10'];
 export const chartTypes = on => seg('type', [['bar', 'Bars'], ['line', 'Line'], ['pie', 'Pie']], on || 'bar', 'Kind of chart');
 export const num = v => Number(String(v ?? '').replace(/[^\d.-]/g, '')) || 0;
-export const chartText = c => ['Label', ...(c.series || []).map(x => x.name || 'Values')].join('\t') + '\n' + (c.labels || []).map((l, i) => [l, ...(c.series || []).map(x => x.values?.[i] ?? '')].join('\t')).join('\n');
-export function chartFrom(text) { const rows = text.trim().split(/\r?\n/).map(r => r.split(r.includes('\t') ? /\t/ : /[,;]/).map(x => x.trim())), [head, ...body] = rows; return head?.length > 1 && body.length ? { labels: body.map(r => r[0]), series: head.slice(1).map((n, j) => ({ name: n, values: body.map(r => num(r[j + 1])) })) } : null; }
+const chartText = c => ['Label', ...(c.series || []).map(x => x.name || 'Values')].join('\t') + '\n' + (c.labels || []).map((l, i) => [l, ...(c.series || []).map(x => x.values?.[i] ?? '')].join('\t')).join('\n');
+function chartFrom(text) { const rows = text.trim().split(/\r?\n/).map(r => r.split(r.includes('\t') ? /\t/ : /[,;]/).map(x => x.trim())), [head, ...body] = rows; return head?.length > 1 && body.length ? { labels: body.map(r => r[0]), series: head.slice(1).map((n, j) => ({ name: n, values: body.map(r => num(r[j + 1])) })) } : null; }
 
 // a small picture of a chart in the colours of the app (board "data"): bars with their numbers, a line, a ring. big: with more of the labels
 const short = v => (Number.isInteger(v) ? v : Math.round(v * 100) / 100).toLocaleString('en-US');

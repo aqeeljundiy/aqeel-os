@@ -2,12 +2,11 @@
 // AI, one table by model, day, project, account or computer, what is left of the Claude and ChatGPT plans, and the prices the cost is
 // worked out with. Every computer that is on answers for itself (/usage: one line per answer an AI gave); the page adds them up.
 import { icon } from '../icons.js';
-import { esc, big, plural, n0, dm, ago, clock, whenLong, pct, alone } from '../fmt.js';
+import { esc, big, plural, n0, dm, ago, clock, alone } from '../fmt.js';
 import { btn, seg, table, two, meter, note, preCard } from '../ui.js';
 import { brandLogo } from '../cues.js';
 import { box, money, pick, wireMenus, stackChart, wireChart, SERIES, rows } from './system-lib.js';
 import { C, pcName } from './code-api.js';
-import { low } from './code-lists.js';
 import { part, quiet, modelWord, AI } from './code-parts.js';
 
 const COLOUR = { claude: SERIES[0], codex: SERIES[1], gemini: SERIES[2] };

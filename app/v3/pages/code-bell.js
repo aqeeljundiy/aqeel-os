@@ -7,7 +7,7 @@ import { esc, alone, when } from '../fmt.js';
 const KEY = 'aq3-cn-heard', heard = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } };
 const box = (ic, tone) => `<span class="icbox"${tone ? ` data-tone="${tone}"` : ''}>${icon(ic)}</span>`;
 const titleOf = c => alone(String(c.title || '').trim() || 'New chat');
-export const codeId = x => `code|${x.chat}|${x.at}`;
+const codeId = x => `code|${x.chat}|${x.at}`;
 // taken out of the bell on this device; the chat itself stays unread until it is opened
 export function hear(ids) { try { localStorage.setItem(KEY, JSON.stringify([...new Set([...heard(), ...ids])].slice(-200))); } catch (e) { /* private mode */ } }
 

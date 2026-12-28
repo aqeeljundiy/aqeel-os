@@ -5,11 +5,11 @@
 //   #/code/settings?check=1   opens with the check of the computer
 import { icon } from '../icons.js';
 import { esc, plural, listWords, alone } from '../fmt.js';
-import { head, card, two, toggle, sk, preCard, failBox } from '../ui.js';
+import { head, card, two, toggle, preCard, failBox } from '../ui.js';
 import { brandLogo } from '../cues.js';
 import { cssReady, listMenu } from './chat-ui.js';
 import { C, store, desk, silent, pcName } from './code-api.js';
-import { sm, mid, whoAv, modelLogo, modelName, twin, EFFORT, MODES, modeOf, allowAll, offSince, downloads, wireDownloads } from './code-ui.js';
+import { sm, mid, whoAv, modelLogo, modelName, twin, EFFORT, modeOf, allowAll, offSince, downloads, wireDownloads, MODES } from './code-ui.js';
 import { models, known, find, effortsOf, startEffort } from './code-models.js';
 import { actions } from './code-actions.js';
 import { HERE_ONLY, low, nice, hookWords, notesOf, toolServers, helperAgents, hooks, prompts, instructions, memory, secrets, sites } from './code-lists.js';

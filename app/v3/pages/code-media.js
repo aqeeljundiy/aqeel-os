@@ -5,7 +5,7 @@ import { icon } from '../icons.js';
 import { btn, skLines } from '../ui.js';
 import { listMenu, lightbox, copy, clockDur } from './chat-ui.js';
 import { ib, mid, win, col } from './code-ui.js';
-import { base64, pickFiles, inside, isPic, isVideo, saveBlob, PICS } from './code-art-kit.js';
+import { pickFiles, inside, isPic, isVideo, saveBlob, PICS } from './code-art-kit.js';
 import { toolbar } from './code-art-open.js';
 
 const nameOf = p => p.split('/').pop().replace(/\.\w+$/, ''), bare = p => p.replace(/\.[a-z0-9]+$/i, '');

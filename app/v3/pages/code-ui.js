@@ -2,7 +2,7 @@
 // changed, a window with a form, the choices for when Code asks, and the message in the middle of an empty place.
 // The look is aqeelOS's own (aqeelos.css, chat.css); code.css has only what Code adds (cn-*).
 import { icon } from '../icons.js';
-import { esc, plural, alone, when } from '../fmt.js';
+import { esc, plural, when } from '../fmt.js';
 import { btn, two } from '../ui.js';
 import { brandLogo } from '../cues.js';
 import { ring, dialog, listMenu } from './chat-ui.js';
@@ -102,4 +102,3 @@ export async function sendLink(A) {
 }
 // since when a computer is off, in words that fit after its name
 export const offSince = pc => (pc.off ? 'Not open to a browser' : pc.last ? 'Off since ' + String(when(pc.last)).replace(/^Yesterday/, 'yesterday') : 'Off');
-export const sayAlone = alone;
