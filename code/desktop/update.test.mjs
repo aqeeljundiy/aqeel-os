@@ -1,9 +1,9 @@
 // The app puts a new version of itself in place without asking (28 Dec 2026, owner: "Make sure the app can auto update too"). It may
 // never cut off work, words or a call, never try for ever, and always come back. The whole of it on a real Windows and a real Mac is
 // update-e2e.mjs (.github/workflows/desktop-update.yml).
-import test from 'node:test';import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {spawn,spawnSync} from 'node:child_process';
+import test from 'node:test';import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {spawn} from 'node:child_process';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync} from 'node:fs';import os from 'node:os';import path from 'node:path';
-const {T,step,winBack,macApp,macSwap}=createRequire(import.meta.url)('./update.cjs');
+const {T,step,macApp,macSwap}=createRequire(import.meta.url)('./update.cjs');
 const now=1e12,H=3600e3,S={page:true,busy:false,shown:false,idle:0,tabs:[],downloads:0,tries:0,since:now-H,asked:0,now};
 
 test('it installs by itself when the window is away, or nobody touched the computer for a while',()=>{
@@ -36,12 +36,15 @@ test('the Mac swap waits for the app to end, puts the new one in place, or the o
  const c=await go('c',{neu:false,hidden:false});assert.equal(c.v,'old','nothing to put there: the old app is back');assert.equal(c.out,'APP|')}
  finally{rmSync(d,{recursive:true,force:true})}});
 
-// the real PowerShell line, with a small program in the place of the app
+// started as the app starts it, by a program that ends right after: the first version was only tried from one that stayed, and on a real
+// Windows the app never came back. A small program is in the place of the app
 test('on Windows the app is opened again after the installer, also when that failed, and hidden when it was hidden',{skip:process.platform!=='win32'},async()=>{
- const d=mkdtempSync(path.join(os.tmpdir(),'aq back '));try{const app=path.join(d,"the app's.cmd"),out=path.join(d,'out.txt');writeFileSync(app,'@echo came %1> "%~dp0out.txt"\r\n');
- for(const hidden of [true,false]){rmSync(out,{force:true});const setup=spawn(process.execPath,['-e','setTimeout(()=>process.exit(1),1500)']),t=Date.now(),b=winBack({pid:setup.pid,app,hidden});
-  assert.equal(spawnSync(b.cmd,b.args,{env:{...process.env,...b.env},windowsHide:true}).status,0);assert.ok(Date.now()-t>=1200,'only after the installer has ended');
-  for(let i=0;i<40&&!existsSync(out);i++)await new Promise(r=>setTimeout(r,100));assert.equal(readFileSync(out,'utf8').trim(),hidden?'came --background':'came')}}
+ const d=mkdtempSync(path.join(os.tmpdir(),'aq back ')),mod=JSON.stringify(path.resolve(import.meta.dirname,'update.cjs'));
+ try{await Promise.all([true,false].map(async hidden=>{const w=path.join(d,String(hidden)),app=path.join(w,"the app's.cmd"),out=path.join(w,'out.txt');mkdirSync(w);writeFileSync(app,'@echo came %1> "%~dp0out.txt"\r\n');
+  const setup=spawn(process.execPath,['-e','setTimeout(()=>process.exit(1),4000)']),t=Date.now();
+  const me=spawn(process.execPath,['-e',`const u=require(${mod});u.launch(u.winBack(${JSON.stringify({pid:setup.pid,app,hidden})})).then(()=>process.exit(0),()=>process.exit(1))`]);
+  assert.equal(await new Promise(r=>me.on('exit',r)),0);assert.ok(Date.now()-t<3500&&!existsSync(out),'the app has ended, the installer still runs');
+  for(let i=0;i<150&&!existsSync(out);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,200));assert.equal(readFileSync(out,'utf8').trim(),hidden?'came --background':'came')}))}
  finally{rmSync(d,{recursive:true,force:true})}});
 
 test('main.cjs: the download is checked again right before it runs, the packaged app holds update.cjs, and the menus can ask for it',()=>{
