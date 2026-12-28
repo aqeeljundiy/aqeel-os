@@ -26,9 +26,11 @@ export function createFromBrowser({root,store,agents,aqeelos,appUrl,token,os=pro
  // one relayed request: {status, json} or {status, type, b64, seq}
  async function job(j){if(!await on())return {status:403,json:{error:'Using this computer from a browser is turned off on it.'}};
   const method=j.body===undefined||j.body===null?'GET':'POST';if(!relayAllows(method,j.route))return {status:403,json:{error:'That works only on the computer itself.'}};
+  // from here on the address as it was checked: '/./project' would pass the list as '/project' and miss the rule below
+  const u=new URL(j.route,'http://x'),route=u.pathname+u.search;
   // a new project always goes to this computer's own projects folder: a page elsewhere cannot name a folder here
-  if(method==='POST'&&/^\/api\/workspace\/project(\?|$)/.test(j.route)&&j.body&&typeof j.body==='object')delete j.body.place;
-  const r=await own(method,j.route,method==='POST'?j.body:undefined),type=r.headers.get('content-type')||'';
+  if(method==='POST'&&u.pathname===W+'/project'&&j.body&&typeof j.body==='object')delete j.body.place;
+  const r=await own(method,route,method==='POST'?j.body:undefined),type=r.headers.get('content-type')||'';
   if(/^application\/json/.test(type))return {status:r.status,json:await r.json().catch(()=>({}))};
   const b=Buffer.from(await r.arrayBuffer());if(b.length>12e6)return {status:413,json:{error:'This file is too big to open from another computer. Open it on the computer itself.'}};
   return {status:r.status,type,b64:b.toString('base64'),seq:Number(r.headers.get('x-frame-seq'))||0,name:r.headers.get('content-disposition')||''}}

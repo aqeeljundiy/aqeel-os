@@ -25,6 +25,8 @@ test('a change is copied, a waiting message starts once, and the switch deletes 
   assert.deepEqual(asked.map(a=>a[1]),['/api/workspace/chat','/api/workspace/agent']);assert.equal(asked[1][2].chatId,'new');assert.equal(asked[1][2].prompt,'Do it');assert.equal(asked[1][3],'T');
   await fb.sync();assert.equal(asked.length,2,'the same waiting message never starts twice');assert.ok(calls.filter(c=>c[0]==='sync').at(-1)[1].answered.some(a=>a.id==='w1'&&a.ok));
   assert.equal((await fb.job({route:'/api/workspace/list'})).status,200);assert.equal((await fb.job({route:'/api/workspace/secrets'})).status,403);
+  // a browser never says where a new project goes, however the address is written
+  for(const route of ['/api/workspace/project','/api/workspace/./project','/api/workspace/x/../project?a=1']){await fb.job({route,body:{name:'New',place:'/somewhere/else'}});const [,url,body]=asked.at(-1);assert.equal(url.split('?')[0],'/api/workspace/project');assert.deepEqual(body,{name:'New'},route)}
   waiting=[];assert.deepEqual(await fb.set(false),{on:false});assert.deepEqual(calls.at(-1),['sync',{off:true}]);assert.equal((await fb.job({route:'/api/workspace/list'})).status,403);
   assert.equal(JSON.parse(await readFile(path.join(root,'data','from-browser.json'),'utf8')).on,false)}
  finally{srv.close();await rm(root,{recursive:true,force:true})}});
