@@ -2512,7 +2512,7 @@ const server=createServer(async(req,res)=>{
   if(p==='/backlog/board.js')return validCookie(req)?serveFile(res,'backlog/board.js'):send(res,401,'Sign in first.');
   if(p==='/data/development.json')return validCookie(req)?serveFile(res,'data/development.json'):send(res,401,{error:'Sign in first.'});
   if(req.method==='GET'||req.method==='HEAD'){
-   const html=await v3For(p,BUILD)??appPage(await readFile(path.join(root,'app','index.html'),'utf8'),p,BUILD);
+   const html=await v3For(p,BUILD,undefined,await brand.page().catch(()=>null))??appPage(await readFile(path.join(root,'app','index.html'),'utf8'),p,BUILD);
    res.writeHead(200,{'content-type':types['.html'],'cache-control':'no-store',...security});return res.end(req.method==='HEAD'?undefined:html)}
   send(res,404,'Not found');
  }catch(e){console.error(e);if(!res.headersSent)send(res,500,{error:'Server error'})}

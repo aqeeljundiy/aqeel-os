@@ -23,7 +23,10 @@ export const appPage=(page,p,BUILD)=>(isV1(p)?page:v2Html(page)).replace(/(\.(?:
 // function it has is in the new one, and /v2 and /v1 keep opening what they always did.
 export const isOld=p=>/^\/(old|v2|v1)\/?$/.test(p);
 // the new design's page (app/v3/index.html), or null for the old addresses, which get appPage
-export const v3For=async(p,BUILD,file=new URL('./v3/index.html',import.meta.url))=>isOld(p)?null:v3Page(await readFile(file,'utf8'),BUILD);
+// brand: this install's own name and mark (brand.mjs page()), null for an install that has none, whose page stays byte for byte the same
+export const v3For=async(p,BUILD,file=new URL('./v3/index.html',import.meta.url),brand=null)=>isOld(p)?null:branded(v3Page(await readFile(file,'utf8'),BUILD),brand);
+const at=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const branded=(page,b)=>b?page.replace(/aqeelOS/g,()=>at(b.name)).replace('<meta charset="utf-8">',m=>m+`<meta name="aq-brand" content="${at(JSON.stringify(b))}">`):page;
 // 21 Dec 2026: the build goes in the PATH, not a ?v= on the first file only. Cloudflare keeps every .js for 4 hours (it turns the
 // box's no-cache into max-age=14400), and app.js imports its pages by relative address: with ?v= on app.js alone, round 5's app.js
 // ran with round 4's chat.js. Under /app/v3/_b/BUILD/ every relative import carries the build, so a deploy can never mix versions.
