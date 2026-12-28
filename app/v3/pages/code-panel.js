@@ -69,7 +69,7 @@ async function show(tab) {
   head(); if (!P.pc.on) { off(); return null; } P.el.querySelector('.cn-offp')?.remove();
   let t = inst.get(tab); const fresh = !t;
   if (!t) {
-    const el = document.createElement('div'); el.className = 'cn-pane'; el.innerHTML = '<div class="cn-tools"></div><div class="cn-body"></div>'; panes().append(el); inst.set(tab, t = { el, api: null });
+    const el = document.createElement('div'); el.className = 'cn-pane'; el.dataset.tab = tab; el.innerHTML = '<div class="cn-tools"></div><div class="cn-body"></div>'; panes().append(el); inst.set(tab, t = { el, api: null });
     t.ready = TABS.find(x => x[0] === tab)[3]().then(f => { if (inst.get(tab) === t) return (t.api = f(ctx, el.children[0], el.children[1])); }).catch(e => { console.error(e); inst.delete(tab); el.children[1].innerHTML = mid('warn', 'This did not open', 'aqeelOS was updated while it was open, or the connection broke. Press the tab again.', '', 'neg'); });
   }
   for (const [k, x] of inst) x.el.hidden = k !== tab;

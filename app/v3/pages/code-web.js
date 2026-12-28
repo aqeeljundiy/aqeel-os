@@ -163,9 +163,11 @@ export function webTab(ctx, tools, body) {
   // ---------- the address ----------
   addr.addEventListener('focus', () => { addr.value = blank(st.url) ? '' : st.url; addr.select(); }); addr.addEventListener('blur', draw);
   addr.addEventListener('keydown', async e => {
-    if (e.key === 'Escape') { e.stopPropagation(); addr.blur(); } if (e.key !== 'Enter') return; const v = addr.value.trim(); addr.blur(); if (!v) return; if (v === ctx.p.name) return goHome();
-    busy = '1'; draw(); await visit(v); busy = ''; draw();
+    if (e.key === 'Escape') { e.stopPropagation(); addr.blur(); } if (e.key !== 'Enter') return; const v = addr.value.trim(); addr.blur(); to(v);
   });
+  async function to(v) { if (!v) return; if (v === ctx.p.name) return goHome(); busy = '1'; draw(); await visit(v); busy = ''; draw(); }
+  // a phone has no room for the address: it is asked in a small window
+  const ask = async () => to(((await A.prompt({ title: 'Go to an address', label: 'Search or write an address', value: blank(st.url) || isHome(st.url) ? '' : st.url, yes: 'Go' })) || '').trim());
 
   // ---------- the menus ----------
   function tabsMenu(b) {
@@ -174,7 +176,7 @@ export function webTab(ctx, tools, body) {
       let from = '';
       el.addEventListener('click', async e => {
         const s = e.target.closest('[data-shut]'), o = e.target.closest('[data-open]');
-        if (e.target.closest('[data-new]')) { close(); await call('tab', {}); addr.focus(); } else if (s) { const i = l.findIndex(t => t.id === s.dataset.shut); l.splice(i, 1); el.querySelector('[data-l]').innerHTML = rows(); await call('tab', { id: s.dataset.shut, close: true }); if (!l.length) close(); } else if (o) { close(); if (o.dataset.open !== st.tab) call('tab', { id: o.dataset.open }); }
+        if (e.target.closest('[data-new]')) { close(); await call('tab', {}); ctx.phone ? ask() : addr.focus(); } else if (s) { const i = l.findIndex(t => t.id === s.dataset.shut); l.splice(i, 1); el.querySelector('[data-l]').innerHTML = rows(); await call('tab', { id: s.dataset.shut, close: true }); if (!l.length) close(); } else if (o) { close(); if (o.dataset.open !== st.tab) call('tab', { id: o.dataset.open }); }
       });
       el.addEventListener('dragstart', e => { from = e.target.closest?.('[data-t]')?.dataset.t || ''; }); el.addEventListener('dragover', e => { if (from) e.preventDefault(); });
       el.addEventListener('drop', e => { const to = e.target.closest('[data-t]')?.dataset.t; if (!to || !from || to === from) return; e.preventDefault(); const x = l.splice(l.findIndex(t => t.id === from), 1)[0]; l.splice(l.findIndex(t => t.id === to), 0, x); hist = l.map(t => t.id); el.querySelector('[data-l]').innerHTML = rows(); });
@@ -199,7 +201,7 @@ export function webTab(ctx, tools, body) {
   }
   function more(b) {
     const u = st.url || '', bad = st.errors || [], n = (st.guard?.sites || []).length, here = !blank(u), local = isHome(u) || /^(localhost|127\.)/.test(hostOf(u));
-    listMenu(b, [{ label: 'Take a Picture', icon: 'image', disabled: !here, run: picture }, { label: 'Open in Your Browser', icon: 'external', disabled: !here || (local && !ctx.pc.here), run: () => open(u, '_blank', 'noopener') }, { label: 'Copy the Address', icon: 'copy', disabled: !here, run: () => copy(A, u, 'Address copied') }, { label: 'Forward', icon: 'forward', disabled: !here, run: () => call('forward', {}) }, '-',
+    listMenu(b, [...(ctx.phone ? [{ label: 'Go to an Address', icon: 'globe', sub: here ? nameOf(u) : '', run: ask }, { label: 'Open Tabs', icon: 'layers', note: String((st.tabs || []).length || 1), more: true, run: () => tabsMenu(b) }, { label: 'Page Size', icon: 'phone2', note: (SIZES.find(x => x[0] === pref()) || [0, 'Your own'])[1], more: true, run: () => sizeMenu(b) }, { label: 'Back', icon: 'back', disabled: !here, run: () => call('back', {}) }, { label: 'Forward', icon: 'forward', disabled: !here, run: () => call('forward', {}) }, '-'] : []), { label: 'Take a Picture', icon: 'image', disabled: !here, run: picture }, { label: 'Open in Your Browser', icon: 'external', disabled: !here || (local && !ctx.pc.here), run: () => open(u, '_blank', 'noopener') }, { label: 'Copy the Address', icon: 'copy', disabled: !here, run: () => copy(A, u, 'Address copied') }, ...(ctx.phone ? [] : [{ label: 'Forward', icon: 'forward', disabled: !here, run: () => call('forward', {}) }]), '-',
       ...(bad.length ? [{ label: `Send ${plural(bad.length, 'Error')} to Code`, icon: 'warn', run: () => ctx.tell('The preview shows these errors. Please find the cause and fix them:\n' + bad.map(x => `- [${x.kind}] ${x.text}${x.where ? ` (${x.where})` : ''}`).join('\n')) }] : []),
       ...(node() ? [{ label: 'Open the Dev Server', icon: 'terminal', run: () => ctx.open('terminal', 'dev') }, { label: 'Start the Site Again', icon: 'refresh', run: async () => { await server('stop'); await server('start'); } }] : [{ label: 'Open ' + ctx.p.name, icon: 'laptop', on: isHome(u), run: goHome }]), '-',
       { label: 'Sites It May Open', icon: 'lock', note: n ? String(n) : '', run: sites }, { label: 'Clear What the Site Saved', icon: 'trash', disabled: !here, run: async () => { if (await A.confirm({ title: `Clear what ${nameOf(u)} saved?`, body: 'You are signed out of it in this browser and it forgets what you did there. Your files stay.', yes: 'Clear It', no: 'Cancel', danger: true })) { await call('clear', {}); A.toast('Cleared'); } } }], { width: 280, alignLeft: false, label: 'More for this page' });

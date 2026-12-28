@@ -42,7 +42,7 @@ export function filesTab(ctx, tools, body) {
   }
   const fold = p => { open.has(p) ? open.delete(p) : open.add(p); store.set('aq3-cn-tree:' + id, [...open].slice(-200)); drawTree(p); };
   const load = async () => {
-    try { const [f, w] = await Promise.all([ctx.api('/files?projectId=' + id), ctx.work()]); if (gone) return; files = (f.files || []).map(x => x.path || x); edited = new Map(w.map(x => [x.path, x.before == null ? 'New' : 'Edited'])); drawTree(); if (!at && !ctx.phone && q === null) { const first = [...edited.keys()].find(x => files.includes(x)) || files.find(x => /^(index\.html|readme\.md)$/i.test(x)) || files.find(x => !x.includes('/')); if (first) openFile(first, { quiet: true }); else paintMain(); } } catch (e) { if (!files && !gone) list.innerHTML = `<p class="cn-nop">${esc(e.message)}</p>`; }
+    try { const wk = ctx.work(); wk.catch(() => {}); const f = await ctx.api('/files?projectId=' + id); if (gone) return; files = (f.files || []).map(x => x.path || x); drawTree(); const w = await wk.catch(() => []); if (gone) return; edited = new Map(w.map(x => [x.path, x.before == null ? 'New' : 'Edited'])); drawTree(); if (!at && !ctx.phone && q === null) { const first = [...edited.keys()].find(x => files.includes(x)) || files.find(x => /^(index\.html|readme\.md)$/i.test(x)) || files.find(x => !x.includes('/')); if (first) openFile(first, { quiet: true }); else paintMain(); } } catch (e) { if (!files && !gone) list.innerHTML = `<p class="cn-nop">${esc(e.message)}</p>`; }
   };
 
   // ---------- one file ----------
