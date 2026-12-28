@@ -13,7 +13,7 @@ import {homedir} from 'node:os';
 export const BILI_VERSION='0.1.213';
 export const BILI_NAME='billion-context';
 const RETRY_MS=60*60e3;
-export const FOLD_AT=90000;   // tokens of history before the proxy asks the model to fold (below the engine's own 100k, app/efficiency.mjs; was 180k under 200k until 14 Nov 2026)
+export const FOLD_AT=180000;   // tokens of history before the proxy asks the model to fold (below the engine's own 200k, app/efficiency.mjs; 90k under 100k from 14 Nov to 28 Dec 2026)
 
 // Our one edit to the plugin as it is copied (21 Nov 2026): its health probe waited 2 s. Under load (Elkiya, load 58 on
 // 12 cores at 12:17 UTC) a live proxy missed it three times in 90 s, every agent declared it gone and started its own, 30

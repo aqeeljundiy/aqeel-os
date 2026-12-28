@@ -16,6 +16,7 @@ import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {readFile,realpath,stat} from 'node:fs/promises';
 import {homeOf,python as enginePython,readConfig as readCfg,pick as pickKey} from './agentops.mjs';
+import {DEFAULTS} from './efficiency.mjs';
 
 const PIC_NAME=/^img_[0-9a-f]{6,64}\.(jpe?g|png|webp|gif)$/i;
 const PIC_DIR=/^[0-9a-f]{64}$/,PIC_COPY=/^\w[\w.-]{0,150}\.(jpe?g|png|webp|gif)$/i;
@@ -123,7 +124,7 @@ export function createChatExtras({LIVE=new Map(),secretAsks=new Map(),browserAsk
   if(req.method==='GET'&&p==='/ui/chat/fill'){const sid=String(q.get('sid')||'');
    if(!await isAgent(a)||!SID.test(sid)||!mayChat(u,a,sid))return send(res,403,{error:'Not your chat.'}),true;
    const r=await run(READ_PY,[path.join(homeOf(a),'state.db'),sid,'']);if(!r)return send(res,404,{error:'No such chat.'}),true;
-   const c=await readConfig(a).catch(()=>null),limit=Number(c&&pick(c,'compression.threshold_tokens'))||100000;
+   const c=await readConfig(a).catch(()=>null),limit=Number(c&&pick(c,'compression.threshold_tokens'))||DEFAULTS['compression.threshold_tokens'];
    // about 4 characters a token: an estimate, so the page says "about"
    return send(res,200,{tokens:Math.round(r.chars/4),tools:Math.round(r.tools/4),limit}),true}
   if(req.method==='POST'&&p==='/ui/chat/rewind'){let b={};try{b=JSON.parse(await readBody(req,65536)||'{}')}catch{}
