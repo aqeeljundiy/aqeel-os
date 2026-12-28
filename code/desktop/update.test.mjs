@@ -3,7 +3,7 @@
 // update-e2e.mjs (.github/workflows/desktop-update.yml).
 import test from 'node:test';import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {spawn} from 'node:child_process';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync} from 'node:fs';import os from 'node:os';import path from 'node:path';
-const {T,step,macApp,macSwap}=createRequire(import.meta.url)('./update.cjs');
+const {T,step,tidy,macApp,macSwap}=createRequire(import.meta.url)('./update.cjs');
 const now=1e12,H=3600e3,S={page:true,busy:false,shown:false,idle:0,tabs:[],downloads:0,tries:0,since:now-H,asked:0,now};
 
 test('it installs by itself when the window is away, or nobody touched the computer for a while',()=>{
@@ -57,3 +57,12 @@ test('main.cjs: the download is checked again right before it runs, the packaged
 test('Code says whether it works: /api/status answers it, with runs, jobs from aqeelOS and its own update counted',()=>{const src=f=>readFileSync(new URL('../'+f,import.meta.url),'utf8');
  assert.match(src('server.mjs'),/url\.pathname==='\/api\/status'\)return send\(200,\{online:[^}]*?,busy:aqeelos\.busy\(\)/);assert.match(src('aqeelos.mjs'),/busy:\(\)=>Boolean\(busyNow\(\)\|\|working\|\|updating\)/);
  assert.match(src('aqeelos.mjs'),/working\+\+;try\{out=await work\(job\)\}catch\(e\)\{[^}]*\}\}finally\{working--\}/)});
+test('the files of a finished update go, also when the computer still holds them; the update is forgotten only then',async()=>{const waits=[0,5,5];
+ const go=async(fails,o={})=>{let tried=0,done=0;const why=await tidy({dir:'x',waits,still:()=>true,done:()=>done++,remove:()=>{if(++tried<=fails)throw new Error('EBUSY')},...o});return [tried,done,why]};
+ assert.deepEqual(await go(0),[1,1,'']);assert.deepEqual(await go(2),[3,1,''],'a later try');
+ assert.deepEqual(await go(9),[3,0,'EBUSY'],'not forgotten: the next start tries again');
+ let asked=0;assert.deepEqual(await go(9,{still:()=>++asked<2}),[1,0,''],'a newer update is being put there now: never deleted')});
+// the real thing: Windows does not delete a program that runs
+test('Windows: an installer that is still closing',{skip:process.platform!=='win32'},async()=>{const dir=mkdtempSync(path.join(os.tmpdir(),'aq-tidy-')),exe=path.join(dir,'setup.exe');
+ writeFileSync(exe,readFileSync(path.join(process.env.SystemRoot,'System32','PING.EXE')));const p=spawn(exe,['-n','3','127.0.0.1'],{stdio:'ignore'});await new Promise(r=>p.once('spawn',r));
+ let tried=0;assert.equal(await tidy({dir,waits:[0,...Array(20).fill(500)],still:()=>++tried,done:()=>assert.ok(!existsSync(dir))}),'');assert.ok(tried>1,'the first try cannot work');assert.ok(!existsSync(dir))});

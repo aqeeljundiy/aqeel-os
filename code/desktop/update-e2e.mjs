@@ -42,7 +42,7 @@ try{
  quiet=true;await until('the new version to come back by itself',()=>seen.includes(V),180);say('the new version came back');
  assert.equal(version(),V);assert.ok(lines().some(l=>l.includes('--background')),'it was hidden, so it comes back hidden: '+lines().join(' | '));
  await until('Code to be the new one too',()=>read('code/.app-version').trim()===V,120);
- await until('the updates folder to be cleared',()=>!existsSync(path.join(profile,'updates'))&&!('update' in JSON.parse(read('settings.json')||'{"update":1}')),60);
+ await until('the updates folder to be cleared',()=>!existsSync(path.join(profile,'updates'))&&!('update' in JSON.parse(read('settings.json')||'{"update":1}')),120);   // longer than all tries of tidy (update.cjs)
  assert.equal(sent,1,'downloaded once');assert.equal(refused,0);say('all good: '+had+' became '+V+' by itself')}
 catch(e){console.error('seen',seen,'sent',sent,'refused',refused,'version',version(),'\n'+lines().join('\n')+'\nsettings '+read('settings.json'));console.error(e);process.exitCode=1}
 finally{srv.closeAllConnections();srv.close();for(const _ of [1,2])try{if(MAC)execFileSync('pkill',['-f',exe]);else execFileSync('taskkill',['/F','/IM','aqeelOS.exe'])}catch{}setTimeout(()=>process.exit(),2000)}
