@@ -9,10 +9,10 @@ import { head, card, two, toggle, sk, preCard, failBox } from '../ui.js';
 import { brandLogo } from '../cues.js';
 import { cssReady, listMenu } from './chat-ui.js';
 import { C, store, desk, silent, pcName } from './code-api.js';
-import { sm, mid, whoAv, modelLogo, modelName, EFFORT, MODES, modeOf, allowAll, offSince, downloads, wireDownloads } from './code-ui.js';
+import { sm, mid, whoAv, modelLogo, modelName, twin, EFFORT, MODES, modeOf, allowAll, offSince, downloads, wireDownloads } from './code-ui.js';
 import { models, known, find, effortsOf, startEffort } from './code-models.js';
 import { actions } from './code-actions.js';
-import { HERE_ONLY, low, nice, twin, hookWords, notesOf, toolServers, helperAgents, hooks, prompts, instructions, memory, secrets, sites } from './code-lists.js';
+import { HERE_ONLY, low, nice, hookWords, notesOf, toolServers, helperAgents, hooks, prompts, instructions, memory, secrets, sites } from './code-lists.js';
 import { github, aiAccounts, aiState, dokploy, hostOf, check, lastCheck, checkedAt, thisPc, otherPc, placeOf } from './code-accounts.js';
 
 const HEAD = { ask: 'Code asks you before it runs a command', auto: 'Code asks you before a risky command', plan: 'Code writes a plan before it changes anything', full: 'Code works without asking you' };

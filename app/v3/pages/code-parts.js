@@ -12,9 +12,9 @@ import { md } from '../md.js';
 import { friendly, nameWithSlug, drawerOf } from './abilities-kit.js';
 import { copy, cssReady } from './chat-ui.js';
 import { C, store, pcName, link, desk, silent } from './code-api.js';
-import { modelName, EFFORT, offSince } from './code-ui.js';
+import { modelName, twin, EFFORT, offSince } from './code-ui.js';
 import { models, known, effortsOf, canTeam } from './code-models.js';
-import { low, twin, addBundle } from './code-lists.js';
+import { low, addBundle } from './code-lists.js';
 
 export const AI = { claude: 'Claude', codex: 'ChatGPT', gemini: 'Gemini' };
 // a model id in the words people use: claude-opus-5-6 is Opus 5.6, gpt-6-sol is GPT 6 Sol

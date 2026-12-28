@@ -9,16 +9,9 @@ import { brandLogo } from '../cues.js';
 import { topicOf, topicSvg } from '../pictures.js';
 import { listMenu, closeMenu, copy, cssReady } from './chat-ui.js';
 import { C, pcName } from './code-api.js';
-import { ib, sm, field, inp, area, radio, sel, col, win, mid, pickOne, modelName } from './code-ui.js';
+import { ib, sm, field, inp, area, radio, sel, col, win, mid, pickOne } from './code-ui.js';
 
 export const HERE_ONLY = 'Only on the computer itself';
-// two models with one name (one model from two accounts, or in two sizes): the words that tell them apart. The message box says the same
-export const twin = (m, l) => {
-  if (!m.id && l.length > 1) return 'The usual one';
-  if (l.filter(x => modelName(x.name) === modelName(m.name)).length < 2) return '';
-  const from = String(m.id).split('::');
-  return String(m.name).split(' \u00b7 ').slice(1).join(', ') || (from.length > 1 ? from[0].replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()) : '');
-};
 export const low = pc => pcName(pc).replace(/^This/, 'this');   // "This PC" inside a sentence
 export const tile = p => `<span class="cn-tile">${p[0] === '<' ? p : icon(p)}</span>`;
 export const closeB = btn('Close', { kind: 'ghost', attrs: 'data-no' }), backB = btn('Cancel', { kind: 'ghost', attrs: 'data-w="back"' });

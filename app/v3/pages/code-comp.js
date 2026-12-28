@@ -6,7 +6,7 @@ import { esc, alone } from '../fmt.js';
 import { btn } from '../ui.js';
 import { ring, menu, closeMenu, listMenu, row, clockDur, kindWord } from './chat-ui.js';
 import { C, store, pcName, chatTitle } from './code-api.js';
-import { EFFORT, MODES, modeOf, allowAll, modelLogo, modelName, whoAv, whoName, win, field, sel, pickOne, cancel, col, inp, ib, sm, radio } from './code-ui.js';
+import { EFFORT, MODES, modeOf, allowAll, modelLogo, modelName, twin, whoAv, whoName, win, field, sel, pickOne, cancel, col, inp, ib, sm, radio } from './code-ui.js';
 import { known, models, find, effortsOf, startEffort, canTeam } from './code-models.js';
 
 const PIC = /^image\/(png|jpeg|webp|gif)$/, DOC = /\.(pptx|docx|xlsx|xls|pdf|txt|md|csv|tsv|json|xml|yaml|yml|toml|ini|log|html|css|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|h|cpp|cs|php|sh|ps1|sql|vue|svelte)$/i;
@@ -193,8 +193,6 @@ export function codeComposer(A, o) {
         };
       } });
   }
-  // two models with one name (the same one from two accounts, or in two sizes) say which is which
-  const twin = (k, l) => { if (!k.id && l.length > 1) return 'The usual one'; if (l.filter(x => modelName(x.name) === modelName(k.name)).length < 2) return ''; const more = String(k.name).split(' · ').slice(1).join(', '), from = String(k.id).split('::'); return more || (from.length > 1 ? from[0].replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()) : ''); };
   function modelMenu(b) {
     if (!b) return; if (multi() !== 'single') return crewWin(multi());
     let q = '', all = false, set = null;

@@ -61,7 +61,7 @@ export async function render(A, r, el) {
   // ---------- the list ----------
   const open = () => store.get('aq3-cn-open', null);
   const isOpen = (p, i) => { const o = open(); return o?.[p.id] != null ? !!o[p.id] : p.id === a0 || (!a0 && i === 0 && !o); };
-  const byPin = (a, b) => (!!b.pinned - !!a.pinned) || (b.at || 0) - (a.at || 0);
+  const last = c => (c.n || !c.temporary ? c.at || 0 : Infinity), byPin = (a, b) => (!!b.pinned - !!a.pinned) || (last(a) === last(b) ? 0 : last(b) - last(a));
   const chatRow = (p, c, day) => {
     const st = c.busy === 'waiting' ? 'you' : c.busy ? 'run' : '', on = p.id === a0 && c.id === a1, unread = c.unread && !on;
     if (renaming === c.id) return `<div class="cx-ren" data-c="${esc(c.id)}" data-p="${esc(p.id)}"><input class="input" value="${esc(chatTitle(c))}" aria-label="New name for this chat" spellcheck="false" maxlength="120"><small>Enter saves, Esc cancels</small></div>`;
@@ -162,6 +162,9 @@ export async function render(A, r, el) {
       S.last[w.pc.id] = w.p.id; panel.point(A, X, w.pc, w.p, w.c, () => { barDrawn = ''; drawBar(); }, () => chat);
       const key = w.p.id + '|' + (a1 || 'new'); if (chatKey === key) { chat.known(w); return; }
       chat?.leave(); chatKey = key; host.innerHTML = '';
+      // a temporary chat is gone once another chat is opened, unless Code still works in it
+      const t = S.temp; S.temp = w.c?.temporary ? { pc: w.pc, p: w.p.id, id: w.c.id } : null;
+      if (t && t.id !== w.c?.id && !C.project(t.p)?.p.chats.find(x => x.id === t.id)?.busy) C.api(t.pc, '/chat/delete', { projectId: t.p, chatId: t.id }).then(() => C.refresh()).catch(() => {});
       chat = openThread(A, r, host, X, w, { started: (id, text) => { S.last[w.pc.id] = w.p.id; history.replaceState(null, '', link(A, w.p.id, id)); A.redraw(); }, state: () => drawList() });
       return;
     }

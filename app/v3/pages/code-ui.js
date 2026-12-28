@@ -30,6 +30,13 @@ export const modelName = n => String(n || '').replace(/ · New\b/, '').replace(/
   .replace(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/, (x, a, b, c) => a[0].toUpperCase() + a.slice(1) + ' ' + b + (c ? '.' + c : ''))
   // gpt-6-sol reads GPT 6 Sol, gemini-3.8-flash reads Gemini 3.8 Flash
   .replace(/^(gpt|gemini)-\d[\w.-]*$/, x => x.split('-').map(w => (w === 'gpt' ? 'GPT' : w[0].toUpperCase() + w.slice(1))).join(' ')).trim() || 'Default model';
+// two models with one name (one model from two accounts, or in two sizes): the words that tell them apart. The message box says the same
+export const twin = (m, l) => {
+  if (!m.id && l.length > 1) return 'The usual one';
+  if (l.filter(x => modelName(x.name) === modelName(m.name)).length < 2) return '';
+  const from = String(m.id).split('::');
+  return String(m.name).split(' \u00b7 ').slice(1).join(', ') || (from.length > 1 ? from[0].replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()) : '');
+};
 export const EFFORT = { none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra' };
 
 // ---------- when Code asks (the computer's own four permission modes) ----------

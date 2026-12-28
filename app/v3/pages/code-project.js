@@ -6,7 +6,7 @@ import { esc, plural, alone, when, listWords } from '../fmt.js';
 import { btn, two, note, empty, toggle, avatar, preMark, seg, table, failBox, head, setHead } from '../ui.js';
 import { listMenu, ring, cssReady } from './chat-ui.js';
 import { C, store, pcName, link, busyIn, chatTitle } from './code-api.js';
-import { ib, sm, win, area, check, cancel, col, whoAv, whoName, modelLogo, modelName, EFFORT, MODES, modeOf, allowAll, saveAs, slug, offSince } from './code-ui.js';
+import { ib, sm, win, area, check, cancel, col, whoAv, whoName, modelLogo, modelName, twin, EFFORT, MODES, modeOf, allowAll, saveAs, slug, offSince } from './code-ui.js';
 import { explorer } from './code-actions.js';
 import { models, known, find, effortsOf, startEffort } from './code-models.js';
 import { GH, askCode, gitMenu, branchMenu, prCard, putThere, push as pushGit, pull as pullGit, getNew, accounts } from './code-git.js';
@@ -105,8 +105,6 @@ export function projectPage(A, r, el, X) {
       + k.files.map(f => row('doc', f.slice(10), 'Code reads it when it needs it', ib('x', `Remove ${f.slice(10)}`, '', `data-g="delfile" data-f="${esc(f)}"`))).join('') + row('note', 'Memory of this project', n ? plural(n, 'note') : 'Code writes here what it should remember', act(n ? 'Edit' : 'Write', 'memory')));
   };
   // how a new chat starts. An older version of Code keeps "model|how long it thinks" in one word, and so does this page
-  // two models with one name say which is which, as in the message box
-  const twin = (x, l) => { if (!x.id && l.length > 1) return 'The usual one'; if (l.filter(y => modelName(y.name) === modelName(x.name)).length < 2) return ''; const more = String(x.name).split(' \u00b7 ').slice(1).join(', '), from = String(x.id).split('::'); return more || (from.length > 1 ? from[0].replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()) : ''); };
   const start = () => { const s = p().settings || {}, [mid = '', eff = ''] = String(s.model || '').split('|'), l = known(pc(), s.agent || ''), m = s.provider ? find(l, { provider: s.provider, model: mid }) : null; return { s, mid, eff, l, m }; };
   const begin = () => {
     const { s, mid, eff, m } = start(), off = pc().on ? '' : 'The computer is off', ag = s.agent && A.ids[s.agent] ? s.agent : '', md = MODES.find(x => x.id === s.mode), tl = Array.isArray(S.tools) ? S.tools : null, use = tl && Array.isArray(s.tools) ? tl.filter(t => s.tools.includes(t.name)) : tl;

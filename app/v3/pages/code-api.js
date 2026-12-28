@@ -33,6 +33,7 @@ export const C = {
   async api(pc, route, body, o = {}) {
     const full = route.startsWith('/api/') ? route : W + route;
     const x = pc.here ? await direct(full, body, o) : await relay(pc, full, body, o);
+    if (body !== undefined && CHANGES.test(full)) told.set(pc.id, { ...told.get(pc.id), from: Date.now(), dirty: true });
     if (o.raw) return x;
     if (x.bytes) return x;
     return x.json;
@@ -100,10 +101,19 @@ async function relay(pc, route, body, { signal } = {}) {
 
 // ---------- the list: this computer every few seconds, the others every 15 s (aqeelOS knows a change within seconds)
 let over = null, live = null, asking = null;
+// after a change made here, the list is read from that computer itself: the copy in aqeelOS follows some seconds later
+const told = new Map(), CHANGES = /^\/api\/workspace\/(chat|project|agent|team|compare|git|publish|deploy)(\/|\?|$)/, AHEAD = 12000;
 const osWord = os => (os === 'darwin' ? 'Mac' : os === 'linux' ? 'computer' : 'PC');
 export const pcName = pc => (!pc ? '' : pc.here ? 'This ' + osWord(pc.os) : pc.name || osWord(pc.os));
 function merge() {
   const l = (over?.computers || []).map(c => ({ ...c, here: false }));
+  for (const c of l) {
+    const t = c.on && told.get(c.id); if (!t?.projects) continue;
+    if (Date.now() - t.from < AHEAD) { c.projects = t.projects; continue; }
+    // temporary chats are never copied to aqeelOS: those of the last reading stay in the list
+    const temp = new Map(t.projects.map(p => [p.id, p.chats.filter(x => x.temporary)]).filter(x => x[1].length));
+    if (temp.size) c.projects = (c.projects || []).map(p => (temp.has(p.id) ? { ...p, chats: [...temp.get(p.id), ...p.chats] } : p));
+  }
   if (live) {
     let me = l.find(c => c.id === C.hello?.device);
     if (!me) { me = { id: C.hello?.device || 'here', name: 'This computer', waiting: [] }; l.unshift(me); }
@@ -112,9 +122,15 @@ function merge() {
   C.computers = l;
 }
 function refresh(now) {
-  if (asking) return asking;
+  // a change made while the list was being read is not in that reading yet
+  if (asking) return [...told.values()].some(t => t.dirty) ? asking.then(() => refresh(now)) : asking;
   return asking = (async () => {
     const jobs = [];
+    for (const [id, t] of told) {
+      if (id === C.hello?.device || id === 'here') { t.dirty = false; continue; }
+      const pc = C.computers.find(c => c.id === id); if (!pc?.on || !(t.dirty || (Date.now() - t.from < AHEAD && Date.now() - t.at > 4000))) { t.dirty = false; continue; }
+      t.dirty = false; jobs.push(relay(pc, W + '/list').then(x => { t.projects = x.json.projects; t.at = Date.now(); }).catch(() => {}));
+    }
     if (C.hello) jobs.push(direct(W + '/list', undefined, { ms: 12000 }).then(x => { live = x.json; }).catch(e => { if (e.status === 0) { C.hello = null; live = null; frame?.remove(); frame = null; open(); } C.err = e; }));
     if (now || Date.now() - slow > (C.hello ? 15000 : 4500) || !over) { slow = Date.now(); jobs.push(A.ui('/code/work', { fresh: true }).then(x => { over = x; }).catch(e => { if (!over) C.err = e; })); }
     await Promise.all(jobs);
