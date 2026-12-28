@@ -284,6 +284,8 @@ html.dark .cn-term { background: #060a16; }
 .cn-code2 { font: 600 24px/32px var(--mono, ui-monospace, Consolas, monospace); letter-spacing: .12em; text-align: center; padding: 16px; border-radius: var(--r-btn); background: var(--sunk); }
  .cn-pd b { font-size: 15px; font-weight: 500; color: var(--ink); } .cn-pd { height: 44px; } .cn-pd .chev { width: 14px; height: 14px; }
 @media (max-width: 640px) { .cx-conv .cn-diff { overflow: hidden; } }
+/* a phone shows the list or the chat; with no project there is no list, so the page says what to do */
+@media (max-width: 640px) { .cx.cn-bare:not(.open) .cx-list { display: none; } .cx.cn-bare:not(.open) .cx-main { display: flex; } .cx.cn-bare:not(.open) .cx-conv { overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(var(--tabs-b) + 80px); } .cx.cn-bare .cn-hello { flex: 1 0 auto; } }
 @media (max-width: 640px) { .cn-c .cx-ra { align-items: center; } html.cn-on .cx-appr-a { display: grid; grid-template-columns: 1fr 1fr; } html.cn-on .cx-appr-a > :first-child { grid-column: 1 / -1; } html.cn-on .cx-appr-a .btn { justify-content: center; padding: 0 8px; } }
 .nb { white-space: nowrap; }
 .cn-media { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } .cn-ph1 { aspect-ratio: 4/3; border-radius: var(--r-btn); display: grid; place-items: center; font-size: 13px; font-weight: 600; } .cn-ph1.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--blue); }

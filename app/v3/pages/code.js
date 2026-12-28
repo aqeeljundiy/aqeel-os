@@ -157,7 +157,7 @@ export async function render(A, r, el) {
   const draw = () => {
     if (!r.alive()) return;
     drawList(); drawBar();
-    if (!show) return;
+    if (!show && C.pc?.projects?.some(p => !p.archived)) return;   // a phone's list; without projects the page says what to do
     const w = now(), pc = C.pc;
     if (w && (w.c || !a1 || a1 === 'new')) {
       S.last[w.pc.id] = w.p.id; panel.point(A, X, w.pc, w.p, w.c, () => { barDrawn = ''; drawBar(); }, () => chat);
