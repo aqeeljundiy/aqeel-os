@@ -12,6 +12,7 @@ Thumbs.db
 
 # your own desktop build settings (app id, address, publisher): see desktop/build.config.example.json
 /desktop/build.config.json
+/desktop/named.build.json
 /desktop/dist/
 /desktop/shot.cjs
 /desktop/node_modules

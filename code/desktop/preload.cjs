@@ -9,4 +9,4 @@ const rect=r=>r&&{...box(r),radius:Math.min(60,Math.max(0,+r.radius||0)),visible
 // the app's own "Your aqeelOS address" screen (setup.html, a local file)
 if(location.protocol==='file:')contextBridge.exposeInMainWorld('aqSetup',{state:()=>ipcRenderer.invoke('aq:setup-state'),check:u=>ipcRenderer.invoke('aq:setup-check',String(u||'')),use:u=>ipcRenderer.invoke('aq:setup-use',String(u||'')),cancel:()=>ipcRenderer.invoke('aq:setup-cancel')});
 else if(code)contextBridge.exposeInMainWorld('cbaDesktop',{stage:r=>ipcRenderer.send('aq:stage',rect(r)),info:()=>ipcRenderer.invoke('aq:info')});
-else contextBridge.exposeInMainWorld('aqDesktop',{frame:r=>ipcRenderer.send('aq:frame',rect(r)),info:()=>ipcRenderer.invoke('aq:info')});
+else contextBridge.exposeInMainWorld('aqDesktop',{port:Number(port),frame:r=>ipcRenderer.send('aq:frame',rect(r)),info:()=>ipcRenderer.invoke('aq:info')});
