@@ -302,6 +302,8 @@ button.cx-did:hover { color: var(--ink); }
 .cx-bar { display: block; width: 96px; height: 4px; margin-top: 4px; border-radius: 2px; background: var(--sunk); overflow: hidden; }
 .cx-bar i { display: block; height: 100%; width: calc(var(--f) * 100%); background: var(--blue); border-radius: 2px; transition: width .2s; }
 .cx-slash { flex-direction: column; max-height: 240px; overflow-y: auto; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.cx-slash > * { flex: none; } .cx-slash .pop-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .cx-slash .pop-item[aria-selected="true"] { background: var(--sunk); }
+@media (max-width: 640px) { .cx-slash .pop-item { height: 44px; font-size: 15px; } }
 .cx-slash .pop-item code { margin-left: auto; font: 12px ui-monospace, Consolas, monospace; color: var(--ink3); }
 .cx-inrow { display: flex; align-items: flex-end; gap: 8px; }
 .cx-inrow textarea { flex: 1; min-width: 0; min-height: 36px; max-height: 240px; padding: 7px 8px; border: 0; outline: none; resize: none; background: transparent; font: inherit; font-size: 15px; line-height: 22px; color: var(--ink); }

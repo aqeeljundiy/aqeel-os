@@ -1,0 +1,59 @@
+# The desktop app updates itself (28 Dec 2026). On every change to it: build two versions, install the older one on a real Windows and a
+# real Mac, and see that it becomes the newer one by itself, only when nobody uses it (code/desktop/update-e2e.mjs). Publishes nothing.
+name: Desktop update
+on:
+  pull_request:
+    paths: ['code/desktop/**', '.github/workflows/desktop-update.yml']
+permissions:
+  contents: read
+concurrency:
+  group: desktop-update-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: mac
+            ext: dmg
+          - os: windows-latest
+            target: win
+            ext: exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        shell: bash
+        run: |
+          cd code && npm install --no-audit --no-fund
+          cd desktop && npm install --no-audit --no-fund
+      - name: The commands of each system
+        shell: bash
+        working-directory: code
+        run: node --test desktop/update.test.mjs
+      - name: Build this version and a newer one
+        shell: bash
+        working-directory: code/desktop
+        env:
+          AQ_RELEASES: ${{ github.server_url }}/${{ github.repository }}/releases/download
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          CSC_FOR_PULL_REQUEST: 'true'   # signed as the release is (ad hoc on a Mac); electron-builder leaves it out in a pull request
+          ARCH: ${{ matrix.target == 'mac' && 'universal' || '' }}
+        run: |
+          mkdir -p ../../e2e
+          npm run dist:${{ matrix.target }}
+          mv "$(ls -S dist/*.${{ matrix.ext }} | head -1)" ../../e2e/old.${{ matrix.ext }}
+          npm version 99.0.0 --no-git-tag-version
+          npm run dist:${{ matrix.target }}
+          mv "$(ls -S dist/*.${{ matrix.ext }} | head -1)" ../../e2e/new.${{ matrix.ext }}
+      - name: The older one becomes the newer one by itself
+        shell: bash
+        run: node code/desktop/update-e2e.mjs e2e/old.${{ matrix.ext }} e2e/new.${{ matrix.ext }} 99.0.0

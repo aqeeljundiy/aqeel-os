@@ -47,6 +47,8 @@ export function createInstructionsRoutes({accountsApi,backupModels,bottlenecks,c
     await (p.endsWith('done')?bottlenecks.done(id,sk):bottlenecks.later(id,admin?null:u.id,sk));return send(res,200,{ok:true}),true}
    // Code › Live › Team folders: the shared folders a person is in (admins see every one), read only
    if(p==='/ui/team-folders'&&req.method==='GET')return send(res,200,{folders:await teamFolders.list(u.id,{all:users.isAdmin(u)})}),true;
+   // Code from any browser: the person's own computers, their projects and chats (code-work.mjs)
+   if(p==='/ui/code/work'||p.startsWith('/ui/code/work/'))return code.work.user(req,res,p,url,u,{readBody,send});
    if(p==='/ui/code/devices'&&req.method==='GET')return send(res,200,{devices:await code.devices(u.id)}),true;
    if(p==='/ui/code/unpair'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const n=await code.unpair(u.id,String(b.id||''));return n?send(res,200,{ok:true}):send(res,400,{error:'That computer was not found.'}),true}
    {const dm=/^\/ui\/code\/download\/(windows|mac)$/.exec(p);if(dm&&req.method==='GET'){

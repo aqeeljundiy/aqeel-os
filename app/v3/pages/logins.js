@@ -430,8 +430,8 @@ async function accountKind(A, box, agent, kind, title) {
     if (c) {
       const re = !!c.dataset.re, done = () => load().catch(() => {}).then(() => { if (box.isConnected) { paint(); check(); } });
       if (re) return signInAt(A, c, { kind, agent: c.dataset.conn, name: c.dataset.n, reconnect: true, email: acc.find(a => a.agent === c.dataset.conn && (a.name || '') === c.dataset.n)?.email }, done);
-      // an agent's second account needs a short name of its own, or the server cannot tell them apart
-      const second = kind !== 'slack' && acc.some(a => a.agent === agent && !a.name);
+      // an agent's second account needs a short name of its own, or the server cannot tell them apart; a shared one counts too
+      const second = kind !== 'slack' && [...acc, ...(s.shared || [])].some(a => a.agent === agent && !a.name);
       if (kind === 'google' && s.services) return googleForm(A, agent, s.services, second, done);
       const name = second ? await A.prompt({ title: `Name this ${NAME} account`, label: 'A short name, like work', yes: 'Connect' }) : '';
       if (second && !name) return;

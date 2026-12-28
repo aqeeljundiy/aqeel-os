@@ -16,7 +16,7 @@ import {appendFile,access as fsAccess} from 'node:fs/promises';
 import {freePort} from './devservers.mjs';
 
 // Viewport presets; "mobile" also turns on touch and a phone user agent so sites serve their mobile layout.
-export const PRESETS={desktop:{width:1920,height:1080,mobile:false},laptop:{width:1440,height:900,mobile:false},tablet:{width:820,height:1180,mobile:true},mobile:{width:390,height:844,mobile:true}};
+export const PRESETS={desktop:{width:1440,height:900,mobile:false},laptop:{width:1280,height:800,mobile:false},tablet:{width:768,height:1024,mobile:true},mobile:{width:390,height:844,mobile:true}};
 const MOBILE_UA='Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
 const SCHEMES=new Set(['light','dark','system']);
 
@@ -46,7 +46,7 @@ const ROBOT_JS=`(()=>{const t=(document.title+' '+(document.body?document.body.i
  if(/just a moment|verify you are human|are you a robot|i'm not a robot|unusual traffic|press and hold|security check/.test(t))return 'check';return ''})()`;
 export class SideBrowser{
  constructor(dataDir){this.chat='';this.owner=new Map();this.lastTab=new Map();this.aiTargets=new Map();this.guardFile=path.join(dataDir,'browser-guard.json');this.guard={sites:[],paused:false};readFile(this.guardFile,'utf8').then(t=>{const g=JSON.parse(t);this.guard.sites=Array.isArray(g.sites)?g.sites:[]}).catch(()=>{});this.dataDir=dataDir;this.profile=path.join(dataDir,'browser-profile');this.pidFile=path.join(dataDir,'browser.pid');this.perms={};this.downloads=null;process.on('exit',()=>killTree(this.child));this.frame=null;this.frameSeq=0;this.waiters=[];this.log=[];this.state='stopped';this.preset='desktop';this.view={...PRESETS.desktop};this.scheme='light';this.tabs=[]}
- status(){return {guard:{sites:this.guard.sites,paused:this.guard.paused,reason:this.guard.reason||'',ask:this.guard.ask?{host:this.guard.ask.host}:null,perm:this.guard.perm?{origin:this.guard.perm.origin,what:this.guard.perm.kinds.map(k=>PERM_NAME[k]||k)}:null,file:this.guard.file?{origin:this.guard.file.origin}:null},state:this.state,url:this.url||'',title:this.title||'',width:this.view.width,height:this.view.height,preset:this.preset,scheme:this.scheme,tabs:this.tabs,tab:this.target||null,aiTab:this.aiTarget||null,native:Boolean(this.ctlUrl),error:this.error||null,log:this.log.slice(-40)}}
+ status(){return {guard:{sites:this.guard.sites,paused:this.guard.paused,reason:this.guard.reason||'',ask:this.guard.ask?{host:this.guard.ask.host}:null,perm:this.guard.perm?{origin:this.guard.perm.origin,what:this.guard.perm.kinds.map(k=>PERM_NAME[k]||k)}:null,file:this.guard.file?{origin:this.guard.file.origin}:null},state:this.state,url:this.url||'',title:this.title||'',width:this.view.width,height:this.view.height,preset:this.preset,scheme:this.scheme,tabs:this.tabs,tab:this.target||null,aiTab:this.aiTarget||null,native:Boolean(this.ctlUrl),error:this.error||null,errors:this.errors||[],log:this.log.slice(-40)}}
  // may the AI open this address? This computer's own pages and the sites the person allowed
  allowed(u){try{const x=new URL(u);return /^(https?|about):$/.test(x.protocol)}catch{return false}}   // any website; microphone, camera and files still ask
  // a site the AI may not open yet: the browser asks the person (Allow this site / Not now) and the AI waits for the answer
@@ -131,20 +131,28 @@ export class SideBrowser{
 
  // Attach to one tab (a DevTools page target). Switching tabs swaps the connection; the old one is ignored.
  connect(page){return new Promise((resolve,reject)=>{
-  const old=this.ws;const ws=new WebSocket(page.webSocketDebuggerUrl);this.ws=ws;this.target=page.id;this.url=page.url;this.title=page.title;this.id=0;this.pending=new Map();try{old?.close()}catch{}
-  ws.onopen=async()=>{try{await this.send('Page.enable');await this.send('Runtime.enable');await this.send('Page.addScriptToEvaluateOnNewDocument',{source:ONE_VIEW}).catch(()=>{});await this.send('Runtime.addBinding',{name:'__cbaPerm'}).catch(()=>{});await this.send('Page.addScriptToEvaluateOnNewDocument',{source:PERM_JS}).catch(()=>{});await this.send('Runtime.evaluate',{expression:PERM_JS}).catch(()=>{});await this.send('Page.setDownloadBehavior',this.downloads?{behavior:'allow',downloadPath:this.downloads}:{behavior:'deny'}).catch(()=>{});if(!this.ctlUrl)await this.send('Page.setInterceptFileChooserDialog',{enabled:true}).catch(()=>{});await this.applyView();resolve()}catch(e){reject(e)}};
+  const old=this.ws;const ws=new WebSocket(page.webSocketDebuggerUrl);this.ws=ws;this.target=page.id;this.url=page.url;this.title=page.title;this.id=0;this.pending=new Map();this.errors=[];try{old?.close()}catch{}
+  ws.onopen=async()=>{try{await this.send('Page.enable');await this.send('Runtime.enable');await this.send('Log.enable').catch(()=>{});await this.send('Page.addScriptToEvaluateOnNewDocument',{source:ONE_VIEW}).catch(()=>{});await this.send('Runtime.addBinding',{name:'__cbaPerm'}).catch(()=>{});await this.send('Page.addScriptToEvaluateOnNewDocument',{source:PERM_JS}).catch(()=>{});await this.send('Runtime.evaluate',{expression:PERM_JS}).catch(()=>{});await this.send('Page.setDownloadBehavior',this.downloads?{behavior:'allow',downloadPath:this.downloads}:{behavior:'deny'}).catch(()=>{});if(!this.ctlUrl)await this.send('Page.setInterceptFileChooserDialog',{enabled:true}).catch(()=>{});await this.applyView();resolve()}catch(e){reject(e)}};
   ws.onerror=()=>reject(Error('Could not connect to the browser.'));ws.onclose=()=>{if(this.ws===ws)this.state='stopped'};
   ws.onmessage=ev=>{if(this.ws!==ws)return;const m=JSON.parse(ev.data);if(m.id&&this.pending.has(m.id)){const p=this.pending.get(m.id);this.pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result);return}
    if(m.method==='Page.screencastFrame'){this.frame=Buffer.from(m.params.data,'base64');this.frameSeq++;this.send('Page.screencastFrameAck',{sessionId:m.params.sessionId}).catch(()=>{});for(const w of this.waiters.splice(0))w();
     // the live stream comes at the page's size; once the page holds still, a full-resolution picture replaces it (sharp text)
     if((this.dpr||1)>1){clearTimeout(this.sharpT);this.sharpT=setTimeout(()=>{if(this.ws!==ws)return;this.send('Page.captureScreenshot',{format:'jpeg',quality:92}).then(r=>{if(this.ws!==ws||!r?.data)return;this.frame=Buffer.from(r.data,'base64');this.frameSeq++;for(const w of this.waiters.splice(0))w()}).catch(()=>{})},350)}}
-   if(m.method==='Page.frameNavigated'&&!m.params.frame.parentId){this.url=m.params.frame.url}
+   if(m.method==='Page.frameNavigated'&&!m.params.frame.parentId){this.url=m.params.frame.url;this.errors=[]}
+   // what went wrong on the page the person looks at, so they can send it to Code
+   if(m.method==='Runtime.exceptionThrown'){const d=m.params.exceptionDetails;this.pageError('error',(d.exception?.description||d.text||'').split('\n')[0],(d.url||'').split('/').pop()+(d.lineNumber>=0?':'+(d.lineNumber+1):''))}
+   if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')this.pageError('console',m.params.args.map(a=>a.description?.split('\n')[0]??a.value??a.type).join(' '),'');
+   if(m.method==='Log.entryAdded'&&m.params.entry.level==='error'&&m.params.entry.source==='network')this.pageError('load',m.params.entry.text,(m.params.entry.url||'').split('/').slice(3).join('/'));
    if(m.method==='Page.loadEventFired')this.refreshTitle()
    // a page asking for a file from this computer gets none; downloads are refused too (set below)
    if(m.method==='Page.fileChooserOpened')this.fileAsk(m.params,'view');
    if(m.method==='Runtime.bindingCalled'&&m.params.name==='__cbaPerm')this.permAsk(m.params.payload,'view');
    if(m.method==='Page.downloadWillBegin')this.note({by:'page',action:'download',detail:(m.params.suggestedFilename||'a file')+' → '+(this.downloads||'')})}
  })}
+ pageError(kind,text,where){text=String(text||'').slice(0,500);if(!text||this.errors.length>=20||this.errors.some(x=>x.text===text&&x.where===where))return;this.errors.push({kind,text,where:String(where||'').slice(0,200)})}
+ // forget what the open site kept in this browser: its sign-in, its cookies, what it saved
+ async clearSite(){await this.ensure();let origin='';try{origin=new URL(this.url).origin}catch{}if(!origin||origin==='null')throw Error('Open a site first.');
+  await this.send('Storage.clearDataForOrigin',{origin,storageTypes:'all'});this.note({by:'user',action:'cleared',detail:origin});return this.reload()}
  inAi(){return Boolean(AI.getStore()&&this.aiTarget&&this.aiTarget!==this.target&&this.aiWs)}
  send(method,params={}){const ai=this.inAi(),ws=ai?this.aiWs:this.ws,pending=ai?this.aiPending:this.pending;if(!ws||ws.readyState!==1)return Promise.reject(Error('The side browser is not running.'));const id=ai?++this.aiN:++this.id;ws.send(JSON.stringify({id,method,params}));
   return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});setTimeout(()=>{if(pending.delete(id))reject(Error(method+' timed out.'))},30000)})}
@@ -179,6 +187,8 @@ export class SideBrowser{
   await this.send('Page.stopScreencast').catch(()=>{});
   if(this.ctlUrl)return;const k=this.dpr||1;await this.send('Page.startScreencast',{format:'jpeg',quality:90,maxWidth:Math.round(width*k),maxHeight:Math.round(height*k),everyNthFrame:1})}
  async setView({preset,rotate,scheme,dpr,fit,width,height}={}){await this.ensure();if(dpr)this.dpr=Math.min(3,Math.max(1,Number(dpr)||1));if(fit){this.fit=Math.min(1,Math.max(0.1,Number(fit)||1));if(!preset&&!rotate&&!scheme){if(this.ctlUrl)await this.applyView();return this.status()}}
+  // fit: the page is as wide and high as the place it is shown in, and follows it without loading again
+  if(preset==='fit'){const c=(v,min)=>Math.round(Math.min(3840,Math.max(min,Number(v)||0)));if(!width||!height)throw Error('Give a width and a height.');const again=this.view.mobile;this.preset='fit';this.view={width:c(width,320),height:c(height,240),mobile:false};if(scheme&&SCHEMES.has(scheme))this.scheme=scheme;await this.applyView();if(again)await this.send('Page.reload').then(()=>this.waitLoad()).catch(()=>{});return this.status()}
   // custom: any width × height (320–3840), shown like a desktop screen
   if(preset==='custom'){const c=v=>Math.round(Math.min(3840,Math.max(320,Number(v)||0)));if(!width||!height)throw Error('Give a width and a height.');this.preset='custom';this.view={width:c(width),height:c(height),mobile:false}}
   else if(preset){if(!PRESETS[preset])throw Error('Unknown screen size.');this.preset=preset;this.view={...PRESETS[preset]}}

@@ -105,11 +105,14 @@ export function createGoogleConnect({HERMES_HOME,DATA,PUBLIC_URL,homeOf=a=>a==='
   for(const f of (await readdir(home).catch(()=>[])).filter(isTokenFile).sort()){const d=await readJson(path.join(home,f));if(!d||d.aqeelos_managed)continue;
    const name=/^google_token(?:_([\w.-]+))?\.json$/.exec(f)[1]||'';out.push({agent,name,file:f,email:String(d.account||'').toLowerCase(),services:servicesOf(d.scopes||[]),scopes:(d.scopes||[]).map(s=>String(s).split('/').pop()),renews:!!d.refresh_token,by:d.aqeelos_connected?'app':'agent'})}
   return out}
+ // the names a share holds on an agent: not a sign-in to list, but taken (28 Dec 2026: a new account would have been written over one)
+ const at=async(agent,name)=>readJson(path.join(homeOf(agent),fileFor(name)));
+ async function shared(agent){const out=[];for(const f of (await readdir(homeOf(agent)).catch(()=>[])).filter(isTokenFile).sort()){const name=/^google_token(?:_([\w.-]+))?\.json$/.exec(f)[1]||'';if((await at(agent,name))?.aqeelos_managed)out.push({agent,name})}return out}
  // Connect / Reconnect: Google's sign-in address for this agent and account name
  async function start({agent='default',name='',services,reconnect=false}){const c=await client();if(!c)throw Error('Add the Google client file first (step 1).');
-  name=cleanName(name);const have=await accounts(agent);let hint='';
+  name=cleanName(name);const have=await accounts(agent),there=await at(agent,name);let hint='';
   if(reconnect){const x=have.find(a=>a.name===name);if(!x)throw Error('That Google account is not on this agent any more. Reload the page.');hint=x.email;if(!services?.length)services=x.services}
-  else if(have.some(a=>a.name===name)&&(name||have.length))throw Error(name?'This agent already has a Google account called '+name+'. Pick another name, or use Reconnect on it.':'This agent already has a main Google account. Give this one a short name, like work.');
+  else if(there)throw Error(name?'This agent already has a Google account called '+name+'. Pick another name'+(there.aqeelos_managed?'.':', or use Reconnect on it.'):'This agent already has a main Google account. Give this one a short name, like work.');
   const scopes=scopesFor(services),state=b64u(randomBytes(18)),verifier=b64u(randomBytes(40)),challenge=b64u(createHash('sha256').update(verifier).digest());
   const redirect=c.type==='web'?redirectUri():'http://localhost';
   await load();pend[state]={agent,name,scopes,verifier,redirect,reconnect,hint,at:now()};await saveP();
@@ -132,7 +135,9 @@ export function createGoogleConnect({HERMES_HOME,DATA,PUBLIC_URL,homeOf=a=>a==='
   // the same Google account already on this agent under another name: that file is renewed, never a second copy
   const same=!p.reconnect&&email&&have.find(a=>a.email===email);const name=same?same.name:p.name;
   const granted=String(j.scope||p.scopes.join(' ')).split(' ').filter(Boolean);
-  const prevTok=(p.reconnect||same)?await readJson(path.join(home,fileFor(name))):null;
+  // what is there now: only the same account is renewed; a share, or an account that came during the sign-in, stays as it is
+  const there=await at(p.agent,name),prevTok=(p.reconnect||same)?there:null;
+  if(there&&(there.aqeelos_managed||!prevTok)){const why='This agent got another Google account under that name meanwhile, so nothing was changed. Press Connect again and pick another name.';await done({ok:false,error:why});throw Error(why)}
   const refreshToken=j.refresh_token||prevTok?.refresh_token||'';
   if(!refreshToken){const why='Google gave no lasting sign-in. Remove aqeelOS under myaccount.google.com › Security › Third-party access, then press Connect again.';await done({ok:false,error:why});throw Error(why)}
   const tok={type:'authorized_user',account:email,client_id:c.client_id,client_secret:c.client_secret,refresh_token:refreshToken,token:j.access_token,token_uri:TOKEN,universe_domain:'googleapis.com',
@@ -153,4 +158,4 @@ export function createGoogleConnect({HERMES_HOME,DATA,PUBLIC_URL,homeOf=a=>a==='
   const j=await r.json().catch(()=>({}));if(j.access_token)return {ok:true};
   return {ok:false,why:j.error==='invalid_grant'?'Google ended this sign-in (password changed, access removed, or unused for 6 months). Press Reconnect.':j.error==='invalid_client'||j.error==='unauthorized_client'?'The Google client it was made with is gone or changed. Press Reconnect.':'Google did not answer ('+(j.error_description||j.error||r.status)+').'}}
  async function remove(agent,name){name=cleanName(name);const f=path.join(homeOf(agent),fileFor(name));const d=await readJson(f);if(!d)return {ok:true};if(d.aqeelos_managed)throw Error('That is a share. Change it under Connections.');await unlink(f);log('google: '+(d.account||fileFor(name))+' removed from '+agent);return {ok:true,email:d.account||''}}
- return {info,checkFile,saveClient,removeClient,accounts,start,has,finish,result,check,remove,redirectUri}}
+ return {info,checkFile,saveClient,removeClient,accounts,shared,start,has,finish,result,check,remove,redirectUri}}

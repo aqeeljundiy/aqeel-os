@@ -31,6 +31,12 @@ export class Workspace {
  async createChat(id){const p=this.project(id);const chat={id:randomUUID(),title:'New chat',messages:[]};p.chats.unshift(chat);await this.persist();return chat}
  chat(id,chatId){const c=this.project(id).chats.find(c=>c.id===chatId);if(!c)throw Error('Chat not found.');return c}
  async listFiles(id){const root=await this.folder(id);const result=[];async function walk(dir,prefix=''){for(const item of await readdir(dir,{withFileTypes:true})){if(item.name.startsWith('.')||['node_modules','dist'].includes(item.name)||item.isSymbolicLink())continue;const name=prefix+item.name;if(result.length>=400)return;if(item.isDirectory())await walk(path.join(dir,item.name),name+'/');else if(extensions.has(path.extname(name))){result.push(name)}}}await walk(root);return result.sort()}
+ // files another program wrote after the last thing Code did here (its last version, or its last own change to the folder)
+ async outside(id){const p=this.project(id),base=Math.max(p.seenAt||0,p.versions[0]?.time||0),files=[];if(!base)return {files,at:0};const root=await this.folder(id);let at=0;
+  // what the project itself keeps while it runs (its data, pictures, artifacts) is not somebody's edit
+  for(const name of await this.listFiles(id)){if(/^(outputs|media|data)\//.test(name))continue;const s=await lstat(path.join(root,name)).catch(()=>null);if(s&&s.mtimeMs>base+3000){files.push(name);at=Math.max(at,s.mtimeMs)}}
+  return {files,at:Math.round(at),git:!!await lstat(path.join(root,'.git')).catch(()=>null)}}
+ async seen(id){this.project(id).seenAt=Date.now();await this.persist()}
  async read(id,name){if(isImage(name))throw Error('Images open in the preview, not the text editor.');const content=await readFile(await this.file(id,name),'utf8');if(content.length>300000)throw Error('File too large for the editor.');return content}
  async context(id){let context='';for(const name of await this.listFiles(id)){if(isImage(name))continue;const text=await this.read(id,name);if(context.length+text.length>110000)break;context+='\nFILE '+name+'\n'+text+'\n'}return context}
  async apply(id,files,label,{limit=true}={}){if(!Array.isArray(files)||limit&&files.length>40)throw Error('Too many files.');const seen=new Set();let size=0;for(const f of files){validateFile(f.path);if(seen.has(f.path))throw Error('Duplicate file path.');seen.add(f.path);if(typeof f.content!=='string'||(size+=f.content.length)>700000&&limit)throw Error('Generated files are too large.');await this.file(id,f.path)}if(!files.length)return;

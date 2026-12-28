@@ -10,9 +10,11 @@ import { forget } from './snap.js';
 import { esc, ago, plural, initials, toneOf, listWords, words, alone } from './fmt.js';
 import { empty, skLines, tag, toggle, field, codeBoxes, wireCode, steps as stepList, banner } from './ui.js';
 import { needWords, waitingChats, choiceOf, askedIn, YES } from './pages/chat-bell.js';
+import { codeNow, hear, waitRow, tellOutside, alertsOn, soundOn, setAlerts, setSound } from './pages/code-bell.js';
 import { accountHref, loginHref, low } from './pages/needs.js';
 import { designActs, stepsOf, needActs, otherAnswer, placeHref, whyLines } from './pages/repairs.js';
 import { agentTags } from './pages/chat-agents.js';
+import { startFresh } from './fresh.js';
 
 let A, $, emojis = null, noBoard = false;   // noBoard: the task board plugin is not installed, so it is not asked again
 const later = new Map();   // poll timers
@@ -203,9 +205,19 @@ function openStuck() {
 }
 
 // ---------------------------------------------------------------- the bell
-const bell = { items: [], needs: [], waits: [], loaded: false };
+const bell = { items: [], needs: [], waits: [], code: { waits: [], done: [] }, loaded: false };
 const said = new Set();   // answered here a moment ago: not shown again while the engine takes the answer in
 async function loadWaits() { if (!A.can('chat')) return; const l = await waitingChats(A).catch(() => null); if (!l) return; bell.waits = l.filter(x => !said.has(x.id)); paintTools(); }
+// your Code chats, on your own computers: asked for every 20 s, also while the window is behind others, so a note can still come
+let codeKnown = null;
+async function loadCode() {
+  if (!A.can('code/build')) return; const d = await codeNow(A); if (!d) return;
+  const all = [...d.waits, ...d.done], fresh = codeKnown ? all.filter(x => !codeKnown.has(x.id + x.state)) : [];
+  codeKnown = new Set(all.map(x => x.id + x.state)); bell.code = d; paintTools();
+  for (const x of fresh.slice(0, 3)) if (!tellOutside(A, x) && !location.hash.startsWith(x.href) && !document.documentElement.classList.contains('drawer-open')) A.toast(`${x.title}: ${x.chatTitle}`, x.state === 'failed' ? 'neg' : null, { label: 'Open', run: () => A.go(x.href) });
+}
+let codeTimer = 0;
+const codeTick = () => { clearTimeout(codeTimer); codeTimer = setTimeout(async () => { if (A.me) await loadCode().catch(() => {}); codeTick(); }, 20000); };
 // something you started that finished while you were here gets a toast with Open (board Notifications)
 async function loadBell() {
   const d = await A.ui('/news'), was = bell.loaded ? new Set(bell.items.map(x => String(x.id))) : null;
@@ -214,29 +226,31 @@ async function loadBell() {
   if (fresh.length === 1 && !document.documentElement.classList.contains('drawer-open')) { const x = fresh[0]; A.toast(x.title, null, x.go ? { label: x.label || 'Open', run: () => A.go('#' + String(x.go).replace(/^#?\/?/, '/')) } : null); }
   return d;
 }
-const needN = () => bell.waits.length + bell.needs.length;
+const ms = t => { const n = typeof t === 'string' ? Date.parse(t) : +t || 0; return n > 1e12 ? n : n * 1000; };
+const needN = () => bell.waits.length + bell.code.waits.length + bell.needs.length;
 // one number: what needs you, dark; only when nothing does, the updates you have not seen, light blue (23 Dec 2026)
-const bellCount = () => needN() || bell.items.filter(x => !x.read).length;
+const bellCount = () => needN() || bell.items.filter(x => !x.read).length + bell.code.done.length;
 // a thing stuck that the bell already lists under Needs you (same id, like a signed-out account) is counted once, in the bell
 const stuckOnly = () => stuck.items.filter(x => !bell.needs.some(n => String(n.id) === String(x.id)));
 function openBell() {
   A.css('repairs');
   const draw = () => {
-    const W = bell.waits, nn = needN(), l = bell.items;
+    const W = bell.waits, CW = bell.code.waits, nn = needN(), l = [...bell.code.done, ...bell.items].sort((x, y) => ms(y.t || y.at) - ms(x.t || x.at));
     const un = l.filter(x => !x.read).length, sn = phone() ? stuckOnly().length : 0;
     const stuckCard = sn ? `<button class="st-item nt-stuck" type="button" data-stuck><span class="icbox" data-tone="cau">${icon('warn')}</span><span class="st-body"><b>${plural(sn, 'thing is', 'things are')} stuck</b><small>${sn === 1 ? 'Open it to answer or fix it' : 'Open them to answer or fix them'}</small></span>${icon('right')}</button>` : '';
     let body;
     if (!bell.loaded) body = `<div class="nt-load">${skLines(6)}</div>`;
     else if (!nn && !l.length && !sn) body = empty('Nothing needs you', 'What needs a yes, a sign-in or an answer shows up here', 'bell');
     else {
-      const need = nn ? `<div class="nt-group nt-needs"><div class="nt-h">Needs you</div>${W.map(waitHtml).join('')}${bell.needs.map((x, i) => itemHtml(x, i, hhmm(x.at || x.t))).join('')}</div>` : '', mine = l.length ? `<div class="nt-group"><div class="nt-h"><span>You started it</span><button class="txtbtn" type="button" data-clear>Clear</button></div>${l.map(x => `<div class="st-item nt-mine${x.read ? '' : ' unread'}" data-id="${esc(x.id)}"><span class="icbox" data-tone="${x.kind === 'warn' || x.kind === 'neg' ? 'cau' : 'pos'}">${icon(x.kind === 'warn' || x.kind === 'neg' ? 'warn' : 'check')}</span><div class="st-body"><div class="st-top"><b>${esc(alone(x.title))}</b><small class="num">${esc(hhmm(x.t || x.at))}</small></div>${x.text ? `<p>${esc(alone(x.text))}</p>` : ''}${x.go ? `<div class="st-acts"><button class="btn btn-sm" type="button" data-go>${esc(x.label || 'Open')}</button></div>` : ''}</div><button class="icbtn nt-x" type="button" data-x aria-label="Clear">${icon('x')}</button></div>`).join('')}</div>` : '';
+      const need = nn ? `<div class="nt-group nt-needs"><div class="nt-h">Needs you</div>${W.map(waitHtml).join('')}${CW.map(waitRow).join('')}${bell.needs.map((x, i) => itemHtml(x, i, hhmm(x.at || x.t))).join('')}</div>` : '', mine = l.length ? `<div class="nt-group"><div class="nt-h"><span>You started it</span><button class="txtbtn" type="button" data-clear>Clear</button></div>${l.map(x => `<div class="st-item nt-mine${x.read ? '' : ' unread'}" data-id="${esc(x.id)}"><span class="icbox" data-tone="${x.kind === 'warn' || x.kind === 'neg' ? 'cau' : 'pos'}">${icon(x.kind === 'warn' || x.kind === 'neg' ? 'warn' : 'check')}</span><div class="st-body"><div class="st-top"><b>${esc(alone(x.title))}</b><small class="num">${esc(hhmm(x.t || x.at))}</small></div>${x.text ? `<p>${esc(alone(x.text))}</p>` : ''}${x.go ? `<div class="st-acts"><button class="btn btn-sm" type="button" data-go>${esc(x.label || 'Open')}</button></div>` : ''}</div><button class="icbtn nt-x" type="button" data-x aria-label="Clear">${icon('x')}</button></div>`).join('')}</div>` : '';
       // an agent that waits for a yes stands before the things that are stuck, everything else after them
-      body = W.length ? need + stuckCard + mine : stuckCard + need + mine;
+      body = W.length || CW.length ? need + stuckCard + mine : stuckCard + need + mine;
     }
     const el = A.drawer({ title: 'Notifications', sub: bell.loaded ? alone([nn ? `${plural(nn, 'thing needs', 'things need')} you.` : sn ? '' : 'Nothing needs you.', sn ? `${plural(sn, 'thing is', 'things are')} stuck.` : '', un ? `${plural(un, 'new update')}.` : ''].filter(Boolean).join(' ')) : 'Loading', label: 'Notifications', body,
       foot: `<a class="txtbtn" href="#/system/activity">${icon('right')}<span>Open Activity</span></a>` });
     el.querySelector('[data-stuck]')?.addEventListener('click', () => { A.closeDrawer(); openStuck(); });
     el.querySelectorAll('.nt-needs .st-item[data-i]').forEach(it => paintActs(it.querySelector('.st-box'), bell.needs[+it.dataset.i], async () => { await loadBell().catch(() => {}); draw(); }));
+    el.querySelectorAll('[data-cw]').forEach(it => it.querySelector('[data-opencode]').addEventListener('click', () => { A.closeDrawer(); A.go(CW[+it.dataset.cw].href); }));
     el.querySelectorAll('.st-wait').forEach(it => {
       const x = W[+it.dataset.w], name = A.agentName(x.agent);
       it.querySelector('[data-openchat]').onclick = () => { A.closeDrawer(); A.go(x.href); };
@@ -248,18 +262,22 @@ function openBell() {
       });
     });
     oneDark(el);
-    el.querySelector('[data-clear]')?.addEventListener('click', async () => { const all = bell.items; bell.items = []; draw(); paintTools(); await Promise.all(all.map(x => post('/news/hide', { id: x.id }).catch(() => {}))); });
+    el.querySelector('[data-clear]')?.addEventListener('click', async () => { const all = bell.items; bell.items = []; hear(bell.code.done.map(x => x.id)); bell.code.done = []; draw(); paintTools(); await Promise.all(all.map(x => post('/news/hide', { id: x.id }).catch(() => {}))); });
     el.querySelectorAll('.nt-mine').forEach(it => {
       const x = l.find(y => String(y.id) === it.dataset.id);
+      if (x.chat) {
+        const off = () => { hear([x.id]); bell.code.done = bell.code.done.filter(y => y !== x); paintTools(); };
+        it.querySelector('[data-x]').onclick = () => { off(); draw(); }; it.querySelector('[data-go]').addEventListener('click', () => { off(); A.closeDrawer(); A.go(x.go); }); return;
+      }
       it.querySelector('[data-x]').onclick = () => { bell.items = bell.items.filter(y => y !== x); post('/news/hide', { id: x.id }).catch(() => {}); draw(); paintTools(); };
       it.querySelector('[data-go]')?.addEventListener('click', () => { post('/news/hide', { id: x.id }).catch(() => {}); bell.items = bell.items.filter(y => y !== x); paintTools(); A.closeDrawer(); A.go('#' + String(x.go).replace(/^#?\/?/, '/')); });
     });
     // what you started counts as read once you have seen the list
-    const unread = l.filter(x => !x.read).map(x => x.id);
-    if (unread.length) setTimeout(() => { post('/news/read', { ids: unread }).catch(() => {}); l.forEach(x => { x.read = true; }); paintTools(); }, 3000);
+    const unread = bell.items.filter(x => !x.read).map(x => x.id);
+    if (unread.length) setTimeout(() => { post('/news/read', { ids: unread }).catch(() => {}); bell.items.forEach(x => { x.read = true; }); paintTools(); }, 3000);
   };
   draw();
-  Promise.all([loadBell(), loadWaits()]).then(draw, e => { if (!bell.loaded) A.drawer({ title: 'Notifications', body: A.fail('notifications', e) }); });
+  Promise.all([loadBell(), loadWaits(), loadCode().catch(() => {})]).then(draw, e => { if (!bell.loaded) A.drawer({ title: 'Notifications', body: A.fail('notifications', e) }); });
 }
 
 // ---------------------------------------------------------------- the top bar's own buttons
@@ -270,7 +288,7 @@ const phone = () => matchMedia('(max-width: 640px)').matches;
 // keeps the agent's screen, my browser, things stuck and the bell; the star (light or dark) left, it is in the account menu,
 // and the search icon hides on pages with their own search. The two screen buttons are the old app's (core.js topbar),
 // on every page, so the agent's screen can be watched from anywhere.
-let scr = null; const scrMod = () => (scr ||= import('./pages/chat-screen.js'));
+let scr = null, scrOpen = () => null; const scrMod = () => (scr ||= import('./pages/chat-screen.js').then(m => { scrOpen = m.isOpen; return m; }));
 // the bell with its one number; Chat's phone header shows the same button (A.bellHtml), repainted here
 function bellHtml(attr) {
   const s = stuckOnly().length, ph = phone(), n = (ph ? s : 0) + bellCount();
@@ -312,6 +330,9 @@ function paintBanner() {
 }
 const build = () => document.querySelector('meta[name="build"]')?.content || '';
 let seenBuild = '';
+const READY = { tone: 'blue', icon: 'sparkle', text: 'A new version of aqeelOS is ready', action: { label: 'Reload', act: 'reload' }, action2: { label: 'Later', act: 'later' } };
+// in the aqeelOS app everybody hears of a new version, not only admins, while it waits for a quiet moment (fresh.js)
+const newVersion = b => { seenBuild = b; bans = [...bans.filter(x => !x.key.startsWith('build-')), { key: 'build-' + b, ...READY }]; paintBanner(); };
 async function checkBanners() {
   if (!A.isAdmin()) return;
   const out = [];
@@ -337,7 +358,7 @@ async function checkBanners() {
   // and stayed on every page. It shows only once the box has answered with the same other build on two checks in a row.
   const other = build() && hz?.build && String(hz.build) !== build() ? String(hz.build) : '';
   const steady = other && seenBuild === other; seenBuild = other;
-  if (steady) out.push({ key: 'build-' + hz.build, tone: 'blue', icon: 'sparkle', text: 'A new version of aqeelOS is ready', action: { label: 'Reload', act: 'reload' }, action2: { label: 'Later', act: 'later' } });
+  if (steady) out.push({ key: 'build-' + hz.build, ...READY });
   // health problems that need a person: the menu count on Health. A signed-out AI account counts on Models and a channel that is
   // down on Channels, the pages that fix them (23 Dec 2026: every problem is counted once)
   const iss = await A.ui('/health/issues').catch(() => null);
@@ -426,6 +447,7 @@ function openPrefs(btn) {
     { label: 'Light', icon: 'star', on: !dark, run: () => A.setTheme(false) }, { label: 'Dark', icon: 'star', on: dark, run: () => A.setTheme(true) }, '-',
     { label: 'Costs in Rupiah', icon: 'doc', on: idr, run: () => setCurrency('IDR') }, { label: 'Costs in US dollars', icon: 'doc', on: !idr, run: () => setCurrency('USD') }, '-',
     { label: 'English', icon: 'globe', on: true, run: () => {} }, { label: 'Bahasa Indonesia', icon: 'globe', note: 'Not ready yet', disabled: true }, '-',
+    ...(A.can('code/build') ? [{ label: 'Tell me when Code is done', icon: 'bell', on: alertsOn(), run: () => setAlerts(A, !alertsOn()) }, { label: 'With a sound', icon: 'bell', on: soundOn(), run: () => setSound(!soundOn()) }, '-'] : []),
     { label: 'Keyboard shortcuts', icon: 'key', kbd: 'Ctrl /', run: () => A.shortcuts() },
     ...(A.isAdmin() ? [{ label: 'Development board', icon: 'bolt', href: '/backlog', blank: true }] : []),
   ], { alignLeft: true, checks: true, cls: 'pop-wide', title: 'Preferences', again: true });
@@ -629,7 +651,7 @@ export function initFrame(app) {
   // Rupiah unless the person picked dollars (21 Dec 2026: the boards are in Rp, and US dollars was ticked while pages showed Rp)
   A.currency = (() => { try { return localStorage.getItem('hui-currency') || localStorage.getItem('aq3-cur-default') || ''; } catch (e) { return ''; } })() || 'IDR';
   A.defaultCurrency = defaultCurrency;
-  A.openProfile = openProfile; A.openStuck = openStuck; A.openBell = openBell; A.bellHtml = bellHtml; A.needsNow = () => ({ waits: bell.waits, needs: bell.needs }); A.foldBar = () => { foldBar(); setTimeout(foldBar, 250); setTimeout(foldBar, 900); }; document.fonts?.ready.then(() => foldBar());
+  A.openProfile = openProfile; A.openStuck = openStuck; A.openBell = openBell; A.bellHtml = bellHtml; A.needsNow = () => ({ waits: [...bell.waits, ...bell.code.waits], needs: bell.needs }); A.foldBar = () => { foldBar(); setTimeout(foldBar, 250); setTimeout(foldBar, 900); }; document.fonts?.ready.then(() => foldBar());
   // aqeelOS installs as an app (board Phone Install): the browser offers it once; More and search then list Add to Home Screen
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); A.install = async () => { e.prompt(); await e.userChoice.catch(() => {}); A.install = null; }; });
   addEventListener('appinstalled', () => { A.install = null; });
@@ -637,14 +659,15 @@ export function initFrame(app) {
   // message box, so what was said can still be read (board "When Something Does Not Load", 23 Dec 2026). reached: the server answered
   // although the browser says there is no internet
   const off = $('#offline');
-  const net = reached => { const hide = navigator.onLine || reached === true || !!document.querySelector('#page .cx-off'); off.hidden = hide; off.innerHTML = hide ? '' : `<div class="card">${empty('You are offline', 'aqeelOS needs the internet to reach your agents. Your draft is kept on this device.', 'globe', null, '<button class="btn" type="button" data-retry-net>' + icon('refresh') + '<span>Try Again</span></button>')}</div>`; off.querySelector('[data-retry-net]')?.addEventListener('click', () => location.reload()); };
+  const net = reached => { const hide = navigator.onLine || reached === true || !!document.querySelector('#page .cx-off, #page .cn-comp'); off.hidden = hide; off.innerHTML = hide ? '' : `<div class="card">${empty('You are offline', 'aqeelOS needs the internet to reach your agents. Your draft is kept on this device.', 'globe', null, '<button class="btn" type="button" data-retry-net>' + icon('refresh') + '<span>Try Again</span></button>')}</div>`; off.querySelector('[data-retry-net]')?.addEventListener('click', () => location.reload()); };
   A.netCheck = net;
   addEventListener('online', () => net()); addEventListener('offline', () => net()); net();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && A.me) { loadStuck().catch(() => {}); loadBell().catch(() => {}); loadWaits(); } });
+  startFresh({ build, sending: () => A.sending, watching: () => scrOpen(), onReady: newVersion });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && A.me) { loadStuck().catch(() => {}); loadBell().catch(() => {}); loadWaits(); loadCode().catch(() => {}); } });
 }
 export async function startFrame() {
   // another person may have signed in on this same page: nothing of the last one stays in the bell (23 Dec 2026)
-  Object.assign(bell, { items: [], needs: [], waits: [], loaded: false }); Object.assign(stuck, { items: [], loaded: false });
+  Object.assign(bell, { items: [], needs: [], waits: [], code: { waits: [], done: [] }, loaded: false }); codeKnown = null; Object.assign(stuck, { items: [], loaded: false });
   // preferences saved on the account (old Prefs: hui-theme, hui-currency)
   A.ui('/prefs').then(({ prefs = {} }) => {
     if (localStorage.getItem('hui-currency')) { /* picked in this browser */ } else if (prefs['hui-currency']) A.currency = prefs['hui-currency'];
@@ -664,6 +687,7 @@ export async function startFrame() {
   poll('board', checkBoard, 300000, 400);
   // chats that wait for your answer count on Chat on every page, not only after Chat was opened
   if (A.can('chat')) poll('chatnow', loadWaits, 30000, 500);
+  if (A.can('code/build')) { setTimeout(() => loadCode().catch(() => {}), 1100); codeTick(); }
 }
 
 // Replace Key opens its panel on the page you are on (pages/key-panel.js); its address, Keys and secrets, is where it leads when

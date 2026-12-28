@@ -4,6 +4,7 @@
 // /hapi/skills/hub/{sources,search,preview,scan}, /ui/skills-policy (who may use a skill, who added it).
 // Changes: PUT /hapi/skills/toggle|content, POST /hapi/skills, POST /hapi/skills/hub/{install,uninstall,update},
 // PUT /hapi/tools/toolsets/<name>, PUT /hapi/tools/toolsets/<name>/{env,provider}.
+// Under Installed: the skills Code uses on the person's own computers (code-parts.js).
 import { icon } from '../icons.js';
 import { esc, plural, wordsLow, words, dmy, alone, sentence } from '../fmt.js';
 import { head, card, btn, tag, empty, note, skHead, skLines, table, toggle, scopes, seg, kv, field, setHead } from '../ui.js';
@@ -70,9 +71,14 @@ export async function render(A, r, el) {
   const nSk = Array.isArray(skills) ? skills.length : null, nTs = Array.isArray(sets) ? sets.length : null;
   if (view === 'tools') return tools(A, r, el, agent, sets, tabs(nSk, nTs), pick);
   if (view === 'find') return find(A, r, el, agent, skills, tabs(nSk, nTs), pick);
-  if (!Array.isArray(skills)) { el.innerHTML = head('Skills', '') + tabs(nSk, nTs) + ctl(pick.html) + A.fail('the skills', skills); el._abWire(); return; }
+  // the part of the person's own computers comes after the list and is put back each time the list draws itself
+  let own = null; el._ownPart = () => own?.place(S.q);
+  import('./code-parts.js').then(m => { if (!r.alive()) return; own = m.skillsPart(A, r, el); el._ownPart(); }).catch(() => {});
+  const leave = () => { own?.leave(); el._ownPart = null; };
+  if (!Array.isArray(skills)) { el.innerHTML = head('Skills', '') + tabs(nSk, nTs) + ctl(pick.html) + A.fail('the skills', skills); el._abWire(); return leave; }
   draw = () => installed(A, r, el, agent, skills, { ...(pol || {}), cx }, tabs(nSk, nTs), pick);
   draw();
+  return leave;
 }
 
 // ---------------------------------------------------------------- installed
@@ -108,7 +114,7 @@ function installed(A, r, el, agent, list, pol, tabsHtml, pick) {
       : ctl(pick.html) + card(null, empty(`${esc(name)} has no skills of its own yet`, 'Built-in skills still work. Add one from the catalog.', 'sparkle', '', btn('Find More Skills', { href: A.href('abilities', 'skills', 'find') }))));
   // one dark button on a page: while a skill needs fixing it is that one
   document.querySelector('#bar-extra [data-act="new"]')?.classList.toggle('btn-dark', !bad.length);
-  wireFolds(el); el._abWire?.(); remark(el);
+  wireFolds(el); el._abWire?.(); remark(el); el._ownPart?.();
   el.onclick = async e => {
     const f = e.target.closest('tr.grp button[data-fold]'); if (f) { S.open[f.dataset.fold] = f.getAttribute('aria-expanded') === 'true'; return; }
     const sc = e.target.closest('[data-scope="sk"] [data-v]'); if (sc) { S.scope = sc.dataset.v; installed(A, r, el, agent, list, pol, tabsHtml, pick); return; }

@@ -4,6 +4,7 @@
 // Only the aqeelOS address this copy came from (aqeelos.json, written by the download) may show the app in a frame.
 import {readFile,writeFile,mkdir,access,unlink} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {verifyUpdate,repoOk,repoIn} from './update-verify.mjs';   // an update is unpacked only when it is what GitHub's main holds (audit H-7)
 
@@ -24,7 +25,9 @@ export function createAqeelos({root}){
  const cleanDomain=d=>/^[a-z0-9.-]{3,200}$/i.test(String(d||''))?String(d).toLowerCase():'';let askedDomain=0;
  async function liveDomain(){if(link.liveDomain||!link.token||Date.now()-askedDomain<600e3)return link.liveDomain||'';askedDomain=Date.now();
   try{const r=await fetch(link.base+'/ui/code/whoami',{headers:{authorization:'Bearer '+link.token},signal:AbortSignal.timeout(8000)});const d=cleanDomain((await r.json()).liveDomain);if(r.ok&&d){link.liveDomain=d;await writeFile(FILE,JSON.stringify(link,null,1),{mode:0o600}).catch(()=>{})}}catch{}return link.liveDomain||''}
- async function state(){await load();return {paired:!!link.token,base:link.base||install.base||'',user:link.user||'',origins:await origins(),version:install.version||'',liveDomain:await liveDomain()}}
+ async function state(){await load();return {paired:!!link.token,base:link.base||install.base||'',user:link.user||'',origins:await origins(),version:install.version||'',device:device(),os:process.platform,liveDomain:await liveDomain()}}
+ // this computer's id in aqeelOS (the first 12 characters of its key's hash, as aqeelOS lists it)
+ const device=()=>link?.token?createHash('sha256').update(link.token).digest('hex').slice(0,12):'';
  async function pair(base,token){const o=clean(base);if(!(await origins()).includes(o))throw Error('That aqeelOS address is not allowed for this copy.');
   const r=await fetch(o+'/ui/code/whoami',{headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'aqeelOS did not accept the key.');
   link={base:o,token,user:j.name||'',liveDomain:cleanDomain(j.liveDomain),pairedAt:Date.now()};await mkdir(path.dirname(FILE),{recursive:true});await writeFile(FILE,JSON.stringify(link,null,1),{mode:0o600});return state()}
@@ -78,14 +81,17 @@ export function createAqeelos({root}){
  // ask aqeelOS every ~25 s for browser jobs for this computer (an agent's computer_browser). Code is one-way
  // (25 Oct 2026): agents never change Code projects, so this computer reports no projects and takes no project work.
  // The other jobs are code bridge calls of a run this computer started itself (bridge.mjs), answered on bridge-done.
- let serving=false;function serve({work}){if(serving||process.env.NODE_TEST_CONTEXT)return;serving=true;const wait=ms=>new Promise(r=>setTimeout(r,ms).unref?.());
+ // Since 28 Dec 2026 it also takes 'api' jobs: one request of the person's own page from another browser (from-browser.mjs
+ // decides what that may be). back(): the link works again after a gap (this computer slept or had no network).
+ let serving=false,working=0,lastOk=Date.now();function serve({work,back}){if(serving||process.env.NODE_TEST_CONTEXT)return;serving=true;const wait=ms=>new Promise(r=>setTimeout(r,ms).unref?.());
   (async()=>{for(;;){await load();if(!link.token){await wait(10000);continue}
    try{const r=await fetch(link.base+'/ui/code/poll',{method:'POST',headers:{authorization:'Bearer '+link.token,'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(40000)});
     if(r.status===401){await wait(60000);continue}const j=await r.json().catch(()=>({}));if(!r.ok){await wait(15000);continue}
-    if(j.job){const job=j.job;void (async()=>{let out;try{out=await work(job)}catch(e){out={state:'failed',text:e.message}}
+    if(Date.now()-lastOk>75000)back?.();lastOk=Date.now();
+    if(j.job){const job=j.job;void (async()=>{let out;working++;try{out=await work(job)}catch(e){out={state:'failed',text:e.message}}finally{working--}
      // (a bridge answer is tried a second time after a short wait: the engine is waiting on it)
-     const tell=()=>fetch(link.base+(job.kind==='bridge'?'/ui/code/bridge-done':'/ui/code/done'),{method:'POST',headers:{authorization:'Bearer '+link.token,'content-type':'application/json'},body:JSON.stringify({id:job.id,...out}),signal:AbortSignal.timeout(30000)});
-     await tell().catch(()=>job.kind==='bridge'?wait(2000).then(tell):null).catch(()=>{})})()}}
+     const tell=()=>fetch(link.base+(job.kind==='bridge'?'/ui/code/bridge-done':job.kind==='api'?'/ui/code/work/done':'/ui/code/done'),{method:'POST',headers:{authorization:'Bearer '+link.token,'content-type':'application/json'},body:JSON.stringify({id:job.id,...out}),signal:AbortSignal.timeout(30000)});
+     await tell().catch(()=>job.kind!=='browser'?wait(2000).then(tell):null).catch(()=>{})})()}}
    catch{await wait(15000)}}})()}
  /* Self-update (an installed app only, never a developer's git checkout): every 30 minutes it asks aqeelOS for the
     current version; when it differs and no AI run is working, it fetches the new files, keeps its data, installs new
@@ -131,6 +137,10 @@ export function createAqeelos({root}){
  // is an address free, and how is a publish going (asked of aqeelOS as this computer's person)
  async function live(what,q,act){await load();if(!link.token)throw Error('Connect this app to aqeelOS first (open Code in aqeelOS).');
   const r=await fetch(link.base+'/ui/code/live-'+what+'?'+new URLSearchParams(q),{headers:H(act),signal:AbortSignal.timeout(20000)});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'aqeelOS did not answer ('+r.status+').');return j}
+ // Code from another browser (from-browser.mjs): the copy of the projects and chats, and the messages waiting for this computer
+ async function work(route,body){await load();if(!link.token)throw Error('Connect this app to aqeelOS first (open Code in aqeelOS).');
+  const r=await fetch(link.base+'/ui/code/work/'+route,{method:'POST',headers:{authorization:'Bearer '+link.token,'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)});
+  const j=await r.json().catch(()=>({}));if(!r.ok){const e=Error(j.error||'aqeelOS answered '+r.status);e.status=r.status;throw e}return j}
  async function report(r){await load();if(!link.token)return;await fetch(link.base+'/ui/code/report',{method:'POST',headers:{authorization:'Bearer '+link.token,'content-type':'application/json'},body:JSON.stringify({...r,version:install.version||'dev'}),signal:AbortSignal.timeout(15000)}).catch(()=>{})}
  // an agent's picture for the chips, through this computer's link (the page cannot sign in to aqeelOS itself); kept an hour per agent and version
  const pics=new Map();
@@ -138,7 +148,7 @@ export function createAqeelos({root}){
   try{const r=await fetch(link.base+'/ui/code/avatar/'+encodeURIComponent(id),{headers:H(act),signal:AbortSignal.timeout(15000)});if(!r.ok)return null;
    const type=r.headers.get('content-type')||'';if(!/^image\/(png|jpeg|webp)$/.test(type))return null;const body=Buffer.from(await r.arrayBuffer());if(body.length>1e6)return null;
    const p={type,body};if(pics.size>100)pics.clear();pics.set(k,{t:Date.now(),p});return p}catch{return null}}
- return {origins,state,pair,unpair,mcp,agents,avatar,intros,ticket,noteAct,freshAct,anyAct,agentModel,engineRun,engine,serve,checkUpdate,autoUpdate,reportUsage,people,publish,live,report,team,teamGit}}
+ return {origins,state,pair,unpair,mcp,agents,avatar,intros,ticket,noteAct,freshAct,anyAct,agentModel,engineRun,engine,serve,checkUpdate,autoUpdate,busy:()=>Boolean(busyNow()||working||updating),reportUsage,people,publish,live,report,work,team,teamGit}}
 // the entries of a stored (uncompressed) zip, as aqeelOS makes them
 function unzip(buf){const out=[];let i=0;while(i+30<=buf.length&&buf.readUInt32LE(i)===0x04034b50){const size=buf.readUInt32LE(i+18),nl=buf.readUInt16LE(i+26),xl=buf.readUInt16LE(i+28);
   const name=buf.slice(i+30,i+30+nl).toString();const start=i+30+nl+xl;out.push([name,buf.slice(start,start+size)]);i=start+size}return out}
