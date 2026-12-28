@@ -228,7 +228,7 @@ export function openThread(A, r, host, X, w0, o) {
       catch (e) { if (gone) return; if (e.status === 404 || ++bad >= 5) break; await new Promise(k => setTimeout(k, 1500)); continue; }
       o.state?.(); await new Promise(k => setTimeout(k, run.view.state === 'waiting' ? 900 : W.pc.here ? 650 : 1200));
     }
-    run.done = true; await C.refresh().catch(() => {}); if (gone) return; await load(); runs.delete(run.id); paint(); o.state?.(); panel.changed?.(true);
+    run.done = true; C.touch(W.pc); await C.refresh().catch(() => {}); if (gone) return; await load(); runs.delete(run.id); paint(); o.state?.(); panel.changed?.(true);
     if (!running() && run.view.state === 'complete') { const [x, ...rest] = queue(); if (x) { setQueue(rest); await send({ ...x, how: null }); } }
   }
 
@@ -356,6 +356,7 @@ export function openThread(A, r, host, X, w0, o) {
     recent() { const l = msgs(), u = [...l].reverse().find(m => m.role === 'user'), run = live()[0], a1 = lastA(); return { you: u?.text, agent: run ? run.view.agent : a1?.agent, now: run ? step() : '', text: !run && a1 && (!u || a1.time >= u.time) ? a1.text : '', time: a1 ? clock(a1.time) : '' }; },
     // every command Code ran in this chat with what it printed, for the Terminal tab
     commands: () => [...msgs().flatMap(kept).filter(x => (x.t || x.type) === 'command').map(x => ({ command: x.command, out: x.out ?? x.output ?? '', code: x.code ?? x.exitCode, on: false })), ...live().flatMap(r => [...r.events.values()].filter(e => e.type === 'command').map(e => ({ command: e.command, out: e.output || '', code: e.exitCode, on: e.status === 'running' })))],
+    side: comp.side, press: e => comp.press(e), tell: t => comp.tell(t),
     step, say, point: p => comp.point(p), text: t => comp.setText(t), add: f => comp.add(f), focus: () => comp.focus(), running, lastA,
     leave() { gone = true; clearInterval(clockT); fit?.disconnect(); removeEventListener('online', net); removeEventListener('offline', net); removeEventListener('focus', look); host.removeEventListener('click', onClick); comp.destroy(); for (const b of blobs.values()) if (b.url) URL.revokeObjectURL(b.url); },
   };

@@ -20,7 +20,7 @@ export function codeComposer(A, o) {
   el.innerHTML = `<div class="cx-comp cn-comp"><div class="cn-bars2"></div><div class="cn-chips" hidden></div><div class="cx-slash" hidden></div><div class="cx-inrow"><textarea rows="1" spellcheck="true"></textarea></div><div class="cx-crow"></div></div><p class="cx-hint" hidden></p><input type="file" multiple hidden>`;
   const comp = el.firstElementChild, ta = el.querySelector('textarea'), crow = el.querySelector('.cx-crow'), chips = el.querySelector('.cn-chips'), barsEl = el.querySelector('.cn-bars2'), slashEl = el.querySelector('.cx-slash'), file = el.querySelector('input[type=file]'), hint = el.querySelector('.cx-hint');
   const W = () => o.w(), key = () => W().c?.id || 'new:' + W().p.id;
-  let atts = [], points = [], dict = null, how = store.get('aq3-sendmode', 'steer'), shown = '', chipsShown = '', barsShown = '', hits = [], at = 0, names = null, namesFor = '', prompts = null, promptsFor = '', hist = -1, draft = '', busy = false;
+  let atts = [], points = [], dict = null, how = store.get('aq3-sendmode', 'steer'), shown = '', chipsShown = '', barsShown = '', hits = [], at = 0, names = null, namesFor = '', prompts = null, promptsFor = '', hist = -1, draft = '', busy = false, from = null, side = { ctl: '', chips: '' };
 
   // ---------- what this chat uses: its own choice, else what its last answer used, else the project's, else the last one on this device
   const useKey = () => 'aq3-cn-use:' + key();
@@ -42,7 +42,7 @@ export function codeComposer(A, o) {
   const asked = m => ({ provider: m.provider, model: m.id, effort: store.get('aq3-cn-effort:' + m.provider + ':' + m.id, startEffort(m)) });
 
   // ---------- drawing ----------
-  const pick = (lead, label, c, cls = '', al = '') => `<button class="cx-pick${cls}" type="button" data-c="${c}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(al || label)}">${lead}<span>${esc(label)}</span>${icon('down', 'chev')}</button>`;
+  const pick = (lead, label, c, cls = '', al = '', more = '') => `<button class="cx-pick${cls}" type="button" data-c="${c}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(al || label + more)}">${lead}<span>${esc(label)}${more ? `<i>${esc(more)}</i>` : ''}</span>${icon('down', 'chev')}</button>`;
   const effWord = (m, e) => (effortsOf(m).length ? e ? ', ' + (EFFORT[e] || e).toLowerCase() : '' : '');
   const draw = () => {
     if (!el.isConnected && !busy) { /* drawn before it is on the page */ }
@@ -51,16 +51,17 @@ export function codeComposer(A, o) {
     const bars = o.bars(), bh = bars.map((b, i) => `<div class="cn-top2">${b.ic === 'ring' ? ring(16) : icon(b.ic)}<span>${esc(b.text)}</span>${(b.acts || []).map(([n, l]) => (n === 'x' ? ib('x', l, '', `data-bar="${i}:x"`) : sm(l, { kind: 'ghost', attrs: `data-bar="${i}:${n}"` }))).join('')}</div>`).join('');
     if (bh !== barsShown) barsEl.innerHTML = barsShown = bh;
     const ch = [...points.map((p, i) => `<span class="cn-chip">${icon('pick')}<span>${esc(p.label)}</span>${ib('x', 'Remove', '', `data-unpoint="${i}"`)}</span>`), ...atts.map((a, i) => `<span class="cn-chip${a.err ? ' bad' : ''}">${a.id || a.err ? icon(a.err ? 'warn' : a.pic ? 'image' : a.secret ? 'key' : 'doc') : ring(14)}<span>${esc(a.name)}${a.err ? ', ' + esc(a.err) : ''}</span>${ib('x', 'Remove', '', `data-unatt="${i}"`)}</span>`)].join('');
-    if (ch !== chipsShown) { chips.innerHTML = chipsShown = ch; chips.hidden = !ch; }
+    side.chips = ch; if (ch !== chipsShown) { chips.innerHTML = chipsShown = ch; chips.hidden = !ch; }
     let h;
     if (dict) h = `<span class="cx-listen">${ring(14, 'neg')}<span>Listening. <span class="num" data-dt>0:00</span> of 5:00.</span></span><span class="grow"></span>${btn('Cancel', { kind: 'ghost', attrs: 'data-c="dict-no"' })}${btn('Done', { attrs: 'data-c="dict-ok"' })}`;
     else {
       const { m, effort } = choice(), md = modeOf(mode()), ag = agents(), mu = multi(), cr = mu === 'single' ? [] : crew();
       const who = mu === 'compare' ? pick(icon('layers'), `${cr.length} models`, 'who') : mu === 'team' ? pick(icon('users'), 'A team', 'who') : ag.length > 1 ? pick(whoAv(A, ag[0], 20), `${whoName(A, ag[0])} and ${ag.length - 1} more`, 'who') : pick(whoAv(A, ag[0], 20), whoName(A, ag[0]), 'who');
-      const mod = mu === 'single' ? pick(m ? modelLogo(m, 16) : models(w.pc, ag[0] || '').busy ? ring(14) : icon('cpu'), m ? modelName(m.name) + (A.phone() ? '' : effWord(m, effort)) : w.pc.on && !models(w.pc, ag[0] || '').cat ? 'Loading models' : 'No model', 'model') : pick(icon('cpu'), cr.map(x => modelName(x.name)).join(' and ') || 'Pick models', 'crew');
+      const mod = mu === 'single' ? pick(m ? modelLogo(m, 16) : models(w.pc, ag[0] || '').busy ? ring(14) : icon('cpu'), m ? modelName(m.name) : w.pc.on && !models(w.pc, ag[0] || '').cat ? 'Loading models' : 'No model', 'model', '', '', m && !A.phone() ? effWord(m, effort) : '') : pick(icon('cpu'), cr.map(x => modelName(x.name)).join(' and ') || 'Pick models', 'crew');
       const send = run && !text ? `<button class="cx-send stop${o.waits() ? ' quiet' : ''}" type="button" data-c="stop" aria-label="Stop" title="Stop, or press Esc"><i></i></button>` : `<button class="cx-send${text ? ' dark' : ''}" type="button" data-c="send" aria-label="${run ? (how === 'queue' ? 'Send it after this' : 'Tell Code now') : 'Send'}"${text && !busy ? '' : ' disabled'}>${icon('send')}</button>`;
       const steer = run && text ? `<div class="seg cx-mode" role="tablist" aria-label="While it works">${[['steer', 'Now'], ['queue', 'After']].map(([v, l]) => `<button type="button" role="tab" data-how="${v}" aria-selected="${how === v}">${l}</button>`).join('')}</div>` : '';
-      h = `<div class="cx-ctl"><button class="icbtn" type="button" data-c="plus" aria-label="Add files and more" title="Add files and more" aria-haspopup="menu" aria-expanded="false">${icon('plus')}</button>${who}${mod}</div><div class="cx-right">${pick(icon(md.icon), md.label, 'perm', md.id === 'full' ? ' cn-full1' : '', 'When Code asks: ' + md.label)}${steer}${send}</div>`;
+      side.ctl = `<button class="icbtn" type="button" data-c="plus" aria-label="Add files and more" title="Add files and more" aria-haspopup="menu" aria-expanded="false">${icon('plus')}</button>${who}${mod}`;
+      h = `<div class="cx-ctl">${side.ctl}</div><div class="cx-right">${pick(icon(md.icon), md.label, 'perm', md.id === 'full' ? ' cn-full1' : '', 'When Code asks: ' + md.label)}${steer}${send}</div>`;
     }
     if (h !== shown) { shown = h; crow.innerHTML = h; }
     ta.placeholder = o.ph(); ta.setAttribute('aria-label', 'Message Code');
@@ -132,21 +133,22 @@ export function codeComposer(A, o) {
   slashEl.addEventListener('click', e => { const b = e.target.closest('[data-hit]'); if (b) { const x = hits[+b.dataset.hit]; hide(); x.run(); } });
 
   // ---------- sending ----------
-  async function send(textNow, extra = {}) {
-    if (busy) return; const text = (textNow ?? ta.value).trim(), w = W(), run = o.running(), mine = textNow == null;
+  // withAll: a text from the column beside an editor, with the files that were added there
+  async function send(textNow, extra = {}, withAll = false) {
+    if (busy) return; const text = (textNow ?? ta.value).trim(), w = W(), run = o.running(), mine = textNow == null, all = mine || withAll;
     if (!text && !(mine && (atts.length || points.length))) return;
     if (text.length > MAX_CHARS) return A.toast(`${MAX_CHARS.toLocaleString('en')} characters at most. Put the long part in a file.`, 'neg');
     busy = true; draw();
     try {
-      if (mine) { await Promise.all(atts.map(a => a.ready)); if (atts.some(a => a.err)) { A.toast('Take the file that did not work out first', 'neg'); return; } }
-      const files = mine ? atts.filter(a => a.id).map(a => ({ id: a.id, name: a.name })) : [], point = mine ? points.map(p => p.text).join('\n') : '';
+      if (all) { await Promise.all(atts.map(a => a.ready)); if (atts.some(a => a.err)) { A.toast('Take the file that did not work out first', 'neg'); return; } }
+      const files = all ? atts.filter(a => a.id).map(a => ({ id: a.id, name: a.name })) : [], point = all ? points.map(p => p.text).join('\n') : '';
       const { m, effort } = choice(), mu = multi(), cr = crew();
       if (!m && w.pc.on && !run) { A.toast('No model is signed in for Code on this computer', 'neg'); return; }
       const wasDraft = ta.value;
       if (mine) { ta.value = ''; saveDraft(); grow(); hide(); }
       const ok = await o.send({ text: [text, point].filter(Boolean).join('\n\n') || 'Look at the file I added.', attachments: files, provider: m?.provider, model: m?.id || '', effort: effort || '', agents: agents(), mode: mode(), how: run ? (files.length ? 'queue' : how) : null, multi: mu, crew: cr.map(asked), images: own().images || '', ...extra });
       if (ok === false) { if (mine && !ta.value) { ta.value = wasDraft; saveDraft(); grow(); } return; }
-      if (mine) { atts = []; points = []; } if (m) store.set('aq3-cn-last', { provider: m.provider, model: m.id });
+      if (all) { atts = []; points = []; } if (m) store.set('aq3-cn-last', { provider: m.provider, model: m.id });
     } finally { busy = false; draw(); if (mine && !A.phone()) ta.focus(); }
   }
 
@@ -216,7 +218,11 @@ export function codeComposer(A, o) {
     }, { width: 300, ...up, label: 'The model', cls: 'cn-modelmenu' });
   }
   const away = () => !W().pc.here;
-  const plusMenu = b => listMenu(b, [
+  // in the column beside an editor the parts that write in this box are left out
+  const plusMenu = b => listMenu(b, from ? [
+    { label: 'Files or Pictures', icon: 'image', disabled: !W().pc.on, run: () => file.click() },
+    { label: 'Tools', icon: 'sparkle', more: true, sub: away() ? 'Only on the computer itself' : '', disabled: away(), run: () => toolsMenu(at0('plus')) },
+  ] : [
     { label: 'Files or Pictures', icon: 'image', disabled: !W().pc.on, run: () => file.click() },
     { label: 'A File From the Project', icon: 'doc', note: '@', disabled: !W().pc.on, run: () => { const c = ta.selectionStart, v = ta.value, sp = c && !/\s$/.test(v.slice(0, c)) ? ' @' : '@'; setText(v.slice(0, c) + sp + v.slice(c), c + sp.length); look(); } },
     { label: 'A Saved Prompt', icon: 'chat', note: '/', run: () => { if (ta.value.trim()) return A.toast('Empty the box first, a saved prompt starts a message', 'neg'); setText('/'); look(); } },
@@ -225,7 +231,7 @@ export function codeComposer(A, o) {
     { label: 'Tools', icon: 'sparkle', more: true, sub: away() ? 'Only on the computer itself' : '', disabled: away(), run: () => toolsMenu(at0('plus')) },
     { label: 'Design System', icon: 'layers', more: true, disabled: !W().pc.on, run: () => dsMenu(at0('plus')) },
   ], { width: 280, ...up, label: 'Add files and more' });
-  const at0 = c => crow.querySelector(`[data-c="${c}"]`);
+  const at0 = c => (from?.isConnected ? from : crow.querySelector(`[data-c="${c}"]`));
   const save = body => A.act(null, async () => { const s = W().p.settings || {}; await C.api(W().pc, '/project/update', { projectId: W().p.id, settings: { ...s, ...body } }); await C.refresh(); return true; });
   // the tool servers this project may use (the computer's own list, Settings); none picked means every one that is on
   async function toolsMenu(b) {
@@ -262,16 +268,17 @@ export function codeComposer(A, o) {
   }
 
   // ---------- clicks and keys ----------
-  el.addEventListener('click', e => {
-    const b = e.target.closest('[data-c]'); if (b) { const c = b.dataset.c;
+  const press = e => {
+    const b = e.target.closest('[data-c]'); if (b) { const c = b.dataset.c; from = el.contains(b) ? null : b;
       if (c === 'send') send(); else if (c === 'stop') { b.disabled = true; o.stop(); } else if (c === 'plus') plusMenu(b); else if (c === 'who') whoMenu(b); else if (c === 'model') modelMenu(b); else if (c === 'crew') crewWin(multi()); else if (c === 'perm') permMenu(b);
       else if (c === 'dict-ok') dict?.rec.stop(); else if (c === 'dict-no' && dict) { dict.no = true; dict.rec.stop(); } return; }
     const h = e.target.closest('[data-how]'); if (h) { how = h.dataset.how; store.set('aq3-sendmode', how); draw(); ta.focus(); return; }
     const u = e.target.closest('[data-unatt]'); if (u) { atts.splice(+u.dataset.unatt, 1); draw(); return; }
     const p = e.target.closest('[data-unpoint]'); if (p) { points.splice(+p.dataset.unpoint, 1); draw(); return; }
     const br = e.target.closest('[data-bar]'); if (br) { const [i, n] = br.dataset.bar.split(':'); o.bars()[+i]?.run(n, br); return; }
-    if (e.target.closest('.cx-inrow')) ta.focus();
-  });
+    if (el.contains(e.target) && e.target.closest('.cx-inrow')) ta.focus();
+  };
+  el.addEventListener('click', press);
   ta.addEventListener('input', () => { hist = -1; at = 0; saveDraft(); grow(); draw(); look(); o.typed?.(ta.value); });
   ta.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== ta) hide(); }, 150));
   ta.addEventListener('keydown', e => {
@@ -292,5 +299,7 @@ export function codeComposer(A, o) {
     point: p => { points.push(p); draw(); ta.focus(); },
     // the chat got its id with the first message: what was chosen for "a new chat" becomes its own
     became: id => { const from = 'aq3-cn-use:new:' + W().p.id, v = store.get(from, null); if (v) store.set('aq3-cn-use:' + id, v); store.set(from, null); store.set('aq3-cn-draft:new:' + W().p.id, null); },
+    // the same buttons and files in the column beside an editor (askSide in code-full.js)
+    side, press, tell: t => send(t, {}, true),
     grow, destroy: () => { if (dict) { dict.no = true; dict.rec.stop(); } } };
 }

@@ -141,6 +141,11 @@ export async function createWorkspaceAPI({aqeelos,claudeAccounts,root,platform,a
   out+='\nWhen the user tells you something lasting (a preference, a fact about them or the project), save it with the app tool remember. Do not save passwords, keys or other secrets.';
   try{const {readdir}=await import('node:fs/promises');const files=(await readdir(path.join(cwd,'knowledge'),{withFileTypes:true})).filter(f=>f.isFile()).map(f=>f.name).slice(0,40);if(files.length)out+='\n\nProject knowledge: the knowledge/ folder holds reference files for this project ('+files.join(', ')+'). Read the relevant ones before answering questions they cover.'}catch{}
   return out}
+ // What a share link shows. A link with live:true (its box "They always see the newest version") is made again when somebody opens it, at most
+ // every 5 s; without it the link keeps showing how it looked when it was made or last updated.
+ const makeShare=async(token,projectId,slug)=>{const folder=await store.folder(projectId),o=(await listOutputs(folder)).find(x=>x.slug===slug);if(!o)throw Error('That output no longer exists.');
+  await shareSnapshot({root,base:path.join(folder,'outputs',slug),output:o,ds:await projectDS(projectId),dir:path.join(root,'data','shares',token)});return o};
+ const sharedAt=new Map(),freshShare=async token=>{const s=(await readShares())[token];if(!s?.live||Date.now()-(sharedAt.get(token)||0)<5000)return;sharedAt.set(token,Date.now());await makeShare(token,s.projectId,s.slug).catch(()=>{})};   // (an artifact that is gone: the last copy stays)
  const projectDS=async id=>(await designs.get(store.project(id)?.settings?.designSystem||''))||DEFAULT_DS;
  // only a design system the person picked for this project (none: the model is not steered to the app's default colours and fonts)
  const chosenDS=async id=>{const n=store.project(id)?.settings?.designSystem||'';return n?await designs.get(n)||null:null};
@@ -403,7 +408,7 @@ const shorten=(t,n)=>{t=String(t).replace(/\s+/g,' ').trim();if(t.length<=n)retu
    job.state='complete';job.files=payload.files.map(f=>f.path);job.text=payload.reply;
   }catch(e){job.state='failed';job.error=e.message;await store.serialize(async()=>{store.chat(job.projectId,job.chatId).messages.push({role:'error',text:e.message,time:Date.now()});await store.persist()})}finally{job.finishedAt=Date.now()}
  }
- return async(req,res,url,send)=>{
+ const handle=async(req,res,url,send)=>{
   if(url.pathname.startsWith('/draft/')&&req.previewServer){const [, ,compareId,key,...parts]=url.pathname.split('/');try{const body=await multi.draftFile(compareId,key,decodeURIComponent(parts.join('/')||'index.html'));const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.svg':'image/svg+xml','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp'};res.writeHead(200,{'Content-Type':types[path.extname(parts.at(-1)||'.html')]||'text/plain','Cache-Control':'no-store','Content-Security-Policy':previewCSP(req.headers.host)});res.end(body)}catch{res.writeHead(404,{'Content-Type':'text/html'});res.end('<!doctype html><p style="font-family:system-ui;padding:32px;color:#646875">This draft has no index.html.</p>')}return true}
   if(url.pathname.startsWith('/preview/')){
    // pages that keep data: GET/POST /preview/<project>/__cba-data/<output>, only from that project's own pages
@@ -797,9 +802,9 @@ const shorten=(t,n)=>{t=String(t).replace(/\s+/g,' ').trim();if(t.length<=n)retu
     for(const n of names){if(hit&&hit.where!=='title')break;let t='';try{t=await rf(path.join(dir,n),'utf8')}catch{continue}if(t.length>600000)t=t.slice(0,600000);if(/\.html$/i.test(n))t=t.replace(/<(script|style)[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ');if(/\.json$/i.test(n))t=t.replace(/"[\w-]+":/g,' ').replace(/[{}\[\]",]/g,' ');t=t.replace(/\s+/g,' ');const i=t.toLowerCase().indexOf(q);if(i>=0){hit={where:n,snippet:(i>40?'…':'')+t.slice(Math.max(0,i-40),i+q.length+70).trim()+'…'};break}}
     if(hit)results.push({slug:o.slug,title:o.title,kind:o.kind,...hit});if(results.length>=40)break}return send(200,{results}),true}
   if(url.pathname==='/api/workspace/output/shares'&&req.method==='GET'){const list=await readShares();const id=url.searchParams.get('projectId'),slug=url.searchParams.get('slug');return send(200,{shares:Object.entries(list).filter(([,s])=>s.projectId===id&&(!slug||s.slug===slug)).map(([token,s])=>({token,...s}))}),true}
-  if(url.pathname==='/api/workspace/output/share'&&req.method==='POST'){const slug=checkSlug(data.slug);const folder=await store.folder(data.projectId),o=(await listOutputs(folder)).find(x=>x.slug===slug);if(!o)throw Error('That output no longer exists.');
-   const token=randomUUID().replace(/-/g,'');await shareSnapshot({root,base:path.join(folder,'outputs',slug),output:o,ds:await projectDS(data.projectId),dir:path.join(root,'data','shares',token)});
-   const list=await readShares();list[token]={projectId:data.projectId,slug,title:o.title,time:Date.now()};await writeShares(list);return send(200,{token,path:'/share/'+token+'/'}),true}
+  if(url.pathname==='/api/workspace/output/share'&&req.method==='POST'){const slug=checkSlug(data.slug),had=data.token?(await readShares())[String(data.token)]:null;if(data.token&&!(had?.projectId===data.projectId&&had.slug===slug))throw Error('Unknown link.');
+   const token=had?String(data.token):randomUUID().replace(/-/g,''),o=await makeShare(token,data.projectId,slug);
+   const list=await readShares();list[token]={projectId:data.projectId,slug,title:o.title,time:Date.now(),live:data.live??had?.live??false};await writeShares(list);return send(200,{token,path:'/share/'+token+'/'}),true}
   if(url.pathname==='/api/workspace/output/unshare'&&req.method==='POST'){const token=String(data.token||'');if(!/^[0-9a-f]{32}$/.test(token))throw Error('Unknown link.');const list=await readShares();delete list[token];await writeShares(list);const {rm}=await import('node:fs/promises');await rm(path.join(root,'data','shares',token),{recursive:true,force:true});return send(200,{ok:true}),true}
   if(url.pathname==='/api/workspace/mcp/test'&&req.method==='POST'){if(!isLoopback(req.socket.remoteAddress))throw Error('Tool servers: '+HOST_ONLY);const m=((await readSettings()).mcpServers||[]).find(x=>x.name===String(data.name||''));if(!m)throw Error('Save the tool server first, then test it.');
    const result=await new Promise(resolve=>{let out='',err='',done=false;const win=process.platform==='win32',q=x=>win&&/[\s"&|<>^]/.test(x)?'"'+String(x).replace(/"/g,'\\"')+'"':x;const child=spawn(q(m.command),(m.args||[]).map(q),{env:{...env,...(m.env||{})},shell:win,windowsHide:true});const end=r=>{if(done)return;done=true;try{child.kill()}catch{}resolve(r)};
@@ -853,5 +858,6 @@ const shorten=(t,n)=>{t=String(t).replace(/\s+/g,' ').trim();if(t.length<=n)retu
   if(url.pathname==='/api/workspace/command/stop'&&req.method==='POST'){const j=commands.get(data.id);if(!j)throw Error('Command not found.');j.stop();return send(200,{stopped:true}),true}
   send(404,{error:'Workspace route not found.'});return true;
  };
+ return Object.assign(handle,{freshShare});
 }
 
