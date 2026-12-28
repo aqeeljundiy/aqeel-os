@@ -1,0 +1,17 @@
+diff --git a/gateway/platforms/base.py b/gateway/platforms/base.py
+--- a/gateway/platforms/base.py
++++ b/gateway/platforms/base.py
+@@ -51,11 +51,8 @@ def _aq_hold_inbound(adapter, event):
+         f = _aq_held_file(adapter)
+         if not f or getattr(event, "internal", False):
+             return False
+-        import base64, dataclasses, pickle
+-        try:
+-            blob = pickle.dumps(event)
+-        except Exception:
+-            blob = pickle.dumps(dataclasses.replace(event, raw_message=None))
++        import base64
++        blob = _aq_event_blob(event)  # aqeelos:held-live-links: also without the source's live link to this process
+         os.makedirs(os.path.dirname(f), mode=0o700, exist_ok=True)
+         with open(f, "a", encoding="ascii") as fh:
+             fh.write("%d %s\n" % (int(time.time()), base64.b64encode(blob).decode("ascii")))
