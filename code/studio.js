@@ -447,6 +447,13 @@ let share=()=>{};
   const post=m=>{if(parentOrigin)parent.postMessage({cba:1,...m},parentOrigin)};
   const summary=()=>({agent:$('agent-pick')?.value||'',attached:[...attached],agents:[...($('agent-pick')?.options||[])].filter(o=>o.value).map(o=>({id:o.value,name:o.textContent})),model:document.querySelector('.aq-choices .aq-pill:not(.aq-team) span')?.textContent||'',project:projectId,chat:chatId,projects:(projects||[]).filter(p=>!p.archived).map(p=>({id:p.id,name:p.name,pinned:!!p.pinned,where:p.path?'folder':'app',
    chats:(p.chats||[]).filter(c=>!c.archived&&!c.temporary).map(c=>({id:c.id,title:c.title||'New chat',...(c.shared?{from:c.shared.fromName}:{}),updated:c.updatedAt||c.updated||c.createdAt||0,busy:['running','waiting'].includes(sidebar.state(p,c)),unread:['unread','failed'].includes(sidebar.state(p,c))}))}))});
+  // would a reload lose something here? aqeelOS loads its own new version around this app only when not (app/v3/fresh.js)
+  let touched=Date.now();const typed=new Set(),FIELD='textarea,[contenteditable],input:not([type=search],[type=checkbox],[type=radio],[type=range],[type=color])';
+  for(const k of ['pointerdown','pointermove','wheel','keydown','touchstart'])addEventListener(k,()=>{touched=Date.now()},{passive:true,capture:true});
+  addEventListener('input',e=>{const t=e.target;if(t?.id!=='editor'&&t?.matches?.(FIELD))typed.add(t)},true);
+  addEventListener('submit',e=>{for(const t of typed)if(e.target.contains(t)&&t.tagName==='INPUT')typed.delete(t)},true);
+  const quiet=()=>{for(const t of typed)if(!t.isConnected||!String((t.isContentEditable?t.textContent:t.value)||'').trim())typed.delete(t);
+   return !typed.size&&!isDirty()&&!document.querySelector('dialog[open],.attach-tray:not([hidden])')};
   const ready=fetch('/api/aqeelos').then(r=>r.json()).then(s=>{allowed=s.origins||[];return s}).catch(()=>({origins:[]}));
   addEventListener('message',async e=>{await ready;if(!allowed.includes(e.origin)||!e.data||!e.data.aq)return;parentOrigin=e.origin;const m=e.data;
    try{
@@ -460,7 +467,7 @@ let share=()=>{};
     else if(m.aq==='agent'){const v=String(m.id||'');if(aqAgents.some(a=>a.id===v))setAttached([v,...attached.filter(x=>x!==v)]);share()}
     // "Open in Code" from a chat: a new chat with the request filled in and that agent attached; nothing is sent
     else if(m.aq==='prefill'){if(!aqAgents.length)await loadAgents();if(projectId&&chat()?.messages?.length)await newChat();const v=String(m.agent||'');if(aqAgents.some(a=>a.id===v))setAttached([v]);const t=$('chat-prompt');t.value=String(m.prompt||'').slice(0,12000);t.dispatchEvent(new Event('input'));t.focus();notify('The request from '+(aqAgents.find(a=>a.id===v)?.name||'the chat')+' is ready. Check it, then send.');post({type:'state',...summary()})}
-    else if(m.aq==='ping'){const ok=await fetch('/api/status?quick',{cache:'no-store',signal:AbortSignal.timeout(5000)}).then(r=>r.ok,()=>false);if(ok)post({type:'pong'})}   // only while the app itself still answers
+    else if(m.aq==='ping'){const ok=await fetch('/api/status?quick',{cache:'no-store',signal:AbortSignal.timeout(5000)}).then(r=>r.ok,()=>false);if(ok)post({type:'pong',quiet:quiet(),still:Date.now()-touched})}   // only while the app itself still answers
     else if(m.aq==='brand'&&m.name&&m.name!=='aqeelOS')rebrand(String(m.name).slice(0,24));
     else if(m.aq==='theme')theme(!!m.dark);
     else if(m.aq==='currency'){try{localStorage.setItem('cba-currency',JSON.stringify({code:m.code==='IDR'?'IDR':'USD',rate:Number(m.rate)||16500}))}catch{}renderChat()}

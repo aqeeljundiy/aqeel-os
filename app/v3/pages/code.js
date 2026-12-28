@@ -15,6 +15,7 @@ import { esc, words, wordsLow, n0, when, dm, clock, listWords, plural, alone } f
 import { head, card, tag, btn, icbtn, empty, skLines, skHead, failBox, avatar, table, two } from '../ui.js';
 import { brandLogo } from '../cues.js';
 import { needCard } from './needs.js';
+import { codeSays } from '../fresh.js';
 
 const APP = 'http://127.0.0.1:4321';
 const ST = { live: ['Live', 'pos'], building: ['Publishing', 'blue'], failed: ['Could not start', 'neg'], offline: ['Offline', 'grey'] };
@@ -85,7 +86,7 @@ async function build({ A, r, el, tabs }, handoff) {
     return;
   }
   // in the aqeelOS app: Code from this computer in a frame, its projects and chats beside it
-  let st = { projects: [], project: '', chat: '' }, state = 'wait', q = '', filter = 'All', open = {}, last = 0, timer = 0, beat = 0, old = [];
+  let st = { projects: [], project: '', chat: '' }, state = 'wait', q = '', filter = 'All', open = {}, asked = 0, timer = 0, beat = 0, old = [];
   el.innerHTML = top(tabs, 'Code on this computer') + `<div class="cd-build"><aside class="cd-side" id="cdSide"></aside><section class="cd-main"><div class="cd-state" id="cdState"></div><iframe class="cd-frame" title="aqeelOS Code" allow="local-network-access; clipboard-read; clipboard-write; microphone" hidden></iframe></section></div>`;
   const f = el.querySelector('iframe'), post = m => f.contentWindow?.postMessage(m, APP);
   const say = () => {
@@ -116,18 +117,20 @@ async function build({ A, r, el, tabs }, handoff) {
       <div class="cd-side-foot"><button class="txtbtn" type="button" data-act="cd-newproj">${icon('plus')}<span>New Project</span></button>${old.length ? `<button class="txtbtn" type="button" data-act="cd-old">${icon('key')}<span>Old Code sign-ins</span><small class="num">${old.length}</small></button>` : ''}</div>`;
     box.querySelector('#cdQ').addEventListener('input', e => { q = e.target.value; const pos = e.target.selectionStart; side(); const n = el.querySelector('#cdQ'); n.focus(); n.setSelectionRange(pos, pos); });
   };
-  const lock = () => { if (!r.alive()) return; state = 'lock'; say(); side(); clearTimeout(timer); timer = setTimeout(start, 6000); };
+  const lock = () => { if (!r.alive()) return; codeSays(null); state = 'lock'; say(); side(); clearTimeout(timer); timer = setTimeout(start, 6000); };
   const start = () => { if (!r.alive()) return; state = 'wait'; say(); side(); f.src = APP + '/?embed=aqeelos'; clearTimeout(timer); timer = setTimeout(() => { if (state !== 'on') lock(); }, 9000); };
   f.addEventListener('load', () => { post({ aq: 'hello' }); });
   const onMsg = async e => {
     if (e.origin !== APP || !e.data?.cba) return; const m = e.data;
-    if (m.type === 'pong') { last = Date.now(); return; }
+    if (m.type === 'pong') { asked = 0; codeSays(m); return; }
     if (m.type === 'openModels') { A.go(A.href('models')); return; }
     if (m.type === 'hello') {
       try { localStorage.setItem('aq-code-seen', '1'); } catch { /* private window */ }
-      clearTimeout(timer); state = 'on'; last = Date.now(); st = { projects: m.projects || [], project: m.project, chat: m.chat }; say(); side();
+      clearTimeout(timer); state = 'on'; asked = 0; codeSays({}); st = { projects: m.projects || [], project: m.project, chat: m.chat }; say(); side();
       post({ aq: 'theme', dark: false }); post({ aq: 'viewing', id: 'default' });
-      clearInterval(beat); beat = setInterval(() => { if (state === 'on' && Date.now() - last > 25000) { clearInterval(beat); start(); } else post({ aq: 'ping' }); }, 10000);
+      // gone after two unanswered pings, counted and not timed: a hidden window's timers run once a minute, and by the clock Code was
+      // loaded again and again there, with the words that waited in its box
+      clearInterval(beat); beat = setInterval(() => { if (state === 'on' && asked >= 2) { clearInterval(beat); start(); } else { asked++; post({ aq: 'ping' }); } }, 10000);
       if (handoff) { const id = handoff; handoff = ''; history.replaceState(null, '', A.href('code')); A.ui('/code/handoff', { q: { id } }).then(h => post({ aq: 'prefill', prompt: h.text, agent: h.agent })).catch(er => A.toast(er.message, 'neg')); }
       if (!m.paired) { try { const x = await A.ui('/code/pair', { body: { name: isMac() ? 'Mac' : /Win/i.test(navigator.platform) ? 'Windows PC' : 'Computer' } }); post({ aq: 'pair', token: x.token, base: location.origin }); } catch (er) { A.toast('Pairing did not work: ' + er.message, 'neg'); } }
       return;
@@ -149,7 +152,7 @@ async function build({ A, r, el, tabs }, handoff) {
   wireDownloads(A, el);
   if (A.isAdmin()) A.ui('/accounts/old-code').then(x => { old = x.signins || []; side(); }).catch(() => {});
   start();
-  return () => { clearTimeout(timer); clearInterval(beat); removeEventListener('message', onMsg); };
+  return () => { codeSays(null); clearTimeout(timer); clearInterval(beat); removeEventListener('message', onMsg); };
 }
 const dls = () => `${dl('windows', !isMac())}${dl('mac', isMac())}`;
 const dl = (os, main) => `<a class="btn${main ? ' btn-dark' : ''}" href="/ui/code/download/${os}" data-dl="${os}" download><span>Download for ${os === 'mac' ? 'Mac' : 'Windows'}</span></a>`;

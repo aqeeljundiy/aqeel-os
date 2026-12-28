@@ -102,6 +102,7 @@ A.go = h => { if (location.hash === h) render(); else location.hash = h; };
 // ---------- talking to the server: /ui (aqeelOS), /hapi (the engine's dashboard, per agent), /gapi (the gateway) ----------
 class HttpError extends Error { constructor(status, msg, body) { super(msg); this.status = status; this.body = body; } }
 A.HttpError = HttpError;
+A.sending = 0;
 const call = async (path, o = {}) => {
   // every call says it comes from this app (x-hui); fresh asks the server to read again instead of its last read
   const init = { method: o.method || (o.body !== undefined ? 'POST' : 'GET'), headers: { 'x-hui': '1', ...(o.fresh ? { 'x-fresh': '1' } : {}), ...(o.headers || {}) }, credentials: 'same-origin', signal: o.signal };
@@ -109,7 +110,9 @@ const call = async (path, o = {}) => {
     if (o.body instanceof FormData || o.body instanceof Blob) init.body = o.body;
     else { init.body = JSON.stringify(o.body); init.headers['content-type'] = 'application/json'; }
   }
-  const r = await fetch(path, init);
+  const sends = init.method !== 'GET'; let r;   // counted, so a new version never loads over something on its way (fresh.js)
+  if (sends) A.sending++;
+  try { r = await fetch(path, init); } finally { if (sends) A.sending--; }
   if (r.status === 401 && r.headers.get('x-hui-auth') === 'required') { signedOut(); throw new HttpError(401, 'Signed out'); }
   if (o.raw) { if (!r.ok) throw new HttpError(r.status, await r.text().catch(() => '') || 'status ' + r.status); return r; }
   const text = await r.text();

@@ -13,6 +13,7 @@ import { needWords, waitingChats, choiceOf, askedIn, YES } from './pages/chat-be
 import { accountHref, loginHref, low } from './pages/needs.js';
 import { designActs, stepsOf, needActs, otherAnswer, placeHref, whyLines } from './pages/repairs.js';
 import { agentTags } from './pages/chat-agents.js';
+import { startFresh } from './fresh.js';
 
 let A, $, emojis = null, noBoard = false;   // noBoard: the task board plugin is not installed, so it is not asked again
 const later = new Map();   // poll timers
@@ -270,7 +271,7 @@ const phone = () => matchMedia('(max-width: 640px)').matches;
 // keeps the agent's screen, my browser, things stuck and the bell; the star (light or dark) left, it is in the account menu,
 // and the search icon hides on pages with their own search. The two screen buttons are the old app's (core.js topbar),
 // on every page, so the agent's screen can be watched from anywhere.
-let scr = null; const scrMod = () => (scr ||= import('./pages/chat-screen.js'));
+let scr = null, scrOpen = () => null; const scrMod = () => (scr ||= import('./pages/chat-screen.js').then(m => { scrOpen = m.isOpen; return m; }));
 // the bell with its one number; Chat's phone header shows the same button (A.bellHtml), repainted here
 function bellHtml(attr) {
   const s = stuckOnly().length, ph = phone(), n = (ph ? s : 0) + bellCount();
@@ -312,6 +313,9 @@ function paintBanner() {
 }
 const build = () => document.querySelector('meta[name="build"]')?.content || '';
 let seenBuild = '';
+const READY = { tone: 'blue', icon: 'sparkle', text: 'A new version of aqeelOS is ready', action: { label: 'Reload', act: 'reload' }, action2: { label: 'Later', act: 'later' } };
+// in the aqeelOS app everybody hears of a new version, not only admins, while it waits for a quiet moment (fresh.js)
+const newVersion = b => { seenBuild = b; bans = [...bans.filter(x => !x.key.startsWith('build-')), { key: 'build-' + b, ...READY }]; paintBanner(); };
 async function checkBanners() {
   if (!A.isAdmin()) return;
   const out = [];
@@ -337,7 +341,7 @@ async function checkBanners() {
   // and stayed on every page. It shows only once the box has answered with the same other build on two checks in a row.
   const other = build() && hz?.build && String(hz.build) !== build() ? String(hz.build) : '';
   const steady = other && seenBuild === other; seenBuild = other;
-  if (steady) out.push({ key: 'build-' + hz.build, tone: 'blue', icon: 'sparkle', text: 'A new version of aqeelOS is ready', action: { label: 'Reload', act: 'reload' }, action2: { label: 'Later', act: 'later' } });
+  if (steady) out.push({ key: 'build-' + hz.build, ...READY });
   // health problems that need a person: the menu count on Health. A signed-out AI account counts on Models and a channel that is
   // down on Channels, the pages that fix them (23 Dec 2026: every problem is counted once)
   const iss = await A.ui('/health/issues').catch(() => null);
@@ -640,6 +644,7 @@ export function initFrame(app) {
   const net = reached => { const hide = navigator.onLine || reached === true || !!document.querySelector('#page .cx-off'); off.hidden = hide; off.innerHTML = hide ? '' : `<div class="card">${empty('You are offline', 'aqeelOS needs the internet to reach your agents. Your draft is kept on this device.', 'globe', null, '<button class="btn" type="button" data-retry-net>' + icon('refresh') + '<span>Try Again</span></button>')}</div>`; off.querySelector('[data-retry-net]')?.addEventListener('click', () => location.reload()); };
   A.netCheck = net;
   addEventListener('online', () => net()); addEventListener('offline', () => net()); net();
+  startFresh({ build, sending: () => A.sending, watching: () => scrOpen(), onReady: newVersion });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && A.me) { loadStuck().catch(() => {}); loadBell().catch(() => {}); loadWaits(); } });
 }
 export async function startFrame() {
