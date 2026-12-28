@@ -70,7 +70,7 @@ export function createAqeelos({root}){
  // reaches the project here through the code bridge (bridge.mjs). The stream has no time limit; signal stops reading it.
  async function engineRun(body,act,signal){await load();if(!link.token)throw Error('This copy of Code is not paired with aqeelOS.');act=freshAct(act);if(!act&&process.env.CBA_ONLINE)throw Error('Open Code from aqeelOS again to run on aqeelOS models (your sign-in note ran out).');
   const r=await fetch(link.base+'/ui/code/engine/run',{method:'POST',headers:H(act,{'content-type':'application/json'}),body:JSON.stringify(body),signal,...(longDispatcher()?{dispatcher:longDispatcher()}:{})});
-  if(!r.ok||!r.body){const j=await r.json().catch(()=>({}));throw Error(j.error||'aqeelOS did not start the run ('+r.status+').')}return r}
+  if(!r.ok||!r.body){const j=await r.json().catch(()=>({}));throw Object.assign(Error(j.error||'aqeelOS did not start the run ('+r.status+').'),{code:j.code||''})}return r}
  // stop or answer an approval of an engine run, by the handle aqeelOS sent first
  async function engine(what,body,act){await load();const r=await fetch(link.base+'/ui/code/engine/'+what,{method:'POST',headers:H(act,{'content-type':'application/json'}),body:JSON.stringify(body),signal:AbortSignal.timeout(25000)});
   const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'aqeelOS answered '+r.status);return j}

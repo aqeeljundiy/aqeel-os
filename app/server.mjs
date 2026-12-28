@@ -225,7 +225,10 @@ const clientIp=makeClientIp(env.TRUSTED_PROXIES,{warn:m=>console.warn(m)});
 function limited(ip){const now=Date.now(),a=(attempts.get(ip)||[]).filter(t=>now-t<600e3);if(a.length)attempts.set(ip,a);else attempts.delete(ip);if(attempts.size>5000)for(const k of [...attempts.keys()].slice(0,1000))attempts.delete(k);return a.length>=5}
 
 /* ---------- helpers ---------- */
-function send(res,status,body,headers={}){const data=typeof body==='string'||Buffer.isBuffer(body)?body:JSON.stringify(body);res.writeHead(status,{'content-type':typeof body==='object'&&!Buffer.isBuffer(body)?'application/json; charset=utf-8':'text/plain; charset=utf-8','cache-control':'no-store',...security,...headers});res.end(data)}
+// Cloudflare puts its own page in place of an answer with status 502 or 504, so the reason never reached the screen ("aqeelOS did not start the
+// run (502)", 28 Dec 2026). What comes through Cloudflare (cf-ray) gets 500 instead, which it passes on as it is
+const outside=(res,status)=>(status===502||status===504)&&res.req?.headers?.['cf-ray']?500:status;
+function send(res,status,body,headers={}){status=outside(res,status);const data=typeof body==='string'||Buffer.isBuffer(body)?body:JSON.stringify(body);res.writeHead(status,{'content-type':typeof body==='object'&&!Buffer.isBuffer(body)?'application/json; charset=utf-8':'text/plain; charset=utf-8','cache-control':'no-store',...security,...headers});res.end(data)}
 async function readRaw(req,limit=1e6){let size=0;const chunks=[];for await(const c of req){size+=c.length;if(size>limit)throw Error('too large');chunks.push(c)}return Buffer.concat(chunks)}
 async function readBody(req,limit=1e6){return (await readRaw(req,limit)).toString('utf8')}
 

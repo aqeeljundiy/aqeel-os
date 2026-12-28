@@ -70,4 +70,5 @@ export function runEngine(run,{aqeelos,act,path:dir,prompt,session,onSession}){r
   const r=await aqeelos.engineRun({agent:run.agent||'',agents:(run.agentList||[]).map(a=>a.id),plan:run.mode==='plan',provider:run.engineProvider||'',model:run.engineModel||'',effort:run.effort||'',path:dir,session:session||'',...parts(prompt),images,...(run.bridge?{bridge:run.bridge,projectName:run.projectName||path.basename(dir)}:{})},act,ctl.signal);
   await readSSE(r.body,e=>{try{on(e)}catch(er){console.warn('engine event',e.type,er.message)}});
   finish(run.stopped?'stopped':completed?'complete':'failed',failure||'The engine stopped before finishing this turn.')}
- catch(e){finish(run.stopped?'stopped':'failed',e.name==='AbortError'?null:e.message)}})}
+ catch(e){if(e.code==='chat_gone'&&session&&!run.stopped&&!done){done=true;return resolve({state:'gone'})}   // the caller starts a new engine chat with the conversation so far
+  finish(run.stopped?'stopped':'failed',e.name==='AbortError'?null:e.message)}})}
