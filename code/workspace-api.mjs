@@ -10,6 +10,8 @@ import {AgentRun,runCodex,runClaude,MODES} from './agent.mjs';
 import {runGemini} from './gemini.mjs';
 import {runEngine} from './engine.mjs';
 import {createBridge} from './bridge.mjs';
+import {createFromBrowser} from './from-browser.mjs';
+import {lightList,lightChat} from './light.mjs';
 import {Desktop,appKey} from './desktop.mjs';
 import {locate,tool,normalizeRepo,parseStatus,parseAccounts} from './github.mjs';
 import {createTeam} from './team.mjs';
@@ -308,7 +310,10 @@ const shorten=(t,n)=>{t=String(t).replace(/\s+/g,' ').trim();if(t.length<=n)retu
  // aqeelOS sends this computer only browser jobs (an agent's computer_browser); agents never work on Code projects
  // (one-way since 25 Oct 2026: a Code run uses agents through aqeelos_ask, an agent never changes a project)
  // and the code bridge's calls of a run on aqeelOS models that this computer started itself (bridge.mjs refuses others)
- aqeelos?.serve({work:async job=>{if(job.kind==='browser')return browserJob(job);if(job.kind==='bridge')return bridge.job(job);throw Error('Agents cannot work on Code projects. Ask in Code instead.')}});
+ // and, since 28 Dec 2026, the person's own page in another browser (from-browser.mjs)
+ const fromBrowser=createFromBrowser({root,store,agents,aqeelos,appUrl,token});
+ if(aqeelos&&!process.env.NODE_TEST_CONTEXT){const persist=store.persist.bind(store);store.persist=async()=>{await persist();fromBrowser.changed()};fromBrowser.changed(12000)}
+ aqeelos?.serve({back:()=>fromBrowser.changed(500),work:async job=>{if(job.kind==='browser')return browserJob(job);if(job.kind==='bridge')return bridge.job(job);if(job.kind==='api')return fromBrowser.job(job);throw Error('Agents cannot work on Code projects. Ask in Code instead.')}});
  aqeelos?.autoUpdate(()=>[...agents.values()].some(live)||[...builds.values(),...commands.values()].some(j=>j.state==='running')||[...dev.servers.values()].some(s=>s.state==='running')||terminals.busy());
  // tell aqeelOS what this computer's Code has connected (shown under Connected apps › Code)
  {const tellAqeelos=async()=>{try{let github=[];const gh=await locate('gh',findExecutable).catch(()=>null);if(gh){const r=await tool(gh,['auth','status','--hostname','github.com'],{env,timeout:20000}).catch(()=>null);if(r)github=parseAccounts(r.stdout+'\n'+r.stderr)}
@@ -437,6 +442,16 @@ const shorten=(t,n)=>{t=String(t).replace(/\s+/g,' ').trim();if(t.length<=n)retu
    if(data)data.by=who.uid}
   if(await team(url,req,data,send))return true;
   if(url.pathname==='/api/workspace'&&req.method==='GET')return send(200,{projects:who?store.state.projects.filter(p=>accessOf(p,who)).map(p=>({...p,access:accessOf(p,who)})):store.state.projects,me:who?.uid||''}),true;
+  // the same without the messages, and one chat with its messages (light.mjs): what the Code pages in aqeelOS ask for
+  if(url.pathname==='/api/workspace/list'&&req.method==='GET')return send(200,{projects:lightList(who?store.state.projects.filter(p=>accessOf(p,who)):store.state.projects,agents.values()),me:who?.uid||'',os:process.platform}),true;
+  if(url.pathname==='/api/workspace/chat'&&req.method==='GET'){const p=store.project(url.searchParams.get('projectId')),c=store.chat(p.id,url.searchParams.get('chatId'));
+   return send(200,{...lightChat(c,{max:Math.max(20,Math.min(2000,Number(url.searchParams.get('max'))||400))}),projectId:p.id,runs:[...agents.values()].filter(r=>r.projectId===p.id&&r.chatId===c.id&&live(r)).map(r=>({...r.view(),events:[]})),versions:(p.versions||[]).filter(v=>c.messages.some(m=>m.versionId===v.id)).map(v=>v.id)}),true}
+  if(url.pathname==='/api/workspace/chat/seen'&&req.method==='POST'){const c=store.chat(data.projectId,data.chatId),t=c.messages?.[c.messages.length-1]?.time||0;if((c.seen||0)<t){c.seen=t;await store.serialize(()=>store.persist())}return send(200,{ok:true}),true}
+  // a file of the project as it is (pictures, videos, PDFs), for a page that cannot reach the preview's own address
+  if(url.pathname==='/api/workspace/raw'&&req.method==='GET'){const name=String(url.searchParams.get('path')||''),buf=await readFile(await store.file(url.searchParams.get('projectId'),name,true));
+   res.writeHead(200,{'Content-Type':{'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp','.avif':'image/avif','.ico':'image/x-icon','.svg':'image/svg+xml','.pdf':'application/pdf','.mp4':'video/mp4','.webm':'video/webm'}[path.extname(name).toLowerCase()]||'application/octet-stream','Content-Length':buf.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(buf);return true}
+  // Code from another browser: on or off, changed only on this computer
+  if(url.pathname==='/api/workspace/from-browser'){if(!isLoopback(req.socket.remoteAddress))throw Error('Only from this computer.');return send(200,req.method==='POST'?await fromBrowser.set(data.on):await fromBrowser.view()),true}
   // Live: publish a project from this computer (zip of its folder, without node_modules, .git or hidden files like .env)
   // Live: is an address free, and how is a publish going (through aqeelOS)
   const reqAct=()=>process.env.CBA_ONLINE?String(req.headers['x-aq-act']||''):'';   // Code online acts as the person on the request's signed note

@@ -6,6 +6,7 @@
 import {readStore,writeStore} from './store.mjs';
 import {readFile,writeFile,appendFile,mkdir,readdir,stat,rename} from 'node:fs/promises';
 import {repoSlug,DEFAULT_REPO} from './fixer-git.mjs';
+import {createCodeWork} from './code-work.mjs';
 import {randomBytes,createHash} from 'node:crypto';
 import path from 'node:path';
 
@@ -62,11 +63,14 @@ export function createCode({DATA,SRC,PUBLIC_URL,ROOT}){
  function done(dev,id,out){const j=jobs.get(String(id));if(!j||j.dev!==dev.key)return false;jobs.delete(j.id);j.resolve(out||{});return true}
 
  async function devices(user){await load();return Object.entries(db.devices).filter(([,d])=>d.user===user).map(([h,d])=>({id:h.slice(0,12),...d}))}
+ // the same with the key the live list and the copies (code-work.mjs) go by; allKeys: every paired computer's
+ async function own(user){await load();return Object.entries(db.devices).filter(([,d])=>d.user===user).map(([h,d])=>({...d,id:h.slice(0,12),key:h.slice(0,16)}))}
+ const allKeys=async()=>{await load();return Object.keys(db.devices).map(h=>h.slice(0,16))};
  // the id is the 12 characters devices() shows: an empty or short one used to match (and remove) every computer of theirs;
  // a removed computer also leaves the live list at once (its key is the hash's first 16), so agents stop sending it browser jobs
  async function unpair(user,id){id=String(id||'');if(!/^[0-9a-f]{12,64}$/.test(id))return 0;await load();let n=0;
   for(const [h,d] of Object.entries(db.devices))if(d.user===user&&h.startsWith(id)){delete db.devices[h];n++;const e=live.get(h.slice(0,16));if(e?.user===user){e.wake?.(null);live.delete(h.slice(0,16))}}
-  if(n)await save();return n}
+  if(n){await save();await work.clean().catch(()=>{})}return n}
  // the version is the commit the box's copy of the source is at (it changes with every pull)
  const version=async()=>{const v=(await readFile(path.join(SRC,'VERSION'),'utf8').catch(()=>'')).trim();if(v)return v.slice(0,12);try{const head=(await readFile(path.join(SRC,'.git','HEAD'),'utf8')).trim();if(!head.startsWith('ref:'))return head.slice(0,12);const ref=head.slice(4).trim();
    const sha=await readFile(path.join(SRC,'.git',ref),'utf8').catch(async()=>((await readFile(path.join(SRC,'.git','packed-refs'),'utf8')).split('\n').find(l=>l.endsWith(' '+ref))||'').split(' ')[0]);return String(sha).trim().slice(0,12)||'0'}catch{return '0'}};
@@ -99,4 +103,6 @@ export function createCode({DATA,SRC,PUBLIC_URL,ROOT}){
  // what a computer's Code has connected (GitHub accounts, tool servers), shown under Connected apps › Code
  async function report(dev,r){await load();const e=Object.entries(db.devices).find(([h])=>h.slice(0,16)===dev.key);if(!e)return;e[1].report={at:Date.now(),github:(Array.isArray(r.github)?r.github:[]).slice(0,10).map(a=>({user:String(a.user||'').slice(0,60),active:Boolean(a.active)})),mcp:(Array.isArray(r.mcp)?r.mcp:[]).slice(0,40).map(m=>String(m).slice(0,60)),version:String(r.version||'').slice(0,40)};await save()}
  async function allDevices(){await load();return Object.entries(db.devices).map(([h,d])=>({id:h.slice(0,12),name:d.name,user:d.user,last:d.last,report:d.report||null}))}
- return {report,allDevices,addRun,runs,computerOf,browse,push,seen,usedToday,addUsage,pair,markBox,who,devices,unpair,version,update,download,poll,requeue,done}}
+ // the projects and chats of people's computers, from any browser (28 Dec 2026)
+ const work=createCodeWork({DATA,code:{own,allKeys,seen,push}});
+ return {work,report,allDevices,addRun,runs,computerOf,browse,push,seen,usedToday,addUsage,pair,markBox,who,devices,unpair,version,update,download,poll,requeue,done}}
