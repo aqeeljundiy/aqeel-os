@@ -877,10 +877,10 @@ if(LIVE_APP){const HB=path.join(DATA,'heartbeat.json');readFile(HB,'utf8').then(
   await bottlenecks.event('down','aqeelOS was off for '+mins+' min','From about '+at(last)+' to '+at(Date.now())+' ('+zoneName(tzNow)+' time). Everything started again by itself. If it happens often, check the server at your hosting provider.',{info:mins<60}).catch(()=>{});
   await relay.sendAs('default',c.owner,c.platform,'aqeelOS was off from about '+at(last)+' to '+at(Date.now())+' ('+zoneName(tzNow)+' time, '+mins+' min). It is running again.',null,{toYou:true});console.log('told the owner about '+mins+' min off')}catch(e){console.warn('downtime note:',e.message)}},120000).unref()})}
 // the marks an install's icon may be drawn from without an uploaded logo: the one its setup names (BRAND_LOGO_FALLBACK, in assets/),
-// and aqeelOS's own only while the install carries aqeelOS's name (the orbit since 17 Nov 2026, code/scripts/make-icons.mjs)
+// and aqeelOS's own only while the install carries aqeelOS's name (the arrow out of dots, drawn by code/scripts/make-icons.mjs)
 const brandMarks=async({custom}={})=>{const out=[],rd=f=>readFile(path.join(root,f)).catch(()=>null),fb=String(env.BRAND_LOGO_FALLBACK||'');
  if(/^\/assets\/[\w.-]+\.(svg|png)$/.test(fb)){const d=await rd(fb.slice(1));if(d)out.push({file:fb.slice(1),type:fb.endsWith('svg')?'image/svg+xml':'image/png',data:d})}
- if(!custom){const d=await rd('assets/aqeelos-mark-render.png');if(d)out.push({file:'assets/aqeelos-mark.svg',type:'image/png',data:d,bg:'#111827',note:'the orbit at 2048 px (code/scripts/make-icons.mjs), on its own #111827 tile'})}return out};
+ if(!custom){const d=await rd('assets/aqeelos-mark-render.png');if(d)out.push({file:'assets/aqeelos-mark.svg',type:'image/png',data:d,bg:'#0b1633',note:'the mark at 2048 px (code/scripts/make-icons.mjs), on its own #0b1633 tile'})}return out};
 // an install's logo as it is really used when no colours are set (P&P: green #83b271 on #111, as its favicon)
 const BRAND_LOOK={'ai.pixelandprofits.com':{colour:'#111111',accent:'#83b271'}}[(()=>{try{return new URL(env.PUBLIC_URL||'').hostname}catch{return ''}})()]||{};
 const namedApp=createNamedApp({DATA});
