@@ -52,6 +52,22 @@ test('a profile agent gets its own file; a share is never listed or removed here
  writeFileSync(path.join(t.H,'profiles','sales','google_token_shared.json'),JSON.stringify({account:'o@x.test',aqeelos_managed:true}));
  assert.deepEqual((await t.g.accounts('sales')).map(a=>a.name),['']);await assert.rejects(()=>t.g.remove('sales','shared'),/share/)}finally{t.done()}});
 
+// 28 Dec 2026: Pixel's main account was a share, which accounts() leaves out, so Connect Another asked for no name and the new
+// account would have been written over it
+test('a shared account is never written over: the second one needs a name, also when the share came during the sign-in',async()=>{const t=setup({email:'new@x.test'});try{await t.g.saveClient(WEB);
+ const home=path.join(t.H,'profiles','sales'),share=JSON.stringify({account:'o@x.test',token:'short',aqeelos_managed:true}),put=f=>writeFileSync(path.join(home,f),share),is=f=>readFileSync(path.join(home,f),'utf8');
+ mkdirSync(home,{recursive:true});put('google_token.json');put('google_token_team.json');
+ assert.deepEqual(await t.g.shared('sales'),[{agent:'sales',name:''},{agent:'sales',name:'team'}]);
+ await assert.rejects(()=>t.g.start({agent:'sales'}),/main Google account.*short name/);await assert.rejects(()=>t.g.start({agent:'sales',name:'Team'}),/called team\. Pick another name\.$/);
+ const s=await t.g.start({agent:'sales',name:'notes'});assert.equal((await t.g.finish('?state='+s.state+'&code=c')).file,'google_token_notes.json');
+ for(const reconnect of [false,true]){const f='google_token_late.json';rmSync(path.join(home,f),{force:true});if(reconnect)writeFileSync(path.join(home,f),JSON.stringify({account:'',refresh_token:'old',scopes:['https://www.googleapis.com/auth/drive']}));
+  rmSync(path.join(home,'google_token_notes.json'),{force:true});const l=await t.g.start({agent:'sales',name:'late',reconnect});put(f);
+  await assert.rejects(()=>t.g.finish('?state='+l.state+'&code=c'),/nothing was changed/);assert.equal(is(f),share);assert.match((await t.g.result(l.state)).error,/nothing was changed/)}
+ assert.equal(is('google_token.json'),share);assert.equal(is('google_token_team.json'),share)}finally{t.done()}});
+test('the page asks for a name when the main account is a share',()=>{const r=f=>readFileSync(new URL('../'+f,import.meta.url),'utf8');
+ assert.equal((r('app/connected-routes.mjs').match(/shared:\(await Promise\.all\((?:own|all)\.map\(a=>gconnect\.shared\(a\)\)\)\)\.flat\(\)/g)||[]).length,2,'for admins and for members');
+ assert.match(r('app/v3/pages/logins.js'),/const second = kind !== 'slack' && \[\.\.\.acc, \.\.\.\(s\.shared \|\| \[\]\)\]\.some\(a => a\.agent === agent && !a\.name\);/)});
+
 test('reconnect keeps the file; the wrong account is refused and nothing is written',async()=>{const t=setup({email:'other@x.test',refresh:'r2'});try{await t.g.saveClient(WEB);
  writeFileSync(path.join(t.H,'google_token_work.json'),JSON.stringify({account:'work@x.test',refresh_token:'old',scopes:['https://www.googleapis.com/auth/drive']}));
  const s=await t.g.start({agent:'default',name:'work',reconnect:true});assert.equal(new URL(s.url).searchParams.get('login_hint'),'work@x.test');
