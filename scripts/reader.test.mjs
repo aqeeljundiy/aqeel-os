@@ -4,6 +4,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile} from 'node:fs/promises';import {tmpdir} from 'node:os';import path from 'node:path';
 const HOME=await mkdtemp(path.join(tmpdir(),'reader-'));process.env.HOME=HOME;
 const {createReader,linkTo,personBy}=await import('../app/reader.mjs');
+const {createCodeChats}=await import('../app/code-chats.mjs');
 const {createRoomPeople}=await import('../app/room-people.mjs');
 const {createUsers}=await import('../app/users.mjs');
 const {createTeamSettings,cleanPerson}=await import('../app/team-settings.mjs');
@@ -33,6 +34,14 @@ test('what goes to the plugin has no policy, and other names only for the owner 
  assert.deepEqual(v,{kind:'member',room:'private',name:'Bo',ids:{telegram:['1002'],slack:['U0BO00001']},web:{rest:false,not:[],mine:['app-bo']}});
  const o=await make().r.view('default',chat('telegram',{user_id:'1001'}));assert.deepEqual(o.team,{telegram:{1002:'Bo',1003:'Cy',1004:'Bo'},slack:{U0BO00001:'Bo'}},'the owner may know who wrote');
  assert.equal((await make().r.view('default',chat('telegram',{user_id:'1001',chat_type:'group'}))).team,undefined,'not in a group')});
+// 28 Dec 2026: "Test" in a new Code project was answered with another project's website, taken from the person's other Code chats
+test('a Code chat gets nothing from the person\'s other chats, and lends nothing to theirs',async()=>{const own={'app-ana':['app-ana','code-1','app-old']};
+ const U={...users,sessionOwner:i=>/^(app-ana|code-1|app-old)$/.test(i)?'owner':null,readable:()=>({rest:true,not:[],mine:[],own:own['app-ana']})},{r}=make({users:U,inCode:createCodeChats({file:path.join(HOME,'cc.json')}).has});
+ const plain=await r.view('aqeelos-code-agent',chat('api_server',{id:'app-ana'}));assert.equal(plain.note,false,'the plain Code agent: every chat is Code\'s');assert.deepEqual(plain.web.own,[]);assert.equal(plain.kind,'owner','still the owner');
+ const cc=createCodeChats({file:path.join(HOME,'cc.json')});await cc.add('code-1');const {r:r2}=make({users:U,inCode:createCodeChats({file:path.join(HOME,'cc.json')}).has});   // read back from the file, as after a restart
+ const picked=await r2.view('shop',chat('api_server',{id:'later',chain:['later','code-1']}));assert.equal(picked.note,false,'another agent picked in Code, also after its chat went on in a new one');
+ const app=await r2.view('shop',chat('api_server',{id:'app-ana'}));assert.equal(app.note,undefined);assert.deepEqual(app.web.own,['app-ana','app-old'],'an ordinary chat keeps its note, without Code\'s lines');
+ const wa=await r2.view('shop',chat('telegram',{user_id:'1001'}));assert.equal(wa.note,undefined);assert.ok(!wa.web.own.includes('code-1'))});
 test('the owner does not see another admin\'s chats unless Team view is on',async()=>{
  assert.deepEqual((await make().r.view('default',chat('telegram',{user_id:'1001'}))).web,{rest:true,not:['app-dee'],mine:[]});
  assert.deepEqual((await make({seeAll:()=>true}).r.view('default',chat('telegram',{user_id:'1001'}))).web.not,[])});

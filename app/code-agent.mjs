@@ -60,5 +60,8 @@ export function createCodeAgent({DASH,DASH_TOKEN,API_KEY,live=true,codeBridge,re
   // a default model, the main agent's, so "Default" in Code works; Code names the model of each turn anyway
   const mine=await readConfig(CODE_AGENT).catch(()=>null),main=await readConfig('default').catch(()=>null);
   if(!pick(mine||{},'model.default')&&pick(main||{},'model.default')){await setKey(CODE_AGENT,'model.default',pick(main,'model.default'));if(pick(main,'model.provider'))await setKey(CODE_AGENT,'model.provider',pick(main,'model.provider'))}
+  // Code names its chats itself: the engine's own title for each was a second call to the turn's big model, started in the same second as the
+  // answer (28 Dec 2026). The engine still takes one from the first words
+  if(pick(await readConfig(CODE_AGENT).catch(()=>null)||{},'auxiliary.title_generation.model_upgrade_enabled')!==false){const r=await setKey(CODE_AGENT,'auxiliary.title_generation.model_upgrade_enabled',false);if(!r.ok)log('code agent: its chat titles stay on: '+String(r.err||r.out||'').slice(-160))}
   ok=true;return true})().catch(err=>{log('code agent: '+err.message);return false}).finally(()=>{ensuring=null})}
  return {ensure,ready,id:CODE_AGENT,name:CODE_NAME}}

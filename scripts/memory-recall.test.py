@@ -622,6 +622,13 @@ def test_the_hook():
     except ImportError:
         return
     mem._told.clear()
+    mem._cache.clear()
+    mem._post = lambda path, data, timeout=3: {**fake_post(path, data), "note": False}  # aqeelOS: this is a Code chat, which stays with its project
+    assert mem._context(session_id="wa-owner", platform="whatsapp") is None, "nothing from other chats in a Code chat"
+    mem._post = fake_post
+    mem._cache.clear()
+    assert mem._context(session_id="wa-owner", platform="whatsapp"), "and as before anywhere else"
+    mem._told.clear()
     (root / "config.yaml").write_text("aqeelos:\n  cross_chat: false\n")
     assert mem._context(session_id="wa-owner", platform="whatsapp") is None, "one switch per agent"
 

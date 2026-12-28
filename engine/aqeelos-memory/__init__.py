@@ -7,7 +7,8 @@ the other places, and keeps it from telling the wrong people. Installed by aqeel
    private chat: that person's own chats; for the owner, all of this agent's. Another agent's chats: only when aqeelOS says the two
    agents share them. Before this a search in a group returned the owner's private chats, and any agent could open any other's.
 2) "Since you last spoke here": before the first answer after somebody moved here from another app or topic, the newest lines of
-   their other chats with this agent. Only in a private chat, only for a verified person. Off per agent: aqeelos: {cross_chat: false}
+   their other chats with this agent. Only in a private chat, only for a verified person, never in a Code chat (28 Dec 2026: each belongs
+   to its own project; aqeelOS says which those are). Off per agent: aqeelos: {cross_chat: false}
 3) The notes about the owner (USER.md) stay out of customer runs and of rooms with outsiders.
 4) "link 12345678" in a private message: a one-time code that proves two accounts are one person. link_my_account makes the code.
 5) ask_agent (the main agent): a task goes to another agent with its context, and the answer comes back (app/ask-agent.mjs).
@@ -746,7 +747,7 @@ def _context(session_id="", platform="", user_message=None, **_):
             if not here or here["source"] in RUNS:
                 return None
             reader = _reader(here)
-            if reader.get("room") != "private" or reader.get("kind") not in ("owner", "member") or _off(home):
+            if reader.get("room") != "private" or reader.get("kind") not in ("owner", "member") or reader.get("note") is False or _off(home):  # note: a Code chat stays with its project
                 return None
             now = time.time()
             key = (str(home), here["source"], here["chat_id"] or here["chain"][-1], here["thread_id"])

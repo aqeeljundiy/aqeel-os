@@ -61,8 +61,11 @@ export function createAqeelos({root}){
  // an agent's account and models from aqeelOS › Models (null: not paired, or aqeelOS did not answer). Kept 5 s only, so
  // an account switch there (by hand or automatic) reaches the next run; per person and agent (the answer is that person's)
  const routes=new Map();
- async function agentModel(agent,act){await load();if(!link.token)return null;const a=String(agent||''),k=who(act)+'|'+a,hit=routes.get(k);if(hit&&Date.now()-hit.t<5000)return hit.v;
+ // quick: only whether the models can run (status, before every message): the last yes of ten minutes at once, asked again behind it (28 Dec 2026)
+ async function agentModel(agent,act,{quick=false,behind=false}={}){await load();if(!link.token)return null;const a=String(agent||''),k=who(act)+'|'+a,hit=routes.get(k);if(hit&&Date.now()-hit.t<5000)return hit.v;
+  if(quick&&hit?.v?.engine&&Date.now()-hit.t<600e3){void agentModel(agent,act,{behind:true});return hit.v}
   let v=null;try{const r=await fetch(link.base+'/ui/code/agent-model?agent='+encodeURIComponent(a),{headers:H(act),signal:AbortSignal.timeout(20000)});if(r.ok)v=await r.json()}catch{}
+  if(!v&&behind)return null;   // no answer this time: the last one stays, the run itself says what is wrong
   routes.set(k,{t:Date.now(),v});if(routes.size>500)routes.delete(routes.keys().next().value);return v}
  // "aqeelOS models": aqeelOS runs one turn for an agent on its engine and streams the events back. On the box's copy act
  // is the short signed note aqeelOS put on the person's request (x-aq-act), so the turn runs as them, not as the owner
