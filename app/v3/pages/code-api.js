@@ -25,6 +25,8 @@ export const C = {
   state: 'load', err: null, hello: null,
   get here() { return this.computers.find(c => c.here) || null; },
   on(fn) { subs.add(fn); return () => subs.delete(fn); },
+  // something changed on this computer: its list is read again with the next refresh
+  touch(pc) { told.set(pc.id, { ...told.get(pc.id), from: Date.now(), dirty: true }); },
   // the computer to show: the one chosen on this device, else this one, else the one used last
   get pc() { const id = store.get('aq3-cn-pc', ''), l = this.computers; return l.find(c => c.id === id) || this.here || [...l].sort((a, b) => (b.on - a.on) || (b.last || 0) - (a.last || 0))[0] || null; },
   choose(id) { store.set('aq3-cn-pc', id); changed(); },
@@ -33,7 +35,7 @@ export const C = {
   async api(pc, route, body, o = {}) {
     const full = route.startsWith('/api/') ? route : W + route;
     const x = pc.here ? await direct(full, body, o) : await relay(pc, full, body, o);
-    if (body !== undefined && CHANGES.test(full)) told.set(pc.id, { ...told.get(pc.id), from: Date.now(), dirty: true });
+    if (body !== undefined && CHANGES.test(full)) C.touch(pc);
     if (o.raw) return x;
     if (x.bytes) return x;
     return x.json;
