@@ -234,7 +234,7 @@ html.cn-folded .bar { border-top-left-radius: var(--r-card); }
 .cn-radio, .cn-check { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px; border-radius: var(--r-btn); box-shadow: 0 0 0 1px var(--ring2); } .cn-radio .two > span, .cn-check .two > span { font-size: 14px; line-height: 20px; } .cn-radio .two small, .cn-check .two small { font-size: 12px; line-height: 16px; }
 .cn-radio > i { width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ring2); flex: none; } .cn-radio[aria-checked="true"] { box-shadow: 0 0 0 2px var(--blue); } .cn-radio[aria-checked="true"] > i { box-shadow: inset 0 0 0 5px var(--blue); }
 .cn-check { box-shadow: none; padding: 4px 0; } .cn-check > i { width: 16px; height: 16px; margin-top: 2px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--ring2); flex: none; display: grid; place-items: center; } .cn-check[aria-checked="true"] > i { background: var(--blue); box-shadow: none; color: #fff; } .cn-check > i .ic { width: 12px; height: 12px; }
-.cn-h { font-size: 12px; color: var(--ink3); } .field > span { font-size: 13px; }
+.cn-h { font-size: 12px; color: var(--ink3); overflow-wrap: anywhere; } .field > span { font-size: 13px; }
 .cn-r { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; border-top: 1px solid var(--line); } .cn-r:first-child { border-top: 0; } .cn-r .two { flex: 1; } .cn-r .two > span { font-size: 14px; line-height: 20px; } .cn-r .two small { font-size: 13px; line-height: 18px; } .cn-r .btn, .cn-r .icbtn, .cn-r .sw { flex: none; }
 .cn-r > .cn-v { font-size: 13px; color: var(--ink2); }
 .cn-drop { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px; border-radius: var(--r-btn); font-size: 13px; color: var(--ink2); white-space: nowrap; } .cn-drop .chev { width: 12px; height: 12px; color: var(--ink3); }
@@ -398,3 +398,24 @@ html.cn-drag, html.cn-drag * { cursor: col-resize !important; user-select: none;
   .cn-pane[data-tab="changes"] > .cn-tools > [data-c="more"] { position: fixed; z-index: 1; top: calc(8px + env(safe-area-inset-top)); right: 4px; } .cn-pane[data-tab="files"] > .cn-tools > [data-f="vs"] { display: none; }
 }
 .cn .cx-ctl .cx-pick:is([data-c="agent"], [data-c="who"]) { flex: 0 0 auto; max-width: 140px; }
+/* a new chat on a phone: what it can make on top, the message box at the thumb */
+@media (max-width: 640px) {
+  .cn-start { justify-content: flex-start; padding: 88px 16px 0; gap: 20px; } .cn-start h2 { text-wrap: balance; } .cn-start > [data-dock] { order: 9; margin: auto -4px 0; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  html.cn-on .bar { min-height: calc(56px + env(safe-area-inset-top)); }
+  .cn-errc { flex-wrap: wrap; } .cn-errc > .two { flex: 1 1 calc(100% - 44px); } .cn-errc > .btn { height: 40px; margin-left: 44px; }
+}
+
+/* the parts of the chat, the message box and its menus that are Code's own */
+.cn-kind:hover { background: var(--sunk); } .cn-kind.hint { box-shadow: 0 0 0 1px var(--blue); } .cn-kind[aria-pressed="true"] { background: var(--tint); box-shadow: 0 0 0 1px var(--blue); color: var(--blue); } .cn-kind[aria-pressed="true"] .ic { color: var(--blue); }
+.cn-ideas { display: flex; flex-direction: column; } .cn-ideas:empty { display: none; } .cn-idea { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 12px; border-radius: var(--r-btn); font-size: 14px; color: var(--ink2); } .cn-idea:hover { background: var(--sunk); color: var(--ink); } .cn-idea .ic { color: var(--ink3); }
+.cn-now { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; line-height: 20px; color: var(--ink2); } .cn-now > span { min-width: 0; overflow-wrap: anywhere; }
+.cn-by { display: block; margin-bottom: 4px; font-size: 12px; line-height: 16px; color: var(--ink3); text-align: right; } .cn-cl { margin-bottom: 8px; font-size: 14px; } .cn-recap { font-size: 14px; line-height: 20px; color: var(--ink2); } .cn-note1 { padding: 4px 0; }
+.cn-file.cn-more { justify-content: center; color: var(--ink2); } .cn-file.cn-more:hover { color: var(--ink); }
+.cn-effs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px 8px; } .cn-eff { flex: 1 1 auto; height: 32px; padding: 0 12px; border-radius: var(--r-btn); font-size: 13px; text-align: center; white-space: nowrap; color: var(--ink2); box-shadow: inset 0 0 0 1px var(--ring); } .cn-eff:hover { background: var(--sunk); color: var(--ink); } .cn-eff[aria-pressed="true"] { background: var(--tint); color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.cn-wholist { max-height: min(320px, 40dvh); overflow-y: auto; overscroll-behavior: contain; }
+.cn-swat { display: inline-flex; gap: 4px; flex: none; } .cn-swat > * { width: 12px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--ring2); }
+.cn-dls { display: flex; flex-wrap: wrap; gap: 8px; } .input.cn-sel { padding: 0 12px; }
+@media (max-width: 640px) {
+  .cn-eff { height: 40px; } .cn-idea { min-height: 48px; } .cn-dls .btn { flex: 1 1 140px; justify-content: center; }
+  .cn-dialog .seg { width: 100%; } .cn-dialog .seg button { flex: 1 1 auto; text-align: center; padding: 0 4px; }
+}

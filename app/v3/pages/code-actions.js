@@ -125,8 +125,9 @@ export function actions(A) {
           box.querySelectorAll('[data-seg="from"] button').forEach(x => x.setAttribute('aria-selected', String(x.dataset.v === on)));
           go.hidden = on !== 'empty'; b.innerHTML = '';
           if (on === 'empty') { b.innerHTML = col(field('Name', inp('name', { ph: 'lunch-poll', max: 80, focus: true })) + `<div class="field"><span>Where</span><span class="input cn-sel" aria-disabled="true">${icon('laptop')}<span>${esc(pcName(pc))}</span></span><small class="cn-h" data-where></small></div>`); look(''); b.querySelector('input').focus(); b.querySelector('input').oninput = e => { clearTimeout(t); t = setTimeout(() => look(e.target.value.trim()), 250); }; }
-          if (on === 'folder') b.innerHTML = pc.here ? `<div class="cn-list"><div class="cn-r"><span class="cn-tile">${icon('folder')}</span>${two('Open a folder', 'It stays where it is, and Code works inside it')}${sm('Choose', { attrs: 'data-folder' })}</div></div>` : `<div class="cn-list">${skLines(3)}</div>`;
-          if (on === 'folder' && !pc.here) { try { await folders(''); } catch (e) { err(b, e); } }
+          // a folder of that computer and its GitHub sign-in are only for the person who sits at it
+          if (!pc.here && (on === 'folder' || on === 'github')) { b.innerHTML = `<div class="cn-list">${empty('Only on the computer itself', on === 'folder' ? `Open aqeelOS on ${esc(pcName(pc))} to pick a folder there` : `Open aqeelOS on ${esc(pcName(pc))} to get a project from GitHub`, 'laptop')}</div>`; return; }
+          if (on === 'folder') b.innerHTML = `<div class="cn-list"><div class="cn-r"><span class="cn-tile">${icon('folder')}</span>${two('Open a folder', 'It stays where it is, and Code works inside it')}${sm('Choose', { attrs: 'data-folder' })}</div></div>`;
           if (on === 'github') {
             b.innerHTML = col(`<label class="search">${icon('search')}<input type="search" placeholder="Search your repositories" aria-label="Search your repositories"></label><div class="cn-list cn-scroll" data-l>${skLines(4)}</div>` + field('Or paste a link', `<div class="cn-inv">${inp('repo', { ph: 'https://github.com/…' })}${btn('Get It', { attrs: 'data-clone' })}</div>`));
             const l = b.querySelector('[data-l]'), q = b.querySelector('[type=search]');
@@ -142,17 +143,10 @@ export function actions(A) {
           }
           if (on === 'template') b.innerHTML = `<div class="cn-list cn-scroll">${KINDS.flatMap(k => k.ideas.map(([n, text], i) => `<div class="cn-r"><span class="cn-tile">${icon(k.ic)}</span>${two(esc(n), esc(k.name))}${sm('Use It', { attrs: `data-idea="${k.id}:${i}"` })}</div>`)).join('')}</div>`;
         };
-        // in a browser the folders of that computer are listed here (its own folder window would open on the computer itself)
-        const folders = async at => {
-          const x = await api(pc, '/folders' + (at ? '?path=' + encodeURIComponent(at) : '')), sep = x.path.includes('\\') ? '\\' : '/';
-          b.innerHTML = `<div class="cn-list cn-scroll"><div class="cn-r">${x.parent ? `<button class="icbtn" type="button" data-in="${esc(x.parent)}" aria-label="Back">${icon('back')}</button>` : `<span class="cn-tile">${icon('laptop')}</span>`}${two(esc(x.path.split(/[\\/]/).pop()), esc(x.path))}${sm('Open This Folder', { attrs: `data-open="${esc(x.path)}"` })}</div>${x.dirs.map(d => `<button type="button" class="cn-r" data-in="${esc(x.path + sep + d)}"><span class="cn-tile">${icon('folder')}</span>${two(esc(d))}${icon('right', 'chev')}</button>`).join('')}</div>`;
-        };
         box.addEventListener('click', async e => {
           const s = e.target.closest('[data-seg="from"] button'); if (s) { on = s.dataset.v; draw(); return; }
           if (e.target.closest('[data-go]')) { const name = v('name').trim(); if (!name) { b.querySelector('input').focus(); return; } const x = await A.act(go, () => api(pc, '/project', { name })); if (x) { end(); await made(x); } return; }
           if (e.target.closest('[data-folder]')) { const x = await A.act(e.target.closest('button'), () => api(pc, '/project/open', {})); if (x && !x.cancelled) { end(); await made(x); } return; }
-          const into = e.target.closest('[data-in]'); if (into) { folders(into.dataset.in).catch(er => A.toast(er.message, 'neg')); return; }
-          const op = e.target.closest('[data-open]'); if (op) { const x = await A.act(op, () => api(pc, '/project/open', { path: op.dataset.open })); if (x) { end(); await made(x); } return; }
           const cl = e.target.closest('[data-clone]'); if (cl) { const repo = cl.dataset.clone || v('repo').trim(); if (!repo) return; const x = await A.act(cl, () => api(pc, '/github/clone', { repo })); if (x) { end(); await made(x.project || x); } return; }
           const j = e.target.closest('[data-join]'); if (j) { const x = await A.act(j, () => api(pc, '/team/join', { id: j.dataset.join })); if (x) { end(); await made(x.project || x); } return; }
           const id = e.target.closest('[data-idea]'); if (id) { const [k, i] = id.dataset.idea.split(':'), kind = KINDS.find(x => x.id === k), idea = kind.ideas[+i], x = await A.act(id, () => api(pc, '/project', { name: idea[0] })); if (x) { end(); await made(x, { text: idea[1], kind: k }); } }

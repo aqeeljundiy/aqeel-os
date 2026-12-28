@@ -79,7 +79,7 @@ export function openThread(A, r, host, X, w0, o) {
   };
   comp = codeComposer(A, {
     w: () => W, running, waits, last: lastA, bars, send: p => send(p), stop: () => stop(), sent: () => msgs().filter(m => m.role === 'user').map(m => m.text),
-    ph: () => (off() ? `Write it now, Code starts when the ${W.pc.os === 'darwin' ? 'Mac' : 'PC'} is on` : running() ? 'Tell Code more' : fresh ? (kind ? kindOf(kind).ph : A.phone() ? 'Ask Code to build something' : 'Ask Code to build, write or find something') : 'Ask for a change'),
+    ph: () => (off() ? `Write it now, Code starts when the ${W.pc.os === 'darwin' ? 'Mac' : 'PC'} is on` : running() ? 'Tell Code more' : fresh ? (kind ? (A.phone() ? 'Say what it should be' : kindOf(kind).ph) : A.phone() ? 'Ask Code to build something' : 'Ask Code to build, write or find something') : 'Ask for a change'),
     typed: t => { if (!fresh || kind) return; const h = kindHint(t)?.id || ''; if (h !== hinted) { hinted = h; drawKinds(); } },
     cmd: n => cmd(n),
   });
