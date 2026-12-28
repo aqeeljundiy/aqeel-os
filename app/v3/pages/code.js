@@ -66,7 +66,7 @@ export async function render(A, r, el) {
     const st = c.busy === 'waiting' ? 'you' : c.busy ? 'run' : '', on = p.id === a0 && c.id === a1, unread = c.unread && !on;
     if (renaming === c.id) return `<div class="cx-ren" data-c="${esc(c.id)}" data-p="${esc(p.id)}"><input class="input" value="${esc(chatTitle(c))}" aria-label="New name for this chat" spellcheck="false" maxlength="120"><small>Enter saves, Esc cancels</small></div>`;
     const say = st === 'you' ? 'Waits for your yes' : st ? stepNow(c) : day ? p.name : '';
-    const mark = st === 'run' ? ring(14) : st === 'you' ? `<span class="cx-mk cau">${icon('key')}</span>` : unread ? '<span class="cx-unread num">1</span>' : c.temporary ? `<span class="cx-mk" title="Temporary chat">${icon('clock')}</span>` : c.pinned ? `<span class="cx-mk">${icon('star')}</span>` : '';
+    const mark = st === 'run' ? ring(14) : st === 'you' ? `<span class="cx-mk cau">${icon('key')}</span>` : unread ? '<span class="cx-unread num">1</span>' : c.temporary ? `<span class="cx-mk" title="Temporary chat">${icon('clock')}</span>` : c.pinned ? `<span class="cx-mk">${icon('star')}</span>` : c.timed ? `<span class="cx-mk" title="A schedule made this chat">${icon('clock')}</span>` : '';
     return `<div class="cx-row cn-c${on ? ' on' : ''}${st ? ' is-' + st : ''}${unread ? ' is-new' : ''}" data-c="${esc(c.id)}" data-p="${esc(p.id)}"><a class="cx-ra" href="${link(A, p.id, c.id)}"${on ? ' aria-current="page"' : ''}><span class="cx-rt"><span class="cx-r1"><span class="cx-title">${esc(chatTitle(c))}</span>${mark}<span class="num cx-when${st ? ' now' : ''}">${st ? 'Now' : c.n ? esc(when(c.at)) : ''}</span></span>${say ? `<span class="cx-r2"><span class="cx-say">${esc(say)}</span></span>` : ''}</span></a><button class="cx-rmore icbtn" type="button" data-more aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(chatTitle(c))}">${icon('more')}</button></div>`;
   };
   const stepNow = c => (chat && c.id === a1 && chat.step()) || 'Working';
@@ -134,7 +134,7 @@ export async function render(A, r, el) {
   // ---------- the bar: project / chat, its menu, Publish, the side panel ----------
   const chatMenu = b => { const w = now(); if (!w) return; if (w.c) X.chatMenu(b, w.pc, w.p, w.c, { open: true, chapters: chat?.chapters(), rename: b.closest('.cx-phead') ? null : inPlace(w.c), at: { alignLeft: false } }); else X.projectMenu(b, w.pc, w.p, { at: { alignLeft: false } }); };
   const drawBar = () => {
-    const w = now(), title = w ? (w.c ? chatTitle(w.c) : 'New chat') : 'Code', key = JSON.stringify([w?.p.name, title, w?.pc.on, !!w?.p.live, panel.isOpen(), panel.listShown()]);
+    const w = now(), title = w ? (w.c ? chatTitle(w.c) : a1 && a1 !== 'new' ? 'Chat' : 'New chat') : 'Code', key = JSON.stringify([w?.p.name, title, w?.pc.on, !!w?.p.live, panel.isOpen(), panel.listShown()]);
     if (key === barDrawn) return; barDrawn = key;
     if (!show) {   // a phone's list: the computer is the title, a new chat the one action
       A.crumb(); const cr = document.querySelector('#crumb'); if (cr) { cr.innerHTML = '<span data-l="who"></span>'; cr.onclick = listClick; }
@@ -166,7 +166,7 @@ export async function render(A, r, el) {
       return;
     }
     if (chat && chatKey && a0 && C.state === 'on' && !w) { /* the project went away while it was open */ chat.leave(); chat = null; chatKey = ''; }
-    const st = !pc ? (desk() && silent() ? 'fail' : C.state === 'load' ? 'load' : C.state === 'fail' ? 'off' : 'none') : a0 ? (desk() && !C.hello && !silent() ? 'load' : 'gone') : desk() && pc.here !== true && silent() && !pc.on ? 'fail' : (pc.projects || []).some(p => !p.archived) ? 'pick' : 'first';
+    const st = !pc ? (desk() && silent() ? 'fail' : C.state === 'load' ? 'load' : C.state === 'fail' ? 'off' : 'none') : a0 ? ((desk() && !C.hello && !silent()) || soon(a0 + '/' + a1) ? 'load' : 'gone') : desk() && pc.here !== true && silent() && !pc.on ? 'fail' : (pc.projects || []).some(p => !p.archived) ? 'pick' : 'first';
     if (host.dataset.st === st) return; host.dataset.st = st; chatKey = '';
     if (st === 'pick') {   // no chat in the address: the one used last, else a new one in the first project
       const ps = pc.projects.filter(p => !p.archived), p = ps.find(x => x.id === S.last[pc.id]) || [...ps].sort((x, y) => y.at - x.at)[0], c = shownChats(p).filter(x => x.n).sort((x, y) => y.at - x.at)[0];
@@ -174,6 +174,7 @@ export async function render(A, r, el) {
     }
     host.innerHTML = `<div class="cx-conv">${middle(st, A, pc)}</div>`;
   };
+  const soon = k => { if (sought !== k) { sought = k; since = Date.now(); setTimeout(() => { if (r.alive()) A.redraw(); }, 12200); } return Date.now() - since < 12000 && C.computers.some(c => c.on); };
   host.addEventListener('click', e => {
     const g = e.target.closest('[data-go]')?.dataset.go; if (!g) return; const pc = C.pc;
     if (g === 'new') X.newProject(pc); if (g === 'folder') (pc?.here ? X.openFolder(pc) : X.newProject(pc, 'folder')); if (g === 'github') X.newProject(pc, 'github'); if (g === 'team') X.newProject(pc, 'team');
@@ -205,14 +206,17 @@ export async function render(A, r, el) {
   };
 }
 
+// a chat made a moment ago may not be in the list yet: 12 s pass before the page says it is gone
+let sought = '', since = 0;
+
 // ---------- the states with no chat in the middle ----------
 const way = (ic, a, b, go) => `<button class="cn-way" type="button" data-go="${go}"><span class="cn-tile">${icon(ic)}</span><span class="two"><span>${a}</span><small>${esc(b)}</small></span></button>`;
 function middle(st, A, pc) {
-  if (st === 'load') return `<div class="cn-mid" role="status">${preMark(40)}<b>Opening your projects</b></div>`;
+  if (st === 'load') return `<div class="cn-mid" role="status">${preMark(40)}<b>${/code\/build\/[\w-]+\/(?!new)/.test(location.hash) ? 'Opening the chat' : 'Opening your projects'}</b></div>`;
   if (st === 'first') return `<div class="cn-hello"><div class="h"><h2>What do you want to work on?</h2><p>A project is a folder on ${esc(pcName(pc).replace(/^This/, 'this'))}. Code only works inside the folders you add.</p></div><div class="cn-ways">${way('plus', 'Start something new', 'Code makes an empty folder for it', 'new')}${way('folder', 'Open a folder', 'Work on something that is already on the computer', 'folder')}${way('github', 'Get it from GitHub', 'Pick one of your repositories', 'github')}${way('users', 'Get it from your team', 'What somebody shared with you', 'team')}</div></div>`;
   if (st === 'none') return isPhone() ? mid('laptop', 'Code needs a computer for its folders', 'Install aqeelOS on your computer and sign in with this account. Your projects then show here too.', btn('Send the Link to My Computer', { kind: 'dark', attrs: 'data-go="send"' }))
     : `<div class="cn-hello"><div class="h"><h2>Code needs a computer for its folders</h2><p>Install aqeelOS on your computer and sign in with this account. Your projects then show here too.</p></div><div class="cn-dls">${downloads()}</div></div>`;
-  if (st === 'gone') return mid('folder', 'This chat is not here any more', 'It was deleted, or its project left Code', btn('See Every Project', { attrs: 'data-go="home"' }));
+  if (st === 'gone') return mid('folder', 'This chat is not here any more', C.computers.some(c => c.on) ? 'It was deleted, or its project left Code' : `It was deleted, or ${pcName(pc)} is off and has not sent it yet`, btn('See Every Project', { attrs: 'data-go="home"' }));
   if (st === 'off') return mid('warn', 'Your projects did not open', C.err?.message || 'aqeelOS did not answer', btn('Try Again', { kind: 'dark', attrs: 'data-go="again"' }), 'neg');
   return mid('warn', 'Your projects did not open', `The part of aqeelOS that reads your folders does not answer. Your files are safe. ${isMac() ? 'It starts by itself when you log in to your Mac.' : 'It starts with the aqeelOS app.'}`, btn('Try Again', { kind: 'dark', attrs: 'data-go="again"' }) + btn('Open Code the Old Way', { kind: 'ghost', attrs: 'data-go="old"' }), 'neg');
 }

@@ -27,7 +27,9 @@ export const modelLogo = (m, size = 16) => brandLogo([m?.name || '', String(m?.i
 // "Claude Opus 5.6 · Claude" is the engine's own way to say it; people read "Opus 5.6"
 export const modelName = n => String(n || '').replace(/ · New\b/, '').replace(/ · .*$/, '').replace(/^Claude (?=\w)/, '').replace(/^Default \((.+)\)$/, '$1')
   // a raw id (an answer from a computer that is off now): claude-opus-5-6 reads Opus 5.6
-  .replace(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/, (x, a, b, c) => a[0].toUpperCase() + a.slice(1) + ' ' + b + (c ? '.' + c : '')).trim() || 'Default model';
+  .replace(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/, (x, a, b, c) => a[0].toUpperCase() + a.slice(1) + ' ' + b + (c ? '.' + c : ''))
+  // gpt-6-sol reads GPT 6 Sol, gemini-3.8-flash reads Gemini 3.8 Flash
+  .replace(/^(gpt|gemini)-\d[\w.-]*$/, x => x.split('-').map(w => (w === 'gpt' ? 'GPT' : w[0].toUpperCase() + w.slice(1))).join(' ')).trim() || 'Default model';
 export const EFFORT = { none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra' };
 
 // ---------- when Code asks (the computer's own four permission modes) ----------
