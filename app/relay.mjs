@@ -8,7 +8,7 @@ import path from 'node:path';
 import {LIVE_APP} from './agentops.mjs';
 import {neverLeft,mayHaveArrived,UNSURE} from './send-once.mjs';
 
-export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links,platformsOf,nameOf,ownerName,ownerAgent=()=>false,unsure=async()=>{},retryMs=2*60e3,sendRetryMs=20e3,kept=null}){
+export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links,platformsOf,nameOf,ownerName,ownerAgent=()=>false,unsure=async()=>{},retryMs=2*60e3,sendRetryMs=20e3,kept=null,listWait={known:2e3,first:8e3}}){
  // the owner's own chat on the main agent's channel (its home channel), for alerts "to you"
  const homeChat=async p=>{const t=await readFile(path.join(HERMES_HOME,'.env'),'utf8').catch(()=>'');return ((new RegExp('^'+p.toUpperCase()+'_HOME_CHANNEL=["\']?([^"\'\\n]+)','m')).exec(t)||[])[1]||null};
  const FILE=path.join(DATA,'channel-shares.json');let db=null;
@@ -65,8 +65,19 @@ export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links
  const nice=p=>PRETTY[p]||p.charAt(0).toUpperCase()+p.slice(1).replace(/_/g,' ');
  const slug=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
  const NOT=new Set(['api_server','webhook']);
- const connected=async a=>{try{const r=await platformsOf(a);return (r.platforms||r||[]).filter(p=>!NOT.has(p.id)&&p.configured&&p.enabled).map(p=>p.id)}catch{return []}};
- async function channelsFor(agent){await load();const out=[];
+ // which channels each agent had connected last time: names only, kept on disk, so an app that just started knows them
+ const SEEN=path.join(DATA,'relay-channels.json');let seen=null;const lastSeen=()=>seen||=readStore(SEEN,{},{replace:true}).catch(()=>({}));
+ const remember=async(a,ids)=>{const s=await lastSeen();if(JSON.stringify(s[a])===JSON.stringify(ids))return;s[a]=ids;await writeStore(SEEN,JSON.stringify(s,null,1))};
+ // the engine's answer now; null when it gave none
+ const ask=a=>Promise.resolve().then(()=>platformsOf(a)).then(r=>{const ids=(r.platforms||r||[]).filter(p=>!NOT.has(p.id)&&p.configured&&p.enabled).map(p=>p.id);remember(a,ids).catch(()=>{});return ids}).catch(()=>null);
+ const connected=async a=>await ask(a)||[];
+ // 28 Dec 2026: a tool list waits a little, never for as long as the engine needs. Right after a restart the engine took 5 to 18 s for the main
+ // agent's channels, and every agent's tool list needs those (the owner is reached through them), so the live test gave up at 15 s and undid
+ // two good deploys. After listWait.known (listWait.first for an agent never asked before) the list says what was connected last time, and the
+ // answer still on its way is there for the next one. Sending waits for the real answer: never to a channel that is gone.
+ const soon=t0=>async a=>{const last=(await lastSeen())[a];let t;const cut=new Promise(r=>{t=setTimeout(r,Math.max(0,t0+(last?listWait.known:listWait.first)-Date.now()),null)});
+  const now=await Promise.race([ask(a),cut]);clearTimeout(t);return now||last||null};
+ async function channelsFor(agent,connectedTo=connected){await load();const out=[],connected=async a=>await connectedTo(a)||[];
   for(const p of await connected(agent))out.push({id:p,owner:agent,platform:p,name:nice(p)+' (main)'});
   for(const l of (await links?.list(agent))||[])if((await connected(l.name)).includes(l.platform))out.push({id:slug(l.label)||l.platform+'-'+l.n,owner:l.name,platform:l.platform,name:l.label||nice(l.platform)+' '+l.n});
   for(const [k,v] of Object.entries(db.shares)){const [owner,platform]=k.split('|');if(v.senders.includes(agent)&&!out.some(c=>c.owner===owner&&c.platform===platform))out.push({id:platform+'@'+owner,owner,platform,chat:v.chat,name:nice(platform)+' via '+(nameOf?nameOf(owner):owner)})}
@@ -122,7 +133,7 @@ export function createRelay({DATA,DASH,TOKEN,HERMES_HOME,SECRET,listAgents,links
   const reply=result=>({status:200,body:{jsonrpc:'2.0',id:msg.id,result}});
   if(msg.method==='initialize')return reply({protocolVersion:msg.params?.protocolVersion||'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'aqeelos-notify',version:'1.0.0'}});
   if(msg.method==='notifications/initialized'||msg.id==null)return {status:202,body:null};
-  if(msg.method==='tools/list'){const ch=await channelsFor(agent);return reply({tools:[{name:'send_to_person',description:'Send a message to the person on WhatsApp/Telegram (or another connected app). Pick the channel by its ID when the person names one. A reply comes in that chat, not in this one; your message is kept there, so you will know what it is about. Channels (ID = name): '+(ch.map(c=>c.id+' = '+c.name).join('; ')||'none yet'),
+  if(msg.method==='tools/list'){let late=false;const look=soon(Date.now()),ch=await channelsFor(agent,async a=>{const l=await look(a);if(!l)late=true;return l});return reply({tools:[{name:'send_to_person',description:'Send a message to the person on WhatsApp/Telegram (or another connected app). Pick the channel by its ID when the person names one. A reply comes in that chat, not in this one; your message is kept there, so you will know what it is about. Channels (ID = name): '+(ch.map(c=>c.id+' = '+c.name).join('; ')||(late?'not read yet':'none yet'))+(late?'. One may be missing here, the list was still being read: any other ID answers with the full list.':''),
    inputSchema:{type:'object',properties:{text:{type:'string',description:'The message'},channel:{type:'string',description:'Channel ID from the list, e.g. "whatsapp" or "shop-whatsapp". Optional when there is only one.'}},required:['text']}}]})}
   // only send_to_person is answered here (server.mjs answers the other aqeelos-notify tools first): any other name is refused,
   // never treated as a message to send (a listed tool whose handler is off answered "Not sent: Nothing to send")

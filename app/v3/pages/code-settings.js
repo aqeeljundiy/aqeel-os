@@ -10,7 +10,7 @@ import { head, card, two, toggle, preCard, failBox } from '../ui.js';
 import { brandLogo } from '../cues.js';
 import { cssReady, listMenu } from './chat-ui.js';
 import { C, store, desk, silent, pcName } from './code-api.js';
-import { sm, mid, whoAv, modelLogo, modelName, twin, EFFORT, modeOf, allowAll, offSince, downloads, wireDownloads, MODES } from './code-ui.js';
+import { sm, mid, whoAv, modelLogo, modelName, twin, EFFORT, modeOf, allowAll, offSince, downloads, wireDownloads, MODES, noAppHere } from './code-ui.js';
 import { models, known, find, effortsOf, startEffort } from './code-models.js';
 import { actions } from './code-actions.js';
 import { HERE_ONLY, low, nice, hookWords, notesOf, toolServers, helperAgents, hooks, prompts, instructions, memory, secrets, sites } from './code-lists.js';
@@ -128,7 +128,7 @@ export async function render(A, r, el) {
     const mode = store.get('aq3-cn-new-mode', 'ask');
     const html = pc ? head(esc(HEAD[mode] || HEAD.ask), 'These choices count for every project, and a project can have its own') + rows(pc)
       : C.state === 'fail' ? failBox('settings of Code', C.err) : C.state === 'load' || (desk() && !silent()) ? preCard('Loading the settings')
-        : `<section class="card">${mid('laptop', 'Code has no computer yet', 'Install the aqeelOS app on your computer and sign in there. Its settings then show here.', downloads())}</section>`;
+        : `<section class="card">${mid('laptop', 'Code has no computer yet', ('Install the aqeelOS app on your computer and sign in there. Its settings then show here. ' + noAppHere()).trim(), downloads())}</section>`;
     if (html === drawn) return; drawn = html;
     const was = el.contains(document.activeElement) ? document.activeElement.dataset.do : '';
     el.innerHTML = html; if (!pc && el.querySelector('[data-dl]')) wireDownloads(A, el.querySelector('.card'));

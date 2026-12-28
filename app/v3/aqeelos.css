@@ -1731,3 +1731,6 @@ html:has(.cmd .btn-dark) :is(.bar, .page) .btn-dark .ic, html.drawer-open:has(.d
 @media (max-width: 640px) {
   .main .two > span:first-child, .drawer .two > span:first-child { font-size: 15px; line-height: 20px; }
 }
+/* the time list (ui.js pickTime) */
+.pop.au-times { max-height: min(480px, 80dvh); }
+@media (max-width: 640px) { .pop.as-sheet.au-times { max-height: 88dvh; } }

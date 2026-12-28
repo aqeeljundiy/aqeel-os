@@ -85,8 +85,13 @@ export const pickOne = (b, items, on, run, o = {}) => listMenu(b, items.map(x =>
 // ---------- the aqeelOS app: its downloads, checked first so a missing build says so ----------
 const LINK = OWN_APP ? BRAND.app.id : 'aqeelos';
 export const openApp = `${LINK}://code`;
-const dl = (os, main) => `<a class="btn${main ? ' btn-dark' : ''}" href="/ui/code/download/${os}" data-dl="${os}" download><span>Get It for ${os === 'mac' ? 'Mac' : 'Windows'}</span></a>`;
-export const downloads = () => (isMac() ? dl('mac', true) + dl('windows') : dl('windows', true) + dl('mac'));
+// a system the install's own app is not made for has no button: it would hand out the aqeelOS app under this install's name
+const noMac = OWN_APP && !BRAND.app.os.includes('mac');
+export const appFor = noMac ? 'For Windows' : 'For Windows or Mac';
+// for a person who sits at a system without an app
+export const noAppHere = () => (isMac() ? noMac : /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) ? `There is no app for ${noMac ? 'Mac or Linux' : 'Linux'} yet.` : '';
+const dl = (os, main) => OWN_APP && !BRAND.app.os.includes(os) ? '' : `<a class="btn${main ? ' btn-dark' : ''}" href="/ui/code/download/${os}" data-dl="${os}" download><span>Get It for ${os === 'mac' ? 'Mac' : 'Windows'}</span></a>`;
+export const downloads = () => (isMac() && !noMac ? dl('mac', true) + dl('windows') : dl('windows', true) + dl('mac'));
 export function wireDownloads(A, el) {
   el.addEventListener('click', async e => {
     const a = e.target.closest('a[data-dl]'); if (!a || a.dataset.ok) return; e.preventDefault();

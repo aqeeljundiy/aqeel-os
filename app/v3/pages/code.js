@@ -10,7 +10,7 @@ import { btn, empty, preMark } from '../ui.js';
 import { cssReady, listMenu, ring } from './chat-ui.js';
 import { C, store, desk, isPhone, isMac, silent, pcName, chatTitle, busyIn, shownChats, link, APP } from './code-api.js';
 import { actions, NEXT } from './code-actions.js';
-import { ib, mid, sm, downloads, wireDownloads, sendLink, openApp } from './code-ui.js';
+import { ib, mid, sm, downloads, wireDownloads, sendLink, openApp, noAppHere } from './code-ui.js';
 import { openThread } from './code-thread.js';
 import { panel } from './code-panel.js';
 import { codeSays } from '../fresh.js';
@@ -219,7 +219,7 @@ function middle(st, A, pc) {
   if (st === 'load') return `<div class="cn-mid" role="status">${preMark(40)}<b>${/code\/build\/[\w-]+\/(?!new)/.test(location.hash) ? 'Opening the chat' : 'Opening your projects'}</b></div>`;
   if (st === 'first') return `<div class="cn-hello"><div class="h"><h2>What do you want to work on?</h2><p>A project is a folder on ${esc(pcName(pc).replace(/^This/, 'this'))}. Code only works inside the folders you add.</p></div><div class="cn-ways">${way('plus', 'Start something new', 'Code makes an empty folder for it', 'new')}${way('folder', 'Open a folder', 'Work on something that is already on the computer', 'folder')}${way('github', 'Get it from GitHub', 'Pick one of your repositories', 'github')}${way('users', 'Get it from your team', 'What somebody shared with you', 'team')}</div></div>`;
   if (st === 'none') return isPhone() ? mid('laptop', 'Code needs a computer for its folders', 'Install aqeelOS on your computer and sign in with this account. Your projects then show here too.', btn('Send the Link to My Computer', { kind: 'dark', attrs: 'data-go="send"' }))
-    : `<div class="cn-hello"><div class="h"><h2>Code needs a computer for its folders</h2><p>Install aqeelOS on your computer and sign in with this account. Your projects then show here too.</p></div><div class="cn-dls">${downloads()}</div></div>`;
+    : `<div class="cn-hello"><div class="h"><h2>Code needs a computer for its folders</h2><p>Install aqeelOS on your computer and sign in with this account. Your projects then show here too. ${noAppHere()}</p></div><div class="cn-dls">${downloads()}</div></div>`;
   if (st === 'gone') return mid('folder', 'This chat is not here any more', C.computers.some(c => c.on) ? 'It was deleted, or its project left Code' : `It was deleted, or ${pcName(pc)} is off and has not sent it yet`, btn('See Every Project', { attrs: 'data-go="home"' }));
   if (st === 'off') return mid('warn', 'Your projects did not open', C.err?.message || 'aqeelOS did not answer', btn('Try Again', { kind: 'dark', attrs: 'data-go="again"' }), 'neg');
   return mid('warn', 'Your projects did not open', `The part of aqeelOS that reads your folders does not answer. Your files are safe. ${isMac() ? 'It starts by itself when you log in to your Mac.' : 'It starts with the aqeelOS app.'}`, btn('Try Again', { kind: 'dark', attrs: 'data-go="again"' }) + btn('Open Code the Old Way', { kind: 'ghost', attrs: 'data-go="old"' }), 'neg');

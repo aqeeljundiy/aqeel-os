@@ -6,7 +6,7 @@ import { esc, plural, when } from '../fmt.js';
 import { btn, two, seg, empty, skLines } from '../ui.js';
 import { listMenu, copy } from './chat-ui.js';
 import { C, store, pcName, chatTitle, link, isMac } from './code-api.js';
-import { win, field, inp, cancel, col, sm, saveAs, slug, downloads, wireDownloads, openApp } from './code-ui.js';
+import { win, field, inp, cancel, col, sm, saveAs, slug, downloads, wireDownloads, openApp, appFor } from './code-ui.js';
 import { KINDS } from './code-kinds.js';
 
 const HERE_ONLY = 'Only on the computer itself';
@@ -155,7 +155,7 @@ export function actions(A) {
         draw();
       } });
   };
-  X.addComputer = () => win({ title: 'Add a computer', body: `<div class="cn-list"><div class="cn-r"><span class="cn-tile">${icon('download')}</span>${two('Install aqeelOS on it', 'For Windows or Mac')}</div><div class="cn-r"><span class="cn-tile">${icon('users')}</span>${two('Sign in with this account', 'Not with a new one')}</div><div class="cn-r"><span class="cn-tile">${icon('laptop')}</span>${two('It then shows here', 'You do not have to do anything')}</div></div><div class="cn-dls">${downloads()}</div>`, acts: btn('Close', { kind: 'ghost', attrs: 'data-no' }), wire: box => wireDownloads(A, box) });
+  X.addComputer = () => win({ title: 'Add a computer', body: `<div class="cn-list"><div class="cn-r"><span class="cn-tile">${icon('download')}</span>${two('Install aqeelOS on it', appFor)}</div><div class="cn-r"><span class="cn-tile">${icon('users')}</span>${two('Sign in with this account', 'Not with a new one')}</div><div class="cn-r"><span class="cn-tile">${icon('laptop')}</span>${two('It then shows here', 'You do not have to do anything')}</div></div><div class="cn-dls">${downloads()}</div>`, acts: btn('Close', { kind: 'ghost', attrs: 'data-no' }), wire: box => wireDownloads(A, box) });
   X.pcMenu = b => listMenu(b, [...C.computers.map(x => ({ label: pcName(x), sub: x.on ? `On, ${plural((x.projects || []).filter(p => !p.archived).length, 'project')}` : x.off ? 'Not open to other devices' : x.last ? 'Off since ' + String(when(x.last)).replace(/^Yesterday/, 'yesterday') : 'Off', icon: 'laptop', on: x.id === C.pc?.id, run: () => X.choosePc(x) })), ...(C.computers.length ? ['-'] : []),
     ...(!window.aqDesktop && !A.phone() ? [{ label: 'Open the aqeelOS App', icon: 'external', run: () => { location.href = openApp; } }] : []),
     { label: 'Add a Computer', icon: 'plus', run: X.addComputer }], { width: 280, label: 'Which computer' });
