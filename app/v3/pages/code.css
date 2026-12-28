@@ -329,8 +329,8 @@ html.dark .cn-term { background: #060a16; }
 .cn-dialog .field + .field, .cn-dialog .cn-col2 > * + * { margin-top: 0; } .cn-col2 { display: flex; flex-direction: column; gap: 16px; } .cn-dialog .cn-r { padding-left: 0; padding-right: 0; } .cn-dialog .cn-list { border-radius: var(--r-btn); box-shadow: 0 0 0 1px var(--ring); } .cn-dialog .cn-list .cn-r { padding: 8px 12px; }
 .cn-code2 { font: 600 24px/32px var(--mono, ui-monospace, Consolas, monospace); letter-spacing: .12em; text-align: center; padding: 16px; border-radius: var(--r-btn); background: var(--sunk); }
 .cn-ppg { padding: 20px 16px; } .cn-pd b { font-size: 15px; font-weight: 500; color: var(--ink); } .cn-pd { height: 44px; } .cn-pd .chev { width: 14px; height: 14px; }
-@media (max-width: 640px) { .cn-ph .bar { padding: 0 4px; } .cn-ph .cn-start { justify-content: center; min-height: 440px; } .cx-conv .cn-diff { overflow: hidden; } }
-@media (max-width: 640px) { .cn-ph .bar { min-height: 56px; padding: 0 4px 0 8px; } .cn-c .cx-ra { align-items: center; } .cn-ph .cx-appr-a { display: grid; grid-template-columns: 1fr 1fr; } .cn-ph .cx-appr-a > :first-child { grid-column: 1 / -1; } .cn-ph .cx-appr-a .btn { justify-content: center; padding: 0 8px; } }
+@media (max-width: 640px) { .cx-conv .cn-diff { overflow: hidden; } }
+@media (max-width: 640px) { .cn-c .cx-ra { align-items: center; } html.cn-on .cx-appr-a { display: grid; grid-template-columns: 1fr 1fr; } html.cn-on .cx-appr-a > :first-child { grid-column: 1 / -1; } html.cn-on .cx-appr-a .btn { justify-content: center; padding: 0 8px; } }
 .nb { white-space: nowrap; }
 .cn-media { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } .cn-ph1 { aspect-ratio: 4/3; border-radius: var(--r-btn); display: grid; place-items: center; font-size: 13px; font-weight: 600; } .cn-ph1.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--blue); }
 .cn-segw { padding: 4px 8px 8px; } .cn-segw .seg { width: 100%; } .cn-segw .seg button { flex: 1; justify-content: center; } .cn-swr { cursor: default; }
