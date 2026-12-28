@@ -57,7 +57,7 @@ const listy = t => /(^|\n)\s*([-*]|\d+[.)]|#{1,3})\s/.test(t || '');
 const planSteps = t => { const l = String(t || '').split('\n'), num = l.filter(x => /^\d+[.)]\s/.test(x)).length; return num || l.filter(x => /^[-*]\s/.test(x)).length; };
 
 export function openThread(A, r, host, X, w0, o) {
-  let W = w0, d = W.c ? MEM.get(W.c.id) || null : { messages: [], from: 0 }, err = null, gone = false, seq = 0, seen = null, all = false, stick = true, kind = '', hinted = '', titles = null, offAt = 0;
+  let W = w0, d = W.c ? MEM.get(W.c.id) || null : { messages: [], from: 0 }, err = null, gone = false, seq = 0, seen = null, all = false, stick = true, kind = '', hinted = '', titles = null, offAt = 0, other = null, otherAt = 0;
   const open = new Set(), runs = new Map(), blobs = new Map(), els = new Map(), api = (route, body) => C.api(W.pc, route, body), fresh = !W.c;
   host.innerHTML = fresh ? '<div class="cx-conv"><div class="cn-start"><h2></h2><div data-dock></div><div class="cn-kinds"></div><div class="cn-ideas"></div></div></div>' : '<div class="cx-conv"><div class="cx-thread" tabindex="-1"><div class="cx-tin"></div></div><div class="cx-dock"><div class="cx-runbar" hidden></div><p class="note cn-offnote" hidden></p></div></div>';
   const thread = host.querySelector('.cx-thread'), tin = host.querySelector('.cx-tin'), runbar = host.querySelector('.cx-runbar'), offEl = host.querySelector('.cn-offnote');
@@ -111,6 +111,10 @@ export function openThread(A, r, host, X, w0, o) {
   const stepsHtml = (l, k) => `<div class="cx-steps">${l.map((x, n) => { const s = stepOf(x), key = k + ':' + (x.key ?? n); return stepRow({ ...s, key, open: open.has(key) }).replace('class="cx-step-h"', `class="cx-step-h" data-a="step"${s.files ? ` data-f="${esc(s.files[0] || '')}"` : ''}`); }).join('')}</div>`;
   const compareHtml = (m, i) => { const c = m.compare; return `<div class="cx-a">${whoAv(A, '')}<div class="cx-ab">${whoLine('', clock(m.time))}<p class="cn-cl">${plural(c.variants.length, 'model')} worked side by side</p><div class="cn-cmp">${c.variants.map(v => `<div><div class="h">${modelLogo({ id: v.model, harness: v.provider, name: mName(v) }, 20)}<span>${esc(mName(v))}</span><span class="cn-dim">${v.state === 'complete' ? plural(v.files.length, 'file') : 'Stopped'}</span></div><div class="cx-md md t">${reply(v.text || 'It gave no answer')}</div><div class="f">${c.chosen ? (c.chosen === v.key ? `<span class="tag pos">${icon('check')}Kept</span>` : '') : off() || !v.files.length ? '' : btn('Keep This One', { attrs: `data-a="keep" data-i="${i}" data-k="${v.key}"` })}</div></div>`).join('')}</div></div></div>`; };
   const errHtml = (m, i, last) => `<div class="cx-a">${whoAv(A, m.agent)}<div class="cx-ab">${whoLine(m.agent, clock(m.time))}${m.steps?.length ? didBtn(sum(m.steps), open.has('m' + i)).replace('>', ` data-i="${i}">`) + (open.has('m' + i) ? stepsHtml(m.steps, 'm' + i) : '') : ''}<div class="cn-errc"><span class="icbox" data-tone="neg">${icon('warn')}</span><span class="two"><span>Code could not finish this</span><small>${esc(alone(m.text))}</small></span>${last && !off() && !running() ? btn('Try Again', { attrs: `data-a="retry" data-i="${i}"` }) : ''}</div></div></div>`;
+  // another program changed files of this project since Code last worked on it
+  const names = l => l.length < 4 ? l.map(base).join(', ').replace(/, ([^,]*)$/, ' and $1') : `${l.slice(0, 2).map(base).join(', ')} and ${l.length - 2} more`;
+  const otherHtml = o => `<div class="cn-errc cn-other"><span class="icbox">${icon('doc')}</span><span class="two"><span>${plural(o.files.length, 'file')} changed outside Code</span><small>${esc(names(o.files))}, ${when(o.at)}</small></span>${btn('See Them', { attrs: 'data-a="other"' })}</div>`;
+  const look = () => { if (!W.c || off() || running() || document.hidden || Date.now() - otherAt < 15000) return; otherAt = Date.now(); api('/outside?projectId=' + W.p.id).then(o => { if (gone) return; const had = other?.files.join(); other = o.files?.length ? o : null; if (had !== other?.files.join()) paint(); }).catch(() => {}); };
   const aiHtml = (m, i, last) => {
     if (m.compare) return compareHtml(m, i);
     if (m.role === 'error') return errHtml(m, i, last);
@@ -184,6 +188,7 @@ export function openThread(A, r, host, X, w0, o) {
     for (const x of rest) { items.push(['w' + x.id, `<div class="cx-a cn-live">${whoAv(A, x.view.agent)}<div class="cx-ab" data-run="${x.id}">${whoLine(x.view.agent, 'Now', x.view.team ? `${mName(x.view)} ${DOES[x.view.team.stage] || ''}` : '')}</div></div>`]); }
     // the last message has no answer and nothing works on it: the computer or Code was restarted in between
     const z = l[at]; if (z?.role === 'user' && !z.tmp && !z.steered && !runs.size && !W.c?.busy && !off() && Date.now() - z.time > 20000 && !(W.pc.waiting || []).some(m => m.chatId === W.c?.id)) items.push(['cut', errHtml({ role: 'error', time: z.time, text: 'The computer or Code was restarted before the answer came' }, at, true)]);
+    if (other && d && !running() && !off()) items.push(['other', otherHtml(other)]);
     const end = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 140;
     patch(tin, items, els);
     for (const x of rest) { const box = tin.querySelector(`[data-run="${x.id}"]`); if (box) patch(box, liveHtml(x).map((h, n) => ['p' + n, h]), x.els, 1); }
@@ -213,7 +218,7 @@ export function openThread(A, r, host, X, w0, o) {
       if (msgs().some(m => m.outputs?.length) && !titles && W.pc.on) { titles = {}; api('/outputs?projectId=' + W.p.id).then(y => { for (const a of y.outputs || []) titles[a.slug] = a.title; paint(); }).catch(() => {}); }
       if (W.c.unread && W.pc.on && document.visibilityState === 'visible') api('/chat/seen', { projectId: W.p.id, chatId: id }).then(() => C.refresh()).catch(() => {});
     } catch (e) { if (gone || n !== seq) return; if (!d) err = e; }
-    paint();
+    paint(); look();
   }
   async function follow(view) {
     if (!view?.id || runs.has(view.id)) return; const run = { id: view.id, view, events: new Map(), after: 0, t0: Date.now(), done: false, els: new Map() }; runs.set(view.id, run); stick = true; paint();
@@ -325,6 +330,7 @@ export function openThread(A, r, host, X, w0, o) {
       return;
     }
     if (a === 'build') { await comp.setMode(comp.before() === 'plan' ? 'ask' : comp.before()); return say('Go ahead and implement the plan above.', { mode: comp.mode() }); } if (a === 'replan') return comp.focus();
+    if (a === 'other') { const o = other; other = null; paint(); api('/outside', { projectId: W.p.id }).catch(() => {}); return o.git ? panel.open('changes') : panel.file(o.files[0]); }
     if (a === 'reload') { err = null; d = null; paint(); return load(); } if (a === 'earlier') { all = true; const h = thread.scrollHeight; await load(); thread.scrollTop = thread.scrollHeight - h; return; }
     if (a === 'yes') { const box = b.closest('.cx-appr'); box.querySelectorAll('button').forEach(x => { x.disabled = true; }); try { await api('/agent/decide', { id: b.dataset.r, approval: +b.dataset.k || b.dataset.k, decision: b.dataset.d }); } catch (er) { A.toast(alone(er.message), 'neg'); box.querySelectorAll('button').forEach(x => { x.disabled = false; }); } return; }
     if (a === 'opt') { const on = b.getAttribute('aria-checked') === 'true'; if (!b.hasAttribute('data-multi')) b.closest('.cn-opts').querySelectorAll('[data-radio]').forEach(x => x.setAttribute('aria-checked', 'false')); b.setAttribute('aria-checked', String(b.hasAttribute('data-multi') ? !on : true)); return; }
@@ -334,7 +340,7 @@ export function openThread(A, r, host, X, w0, o) {
       if (empty && a === 'answer') return A.toast('Pick an answer, or press You Decide', 'neg'); b.disabled = true; try { await api('/agent/answer', { id: box.dataset.r, question: isNaN(box.dataset.q) ? box.dataset.q : +box.dataset.q, answers }); } catch (er) { b.disabled = false; A.toast(alone(er.message), 'neg'); }
     }
   }
-  const net = () => { offAt = navigator.onLine ? 0 : offAt || Date.now(); comp.draw(); }; addEventListener('online', net); addEventListener('offline', net);
+  const net = () => { offAt = navigator.onLine ? 0 : offAt || Date.now(); comp.draw(); }; addEventListener('online', net); addEventListener('offline', net); addEventListener('focus', look);
   const clockT = setInterval(tickTimes, 1000);
 
   // ---------- start ----------
@@ -351,6 +357,6 @@ export function openThread(A, r, host, X, w0, o) {
     // every command Code ran in this chat with what it printed, for the Terminal tab
     commands: () => [...msgs().flatMap(kept).filter(x => (x.t || x.type) === 'command').map(x => ({ command: x.command, out: x.out ?? x.output ?? '', code: x.code ?? x.exitCode, on: false })), ...live().flatMap(r => [...r.events.values()].filter(e => e.type === 'command').map(e => ({ command: e.command, out: e.output || '', code: e.exitCode, on: e.status === 'running' })))],
     step, say, point: p => comp.point(p), text: t => comp.setText(t), add: f => comp.add(f), focus: () => comp.focus(), running, lastA,
-    leave() { gone = true; clearInterval(clockT); fit?.disconnect(); removeEventListener('online', net); removeEventListener('offline', net); host.removeEventListener('click', onClick); comp.destroy(); for (const b of blobs.values()) if (b.url) URL.revokeObjectURL(b.url); },
+    leave() { gone = true; clearInterval(clockT); fit?.disconnect(); removeEventListener('online', net); removeEventListener('offline', net); removeEventListener('focus', look); host.removeEventListener('click', onClick); comp.destroy(); for (const b of blobs.values()) if (b.url) URL.revokeObjectURL(b.url); },
   };
 }

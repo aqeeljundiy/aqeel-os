@@ -486,6 +486,10 @@ const shorten=(t,n)=>{t=String(t).replace(/\s+/g,' ').trim();if(t.length<=n)retu
   if(url.pathname==='/api/workspace/project'&&req.method==='POST'){const name=String(data.name||'');const where=data.place&&(!process.env.CBA_ONLINE||inArea(data.place))?path.resolve(String(data.place)):await placeFor(name);
    return send(200,await store.serialize(()=>store.createProject(name,{...(where?{path:where}:{}),...(who?{owner:who.uid}:{})}))),true}
   if(url.pathname==='/api/workspace/chat'&&req.method==='POST')return send(200,await store.serialize(async()=>{const ch=await store.createChat(data.projectId);if(data.temporary){ch.temporary=true;ch.title='Temporary chat';await store.persist()}return ch})),true;
+  // Code's own changes to the folder (a pull, an undo, a save) are not "changed outside Code"
+  if(data?.projectId&&/^\/api\/workspace\/(git|team|file|restore|revert-block|revert-file|upload|asset|output|design-system|command|compare\/keep|dev\/install)(\/|$)/.test(url.pathname)){const pid=data.projectId;res.on('finish',()=>{const p=store.state.projects.find(x=>x.id===pid);if(p){p.seenAt=Date.now();if(/\/(git|team)\//.test(url.pathname))store.serialize(()=>store.persist()).catch(()=>{})}})}
+  if(url.pathname==='/api/workspace/outside'&&req.method==='GET')return send(200,await store.outside(url.searchParams.get('projectId'))),true;
+  if(url.pathname==='/api/workspace/outside'&&req.method==='POST')return await store.serialize(()=>store.seen(data.projectId)),send(200,{ok:true}),true;
   if(url.pathname==='/api/workspace/files'&&req.method==='GET')return send(200,{files:await store.listFiles(url.searchParams.get('projectId'))}),true;
   if(url.pathname==='/api/workspace/file'&&req.method==='GET')return send(200,{content:await store.read(url.searchParams.get('projectId'),url.searchParams.get('path'))}),true;
   if(url.pathname==='/api/workspace/file'&&req.method==='POST'){if(busy(data.projectId))throw Error('Wait for this project’s build to finish before editing files.');await store.serialize(()=>store.apply(data.projectId,[{path:data.path,content:data.content}],'Edit '+data.path));return send(200,{saved:true}),true}

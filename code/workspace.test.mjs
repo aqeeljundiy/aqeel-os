@@ -13,3 +13,10 @@ test('deleting a project removes its folder, and start-up sweeps folders no proj
  const keep=w.state.projects[0],gone=await w.createProject('Gone');await mkdir(path.join(dir,'projects','orphan'),{recursive:true});
  await w.removeProject(gone.id);await w.sweep();const {readdir}=await import('node:fs/promises');const left=await readdir(path.join(dir,'projects'));
  assert.deepEqual(left,[keep.id]);assert.equal(w.state.projects.length,1)});
+
+test('files another program changed are told apart from what Code did',async()=>{const {writeFile,utimes}=await import('node:fs/promises');const dir=await mkdtemp(path.join(os.tmpdir(),'cba-outside-'));const w=await new Workspace(dir).init();const id=w.state.projects[0].id,root=await w.folder(id);
+ await w.apply(id,[{path:'app.js',content:'1'}],'Edit app.js');assert.deepEqual((await w.outside(id)).files,[]);
+ const later=(Date.now()+60000)/1000;await writeFile(path.join(root,'app.js'),'2');await utimes(path.join(root,'app.js'),later,later);
+ await mkdir(path.join(root,'data'),{recursive:true});await writeFile(path.join(root,'data','votes.json'),'{}');await utimes(path.join(root,'data','votes.json'),later,later);
+ const o=await w.outside(id);assert.deepEqual(o.files,['app.js']);assert.equal(o.at,Math.round(later*1000));assert.equal(o.git,false);
+ w.project(id).seenAt=later*1000;assert.deepEqual((await w.outside(id)).files,[])});
