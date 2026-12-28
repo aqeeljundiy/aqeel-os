@@ -99,7 +99,6 @@ function grip(el) {
   g.addEventListener('dblclick', () => { store.set('aq3-cn-w', null); layout(); });
   g.addEventListener('keydown', e => { const d = { ArrowLeft: 24, ArrowRight: -24 }[e.key]; if (d) { e.preventDefault(); set(width() + d); } });
 }
-const keys = e => { if (!P.el || !e.altKey || e.ctrlKey || e.metaKey || !/^Digit[1-5]$/.test(e.code) || document.querySelector('.cn-full, .cn-dialog')) return; e.preventDefault(); show(TABS[+e.code.slice(5) - 1][0]); };
 // a phone's back button closes the panel, because it fills the screen there
 const back = () => { if (P.el && P.A.phone()) { P.pushed = false; panel.close(); } };
 
@@ -116,17 +115,19 @@ export const panel = {
   },
   async open(tab, ...a) {
     const fresh = !P.el; if (fresh) {
-      build(); store.set('aq3-cn-panel', 1); P.told = true; addEventListener('resize', layout); addEventListener('keydown', keys); counts();
+      build(); store.set('aq3-cn-panel', 1); P.told = true; addEventListener('resize', layout); counts();
       if (P.A.phone()) { history.pushState(history.state, ''); P.pushed = true; addEventListener('popstate', back); }
     }
     P.note(); const t = await show(tab || P.tab || store.get('aq3-cn-tab', 'browser')); if (a.length) await t?.go?.(...a); return t;
   },
   tab: () => (P.el ? P.tab : ''),
+  // Alt 1 to 5: opens the panel too
+  nth(n) { return this.open(TABS[n - 1][0]); },
   toggle() { if (P.el) this.close(); else this.open(); },
   // now: the person leaves Code; the panel opens again when they come back
   close(now) {
     P.told = !now; if (!P.el) return; const el = P.el; drop(); P.el = null; P.full = false; if (!now) store.set('aq3-cn-panel', 0);
-    removeEventListener('resize', layout); removeEventListener('keydown', keys); removeEventListener('popstate', back); if (P.pushed && !now) { P.pushed = false; history.back(); } P.pushed = false;
+    removeEventListener('resize', layout); removeEventListener('popstate', back); if (P.pushed && !now) { P.pushed = false; history.back(); } P.pushed = false;
     html.classList.remove('scr-open', 'cn-folded', 'cn-wide'); if (P.rail) { P.rail = false; html.classList.remove('rail'); }
     if (now || matchMedia('(prefers-reduced-motion: reduce)').matches) el.remove(); else { el.classList.add('leaving'); setTimeout(() => el.remove(), 200); }
     if (!now) P.note();

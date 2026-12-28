@@ -61,6 +61,10 @@ export function openThread(A, r, host, X, w0, o) {
   const open = new Set(), runs = new Map(), blobs = new Map(), els = new Map(), api = (route, body) => C.api(W.pc, route, body), fresh = !W.c;
   host.innerHTML = fresh ? '<div class="cx-conv"><div class="cn-start"><h2></h2><div data-dock></div><div class="cn-kinds"></div><div class="cn-ideas"></div></div></div>' : '<div class="cx-conv"><div class="cx-thread" tabindex="-1"><div class="cx-tin"></div></div><div class="cx-dock"><div class="cx-runbar" hidden></div><p class="note cn-offnote" hidden></p></div></div>';
   const thread = host.querySelector('.cx-thread'), tin = host.querySelector('.cx-tin'), runbar = host.querySelector('.cx-runbar'), offEl = host.querySelector('.cn-offnote');
+  // the side panel makes the chat narrower and so longer: who was at the last message stays there
+  let low = true, size = ''; const sizeOf = () => thread.clientWidth + 'x' + thread.clientHeight;
+  const fit = thread && new ResizeObserver(() => { if (sizeOf() === size) return; if (low && d) thread.scrollTop = thread.scrollHeight; size = sizeOf(); });
+  thread?.addEventListener('scroll', () => { if (sizeOf() === size) low = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 140; }, { passive: true }); fit?.observe(thread);
   const off = () => !W.pc.on, live = () => [...runs.values()].filter(x => !x.done), running = () => live().length > 0, waits = () => live().some(x => x.view.state === 'waiting');
   const msgs = () => d?.messages || [], lastA = () => { for (let i = msgs().length - 1; i >= 0; i--) if (msgs()[i].role === 'assistant') return msgs()[i]; return null; };
   const qKey = () => 'aq3-cn-queue:' + (W.c?.id || ''), queue = () => (W.c ? store.get(qKey(), []) : []), setQueue = l => store.set(qKey(), l.length ? l : null);
@@ -347,6 +351,6 @@ export function openThread(A, r, host, X, w0, o) {
     // every command Code ran in this chat with what it printed, for the Terminal tab
     commands: () => [...msgs().flatMap(kept).filter(x => (x.t || x.type) === 'command').map(x => ({ command: x.command, out: x.out ?? x.output ?? '', code: x.code ?? x.exitCode, on: false })), ...live().flatMap(r => [...r.events.values()].filter(e => e.type === 'command').map(e => ({ command: e.command, out: e.output || '', code: e.exitCode, on: e.status === 'running' })))],
     step, say, point: p => comp.point(p), text: t => comp.setText(t), add: f => comp.add(f), focus: () => comp.focus(), running, lastA,
-    leave() { gone = true; clearInterval(clockT); removeEventListener('online', net); removeEventListener('offline', net); host.removeEventListener('click', onClick); comp.destroy(); for (const b of blobs.values()) if (b.url) URL.revokeObjectURL(b.url); },
+    leave() { gone = true; clearInterval(clockT); fit?.disconnect(); removeEventListener('online', net); removeEventListener('offline', net); host.removeEventListener('click', onClick); comp.destroy(); for (const b of blobs.values()) if (b.url) URL.revokeObjectURL(b.url); },
   };
 }
