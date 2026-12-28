@@ -18,6 +18,8 @@ let codexModels={at:0,list:[]};
 // connected to aqeelOS, the Models page is the only source of models; this computer's own sign-ins count only when Code stands alone
 async function providerList(){const local=()=>Promise.all(['codex','claude','gemini'].map(name=>status(name)));if(process.env.CBA_ONLINE)return [...await local(),await status('aqeelos')];
  if(!(await aqeelos.state().catch(()=>({}))).paired)return local();const a=await status('aqeelos');return a.ready?[a]:local()}
+// which AIs can run on this computer now, asked at most once a minute (each look starts the CLIs)
+let readyAt=0,readyWas=null;const readyNow=()=>{if(!readyWas||Date.now()-readyAt>60000){readyAt=Date.now();readyWas=providerList().then(l=>l.filter(p=>p.ready).map(p=>p.id)).catch(()=>{readyWas=null;return []})}return readyWas};
 const lastModels=new Map();   // aqeelOS's list as last answered: while its engine restarts, Code keeps it instead of falling back to a different one
 async function models(agent,act){if(Date.now()-codexModels.at>600000||!codexModels.list.length){const exe=await findExecutable('codex');codexModels={at:Date.now(),list:exe?await listCodexModels(exe,accounts.env(),work):[]}}// Gemini's own list is saved after a run (data/gemini-models.json); until then its tier aliases
  let gemini=GEMINI_MODELS;try{const saved=JSON.parse(await readFile(path.join(root,'data','gemini-models.json'),'utf8'));if(saved.length)gemini=[GEMINI_MODELS[0],...saved.map(m=>({id:m.modelId,name:m.name||m.modelId,description:m.description||'',efforts:[],defaultEffort:''}))]}catch{}
@@ -205,7 +207,7 @@ const server=http.createServer(async(req,res)=>{
    if(url.pathname==='/api/login/stop')return send(200,{session:loginConsole.stop(data.id)});
    return send(404,{error:'Not found.'});
   }
-  if(req.method==='GET'&&url.pathname==='/api/models')return send(200,await models(url.searchParams.has('agent')?String(url.searchParams.get('agent')).slice(0,64):undefined,act));
+  if(req.method==='GET'&&url.pathname==='/api/models')return send(200,{...await models(url.searchParams.has('agent')?String(url.searchParams.get('agent')).slice(0,64):undefined,act),ready:await readyNow()});
   if(req.method==='GET'&&url.pathname==='/api/share-hosts'){const port=server.address().port;return send(200,{lan:remote.state.enabled?remote.addresses(port).map(a=>'http://'+new URL(a.url).hostname+':'+(port+1)):[]})}
   if(req.method==='GET'&&url.pathname==='/api/status')return send(200,{online:Boolean(process.env.CBA_ONLINE),busy:aqeelos.busy(),...(process.env.CBA_ONLINE?{modelsAt:(await aqeelos.origins()).find(o=>!/\/\/(127\.|localhost)/.test(o))||''}:await aqeelos.state().then(s=>s.paired&&s.base?{modelsAt:s.base}:{}).catch(()=>({}))),token,preview:previewOrigin(req.headers.host),platform:{os:process.platform,shell:platform.shell('').label,prompt:platform.shell('').prompt,fileManager:platform.fileManagerName},providers:url.searchParams.has('quick')?[]:await providerList()});
   if(req.method==='GET'&&url.pathname==='/api/accounts'){const prov=url.searchParams.get('provider')==='claude'?'claude':'codex',s=await store(prov).reload();return send(200,{...s.state,provider:prov,profiles:await Promise.all(s.state.profiles.map(async p=>({...await status(prov,p.id),...p})))})}

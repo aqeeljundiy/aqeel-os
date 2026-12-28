@@ -2,6 +2,7 @@
 // long the chats are; a chat carries its last messages. Keys and tokens in a copy that leaves this computer are hidden.
 import {createHash} from 'node:crypto';
 import {redact} from './team.mjs';
+import {diffLines,stats} from './diff.mjs';
 const live=r=>r.state==='running'||r.state==='waiting';
 const lastOf=c=>c.messages?.[c.messages.length-1];
 // when something last happened in a chat, and a short mark that changes whenever its content does
@@ -13,6 +14,18 @@ export function lightList(projects,runs=[]){const on=[...runs].filter(live);
   return {id:p.id,name:p.name,path:p.path||'',at:Math.max(p.createdAt||0,p.versions?.[0]?.time||0,...chats.map(c=>c.at)),createdAt:p.createdAt||0,changes:p.versions?.length||0,chats,settings:p.settings||{},...(p.git?{git:true}:{}),...(p.repo?{repo:p.repo}:{}),...(p.live?{live:p.live}:{}),...(p.kind?{kind:p.kind}:{}),...(p.section?{section:p.section}:{}),...(p.archived?{archived:true}:{}),...(p.team?{team:{id:p.team.id,name:p.team.name||'',owner:p.team.owner||''}}:{})}})}
 // one chat; copy: for aqeelOS to keep (keys hidden, what only this computer needs left out)
 export function lightChat(c,{copy=false,max=400}={}){const all=c.messages||[],from=Math.max(0,all.length-max);
- const messages=all.slice(from).map((m,i)=>{if(!copy)return {...m,i:from+i};const o={...m,i:from+i,text:redact(m.text).slice(0,60000)};delete o.commands;delete o.billing;
+ const messages=all.slice(from).map((m,i)=>{if(!copy)return {...m,i:from+i};const o={...m,i:from+i,text:redact(m.text).slice(0,60000)};delete o.commands;delete o.billing;if(o.steps)o.steps=o.steps.map(({out:_,...x})=>({...x,...(x.command?{command:redact(x.command)}:{}),...(x.text?{text:redact(x.text)}:{}),...(x.detail?{detail:redact(x.detail)}:{})}));
   if(o.compare)o.compare={...o.compare,variants:(o.compare.variants||[]).map(v=>({...v,text:redact(v.text).slice(0,20000)}))};return o});
  return {id:c.id,title:c.title,at:chatAt(c),mark:chatMark(c),n:all.length,from,messages,...(c.goal?{goal:c.goal}:{}),...(c.kind?{kind:c.kind}:{}),...(c.pinned?{pinned:true}:{}),...(c.archived?{archived:true}:{}),...(c.temporary?{temporary:true}:{}),...(c.context&&!copy?{context:c.context}:{}),...(c.resultsDir&&!copy?{resultsDir:c.resultsDir}:{})}}
+
+// the steps of a finished run, kept with its answer so the chat can still show them: what it ran, edited, used and thought.
+// Short on purpose (they live in the workspace file): 80 steps, and only the end of what a command printed.
+export function keptSteps(events=[]){const out=[];for(const e of events){const x={t:e.type,...(e.took?{ms:e.took}:{}),...(e.status&&e.status!=='completed'?{s:e.status}:{})};
+  if(e.type==='command')out.push({...x,command:String(e.command||'').slice(0,300),...(e.output?{out:String(e.output).slice(-600)}:{}),...(typeof e.exitCode==='number'&&e.exitCode?{code:e.exitCode}:{})});
+  else if(e.type==='file')out.push({...x,paths:(e.paths||[]).slice(0,20)});
+  else if(e.type==='tool')out.push({...x,name:String(e.name||'').slice(0,80),detail:String(e.detail||'').slice(0,200)});
+  else if(e.type==='thinking')out.push({...x,text:String(e.text||'').slice(0,800)});
+  else if(e.type==='steer')out.push({...x,text:String(e.text||'').slice(0,600)})}
+ return out.slice(-80)}
+// lines added and removed per file: {path:[added,removed]}; a very long file is left out rather than slowing the answer down
+export function lineStat(before,after,names){const out={};for(const n of names.slice(0,60)){const a=before?.[n]??null,b=after?.[n]??null;if(a===null&&b===null)continue;if(String(a||'').length+String(b||'').length>400000)continue;const s=stats(diffLines(a,b));out[n]=[s.added,s.removed]}return out}
