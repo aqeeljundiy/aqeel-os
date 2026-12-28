@@ -15,8 +15,10 @@ import { esc, words, wordsLow, n0, when, dm, clock, listWords, plural, alone } f
 import { head, card, tag, btn, icbtn, empty, skLines, skHead, failBox, avatar, table, two } from '../ui.js';
 import { brandLogo } from '../cues.js';
 import { needCard } from './needs.js';
+import { BRAND, OWN_APP } from '../brand.js';
 
-const APP = 'http://127.0.0.1:4321';
+// an install's own build of the app runs Code on a port of its own, so both can be open on one computer (code/desktop/build.mjs)
+const APP = 'http://127.0.0.1:' + (globalThis.aqDesktop?.port === 4331 ? 4331 : 4321);
 const ST = { live: ['Live', 'pos'], building: ['Publishing', 'blue'], failed: ['Could not start', 'neg'], offline: ['Offline', 'grey'] };
 const VIS = { public: ['Public, anyone', 'globe'], unlisted: ['Anyone with the link', 'link'], private: ['Only the team', 'lock'] };
 const stTag = a => { const [l, t] = ST[a.status] || [a.status, 'grey']; return tag(l, t); };
@@ -151,9 +153,10 @@ async function build({ A, r, el, tabs }, handoff) {
   start();
   return () => { clearTimeout(timer); clearInterval(beat); removeEventListener('message', onMsg); };
 }
+const LINK = OWN_APP ? BRAND.app.id : 'aqeelos';
 const dls = () => `${dl('windows', !isMac())}${dl('mac', isMac())}`;
 const dl = (os, main) => `<a class="btn${main ? ' btn-dark' : ''}" href="/ui/code/download/${os}" data-dl="${os}" download><span>Download for ${os === 'mac' ? 'Mac' : 'Windows'}</span></a>`;
-const lockCard = () => `<section class="card cd-lock">${empty('Install aqeelOS Code on this computer', 'It signs in with your aqeelOS account and finds this page by itself', 'lock', '', `<div class="cd-dl">${dls()}</div><p class="cd-or">There is no app for Linux yet. Already installed? <a class="lnk" href="aqeelos://code">Open the aqeelOS app</a> and sign in.</p>`)}</section>`;
+const lockCard = () => `<section class="card cd-lock">${empty('Install aqeelOS Code on this computer', 'It signs in with your aqeelOS account and finds this page by itself', 'lock', '', `<div class="cd-dl">${dls()}</div><p class="cd-or">There is no app for Linux yet. Already installed? <a class="lnk" href="${LINK}://code">Open the aqeelOS app</a> and sign in.</p>`)}</section>`;
 // a download is checked first, so a missing build says so instead of a broken file
 function wireDownloads(A, el) {
   el.addEventListener('click', async e => {
