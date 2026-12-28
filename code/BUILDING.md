@@ -80,6 +80,9 @@ Installed apps ask their own aqeelOS for `version.json` every few hours. When it
 **Restart and update** and download the installer from that same aqeelOS. Raise `version` in `desktop/package.json`
 before each build, then update `version.json` last, after both installers are in place.
 
+That is only for the app's own shell. What it shows comes from aqeelOS, and since 28 Dec 2026 a new version of that loads
+by itself once nobody is using the window (`app/v3/fresh.js`), so an update of aqeelOS alone needs no new installer.
+
 ## Try it while developing
 
 ```bash

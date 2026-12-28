@@ -3,7 +3,7 @@
 // Here the page asks for the box's build (/healthz) every two minutes, hidden or not, and loads a new one only when nobody would notice:
 // the window has been away for 5 minutes or untouched for 15, and nothing is typed, open, sending or answering. Until then the
 // banner says it ("A new version of aqeelOS is ready"). Only in the app (window.aqDesktop): a browser tab keeps the banner alone.
-export const T = { every: 120e3, away: 5 * 60e3, still: 15 * 60e3, code: 150e3 };
+export const T = { every: 120e3, away: 5 * 60e3, still: 15 * 60e3, code: 150e3, picked: 60 * 60e3 };
 
 // s: typed, open, sending, answering (true or false), hidden, away and still (ms), code: null, or what Code said last { quiet, still, ago }
 export function mayLoad(s) {
@@ -22,21 +22,24 @@ export function step(seen, mine, theirs, tried) {
 let code = null;
 export const codeSays = m => { code = m && { quiet: m.quiet === true, still: Number(m.still) || 0, at: Date.now() }; };
 
-// a field a person changed, until it is empty or gone from the page (a chat's words are kept as a draft; other pages keep nothing)
-const typed = new Set();
-const unsent = t => t.isConnected && (t.isContentEditable ? t.textContent.trim() : t.type === 'file' ? t.files.length : /^(checkbox|radio)$/.test(t.type) || String(t.value).trim());
+// the fields a person changed and when. Words and files count until they are sent, emptied or gone from the page; a switch or a pick from a
+// list never empties and often saves itself, so it counts for an hour (else a page with one picked filter would stay old for ever)
+const typed = new Map();
+const unsent = (t, at) => t.isConnected && (t.isContentEditable ? t.textContent.trim() : t.type === 'file' ? t.files.length
+  : /^(checkbox|radio|select-one|select-multiple)$/.test(t.type) ? Date.now() - at < T.picked : String(t.value).trim());
 
 export function startFresh({ build, sending, watching, onReady, doc = document, win = window }) {
   if (!win.aqDesktop) return;
   let seen = '', touched = Date.now(), hid = doc.hidden ? Date.now() : 0;
   for (const k of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchstart']) win.addEventListener(k, () => { touched = Date.now(); }, { passive: true, capture: true });
-  win.addEventListener('input', e => { if (e.target?.matches?.('textarea, select, input:not([type=search]), [contenteditable]')) typed.add(e.target); }, true);
+  win.addEventListener('input', e => { if (e.target?.matches?.('textarea, select, input:not([type=search]), [contenteditable]')) typed.set(e.target, Date.now()); }, true);
   doc.addEventListener('visibilitychange', () => { hid = doc.hidden ? Date.now() : 0; if (!doc.hidden) touched = Date.now(); });
   const now = () => {
-    for (const t of typed) if (!unsent(t)) typed.delete(t);
+    for (const [t, at] of typed) if (!unsent(t, at)) typed.delete(t);
     const shown = !doc.hidden, frame = doc.activeElement?.tagName === 'IFRAME' && !code;   // a click inside an agent's screen is not seen here
     return { typed: typed.size > 0, sending: sending() > 0, answering: !!doc.querySelector('.cx-send.stop'),
-      open: doc.documentElement.classList.contains('drawer-open') || !!doc.querySelector('.pop, .dialog, .cx-att, [data-dt]')
+      // a menu, a window, a waiting file, a recording, the engine console
+      open: doc.documentElement.classList.contains('drawer-open') || !!doc.querySelector('.pop, .dialog, .cx-att, [data-dt], .bx-con')
         || [...doc.querySelectorAll('audio, video')].some(m => !m.paused && !m.ended) || (shown && (frame || !!watching())),
       hidden: doc.hidden, away: hid ? Date.now() - hid : 0, still: Date.now() - touched, code: code && { ...code, ago: Date.now() - code.at } };
   };

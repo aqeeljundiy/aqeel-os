@@ -36,7 +36,7 @@ test('a build counts on the second check in a row, and is loaded once', () => {
 // the whole of it on a clock: a window, a server and time that are all made up
 function world({ app = true, hidden = false } = {}) {
   const on = {}, listen = (k, f) => (on[k] ||= []).push(f), mem = {}, w = { build: 'a', box: 'a', now: 1e6, reloads: 0, banner: '', stop: false, sending: 0, timers: [] };
-  w.doc = { hidden, activeElement: null, addEventListener: listen, querySelector: q => (w.stop && q === '.cx-send.stop' ? {} : null), querySelectorAll: () => [], documentElement: { classList: { contains: () => false } } };
+  w.doc = { hidden, activeElement: null, addEventListener: listen, querySelector: q => (w.stop && q === '.cx-send.stop' || w.shows && q.split(', ').includes(w.shows) ? {} : null), querySelectorAll: () => [], documentElement: { classList: { contains: () => false } } };
   w.win = { aqDesktop: app ? {} : undefined, addEventListener: listen, sessionStorage: { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; } }, location: { reload: () => { w.reloads++; w.build = w.keepsOld ? w.build : w.box; } } };
   w.fire = (k, e = {}) => (on[k] || []).forEach(f => f(e));
   const real = { now: Date.now, st: globalThis.setTimeout, f: globalThis.fetch };
@@ -61,6 +61,15 @@ run('typed words keep the page as it is, with the banner, until they are gone', 
 run('hands on the page, a running answer and a sending file each hold it back', {}, async w => {
   w.box = 'b'; for (let i = 0; i < 30; i++) { w.fire('pointermove'); await w.pass(5); } assert.equal(w.reloads, 0);
   w.stop = true; await w.pass(60); assert.equal(w.reloads, 0); w.stop = false; w.sending = 1; await w.pass(60); assert.equal(w.reloads, 0); w.sending = 0; await w.pass(3); assert.equal(w.reloads, 1);
+});
+run('the server console, a waiting file and a recording keep the page as it is', {}, async w => {
+  w.box = 'b'; w.doc.hidden = true; w.fire('visibilitychange');
+  for (const s of ['.bx-con', '.cx-att', '[data-dt]', '.dialog', '.pop']) { w.shows = s; await w.pass(60); assert.equal(w.reloads, 0, s); }
+  w.shows = ''; await w.pass(3); assert.equal(w.reloads, 1);
+});
+run('a changed switch holds it back for an hour, not for ever', {}, async w => {
+  w.fire('input', { target: { isConnected: true, type: 'select-one', value: 'week', matches: () => true } }); w.box = 'b'; w.doc.hidden = true; w.fire('visibilitychange');
+  await w.pass(55); assert.equal(w.reloads, 0); await w.pass(8); assert.equal(w.reloads, 1);
 });
 run('a page that keeps the old build after the reload is not loaded again and again', {}, async w => { w.keepsOld = true; w.box = 'b'; await w.pass(600); assert.equal(w.reloads, 1); assert.equal(w.banner, 'b'); });
 run('a box that does not answer changes nothing', {}, async w => { w.box = null; await w.pass(600); assert.equal(w.reloads, 0); assert.equal(w.banner, ''); });
