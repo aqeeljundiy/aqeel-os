@@ -6,7 +6,6 @@
 const {app,BrowserWindow,WebContentsView,session,ipcMain,shell,dialog,Tray,Menu,nativeTheme,powerMonitor}=require('electron');
 const path=require('node:path'),fs=require('node:fs'),http=require('node:http'),crypto=require('node:crypto'),{spawn}=require('node:child_process');
 
-const CODE_PORT=Number(process.env.CBA_PORT||4321);
 const DEV=!app.isPackaged;
 // a test run of a built app (AQEELOS_TEST_PROFILE=<folder>): its own settings folder, and it never registers itself to
 // start at login or to open aqeelos:// links, so the app installed on that computer stays as it is
@@ -15,13 +14,17 @@ const TEST=process.env.AQEELOS_TEST_PROFILE||'';if(TEST)app.setPath('userData',p
 const BUNDLED=DEV?path.resolve(__dirname,'..'):path.join(process.resourcesPath,'code');
 const CODE_DIR=DEV?BUNDLED:path.join(app.getPath('userData'),'code');
 const read=(f,d)=>{try{return JSON.parse(fs.readFileSync(f,'utf8'))}catch{return d}};
+// what build.mjs stamped into the app (aqeelos.json next to the bundled Code): where its releases live and, for an app under an install's
+// own name (named.mjs), its name, id and Code's port, so it runs beside the aqeelOS app
+const STAMP=read(path.join(BUNDLED,'aqeelos.json'),{}).aqeelos||{},OWN=STAMP.app||'',PRODUCT=OWN&&STAMP.brand||'aqeelOS',LINK=OWN||'aqeelos';
+const CODE_PORT=Number(process.env.CBA_PORT||OWN&&STAMP.port||4321);
 // the aqeelOS this app opens: nothing built in. First launch asks for it (setup.html); an app already paired keeps its address
 const addr=require('./address.cjs');
 const SETTINGS=path.join(app.getPath('userData'),'settings.json');
 let HOME_URL=addr.savedAddress({settingsFile:SETTINGS,codeDir:CODE_DIR,bundled:BUNDLED});
 if(HOME_URL&&!read(SETTINGS,{}).address)try{addr.saveSettings(SETTINGS,{address:HOME_URL})}catch{}
-let brand=read(SETTINGS,{}).brand||{name:'aqeelOS',logo:'',owner:null};
-const appName=()=>brand.name||'aqeelOS';
+let brand=read(SETTINGS,{}).brand||{name:PRODUCT,logo:'',owner:null};
+const appName=()=>brand.name||PRODUCT;
 
 // one window only
 if(!app.requestSingleInstanceLock()){app.quit()}
@@ -76,7 +79,7 @@ const tabs=new Map();   // targetId -> {view, wc}
 let active=null,profile=null,ses=null,downloads=null,frameRect=null,stageRect=null,shown=false;
 function sessionFor(dir){let s;try{s=session.fromPath?session.fromPath(dir):null}catch{}if(!s)s=session.fromPartition('persist:code-'+crypto.createHash('sha1').update(dir).digest('hex').slice(0,16));
  // a plain Chrome to sites (Electron's own name left out of the user agent)
- s.setUserAgent(s.getUserAgent().replace(/\s(Electron|aqeelOS|aqeelos-desktop)\/\S+/gi,''));
+ s.setUserAgent(s.getUserAgent().replace(/(like Gecko\)) .*?(?=Chrome\/)/,'$1 ').replace(/\s(Electron|aqeelOS|aqeelos-desktop)\/\S+/gi,''));
  // microphone, camera, location and notifications: Code asks the person first in its own bar (see browser.mjs) and
  // remembers the answer per site in the project's browser-permissions.json; only a site the person said yes to gets
  // them here, everything else (and reading the clipboard) is refused, never granted silently
@@ -153,7 +156,7 @@ async function showSetup({why='',change=false}={}){if(!win)return;setupWhy=why;s
 // the install's name and logo, kept for the next start (window title, tray, the address screen)
 async function refreshBrand(){if(!HOME_URL)return;const b=await addr.brandOf(HOME_URL);brand=b;try{addr.saveSettings(SETTINGS,{brand:b})}catch{}
  if(win)win.setTitle(appName());if(tray){tray.setToolTip(appName());tray.setContextMenu(trayMenu())}}
-ipcMain.handle('aq:setup-state',()=>({current:setupFrom?HOME_URL:'',brand:setupFrom?brand:null,why:setupWhy}));
+ipcMain.handle('aq:setup-state',()=>({current:setupFrom?HOME_URL:'',brand:setupFrom?brand:null,why:setupWhy,product:PRODUCT}));
 ipcMain.handle('aq:setup-check',(e,u)=>addr.checkAddress(u));
 ipcMain.handle('aq:setup-cancel',async()=>{if(HOME_URL)await win.loadURL(setupFrom&&setupFrom.startsWith(HOME_URL)?setupFrom:HOME_URL+'/#/code/code').catch(()=>{})});
 ipcMain.handle('aq:setup-use',async(e,u)=>{const r=await addr.checkAddress(u);if(!r.ok)return {error:r.why};
@@ -169,11 +172,11 @@ app.whenReady().then(async()=>{await new Promise(r=>ctl.listen(0,'127.0.0.1',()=
  await open();try{await startCode();await attach()}catch(e){dialog.showErrorBox(appName(),'Code could not start: '+e.message)}});
 const showWin=()=>{if(!win)return;if(win.isMinimized())win.restore();win.show();win.focus()};
 // aqeelos://code links (from the website when Code is opened in a normal browser) bring this app forward on Code
-if(!DEV&&!TEST)app.setAsDefaultProtocolClient('aqeelos');
-const openLink=u=>{showWin();if(win&&/^aqeelos:\/\/code/i.test(String(u||'')))win.webContents.executeJavaScript("location.hash='#/code/code'").catch(()=>{})};
-app.on('second-instance',(e,argv)=>openLink(argv.find(x=>/^aqeelos:/i.test(x))));app.on('open-url',(e,u)=>{e.preventDefault();openLink(u)});app.on('activate',showWin);
+if(!DEV&&!TEST)app.setAsDefaultProtocolClient(LINK);
+const isLink=u=>String(u||'').toLowerCase().startsWith(LINK+':'),openLink=u=>{showWin();if(win&&isLink(u)&&/^[^:]+:\/\/code/i.test(u))win.webContents.executeJavaScript("location.hash='#/code/code'").catch(()=>{})};
+app.on('second-instance',(e,argv)=>openLink(argv.find(isLink)));app.on('open-url',(e,u)=>{e.preventDefault();openLink(u)});app.on('activate',showWin);
 let tray=null;
-const trayMenu=()=>Menu.buildFromTemplate([{label:'Open '+appName(),click:showWin},{label:'Change aqeelOS address…',click:changeAddress},{type:'separator'},{label:appName()+' '+app.getVersion(),enabled:false},{label:'Check for updates',click:checkNow},{type:'separator'},{label:'Quit '+appName(),click:()=>{app.isQuitting=true;app.quit()}}]);
+const trayMenu=()=>Menu.buildFromTemplate([{label:'Open '+appName(),click:showWin},{label:'Change '+PRODUCT+' address…',click:changeAddress},{type:'separator'},{label:appName()+' '+app.getVersion(),enabled:false},{label:'Check for updates',click:checkNow},{type:'separator'},{label:'Quit '+appName(),click:()=>{app.isQuitting=true;app.quit()}}]);
 function makeTray(){try{tray=new Tray(path.join(BUNDLED,'assets',process.platform==='win32'?'icon.ico':'icon-180.png'));tray.setToolTip(appName());
  tray.setContextMenu(trayMenu());tray.on('click',showWin)}catch(e){console.warn('tray:',e.message)}}
 app.on('before-quit',()=>{app.isQuitting=true;try{server?.kill()}catch{}});
@@ -182,8 +185,8 @@ app.on('window-all-closed',()=>app.quit());
 // ---------- the basics of a desktop app: keyboard shortcuts and a right-click menu ----------
 app.whenReady().then(()=>{
  Menu.setApplicationMenu(Menu.buildFromTemplate([
-  ...(process.platform==='darwin'?[{label:app.name,submenu:[{role:'about'},{label:'Check for updates…',click:()=>checkNow()},{type:'separator'},{label:'Change aqeelOS address…',click:()=>changeAddress()},{type:'separator'},{role:'services'},{type:'separator'},{role:'hide'},{role:'hideOthers'},{role:'unhide'},{type:'separator'},{role:'quit'}]}]
-   :[{label:'File',submenu:[{label:'Change aqeelOS address…',click:()=>changeAddress()},{label:'Check for updates…',click:()=>checkNow()},{type:'separator'},{label:'Quit',click:()=>{app.isQuitting=true;app.quit()}}]}]),
+  ...(process.platform==='darwin'?[{label:app.name,submenu:[{role:'about'},{label:'Check for updates…',click:()=>checkNow()},{type:'separator'},{label:'Change '+PRODUCT+' address…',click:()=>changeAddress()},{type:'separator'},{role:'services'},{type:'separator'},{role:'hide'},{role:'hideOthers'},{role:'unhide'},{type:'separator'},{role:'quit'}]}]
+   :[{label:'File',submenu:[{label:'Change '+PRODUCT+' address…',click:()=>changeAddress()},{label:'Check for updates…',click:()=>checkNow()},{type:'separator'},{label:'Quit',click:()=>{app.isQuitting=true;app.quit()}}]}]),
   {label:'Edit',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'pasteAndMatchStyle'},{role:'selectAll'}]},
   {label:'View',submenu:[{role:'reload'},{role:'forceReload'},{type:'separator'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'},{role:'toggleDevTools'}]},
   {role:'windowMenu'}]));
@@ -198,8 +201,7 @@ app.whenReady().then(()=>{
 
 // ---------- the app updates itself: aqeelOS says which version is current; the installer comes with your sign-in ----------
 const newer=(a,b)=>{const x=String(a).split('.').map(Number),y=String(b).split('.').map(Number);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)>(y[i]||0)}return false};
-// what build.mjs stamped into the app (aqeelos.json next to the bundled Code): where its releases live
-const stamped=()=>{try{return JSON.parse(fs.readFileSync(path.join(BUNDLED,'aqeelos.json'),'utf8')).aqeelos||{}}catch{return {}}};
+const ASK=OWN?'?app='+OWN:'';   // an app under its own name is told about its own versions only (app/named-app.mjs)
 // A new version is downloaded and checked at once and waits in the updates folder; it goes in when a restart loses nobody anything
 // (update.cjs says when) and the app comes back the way it was, hidden or open. settings.json "update" remembers it over a restart.
 const upd=require('./update.cjs'),{T}=upd,UPDATES=path.join(app.getPath('userData'),'updates'),PC=process.platform==='darwin'?'mac':'windows';
@@ -208,15 +210,15 @@ const memo=p=>{const u={...read(SETTINGS,{}).update,...p};if(p)addr.saveSettings
 let ready=null,fetching=false,asking=false,installing=false,asap=false,codeOff=0,downloading=0;
 const countDownload=(e,item)=>{downloading++;item.once('done',()=>downloading--)};
 async function wanted(){if(DEV||!win||!HOME_URL||!win.webContents.getURL().startsWith(HOME_URL))return '';
- const v=await win.webContents.executeJavaScript("fetch('/ui/code/app-version',{headers:{'x-hui':'1'},credentials:'same-origin'}).then(r=>r.ok?r.json():{}).catch(()=>({}))");return String(v?.[PC]||'')}
+ const v=await win.webContents.executeJavaScript("fetch('/ui/code/app-version"+ASK+"',{headers:{'x-hui':'1'},credentials:'same-origin'}).then(r=>r.ok?r.json():{}).catch(()=>({}))");return String(v?.[PC]||'')}
 async function checkAppUpdate(){if(fetching)return;fetching=true;let why='';try{
  const want=await wanted();if(!want||!newer(want,app.getVersion())||ready?.version===want)return;
- const name=PC==='mac'?'aqeelOS.dmg':'aqeelOS-Setup.exe',to=path.join(UPDATES,name);
+ const name=(OWN||'aqeelOS')+(PC==='mac'?'.dmg':'-Setup.exe'),to=path.join(UPDATES,name);
  if(memo().version!==want){fs.rmSync(UPDATES,{recursive:true,force:true});memo({version:want,since:Date.now(),tries:0,asked:0})}
- if(!fs.existsSync(to)){fs.mkdirSync(UPDATES,{recursive:true});const r=await win.webContents.session.fetch(HOME_URL+'/ui/code/download/'+PC);if(!r.ok||!r.body)throw new Error('the download answered '+r.status);
+ if(!fs.existsSync(to)){fs.mkdirSync(UPDATES,{recursive:true});const r=await win.webContents.session.fetch(HOME_URL+'/ui/code/download/'+PC+ASK);if(!r.ok||!r.body)throw new Error('the download answered '+r.status);
   await require('node:stream/promises').pipeline(require('node:stream').Readable.fromWeb(r.body),fs.createWriteStream(to+'.part'));fs.renameSync(to+'.part',to)}
  // run only what matches the release's own checksum, read from GitHub, not from the server (update-check.cjs)
- const check=require('./update-check.cjs'),chk=await check.verifyUpdate({file:to,name,version:want,releases:stamped().releases,get:async u=>{if(TEST)return fs.readFileSync(path.join(app.getPath('userData'),'SHA256SUMS'),'utf8');const r=await fetch(u,{signal:AbortSignal.timeout(20000)});if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}});
+ const check=require('./update-check.cjs'),chk=await check.verifyUpdate({file:to,name,version:want,releases:STAMP.releases,get:async u=>{if(TEST)return fs.readFileSync(path.join(app.getPath('userData'),'SHA256SUMS'),'utf8');const r=await fetch(u,{signal:AbortSignal.timeout(20000)});if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}});
  if(!chk.ok){fs.rm(to,{force:true},()=>{});why=chk.why;return}
  ready={version:want,file:to,sha:await check.fileSha256(to)}}catch(e){why=e.message}
  finally{fetching=false;if(why)console.warn('app update:',why);if(asap){asap=false;if(ready)void askUpdate();else dialog.showErrorBox(appName(),'The update did not download: '+(why||'no answer')+'. Try again later.')}}}
@@ -236,7 +238,7 @@ async function install(byHand){if(!ready||installing)return '';installing=true;c
 async function askUpdate(){if(!ready||asking)return;asking=true;try{
  const byHand=PC==='mac'&&(!upd.macApp(process.execPath)||(memo().tries||0)>=T.tries),busy=await codeBusy();
  const r=await dialog.showMessageBox(win,{type:'info',buttons:[byHand?'Open the installer':'Restart and update','Later'],defaultId:0,cancelId:1,title:appName(),message:appName()+' '+ready.version+' is ready',
-  detail:byHand?'Drag aqeelOS into Applications and replace the old one. Your projects and chats stay as they are.':(busy?'Code is still working, and a restart stops that. ':'')+'It takes about a minute. Your projects and chats stay as they are.'});
+  detail:byHand?'Drag '+PRODUCT+' into Applications and replace the old one. Your projects and chats stay as they are.':(busy?'Code is still working, and a restart stops that. ':'')+'It takes about a minute. Your projects and chats stay as they are.'});
  memo({asked:Date.now()});if(r.response!==0)return;const why=await install(byHand);if(why)dialog.showErrorBox(appName(),'The update was not installed: '+why+'. Try again later.')}finally{asking=false}}
 // "Check for updates" in the menus: always an answer
 async function checkNow(){showWin();const v=app.getVersion(),want=await wanted().catch(()=>''),say=(message,detail)=>dialog.showMessageBox(win,{type:'info',buttons:['OK'],title:appName(),message,detail});

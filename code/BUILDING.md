@@ -27,7 +27,11 @@ cp desktop/build.config.example.json desktop/build.config.json
 | `releases` | Where your releases are published, like `https://github.com/<owner>/<repo>/releases/download` (the environment variable `AQ_RELEASES` wins; the GitHub workflow sets it). The app installs an update only when it matches that release's `SHA256SUMS`. Empty: the app never installs an update by itself. |
 | `publisherName` | Windows only. The name on your signing certificate. |
 | `copyright` | Optional. Shown in the app's About box. |
+| `name` | Optional. The app under your install's own name, like `Example OS`. It becomes a program of its own next to the aqeelOS app: own folder, settings, start menu entry, link (`example-os://`) and Code port (4331). Needs its own `appId`. |
+| `icons` | Optional, with `name`. A folder with your `icon.ico` (Windows) and `icon-512.png` (Mac), from `code/desktop/`. |
 | `macIdentity` | Optional. The Mac signing identity to use. Empty: your Developer ID when there is one, otherwise ad-hoc (`-`). |
+
+To hand out an app with its own name from your install's Code page, put it on the server in `<data>/desktop/named/`: `windows.exe`, `mac.dmg` and `app.json` (`{"id":"example-os","name":"Example OS","windows":"1.0.10"}`).
 
 `desktop/build.config.json` is in `.gitignore`. So are your certificates and the `dist/` folder.
 

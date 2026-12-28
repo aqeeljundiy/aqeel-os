@@ -7,7 +7,7 @@ import path from 'node:path';
 import {killTree,packageCommand} from './platform.mjs';
 
 const exists=async p=>{try{await access(p);return true}catch{return false}};
-const RESERVED=new Set([4320,4321,4322]);
+const RESERVED=new Set([4320,4321,4322,4331,4332]);
 
 export async function detect(folder){
  let pkg=null;try{pkg=JSON.parse(await readFile(path.join(folder,'package.json'),'utf8'))}catch{return {kind:'static'}}

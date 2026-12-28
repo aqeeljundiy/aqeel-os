@@ -26,6 +26,8 @@ async function use(r){busy(true);const name=(r.brand&&r.brand.name)||'aqeelOS';
 function leave(then){card.classList.remove('in');card.classList.add('out');setTimeout(then,200)}
 
 (async()=>{let s={};try{s=await window.aqSetup.state()}catch{}
- if(s.current){input.value=s.current;cancel.hidden=false;$('title').textContent='Change your aqeelOS address';$('lead').textContent='This app opens the aqeelOS at this address. A new address signs Code out of the old one.';$('foot').textContent='Projects and chats on this computer stay as they are.';showBrand(s.brand)}
+ // an app under an install's own name says that name
+ if(s.product&&s.product!=='aqeelOS'){for(const id of ['name','title','lead','foot'])$(id).textContent=$(id).textContent.replaceAll('aqeelOS',s.product);document.title=s.product}
+ if(s.current){input.value=s.current;cancel.hidden=false;const p=s.product||'aqeelOS';$('title').textContent='Change your '+p+' address';$('lead').textContent='This app opens the '+p+' at this address. A new address signs Code out of the old one.';$('foot').textContent='Projects and chats on this computer stay as they are.';showBrand(s.brand)}
  if(s.why)say(s.why,'bad');
  requestAnimationFrame(()=>requestAnimationFrame(()=>card.classList.add('in')));input.focus();if(s.current)input.select()})();
