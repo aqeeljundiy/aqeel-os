@@ -50,7 +50,7 @@ export function filesTab(ctx, tools, body) {
     let line = 0; const m = /^(.*?):(\d+)(?::\d+)?$/.exec(p); if (m && !files?.includes(p)) { p = m[1]; line = +m[2]; } p = p.replace(/\\/g, '/').replace(/^\.\//, '');
     if (files && !files.includes(p) && o.text === undefined && !dirty(p)) { const l = files.filter(f => f.endsWith('/' + p) || p.endsWith('/' + f)); if (l.length) p = l[0]; }
     if (p === at && ta()) { if (line) goLine(line); return; }
-    at = p; state = ''; over = false; find = null; for (let i = 1, s = p.split('/'); i < s.length; i++) open.add(s.slice(0, i).join('/')); if (ctx.phone && !o.quiet) tree = false; if (q !== null && !o.search) q = null; drawTree(); bar();
+    if (timer) stash(); at = p; state = ''; over = false; find = null; for (let i = 1, s = p.split('/'); i < s.length; i++) open.add(s.slice(0, i).join('/')); if (ctx.phone && !o.quiet) tree = false; if (q !== null && !o.search) q = null; drawTree(); bar();
     if (PIC.test(p)) return picture(p);
     main.innerHTML = `<div class="cn-mid">${preMark(40)}</div>`;
     let t; try { t = (await ctx.api('/file?' + new URLSearchParams({ projectId: id, path: p }))).content; } catch (e) { t = null; if (gone || at !== p) return; if (o.text === undefined && !dirty(p)) { main.innerHTML = mid('doc', files?.includes(p) ? 'This file does not open here' : `${base(p)} is not in the project any more`, files?.includes(p) ? e.message : '', ctx.pc.here && files?.includes(p) ? btn('Open in VS Code', { attrs: 'data-f="vs"' }) : ''); return bar(); } }
@@ -67,7 +67,9 @@ export function filesTab(ctx, tools, body) {
     ta().value = text; ink(); bar();
   }
   let frame = 0; function ink() { cancelAnimationFrame(frame); const go = () => { const t = ta(); if (!t) return; const n = t.value.split('\n').length, g = main.querySelector('.cn-gut'); if (+g.dataset.n !== n) { g.dataset.n = n; g.textContent = Array.from({ length: n }, (_, i) => i + 1).join('\n') + '\n'; } main.querySelector('.cn-ink > pre').innerHTML = paint(t.value, at) + '\n'; }; if (main.querySelector('.cn-ink > pre').firstChild) frame = requestAnimationFrame(go); else go(); }
-  function wrote() { const t = ta(); if (!t) return; unmark(); const before = text !== was; text = t.value; ink(); clearTimeout(timer); timer = setTimeout(() => { keep(id, at, text === was ? null : { text, was }); }, 250); if (before !== (text !== was) || state) { state = ''; bar(); keep(id, at, text === was ? null : { text, was }); drawTree(); } }
+  // what is written is kept under its own file: right before another one opens, else 0.25 s after the last key
+  const stash = () => { clearTimeout(timer); timer = 0; if (ta()) keep(id, at, text === was ? null : { text, was }); };
+  function wrote() { const t = ta(); if (!t) return; unmark(); const before = text !== was; text = t.value; ink(); clearTimeout(timer); timer = setTimeout(stash, 250); if (before !== (text !== was) || state) { state = ''; bar(); keep(id, at, text === was ? null : { text, was }); drawTree(); } }
   async function save() {
     if (!at || !ta() || text === was || state === 'Saving') return; const p = at, t = text; state = 'Saving'; bar();
     try { await ctx.api('/file', { projectId: id, path: p, content: t }); clearTimeout(timer); if (p === at) { was = t; over = false; main.querySelector('.cn-over')?.remove(); } keep(id, p, p === at && text !== t ? { text, was: t } : null); state = ''; if (!files?.includes(p)) files?.push(p); if (!edited.has(p)) edited.set(p, 'Edited'); ctx.changed(); } catch (e) { state = ''; A.toast(e.message, 'neg'); } bar(); drawTree();

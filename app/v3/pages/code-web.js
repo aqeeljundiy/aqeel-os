@@ -32,12 +32,12 @@ export function webTab(ctx, tools, body) {
   const readDev = async () => { try { dev = await ctx.api('/dev?projectId=' + id); } catch (e) { /* the page still works for sites */ } };
 
   // ---------- one request of the browser; its answer is how the browser is now ----------
-  const call = async (action, more, quiet) => { try { const x = await ctx.api('/browser/' + action, { ...own(), ...more }); if (gone) return; if (x.state) { st = x; err = ''; draw(); watch(); } return x; } catch (e) { if (!quiet && !gone) A.toast(e.message, 'neg'); } };
-  const status = async () => { try { const x = await ctx.api(`/browser/status?projectId=${id}&chatId=${chat()}`); if (gone) return; st = x; err = x.error || ''; draw(); watch(); } catch (e) { if (!st.state) { err = e.message; draw(); } } };
+  const call = async (action, more, quiet) => { try { const x = await ctx.api('/browser/' + action, { ...own(), ...more }); if (gone) return; if (x.state) { st = x; err = running() ? '' : x.error || err; draw(); watch(); } return x; } catch (e) { if (!quiet && !gone) A.toast(e.message, 'neg'); } };
+  const status = async () => { try { const x = await ctx.api(`/browser/status?projectId=${id}&chatId=${chat()}`); if (gone) return; st = x; err = running() ? '' : x.error || err; draw(); watch(); } catch (e) { if (!st.state) { err = e.message; draw(); } } };
   async function begin() {
     if (!dev) await readDev(); if (gone) return; draw();
-    await status(); if (gone) return;
-    if (!running()) { const x = await ctx.api('/browser/start', own()).catch(e => { err = e.message; }); if (gone) return; if (x) st = x; }
+    err = ''; await status(); if (gone) return;
+    if (!running()) { err = ''; const x = await ctx.api('/browser/start', own()).catch(e => { err = e.message; }); if (gone) return; if (x) st = x; if (!running()) { draw(); watch(); return; } }
     await call('view', { dpr: Math.max(1, Math.min(2, devicePixelRatio || 1)) }, true); await fit(true);
     if (home() && blank(st.url) && (st.tabs || []).filter(t => !blank(t.url)).length === 0) { url = home(); await call('navigate', { url }); }
     draw(); watch();

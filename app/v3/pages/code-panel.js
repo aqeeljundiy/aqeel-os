@@ -46,7 +46,8 @@ async function counts() {
 }
 
 // ---------- the shell ----------
-const most = () => Math.max(420, innerWidth - (innerWidth < 1024 ? 96 : 64 + (html.classList.contains('cn-folded') ? 0 : 320) + 392)), usual = () => Math.min(860, Math.round(innerWidth * .486));
+// as wide as leaves the chat 420: aqeelOS's menu (open or folded to its icons) and the list, when it shows, come off first
+const most = () => Math.max(420, innerWidth - (innerWidth < 1024 ? 96 : (html.classList.contains('rail') || innerWidth < 1400 ? 72 : 256) + (html.classList.contains('cn-folded') ? 0 : 304) + 432)), usual = () => Math.min(860, Math.round(innerWidth * .486));
 const width = () => Math.min(most(), store.get('aq3-cn-w', 0) || usual());
 function layout() {
   if (!P.el) return; const phone = P.A.phone();
