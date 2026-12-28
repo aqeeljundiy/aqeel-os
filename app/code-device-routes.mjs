@@ -111,6 +111,7 @@ export function createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefa
      else{try{dir=await realpath(String(b.path||''))}catch{}
      // a folder right inside it: the agent is let through that one folder only
      if(!dir.startsWith(AREA+path.sep)||dir.slice(AREA.length+1).includes(path.sep)||!(await stat(dir).catch(()=>null))?.isDirectory())return send(res,400,{error:'Only projects right inside online Code’s project folder (~/code-projects) can run on aqeelOS models.'}),true}
+     const away=m=>/^(fetch failed|The operation was aborted.*)$/i.test(m)?'it does not answer right now (it may be restarting). Try again in a minute.':m;
      const pre=a!=='default'?'/p/'+encodeURIComponent(a):'',H={authorization:'Bearer '+API_KEY,'content-type':'application/json'};
      // Plan only: the turn works in a read-only copy of the project in a chat of its own (codeAgents.planCopy), so it can
      // only read and propose; the copy goes when the turn ends
@@ -118,7 +119,7 @@ export function createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefa
      // the same engine chat again for the same Code chat (only the person's own), else a new one that is theirs
      let sid=planDir?'':String(b.session||'');if(sid&&(!/^[\w.:-]{1,128}$/.test(sid)||users.ownerOf(sid)!==who.id))sid='';
      if(!sid){try{const d=await fetch(GATE.origin+pre+'/api/sessions',{method:'POST',headers:H,body:JSON.stringify({cwd:dir}),signal:AbortSignal.timeout(30000)}).then(async x=>x.ok?x.json():Promise.reject(Error((await x.text()).slice(0,200)||'HTTP '+x.status)));
-       sid=String(d.session?.id||d.id||d.session_id||'');if(!sid)throw Error('no chat id');await users.own(sid,who)}catch(e){void codeAgents.planDrop(planDir);return send(res,502,{error:'The engine could not start a chat for '+name+': '+e.message}),true}}
+       sid=String(d.session?.id||d.id||d.session_id||'');if(!sid)throw Error('no chat id');await users.own(sid,who)}catch(e){void codeAgents.planDrop(planDir);return send(res,502,{error:'The engine could not start a chat for '+name+': '+away(e.message)}),true}}
      // Code (15 Nov 2026 on) sends the person's message and its own background instructions apart: the message reaches the engine as typed and
      // the instructions as the turn's system message (owner: "you hard coded a prompt before my user request"). An older Code sends one prompt.
      let {text,sys}=turnText(b);if(!text.trim()){void codeAgents.planDrop(planDir);return send(res,400,{error:'Say what to do.'}),true}
@@ -136,8 +137,12 @@ export function createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefa
      // a computer's turn is bound to its run until it ends, also when it does not start (unbound at once then)
      const bound=far?codeBridge.bind({agent:a,user:who.id,dev:dev.key,devName:dev.name,project,mode:b.plan?'plan':'run',bridge:bridgeId}):'';
      const after=async()=>{unrun();if(bound)codeBridge.unbind(bound);if(!far)await agentDefaults.codeAccessAfter(a,dir,AREA).catch(()=>{});await codeAgents.planDrop(planDir)};
-     const up=await fetch(GATE.origin+pre+'/api/sessions/'+encodeURIComponent(sid)+'/chat/stream',{method:'POST',headers:{...H,accept:'text/event-stream'},body:JSON.stringify(msg),...longFetch()}).catch(e=>({ok:false,status:502,text:async()=>e.message}));
-     if(!up.ok||!up.body){void after();const t=await up.text().catch(()=>'');let said=t;try{const j=JSON.parse(t);said=j.error?.message||j.error||j.detail||t}catch{}return send(res,up.status===429?429:502,{error:'The engine did not take the turn ('+up.status+')'+(said?': '+String(said).slice(0,200):'')}),true}
+     const up=await fetch(GATE.origin+pre+'/api/sessions/'+encodeURIComponent(sid)+'/chat/stream',{method:'POST',headers:{...H,accept:'text/event-stream'},body:JSON.stringify(msg),...longFetch()}).catch(e=>({ok:false,status:502,text:async()=>away(e.message)}));
+     if(!up.ok||!up.body){void after();const t=await up.text().catch(()=>'');let said=t,why='';try{const j=JSON.parse(t);said=j.error?.message||j.error||j.detail||t;why=j.error?.code||''}catch{}
+      // the engine does not have the chat this Code chat went on in: it was another agent's (until 15 Nov 2026 the main agent did the runs with no
+      // agent picked), or it was removed. Code then starts a new one with the conversation so far (28 Dec 2026: every message there ended in 502)
+      if(up.status===404&&b.session&&(why==='session_not_found'||/session not found/i.test(said)))return send(res,409,{code:'chat_gone',error:'aqeelOS no longer has the earlier part of this chat. Start a new chat in this project.'}),true;
+      return send(res,up.status===429?429:502,{error:'The engine did not take the turn ('+up.status+')'+(said?': '+String(said).slice(0,200):'')}),true}
      const route=await accountsApi.codeRoute(a).catch(()=>null),handle=randomBytes(18).toString('base64url'),h={agent:a,pre,user:who.id,runId:'',stop:false};codeRuns.set(handle,h);
      // (a computer's project is not on the box: an ask's files are named in the answer, not saved, see code_ask_agent)
      unrun=codeAgents.runStart(a,{user:who.id,agents:attached,dir:far?'':real,plan:!!planDir||far&&!!b.plan,project:far?project:path.basename(real)});

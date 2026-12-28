@@ -27,3 +27,7 @@ export function makeClientIp(list,{warn}={}){const T=parseTrusted(list);let warn
   for(let i=l.length-1;i>=0;i--){if(!isIP(l[i]))return peer;if(!T.has(l[i]))return l[i]}
   return peer};
  f.trusts=T.has;return f}
+
+// Cloudflare puts its own page in place of an answer with status 502 or 504, so the reason never reached the screen ("aqeelOS did not start the
+// run (502)", 28 Dec 2026). What came in through Cloudflare (cf-ray) gets 500 instead, which it passes on as it is.
+export const outside=(res,status)=>(status===502||status===504)&&res.req?.headers?.['cf-ray']?500:status;
