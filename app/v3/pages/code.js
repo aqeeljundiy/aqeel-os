@@ -14,6 +14,7 @@ import { ib, mid, sm, downloads, wireDownloads, sendLink, openApp, noAppHere } f
 import { openThread } from './code-thread.js';
 import { panel } from './code-panel.js';
 import { codeSays } from '../fresh.js';
+import { brandLogo } from '../cues.js';
 
 const S = { q: '', show: 'all', order: store.get('aq3-cn-order', 'project'), last: {} };
 export const SHOW = [['all', 'Every chat'], ['work', 'At work now'], ['you', 'Waiting for me'], ['unread', 'Unread'], ['pin', 'Pinned']];
@@ -156,7 +157,7 @@ export async function render(A, r, el) {
   const draw = () => {
     if (!r.alive()) return;
     drawList(); drawBar();
-    if (!show) return;
+    if (!show && C.pc?.projects?.some(p => !p.archived)) return;   // a phone's list; without projects the page says what to do
     const w = now(), pc = C.pc;
     if (w && (w.c || !a1 || a1 === 'new')) {
       S.last[w.pc.id] = w.p.id; panel.point(A, X, w.pc, w.p, w.c, () => { barDrawn = ''; drawBar(); }, () => chat);
@@ -169,7 +170,7 @@ export async function render(A, r, el) {
       return;
     }
     if (chat && chatKey && a0 && C.state === 'on' && !w) { /* the project went away while it was open */ chat.leave(); chat = null; chatKey = ''; }
-    const st = !pc ? (desk() && silent() ? 'fail' : C.state === 'load' ? 'load' : C.state === 'fail' ? 'off' : 'none') : a0 ? ((desk() && !C.hello && !silent()) || soon(a0 + '/' + a1) ? 'load' : 'gone') : desk() && pc.here !== true && silent() && !pc.on ? 'fail' : (pc.projects || []).some(p => !p.archived) ? 'pick' : 'first';
+    const st = !pc ? (desk() && silent() ? 'fail' : C.state === 'load' ? 'load' : C.state === 'fail' ? 'off' : 'none') : a0 ? ((desk() && !C.hello && !silent()) || soon(a0 + '/' + a1) ? 'load' : 'gone') : desk() && pc.here !== true && silent() && !pc.on ? 'fail' : (pc.projects || []).some(p => !p.archived) ? 'pick' : unsent(pc) ? 'unsent' : 'first';
     if (host.dataset.st === st) return; host.dataset.st = st; chatKey = '';
     if (st === 'pick') {   // no chat in the address: the one used last, else a new one in the first project
       const ps = pc.projects.filter(p => !p.archived), p = ps.find(x => x.id === S.last[pc.id]) || [...ps].sort((x, y) => y.at - x.at)[0], c = shownChats(p).filter(x => x.n).sort((x, y) => y.at - x.at)[0];
@@ -214,10 +215,13 @@ export async function render(A, r, el) {
 let sought = '', since = 0;
 
 // ---------- the states with no chat in the middle ----------
-const way = (ic, a, b, go) => `<button class="cn-way" type="button" data-go="${go}"><span class="cn-tile">${icon(ic)}</span><span class="two"><span>${a}</span><small>${esc(b)}</small></span></button>`;
+// its Code is from before 28 Dec 2026 or was never open since: no list yet, which is not the same as no projects
+const unsent = pc => !pc.at && !pc.here && !pc.projects?.length;
+const way = (ic, a, b, go) => `<button class="cn-way" type="button" data-go="${go}">${ic === 'github' ? brandLogo(ic, 40) : `<span class="cn-tile">${icon(ic)}</span>`}<span class="two"><span>${a}</span><small>${esc(b)}</small></span></button>`;
 function middle(st, A, pc) {
   if (st === 'load') return `<div class="cn-mid" role="status">${preMark(40)}<b>${/code\/build\/[\w-]+\/(?!new)/.test(location.hash) ? 'Opening the chat' : 'Opening your projects'}</b></div>`;
   if (st === 'first') return `<div class="cn-hello"><div class="h"><h2>What do you want to work on?</h2><p>A project is a folder on ${esc(pcName(pc).replace(/^This/, 'this'))}. Code only works inside the folders you add.</p></div><div class="cn-ways">${way('plus', 'Start something new', 'Code makes an empty folder for it', 'new')}${way('folder', 'Open a folder', 'Work on something that is already on the computer', 'folder')}${way('github', 'Get it from GitHub', 'Pick one of your repositories', 'github')}${way('users', 'Get it from your team', 'What somebody shared with you', 'team')}</div></div>`;
+  if (st === 'unsent') return mid('laptop', `${pcName(pc)} has not sent its projects yet`, pc.off ? 'It is not open to other devices. You change that on the computer, in Code, Settings, Computers.' : pc.on ? 'aqeelOS updates Code on it by itself, usually within half an hour while the app is open. Your projects then show here.' : 'Open aqeelOS on it once. Your projects then show here, also while it is off.', btn('Check Again', { attrs: 'data-go="again"' }));
   if (st === 'none') return isPhone() ? mid('laptop', 'Code needs a computer for its folders', 'Install aqeelOS on your computer and sign in with this account. Your projects then show here too.', btn('Send the Link to My Computer', { kind: 'dark', attrs: 'data-go="send"' }))
     : `<div class="cn-hello"><div class="h"><h2>Code needs a computer for its folders</h2><p>Install aqeelOS on your computer and sign in with this account. Your projects then show here too. ${noAppHere()}</p></div><div class="cn-dls">${downloads()}</div></div>`;
   if (st === 'gone') return mid('folder', 'This chat is not here any more', C.computers.some(c => c.on) ? 'It was deleted, or its project left Code' : `It was deleted, or ${pcName(pc)} is off and has not sent it yet`, btn('See Every Project', { attrs: 'data-go="home"' }));
