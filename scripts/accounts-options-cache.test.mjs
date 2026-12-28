@@ -9,7 +9,7 @@ await new Promise(r=>srv.listen(0,'127.0.0.1',r));
 const HOME=await mkdtemp(path.join(tmpdir(),'acco-'));
 process.env.HOME=HOME;process.env.USERPROFILE=HOME;process.env.HERMES_HOME=path.join(HOME,'.hermes');process.env.CLAUDE_BIN=path.join(HOME,'no-claude');process.env.HERMES_API='http://127.0.0.1:'+srv.address().port;
 await mkdir(process.env.HERMES_HOME,{recursive:true});const DATA=path.join(HOME,'data');await mkdir(DATA,{recursive:true});
-const {createAccounts,accountHooks,OPTIONS_TTL}=await import('../app/accounts.mjs');createAccounts(DATA);
+const {createAccounts,accountHooks,OPTIONS_TTL,QUICK_TTL}=await import('../app/accounts.mjs');createAccounts(DATA);
 test.after(()=>srv.close());
 
 test('one read per agent at a time, reused by every caller, a copy each time',async()=>{
@@ -23,3 +23,9 @@ test('one read per agent at a time, reused by every caller, a copy each time',as
 test('a failed read keeps the last good answer for the next try and does not cache the failure',async()=>{
  fail=true;const n=hits.length;await assert.rejects(accountHooks.options('sesa'));await assert.rejects(accountHooks.options('sesa'));
  assert.equal(hits.length,n+2,'a failure is not reused');fail=false;assert.equal((await accountHooks.options('sesa')).providers[0].slug,'x')});
+// 28 Dec 2026: every Code message waited 1 to 3 s for a new list before it started
+test('somebody waiting gets the kept list at once; an old one is read again behind it',async t=>{
+ await accountHooks.options('quick');let n=hits.length;t.mock.timers.enable({apis:['Date'],now:Date.now()+OPTIONS_TTL+1000});
+ const v=await accountHooks.options('quick',{quick:true});assert.equal(v.providers[0].slug,'x');assert.equal(hits.length,n,'not waited for');
+ for(let i=0;i<50&&hits.length===n;i++)await new Promise(r=>setTimeout(r,10));assert.equal(hits.length,n+1,'read behind it');await accountHooks.options('quick');assert.equal(hits.length,n+1,'and kept for the next one');
+ t.mock.timers.setTime(Date.now()+QUICK_TTL+1000);n=hits.length;await accountHooks.options('quick',{quick:true});assert.equal(hits.length,n+1,'over an hour old: read first')});

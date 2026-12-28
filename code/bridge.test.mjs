@@ -8,7 +8,8 @@ import {AgentRun} from './agent.mjs';
 
 // the code bridge on this computer: paths stay in the project, only a run that is going on here is served, Plan only reads
 test('code bridge: paths stay inside the project, runs and modes are kept',async()=>{const base=await mkdtemp(path.join(os.tmpdir(),'cba-bridge-')),proj=path.join(base,'proj');
- try{await mkdir(path.join(proj,'src'),{recursive:true});await writeFile(path.join(proj,'a.txt'),'one\ntwo\n');await writeFile(path.join(base,'secret.txt'),'no');await symlink(base,path.join(proj,'out')).catch(()=>{});
+ try{await mkdir(path.join(proj,'src'),{recursive:true});await writeFile(path.join(proj,'a.txt'),'one\ntwo\n');await writeFile(path.join(base,'secret.txt'),'no');await symlink(base,path.join(proj,'out'),'junction');   // junction: Windows refuses a plain link without admin rights, so the check was never made there
+
   assert.ok((await inside(proj,'src/new/file.js')).endsWith(path.join('src','new','file.js')));assert.ok((await inside(proj,path.join(proj,'a.txt'))).endsWith('a.txt'));
   for(const bad of ['../secret.txt',path.join(base,'secret.txt'),'out/secret.txt','out/new.txt','src/../../secret.txt'])await assert.rejects(inside(proj,bad),/outside the project/,bad);
   const b=createBridge(),run=new AgentRun({mode:'full'});run.projectDir=proj;const id=b.open(run);

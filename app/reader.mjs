@@ -16,6 +16,7 @@ import {appendFile,mkdir,stat,rename} from 'node:fs/promises';
 import {randomInt} from 'node:crypto';
 import path from 'node:path';
 import {rank,base} from './sharing.mjs';
+import {codeChats} from './code-chats.mjs';
 
 const RUNS=new Set(['cron','tool','subagent','oneshot','kanban','cli']);
 const WEB=new Set(['api_server','webui','web','aqeelos','local','']);
@@ -41,7 +42,7 @@ const NOBODY={rest:false,not:[],mine:[],own:[]};
 const accounts=p=>Object.fromEntries(LINKABLE.map(k=>[k,idsOf(p,k)]).filter(([,v])=>v.length));
 
 export function createReader({users,policy,addAccount=async()=>{throw Error('Linking is not set up.')},levelOn=async()=>'none',agents=async()=>[],roomPeople=async()=>'shared',seeAll=()=>false,
- DATA='',MAIN='default',notify=async()=>{},log=m=>console.log(m),now=()=>Date.now(),code=()=>String(randomInt(10000000,99999999))}){
+ DATA='',MAIN='default',notify=async()=>{},inCode=codeChats.has,log=m=>console.log(m),now=()=>Date.now(),code=()=>String(randomInt(10000000,99999999))}){
  // whose chat this is. s: the engine's record {id,source,chat_type,chat_id,user_id,chain:[this chat and the ones it continues]}
  async function who(s){const src=String(s?.source||'').toLowerCase(),pol=await policy().catch(()=>null);
   if(RUNS.has(src))return {kind:'run',room:'private',name:'',ids:{},web:NOBODY};
@@ -75,6 +76,10 @@ export function createReader({users,policy,addAccount=async()=>{throw Error('Lin
  const teamOf=p=>{const o={};for(const t of p?.teams||[])for(const m of t.members||[])for(const k of LINKABLE)for(const id of idsOf(m,k))(o[k]||={})[PHONE.has(k)?digits(id):id]=m.name;return o};
  async function view(agent,s,t=''){const r=await who({...s,agent});const out={kind:r.kind,room:r.room,name:r.name,ids:r.ids,web:r.web};
   if(r.kind==='owner'&&r.room==='private')out.team=teamOf(await policy().catch(()=>null));
+  // a Code chat stays with its project: none of the person's other chats in its "since you last spoke here" note, and none of Code's in theirs.
+  // own is what that note takes app chats from; note:false leaves out the other apps' too. A search the person asks for keeps its own rule
+  if(inCode(base(agent),[s?.id,...(s?.chain||[])])){out.note=false;out.web={...out.web,own:[]}}
+  else if(out.web?.own?.length)out.web={...out.web,own:out.web.own.filter(id=>!inCode('',[id]))};
   if(t)out.target=await target(r,agent,t);return out}
 
  // ---- one person, several apps ----

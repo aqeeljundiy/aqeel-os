@@ -105,7 +105,7 @@ function execute(exe,args,input='',timeout=90000,options={}){return new Promise(
 async function status(name,profileId){
  // aqeelOS models: paired, and the box's own copy not in a container of its own; a person's computer reaches its
  // projects through the code bridge (bridge.mjs), so it is ready as soon as it is paired with an aqeelOS that has it
- if(name==='aqeelos'){const r=await aqeelos.agentModel('',process.env.CBA_ONLINE?aqeelos.anyAct():'').catch(()=>null);const ok=Boolean(r?.engine);   // ready or not only: any signed-in person's note will do
+ if(name==='aqeelos'){const r=await aqeelos.agentModel('',process.env.CBA_ONLINE?aqeelos.anyAct():'',{quick:true}).catch(()=>null);const ok=Boolean(r?.engine);   // ready or not only: any signed-in person's note will do
   return {id:name,installed:true,ready:ok,path:'',account:{email:null},profileLabel:'aqeelOS Models',message:ok?'Runs on the agents’ own models in aqeelOS':!r?'Pair this copy with aqeelOS first.':process.env.CBA_ONLINE?'Online Code runs in its own container, so agents cannot reach its projects.':'Update aqeelOS to run its models for projects on this computer.'}}
  if(name==='codex'&&process.env.CBA_ONLINE)await syncCodexFromEngine().catch(e=>console.warn('codex sign-in from the engine:',e.message));
  if(name==='gemini'){const g=await locateGemini({appRoot:root,findOnPath:platform.findOnPath});if(!g)return {id:'gemini',installed:false,ready:false,message:'Not installed. Run: npm install -g @google/gemini-cli'};const a=await geminiAuth(cleanEnv);return {id:'gemini',installed:true,ready:a.ready,gemini:g,path:g.command,method:a.method||null,account:{email:a.email||null},message:a.message}}

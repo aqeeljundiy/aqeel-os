@@ -6,6 +6,7 @@ import {homedir} from 'node:os';
 import {accountHooks} from './accounts.mjs';
 import {readConfig} from './agentops.mjs';
 import {buildCatalog} from './model-catalog.mjs';
+import {codeChats} from './code-chats.mjs';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import path from 'node:path';
 import {hostSetting,onlineCodeOn,ONLINE_CODE_MSG} from './install-routes.mjs';
@@ -68,7 +69,7 @@ export function createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefa
    if(p==='/ui/code/agent-model'&&req.method==='GET'){const box=BOX;const may=(await listAgents()).filter(mine),want=String(url.searchParams.get('agent')||'');
     if(want&&!may.includes(want))return send(res,403,{error:'You can’t use that agent.'}),true;const a=want||(may.includes('default')?'default':may[0]||'');
     const r=want?await accountsApi.codeRoute(want).catch(()=>null):null;let models=null,engineModels=null;
-    try{const o=await fetch(GATE.origin+(a&&a!=='default'?'/p/'+encodeURIComponent(a):'')+'/api/model/options',{headers:{authorization:'Bearer '+API_KEY},signal:AbortSignal.timeout(20000)}).then(x=>x.ok?x.json():null);
+    try{const o=await accountHooks.options(a||'default',{quick:true});   // Code asks this before every message: the list kept in accounts.mjs, not a new 1 to 3 s read by the engine (28 Dec 2026)
      // every model the chat's menu has (any provider): Code's one model list, for a person's computer too (25 Oct 2026);
      // Code runs Claude models on Claude Code, ChatGPT models on Codex and the rest on the engine (the box's copy only)
      const allow=await accountHooks.allowList?.().catch(()=>[])||[];
@@ -99,7 +100,7 @@ export function createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefa
      // the other agents attached to this message: the engine may ask them (code_ask_agent) while the turn goes on
      const attached=[a,...new Set((Array.isArray(b.agents)?b.agents:[]).map(String).filter(x=>x!==a))].slice(0,6);for(const x of attached.slice(1))if(!may.includes(x)||await isTestAgent(x))return send(res,403,{error:'You can’t use one of the attached agents.'}),true;
      // a member: within their daily limit (Chat and Code together) and only on models they may use, as in Chat
-     let provider=String(b.provider||''),model=String(b.model||'');{const eff=String(b.effort||''),o=await accountHooks.options?.(a).catch(()=>null);if(o&&provider&&model){const c=buildCatalog(o),m=c.providers.find(x=>x.provider===provider)?.models.find(x=>x.id===model);if(m?.effortIds)model=m.effortIds[eff]||m.effortIds[m.defaultEffort]}}   // model-catalog.mjs
+     let provider=String(b.provider||''),model=String(b.model||'');{const eff=String(b.effort||''),o=await accountHooks.options?.(a,{quick:true}).catch(()=>null);if(o&&provider&&model){const c=buildCatalog(o),m=c.providers.find(x=>x.provider===provider)?.models.find(x=>x.id===model);if(m?.effortIds)model=m.effortIds[eff]||m.effortIds[m.defaultEffort]}}   // model-catalog.mjs
      if(!/^[\w.:/@+-]{0,120}(\[[0-9]{1,4}[km]\])?$/.test(provider+model))return send(res,400,{error:'Invalid model name.'}),true;   // [1m]: the Claude sign-in's context suffix (15 Nov 2026)
      if(!users.isAdmin(who)){const lim=users.limitOf(who);if(lim?.tokens){const t=await usage.today(await listAllProfiles(),who.id,users.ownerOf);if(t.tokens+await code.usedToday(who.id)>=lim.tokens)return send(res,429,{error:'You reached today\'s limit. It resets at midnight.'}),true}
       const allowed=users.allowedModels(who);if(allowed){const d=await agentModel(a),isDef=!model||model===d.model&&(!provider||provider===d.provider);
@@ -119,7 +120,7 @@ export function createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefa
      // the same engine chat again for the same Code chat (only the person's own), else a new one that is theirs
      let sid=planDir?'':String(b.session||'');if(sid&&(!/^[\w.:-]{1,128}$/.test(sid)||users.ownerOf(sid)!==who.id))sid='';
      if(!sid){try{const d=await fetch(GATE.origin+pre+'/api/sessions',{method:'POST',headers:H,body:JSON.stringify({cwd:dir}),signal:AbortSignal.timeout(30000)}).then(async x=>x.ok?x.json():Promise.reject(Error((await x.text()).slice(0,200)||'HTTP '+x.status)));
-       sid=String(d.session?.id||d.id||d.session_id||'');if(!sid)throw Error('no chat id');await users.own(sid,who)}catch(e){void codeAgents.planDrop(planDir);return send(res,502,{error:'The engine could not start a chat for '+name+': '+away(e.message)}),true}}
+       sid=String(d.session?.id||d.id||d.session_id||'');if(!sid)throw Error('no chat id');if(!plain)void codeChats.add(sid);await users.own(sid,who)}catch(e){void codeAgents.planDrop(planDir);return send(res,502,{error:'The engine could not start a chat for '+name+': '+away(e.message)}),true}}
      // Code (15 Nov 2026 on) sends the person's message and its own background instructions apart: the message reaches the engine as typed and
      // the instructions as the turn's system message (owner: "you hard coded a prompt before my user request"). An older Code sends one prompt.
      let {text,sys}=turnText(b);if(!text.trim()){void codeAgents.planDrop(planDir);return send(res,400,{error:'Say what to do.'}),true}

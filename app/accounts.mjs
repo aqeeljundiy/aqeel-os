@@ -48,6 +48,7 @@ export const limitNote=(refused,note,now=Date.now())=>refused&&note?.until>now?{
 export const keepQueueKeys=(c,env='')=>{const t=c?.platforms?.telegram,on=(t&&typeof t==='object')||/^TELEGRAM_BOT_TOKEN=\S/m.test(env);
  return on&&c&&(t===null||t===undefined||typeof t==='object')&&t?.extra?.drop_pending_on_cold_boot===undefined?['platforms.telegram.extra.drop_pending_on_cold_boot']:[]};
 export const accountHooks={idle:null,exhausted:null,capped:null,giveSkills:null,trimSkills:null,forgetSkills:null,afterSetup:null,moveOff:null,keyStatus:null,keyCheck:null,held:null,backupSync:null};   // keyStatus/keyCheck: connect.mjs (API keys tested); held/backupSync: backup-models.mjs
+export const QUICK_TTL=60*60e3;   // and how old it may be when a person waits for it (28 Dec 2026)
 export const OPTIONS_TTL=4*60e3;   // how long one agent's model options answer is reused (9 Dec 2026)
 // The text `claude auth login` prints, as a person reads it: without colour codes (CSI) and without terminal links (OSC 8,
 // ESC ]8;;<url> BEL <text> ESC ]8;; BEL). 9 Dec 2026: Claude Code 2.1.301's sign-in link was refused at Anthropic's callback,
@@ -208,7 +209,10 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
  // agent, while the engine froze 40 times): one read per agent at a time, and an answer is reused for OPTIONS_TTL by every caller
  // (Models page, backup models, routes). fresh: true reads again (nobody needs it today; kept for a sign-in that just changed).
  const optCache=new Map();
- const options=(profile,{fresh=false}={})=>{const k=profile||'default',c=optCache.get(k);if(c?.p)return c.p.then(v=>structuredClone(v));
+ // quick: somebody is waiting for a message to start. The last answer at once when it is under an hour old, and a new read behind it once OPTIONS_TTL is over
+ const options=(profile,{fresh=false,quick=false}={})=>{const k=profile||'default',c=optCache.get(k);
+  if(quick&&c?.v&&Date.now()-c.t<QUICK_TTL){if(!c.p&&Date.now()-c.t>=OPTIONS_TTL)options(profile).catch(()=>{});return Promise.resolve(structuredClone(c.v))}
+  if(c?.p)return c.p.then(v=>structuredClone(v));
   if(c?.v&&!fresh&&Date.now()-c.t<OPTIONS_TTL)return Promise.resolve(structuredClone(c.v));
   const p=optionsRaw(profile).then(v=>{optCache.set(k,{t:Date.now(),v});return v},e=>{if(c?.v)optCache.set(k,{t:c.t,v:c.v});else optCache.delete(k);throw e});
   optCache.set(k,{t:c?.t||0,v:c?.v,p});return p.then(v=>structuredClone(v))};
@@ -545,7 +549,7 @@ export function createAccounts(DATA,{codeRoot=path.join(HOME,'apps','aqeel-code'
   for(const k of keepQueueKeys(await readConfig(name),env))await setKey(name,k,'false')};
  // a provider going away (Google AI Pro signed out): the agent's first priority entry it can really use; null when none
  accountHooks.allowList=async()=>(await load()).allow||[];
- accountHooks.options=p=>options(p);   // what the engine offers an agent (Code's model list, model-catalog.mjs)
+ accountHooks.options=(p,o)=>options(p,o);   // what the engine offers an agent (Code's model list, model-catalog.mjs)
  // Who has a skill, and changing that (Abilities › Skills › Access). key: "<category>/<skill>" or the skill's name.
  // The agent that built it (the first agent other than the main one that held it) owns it and always keeps it;
  // agents added get a copy at once; agents removed lose theirs (moved to skills-removed, never deleted); "Every agent"
