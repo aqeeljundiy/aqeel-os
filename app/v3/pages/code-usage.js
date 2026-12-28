@@ -37,7 +37,7 @@ export function usagePart(A, r, el) {
     else {
       const days = n || Math.max(7, Math.round((today - day0(first)) / 864e5) + 1);
       if (days > 92) { const a = new Date(first); a.setDate(1); a.setHours(0, 0, 0, 0); while (+a <= Date.now()) { const s = +a, name = dm(a).replace(/^\d+ /, ''), year = a.getFullYear(); a.setMonth(a.getMonth() + 1); B.push([s, +a, name, name + ' ' + year]); } }
-      else for (let i = days - 1; i >= 0; i--) { const a = add(today, -i), d = new Date(a); B.push([a, add(a, 1), days > 30 ? ((days - 1 - i) % 14 ? '' : dm(a)) : days > 7 ? String(d.getDate()) : d.toLocaleDateString('en-GB', { weekday: 'short' }), dm(a)]); }
+      else for (let i = days - 1; i >= 0; i--) { const a = add(today, -i), d = new Date(a); B.push([a, add(a, 1), days > 30 ? ((days - 1 - i) % 14 ? '' : dm(a)) : days > 7 ? (A.phone() && i % 5 ? '' : String(d.getDate())) : d.toLocaleDateString('en-GB', { weekday: 'short' }), dm(a)]); }
     }
     const cols = B.map(([a, z, x, label]) => ({ x, label, parts: ais.map(k => l.reduce((s, y) => s + (y.provider === k && y.time >= a && y.time < z ? all(y) : 0), 0)) }));
     CH = { cols, series };

@@ -33,6 +33,8 @@
 }
 
 /* Code's parts at the end of Usage, Skills and Schedules ("On your computers"): the cards and tables are the page's own */
+/* only when the part under it has nothing, and not while it still loads */
+.cs-none-yet { display: none; } .cs-none-yet:has(+ .cs-part[hidden]) { display: block; animation: cs-late .2s 2s both; } @keyframes cs-late { from { opacity: 0; } }
 .cs-part { margin-top: 24px; } .cs-part[hidden] { display: none; }
 .cs-part > .nd-t { margin-bottom: 12px; }
 .cs-part > .card + .card, .cs-part > .card + .pre-card, .cs-part > .pre-card + .card { margin-top: 16px; }

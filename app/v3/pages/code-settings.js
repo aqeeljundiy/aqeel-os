@@ -3,6 +3,7 @@
 // (its own Code), so a row says when it can only be changed on the computer itself or when that computer is off. What a new chat
 // starts with is kept on this device, as the message box keeps its last model.
 //   #/code/settings?check=1   opens with the check of the computer
+//   #/code/settings/usage, /skills, /schedules   for a person who does not have those pages of aqeelOS: the part of their own computers
 import { icon } from '../icons.js';
 import { esc, plural, listWords, alone } from '../fmt.js';
 import { head, card, two, toggle, preCard, failBox } from '../ui.js';
@@ -25,7 +26,23 @@ const KNOWN = new Map();
 const short = p => { const s = String(p).replace(/^([A-Z]:\\Users|\/Users|\/home)[\\/][^\\/]+[\\/]/i, ''); return s.length > 40 ? s.split(/[\\/]/).slice(-2).join(s.includes('\\') ? '\\' : '/') : s; };
 const names = l => (l.length > 3 ? l.slice(0, 2).join(', ') + ` and ${l.length - 2} more` : listWords(l));
 
+// What Code used, its skills and its schedules stand on the pages of aqeelOS. A person without one of those pages finds the part of
+// their own computers here: [the right of the page, icon, name, what it says, the section whose styles it uses, how it is made]
+const OWN = {
+  usage: ['system/usage', 'chart', 'What Code used', 'Answers, tokens and cost on your computers', 'system', (A, r, el) => import('./code-usage.js').then(m => m.usagePart(A, r, el))],
+  skills: ['abilities/skills', 'sparkle', 'Skills of Code', 'What Code knows how to do on your computers', 'abilities', (A, r, el) => import('./code-parts.js').then(m => m.skillsPart(A, r, el))],
+  schedules: ['automations/schedules', 'clock', 'Schedules of Code', 'What Code does by itself on your computers', 'automations', (A, r, el) => Promise.all([import('./code-parts.js'), import('./schedules.js')]).then(([m, s]) => m.schedulesPart(A, r, el, { day: s.dayWord }))],
+};
+const ownFor = A => Object.entries(OWN).filter(([, o]) => !A.can(o[0]));
+async function ownPage(A, r, el, [, ic, name, say, css, make]) {
+  A.crumb(name); await Promise.all([A.css(css), cssReady(A, 'code')]); if (!r.alive()) return;
+  el.innerHTML = head(name, say) + `<section class="card cs-none-yet">${mid(ic, 'Nothing here yet', 'It shows when Code has something on a computer of yours that is on')}</section>`;
+  const own = await make(A, r, el); if (!r.alive()) return own.leave();
+  own.place(css === 'system' ? 30 : ''); return () => own.leave();
+}
+
 export async function render(A, r, el) {
+  const alone1 = ownFor(A).find(([k]) => k === r.arg[0]); if (alone1) return ownPage(A, r, el, alone1[1]);
   await Promise.all([cssReady(A, 'chat'), cssReady(A, 'code'), cssReady(A, 'code-settings')]);
   if (!r.alive()) return;
   C.start(A);
@@ -75,6 +92,7 @@ export async function render(A, r, el) {
       box('Tools', row('sparkle', 'Tool servers', sub('set', () => (tools.length ? names([...new Set(tools.map(m => m.service || nice(m.name)))]) : 'None yet'), away, 'More tools Code may use'), press('Open', 'tools', away, 'tool servers'))
         + row('users', 'Helper agents', sub('set', () => ((s.agents || []).length ? `${s.agents.length}, ${names(s.agents.map(a => nice(a.name)))}` : 'None yet'), away, 'Each has one job, such as checking the work'), press('Open', 'helpers', away, 'helper agents'))
         + row('bolt', 'Do something after each change', sub('ext', () => (rules.length ? `${plural(rules.length, 'rule')}, ${hookWords(rules[0].command).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())}` : 'No rules yet'), away, 'A command that runs by itself'), press('Open', 'hooks', away, 'the rules'))),
+      ownFor(A).length ? box('More of Code', ownFor(A).map(([k, o]) => row(o[1], o[2], o[3], sm('Open', { href: A.href('code', 'settings', k), attrs: `aria-label="Open ${esc(o[2])}"` }))).join('')) : '',
     ];
     const g = d.guard || {}, others = C.computers.filter(c => c.id !== pc.id), ai = d.ai && ['claude', 'codex'].flatMap(p => (d.ai[p].profiles.some(a => a.ready) ? [p === 'claude' ? 'Claude' : 'ChatGPT'] : [])).concat(d.ai.gemini ? ['Gemini'] : []);
     const right = [
