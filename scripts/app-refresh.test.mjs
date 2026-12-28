@@ -87,8 +87,8 @@ test('it is wired: the frame starts it, sends are counted, Code answers, and the
   assert.match(src('app/v3/frame.js'), /startFresh\(\{ build, sending: \(\) => A\.sending, watching: \(\) => scrOpen\(\), onReady: newVersion \}\)/);
   assert.match(src('app/v3/app.js'), /if \(sends\) A\.sending\+\+;\n {2}try \{ r = await fetch\(path, init\); \} finally \{ if \(sends\) A\.sending--; \}/);
   const c = src('app/v3/pages/code.js');
-  assert.match(c, /m\.type === 'pong'\) \{ asked = 0; codeSays\(m\); return; \}/); assert.match(c, /return \(\) => \{ codeSays\(null\);/);
-  assert.match(c, /state === 'on' && asked >= 2/, 'Code is gone after two unanswered pings, not after some seconds on the clock');
+  // Code is part of the page since 28 Dec 2026, so its own fields count like any other; only an older helper's frame still answers for itself
+  assert.match(c, /if \(m\.type === 'pong'\) codeSays\(m\);/); assert.match(c, /chat\?\.leave\(\); codeSays\(null\);/);
   assert.match(src('code/studio.js'), /post\(\{type:'pong',quiet:quiet\(\),still:Date\.now\(\)-touched\}\)/);
   const p = JSON.parse(src('code/desktop/package.json')), l = JSON.parse(src('code/desktop/package-lock.json'));
   assert.equal(l.version, p.version); assert.equal(l.packages[''].version, p.version);

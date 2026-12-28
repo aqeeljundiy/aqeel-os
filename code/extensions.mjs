@@ -31,7 +31,7 @@ export function validatePrompts(list){if(!Array.isArray(list)||list.length>50)th
 // Skills: folders with a SKILL.md (name + description frontmatter), from the project and the user's Claude/Codex homes.
 export async function loadSkills(cwd,settings,home=os.homedir()){const out=[];const seen=new Set();const off=new Set(settings.disabledSkills||[]);
  for(const [dir,source] of [[path.join(path.dirname(fileURLToPath(import.meta.url)),'data','skills'),'Bundle'],[path.join(cwd,'.claude','skills'),'Project'],[path.join(cwd,'.agents','skills'),'Project'],[path.join(home,'.claude','skills'),'Claude'],[path.join(home,'.codex','skills'),'Codex']]){
-  let names=[];try{names=(await readdir(dir,{withFileTypes:true})).filter(d=>d.isDirectory()).map(d=>d.name).slice(0,100)}catch{}
+  let names=[];try{names=(await readdir(dir,{withFileTypes:true})).filter(d=>d.isDirectory()||d.isSymbolicLink()).map(d=>d.name).slice(0,100)}catch{}
   for(const folder of names){const file=path.join(dir,folder,'SKILL.md');try{const {meta}=frontmatter(await readFile(file,'utf8'));const name=(meta.name||folder).trim();if(seen.has(name))continue;seen.add(name);out.push({name,description:(meta.description||'').slice(0,300),path:file,source,enabled:!off.has(name)})}catch{}}}
  return out}
 

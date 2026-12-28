@@ -1205,6 +1205,8 @@ html.dark .bnr-x:hover { background: #ffffff14; }
 .keylist { display: flex; flex-direction: column; }
 .keylist > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink2); }
 .keylist > div:first-child { border-top: 0; }
+.keylist h4 { margin: 16px 0 4px; font-size: 12px; font-weight: 600; color: var(--ink3); }
+.keylist h4 + div { border-top: 0; }
 
 /* ---------- sign-in, invite, reset ---------- */
 .si-brand { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; }
@@ -1729,3 +1731,6 @@ html:has(.cmd .btn-dark) :is(.bar, .page) .btn-dark .ic, html.drawer-open:has(.d
 @media (max-width: 640px) {
   .main .two > span:first-child, .drawer .two > span:first-child { font-size: 15px; line-height: 20px; }
 }
+/* the time list (ui.js pickTime) */
+.pop.au-times { max-height: min(480px, 80dvh); }
+@media (max-width: 640px) { .pop.as-sheet.au-times { max-height: 88dvh; } }

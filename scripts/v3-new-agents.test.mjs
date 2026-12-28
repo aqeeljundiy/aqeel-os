@@ -6,7 +6,7 @@ import fs from 'node:fs';
 globalThis.addEventListener ??= () => {}; globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };   // read as the pages load
 const src = f => fs.readFileSync(new URL('../app/v3/pages/' + f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const all = await import('../app/v3/pages/agents-all.js'), fresh = await import('../app/v3/pages/agents-new.js'), mem = await import('../app/v3/pages/memory.js');
-const files = await import('../app/v3/pages/files.js'), code = await import('../app/v3/pages/code.js'), help = await import('../app/v3/pages/help.js');
+const files = await import('../app/v3/pages/files.js'), code = { ...await import('../app/v3/pages/code.js'), ...await import('../app/v3/pages/code-live.js') }, help = await import('../app/v3/pages/help.js');
 
 test('Everything of an agent: none, one and many read as words, and a problem is marked', () => {
   const job = (name, bad) => ({ name, enabled: true, last_status: bad ? 'error' : 'ok' });

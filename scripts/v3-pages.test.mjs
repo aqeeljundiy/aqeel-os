@@ -29,5 +29,6 @@ test('old addresses land on pages that exist', () => {
   const moved = JSON.parse(app.match(/const MOVED = (\{[^}]*\})/)[1].replace(/'/g, '"'));
   assert.equal(moved['system/host'], 'box/overview');
   const ids = new Set([...app.matchAll(/\{ id: '([\w-]+)', label/g)].map(m => m[1]));
-  for (const [from, to] of Object.entries(moved)) for (const part of to.split('/')) assert.ok(ids.has(part), `${from} goes to ${to}, and ${part} is no page`);
+  // the first two parts name the page; what follows (code/build/from) belongs to that page
+  for (const [from, to] of Object.entries(moved)) for (const part of to.split('/').slice(0, 2)) assert.ok(ids.has(part), `${from} goes to ${to}, and ${part} is no page`);
 });

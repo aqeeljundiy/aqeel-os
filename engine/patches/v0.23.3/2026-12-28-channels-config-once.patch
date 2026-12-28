@@ -1,0 +1,176 @@
+diff --git a/hermes_cli/web_routers/messaging.py b/hermes_cli/web_routers/messaging.py
+index 1fc9c9f9..9ad90c5d 100644
+--- a/hermes_cli/web_routers/messaging.py
++++ b/hermes_cli/web_routers/messaging.py
+@@ -16,6 +16,7 @@ import threading
+ import time
+ import urllib.parse
+ from datetime import datetime, timezone, UTC
++from functools import cache
+ from pathlib import Path
+ from collections.abc import Collection
+ from typing import Any, Optional
+@@ -163,7 +164,7 @@ def _require_platform(platform_id: str) -> dict[str, Any]:
+ 
+ def _platform_enablement(
+     platform_id: str, entry: dict[str, Any], env_on_disk: dict[str, str], scoped: bool,
+-    source_keys: Collection[str] = (),
++    source_keys: Collection[str] = (), read_config=None,
+ ) -> tuple[bool, bool, dict | None]:
+     """(enabled, configured, home_channel). Profile-scoped: the profile's config.yaml, .env and
+     enabled secret sources only, never ``load_gateway_config()`` (see ``builtin_platform_status``)."""
+@@ -191,7 +192,7 @@ def _platform_enablement(
+     try:
+         from gateway.config import Platform, load_gateway_config
+ 
+-        gateway_config = load_gateway_config()
++        gateway_config = (read_config or load_gateway_config)()
+         platform = Platform(platform_id)
+         platform_config = gateway_config.platforms.get(platform)
+         enabled = bool(platform_config and platform_config.enabled)
+@@ -203,7 +204,7 @@ def _platform_enablement(
+     return enabled, configured, home_channel
+ 
+ 
+-def _relay_disabled_platform_ids(scoped: bool) -> frozenset[str]:
++def _relay_disabled_platform_ids(scoped: bool, read_config=None) -> frozenset[str]:
+     """Platforms the GATEWAY_RELAY_URL relay-exclusive rule switches off at gateway load
+     (#141175), read from the same load_gateway_config() the unscoped enablement arm uses, so the
+     page can say "Team Gateway" instead of a bare "Disabled" that reverts every restart.
+@@ -213,7 +214,7 @@ def _relay_disabled_platform_ids(scoped: bool) -> frozenset[str]:
+     try:
+         from gateway.config import load_gateway_config
+ 
+-        platforms = load_gateway_config().platforms
++        platforms = (read_config or load_gateway_config)().platforms
+         return frozenset(p.value for p, cfg in platforms.items() if cfg.disabled_by_relay)
+     except Exception:  # health: allow BLE001 -- advisory label; an unreadable config keeps the plain state
+         _log.debug("relay-disabled platform lookup failed", exc_info=True)
+@@ -224,6 +225,7 @@ def _messaging_platform_payload(
+     entry: dict[str, Any], env_on_disk: dict[str, str], runtime: dict | None,
+     scoped: bool = False, profile_home: Optional[Path] = None, source_keys: Collection[str] = (),
+     relay_disabled: frozenset[str] = frozenset(), relay_view: tuple[frozenset[str], bool] = (frozenset(), False),
++    read_config=None,
+ ) -> dict[str, Any]:
+     platform_id = entry["id"]
+     rt = runtime if isinstance(runtime, dict) else {}
+@@ -263,7 +265,7 @@ def _messaging_platform_payload(
+             "value": value if info["is_list"] else None, **info,
+         })
+ 
+-    enabled, configured, home_channel = _platform_enablement(platform_id, entry, env_on_disk, scoped, source_keys)
++    enabled, configured, home_channel = _platform_enablement(platform_id, entry, env_on_disk, scoped, source_keys, read_config)
+     if gateway_running and runtime_platform.get("mirrored_from") and platform_id in _LISTENER_MIRRORS:
+         # Served secondary: the default's shared listener already answers this platform at
+         # /p/<profile>/... (enabling it locally 409s), so the secondary's own empty config
+@@ -333,11 +335,18 @@ def _platform_payloads(scoped_dir: Optional[Path], entries) -> list[dict[str, An
+     scoped = scoped_dir is not None
+     source_values = get_secret_source_values(scoped_dir) if scoped else {}
+     source_keys = frozenset(key for key, value in source_values.items() if str(value).strip())
+-    relay_disabled = _relay_disabled_platform_ids(scoped)
++    # aqeelos:channels-config-once: one read of the gateway config answers for every channel (upstream does this from v1.1.2). It was
++    # read again for each of the 32: 5 to 18 s for the main agent's list. A failed read is not kept; the next channel tries again.
++    @cache
++    def read_config():
++        from gateway.config import load_gateway_config
++        return load_gateway_config()
++
++    relay_disabled = _relay_disabled_platform_ids(scoped, read_config)
+     relay_view = _relay_channel_view(own_home)
+     return [_messaging_platform_payload(entry, env_on_disk, runtime, scoped=scoped, profile_home=scoped_dir,
+                                         source_keys=source_keys, relay_disabled=relay_disabled,
+-                                        relay_view=relay_view)
++                                        relay_view=relay_view, read_config=read_config)
+             for entry in entries]
+ 
+ 
+diff --git a/tests/hermes_cli/test_aqeelos_channels_config_once.py b/tests/hermes_cli/test_aqeelos_channels_config_once.py
+new file mode 100644
+index 00000000..2200a2d4
+--- /dev/null
++++ b/tests/hermes_cli/test_aqeelos_channels_config_once.py
+@@ -0,0 +1,84 @@
++"""The Channels list reads the gateway config once per answer, not once per channel (aqeelOS, 28 Dec 2026): 32 reads
++made the main agent's list take 5 to 18 s, and everything waiting for it timed out."""
++
++from __future__ import annotations
++
++import pytest
++
++
++def _entries(*ids):
++    return [{"id": i, "name": i, "description": "", "docs_url": "", "env_vars": [], "required_env": []} for i in ids]
++
++
++@pytest.fixture
++def home(tmp_path, monkeypatch):
++    import hermes_constants
++
++    root = tmp_path / "hermes"
++    (root / "profiles" / "alpha").mkdir(parents=True)
++    (root / "config.yaml").write_text(
++        "platforms:\n  telegram: {enabled: true, token: made-up}\n  slack: {enabled: false}\n", encoding="utf-8")
++    monkeypatch.setenv("HERMES_HOME", str(root))
++    monkeypatch.setattr(hermes_constants, "_default_hermes_root_memo", None)
++    return root
++
++
++@pytest.fixture
++def reads(monkeypatch):
++    import gateway.config as gc
++
++    seen, real = [], gc.load_gateway_config
++
++    def counting():
++        seen.append(1)
++        return real()
++
++    monkeypatch.setattr(gc, "load_gateway_config", counting)
++    return seen
++
++
++IDS = ("telegram", "slack", "discord", "whatsapp", "signal", "webhook", "api_server", "email")
++
++
++def test_one_read_answers_for_every_channel_with_the_same_verdicts(home, reads):
++    from hermes_cli.web_routers import messaging
++
++    together = messaging._platform_payloads(None, _entries(*IDS))
++    assert len(reads) == 1
++    alone = [messaging._platform_payloads(None, _entries(i))[0] for i in IDS]
++    assert together == alone
++    assert {p["id"]: p["enabled"] for p in together}["telegram"] is True
++
++
++def test_the_next_answer_reads_the_config_again(home, reads):
++    from hermes_cli.web_routers import messaging
++
++    assert messaging._platform_payloads(None, _entries("telegram"))[0]["enabled"] is True
++    (home / "config.yaml").write_text("platforms:\n  telegram: {enabled: false, token: made-up}\n", encoding="utf-8")
++    assert messaging._platform_payloads(None, _entries("telegram"))[0]["enabled"] is False
++    assert len(reads) == 2
++
++
++def test_a_failed_read_is_tried_again_by_the_next_channel(home, monkeypatch):
++    import gateway.config as gc
++    from hermes_cli.web_routers import messaging
++
++    calls, real = [], gc.load_gateway_config
++
++    def flaky():
++        calls.append(1)
++        if len(calls) < 3:
++            raise RuntimeError("half-written config")
++        return real()
++
++    monkeypatch.setattr(gc, "load_gateway_config", flaky)
++    rows = messaging._platform_payloads(None, _entries("slack", "discord", "signal", "telegram", "webhook"))
++    assert len(calls) == 3
++    assert rows[3]["enabled"] is True
++
++
++def test_a_named_profile_never_reads_the_shared_gateway_config(home, reads):
++    from hermes_cli.web_routers import messaging
++
++    messaging._platform_payloads(home / "profiles" / "alpha", _entries(*IDS))
++    assert reads == []

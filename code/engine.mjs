@@ -17,6 +17,12 @@ const contentText=c=>typeof c==='string'?c:Array.isArray(c)?c.map(p=>p?.text||''
 // Code's decisions → the engine's choices (chat.js sends the same)
 const CHOICE={accept:'once',acceptForSession:'session',decline:'deny'};
 
+// the engine's own checklist (its todo tool) as the checklist of the run; a change that names only some items waits for the result
+const TODO=/^todo(_list|_write)?$/i,STATE={in_progress:'inProgress',completed:'completed'};
+export function checklist(args,result){let l=null;try{const r=typeof result==='string'?JSON.parse(result):result;if(Array.isArray(r?.todos))l=r.todos}catch{}
+ if(!l&&Array.isArray(args?.todos)&&!args.merge)l=args.todos;
+ return l&&l.filter(t=>t?.status!=='cancelled').map(t=>({text:String(t.content||t.text||''),status:STATE[t.status]||'pending'}))}
+
 // one SSE stream, event by event ({type, ...data}), as chat.js reads it
 async function readSSE(body,on){const dec=new TextDecoder();let buf='';
  for await(const c of body){buf+=dec.decode(c,{stream:true});let i;
@@ -40,12 +46,12 @@ export function runEngine(run,{aqeelos,act,path:dir,prompt,session,onSession}){r
   case 'assistant.commentary':if(!e.already_streamed&&e.text)say((msg?.text?'\n\n':'')+e.text);break;
   case 'reasoning.delta':case 'assistant.reasoning':{const t=e.delta||e.text||'';if(!t)break;if(!think)think=run.emit({type:'thinking',text:''});run.update(think,{text:clip(think.text+t,6000)});break}
   case 'tool.progress':if(e.tool_name==='_thinking'&&e.delta){if(!think)think=run.emit({type:'thinking',text:''});run.update(think,{text:clip(think.text+e.delta,6000)})}break;
-  case 'tool.started':{if(msg){run.update(msg,{final:false});msg=null}think=null;const n=String(e.tool_name||'tool'),a=e.args||{};if(run.bridge&&BRIDGE.test(n))break;
+  case 'tool.started':{if(msg){run.update(msg,{final:false});msg=null}think=null;const n=String(e.tool_name||'tool'),a=e.args||{};if(run.bridge&&BRIDGE.test(n))break;if(TODO.test(n)){const l=checklist(a);if(l?.length)run.setPlan(l);break}
    const ev=COMMAND.test(n)?run.emit({type:'command',command:String(a.command||a.cmd||e.preview||''),status:'running',output:''})
     :FILE.test(n)?run.emit({type:'file',paths:[String(a.path||a.file_path||a.file||e.preview||'')].filter(Boolean),status:'running'})
-    :run.emit({type:'tool',name:n.replace(/^mcp_/,'').replace(/_/g,' '),detail:String(/code_ask_agent/.test(n)?JSON.stringify(a):e.preview||JSON.stringify(a)).slice(0,300),status:'running'});
+    :run.emit({type:'tool',name:n.replace(/^mcp_/,'').replace(/_/g,' '),detail:String(/code_ask_agent/.test(n)?JSON.stringify(a):e.preview||a.query||a.url||a.path||a.pattern||a.name||(Object.keys(a).length?JSON.stringify(a):'')).slice(0,300),status:'running'});
    steps.push({ev,name:n});break}
-  case 'tool.completed':case 'tool.failed':{if(run.bridge&&BRIDGE.test(String(e.tool_name||'')))break;const i=steps.map(s=>s.name===e.tool_name).lastIndexOf(true),s=steps.splice(i>=0?i:steps.length-1,1)[0];if(!s)break;
+  case 'tool.completed':case 'tool.failed':{if(run.bridge&&BRIDGE.test(String(e.tool_name||'')))break;if(TODO.test(String(e.tool_name||''))){const l=checklist(null,e.result??e.output);if(l?.length)run.setPlan(l);break}const i=steps.map(s=>s.name===e.tool_name).lastIndexOf(true),s=steps.splice(i>=0?i:steps.length-1,1)[0];if(!s)break;
    run.update(s.ev,{status:e.type==='tool.failed'?'failed':'completed',...(s.ev.type==='command'?{output:clip(outText(e.result??e.output))}:{})});break}
   case 'approval.request':{const rid=e.request_id,choices=e.choices||['once','deny'];
    const answer=d=>{const c=CHOICE[d]||'deny';aqeelos.engine('approval',{handle,choice:choices.includes(c)?c:c==='session'?'once':c,...(rid?{request_id:rid}:{})},act).catch(er=>run.emit({type:'error',text:'The answer did not reach the engine: '+er.message}))};

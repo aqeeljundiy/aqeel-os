@@ -76,12 +76,10 @@ test('help: no dead greyed control and no engine words', () => {
   assert.doesNotMatch(js, /The engine sets|cannot be changed here yet|has no setting for it yet/);
 });
 
-test('code: one tab set at every width, no lone All apps link, the cards side by side', () => {
-  const js = src('code.js');
+test('code: one tab set at every width, no lone All apps link, no tab row', () => {
+  const js = src('code.js') + src('code-live.js');
   assert.doesNotMatch(js, /cd-sw|sideFoot/);
-  // 23 Dec 2026: the approved boards "Agents" put the heading above the tab row on every Code tab, so top() draws both, in that order
-  assert.match(js, /const top = \(tabs, [^)]*\) =>[^\n]*head\([^\n]*tabs/);
-  assert.match(js, /top\(tabs, 'Code opens in the aqeelOS app'/);
-  assert.match(js, /el\.innerHTML = top\(tabs, 'Code on this computer'\) \+ `<div class="cd-build">/);
-  assert.match(src('code.css'), /\.cd-pair \{ display: grid;[^}]*align-items: stretch;/);
+  // 28 Dec 2026: the approved boards "08 Code" have no tab row; the menu on the left opens Build, Live, All apps and Settings
+  assert.match(js, /const top = \(title, sub, say, how\) => head\(title, sub, how\)/);
+  assert.doesNotMatch(js, /cd-tabs/);
 });

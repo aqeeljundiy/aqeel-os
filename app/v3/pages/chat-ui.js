@@ -84,9 +84,11 @@ export function menu(btn, html, wire, o = {}) {
     el.style.width = w + 'px';
     el.style.left = Math.min(Math.max(16, o.alignLeft === false ? r.right - w : r.left), innerWidth - w - 16) + 'px';
     const h = el.offsetHeight, below = r.bottom + 4, upTop = r.top - h - 4;
-    el.style.top = ((o.above && upTop > 8) || below + h > innerHeight - 8 ? Math.max(8, upTop) : below) + 'px';
+    // over the button it is held at its bottom, so a list that is still loading grows upwards
+    if (upTop > 8 && (o.above || below + h > innerHeight - 8)) { el.style.top = 'auto'; el.style.bottom = (innerHeight - r.top + 4) + 'px'; el.style.maxHeight = (r.top - 12) + 'px'; }
+    else el.style.top = (below + h > innerHeight - 8 ? 8 : below) + 'px';
     // beside: open to the right of the button (a list row's menu), so it never covers the row or the rows under it
-    if (o.beside && r.right + 4 + w <= innerWidth - 16) { el.style.left = (r.right + 4) + 'px'; el.style.top = Math.max(8, Math.min(r.top, innerHeight - h - 8)) + 'px'; }
+    if (o.beside && r.right + 4 + w <= innerWidth - 16) { el.style.left = (r.right + 4) + 'px'; el.style.bottom = 'auto'; el.style.maxHeight = ''; el.style.top = Math.max(8, Math.min(r.top, innerHeight - h - 8)) + 'px'; }
   }
   btn?.setAttribute('aria-expanded', 'true');
   const key = e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); closeMenu(); } };
@@ -135,7 +137,8 @@ export function dialog(html, wire, o = {}) {
   const box = document.createElement('div'); box.className = 'dialog cx-dialog' + (o.cls ? ' ' + o.cls : ''); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', o.label || 'Dialog');
   box.innerHTML = html;
   const end = () => { scrim.remove(); box.remove(); removeEventListener('keydown', key, true); o.onClose && o.onClose(); };
-  const key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(); } };
+  // Esc closes what is on top: a menu or a question over this window first
+  const key = e => { if (e.key !== 'Escape' || openMenu || box !== [...document.querySelectorAll('body > .dialog')].pop()) return; e.stopPropagation(); end(); };
   addEventListener('keydown', key, true);
   scrim.addEventListener('click', end);
   box.addEventListener('click', e => { if (e.target.closest('[data-no]')) end(); });

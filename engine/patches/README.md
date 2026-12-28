@@ -597,6 +597,21 @@ Before the model did anything, the engine:
 `tests/tools/test_aqeelos_chat_speed.py` (6, in the patch). v0.23.3 and v0.23.6 hold empty copies: upstream took the switch out and
 keeps the lineage answer itself. aqeelOS test: `scripts/engine-chat-speed-patch.test.mjs`.
 
+## 2026-12-28-channels-config-once.patch (28 Dec 2026, applied by step 17b)
+
+`hermes_cli/web_routers/messaging.py`, marked `aqeelos:channels-config-once`. Two go-lives on Elkiya were undone on 28 Dec because the
+tools check timed out: it waits for each agent's channel list (`GET /api/messaging/platforms`), and the main agent's took 5 to 18 s, the
+others' under 0.25 s. For the main agent the engine read its whole gateway config again for each of the 32 channels (YAML, 27 plugin
+manifests, a check of WhatsApp's programs). Measured on the box: 23 channels with a read each 10.45 s, with one read 0.14 s, the same
+answers. Now one answer reads it once and every channel uses that. The next answer reads it again, so a changed setting shows at once. A
+failed read is not kept: the next channel tries it again, as before. Named agents (`scoped`) never read it and do not change.
+This is upstream's own change from v1.1.2, cut down to that one read; upstream also asks for the gateway's liveness once per answer, which
+is not brought along. The `v0.23.3/` copy also fits v0.23.6 (from v0.23.3 on, the relay's answer uses the same read); `v1.1.2/` holds
+an empty copy (upstream does it itself). v1.1.1 has the old code, slightly changed: neither copy fits it.
+Engine test: `tests/hermes_cli/test_aqeelos_channels_config_once.py` (4, in the patch). aqeelOS test:
+`scripts/engine-channels-config-once-patch.test.mjs` (runs each copy's own code; needs python3). aqeelOS itself waits less for this list
+since the same day (`app/relay.mjs`, `scripts/relay-list-wait.test.mjs`), so either fix alone should be enough for a go-live.
+
 ## v0.23.3 copies of the 2-8 Dec fixes (12 Dec 2026)
 
 Every deploy to P&P (engine v0.23.3, caafe538) printed five MISFITs, and the engine ran without them: route-person-waiting,
@@ -700,3 +715,13 @@ Now who may write is live, with no restart and no reconnect:
 The new code runs from the next engine restart. Engine tests in the patch: `scripts/whatsapp-bridge/live_access.test.mjs` (2) and
 `tests/gateway/test_aqeelos_whatsapp_live_access.py` (6); the engine's WhatsApp tests on a Linux copy: 168 pass without it, 174
 with it. aqeelOS test: `scripts/whatsapp-live-access-patch.test.mjs`.
+
+## 2026-12-28-held-live-links.patch (28 Dec 2026, applied by step 17b, layered on 2026-11-29-inflight-inbound)
+
+A message in a Telegram group that came in while Elkiya's engine was stopping (14:49 WIB) was lost: "Could not keep an inbound
+message for the next engine ... cannot pickle 'weakref.ReferenceType' object". A message's source carries a live link to its
+adapter (`_transport_adapter_ref`), and `_aq_hold_inbound` (`engine-fixes-patch.mjs`, hold-inbound-during-restart) only left out
+the raw message. It now uses the in-flight journal's `_aq_event_blob`, which leaves out whatever cannot be written down; the
+message's own link is not touched, and the next engine pins its own. One copy fits v0.22.5 and v0.23.3. Checked with the engine's
+own classes (0.22.5, a temp home): old code lost, new code kept and handled once by the next adapter.
+Test: `scripts/engine-held-live-links-patch.test.mjs`.

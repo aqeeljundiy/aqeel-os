@@ -26,7 +26,12 @@ const SECTIONS = [
     { id: 'profiles', label: 'All agents', mod: () => import('./pages/agents.js') },
     { id: 'memory', label: 'Memory', mod: () => import('./pages/memory.js') },
     { id: 'files', label: 'Files', mod: () => import('./pages/files.js') }] },
-  { id: 'code', label: 'Code', ic: 'website', mod: () => import('./pages/code.js') },
+  // Code is one part of this app since 28 Dec 2026 (owner: "should be the same app"): its projects and chats, what is published, its settings
+  { id: 'code', label: 'Code', ic: 'website', pages: [
+    { id: 'build', label: 'Build', mod: () => import('./pages/code.js') },
+    { id: 'live', label: 'Live', mod: () => import('./pages/code-live.js') },
+    { id: 'apps', label: 'All apps', mod: () => import('./pages/code-live.js') },
+    { id: 'settings', label: 'Settings', mod: () => import('./pages/code-settings.js') }] },
   { id: 'automations', label: 'Automations', ic: 'bolt', tab: 3, pages: [
     { id: 'schedules', label: 'Schedules', mod: () => import('./pages/schedules.js') },
     { id: 'webhooks', label: 'Webhooks', mod: () => import('./pages/webhooks.js') },
@@ -65,7 +70,7 @@ const SECTIONS = [
 const HELP = { id: 'help', label: 'Help', ic: 'note', mod: () => import('./pages/help.js') };
 const ALL_SECS = [...SECTIONS, HELP];
 // pages that moved keep their old addresses (core.js ROUTE_MOVED)
-const MOVED = { 'automations/channels': 'channels/channels', 'automations/pairing': 'channels/channels', 'system/status': 'system/health', 'system/host': 'box/overview', 'abilities/memory': 'agents/memory', 'abilities/files': 'agents/files', 'models/keys': 'system/keys', 'system/guide': 'help', 'abilities/accounts': 'abilities/logins', 'models/models': 'models', 'abilities/connections': 'abilities/logins' };
+const MOVED = { 'automations/channels': 'channels/channels', 'automations/pairing': 'channels/channels', 'system/status': 'system/health', 'system/host': 'box/overview', 'abilities/memory': 'agents/memory', 'abilities/files': 'agents/files', 'models/keys': 'system/keys', 'system/guide': 'help', 'abilities/accounts': 'abilities/logins', 'models/models': 'models', 'abilities/connections': 'abilities/logins', 'code/code': 'code/build/from' };
 
 A.sections = () => SECTIONS.map(s => ({ ...s, pages: s.pages ? s.pages.filter(p => A.can(s.id + '/' + p.id)) : null })).filter(s => (s.pages ? s.pages.length : A.can(s.id)));
 // what a person may open (people.js applyRole): admins everything; a member by their level on each agent
@@ -78,7 +83,7 @@ A.can = key => {
   const caps = m.caps || [], lv = Object.values(m.agents || {}), edits = lv.some(l => l === 'edit' || l === 'owner'), owns = lv.includes('owner');
   const has = c => caps.includes(c) || owns && ['schedules', 'skills', 'mcp'].includes(c);
   const rule = {
-    chat: true, code: true, help: true,
+    chat: true, help: true, 'code/build': true, 'code/live': true, 'code/settings': true,   // every app of everybody (code/apps) is for admins
     'agents/profiles': has('create') || edits, 'agents/memory': owns, 'agents/files': true,
     'automations/schedules': has('schedules'), 'automations/webhooks': edits,
     'channels/channels': edits,
@@ -348,6 +353,8 @@ function swapPage(page, dir, still, onClear) {
 
 // ---------- render the current page ----------
 const cur = { r: null, leave: null, n: 0 };
+// pages with a list on the left and one open thing beside it: Chat and Code's Build, not their "manage" page or a project's own page
+const wide = r => (r.sec.id === 'chat' ? r.arg[0] !== 'manage' : r.key === 'code/build' && r.arg[0] !== 'manage' && r.arg[1] !== 'project');
 // every visit draws in a page element of its own. Pages listen on the element they are given; on one element kept for good, the
 // second visit listened twice and one press acted twice: a switch in Settings changed two agents, Run Again started two runs
 // (audit, 25 Dec 2026). What an earlier page still draws after you left it now lands in its own, removed element.
@@ -359,7 +366,8 @@ async function render() {
   // round 7 (owner, 21 Dec 2026: pressing a chat replayed the whole page from the bottom): moving from one chat to another
   // keeps the list where it was and does not animate the page; on a phone, opening a chat pushes in from the right and
   // going back slides the other way. Other page changes fade.
-  const chatHop = !!prev && prev.sec.id === 'chat' && r.sec.id === 'chat' && prev.arg[0] !== 'manage' && r.arg[0] !== 'manage';
+  // Code's Build page is laid out as Chat is: from one of its chats to another is the same hop
+  const chatHop = !!prev && prev.key === r.key && wide(prev) && wide(r);
   const hopDir = chatHop && phone() ? (!prev.arg[0] && r.arg[0] ? 'fwd' : prev.arg[0] && !r.arg[0] ? 'back' : '') : '';
   A._cxKeep = chatHop ? $('#cx-rows')?.scrollTop ?? null : null;
   // a hop keeps the chat layout on: the old chat's leave leaves cx-on, and the top bar is not cleared, so no frame paints
@@ -377,7 +385,7 @@ async function render() {
   const swapNow = () => {
     if (!r.alive()) return;
     page = freshPage(page);
-    document.documentElement.classList.toggle('full', r.sec.id === 'chat' || (r.sec.id === 'help'));
+    document.documentElement.classList.toggle('full', r.sec.id === 'chat' || r.sec.id === 'help' || wide(r));
     if (!chatHop) { A.bar(''); A.crumb(); }
     const undo = A._afterClear; A._afterClear = null; if (undo) undo();
   };
@@ -405,7 +413,7 @@ async function render() {
   // faded out to a blank page, then the new one faded in a second time, and the browser's page transition drew over the
   // sidebar. Now the old page holds still until the new one is ready (at most 300 ms), then one 150 ms crossfade. Only the
   // phone's push into and out of a chat keeps its slide. Full-screen pages (chat, help) change layout, so they swap at once.
-  const full = p => p && (p.sec.id === 'chat' || p.sec.id === 'help');
+  const full = p => p && (p.sec.id === 'chat' || p.sec.id === 'help' || wide(p));
   const held = calm && !chatHop && !full(prev) && !full(r) ? holdPage(page) : null;
   cur.soft = true;
   if (soft) { await swapPage(page, hopDir, () => cur.n === n, swapNow); if (!r.alive()) return; }
@@ -643,10 +651,13 @@ $('#menu-btn').addEventListener('click', openMenuSheet);
 
 // keys: Ctrl K search, Ctrl B folds the menu to a rail, Ctrl 1 to 9 opens a section, Ctrl / lists them (board Search and Commands)
 const SHORTCUTS = [['Search and commands', 'Ctrl K'], ['Fold the menu', 'Ctrl B'], ['Open a section', 'Ctrl 1 to 9'], ['Send', 'Enter'], ['New line', 'Shift Enter'], ['Close or stop', 'Esc'], ['Slash commands', '/'], ['This list', 'Ctrl /']];
+// what only works in Code, listed below the rest while you are there
+const CODE_KEYS = [['New chat', 'Alt N'], ['Go to the message box', 'Ctrl L'], ['Name a file', '@'], ['Earlier messages', 'Up Down'], ['Change when Code asks', 'Shift Tab'], ['Open a tab of the side panel', 'Alt 1 to 5'], ['Search in the files', 'Ctrl Shift F'], ['Show or hide the terminal', 'Ctrl `'], ['Save the open file', 'Ctrl S'], ['Find in the open file', 'Ctrl F'], ['Go to a line', 'Ctrl G']];
 A.shortcuts = () => {
+  const row = ([l, k]) => `<div><span>${esc(l)}</span><kbd>${esc(k)}</kbd></div>`;
   const scrim = document.createElement('div'); scrim.className = 'scrim top';
   const box = document.createElement('div'); box.className = 'dialog'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Keyboard shortcuts');
-  box.innerHTML = `<div class="dialog-top"><h3>Keyboard shortcuts</h3><button class="icbtn" type="button" data-no aria-label="Close">${icon('x')}</button></div><div class="keylist">${SHORTCUTS.map(([l, k]) => `<div><span>${esc(l)}</span><kbd>${esc(k)}</kbd></div>`).join('')}</div>`;
+  box.innerHTML = `<div class="dialog-top"><h3>Keyboard shortcuts</h3><button class="icbtn" type="button" data-no aria-label="Close">${icon('x')}</button></div><div class="keylist">${SHORTCUTS.map(row).join('')}${cur.r?.key === 'code/build' ? `<h4>In Code</h4>${CODE_KEYS.map(row).join('')}` : ''}</div>`;
   const end = () => { scrim.remove(); box.remove(); removeEventListener('keydown', key, true); };
   const key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(); } };
   addEventListener('keydown', key, true); scrim.addEventListener('click', end);

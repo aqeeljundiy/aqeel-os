@@ -40,7 +40,7 @@ test('a new agent picks its model in our own picker with logos, never a native s
 });
 
 test('Code: the repository row shows GitHub\'s logo before its name', () => {
-  const s = src('pages/code.js');
+  const s = src('pages/code-live.js');
   assert.match(s, /<dt>Repository<\/dt><dd class="cd-lv">\$\{brandLogo\(a\.repo, 16, 'link'\)\}<span>/);
   assert.match(src('pages/code.css'), /\.cd-kv dd\.cd-lv \{ display: inline-flex; align-items: center; gap: 8px; \}/);
 });

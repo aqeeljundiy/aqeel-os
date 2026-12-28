@@ -245,6 +245,6 @@ async function checkNow(){showWin();const v=app.getVersion(),want=await wanted()
  if(!want||!newer(want,v))return say(appName()+' '+v+' is the newest version');
  if(ready?.version===want)return askUpdate();
  asap=true;void checkAppUpdate();return say(appName()+' '+want+' is downloading','You can keep working. It asks to restart when it is ready.')}
-app.whenReady().then(()=>{const u=memo();if(u.version&&!newer(u.version,app.getVersion())){addr.saveSettings(SETTINGS,{update:undefined});try{upd.clear(UPDATES)}catch(e){console.warn('app update: the old files stay:',e.message)}}
+app.whenReady().then(()=>{const u=memo();if(u.version&&!newer(u.version,app.getVersion()))void upd.tidy({dir:UPDATES,still:()=>memo().version===u.version,done:()=>addr.saveSettings(SETTINGS,{update:undefined})}).then(why=>why&&console.warn('app update: the old files stay until the next start:',why));
  session.defaultSession.on('will-download',countDownload);setInterval(()=>lookForAMoment().catch(e=>console.warn('app update:',e.message)),T.look)});
 app.whenReady().then(()=>{setTimeout(checkAppUpdate,T.first);setInterval(checkAppUpdate,T.every)});

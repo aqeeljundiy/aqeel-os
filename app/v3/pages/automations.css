@@ -389,7 +389,6 @@
 .au-sw > .two { flex: 1; min-width: 0; }
 .au-row > .au-sw { flex: 1; min-width: 0; }
 .au-show .chev { width: 14px; height: 14px; color: var(--ink3); }
-.pop.au-times { max-height: min(480px, 80dvh); }
 #rr-cmds .au-code { margin-top: 8px; }
 .au-form .au-pick:disabled { color: var(--ink2); background: var(--sunk); }
 .au-form .au-pick:disabled .ic { display: none; }
@@ -433,7 +432,6 @@ a.au-card-t:focus-visible::after { outline: 2px solid var(--blue); outline-offse
 @media (max-width: 640px) {
   .au-draft { min-height: 52px; padding-left: 16px; font-size: 14px; }
   .au-show { height: 44px; font-size: 14px; }
-  .pop.as-sheet.au-times { max-height: 88dvh; }
   .au-col > .au-form-foot { padding: 0; }
   .au-col > .au-form-foot .btn { flex: 1; justify-content: center; height: 44px; }
   .au-rule-tbl tbody td { height: 60px; }

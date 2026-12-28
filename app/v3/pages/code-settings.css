@@ -1,0 +1,67 @@
+/* What Code's settings, their windows, and Code's parts of Usage, Skills and Schedules add (cs-*). The rows, windows and fields are
+   the ones of Code (code.css) and of the page they stand on. */
+
+.cs-on { width: 16px; height: 16px; color: var(--blue); flex: none; }
+
+/* the windows: the list or the form scrolls, the title and the buttons stay */
+.cs-win { left: 50%; top: 50%; max-height: calc(100dvh - 32px); }
+.cs-win > h3 { font-weight: 600; } .cs-win > p { margin: 0; }
+.cs-win > .cn-list + .cn-list, .cs-win > .cn-list + .cn-inv { margin-top: 4px; }
+.cs-win > .cn-col2, .cs-win > .field, .cs-win > .cn-code2, .cs-win > .cs-scroll:not(.cn-list) { margin-top: 8px; }
+.cs-win > .cn-list { flex: none; }
+.cs-win > .cs-scroll { flex: 0 1 auto; min-height: 0; max-height: min(520px, 60dvh); overflow-y: auto; overscroll-behavior: contain; }
+/* the ring of a field needs room inside the part that scrolls */
+.cs-win > .cs-scroll:not(.cn-list) { margin-left: -4px; margin-right: -4px; padding: 1px 4px 4px; }
+.cs-win .cn-r .two small { white-space: normal; overflow-wrap: anywhere; }
+.cs-win .cn-r .two > span { overflow-wrap: anywhere; }
+.cs-go { display: flex; flex: 1; min-width: 0; min-height: 40px; align-items: center; text-align: left; border-radius: var(--r-btn); }
+.cs-go .two { width: 100%; }
+@media (hover: hover) { .cn-r:has(.cs-go:hover) { background: var(--sunk); } .cs-choice:hover { background: var(--sunk); } }
+.cs-choice { width: 100%; text-align: left; } .cs-choice > .ic { width: 16px; height: 16px; color: var(--blue); flex: none; }
+.cs-win .cn-mid { padding: 24px 16px; }
+.cs-win .cs-start { align-self: flex-start; }
+.cs-pre { margin: 0; padding: 12px; max-height: min(400px, 50dvh); overflow: auto; border-radius: var(--r-btn); background: var(--sunk); font: 13px/20px var(--mono, ui-monospace, Consolas, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cs-write textarea { min-height: 200px; max-height: 50dvh; line-height: 20px; resize: vertical; }
+.cs-keys { display: flex; flex-direction: column; gap: 8px; } .cs-keys:empty { display: none; }
+.cs-key { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; gap: 8px; align-items: center; } .cs-key .input { min-width: 0; }
+.cs-h4 { margin: 16px 0 8px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--ink2); }
+.cs-win .cs-ok { margin: 12px 0 0; font-size: 13px; color: var(--ink2); }
+@media (max-width: 640px) {
+  .cs-win .cn-sel, .cs-win .input:not(textarea) { min-height: 44px; }
+  .cs-key { grid-template-columns: minmax(0, 1fr) 40px; } .cs-key .input:nth-child(2) { grid-row: 2; } .cs-key .icbtn { grid-row: 1; grid-column: 2; }
+  .cs-win .dialog-acts { flex-wrap: wrap; } .cs-win .dialog-acts > .btn { flex: 1 1 auto; justify-content: center; }
+}
+
+/* Code's parts at the end of Usage, Skills and Schedules ("On your computers"): the cards and tables are the page's own */
+/* only when the part under it has nothing, and not while it still loads */
+.cs-none-yet { display: none; } .cs-none-yet:has(+ .cs-part[hidden]) { display: block; animation: cs-late .2s 2s both; } @keyframes cs-late { from { opacity: 0; } }
+.cs-part { margin-top: 24px; } .cs-part[hidden] { display: none; }
+.cs-part > .nd-t { margin-bottom: 12px; }
+.cs-part > .card + .card, .cs-part > .card + .pre-card, .cs-part > .pre-card + .card { margin-top: 16px; }
+.cs-part .sy-toolrow { margin-bottom: 12px; }
+.cs-part .cs-ic { width: 32px; height: 32px; }
+.cs-part .rows > .r > .two small, .cs-part .sk-tbl .two small { white-space: normal; }
+.cs-say { margin: 0 0 16px; max-width: 72ch; font-size: 13px; line-height: 20px; color: var(--ink2); }
+.cs-none { margin: 0; padding: 16px; font-size: 13px; line-height: 20px; color: var(--ink3); }
+.cs-part .cs-tools { padding-bottom: 12px; } .cs-more { display: flex; justify-content: center; padding: 8px 16px; border-top: 1px solid var(--line); }
+.cs-part tr.au-sr[data-cp], .cs-part tr.click { cursor: pointer; }
+.cs-plan { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px 24px; align-items: center; padding: 16px; border-top: 1px solid var(--line); }
+.cs-plan:first-child { border-top: 0; } .cs-plan .meter-top span:first-child { white-space: normal; }
+.cs-plan-h { display: flex; align-items: center; gap: 12px; min-width: 0; } .cs-plan-h .two { min-width: 0; } .cs-plan-h .two > * { overflow-wrap: anywhere; }
+/* in the panels of these parts */
+.cs-stack { display: flex; flex-direction: column; gap: 16px; }
+.cs-stack > [data-busy]:empty, .cs-stack > [data-t]:empty { display: none; } .cs-stack .note { margin: 0; }
+.cs-swrow { display: flex; align-items: center; gap: 12px; } .cs-swrow .two { flex: 1; min-width: 0; } .cs-swrow .two small { white-space: normal; }
+.cs-path { font: 12px/18px var(--mono, ui-monospace, Consolas, monospace); overflow-wrap: anywhere; }
+.cs-md { padding: 12px; border-radius: var(--r-btn); background: var(--sunk); overflow-wrap: anywhere; } .cs-md pre { white-space: pre-wrap; }
+.cs-edit { min-height: 280px; font: 12px/1.6 var(--mono, ui-monospace, Consolas, monospace); }
+.cs-hint { margin: 0; font-size: 12px; line-height: 18px; color: var(--ink3); } .cs-hint:empty { display: none; }
+.cs-stack .cs-h4 { margin: 0; }
+.cs-price { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.cs-price legend { display: flex; align-items: center; gap: 8px; padding: 0 0 8px; font-size: 13px; font-weight: 500; }
+.cs-price label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; color: var(--ink3); } .cs-price .input { width: 100%; min-width: 0; }
+@media (max-width: 640px) {
+  .cs-plan { grid-template-columns: minmax(0, 1fr); }
+  .cs-part .card-head > .btn, .cs-part .card-foot > .btn { min-height: 44px; }
+  .cs-price .input { height: 44px; }
+}
