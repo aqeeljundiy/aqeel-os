@@ -19,6 +19,7 @@ const projectOf=p=>({id:S(p.id,80),name:S(p.name,80),path:S(p.path,400),at:+p.at
 export function createCodeWork({DATA,code}){
  const DIR=path.join(DATA,'code-work'),file=k=>path.join(DIR,k+'.json'),chatFile=(k,c)=>path.join(DIR,k,c+'.json');
  const empty=()=>({at:0,os:'',projects:[],marks:{},waiting:[]});
+ const on=k=>code.on?code.on(k):Date.now()-code.seen(k)<HERE;
  const mem=new Map();   // computer → its file, read once
  const read=async k=>{if(!mem.has(k))mem.set(k,readStore(file(k),empty()).then(d=>({...empty(),...d})));return mem.get(k)};
  const save=async(k,fn)=>{const d=await read(k),out=await fn(d);await mkdir(DIR,{recursive:true});await saveStore(file(k),d,{pretty:0,mode:0o600});return out};
@@ -38,7 +39,7 @@ export function createCodeWork({DATA,code}){
 
  // ---- one request of the person's page, answered by their computer
  const asks=new Map();
- function relay(k,name,{route,body}){if(Date.now()-code.seen(k)>HERE)return Promise.reject(bad(name+' is off, or aqeelOS Code is not open on it.',503));
+ function relay(k,name,{route,body}){if(!on(k))return Promise.reject(bad(name+' is off, or aqeelOS Code is not open on it.',503));
   const id='w'+randomBytes(9).toString('hex');return new Promise((res,rej)=>{const t=setTimeout(()=>{if(asks.delete(id))rej(bad(name+' did not answer in time.',504))},60e3);t.unref?.();
    asks.set(id,{dev:k,res:r=>{clearTimeout(t);res(r)}});
    if(!code.push(k,{id,kind:'api',route:S(route,2000),...(body===undefined?{}:{body})},()=>asks.has(id))){asks.delete(id);clearTimeout(t);rej(bad(name+' is not connected right now.',503))}})}
@@ -47,7 +48,7 @@ export function createCodeWork({DATA,code}){
  // ---- the person's side
  const mine=async user=>(await code.own(user)).filter(d=>!d.box);
  const one=async(user,id)=>{const d=(await mine(user)).find(x=>x.id===String(id||''));if(!d)throw bad('That computer was not found.',404);return d};
- async function overview(user){const out=[];for(const d of await mine(user)){const w=await read(d.key);out.push({id:d.id,name:d.name,os:w.os||'',on:Date.now()-code.seen(d.key)<HERE,last:Math.max(d.last||0,code.seen(d.key)),at:w.at,off:Boolean(w.off),version:d.report?.version||'',projects:w.projects,waiting:w.waiting})}return {computers:out}}
+ async function overview(user){const out=[];for(const d of await mine(user)){const w=await read(d.key);out.push({id:d.id,name:d.name,os:w.os||'',on:on(d.key),last:Math.max(d.last||0,code.seen(d.key)),at:w.at,off:Boolean(w.off),version:d.report?.version||'',projects:w.projects,waiting:w.waiting})}return {computers:out}}
  async function chat(user,id,chatId){const d=await one(user,id);if(!ID.test(chatId))throw bad('That chat was not found.',404);const w=await read(d.key),c=await readStore(chatFile(d.key,chatId),null);if(!c&&!w.projects.some(p=>p.chats.some(x=>x.id===chatId)))throw bad('That chat was not found.',404);
   return {...(c||{id:chatId,messages:[],missing:true}),waiting:w.waiting.filter(x=>x.chatId===chatId)}}
  async function wait(user,id,b){const d=await one(user,id),prompt=S(b.prompt,12000).trim();if(!prompt)throw bad('Write what Code should do.');if(!ID.test(b.projectId))throw bad('Choose a project.');

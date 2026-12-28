@@ -176,7 +176,7 @@ export function createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefa
    if(p==='/ui/code/run-usage'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,16384))}catch{}await code.addRun(dev,b);return send(res,200,{ok:true}),true}
    if(p==='/ui/code/update'){const u=await code.update();res.writeHead(200,{'content-type':'application/zip','content-length':u.zip.length,'x-code-version':u.version,'cache-control':'no-store'});return res.end(u.zip),true}
    // the long-poll for browser jobs (computer_browser); the box's copy has no browser jobs to run for a person
-   if(p==='/ui/code/poll'&&req.method==='POST'){await readBody(req,262144).catch(()=>'');let gone=false;res.once('close',()=>{gone=true});const job=await code.poll(dev);if(gone||res.destroyed){code.requeue(dev,job);return true}return send(res,200,{job}),true}
+   if(p==='/ui/code/poll'&&req.method==='POST'){await readBody(req,262144).catch(()=>'');let gone=false;res.once('close',()=>{gone=true;if(!res.writableEnded)code.left(dev)});const job=await code.poll(dev);if(gone||res.destroyed){code.requeue(dev,job);return true}return send(res,200,{job}),true}
    // Code from any browser: this computer's copy of its projects and chats, and its answers to the person's page
    if(p.startsWith('/ui/code/work/'))return await code.work.device(req,res,p,dev,{readBody,send})||(send(res,404,{error:'Not found'}),true);
    if(p==='/ui/code/bridge-done'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,4e6))}catch{}return send(res,200,{ok:codeBridge.done(dev,b)}),true}

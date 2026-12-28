@@ -41,8 +41,12 @@ export const C = {
   async blob(pc, route) { const x = await this.api(pc, route, undefined, { raw: true }); if (!x.bytes) throw fail(500, 'That is not a file'); return URL.createObjectURL(new Blob([x.bytes], { type: x.type || 'application/octet-stream' })); },
   // one chat with its messages: from the computer while it is on, else the copy aqeelOS keeps
   async chat(pc, projectId, chatId, max = 400) {
-    if (pc.on) { try { return await this.api(pc, `/chat?projectId=${projectId}&chatId=${chatId}&max=${max}`); } catch (e) { if (pc.here || e.status === 404 || e.status === 400) throw e; } }
-    return { ...(await A.ui('/code/work/chat', { q: { pc: pc.id, chat: chatId } })), copy: true };
+    const copy = async () => ({ ...(await A.ui('/code/work/chat', { q: { pc: pc.id, chat: chatId } })), copy: true });
+    if (!pc.on) return copy();
+    const ask = this.api(pc, `/chat?projectId=${projectId}&chatId=${chatId}&max=${max}`); if (pc.here) return ask;
+    // a computer that is slow to answer, or that just went off: the kept copy shows after 4 s, so nobody waits for it
+    const x = await Promise.race([ask.catch(e => { if (e.status === 404 || e.status === 400) throw e; return null; }), new Promise(r => setTimeout(r, 4000))]);
+    return x || copy().then(c => (c.missing ? ask : c));
   },
   // a message for a computer that is off: it waits in aqeelOS and starts when the computer is on again
   wait(pc, m) { return A.ui('/code/work/wait', { body: { pc: pc.id, ...m } }).then(x => { pc.waiting = [...(pc.waiting || []), x]; changed(); return x; }); },
@@ -89,7 +93,7 @@ function direct(route, body, { signal, raw, ms = 180000 } = {}) {
   });
 }
 async function relay(pc, route, body, { signal } = {}) {
-  const r = await A.ui('/code/work/ask', { body: { pc: pc.id, route, ...(body === undefined ? {} : { body }) }, signal, raw: true }).catch(e => { let m = e.message; try { m = JSON.parse(m).error || m; } catch (x) { /* plain words */ } throw fail(e.status || 0, m); });
+  const r = await A.ui('/code/work/ask', { body: { pc: pc.id, route, ...(body === undefined ? {} : { body }) }, signal, raw: true }).catch(e => { let m = e.message; try { m = JSON.parse(m).error || m; } catch (x) { /* plain words */ } if (e.status === 503 || e.status === 504) refresh(true); throw fail(e.status || 0, m); });
   const type = r.headers.get('x-code-type');
   return type ? { bytes: await r.arrayBuffer(), type, seq: Number(r.headers.get('x-frame-seq')) || 0, name: r.headers.get('content-disposition') || '' } : { json: await r.json() };
 }

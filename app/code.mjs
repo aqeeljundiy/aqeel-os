@@ -52,6 +52,11 @@ export function createCode({DATA,SRC,PUBLIC_URL,ROOT}){
   const e={user:dev.user,name:dev.name,box:!!dev.box,seen:Date.now(),queue:cur?.queue||[]};live.set(k,e);
   if(e.queue.length)return Promise.resolve(e.queue.shift());
   return new Promise(r=>{const t=setTimeout(()=>{e.wake=null;r(null)},25000);e.wake=j=>{clearTimeout(t);e.wake=null;r(j)}})}
+ /* Its long-poll dropped without an answer: the app was closed or the internet went. It asks again within seconds when
+    it is still there, so after a few it counts as off (on()), instead of after the 75 s without a sign of life. */
+ const LEFT=8000;
+ function left(dev){const e=live.get(dev.key);if(!e?.wake)return;e.left=Date.now();e.wake(null)}
+ const on=key=>{const e=live.get(key);return Boolean(e&&Date.now()-e.seen<75e3&&!(e.left&&Date.now()-e.left>LEFT))};
  // a job handed to a long-poll whose connection had already dropped goes back to the front (or to the poll waiting now)
  function requeue(dev,job){const e=live.get(dev.key);if(!e||!job||!jobs.has(job.id)&&!pushed.get(job.id)?.())return;if(e.wake)e.wake(job);else e.queue.unshift(job)}
  /* A job for one computer's Code by its key, from another module (the code bridge, app/code-bridge.mjs, 25 Oct 2026):
@@ -104,5 +109,5 @@ export function createCode({DATA,SRC,PUBLIC_URL,ROOT}){
  async function report(dev,r){await load();const e=Object.entries(db.devices).find(([h])=>h.slice(0,16)===dev.key);if(!e)return;e[1].report={at:Date.now(),github:(Array.isArray(r.github)?r.github:[]).slice(0,10).map(a=>({user:String(a.user||'').slice(0,60),active:Boolean(a.active)})),mcp:(Array.isArray(r.mcp)?r.mcp:[]).slice(0,40).map(m=>String(m).slice(0,60)),version:String(r.version||'').slice(0,40)};await save()}
  async function allDevices(){await load();return Object.entries(db.devices).map(([h,d])=>({id:h.slice(0,12),name:d.name,user:d.user,last:d.last,report:d.report||null}))}
  // the projects and chats of people's computers, from any browser (28 Dec 2026)
- const work=createCodeWork({DATA,code:{own,allKeys,seen,push}});
- return {work,report,allDevices,addRun,runs,computerOf,browse,push,seen,usedToday,addUsage,pair,markBox,who,devices,unpair,version,update,download,poll,requeue,done}}
+ const work=createCodeWork({DATA,code:{own,allKeys,seen,push,on}});
+ return {work,report,allDevices,addRun,runs,computerOf,browse,push,seen,left,usedToday,addUsage,pair,markBox,who,devices,unpair,version,update,download,poll,requeue,done}}

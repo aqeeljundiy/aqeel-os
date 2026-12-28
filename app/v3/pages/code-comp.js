@@ -27,7 +27,8 @@ export function codeComposer(A, o) {
   const own = () => store.get(useKey(), {}) || {};
   const setOwn = v => { store.set(useKey(), { ...own(), ...v }); draw(); };
   const agents = () => { const a = store.get('aq3-cn-agents:' + W().p.id, null); const l = Array.isArray(a) ? a : [W().p.settings?.agent].filter(Boolean); return l.filter(x => A.ids[x]).slice(0, 6); };
-  const list = () => known(W().pc, agents()[0] || '');
+  // a computer that is off and was never read on this device: the model the last answer used, else its usual one
+  const list = () => { const l = known(W().pc, agents()[0] || ''); if (l.length || W().pc.on) return l; const x = o.last(), p = x?.provider && !x.compare && !x.team ? x.provider : 'aqeelos', id = p === x?.provider && x.model !== 'default' ? x.model || '' : ''; return [{ provider: p, harness: p, id, name: id.split('::').pop() || 'Its usual model', efforts: [], defaultEffort: '', isDefault: true, off: '' }]; };
   const choice = () => {
     const l = list(), s = W().p.settings || {}, last = o.last();
     for (const c of [own().model != null ? own() : null, last?.provider && !last.compare && !last.team ? { provider: last.provider, model: last.model === 'default' ? '' : last.model || '', effort: last.effort } : null, s.provider ? { provider: s.provider, model: s.model || '' } : null, store.get('aq3-cn-last', null)]) { const m = find(l, c); if (m && !m.off) return { m, effort: effortsOf(m).includes(c.effort ?? '\0') ? c.effort : store.get('aq3-cn-effort:' + m.provider + ':' + m.id, startEffort(m)) }; }
@@ -37,7 +38,7 @@ export function codeComposer(A, o) {
   const multi = () => own().multi || 'single';
   const other = (skip = []) => { const l = canTeam(list()), used = new Set(skip.map(m => m.provider)); return l.find(m => !used.has(m.provider)) || l.find(m => !skip.includes(m)) || null; };
   // the models of a comparison or a team: the picked ones that still exist, else a sensible start
-  const crew = () => { const l = canTeam(list()), c = choice().m, first = c && c.provider !== 'aqeelos' ? c : l[0]; const saved = (own().crew || []).map(x => find(l, x)).filter(Boolean); return saved.length >= 2 ? saved : [first, other([first])].filter(Boolean); };
+  const crew = () => { const l = canTeam(list()), c = choice().m, first = c && c.provider !== 'aqeelos' ? c : l[0]; const saved = (own().crew || []).map(x => find(l, x)).filter(Boolean); return saved.length >= 2 ? saved : first ? [first, other([first])].filter(Boolean) : []; };
   const asked = m => ({ provider: m.provider, model: m.id, effort: store.get('aq3-cn-effort:' + m.provider + ':' + m.id, startEffort(m)) });
 
   // ---------- drawing ----------

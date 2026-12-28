@@ -25,7 +25,9 @@ export const slug = s => String(s || '').toLowerCase().normalize('NFKD').replace
 const HARNESS = { claude: 'claude', codex: 'openai', gemini: 'gemini' };
 export const modelLogo = (m, size = 16) => brandLogo([m?.name || '', String(m?.id || '').split('::').pop(), HARNESS[m?.harness] || ''].filter(Boolean), size, 'cpu');
 // "Claude Opus 5.6 · Claude" is the engine's own way to say it; people read "Opus 5.6"
-export const modelName = n => String(n || '').replace(/ · New\b/, '').replace(/ · .*$/, '').replace(/^Claude (?=\w)/, '').replace(/^Default \((.+)\)$/, '$1').trim() || 'Default model';
+export const modelName = n => String(n || '').replace(/ · New\b/, '').replace(/ · .*$/, '').replace(/^Claude (?=\w)/, '').replace(/^Default \((.+)\)$/, '$1')
+  // a raw id (an answer from a computer that is off now): claude-opus-5-6 reads Opus 5.6
+  .replace(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/, (x, a, b, c) => a[0].toUpperCase() + a.slice(1) + ' ' + b + (c ? '.' + c : '')).trim() || 'Default model';
 export const EFFORT = { none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra' };
 
 // ---------- when Code asks (the computer's own four permission modes) ----------
