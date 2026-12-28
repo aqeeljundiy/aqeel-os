@@ -9,13 +9,14 @@ const [oldOne,newOne,V]=process.argv.slice(2).map((a,i)=>i<2?path.resolve(a):a),
 const say=m=>console.log('['+Math.round((Date.now()-t0)/1000)+'s] '+m),seen=[];let quiet=false,sent=0,refused=0;
 const until=async(what,f,s)=>{for(const end=Date.now()+s*1000;;){const v=await f();if(v)return v;if(Date.now()>end)throw Error('waited '+s+' s for '+what);await wait(1000)}};
 
-// the stand-in aqeelOS: the version and the download only for a signed-in window (a cookie), and the download is elsewhere, as on GitHub
+// the stand-in aqeelOS: the version and the download only for a signed-in window (a cookie), and the download is elsewhere, as on GitHub.
+// A real one gives a download without Electron in its name to a browser, and that can be another app (app/named-app.mjs)
 const srv=http.createServer((q,r)=>{const p=new URL(q.url,'http://x').pathname,mine=/sid=1/.test(q.headers.cookie||''),js=(o,c=200)=>{r.writeHead(c,{'content-type':'application/json'});r.end(JSON.stringify(o))};
  if(p==='/'){seen.push(/aqeelos[\w-]*\/(\d+\.\d+\.\d+)/i.exec(q.headers['user-agent']||'')?.[1]||'?');r.writeHead(200,{'content-type':'text/html','set-cookie':'sid=1; Path=/; HttpOnly'});
   return r.end('<!doctype html><title>aqeelOS</title><script>let ok=false;window.aqQuiet=()=>ok;setInterval(()=>fetch("/quiet").then(r=>r.json()).then(j=>{ok=j.quiet}),500)</script>')}
  if(p==='/quiet')return js({quiet});if(p==='/install-ping')return js({id:'e2e'});
  if(p==='/ui/code/app-version')return mine?js({mac:V,windows:V}):js({},401);
- if(/^\/ui\/code\/download\/(mac|windows)$/.test(p)){if(!mine){refused++;return js({},401)}r.writeHead(302,{location:'/file'});return r.end()}
+ if(/^\/ui\/code\/download\/(mac|windows)$/.test(p)){if(!mine||!/\bElectron\//.test(q.headers['user-agent']||'')){refused++;return js({},401)}r.writeHead(302,{location:'/file'});return r.end()}
  if(p==='/file'){r.writeHead(200,{'content-type':'application/octet-stream','content-length':statSync(newOne).size});return createReadStream(newOne).on('end',()=>sent++).pipe(r)}
  js({},404)});
 await new Promise(r=>srv.listen(0,'127.0.0.1',r));

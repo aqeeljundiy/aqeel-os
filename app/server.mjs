@@ -86,7 +86,7 @@ import {createCodeAgents,safeRel} from './code-agents.mjs';import {createCodeAge
 import {createCodeBridge} from './code-bridge.mjs';
 import {createCodeOnline} from './code-online.mjs';
 import {createTeamFolders} from './team-folders.mjs';
-import {createBrand} from './brand.mjs';
+import {createBrand} from './brand.mjs';import {createNamedApp,newerApp} from './named-app.mjs';
 import {createPwa} from './pwa.mjs';
 import {createAccountAuth} from './account-auth.mjs';   // first-run owner, forgot password, recovery code (7 Nov 2026)
 import {createBottlenecks,forPopup,memberCan,dropFinishedAlerts,issueOfAlert} from './bottlenecks.mjs';
@@ -202,7 +202,7 @@ if(process.argv[2]==='hash'){const salt=randomBytes(16);console.log('scrypt:'+sa
 if(!PW_HASH)console.log('UI_PASSWORD_HASH is not set: the owner password is the one saved in the app (a new install asks for it on first open).');
 
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.ico':'image/x-icon','.webmanifest':'application/manifest+json'};
-const security={'x-content-type-options':'nosniff','referrer-policy':'same-origin','permissions-policy':'camera=(), geolocation=()','content-security-policy':"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-src 'self' blob: "+N8N_URL+" http://127.0.0.1:4321 http://localhost:4321 https://"+CODE_HOST+" https://"+CODE_PREVIEW_HOST+"; frame-ancestors 'self' chrome-extension://jdfbikbihabglfkcckkmmfbmfdpifbgf; base-uri 'none'; form-action 'self'"};
+const security={'x-content-type-options':'nosniff','referrer-policy':'same-origin','permissions-policy':'camera=(), geolocation=()','content-security-policy':"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-src 'self' blob: "+N8N_URL+" http://127.0.0.1:4321 http://localhost:4321 http://127.0.0.1:4331 https://"+CODE_HOST+" https://"+CODE_PREVIEW_HOST+"; frame-ancestors 'self' chrome-extension://jdfbikbihabglfkcckkmmfbmfdpifbgf; base-uri 'none'; form-action 'self'"};
 
 /* ---------- sessions ---------- */
 const sign=v=>createHmac('sha256',SECRET).update(v).digest('base64url');
@@ -883,7 +883,8 @@ const brandMarks=async({custom}={})=>{const out=[],rd=f=>readFile(path.join(root
  if(!custom){const d=await rd('assets/aqeelos-mark-render.png');if(d)out.push({file:'assets/aqeelos-mark.svg',type:'image/png',data:d,bg:'#111827',note:'the orbit at 2048 px (code/scripts/make-icons.mjs), on its own #111827 tile'})}return out};
 // an install's logo as it is really used when no colours are set (P&P: green #83b271 on #111, as its favicon)
 const BRAND_LOOK={'ai.pixelandprofits.com':{colour:'#111111',accent:'#83b271'}}[(()=>{try{return new URL(env.PUBLIC_URL||'').hostname}catch{return ''}})()]||{};
-const brand=createBrand({DATA,contactFallback:OWNER_CONTACT,fallbackMarks:brandMarks,colourDefault:env.AQEELOS_BRAND_COLOUR||BRAND_LOOK.colour||'',accentDefault:env.AQEELOS_BRAND_ACCENT||BRAND_LOOK.accent||''});
+const namedApp=createNamedApp({DATA});
+const brand=createBrand({DATA,ownApp:namedApp.page,contactFallback:OWNER_CONTACT,fallbackMarks:brandMarks,colourDefault:env.AQEELOS_BRAND_COLOUR||BRAND_LOOK.colour||'',accentDefault:env.AQEELOS_BRAND_ACCENT||BRAND_LOOK.accent||''});
 const backups=createBackups({detach:LIVE_APP,DATA,HOME:homedir(),HERMES_HOME,tz:()=>tzNow,notify:(t,d)=>bottlenecks.event('backup',t,d+' Open System › Health to try again.',{topic:'backup'}).catch(()=>{}),solved:()=>bottlenecks.resolve('backup').catch(()=>{}),
  restored:(ok,text,detail)=>(ok?bottlenecks.resolve('restore').then(()=>bottlenecks.event('backup',text,detail,{info:true})):bottlenecks.event('backup',text,detail,{topic:'restore'})).catch(()=>{}),   // done: the bell; failed: Bottlenecks
  // a restore stops the agents and the engine's dashboard (it keeps the chats database and settings open too), and the
@@ -978,7 +979,6 @@ const DESKTOP_RELEASES=(env.DESKTOP_RELEASES||'https://github.com/aqeeljundiy/aq
 const localAppVersions=()=>readFile(path.join(DATA,'desktop','version.json'),'utf8').then(JSON.parse).catch(()=>({}));
 let appRelease={t:0,v:null};
 async function releaseAppVersions(){if(Date.now()-appRelease.t<36e5)return appRelease.v;appRelease.t=Date.now();try{const r=await fetch(DESKTOP_RELEASES+'/version.json',{signal:AbortSignal.timeout(15000)});if(r.ok)appRelease.v=await r.json()}catch{}return appRelease.v}
-const newerApp=(a,b)=>{if(!a)return false;if(!b)return true;const x=String(a).split('.').map(Number),y=String(b).split('.').map(Number);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)>(y[i]||0)}return false};
 // Plug and play settings (System › Teams, team-settings.mjs): the team policy, where owner alerts go, Pause alerts, test agents
 const teamSettings=createTeamSettings({DATA,HERMES_HOME,listAgents:()=>listAgents()});
 // GIT-2: the fixer ships through GitHub: its own git checkout, a branch per issue, a pull request (fixer-git.mjs); and the live app folder
@@ -2354,10 +2354,10 @@ const codeDeviceRoutes=createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,ag
 const channelsRoutes=createChannelsRoutes({ADDED_FILE,DASH,DASH_TOKEN,HERMES_HOME,NAMES,PERSON_HELP,approvePerson,attention:{get t(){return attention.t},set t(v){attention.t=v}},channelAttention,checkChannel,editAdded,envQueue,links,listAllProfiles,pairingDir,pausedLoad,pausedSave,personId,platCache,platformsCached,readBody,relay,restartGateway,samePerson,send,stopBridges,syncNotifyTool,users,waLinking,waMapping,waPrepOff});
 const healthRoutes=createHealthRoutes({agentGraph,agentMemory,agentName,chatHistory,cloudFixer,codeChanges,effView,escalations,health,issues,listAgents,listAllProfiles,memWatch,needCtx,ownerSend,questions,readBody,relay,resume,send,teamSettings,usage,users});
 const chatExtras=createChatExtras({LIVE,secretAsks,browserAsks,users,send,readBody,DASH:DASH.origin,TOKEN:DASH_TOKEN});
-const connectedRoutes=createConnectedRoutes({googleFold:()=>googleShares.fold(),DASH,DASH_TOKEN,HERMES_HOME,NAMES,PUBLIC_URL,backupModels,backups,engineUpd,gconnect,googleConnected,guard,kirimdev,kirimdevChanged,kirimdevSetup,listAgents,localAppVersions,mcpEdit,msconnect,newerApp,ownsAgent,priceCatalog,privateAddress,readBody,releaseAppVersions,secretLinks,selfRuns,send,slackc,srEligible,syncNotifyTool,teamGroups,teamSettings,tebar,users,whyOf,writeAgentContext});
+const connectedRoutes=createConnectedRoutes({googleFold:()=>googleShares.fold(),DASH,DASH_TOKEN,HERMES_HOME,NAMES,PUBLIC_URL,backupModels,backups,engineUpd,gconnect,googleConnected,guard,kirimdev,kirimdevChanged,kirimdevSetup,listAgents,localAppVersions,namedApp,mcpEdit,msconnect,newerApp,ownsAgent,priceCatalog,privateAddress,readBody,releaseAppVersions,secretLinks,selfRuns,send,slackc,srEligible,syncNotifyTool,teamGroups,teamSettings,tebar,users,whyOf,writeAgentContext});
 const systemRoutes=createSystemRoutes({accountsApi,addonBy,addons,agentAds,agentHealth,antigravity,appsOff,boxOps,brand,closeSolvedSignins,connectors,cookieAttrs,DATA,env,googleLabels,HERMES_HOME,links,listAllProfiles,makeCookie,makeLead,memNow,NAMES,optins,ownsAgent,platCache,PUBLIC_URL,pwa,readBody,readRaw,restartGateway,revokeSessions,security,send,SESSION_DAYS,setChannelOn,setGlabels:v=>{GLABELS=v},SSH_HOST,SSH_PORT,syncNotifyTool,sysEvents:()=>sysEvents,users,writeAgentContext,writeJsonAtomic});
 const abilitiesRoutes=createAbilitiesRoutes({agentReload,agentDefaults,channelIdentity,code,codeAgents,codeBridge,codeOnline,displayName,envOf,isTestAgent,listAgents,listAllProfiles,live,lockedAgent,lockTools,MCP_OAUTH_BASE,n8n,NAMES,readBody,restartGateway,send,sharing,slackClientChannels,slackQuiet,users});
-const instructionsRoutes=createInstructionsRoutes({accountsApi,backupModels,bottlenecks,cfgLimit,channelAttention,code,DATA,DESKTOP_RELEASES,displayName,help,instructions,listAgents,localAppVersions,n8n,NAMES,needsFor,newerApp,readBody,releaseAppVersions,security,send,signinsDue,teamFolders,users,versions});
+const instructionsRoutes=createInstructionsRoutes({accountsApi,backupModels,bottlenecks,cfgLimit,channelAttention,code,DATA,DESKTOP_RELEASES,displayName,help,instructions,listAgents,localAppVersions,namedApp,n8n,NAMES,needsFor,newerApp,readBody,releaseAppVersions,security,send,signinsDue,teamFolders,users,versions});
 const accessRoutes=createAccessRoutes({access,accessAsk,agentAccess,bottlenecks,conflicts,connAccounts,connections,DATA,keysId,labels,listAgents,NAMES,questions,readBody,send,shareLevels,users});
 const mcpSecretsRoutes=createMcpSecretsRoutes({access,browserAsks,browserCardSeen,channelList,displayName,freshSignins,HERMES_HOME,listAgents,localBrowser,MCP_OAUTH_BASE,memberSecretName,NAMES,optins,ownsAgent,readBody,saveSecret,screens,secretAsks,secretDir,secretHow,security,send,sharing,signinsAt:()=>signinsAt,signinsDue,slackClientFor,startSignin,users,whyOf});
 const schedulesRoutes=createSchedulesRoutes({designGuard,postingLimits,readBody,relay,schedules,send,users});

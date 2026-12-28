@@ -5,8 +5,10 @@ export const NAME0 = 'aqeelOS';
 const read = () => { try { return JSON.parse(document.querySelector('meta[name="aq-brand"]').content); } catch (e) { return null; } };
 export const BRAND = typeof document === 'undefined' ? null : read();
 export const NAME = BRAND?.name || NAME0;
+// this install has a desktop app under its own name for this computer's system (app/named-app.mjs)
+export const OWN_APP = !!BRAND?.app?.os?.includes(/Mac/i.test(globalThis.navigator?.platform || '') ? 'mac' : 'windows');
 // names of real things keep theirs: the program on people's computers and the folder in their Drive
-const WORD = /aqeelOS(?! (?:Code|app|helper|Backups)\b)/g;
+const WORD = OWN_APP ? /aqeelOS(?! (?:helper|Backups)\b)/g : /aqeelOS(?! (?:Code|app|helper|Backups)\b)/g;
 export const renamed = (s, name = NAME) => String(s).replace(WORD, () => name);
 // what people, agents, files and logs say is never reworded
 const RAW = '.md,.cx-u,.cx-think,.cx-step,.cx-sys > :not(.cx-fold),.cx-quote,.cx-title,.cx-rows,.cx-log,.ag-pv,.ag-quote,.ag-log,.sy-log,.sy-raw,.bx-log,.bx-raw,pre,code,textarea,script,style,[contenteditable],[data-raw]';

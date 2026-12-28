@@ -24,7 +24,7 @@ export function drawnMark(svg){const s=String(svg).replace(/<\?xml[^>]*>|<!--[\s
   if(!/^[\d\s.,+eE\-MmLlHhVvCcSsQqTtAaZz]+$/.test(k.d||''))return m;paths.push(k.d);return ''});
  return rest.trim()||!(dots.length||paths.length)?null:{vb:vb.trim(),path:paths.join(' '),dots}}
 
-export function createBrand({DATA,contactFallback='',fallbackMarks=async()=>[],colourDefault='',accentDefault=''}){
+export function createBrand({DATA,contactFallback='',fallbackMarks=async()=>[],ownApp=async()=>null,colourDefault='',accentDefault=''}){
  const FILE=path.join(DATA,'brand.json');let b=null;
  const load=async()=>{if(!b){b=await readStore(FILE)}return b};
  const save=async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(b,null,1))};
@@ -59,6 +59,6 @@ export function createBrand({DATA,contactFallback='',fallbackMarks=async()=>[],c
   let custom=null;if(b.icon){try{custom={type:b.icon==='svg'?'image/svg+xml':'image/png',data:await readFile(path.join(DATA,'brand-icon.'+b.icon))}}catch{}}
   const spec={name:b.name||DEFAULT,colour:b.colour||'',defaultColour:colourDefault,accent:b.accent||accentDefault||'',mono:!!b.mono,custom,markCands:cands,v:b.v||0};specAt={v:b.v||0,spec};return spec}
  // what the new design's page needs before it paints (app/v3/brand.js): null when this install has no name or logo of its own
- async function page(){const g=await get();if(!g.custom)return null;const l=await logo();return {name:g.name,...(l?{logo:g.logo,mark:l.type==='image/svg+xml'?drawnMark(l.data.toString('utf8')):null}:{}),...(b.colour?{colour:b.colour}:{}),...(b.accent?{accent:b.accent}:{})}}
+ async function page(){const g=await get();if(!g.custom)return null;const l=await logo(),app=await ownApp().catch(()=>null);return {name:g.name,...(app?{app}:{}),...(l?{logo:g.logo,mark:l.type==='image/svg+xml'?drawnMark(l.data.toString('utf8')):null}:{}),...(b.colour?{colour:b.colour}:{}),...(b.accent?{accent:b.accent}:{})}}
  const name=async()=>(await load(),publish(),b.name||DEFAULT);
  return {get,page,setName,setContact,setLogo,clearLogo,logo,name,setColours,setMono,setIcon,clearIcon,iconSpec}}
