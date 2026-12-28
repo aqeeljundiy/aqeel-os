@@ -74,16 +74,16 @@ export function openThread(A, r, host, X, w0, o) {
   // ---------- the strips over the message box ----------
   const bars = () => {
     const l = [];
-    if (!navigator.onLine && !W.pc.here) l.push({ ic: 'warn', text: `No internet since ${clock(offAt || Date.now())}, Code goes on when it is back` });
+    if (!navigator.onLine) l.push({ ic: 'warn', text: `No internet since ${clock(offAt || Date.now())}, Code goes on when it is back` });
     if (W.c?.goal) l.push({ ic: running() ? 'ring' : 'check', text: 'Goal: ' + cut(W.c.goal, 140), acts: off() ? [] : [['stop', 'Stop the Goal']], run: async () => { await A.act(null, async () => { await api('/chat/update', { projectId: W.p.id, chatId: W.c.id, goal: '' }); await C.refresh(); }, 'The goal is gone'); } });
-    queue().forEach((q, i) => l.push({ ic: 'clock', text: 'Next: ' + cut(q.text, 140), acts: [['go', 'Send Now'], ['x', 'Remove']], run: async n => { const rest = queue(), [x] = rest.splice(i, 1); setQueue(rest); comp.draw(); if (n === 'go') await send({ ...x, how: running() ? 'steer' : null }); } }));
+    queue().forEach((q, i) => l.push({ ic: 'clock', text: 'Next: ' + cut(q.text, 140), acts: [...(navigator.onLine ? [['go', 'Send Now']] : []), ['x', 'Remove']], run: async n => { const rest = queue(), [x] = rest.splice(i, 1); setQueue(rest); comp.draw(); if (n === 'go') await send({ ...x, how: running() ? 'steer' : null }); } }));
     for (const m of W.pc.waiting || []) if (m.chatId ? m.chatId === W.c?.id : !W.c && m.projectId === W.p.id) l.push({ ic: m.error ? 'warn' : 'clock', text: m.error ? `Did not start: ${cut(m.prompt, 60)}. ${m.error}` : `${W.pc.on ? 'Starts in a moment' : `Starts when ${pcName(W.pc)} is on`}: ${cut(m.prompt, 110)}`, acts: [['x', 'Remove']], run: () => A.act(null, () => C.unwait(W.pc, m.id), 'Taken back') });
     const f = ctx(); if (f && f.pct >= 75 && !running() && !off() && ['claude', 'codex'].includes(f.p)) l.push({ ic: 'info', text: `This chat is ${Math.min(100, f.pct)}% full`, acts: [['go', 'Make It Shorter']], run: () => compact(f.p) });
     return l;
   };
   comp = codeComposer(A, {
     w: () => W, running, waits, last: lastA, bars, send: p => send(p), stop: () => stop(), sent: () => msgs().filter(m => m.role === 'user').map(m => m.text),
-    ph: () => (off() ? `Write it now, Code starts when the ${W.pc.os === 'darwin' ? 'Mac' : 'PC'} is on` : running() ? 'Tell Code more' : fresh ? (kind ? (A.phone() ? 'Say what it should be' : kindOf(kind).ph) : A.phone() ? 'Ask Code to build something' : 'Ask Code to build, write or find something') : 'Ask for a change'),
+    ph: () => (!navigator.onLine ? W.c ? 'Write it now, Code starts later' : 'Write it now, send it when the internet is back' : off() ? `Write it now, Code starts when the ${W.pc.os === 'darwin' ? 'Mac' : 'PC'} is on` : running() ? 'Tell Code more' : fresh ? (kind ? (A.phone() ? 'Say what it should be' : kindOf(kind).ph) : A.phone() ? 'Ask Code to build something' : 'Ask Code to build, write or find something') : 'Ask for a change'),
     typed: t => { if (!fresh || kind) return; const h = kindHint(t)?.id || ''; if (h !== hinted) { hinted = h; drawKinds(); } },
     cmd: n => cmd(n),
   });
@@ -235,6 +235,9 @@ export function openThread(A, r, host, X, w0, o) {
   // ---------- sending ----------
   async function send(p) {
     const { pc, p: pr } = W, text = p.text;
+    // no internet: it waits over the box and goes out by itself when the connection is back
+    if (!navigator.onLine && !W.c) { A.toast('There is no internet. What you wrote stays in the box', 'neg'); return false; }
+    if (!navigator.onLine) { setQueue([...queue(), { ...p, how: null, net: true }]); comp.draw(); return true; }
     if (!pc.on) {
       if (p.attachments?.length) { A.toast('Files can only be sent while the computer is on', 'neg'); return false; }
       const x = await A.act(null, () => C.wait(pc, { projectId: pr.id, chatId: W.c?.id || '', prompt: text, provider: p.provider || 'aqeelos', model: p.model || '', effort: p.effort || '', mode: p.mode, agents: p.agents, agent: p.agents?.[0] || '', kind: kind || '' }), `It starts when ${pcName(pc)} is on`); paint(); return x === undefined ? false : true;
@@ -340,13 +343,14 @@ export function openThread(A, r, host, X, w0, o) {
       if (empty && a === 'answer') return A.toast('Pick an answer, or press You Decide', 'neg'); b.disabled = true; try { await api('/agent/answer', { id: box.dataset.r, question: isNaN(box.dataset.q) ? box.dataset.q : +box.dataset.q, answers }); } catch (er) { b.disabled = false; A.toast(alone(er.message), 'neg'); }
     }
   }
-  const net = () => { offAt = navigator.onLine ? 0 : offAt || Date.now(); comp.draw(); }; addEventListener('online', net); addEventListener('offline', net); addEventListener('focus', look);
+  const later = async () => { const l = queue(), x = l.find(q => q.net); if (!x || gone || !navigator.onLine || running()) return; setQueue(l.filter(q => q !== x)); comp.draw(); await send(x); };
+  const net = () => { offAt = navigator.onLine ? 0 : offAt || Date.now(); comp.draw(); if (!offAt) setTimeout(later, 1500); }; addEventListener('online', net); addEventListener('offline', net); addEventListener('focus', look);
   const clockT = setInterval(tickTimes, 1000);
 
   // ---------- start ----------
   const nx = NEXT[W.c?.id || 'new']; if (nx) { kind = nx.kind || ''; if (nx.agent && A.ids[nx.agent]) store.set('aq3-cn-agents:' + W.p.id, [nx.agent]); if (!W.c) delete NEXT.new; }
   if (d?.runs) { const l = d.runs; d = { ...d, runs: null }; for (const v of l) follow(v); }
-  paint(); load(); if (nx?.text) { const m = /\[[^\]]+\]/.exec(nx.text); comp.setText(nx.text); if (m) host.querySelector('textarea').setSelectionRange(m.index, m.index + m[0].length); } else if (!A.phone()) comp.focus(); comp.grow();
+  paint(); load().then(later); if (nx?.text) { const m = /\[[^\]]+\]/.exec(nx.text); comp.setText(nx.text); if (m) host.querySelector('textarea').setSelectionRange(m.index, m.index + m[0].length); } else if (!A.phone()) comp.focus(); comp.grow();
 
   return {
     // the list was read again: what is known about this chat changed (its name, a run started somewhere else, the computer went off)

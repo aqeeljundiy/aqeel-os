@@ -659,7 +659,7 @@ export function initFrame(app) {
   // message box, so what was said can still be read (board "When Something Does Not Load", 23 Dec 2026). reached: the server answered
   // although the browser says there is no internet
   const off = $('#offline');
-  const net = reached => { const hide = navigator.onLine || reached === true || !!document.querySelector('#page .cx-off'); off.hidden = hide; off.innerHTML = hide ? '' : `<div class="card">${empty('You are offline', 'aqeelOS needs the internet to reach your agents. Your draft is kept on this device.', 'globe', null, '<button class="btn" type="button" data-retry-net>' + icon('refresh') + '<span>Try Again</span></button>')}</div>`; off.querySelector('[data-retry-net]')?.addEventListener('click', () => location.reload()); };
+  const net = reached => { const hide = navigator.onLine || reached === true || !!document.querySelector('#page .cx-off, #page .cn-comp'); off.hidden = hide; off.innerHTML = hide ? '' : `<div class="card">${empty('You are offline', 'aqeelOS needs the internet to reach your agents. Your draft is kept on this device.', 'globe', null, '<button class="btn" type="button" data-retry-net>' + icon('refresh') + '<span>Try Again</span></button>')}</div>`; off.querySelector('[data-retry-net]')?.addEventListener('click', () => location.reload()); };
   A.netCheck = net;
   addEventListener('online', () => net()); addEventListener('offline', () => net()); net();
   startFresh({ build, sending: () => A.sending, watching: () => scrOpen(), onReady: newVersion });
