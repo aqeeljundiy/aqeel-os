@@ -90,7 +90,7 @@ import {createBrand} from './brand.mjs';import {createNamedApp,newerApp} from '.
 import {createPwa} from './pwa.mjs';
 import {createAccountAuth} from './account-auth.mjs';   // first-run owner, forgot password, recovery code (7 Nov 2026)
 import {createBottlenecks,forPopup,memberCan,dropFinishedAlerts,issueOfAlert} from './bottlenecks.mjs';
-import {createEngineStatus} from './engine-status.mjs';
+import {createEngineStatus} from './engine-status.mjs';import {createEngineWork} from './engine-work.mjs';
 import {createInstructions} from './instructions.mjs';
 import {createNews,eveningLine} from './news.mjs';
 import {createMorning} from './morning.mjs';
@@ -665,14 +665,10 @@ async function saveThinking(key,rec){try{const sid=key.split('|').slice(1).join(
  if(!think.trim()||!user)return;const f=path.join(DATA,'thinking',sid+'.json');const l=await readFile(f,'utf8').then(JSON.parse).catch(()=>[]);
  l.push({u:user.slice(0,300),think:think.slice(0,20000),by:rec.user,t:Date.now()});await mkdir(path.dirname(f),{recursive:true});await atomicWrite(f,JSON.stringify(l.slice(-200)))}catch(e){console.warn('save thinking',e.message)}}
 const liveCount=()=>[...LIVE.values()].filter(r=>!r.done).length;const liveWith=a=>[...LIVE].some(([k,r])=>!r.done&&String(k).split('|')[0]===a);
-/* Agents the engine itself has mid-turn (a long task, a job from WhatsApp or a schedule, not only replies aqeelOS proxies).
-   Read from the same /api/status the watchdog uses; kept 4 s so loops don't hammer it; 0 when the engine does not answer,
-   so a restart is never blocked by an engine that is down. The engine's own restart drain is off (restart_drain_timeout 0). */
-let engAgents={t:0,n:0};
-async function engineAgents(){if(Date.now()-engAgents.t<4000)return engAgents.n;let n=0;
- try{const r=await fetch(DASH.origin+'/api/status',{signal:AbortSignal.timeout(5000)});n=Number((await r.json()).active_agents)||0}catch{}
- engAgents={t:Date.now(),n};return n}
-const waitingNow=async()=>Math.max(liveCount(),await engineAgents());
+/* Agents the engine itself has mid-turn (a long task, a job from WhatsApp or a schedule, not only replies aqeelOS proxies): engine-work.mjs.
+   0 when the engine does not answer, so a restart is never blocked by one that is down. The engine's own restart drain is off (restart_drain_timeout 0). */
+const engineWork=createEngineWork({home:HERMES_HOME,old:()=>fetch(DASH.origin+'/api/status',{signal:AbortSignal.timeout(5000)}).then(r=>r.json()).then(d=>d.active_agents)});
+const waitingNow=async()=>Math.max(liveCount(),await engineWork.count());
 const shx=async(c,ms=150000)=>{const {execFile}=await import('node:child_process');return new Promise(r=>execFile('bash',['-c',c],{timeout:ms,env:{...process.env,PATH:homedir()+'/.local/bin:'+process.env.PATH}},(e,o)=>r({ok:!e,out:String(o||'')})))};
 // the engine can unlink gateway.pid while it keeps running (its own gateway/status.py allows for it; Elkiya, 11 Nov 2026:
 // the fixer saw "no engine" and started nothing for an hour), so its gateway_state.json (pid, kind, state) counts too
@@ -699,7 +695,7 @@ function restartGateway(why,{wait=true,waitMax=360,auto=false,bridges=false,rest
  if(!mayStartAgents({restoring:restoreBusy(),forRestore:restore})){console.log('gateway restart left for after the restore:',why);return Promise.resolve()}
  if(gwRestarting){if(!gwRun.started&&!(bridges&&gwRun.bridgesDone)){gwRun.bridges||=bridges;return gwRestarting}
   gwAgain={why:gwAgain?.why||why,bridges:!!(gwAgain?.bridges||bridges)};return gwRestarting.then(()=>{if(!gwAgain)return gwRestarting||undefined;const a=gwAgain;gwAgain=null;return restartGateway(a.why,{bridges:a.bridges})})}if(auto){autoRestarts=autoRestarts.filter(t=>Date.now()-t<30*60e3);if(autoRestarts.length>=3){if(Date.now()-(globalThis.__rf||0)>30*60e3){globalThis.__rf=Date.now();noteSys('restart-failed','The engine kept stopping, so it was left off. Open System › Host and press Start.')}return Promise.resolve()}autoRestarts.push(Date.now())}if(!LIVE_APP){console.log('gateway restart skipped (test copy):',why);return Promise.resolve()}
- const run=gwRun={bridges,stopping:false};gwRestarting=(async()=>{if(wait){let said=false;for(let i=0;i<waitMax&&(liveCount()>0||await engineAgents()>0||resume.openOf('deleg')>0);i++){if(!said&&i===12){said=true;console.log('gateway restart: still waiting for',Math.max(liveCount(),engAgents.n),'agent(s) and',resume.openOf('deleg'),'background task(s) at work:',why);
+ const run=gwRun={bridges,stopping:false};gwRestarting=(async()=>{if(wait){let said=false;for(let i=0;i<waitMax&&(liveCount()>0||await engineWork.count()>0||resume.openOf('deleg')>0);i++){if(!said&&i===12){said=true;console.log('gateway restart: still waiting for',Math.max(liveCount(),engineWork.last()),'agent(s) and',resume.openOf('deleg'),'background task(s) at work:',why);
    // no new scheduled runs meanwhile (engine fix aqeelos:hold-cron-for-restart), so agents at work finish and none start: the quiet moment comes
    await atomicWrite(path.join(HERMES_HOME,'aqeelos-hold-cron'),JSON.stringify({why,at:Date.now()})).catch(()=>{})}await new Promise(r=>setTimeout(r,5000))}
    await unlink(path.join(HERMES_HOME,'aqeelos-hold-cron')).catch(()=>{})}
@@ -1011,7 +1007,7 @@ async function toOwner(text){return ownerSend(text,'whatsapp')}
 const alertQuiet=createQuiet({DATA,HERMES_HOME});
 const guard=createAutomationGuard({DATA,HERMES_HOME,LIVE:LIVE_APP,quiet:alertQuiet,questions:()=>questions,readConfig,withAgent,setKey,listAgents:async()=>{const out=[];for(const a of await agentNames({copies:true}))if(!await agentReload.paused(a))out.push(a);return out},nameOf:a=>agentName(a),
  dash:dashJson(DASH.origin,DASH_TOKEN,90000),
- busy:()=>liveCount()+engAgents.n,paused:()=>guardPaused({engineUpdate:engineUpd.busy(),gwRestarting:!!gwRestarting,restore:backups.busy()}),zone:async()=>installTz()||(await readConfig('default').catch(()=>null))?.timezone||sysTz(),isDaytime:dayNow,localDate:(ms,tz)=>localAt(ms,tz).date,
+ busy:()=>liveCount()+(void engineWork.count(),engineWork.last()),paused:()=>guardPaused({engineUpdate:engineUpd.busy(),gwRestarting:!!gwRestarting,restore:backups.busy()}),zone:async()=>installTz()||(await readConfig('default').catch(()=>null))?.timezone||sysTz(),isDaytime:dayNow,localDate:(ms,tz)=>localAt(ms,tz).date,
  tell:async(text,{detail,whatsapp,bell=true,topic,info,resolve}={})=>{if(resolve)await bottlenecks.resolve(resolve).catch(()=>{});if(!text)return;if(bell)await bottlenecks.event('automations',text,detail||'',{topic,info,told:!!whatsapp}).catch(()=>{});if(whatsapp)await toOwner(text+(detail?'\n'+detail:''))}});
 /* Backup models (backup-models.mjs, 30 Oct 2026): every agent's engine backup list from the Models page order, and the
    outage switch when one provider keeps failing replies (agents move to their first backup and back once it works).
@@ -2288,7 +2284,7 @@ async function hermesCall(req,res,u,url){
    if(page.length<100){end=true;break}if(out.length>=lim||Date.now()-t0>8000)break}
   return send(res,200,{...raw,sessions:out,total:seen,...(end?{}:{more:true})})}
  if(p==='/hapi/status'&&req.method==='GET'){const pr=q.get('profile')||'',k=pr?'profile='+encodeURIComponent(pr):'',hit=hapiStatus.peek(k);
-  const read=()=>engineReads(()=>fetch(DASH.origin+'/api/status'+(k?'?'+k:''),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}));
+  const read=()=>engineReads(()=>fetch(DASH.origin+'/api/status'+(k?'?'+k:''),{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json().then(engineWork.status)}));
   // the last answer at once, read again behind it; one older than a minute waits up to 2.5 s for the new one first
   if(hit&&'v' in hit&&!req.headers['x-fresh'])return send(res,200,transform(await hapiStatus.get(k,read,Date.now()-hit.t>60e3?{force:true,partial:()=>hit.v}:{}).catch(()=>hit.v)));
   try{return send(res,200,transform(await hapiStatus.get(k,read,{force:true})))}catch{}}
@@ -2389,7 +2385,7 @@ const server=createServer(async(req,res)=>{
     try{const i=b.action==='close'?await issues.close(id,'owner (local): '+why.slice(0,200)):await issues.resort(id,why,'owner (local)');if(!i)return send(res,404,{error:'No such issue.'});
      console.log('local owner: issue',id,b.action);return send(res,200,{ok:true,id,action:b.action,state:i.state})}catch(e){return send(res,e.status||409,{error:e.message})}}
    return send(res,404,'Not found')}
-  if(p==='/healthz')return send(res,200,{ok:true,build:BUILD,live:liveCount(),engine:(void engineAgents(),engAgents.n),busy:busyTotal({live:liveCount(),setups:export_setups.running(),ops:opsBusy(),relay:relay.sending(),gwRestarting:!!gwRestarting,engineUpdate:engineUpd.busy(),restore:backups.busy()}),
+  if(p==='/healthz')return send(res,200,{ok:true,build:BUILD,live:liveCount(),engine:(void engineWork.count(),engineWork.last()),busy:busyTotal({live:liveCount(),setups:export_setups.running(),ops:opsBusy(),relay:relay.sending(),gwRestarting:!!gwRestarting,engineUpdate:engineUpd.busy(),restore:backups.busy()}),
    // hold: what a deploy still waits for (it cannot be continued afterwards); resume: what is waiting to continue
    hold:holdTotal({setups:export_setups.running(),ops:opsBusy(),relay:relay.sending(),gwRestarting:!!gwRestarting,engineUpdate:engineUpd.busy(),restore:backups.busy()}),resume:{inFlight:resume.inFlight(),waiting:resume.pending()}});
   if(await boxRoutes(req,res,p,url))return;
