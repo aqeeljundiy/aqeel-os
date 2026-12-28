@@ -13,7 +13,7 @@ const S=(v,n)=>String(v??'').slice(0,n),ID=/^[\w-]{1,80}$/,HERE=75e3;
 const bad=(m,s=400)=>Object.assign(Error(m),{status:s});
 const MODES=['ask','auto','plan','full'];
 // one project as a computer reported it: only the fields the pages use, each cut to size
-const chatOf=c=>({id:S(c.id,80),title:S(c.title,160),at:+c.at||0,n:+c.n||0,mark:S(c.mark,40),...(c.busy?{busy:S(c.busy,12)}:{}),...(c.unread?{unread:true}:{}),...(c.pinned?{pinned:true}:{}),...(c.archived?{archived:true}:{}),...(c.kind?{kind:S(c.kind,20)}:{}),...(c.goal?{goal:S(c.goal,1000)}:{}),...(c.parent?{parent:S(c.parent,80)}:{})});
+const chatOf=c=>({id:S(c.id,80),title:S(c.title,160),at:+c.at||0,n:+c.n||0,mark:S(c.mark,40),...(c.busy?{busy:S(c.busy,12)}:{}),...(c.unread?{unread:true}:{}),...(c.bad?{bad:true}:{}),...(c.pinned?{pinned:true}:{}),...(c.archived?{archived:true}:{}),...(c.kind?{kind:S(c.kind,20)}:{}),...(c.goal?{goal:S(c.goal,1000)}:{}),...(c.parent?{parent:S(c.parent,80)}:{})});
 const projectOf=p=>({id:S(p.id,80),name:S(p.name,80),path:S(p.path,400),at:+p.at||0,createdAt:+p.createdAt||0,changes:+p.changes||0,chats:(Array.isArray(p.chats)?p.chats:[]).filter(c=>ID.test(c?.id)).slice(0,2000).map(chatOf),
  settings:Object.fromEntries(['provider','model','mode','designSystem','agent'].filter(k=>typeof p.settings?.[k]==='string').map(k=>[k,S(p.settings[k],120)])),...(p.git?{git:true}:{}),...(p.repo?{repo:S(p.repo,200)}:{}),...(p.live?.slug?{live:{id:S(p.live.id,80),slug:S(p.live.slug,80),url:S(p.live.url,300)}}:{}),...(p.kind?{kind:S(p.kind,20)}:{}),...(p.section?{section:S(p.section,40)}:{}),...(p.archived?{archived:true}:{}),...(p.team?{team:{id:S(p.team.id,80),name:S(p.team.name,80)}}:{})});
 export function createCodeWork({DATA,code}){
@@ -58,6 +58,10 @@ export function createCodeWork({DATA,code}){
  // messages wait and this computer just asked for work: it is told to look at them (after 30 s again, so one that cannot is not asked all day)
  const told=new Map();
  async function due(dev){if(dev.box||Date.now()-(told.get(dev.key)||0)<30e3)return null;const d=await read(dev.key);if(!d.waiting.some(w=>!w.error))return null;told.set(dev.key,Date.now());return {id:'s'+randomBytes(9).toString('hex'),kind:'sync'}}
+ // for the bell on every page: the chats that wait for a yes, and those that ended in the last day and were not opened yet
+ async function now(user){const chats=[],day=Date.now()-864e5;for(const d of await mine(user)){const w=await read(d.key),live=on(d.key);for(const p of w.projects)if(!p.archived)for(const c of p.chats){
+   const state=c.busy==='waiting'&&live?'you':!c.busy&&c.unread&&!c.archived&&c.at>day?(c.bad?'failed':'done'):'';if(state)chats.push({pc:d.id,project:p.id,name:p.name,chat:c.id,title:c.title,at:c.at,state})}}
+  return {chats:chats.sort((x,y)=>y.at-x.at).slice(0,40)}}
  // removed computers leave no copy behind
  async function clean(){const keep=new Set((await code.allKeys()));for(const f of await readdir(DIR).catch(()=>[])){const k=f.replace(/\.json(\.last-good)?$/,'');if(/^[0-9a-f]{16}$/.test(k)&&!keep.has(k))await forget(k)}}
 
@@ -70,6 +74,7 @@ export function createCodeWork({DATA,code}){
  async function user(req,res,p,url,u,{readBody,send}){const q=url.searchParams,what=p.slice('/ui/code/work'.length);
   try{let b={};if(req.method==='POST'){try{b=JSON.parse(await readBody(req,16e6)||'{}')}catch{throw bad('The request could not be read.')}}
    if(what===''&&req.method==='GET')return send(res,200,await overview(u.id)),true;
+   if(what==='/now'&&req.method==='GET')return send(res,200,await now(u.id)),true;
    if(what==='/chat'&&req.method==='GET')return send(res,200,await chat(u.id,q.get('pc'),String(q.get('chat')||''))),true;
    if(what==='/wait'&&req.method==='POST')return send(res,200,await wait(u.id,b.pc,b)),true;
    if(what==='/cancel'&&req.method==='POST')return send(res,200,await cancel(u.id,b.pc,String(b.id||''))),true;
@@ -80,4 +85,4 @@ export function createCodeWork({DATA,code}){
     return send(res,Math.min(599,Math.max(200,Number(r.status)||200)),r.json&&typeof r.json==='object'?r.json:{}),true}
    return send(res,404,{error:'Not found'}),true}
   catch(e){return send(res,e.status||500,{error:e.message}),true}}
- return {device,user,clean,due,overview,chat,wait,cancel,sync,chats,relay,done}}
+ return {device,user,clean,due,overview,now,chat,wait,cancel,sync,chats,relay,done}}

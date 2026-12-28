@@ -186,9 +186,18 @@ export async function render(A, r, el) {
   if (A._cxKeep != null) { rowsEl.scrollTop = A._cxKeep; A._cxKeep = null; }
   if (phone && !a0) phead.hidden = true;
 
+  // Alt N a new chat, Ctrl L the message box, Ctrl Shift F search in the files, Ctrl ` the terminal (the list: Ctrl /)
+  const keys = e => {
+    if (document.querySelector('.dialog, .cn-full, .cmd') || !C.pc) return; const mod = (e.ctrlKey || e.metaKey) && !e.altKey, go = f => { e.preventDefault(); f(); }, here = !!chat && !!a0;
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyN') go(() => { const p = here ? a0 : S.last[C.pc.id]; A.go(p ? link(A, p, 'new') : A.href('code', 'build')); });
+    else if (mod && !e.shiftKey && e.key.toLowerCase() === 'l' && here) go(() => host.querySelector('.cx-comp textarea')?.focus());
+    else if (mod && e.shiftKey && e.key.toLowerCase() === 'f' && here && !e.defaultPrevented) go(() => panel.open('files').then(t => t?.seek?.()));
+    else if (mod && e.code === 'Backquote' && here) go(() => (panel.tab() === 'terminal' ? panel.close() : panel.open('terminal')));
+  };
+  addEventListener('keydown', keys);
   const mq = matchMedia('(max-width: 640px)'), turned = () => { if (r.alive()) A.redraw(); }; mq.addEventListener('change', turned);
   return late => {
-    off(); clearInterval(slow); mq.removeEventListener('change', turned); chat?.leave(); codeSays(null); C.stop(); if (late) return;
+    off(); clearInterval(slow); removeEventListener('keydown', keys); mq.removeEventListener('change', turned); chat?.leave(); codeSays(null); C.stop(); if (late) return;
     const cr = document.querySelector('#crumb'); if (cr) { cr.onclick = null; cr.classList.remove('cn-crumb'); }
     const bar = document.querySelector('#bar-extra'); if (bar) bar.onclick = null;
     // from one chat of Code to another the list and the side panel stay; leaving Code puts both away

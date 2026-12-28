@@ -2,6 +2,7 @@
 // Every place is asked through the route its own page uses, and only when the person may open that page, so nobody finds what
 // they may not open. Lists are read once per opening of the window; chats and the skill catalog are asked per word.
 //   Channels   /ui/channels                          People     /ui/people, /hapi/pairing (people who wait)
+//   Code       /ui/code/work (code-bell.js)
 //   Chats      each agent's kept chat list, /hapi/sessions/search per agent
 //   Task board /hapi/plugins/kanban/board            Schedules  /hapi/cron/jobs?profile=all
 //   Apps       /hapi/mcp/catalog                     Skills     /hapi/skills/hub/search
@@ -15,6 +16,7 @@ import { accountHref, failedNow, onDay } from './needs.js';
 import { needWords } from './chat-bell.js';
 import { stripB, prof, human, whereTo } from './schedules.js';
 import { platformName } from './box-lib.js';
+import { findCode } from './code-bell.js';
 
 const up = s => String(s || '').replace(/^./, c => c.toUpperCase());
 const low = s => String(s || '').toLowerCase();
@@ -72,6 +74,7 @@ export function searcher(A) {
       const t = s => new Date(typeof s.last_active === 'number' && s.last_active < 1e12 ? s.last_active * 1000 : s.last_active || 0).getTime() || 0;
       return [...by.values()].sort((x, y) => t(y) - t(x)).map(s => ({ label: titleOf(s), sub: s.snippet ? snip(s.snippet) : `Chat with ${A.agentName(s.agent)}`, lead: A.av(s.agent, 24), date: s.last_active ? when(s.last_active) : '', href: A.href('chat', s.agent, s.id) }));
     }],
+    ['Code', 'code/build', q => findCode(A, q, matches, once)],
     ['Task board', 'automations/kanban', async q => list(await once('kb', () => A.h('/plugins/kanban/board', 'default', { q: { include_archived: 'false' } })), 'columns').flatMap(c => (c.tasks || []).map(t => ({ ...t, status: t.status || c.name }))).filter(t => matches(q, t.id, t.title, t.body)).map(t => {
       const who = t.assignee ? A.agentName(t.assignee) : '', S = { running: ['Running', 'blue', `${who || 'An agent'} is working on it`], blocked: ['Blocked', 'neg', `${who || 'An agent'} cannot go on without you`], review: ['Review', 'cau', `${who || 'An agent'} finished it and wants your yes`], done: ['Done', 'pos', `${who || 'An agent'} finished it`] }[t.status];
       return { label: alone(t.title), sub: matches(q, t.id, t.title) || !t.body ? S?.[2] || (who ? `Waits for ${who}` : 'No agent has it yet') : around(t.body, q), lead: box('today'), end: S ? tag(S[0], S[1]) : '', href: A.href('automations', 'kanban', t.id) };
@@ -112,11 +115,11 @@ export function searcher(A) {
   return {
     // every place that may hold q, each as its own promise: { g, hits } or { failed }
     find: q => PLACES.filter(([, page]) => !page || A.can(page)).map(([g, , f]) => f(q).then(l => ({ g, hits: l.slice(0, 6) }), e => ({ g, hits: [], failed: e.status !== 404 && e.status !== 403 }))),
-    order: ['Channels', 'Chats', 'Task board', 'Schedules', 'Apps', 'Skills to add', 'People', 'Settings'],
+    order: ['Channels', 'Chats', 'Code', 'Task board', 'Schedules', 'Apps', 'Skills to add', 'People', 'Settings'],
     // before you type: what needs you (the same items as the bell), then the schedules that failed
     needs: () => {
       const { waits = [], needs = [] } = A.needsNow?.() || {}, w = x => needWords(x, A.agentName);
-      return [...needs.filter(x => x.kind === 'account'), ...waits, ...needs.filter(x => x.kind !== 'account')].slice(0, 5).map(x => (x.kind === 'chat'
+      return [...needs.filter(x => x.kind === 'account'), ...waits, ...needs.filter(x => x.kind !== 'account')].slice(0, 5).map(x => (x.kind === 'code' ? { label: x.chatTitle, sub: `${x.title}, in ${x.name}`, lead: box('key', 'cau'), href: x.href } : x.kind === 'chat'
         ? { label: x.chat || x.title, sub: x.chat ? x.title : `Chat with ${A.agentName(x.agent)}`, lead: A.av(x.agent, 24), href: x.href }
         : { label: w(x).title, sub: w(x).text, lead: box(x.kind === 'account' ? 'key' : x.kind === 'question' ? 'sparkle' : 'warn', w(x).tone || (x.kind === 'question' ? 'blue' : 'cau')), ...(x.kind === 'account' && A.can('models') ? { href: accountHref(A, x.account?.key) } : { run: () => A.openBell?.() }) }));
     },

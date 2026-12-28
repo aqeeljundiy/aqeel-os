@@ -168,6 +168,8 @@ export function filesTab(ctx, tools, body) {
 
   bar(); drawTree(); if (!ctx.phone) main.innerHTML = `<div class="cn-mid">${preMark(40)}</div>`; let first = load();
   return {
+    // Ctrl Shift F, wherever you are in Code
+    seek() { if (q === null) search(true); else list.querySelector('input')?.focus(); },
     shown() { if (told) { told = false; load(); } },
     // files changed: the list is read again, and the open file unless you are writing in it
     async changed() {

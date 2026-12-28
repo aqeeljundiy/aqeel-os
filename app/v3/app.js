@@ -651,10 +651,13 @@ $('#menu-btn').addEventListener('click', openMenuSheet);
 
 // keys: Ctrl K search, Ctrl B folds the menu to a rail, Ctrl 1 to 9 opens a section, Ctrl / lists them (board Search and Commands)
 const SHORTCUTS = [['Search and commands', 'Ctrl K'], ['Fold the menu', 'Ctrl B'], ['Open a section', 'Ctrl 1 to 9'], ['Send', 'Enter'], ['New line', 'Shift Enter'], ['Close or stop', 'Esc'], ['Slash commands', '/'], ['This list', 'Ctrl /']];
+// what only works in Code, listed below the rest while you are there
+const CODE_KEYS = [['New chat', 'Alt N'], ['Go to the message box', 'Ctrl L'], ['Name a file', '@'], ['Earlier messages', 'Up Down'], ['Change when Code asks', 'Shift Tab'], ['Open a tab of the side panel', 'Alt 1 to 5'], ['Search in the files', 'Ctrl Shift F'], ['Show or hide the terminal', 'Ctrl `'], ['Save the open file', 'Ctrl S'], ['Find in the open file', 'Ctrl F'], ['Go to a line', 'Ctrl G']];
 A.shortcuts = () => {
+  const row = ([l, k]) => `<div><span>${esc(l)}</span><kbd>${esc(k)}</kbd></div>`;
   const scrim = document.createElement('div'); scrim.className = 'scrim top';
   const box = document.createElement('div'); box.className = 'dialog'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Keyboard shortcuts');
-  box.innerHTML = `<div class="dialog-top"><h3>Keyboard shortcuts</h3><button class="icbtn" type="button" data-no aria-label="Close">${icon('x')}</button></div><div class="keylist">${SHORTCUTS.map(([l, k]) => `<div><span>${esc(l)}</span><kbd>${esc(k)}</kbd></div>`).join('')}</div>`;
+  box.innerHTML = `<div class="dialog-top"><h3>Keyboard shortcuts</h3><button class="icbtn" type="button" data-no aria-label="Close">${icon('x')}</button></div><div class="keylist">${SHORTCUTS.map(row).join('')}${cur.r?.key === 'code/build' ? `<h4>In Code</h4>${CODE_KEYS.map(row).join('')}` : ''}</div>`;
   const end = () => { scrim.remove(); box.remove(); removeEventListener('keydown', key, true); };
   const key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(); } };
   addEventListener('keydown', key, true); scrim.addEventListener('click', end);

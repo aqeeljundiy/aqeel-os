@@ -121,6 +121,7 @@ export const panel = {
     }
     P.note(); const t = await show(tab || P.tab || store.get('aq3-cn-tab', 'browser')); if (a.length) await t?.go?.(...a); return t;
   },
+  tab: () => (P.el ? P.tab : ''),
   toggle() { if (P.el) this.close(); else this.open(); },
   // now: the person leaves Code; the panel opens again when they come back
   close(now) {

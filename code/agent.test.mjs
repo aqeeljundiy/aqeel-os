@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {AgentRun,displayCommand} from './agent.mjs';
 
 test('approvals wait for a decision, resume the run and reject stale or unknown answers',()=>{
- const run=new AgentRun({projectId:'p',chatId:'c',provider:'codex',prompt:'x'});const answers=[];
+ const run=new AgentRun({projectId:'p',chatId:'c',provider:'codex',prompt:'x'});const answers=[];let told=0;run.moved=()=>told++;
  const a=run.ask('command','Run this command?','npm install',d=>answers.push(d));
- assert.equal(run.state,'waiting');assert.equal(run.view().events.at(-1).status,'pending');
+ assert.equal(run.state,'waiting');assert.equal(told,1,'whoever listens hears that it waits');assert.equal({...run}.state,'waiting');assert.equal(run.view().events.at(-1).status,'pending');
  assert.throws(()=>run.decide(a.key,'yolo'),/Unknown decision/);
  run.decide(a.key,'accept');assert.deepEqual(answers,['accept']);assert.equal(run.state,'running');assert.equal(a.status,'approved');
  assert.throws(()=>run.decide(a.key,'accept'),/no longer pending/);
