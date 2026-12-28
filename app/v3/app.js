@@ -10,6 +10,7 @@ import { pageStart, holdPage, pageLeave, forget, keep, ownDrafts } from './snap.
 import { createWarm } from './warm.js';
 import { steadyNav } from './nav.js';
 import { icon, mark } from './icons.js';
+import { NAME, startBrand } from './brand.js';
 import { esc, initials, toneOf } from './fmt.js';
 import { wireSort, avatar, empty, failBox } from './ui.js';
 import { initFrame, startFrame, searchPlaces } from './frame.js';
@@ -156,6 +157,7 @@ A.av = (id, size = 24, state = '') => {
 
 // ---------- icons and marks in the static frame ----------
 document.querySelectorAll('[data-icon]').forEach(s => { s.outerHTML = icon(s.dataset.icon); });
+startBrand();
 $('#brand-mark').innerHTML = mark();
 
 // ---------- sidebar and tab bar ----------
@@ -262,7 +264,7 @@ A.crumb = (...extra) => {
     const pk = pg ? `<button class="crumb-pick${last ? ' last' : ''}" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(r.page.label)}, other pages of ${esc(r.sec.label)}">${esc(r.page.label)}${icon('down')}</button>` : '';
     return (i ? `<span class="sl${pg ? ' pg-sl' : ''}" aria-hidden="true">/</span>` : '') + el + pk;
   }).join('');
-  document.title = all[all.length - 1] + ' · aqeelOS';
+  document.title = all[all.length - 1] + ' · ' + NAME;
   $('#crumb .crumb-pick')?.addEventListener('click', e => A.popover(e.currentTarget, r.sec.pages.filter(p => A.can(r.sec.id + '/' + p.id)).map(p => ({ label: p.label, on: p.id === r.page.id, href: A.href(r.sec.id, p.id) })), { alignLeft: true }));
 };
 // a page's own stylesheet, pages/<name>.css, loaded once (each section keeps its look in its own file)

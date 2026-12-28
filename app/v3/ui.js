@@ -1,7 +1,7 @@
 // The parts every aqeelOS page is built from, drawn from the ElkiyaCraft boards "Apps9 aqeelOS": the page head, the row of
 // figures, cards, scopes, tables (two-line rows, sorting, columns that step back on narrow cards), tags, avatars, switches,
 // meters, key-value lists for side panels, empty states and grey loading lines.
-import { icon, MARK } from './icons.js';
+import { icon, mark } from './icons.js';
 import { esc, initials, toneOf } from './fmt.js';
 
 // a page's headline: its state in a few words, one short line under it, and how the page works behind the small i (how is plain text)
@@ -90,7 +90,8 @@ export const sk = (w, h) => `<span class="sk" style="width:${w}${typeof w === 'n
 // round 12 (board "Apps9 aqeelOS R12 Preloader", owner 22 Dec 2026: "I think a preloader is better"): no grey bars. The aqeelOS
 // mark is the loader: its dots light up in turn, column by column, as on the app's opening screen. A waiting card shows a
 // small mark and one sentence; a hidden .sk inside it tells snap.js the page is still loading.
-export const preMark = (size = 56) => `<span class="pre-mk" style="--sz:${size}px" aria-hidden="true"><svg class="mark" viewBox="0 0 100 100"><path d="${MARK.chevron}"/>${MARK.dots.map(([x, y, r], i) => `<circle cx="${x}" cy="${y}" r="${r}" style="--i:${i}"${i < 9 ? ' class="on"' : ''}/>`).join('')}</svg></span>`;
+// --i spreads the dots over the 18 steps the wave was drawn for, whatever number of dots an install's own mark has
+export const preMark = (size = 56) => `<span class="pre-mk" style="--sz:${size}px" aria-hidden="true">${mark('', (i, n) => ` style="--i:${+(i * 18 / n).toFixed(2)}"${i < n / 2 ? ' class="on"' : ''}`)}</span>`;
 export const preCard = (words = 'Loading') => `<div class="pre-card" data-loading role="status">${preMark(24)}<span>${words}</span><span class="sk" style="display:none"></span></div>`;
 export const skLines = (n, note) => preCard(note || 'Loading');
 export const skHead = () => `<div class="head">${sk('min(440px,80%)', 24)}${sk('min(560px,90%)')}</div>`;

@@ -24,6 +24,10 @@ export const appPage=(page,p,BUILD)=>(isV1(p)?page:v2Html(page)).replace(/(\.(?:
 export const isOld=p=>/^\/(old|v2|v1)\/?$/.test(p);
 // the new design's page (app/v3/index.html), or null for the old addresses, which get appPage
 export const v3For=async(p,BUILD,file=new URL('./v3/index.html',import.meta.url))=>isOld(p)?null:v3Page(await readFile(file,'utf8'),BUILD);
+const at=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// this install's own name and mark in the new design's page (brand.mjs page()); an install that has none keeps the page byte for byte,
+// and the classic pages read /ui/brand themselves (lang.js)
+export const brandPage=(p,page,b)=>b&&!isOld(p)?page.replace(/aqeelOS/g,()=>at(b.name)).replace('<meta charset="utf-8">',m=>m+`<meta name="aq-brand" content="${at(JSON.stringify(b))}">`):page;
 // 21 Dec 2026: the build goes in the PATH, not a ?v= on the first file only. Cloudflare keeps every .js for 4 hours (it turns the
 // box's no-cache into max-age=14400), and app.js imports its pages by relative address: with ?v= on app.js alone, round 5's app.js
 // ran with round 4's chat.js. Under /app/v3/_b/BUILD/ every relative import carries the build, so a deploy can never mix versions.
