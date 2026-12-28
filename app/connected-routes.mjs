@@ -11,7 +11,7 @@ import {agentNames,LIVE_APP} from './agentops.mjs';
 import {publicReach} from './kirimdev.mjs';
 import {ROLES as TEAM_ROLES} from './team-group.mjs';
 import path from 'node:path';
-export function createConnectedRoutes({googleFold=async()=>[],DASH,DASH_TOKEN,HERMES_HOME,NAMES,PUBLIC_URL,backupModels,backups,engineUpd,gconnect,googleConnected,guard,kirimdev,kirimdevChanged,kirimdevSetup,listAgents,localAppVersions,mcpEdit,msconnect,newerApp,ownsAgent,priceCatalog,privateAddress,readBody,releaseAppVersions,secretLinks,selfRuns,send,slackc,srEligible,syncNotifyTool,teamGroups,teamSettings,tebar,users,whyOf,writeAgentContext}){
+export function createConnectedRoutes({googleFold=async()=>[],DASH,DASH_TOKEN,HERMES_HOME,NAMES,PUBLIC_URL,backupModels,backups,engineUpd,gconnect,googleConnected,guard,kirimdev,kirimdevChanged,kirimdevSetup,listAgents,localAppVersions,namedApp,mcpEdit,msconnect,newerApp,ownsAgent,priceCatalog,privateAddress,readBody,releaseAppVersions,secretLinks,selfRuns,send,slackc,srEligible,syncNotifyTool,teamGroups,teamSettings,tebar,users,whyOf,writeAgentContext}){
  return async function handle(req,res,p,url,u){
    // backups to Google Drive (admins): the state, back up now, a restore test, and the key that unlocks them
    // engine updates (engine-updates.mjs): the setting, "Update tonight", and the list of attempts
@@ -164,5 +164,6 @@ export function createConnectedRoutes({googleFold=async()=>[],DASH,DASH_TOKEN,HE
     if(p==='/ui/mcp/keys'&&req.method==='DELETE')return mcpEdit.removeKey(ag,String(b.key||'')).then(ok,bad),true;
     return send(res,405,{error:'Not allowed'}),true}
    // which aqeelOS app version is current (the app offers to update itself when it is older)
-   if(p==='/ui/code/app-version'&&req.method==='GET'){const [l,r]=await Promise.all([localAppVersions(),releaseAppVersions()]);const v={};for(const k of ['mac','windows']){const n=newerApp(r?.[k],l[k])?r[k]:l[k];if(n)v[k]=n}return send(res,200,v),true}
+   if(p==='/ui/code/app-version'&&req.method==='GET'){if(url.searchParams.get('app')){const n=await namedApp.forRequest(req,url);return send(res,200,{...(n?.windows?{windows:n.windows}:{}),...(n?.mac?{mac:n.mac}:{})}),true}   // the install's own build (named-app.mjs)
+    const [l,r]=await Promise.all([localAppVersions(),releaseAppVersions()]);const v={};for(const k of ['mac','windows']){const n=newerApp(r?.[k],l[k])?r[k]:l[k];if(n)v[k]=n}return send(res,200,v),true}
   return false}}

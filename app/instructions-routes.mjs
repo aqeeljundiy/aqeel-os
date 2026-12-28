@@ -10,7 +10,7 @@ import {stat} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {readConfig,listedAgent} from './agentops.mjs';
 import {stableKey} from './bottlenecks.mjs';
-export function createInstructionsRoutes({accountsApi,backupModels,bottlenecks,cfgLimit,channelAttention,code,DATA,DESKTOP_RELEASES,displayName,help,instructions,listAgents,localAppVersions,n8n,NAMES,needsFor,newerApp,readBody,releaseAppVersions,security,send,signinsDue,teamFolders,users,versions}){
+export function createInstructionsRoutes({accountsApi,backupModels,bottlenecks,cfgLimit,channelAttention,code,DATA,DESKTOP_RELEASES,displayName,help,instructions,listAgents,localAppVersions,namedApp,n8n,NAMES,needsFor,newerApp,readBody,releaseAppVersions,security,send,signinsDue,teamFolders,users,versions}){
  return async function handle(req,res,p,url,u){
    // an agent's instructions (instructions.mjs): history, a version with its changes, save, bring back, rewrites waiting for approval, flags
    // an agent's own changes (agent-versions.mjs): list, and undo one (Edit agent › Changes); same rights as its instructions
@@ -52,6 +52,10 @@ export function createInstructionsRoutes({accountsApi,backupModels,bottlenecks,c
    {const dm=/^\/ui\/code\/download\/(windows|mac)$/.exec(p);if(dm&&req.method==='GET'){
     // the aqeelOS app installer (Windows: aqeelOS-Setup.exe, Mac: aqeelOS.dmg). ?check=1 says whether it is there; without one
     // there is nothing to give (the older zip ran Code outside the app, which the browser no longer opens)
+    // a build under the install's own name comes first (named-app.mjs)
+    {const n=await namedApp.forRequest(req,url);if(n?.[dm[1]]){const st=await stat(namedApp.file(dm[1]));if(url.searchParams.get('check'))return send(res,200,{ok:true}),true;
+     res.writeHead(200,{'content-type':'application/octet-stream','content-disposition':'attachment; filename="'+namedApp.title(n,dm[1])+'"','content-length':st.size,...security});return createReadStream(namedApp.file(dm[1])).pipe(res),true}
+     if(url.searchParams.get('app'))return send(res,404,{error:'This app is not offered here.'}),true}
     {const f=path.join(DATA,'desktop',dm[1]==='mac'?'aqeelOS.dmg':'aqeelOS-Setup.exe');const st=await stat(f).catch(()=>null);
      // the public release, unless this install has its own newer build (or none is published)
      const rel=await releaseAppVersions(),mine=await localAppVersions(),useRel=rel?.[dm[1]]&&(!st||newerApp(rel[dm[1]],mine[dm[1]]));
