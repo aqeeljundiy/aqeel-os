@@ -74,7 +74,7 @@ export async function render(A, r, el) {
     const limitOf = u => { const l = (u.roleId && d.roles[u.roleId] ? d.roles[u.roleId].limit : u.limit); return l?.tokens ? big(l.tokens) + ' tokens' : ''; };
     const roleTag = u => u.disabled ? tag('Suspended', 'neg') : tag(roleOf(u), u.role === 'owner' ? 'blue' : 'grey');
     const [title, line] = peopleTitle({ on: all.filter(u => !u.disabled).length, waiting: inv.map(i => i.name || 'someone'), expired: exp.map(i => i.name || '') });
-    const find1 = u => esc(lower(u.name + ' ' + u.username + ' ' + (u.email || ''))), mayOpen = u => u.role !== 'owner' && (owner || u.role !== 'admin');
+    const find1 = u => esc(lower(u.name + ' ' + u.username + ' ' + (u.email || ''))), mayOpen = u => u.id !== 'owner' && u.id !== me.id && (owner || !['owner', 'admin'].includes(u.role));
     const more = u => icbtn('more', 'More for ' + u.name, { attrs: `data-menu="${esc(u.id)}"` });
 
     // a phone has no room for five columns: each person is a card with the same facts, one per line
@@ -127,13 +127,19 @@ function roleSummary(ro, caps) {
 }
 const sentenceList = l => { const s = listWords(l.slice(0, 3)); return s.charAt(0).toUpperCase() + s.slice(1) + (l.length > 3 ? ', and more' : ''); };
 
+// ---------- what a new role means, said before it is given
+const ROLE_TO = { owner: ['Make Main Admin', 'a main admin', 'They can then do everything: change admins and each other, open private agents, and give devices access to the AI box'],
+  admin: ['Make Admin', 'an admin', 'They can then change agents, people, keys and settings'], member: ['Make Member', 'a member', 'They keep the agents shared with them and lose every admin page'] };
+const roleItem = (A, u, id, to, again) => { const [label, a, says] = ROLE_TO[to], down = to === 'admin' && u.role === 'owner';
+  return { label, icon: 'users', run: async () => { if (await A.confirm({ title: `Make ${u.name} ${a}?`, body: down ? 'They keep every admin page, but can no longer change admins' : says, yes: label, no: 'Keep', danger: false }) && await A.act(null, () => A.ui('/people/' + id, { method: 'PATCH', body: { role: to } }), 'Saved') !== undefined) again(); } }; };
+
 // ---------- the person menu
 function personMenu(A, d, b, again) {
   const u = d.users.find(x => x.id === b.dataset.menu); if (!u) return;
   const id = encodeURIComponent(u.id), owner = A.me.role === 'owner';
   const go = async (path, body, msg) => { if (await A.act(null, () => A.ui('/people/' + id + '/' + path, { method: 'POST', body }), msg) !== undefined) again(); };
   A.popover(b, [
-    ...(owner ? [{ label: u.role === 'admin' ? 'Make Member' : 'Make Admin', icon: 'users', run: async () => { if (await A.confirm({ title: u.role === 'admin' ? `Make ${u.name} a member?` : `Make ${u.name} an admin?`, body: u.role === 'admin' ? 'They keep the agents shared with them and lose every admin page' : 'They can then change agents, people, keys and settings', yes: u.role === 'admin' ? 'Make Member' : 'Make Admin', no: 'Keep', danger: false }) && await A.act(null, () => A.ui('/people/' + id, { method: 'PATCH', body: { role: u.role === 'admin' ? 'member' : 'admin' } }), 'Saved') !== undefined) again(); } }] : []),
+    ...(owner ? ['owner', 'admin', 'member'].filter(x => x !== u.role).map(x => roleItem(A, u, id, x, again)) : []),
     { label: 'Edit Access', icon: 'settings', run: () => editAccess(A, d, u.id, again) },
     { label: 'Share an Agent', icon: 'forward', run: () => shareAgent(A, d, u, again) },
     '-',
@@ -184,21 +190,22 @@ const homeMenu = (A, now, levels, set) => {
 async function editAccess(A, d, id, again) {
   const u = d.users.find(x => x.id === id); if (!u) return;
   const owner = A.me.role === 'owner';
-  let role = u.role === 'admin' ? 'admin' : (u.roleId && d.roles[u.roleId] ? u.roleId : 'custom');
+  let role = ['owner', 'admin'].includes(u.role) ? u.role : (u.roleId && d.roles[u.roleId] ? u.roleId : 'custom');
   const levels = Object.fromEntries(A.agents.map(a => [a, d.shares?.[a]?.[u.id] || ''])), owns = new Set(u.owns || []);   // their own agents need no share
   let caps = new Set(u.caps || []), models = u.models ? [...u.models] : null, home0 = u.agent || '', lim0 = null;   // lim0: a limit typed and not saved yet
+  const isAdm = () => role === 'admin' || role === 'owner';
   const HOME_NOTE = `aqeelOS opens in this agent when ${u.name} signs in`;
   let opts = [], mine; // mine: what this person's calls cost this week, for the price of a token limit
-  const roles = [...(owner ? [['admin', 'Admin']] : []), ...Object.entries(d.roles).map(([k, ro]) => [k, ro.name]), ['custom', 'Custom']];
+  const roles = [...(owner ? [['owner', 'Main admin'], ['admin', 'Admin']] : []), ...Object.entries(d.roles).map(([k, ro]) => [k, ro.name]), ['custom', 'Custom']];
   const note1 = lim => mine === undefined ? 'A token is a small piece of text the AI reads or writes. Chats stop for the day at the limit. Schedules keep running.' : tokenNote(u.name, mine, +lim || 0, money, cur() === 'USD' ? 'dollars' : 'rupiah');
   const body = () => {
-    const fixed = role !== 'custom' && role !== 'admin' ? d.roles[role] : null, cs = fixed ? new Set(fixed.caps) : caps;
+    const fixed = role !== 'custom' && !isAdm() ? d.roles[role] : null, cs = fixed ? new Set(fixed.caps) : caps;
     const lim = fixed ? fixed.limit?.tokens || '' : lim0 ?? (u.limit?.tokens || '');
     const ms = fixed ? fixed.models : models;
     return `<div class="form">${u.disabled ? needCard([{ tone: 'cau', icon: 'pause', title: `${u.name} is suspended`, text: `They cannot sign in. ${KEPT}` }]) : ''}
       <div class="field"><span>Role</span><div class="seg sy-seg" role="tablist" data-seg="role">${roles.map(([k, l]) => `<button type="button" role="tab" data-v="${esc(k)}" aria-selected="${k === role}">${esc(l)}</button>`).join('')}</div>
-        ${fixed ? `<small class="card-note">The ${esc(fixed.name)} role sets what they may do, their models and their limit. Pick Custom to set them for ${esc(u.name)} alone.</small>` : role === 'admin' ? '<small class="card-note">Admins may do everything but change the main admin. They see every agent.</small>' : ''}</div>
-      ${role === 'admin' ? theirAgent(A, home0, null, HOME_NOTE) : `<div class="field"><span>Agents</span><div class="sy-agents">${A.agents.map(a => `<div class="sy-agent">${A.av(a, 24)}<span>${esc(A.agentName(a))}</span>${owns.has(a) ? '<span class="card-note">Theirs</span>' : pick('lvl:' + a, levels[a] ? LEVEL[levels[a]] : 'No access')}</div>`).join('')}</div>${theirAgent(A, home0, levels, HOME_NOTE)}</div>
+        ${fixed ? `<small class="card-note">The ${esc(fixed.name)} role sets what they may do, their models and their limit. Pick Custom to set them for ${esc(u.name)} alone.</small>` : role === 'owner' ? '<small class="card-note">Main admins may do everything: change admins and each other, open private agents, and give devices access to the AI box.</small>' : role === 'admin' ? '<small class="card-note">Admins may do everything but change other admins. They see every agent that is not private.</small>' : ''}</div>
+      ${isAdm() ? theirAgent(A, home0, null, HOME_NOTE) : `<div class="field"><span>Agents</span><div class="sy-agents">${A.agents.map(a => `<div class="sy-agent">${A.av(a, 24)}<span>${esc(A.agentName(a))}</span>${owns.has(a) ? '<span class="card-note">Theirs</span>' : pick('lvl:' + a, levels[a] ? LEVEL[levels[a]] : 'No access')}</div>`).join('')}</div>${theirAgent(A, home0, levels, HOME_NOTE)}</div>
       <div class="field"><span>Allowed to</span><div class="sy-caps">${Object.entries(d.caps).map(([k, l]) => `<label class="sy-cap"><span>${esc(l)}</span>${toggle(cs.has(k), `data-cap="${esc(k)}"${fixed ? ' disabled' : ''}`, l)}</label>`).join('')}</div></div>
       <div class="field"><span>Models</span>${pick('models', ms && ms.length ? ms.map(modelName).join(', ') : 'Every model', { disabled: !!fixed })}</div>
       <label class="field"><span>Daily limit in tokens</span><input class="input" id="sy-limit" inputmode="numeric" placeholder="No limit" value="${esc(String(lim))}"${fixed ? ' disabled' : ''}><small class="card-note" id="sy-tok">${esc(note1(lim))}</small></label>`}
@@ -215,7 +222,7 @@ async function editAccess(A, d, id, again) {
   };
   wireMenus(A, dr.querySelector('.drawer-body'), (name, b) => {
     if (name.startsWith('lvl:')) { const a = name.slice(4); return [['', 'No access'], ['chat', 'Can chat'], ['edit', 'Can edit']].map(([v, l]) => ({ label: l, on: levels[a] === v, run: () => { levels[a] = v; b.querySelector('span').textContent = l; if (!v && home0 === a) { home0 = ''; redraw(); } } })); }
-    if (name === 'home') return homeMenu(A, home0, role === 'admin' ? null : { ...levels, ...Object.fromEntries([...owns].map(a => [a, 'owner'])) }, a => { home0 = a; redraw(); });
+    if (name === 'home') return homeMenu(A, home0, isAdm() ? null : { ...levels, ...Object.fromEntries([...owns].map(a => [a, 'owner'])) }, a => { home0 = a; redraw(); });
     if (name === 'models') {
       if (!opts.length) return [{ label: 'No model list came from the engine', disabled: true }];
       return [{ label: 'Every model', on: !models, run: () => { models = null; redraw(); } }, '-', ...opts.map(m => ({ label: m.label || modelName(m.id), av: brandLogo([m.id, m.prov], 16, false), on: !!models && models.includes(m.id), run: () => { models = models || []; models = models.includes(m.id) ? models.filter(x => x !== m.id) : [...models, m.id]; if (!models.length) models = null; redraw(); } }))];
@@ -225,9 +232,9 @@ async function editAccess(A, d, id, again) {
     const b = e.currentTarget, lim = dr.querySelector('#sy-limit')?.value.trim();
     if (lim && !(+lim > 0)) return A.toast('The daily limit is a number of tokens, or empty for no limit', 'neg');
     const res = await A.act(b, async () => {
-      const patch = role === 'admin' ? { role: 'admin' } : { ...(owner && u.role === 'admin' ? { role: 'member' } : {}), roleId: role === 'custom' ? null : role, ...(role === 'custom' ? { caps: [...caps], models, limit: lim ? { tokens: +lim } : null } : {}) };
+      const patch = isAdm() ? { role } : { ...(owner && ['owner', 'admin'].includes(u.role) ? { role: 'member' } : {}), roleId: role === 'custom' ? null : role, ...(role === 'custom' ? { caps: [...caps], models, limit: lim ? { tokens: +lim } : null } : {}) };
       await A.ui('/people/' + encodeURIComponent(u.id), { method: 'PATCH', body: patch });
-      if (role !== 'admin') for (const a of A.agents) if ((d.shares?.[a]?.[u.id] || '') !== levels[a]) await A.ui('/people/share', { method: 'PUT', body: { agent: a, user: u.id, level: levels[a] } });
+      if (!isAdm()) for (const a of A.agents) if ((d.shares?.[a]?.[u.id] || '') !== levels[a]) await A.ui('/people/share', { method: 'PUT', body: { agent: a, user: u.id, level: levels[a] } });
       if (home0 !== (u.agent || '')) await A.ui('/people/' + encodeURIComponent(u.id), { method: 'PATCH', body: { agent: home0 || null } });   // after the shares: only an agent they have counts
       return true;
     }, `Access for ${u.name} is saved`);

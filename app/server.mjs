@@ -2082,7 +2082,7 @@ async function hermesCall(req,res,u,url){
  if(jb&&typeof jb==='object'&&!Array.isArray(jb)&&p==='/hapi/profiles'&&req.method==='POST'&&String(jb.name??'').includes('--'))return send(res,400,{error:'An agent name cannot contain "--".'});
  // A10: a member's new chat gets the id the engine gives it, never one the request names (an existing chat would become theirs)
  if(!users.isAdmin(u)&&req.method==='POST'&&/^\/gapi(\/p\/[^/]+)?\/api\/sessions$/.test(p)){let b={};try{b=JSON.parse((await readRaw(req,65536)).toString('utf8')||'{}')}catch{}if(b&&typeof b==='object'&&!Array.isArray(b)){delete b.id;delete b.session_id;delete b.sessionId}else b={};body=Buffer.from(JSON.stringify(b))}
- if(u.role==='owner'&&agent&&users.lockedByOwner(agent)){const o=users.byId(users.agentOwner(String(agent).split('--')[0]));if(o&&o.id!=='owner')teamView.lookedAgent(u.name||'Owner',o.name,agent).catch(()=>{})}
+ if(u.role==='owner'&&agent&&users.lockedByOwner(agent)){const o=users.byId(users.agentOwner(String(agent).split('--')[0]));if(o&&o.id!==u.id)teamView.lookedAgent(u.name||'Owner',o.name,agent).catch(()=>{})}
  {const rm=/\/v1\/runs\/([^/]+)/.exec(p);if(rm&&!users.isAdmin(u)){const own=runOwner.get(decodeURIComponent(rm[1]));if(!own||own.user!==u.id)return send(res,403,{error:'That reply is not yours.'})}}
  if(p.startsWith('/gapi/p/')&&agent&&agent!=='default'&&!keyOk.has(agent)){const envF=path.join(HERMES_HOME,'profiles',agent,'.env');const e=await readFile(envF,'utf8').catch(()=>null);
   if(e!==null){if(!/^API_SERVER_KEY=/m.test(e)&&API_KEY){await writeFile(envF,(e&&!e.endsWith('\n')?e+'\n':e)+'API_SERVER_KEY='+API_KEY+'\n',{mode:0o600});console.log('added the missing gateway key for',agent);await new Promise(r=>setTimeout(r,1500))}keyOk.add(agent)}}
@@ -2119,7 +2119,7 @@ async function hermesCall(req,res,u,url){
  // an admin reads a member's chat the same way (10 Nov 2026), logged always; another admin's chat stays closed to them
  {const m=users.isAdmin(u)&&/^\/(?:hapi|gapi(?:\/p\/[^/]+)?\/api)\/sessions\/([^/]+)(\/|$)/.exec(p),id=m&&decodeURIComponent(m[1]),who=id&&!['search','prune','bulk-delete','empty','import','stats'].includes(id)?users.sessionOwner(id):null;
   const owner=u.role==='owner',all=owner&&installSettings().supervision===true;   // Team view off: as an admin (13 Nov)
-  if(who&&who!==u.id&&(owner?who!=='owner':true)){
+  if(who&&who!==u.id){
    if(!all&&!users.memberChat(id))return send(res,403,{error:'That chat is not yours.'});
    if(req.method!=='GET')return send(res,403,{error:'This is someone else’s chat. You can read it, but not change it.'});
    teamView.opened(u.name||'Owner',users.byId(who)?.name||who,id,agent,{always:!all}).catch(()=>{})}}
@@ -2272,7 +2272,7 @@ async function hermesCall(req,res,u,url){
   :/^\/(gapi(\/p\/[^/]+)?\/api|hapi)\/sessions\/[^/]+\/fork$/.test(p)&&req.method==='POST'?async d=>{await users.own(d?.session?.id||d?.id||d?.session_id||d?.new_session_id,u);return d}
   :addonNote?async d=>{if(!d?.error&&d?.ok!==false)addons.note(addonNote).catch(e=>console.warn('addons',e.message));return d}
   :made?async d=>{await memberAgent(u,String(d?.name||d?.profile?.name||made));return d}
-  :p==='/hapi/profiles'&&req.method==='POST'?async d=>{const n=d?.name||d?.profile?.name;if(n){if(u.role!=='owner')await users.created(u,n).catch(e=>console.warn('owner of',n,e.message));noteMade(n);syncNotifyTool().catch(()=>{});   // the aqeelOS tool needs nothing from the setup: a new agent gets it at once, not minutes later
+  :p==='/hapi/profiles'&&req.method==='POST'?async d=>{const n=d?.name||d?.profile?.name;if(n){if(u.id!=='owner')await users.created(u,n).catch(e=>console.warn('owner of',n,e.message));noteMade(n);syncNotifyTool().catch(()=>{});   // the aqeelOS tool needs nothing from the setup: a new agent gets it at once, not minutes later
    (setupAgentFn?setupAgentFn(n):Promise.resolve()).catch(e=>console.warn('setup',n,e.message)).finally(async()=>{await agentHealth(n).catch(()=>{});await syncNotifyTool().catch(()=>{});if(LIVE_APP)writeAgentContext().catch(()=>{});
    const {execFile}=await import('node:child_process');execFile(process.execPath,[path.join(root,'scripts','apply-skill-patches.mjs')],{timeout:180000},e=>{if(e)console.warn('skill patches',n,e.message)})})}return d}
   :relayTarget!==undefined?async d=>{const id=relayJob||(d.job||d).id;if(id)await relay.setJobRelay(agent,id,relayTarget);return d}:undefined;

@@ -16,7 +16,7 @@ import { brandLogo } from '../cues.js';
 const idsHtml = p => { const tg = [...(p.telegram_names || []).map(n => '@' + n), ...(p.telegram || [])], wa = p.whatsapp || []; return [[tg, 'telegram'], [wa, 'whatsapp'], [p.slack || [], 'slack']].filter(([l]) => l.length).map(([l, k]) => `<span class="sy-lg">${brandLogo(k, 16)}<span>${esc(l.join(', '))}</span></span>`).join('') || 'No ids yet'; };
 const list = v => String(v || '').split(',').map(x => x.trim()).filter(Boolean);
 // the person alerts reach by default, never "the owner": "you" when they are the one reading, else their name
-const youOf = (A, D) => { const nm = D?.owner?.name, me = A.me?.role === 'owner' || !nm; return { you: me ? 'you' : nm, Your: me ? 'Your' : nm + '’s', your: me ? 'your' : nm + '’s' }; };
+const youOf = (A, D) => { const nm = D?.owner?.name, me = A.me?.id === 'owner' || !nm; return { you: me ? 'you' : nm, Your: me ? 'Your' : nm + '’s', your: me ? 'your' : nm + '’s' }; };
 
 export async function render(A, r, el) {
   await A.css('system');
