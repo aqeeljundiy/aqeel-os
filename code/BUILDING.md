@@ -74,7 +74,7 @@ aqeelOS data folder (`DATA` is the folder your aqeelOS keeps its data in):
 |---|---|
 | `DATA/desktop/aqeelOS.dmg` | The Mac installer. "Download for Mac" gives it out. |
 | `DATA/desktop/aqeelOS-Setup.exe` | The Windows installer. "Download for Windows" gives it out. |
-| `DATA/desktop/version.json` | `{"mac":"1.0.9","windows":"1.0.9"}`: the version in `desktop/package.json` of the installers above. |
+| `DATA/desktop/version.json` | `{"mac":"1.0.10","windows":"1.0.10"}`: the version in `desktop/package.json` of the installers above. |
 
 Installed apps ask their own aqeelOS for `version.json` every few hours. When it names a newer version they offer
 **Restart and update** and download the installer from that same aqeelOS. Raise `version` in `desktop/package.json`
