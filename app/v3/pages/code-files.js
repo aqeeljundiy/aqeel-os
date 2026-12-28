@@ -15,7 +15,7 @@ const draftOf = (id, p) => { try { return JSON.parse(sessionStorage.getItem(key(
 const keep = (id, p, d) => { try { d ? sessionStorage.setItem(key(id, p), JSON.stringify(d)) : sessionStorage.removeItem(key(id, p)); } catch (e) { /* too long for this device: it stays in the field */ } };
 
 export function filesTab(ctx, tools, body) {
-  const A = ctx.A, id = ctx.p.id; let files = null, edited = new Set(), at = '', text = '', was = '', tree = true, gone = false, find = null, q = null, state = '', told = false, picU = '', timer = 0, over = false;
+  const A = ctx.A, id = ctx.p.id; let files = null, edited = new Map(), at = '', text = '', was = '', tree = true, gone = false, find = null, q = null, state = '', told = false, picU = '', timer = 0, over = false;
   const open = new Set(store.get('aq3-cn-tree:' + id, [])), dirty = p => !!draftOf(id, p);
   body.innerHTML = '<div class="cn-ed"><div class="cn-tree"></div><div class="cn-edm"></div></div>';
   const list = body.querySelector('.cn-tree'), main = body.querySelector('.cn-edm'), ed = body.firstChild; const ta = () => main.querySelector('textarea.cn-in');
@@ -31,7 +31,7 @@ export function filesTab(ctx, tools, body) {
   // ---------- the folders ----------
   const nest = l => { const root = { d: {}, f: [] }; for (const f of l) { let n = root; for (const x of f.split('/').slice(0, -1)) n = n.d[x] ??= { d: {}, f: [] }; n.f.push(f); } return root; }, abc = (a, b) => a.localeCompare(b);
   function rows(n, pre, depth) {
-    const row = (p, name, dir) => `<div class="cn-tf${p === at && !dir ? ' on' : ''}" role="treeitem" tabindex="-1" data-p="${esc(p)}"${dir ? ` aria-expanded="${open.has(p)}"` : ` aria-selected="${p === at}"`} aria-level="${depth + 1}" style="--d:${depth}">${icon(dir ? 'folder' : PIC.test(p) ? 'image' : 'doc')}<span>${esc(name)}</span>${dir ? '' : dirty(p) ? '<small>Not saved</small>' : edited.has(p) ? '<small>Edited</small>' : ''}${dir ? '' : ib('more', 'More for ' + name, 'cn-ib', 'data-m tabindex="-1"')}</div>`;
+    const row = (p, name, dir) => `<div class="cn-tf${p === at && !dir ? ' on' : ''}" role="treeitem" tabindex="-1" data-p="${esc(p)}"${dir ? ` aria-expanded="${open.has(p)}"` : ` aria-selected="${p === at}"`} aria-level="${depth + 1}" style="--d:${depth}">${icon(dir ? 'folder' : PIC.test(p) ? 'image' : 'doc')}<span>${esc(name)}</span>${dir ? '' : dirty(p) ? '<small>Not saved</small>' : edited.has(p) ? `<small>${edited.get(p)}</small>` : ''}${dir ? '' : ib('more', 'More for ' + name, 'cn-ib', 'data-m tabindex="-1"')}</div>`;
     return Object.keys(n.d).sort(abc).map(k => row(pre + k, k, true) + (open.has(pre + k) ? rows(n.d[k], pre + k + '/', depth + 1) : '')).join('') + [...n.f].sort(abc).map(f => row(f, base(f))).join('');
   }
   function drawTree(focus) {
@@ -42,7 +42,7 @@ export function filesTab(ctx, tools, body) {
   }
   const fold = p => { open.has(p) ? open.delete(p) : open.add(p); store.set('aq3-cn-tree:' + id, [...open].slice(-200)); drawTree(p); };
   const load = async () => {
-    try { const [f, w] = await Promise.all([ctx.api('/files?projectId=' + id), ctx.work()]); if (gone) return; files = (f.files || []).map(x => x.path || x); edited = new Set(w.map(x => x.path)); drawTree(); if (!at && !ctx.phone && q === null) { const first = [...edited].find(x => files.includes(x)) || files.find(x => /^(index\.html|readme\.md)$/i.test(x)) || files.find(x => !x.includes('/')); if (first) openFile(first, { quiet: true }); else paintMain(); } } catch (e) { if (!files && !gone) list.innerHTML = `<p class="cn-nop">${esc(e.message)}</p>`; }
+    try { const [f, w] = await Promise.all([ctx.api('/files?projectId=' + id), ctx.work()]); if (gone) return; files = (f.files || []).map(x => x.path || x); edited = new Map(w.map(x => [x.path, x.before == null ? 'New' : 'Edited'])); drawTree(); if (!at && !ctx.phone && q === null) { const first = [...edited.keys()].find(x => files.includes(x)) || files.find(x => /^(index\.html|readme\.md)$/i.test(x)) || files.find(x => !x.includes('/')); if (first) openFile(first, { quiet: true }); else paintMain(); } } catch (e) { if (!files && !gone) list.innerHTML = `<p class="cn-nop">${esc(e.message)}</p>`; }
   };
 
   // ---------- one file ----------
@@ -67,14 +67,21 @@ export function filesTab(ctx, tools, body) {
     ta().value = text; ink(); bar();
   }
   let frame = 0; function ink() { cancelAnimationFrame(frame); const go = () => { const t = ta(); if (!t) return; const n = t.value.split('\n').length, g = main.querySelector('.cn-gut'); if (+g.dataset.n !== n) { g.dataset.n = n; g.textContent = Array.from({ length: n }, (_, i) => i + 1).join('\n') + '\n'; } main.querySelector('.cn-ink > pre').innerHTML = paint(t.value, at) + '\n'; }; if (main.querySelector('.cn-ink > pre').firstChild) frame = requestAnimationFrame(go); else go(); }
-  function wrote() { const t = ta(); if (!t) return; const before = text !== was; text = t.value; ink(); clearTimeout(timer); timer = setTimeout(() => { keep(id, at, text === was ? null : { text, was }); }, 250); if (before !== (text !== was) || state) { state = ''; bar(); keep(id, at, text === was ? null : { text, was }); drawTree(); } }
+  function wrote() { const t = ta(); if (!t) return; unmark(); const before = text !== was; text = t.value; ink(); clearTimeout(timer); timer = setTimeout(() => { keep(id, at, text === was ? null : { text, was }); }, 250); if (before !== (text !== was) || state) { state = ''; bar(); keep(id, at, text === was ? null : { text, was }); drawTree(); } }
   async function save() {
     if (!at || !ta() || text === was || state === 'Saving') return; const p = at, t = text; state = 'Saving'; bar();
-    try { await ctx.api('/file', { projectId: id, path: p, content: t }); clearTimeout(timer); if (p === at) { was = t; over = false; main.querySelector('.cn-over')?.remove(); } keep(id, p, p === at && text !== t ? { text, was: t } : null); state = ''; if (!files?.includes(p)) files?.push(p); edited.add(p); ctx.changed(); } catch (e) { state = ''; A.toast(e.message, 'neg'); } bar(); drawTree();
+    try { await ctx.api('/file', { projectId: id, path: p, content: t }); clearTimeout(timer); if (p === at) { was = t; over = false; main.querySelector('.cn-over')?.remove(); } keep(id, p, p === at && text !== t ? { text, was: t } : null); state = ''; if (!files?.includes(p)) files?.push(p); if (!edited.has(p)) edited.set(p, 'Edited'); ctx.changed(); } catch (e) { state = ''; A.toast(e.message, 'neg'); } bar(); drawTree();
   }
   // write into the field so that undo still knows the step before
   const put = s => { const t = ta(); t.focus(); if (!document.execCommand('insertText', false, s)) { t.setRangeText(s, t.selectionStart, t.selectionEnd, 'end'); wrote(); } };
   const seen = line => { const c = main.querySelector('.cn-edit'), lh = parseFloat(getComputedStyle(c).lineHeight); c.scrollTop = Math.max(0, (line - 6) * lh); };
+  // what was found, marked: a field without the focus does not show its selection
+  function mark(v, i, n) {
+    const l = v.slice(0, i).split('\n'), wide = x => x.replace(/\t/g, '  ').length, box = main.querySelector('.cn-ink'), c = main.querySelector('.cn-edit'); let m = box.querySelector('.cn-hitm'); if (!m) box.append(m = Object.assign(document.createElement('i'), { className: 'cn-hitm' }));
+    m.style.cssText = `top:calc(12px + ${l.length - 1}lh);left:${wide(l.at(-1))}ch;width:${wide(v.slice(i, i + n))}ch`; seen(l.length); const g = main.querySelector('.cn-gut').offsetWidth, x = m.offsetLeft, w = c.clientWidth - g; if (x < c.scrollLeft || x + m.offsetWidth > c.scrollLeft + w) c.scrollLeft = Math.max(0, x - w / 2);
+  }
+  const closeFind = () => { main.querySelector('.cn-find').hidden = true; unmark(); };
+  const unmark = () => main.querySelector('.cn-hitm')?.remove();
   function goLine(n) { const t = ta(); if (!t) return; const l = t.value.split('\n'); n = Math.max(1, Math.min(n, l.length)); const s = l.slice(0, n - 1).join('\n').length + (n > 1 ? 1 : 0); t.focus({ preventScroll: true }); t.setSelectionRange(s, s + l[n - 1].length); seen(n); }
   async function askLine() { const n = parseInt(await A.prompt({ title: 'Go to a line', label: 'Line number', yes: 'Go' }), 10); if (n) goLine(n); }
 
@@ -86,19 +93,19 @@ export function filesTab(ctx, tools, body) {
   }
   const hits = () => { const w = main.querySelector('.cn-find [name=q]')?.value.toLowerCase(), v = ta().value.toLowerCase(), l = []; if (w) for (let i = v.indexOf(w); i >= 0 && l.length < 5000; i = v.indexOf(w, i + w.length)) l.push(i); return l; };
   function step(d) {
-    const f = main.querySelector('.cn-find'), t = ta(), l = hits(), n = f.querySelector('[name=q]').value.length, say = f.querySelector('[data-n]'); if (!l.length) { say.textContent = n ? 'None' : ''; return; }
+    const f = main.querySelector('.cn-find'), t = ta(), l = hits(), n = f.querySelector('[name=q]').value.length, say = f.querySelector('[data-n]'); if (!l.length) { say.textContent = n ? 'None' : ''; return unmark(); }
     let i = d < 0 ? l.findLastIndex(x => x < t.selectionStart) : l.findIndex(x => (d ? x >= t.selectionEnd : x >= t.selectionStart)); if (i < 0) i = d < 0 ? l.length - 1 : 0;
-    const on = document.activeElement; t.focus({ preventScroll: true }); t.setSelectionRange(l[i], l[i] + n); seen(t.value.slice(0, l[i]).split('\n').length); on?.closest?.('.cn-find') && on.focus({ preventScroll: true }); say.textContent = `${i + 1} of ${l.length}`;
+    const on = document.activeElement; t.focus({ preventScroll: true }); t.setSelectionRange(l[i], l[i] + n); mark(t.value, l[i], n); on?.closest?.('.cn-find') && on.focus({ preventScroll: true }); say.textContent = `${i + 1} of ${l.length}`;
   }
   function replace(all) {
     const f = main.querySelector('.cn-find'), t = ta(), w = f.querySelector('[name=q]').value, r = f.querySelector('[name=r]').value; if (!w) return;
     if (all) { const l = hits(); if (!l.length) return; let o = '', p = 0; for (const i of l) { o += t.value.slice(p, i) + r; p = i + w.length; } o += t.value.slice(p); t.select(); put(o); return A.toast(`${plural(l.length, 'place')} changed`); }
     if (t.value.slice(t.selectionStart, t.selectionEnd).toLowerCase() === w.toLowerCase()) put(r); step(1); f.querySelector('[name=r]').focus();
   }
-  main.addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (!b) return; const d = b.dataset.d; if (d === '0') { main.querySelector('.cn-find').hidden = true; ta().focus(); } else if (d === 'r' || d === 'all') replace(d === 'all'); else step(+d); });
+  main.addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (!b) return; const d = b.dataset.d; if (d === '0') { closeFind(); ta().focus(); } else if (d === 'r' || d === 'all') replace(d === 'all'); else step(+d); });
   main.addEventListener('input', e => { if (e.target.matches('.cn-in')) wrote(); else if (e.target.name === 'q') step(0); });
   main.addEventListener('keydown', e => {
-    if (e.target.closest('.cn-find')) { if (e.key === 'Enter') { e.preventDefault(); e.target.name === 'r' ? replace(false) : step(e.shiftKey ? -1 : 1); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); main.querySelector('.cn-find').hidden = true; ta().focus(); } return; }
+    if (e.target.closest('.cn-find')) { if (e.key === 'Enter') { e.preventDefault(); e.target.name === 'r' ? replace(false) : step(e.shiftKey ? -1 : 1); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFind(); ta().focus(); } return; }
     if (!e.target.matches('.cn-in')) return; const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
     if (c && k === 's') { e.preventDefault(); save(); } else if (c && k === 'f') { e.preventDefault(); e.stopPropagation(); finder(); } else if (c && k === 'h') { e.preventDefault(); finder(true); } else if (c && k === 'g') { e.preventDefault(); askLine(); }
     else if (e.key === 'Tab' && !e.shiftKey && !c && !e.altKey) { e.preventDefault(); put('  '); } else if (e.key === 'Escape') { e.stopPropagation(); e.target.blur(); }
