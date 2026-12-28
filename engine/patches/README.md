@@ -715,3 +715,13 @@ Now who may write is live, with no restart and no reconnect:
 The new code runs from the next engine restart. Engine tests in the patch: `scripts/whatsapp-bridge/live_access.test.mjs` (2) and
 `tests/gateway/test_aqeelos_whatsapp_live_access.py` (6); the engine's WhatsApp tests on a Linux copy: 168 pass without it, 174
 with it. aqeelOS test: `scripts/whatsapp-live-access-patch.test.mjs`.
+
+## 2026-12-28-held-live-links.patch (28 Dec 2026, applied by step 17b, layered on 2026-11-29-inflight-inbound)
+
+A message in a Telegram group that came in while Elkiya's engine was stopping (14:49 WIB) was lost: "Could not keep an inbound
+message for the next engine ... cannot pickle 'weakref.ReferenceType' object". A message's source carries a live link to its
+adapter (`_transport_adapter_ref`), and `_aq_hold_inbound` (`engine-fixes-patch.mjs`, hold-inbound-during-restart) only left out
+the raw message. It now uses the in-flight journal's `_aq_event_blob`, which leaves out whatever cannot be written down; the
+message's own link is not touched, and the next engine pins its own. One copy fits v0.22.5 and v0.23.3. Checked with the engine's
+own classes (0.22.5, a temp home): old code lost, new code kept and handled once by the next adapter.
+Test: `scripts/engine-held-live-links-patch.test.mjs`.
