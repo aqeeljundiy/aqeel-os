@@ -2,6 +2,7 @@
 // and the two-step code, a forgotten password, the owner's recovery code, the first-run owner account, an invite link
 // (/#invite/<code>) and a reset link (/#reset/<token>). Server: signin-routes.mjs and account-auth.mjs, as the old front end.
 import { icon, mark } from './icons.js';
+import { NAME } from './brand.js';
 import { esc } from './fmt.js';
 import { field, codeBoxes, wireCode } from './ui.js';
 
@@ -11,7 +12,7 @@ const post = async (path, body) => {
   if (!r.ok) throw Object.assign(new Error(d.error || (r.status === 429 ? 'Too many tries. Wait a few minutes, then try again.' : 'That did not work. Try again.')), { status: r.status });
   return d;
 };
-const card = (inner, cls = '') => `<form class="signin-card${cls ? ' ' + cls : ''}" novalidate><div class="si-brand"><span class="brand-mark">${mark()}</span><span>aqeelOS</span></div>${inner}</form>`;
+const card = (inner, cls = '') => `<form class="signin-card${cls ? ' ' + cls : ''}" novalidate><div class="si-brand"><span class="brand-mark">${mark()}</span><span>${esc(NAME)}</span></div>${inner}</form>`;
 const head = (h, p) => `<div class="si-head"><h1>${esc(h)}</h1>${p ? `<p>${p}</p>` : ''}</div>`;
 const pwField = (name, label, auto, hint) => `<label class="field" for="si-${name}"><span>${esc(label)}</span><span class="si-pw"><input class="input" id="si-${name}" name="${name}" type="password" autocomplete="${auto}" required><button class="icbtn si-eye" type="button" aria-label="Show the password" aria-pressed="false">${icon('eye')}</button></span>${hint ? `<small class="field-msg">${esc(hint)}</small>` : ''}</label>`;
 function shake(f) { f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); }

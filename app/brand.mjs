@@ -15,6 +15,15 @@ export function colourful(svg){const s=String(svg);const hex=[...s.matchAll(/#([
  const named=/\b(fill|stroke|stop-color|color)\s*[:=]\s*["']?(red|blue|green|yellow|orange|purple|pink|cyan|magenta|lime|teal|navy|maroon|olive|aqua|fuchsia|gold|brown|violet|indigo)\b/i.test(s);
  return named||[...hex.map(toRgb),...rgb].some(c=>sat(c)>.12)}
 
+// A logo made only of circles and paths, with nothing moved or styled, as plain numbers: the page draws it itself, so its dots fill
+// while a page loads and nothing of the file's own markup reaches the page. Anything else is null and shows as a picture.
+export function drawnMark(svg){const s=String(svg).replace(/<\?xml[^>]*>|<!--[\s\S]*?-->|<title>[^<]*<\/title>/g,''),vb=/^\s*<svg\b[^>]*\sviewBox="([\d.\s-]+)"/.exec(s)?.[1];if(!vb||vb.trim().split(/\s+/).length!==4)return null;
+ const body=s.replace(/^\s*<svg\b[^>]*>/,'').replace(/<\/svg>\s*$/,''),dots=[],paths=[];
+ const rest=body.replace(/<(circle|path)\b([^>]*?)\/?>(?:<\/\1>)?/g,(m,t,a)=>{const k=Object.fromEntries([...a.matchAll(/([\w-]+)="([^"]*)"/g)].map(x=>[x[1],x[2]]));if(Object.keys(k).some(x=>!['cx','cy','r','d','fill'].includes(x))||k.fill==='none')return m;
+  if(t==='circle'){const n=[k.cx||0,k.cy||0,k.r].map(Number);if(!n.every(Number.isFinite)||dots.length>=400)return m;dots.push(n);return ''}
+  if(!/^[\d\s.,+eE\-MmLlHhVvCcSsQqTtAaZz]+$/.test(k.d||''))return m;paths.push(k.d);return ''});
+ return rest.trim()||!(dots.length||paths.length)?null:{vb:vb.trim(),path:paths.join(' '),dots}}
+
 export function createBrand({DATA,contactFallback='',fallbackMarks=async()=>[],colourDefault='',accentDefault=''}){
  const FILE=path.join(DATA,'brand.json');let b=null;
  const load=async()=>{if(!b){b=await readStore(FILE)}return b};
@@ -49,5 +58,7 @@ export function createBrand({DATA,contactFallback='',fallbackMarks=async()=>[],c
  async function iconSpec(){await load();if(specAt&&specAt.v===(b.v||0))return specAt.spec;const l=await logo();const cands=[];if(l)cands.push({file:'brand-logo.'+b.logo+' (the logo uploaded in System › Branding)',type:l.type,data:l.data});cands.push(...await fallbackMarks({custom:!!(b.name&&b.name!==DEFAULT)||!!b.logo}).catch(()=>[]));
   let custom=null;if(b.icon){try{custom={type:b.icon==='svg'?'image/svg+xml':'image/png',data:await readFile(path.join(DATA,'brand-icon.'+b.icon))}}catch{}}
   const spec={name:b.name||DEFAULT,colour:b.colour||'',defaultColour:colourDefault,accent:b.accent||accentDefault||'',mono:!!b.mono,custom,markCands:cands,v:b.v||0};specAt={v:b.v||0,spec};return spec}
+ // what the new design's page needs before it paints (app/v3/brand.js): null when this install has no name or logo of its own
+ async function page(){const g=await get();if(!g.custom)return null;const l=await logo();return {name:g.name,...(l?{logo:g.logo,mark:l.type==='image/svg+xml'?drawnMark(l.data.toString('utf8')):null}:{}),...(b.colour?{colour:b.colour}:{}),...(b.accent?{accent:b.accent}:{})}}
  const name=async()=>(await load(),publish(),b.name||DEFAULT);
- return {get,setName,setContact,setLogo,clearLogo,logo,name,setColours,setMono,setIcon,clearIcon,iconSpec}}
+ return {get,page,setName,setContact,setLogo,clearLogo,logo,name,setColours,setMono,setIcon,clearIcon,iconSpec}}
