@@ -597,6 +597,21 @@ Before the model did anything, the engine:
 `tests/tools/test_aqeelos_chat_speed.py` (6, in the patch). v0.23.3 and v0.23.6 hold empty copies: upstream took the switch out and
 keeps the lineage answer itself. aqeelOS test: `scripts/engine-chat-speed-patch.test.mjs`.
 
+## 2026-12-28-channels-config-once.patch (28 Dec 2026, applied by step 17b)
+
+`hermes_cli/web_routers/messaging.py`, marked `aqeelos:channels-config-once`. Two go-lives on Elkiya were undone on 28 Dec because the
+tools check timed out: it waits for each agent's channel list (`GET /api/messaging/platforms`), and the main agent's took 5 to 18 s, the
+others' under 0.25 s. For the main agent the engine read its whole gateway config again for each of the 32 channels (YAML, 27 plugin
+manifests, a check of WhatsApp's programs). Measured on the box: 23 channels with a read each 10.45 s, with one read 0.14 s, the same
+answers. Now one answer reads it once and every channel uses that. The next answer reads it again, so a changed setting shows at once. A
+failed read is not kept: the next channel tries it again, as before. Named agents (`scoped`) never read it and do not change.
+This is upstream's own change from v1.1.2, cut down to that one read; upstream also asks for the gateway's liveness once per answer, which
+is not brought along. The `v0.23.3/` copy also fits v0.23.6 (from v0.23.3 on, the relay's answer uses the same read); `v1.1.2/` holds
+an empty copy (upstream does it itself). v1.1.1 has the old code, slightly changed: neither copy fits it.
+Engine test: `tests/hermes_cli/test_aqeelos_channels_config_once.py` (4, in the patch). aqeelOS test:
+`scripts/engine-channels-config-once-patch.test.mjs` (runs each copy's own code; needs python3). aqeelOS itself waits less for this list
+since the same day (`app/relay.mjs`, `scripts/relay-list-wait.test.mjs`), so either fix alone should be enough for a go-live.
+
 ## v0.23.3 copies of the 2-8 Dec fixes (12 Dec 2026)
 
 Every deploy to P&P (engine v0.23.3, caafe538) printed five MISFITs, and the engine ran without them: route-person-waiting,
