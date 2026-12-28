@@ -27,7 +27,7 @@ test('only a download that matches the release is run',async()=>{const d=await m
 test('main.cjs runs the installer only after verifyUpdate said ok; the build stamps where releases live; the release publishes SHA256SUMS',async()=>{
  const m=await readFile(new URL('./main.cjs',import.meta.url),'utf8'),i=m.indexOf('async function checkAppUpdate'),fn=m.slice(i,m.indexOf('setTimeout(checkAppUpdate',i));
  const v=fn.indexOf('verifyUpdate('),sp=fn.indexOf("spawn(to,['/S'"),op=fn.indexOf('shell.openPath(to)');assert.ok(v>0&&sp>v&&op>v,'verify before run');assert.match(fn,/if\(!chk\.ok\)\{fs\.rm\(to,.*?;return\}/);
- assert.match(fn,/releases:stamped\(\)\.releases/);assert.match(m,/const stamped=\(\)=>\{try\{return JSON\.parse\(fs\.readFileSync\(path\.join\(BUNDLED,'aqeelos\.json'\)/);
+ assert.match(fn,/releases:STAMP\.releases/);assert.match(m,/const STAMP=read\(path\.join\(BUNDLED,'aqeelos\.json'\),\{\}\)\.aqeelos/);
  const b=await readFile(new URL('./build.mjs',import.meta.url),'utf8');assert.match(b,/process\.env\.AQ_RELEASES\|\|cfg\.releases/);assert.match(b,/\.\.\.\(releases\?\{releases\}:\{\}\)/);
  const wf=await readFile(new URL('../../.github/workflows/desktop-app.yml',import.meta.url),'utf8');assert.match(wf,/sha256sum aqeelOS\.dmg aqeelOS-Setup\.exe > SHA256SUMS/);
  assert.match(wf,/AQ_RELEASES: \$\{\{ github\.server_url \}\}\/\$\{\{ github\.repository \}\}\/releases\/download/);

@@ -88,6 +88,8 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  const userTaken=(un,id)=>id!=='owner'&&norm(un)===norm(db.ownerUsername||'owner')||db.users.some(u=>u.id!==id&&norm(u.username)===norm(un));
  let envOwnerCheck=ownerCheck||(()=>false);   // the original UI_PASSWORD_HASH, until the owner picks a new password here (given at start, so it works before any sign-in)
  const byId=id=>id==='owner'?owner():db.users.find(u=>u.id===id)||null;
+ // role 'owner' is a main admin and may do everything: the built-in sign-in, and since 28 Dec 2026 anyone a main admin gives it to. What
+ // belongs to the built-in sign-in itself (its password, recovery code, name, older chats and agents) goes by id 'owner', never by role.
  const isAdmin=u=>u&&(u.role==='owner'||u.role==='admin');
  const pub=u=>({id:u.id,name:u.name,disabled:u.disabled||null,username:u.username||'',email:u.email||'',emailVerified:!!u.emailVerified,twoStep:!!u.twoStep,role:u.role,created:u.created,last:u.last,...face(u)});
  // a person's picture: their photo (versioned, so a new one shows at once) or their emoji; the initial is drawn in the browser
@@ -213,7 +215,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  // the owner's), {mine} the ones they may read, {not} the owner's exceptions: another admin's chats, unless Team view shows all, {own} the ones
  // they opened themselves
  function readable(u,{all=false}={}){const ids=Object.keys(db.owners),own=ids.filter(id=>u&&db.owners[id]===u.id);
-  if(u?.role==='owner'||u?.id==='owner')return {rest:true,not:all?[]:ids.filter(id=>db.owners[id]!=='owner'&&!memberChat(id)),mine:[],own};
+  if(u?.id==='owner'||u?.role==='owner'&&all)return {rest:true,not:all?[]:ids.filter(id=>db.owners[id]!=='owner'&&!memberChat(id)),mine:[],own};
   return {rest:false,not:[],own,mine:ids.filter(id=>db.owners[id]===u?.id||isAdmin(u)&&memberChat(id))}}
 
  /* ---------- what a member may call ----------
@@ -334,15 +336,15 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  async function api(u,req,res,p,send,readBody){
   await load();
   const body=async()=>{try{return JSON.parse(await readBody(req,8192))}catch{return {}}};
-  if(p==='/ui/me'&&req.method==='GET'){const shares={};for(const a of new Set([...Object.keys(db.shares),...Object.keys(db.agentOwners)])){const l=level(u,a);if(l)shares[a]=l}return send(res,200,{...pub(u),admin:isAdmin(u),caps:isAdmin(u)?Object.keys(CAPS):eff(u).caps,role_name:isAdmin(u)?null:(eff(u).role==='custom'?'Custom':db.roles[eff(u).role]?.name),home:isAdmin(u)?homedir():home(u),...(u.role==='owner'?{recovery:!!db.ownerRecovery}:{}),...(isAdmin(u)?{hermes_home:process.env.HERMES_HOME||path.join(homedir(),'.hermes'),workspaces:path.join(homedir(),'workspaces')}:{}),agents:shares,agent:homeOf(u),canMake:isAdmin(u)||can(u,'create')&&ownCount(u)<eff(u).maxAgents,lead:(l=>l&&(isAdmin(u)||shares[l])?l:null)(leadOf(u.id))})}   // lead: their own lead agent, once it is made (pages fall back to it)
+  if(p==='/ui/me'&&req.method==='GET'){const shares={};for(const a of new Set([...Object.keys(db.shares),...Object.keys(db.agentOwners)])){const l=level(u,a);if(l)shares[a]=l}return send(res,200,{...pub(u),admin:isAdmin(u),caps:isAdmin(u)?Object.keys(CAPS):eff(u).caps,role_name:isAdmin(u)?null:(eff(u).role==='custom'?'Custom':db.roles[eff(u).role]?.name),home:isAdmin(u)?homedir():home(u),...(u.id==='owner'?{recovery:!!db.ownerRecovery}:{}),...(isAdmin(u)?{hermes_home:process.env.HERMES_HOME||path.join(homedir(),'.hermes'),workspaces:path.join(homedir(),'workspaces')}:{}),agents:shares,agent:homeOf(u),canMake:isAdmin(u)||can(u,'create')&&ownCount(u)<eff(u).maxAgents,lead:(l=>l&&(isAdmin(u)||shares[l])?l:null)(leadOf(u.id))})}   // lead: their own lead agent, once it is made (pages fall back to it)
   // "your current password" is a password guess too: same per-account count as signing in (a stolen session must not be able to try without end)
   const pwKey='pw:'+u.id,pwOkCounted=(good,tried=true)=>{if(good)limiter.ok(pwKey);else if(tried)limiter.fail(pwKey);return good};   // an empty field is not a guess
-  if(p==='/ui/me/password'&&req.method==='PUT'){const b=await body();const x=u.role==='owner'?null:db.users.find(y=>y.id===u.id);
-   const right=await oneByOne(async()=>{if(limiter.wait(pwKey)){await burn();return false}return pwOkCounted(await (u.role==='owner'?ownerPwOk(b.current):!!x&&check(b.current,x.pw)),!!String(b.current||''))});
+  if(p==='/ui/me/password'&&req.method==='PUT'){const b=await body();const x=u.id==='owner'?null:db.users.find(y=>y.id===u.id);
+   const right=await oneByOne(async()=>{if(limiter.wait(pwKey)){await burn();return false}return pwOkCounted(await (u.id==='owner'?ownerPwOk(b.current):!!x&&check(b.current,x.pw)),!!String(b.current||''))});
    if(!right)return send(res,400,{error:'Your current password is not right.'});if(String(b.next||'').length<8)return send(res,400,{error:'Use at least 8 characters.'});
-   if(x)x.pw=await hash(b.next);else db.ownerPw=await hash(b.next);await save();return send(res,200,{ok:true})}
+   if(x)x.pw=await hash(b.next);else if(u.id==='owner')db.ownerPw=await hash(b.next);await save();return send(res,200,{ok:true})}
   // turning two-step off and changing or clearing a set email (which turns it off) take the current password, like a new password does
-  const pwOk=pw=>oneByOne(async()=>{if(limiter.wait(pwKey)){await burn();return false}return pwOkCounted(await (u.role==='owner'?ownerPwOk(pw):check(pw,db.users.find(y=>y.id===u.id)?.pw)),!!String(pw||''))});const PW_BAD={error:'Your current password is not right.'};
+  const pwOk=pw=>oneByOne(async()=>{if(limiter.wait(pwKey)){await burn();return false}return pwOkCounted(await (u.id==='owner'?ownerPwOk(pw):check(pw,db.users.find(y=>y.id===u.id)?.pw)),!!String(pw||''))});const PW_BAD={error:'Your current password is not right.'};
   if(p==='/ui/me/email'&&req.method==='PUT'){const b=await body();const email=String(b.email||'').trim().toLowerCase();if(byId(u.id)?.email&&!await pwOk(b.current))return send(res,400,PW_BAD);
    if(!email)return send(res,400,{error:'You sign in with your email, so it can be changed but not removed.'});
    if(!EMAIL.test(email))return send(res,400,{error:'That email address does not look right.'});if([owner(),...db.users].some(x=>x.id!==u.id&&norm(x.email)===email))return send(res,400,{error:'Someone already uses that email.'});
@@ -353,10 +355,10 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
    if(v.uid!==u.id||norm(byId(u.id).email)!==v.email)return send(res,400,{error:'That code was for another address.'});setF(u,'emailVerified',true);await save();return send(res,200,{ok:true})}
   if(p==='/ui/me/two-step'&&req.method==='PUT'){const b=await body();const me=byId(u.id);if(b.on&&!me.emailVerified)return send(res,400,{error:'Confirm your email first.'});if(!b.on&&me.twoStep&&!await pwOk(b.current))return send(res,400,PW_BAD);setF(u,'twoStep',!!b.on);await save();return send(res,200,{ok:true})}
   // the owner's recovery code: a new one (the old one stops working), shown once; takes the current password
-  if(p==='/ui/me/recovery'&&req.method==='POST'){if(u.role!=='owner')return send(res,403,{error:'Only the owner has a recovery code. An admin can set a new password for you.'});const b=await body();if(!await pwOk(b.current))return send(res,400,PW_BAD);const c=await newRecovery();await save();return send(res,200,{ok:true,code:c})}
+  if(p==='/ui/me/recovery'&&req.method==='POST'){if(u.id!=='owner')return send(res,403,{error:'Only the owner has a recovery code. An admin can set a new password for you.'});const b=await body();if(!await pwOk(b.current))return send(res,400,PW_BAD);const c=await newRecovery();await save();return send(res,200,{ok:true,code:c})}
   if(p==='/ui/me'&&req.method==='PUT'){const b=await body();const name=String(b.name||'').trim().slice(0,60);const un=norm(b.username);if(!name)return send(res,400,{error:'Your name is empty.'});if(nameTaken(name,u.id))return send(res,400,{error:'Someone already uses that name.'});
    if(!USERNAME.test(un))return send(res,400,{error:'Usernames are 3–32 characters: letters, numbers, dots, dashes or underscores.'});if(userTaken(un,u.id))return send(res,400,{error:'That username is taken.'});
-   if(u.role==='owner'){db.ownerName=name;db.ownerUsername=un}else{const x=db.users.find(y=>y.id===u.id);x.name=name;x.username=un}await save();return send(res,200,{ok:true,name,username:un})}
+   if(u.id==='owner'){db.ownerName=name;db.ownerUsername=un}else{const x=db.users.find(y=>y.id===u.id);x.name=name;x.username=un}await save();return send(res,200,{ok:true,name,username:un})}
   // your own picture only (/ui/me: nobody sets another person's). A photo arrives as the bytes of the browser's 256x256
   // crop, checked like agents' (avatar-file.mjs), one file per person; an emoji from the same set. Each replaces the other
   if(p==='/ui/me/avatar'&&(req.method==='PUT'||req.method==='DELETE')){const cur=byId(u.id)?.avatar;let file=null;
@@ -420,6 +422,9 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
   const um=/^\/ui\/people\/([\w-]+)$/.exec(p);
   // admins are the owner's to change or remove, not each other's
   if(um&&(req.method==='PATCH'||req.method==='DELETE')&&isAdmin(byId(um[1]))&&u.role!=='owner')return send(res,403,{error:'Only the owner can change or remove an admin.'});
+  // nobody changes their own role or removes themselves, and the built-in sign-in stays: there is always a main admin left
+  if(um&&um[1]==='owner'&&(req.method==='DELETE'||req.method==='PATCH'))return send(res,403,{error:'The built-in main admin cannot be changed or removed.'});
+  if(um&&um[1]===u.id&&(req.method==='DELETE'||req.method==='PATCH'))return send(res,400,{error:'Ask another main admin to change your access.'});
   // an admin's tools for someone locked out or leaving: a new password, signing them out, suspending them (owner: never)
   const pa=/^\/ui\/people\/([\w-]+)\/(password|signout|suspend|two-step-off|email)$/.exec(p);
   if(pa&&req.method==='POST'){const x=db.users.find(y=>y.id===pa[1]);if(!x)return send(res,404,{error:'Not found'});
@@ -435,7 +440,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
   const rn=/^\/ui\/people\/invite\/([\w-]+)\/renew$/.exec(p);
   if(rn&&req.method==='POST'){const i=db.invites.find(x=>x.code===rn[1]&&!x.used);if(!i)return send(res,404,{error:'That invite is gone.'});if(i.roleId&&unsafeRole(i.roleId))return send(res,403,UNSAFE_ROLE);
    i.expires=Date.now()+7*864e5;await save();return send(res,200,{ok:true,code:i.code,expires:i.expires})}
-  if(um&&req.method==='PATCH'){const x=db.users.find(y=>y.id===um[1]);if(!x)return send(res,404,{error:'Not found'});const b=await body();if(b.roleId&&b.roleId!==x.roleId&&unsafeRole(b.roleId))return send(res,403,UNSAFE_ROLE);if(b.name)x.name=String(b.name).trim().slice(0,60);if(b.role&&u.role==='owner'&&['admin','member'].includes(b.role))x.role=b.role;if('roleId' in b)x.roleId=b.roleId&&db.roles[b.roleId]?b.roleId:null;if(Array.isArray(b.caps))x.caps=b.caps.filter(k=>k in CAPS&&(k!=='unsafe'||u.role==='owner'));
+  if(um&&req.method==='PATCH'){const x=db.users.find(y=>y.id===um[1]);if(!x)return send(res,404,{error:'Not found'});const b=await body();if(b.roleId&&b.roleId!==x.roleId&&unsafeRole(b.roleId))return send(res,403,UNSAFE_ROLE);if(b.name)x.name=String(b.name).trim().slice(0,60);if(b.role&&u.role==='owner'&&['owner','admin','member'].includes(b.role)&&b.role!==x.role){console.log('role of',x.id,'from',x.role,'to',b.role,'by',u.id);x.role=b.role}if('roleId' in b)x.roleId=b.roleId&&db.roles[b.roleId]?b.roleId:null;if(Array.isArray(b.caps))x.caps=b.caps.filter(k=>k in CAPS&&(k!=='unsafe'||u.role==='owner'));
    if('agent' in b)setHome(x.id,b.agent);
    if('models' in b)x.models=Array.isArray(b.models)?b.models.map(String).slice(0,200):null;
    if('limit' in b)x.limit=b.limit&&+b.limit.tokens>0?{tokens:Math.round(+b.limit.tokens)}:null;await save();return send(res,200,pub(x))}
@@ -443,7 +448,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
    // their private agents stay private: nobody gets them by default. Only the owner of aqeelOS can take them over, on purpose (?agents=take)
    const owns=Object.entries(db.agentOwners).filter(([,o])=>o===id).map(([a])=>a);
    if(owns.length&&x&&!isAdmin(x)){if(!(u.role==='owner'&&new URL(req.url,'http://x').searchParams.get('agents')==='take'))return send(res,409,{code:'owns-agents',agents:owns,error:x.name+' still owns '+owns.join(', ')+', private to them. They can give '+(owns.length>1?'those agents':'it')+' to someone under Edit agent › Sharing.'});
-    for(const a of owns)delete db.agentOwners[a]}
+    for(const a of owns)if(u.id==='owner')delete db.agentOwners[a];else db.agentOwners[a]=u.id}
    db.users=db.users.filter(y=>y.id!==id);delete db.leads[id];delete db.homes[id];for(const a of Object.values(db.shares))delete a[id];await save();return send(res,200,{ok:true})}
   return send(res,404,{error:'Not found'})}
 

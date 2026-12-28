@@ -154,3 +154,33 @@ test('their agent: a deleted agent is forgotten, comes back with Restore, and Pe
  // an admin may use every agent, so for them only this keeps a deleted one from staying
  const ai=(await call(owner,'POST','/ui/people/invite',{name:'Zoe',role:'admin',agent:'shop'})).body,ada=await users.accept(ai.code,'Zoe','zoe-pass-123456');
  assert.equal((await me(ada)).agent,'shop');await users.dropAgent('shop');assert.notEqual((await me(ada)).agent,'shop');await users.restoreAgent('shop');assert.equal((await me(ada)).agent,'shop')});
+
+// 28 Dec 2026: several people can be main admin. The power goes with the role; the built-in sign-in's own password, name and
+// recovery code stay with that sign-in (id 'owner'), so one main admin's profile never changes another's sign-in.
+test('a second main admin has the power, keeps their own sign-in, and the built-in one stays',async()=>{
+ const U=createUsers(path.join(HOME,'data-mains'),mail,{ownerCheck:pw=>pw==='built-in-pass'});const call=async(u,method,p,body)=>{let out;await U.api(u,{method,url:p},{},p.split('?')[0],(res,status,b)=>{out={status,body:b}},async()=>JSON.stringify(body||{}));return out};
+ const owner=await U.user('owner'),join=async(name,role)=>U.accept((await call(owner,'POST','/ui/people/invite',{name,role})).body.code,name,name.toLowerCase()+'-pass-1234');
+ const may=await join('May','admin'),ned=await join('Ned','admin'),oli=await join('Oli','member');
+ for(const u of [may,oli])for(const to of [may.id,ned.id,oli.id])await call(u,'PATCH','/ui/people/'+to,{role:'owner'});
+ assert.deepEqual([may,ned,oli].map(x=>U.byId(x.id).role),['admin','admin','member'],'only a main admin gives it, and nobody to themselves');
+ assert.equal((await call(owner,'PATCH','/ui/people/'+may.id,{role:'owner'})).status,200);const m=await U.user(may.id);assert.equal(m.role,'owner');
+ // the power
+ assert.equal((await call(m,'PATCH','/ui/people/'+ned.id,{role:'member'})).status,200);assert.equal(U.byId(ned.id).role,'member');
+ await call(m,'PATCH','/ui/people/'+ned.id,{role:'admin'});await U.created(U.byId(ned.id),'nedbot');await call(U.byId(ned.id),'PUT','/ui/agents/nedbot/private',{on:true});
+ assert.equal(U.level(m,'nedbot'),'owner');assert.equal(U.gate(m,'/gapi/p/nedbot/api/sessions','POST',Q,'nedbot'),null);
+ // their own sign-in, never the built-in one's
+ assert.equal((await call(m,'PUT','/ui/me/password',{current:'built-in-pass',next:'taken-over-1'})).status,400,'the built-in password is not theirs');
+ assert.equal((await call(m,'PUT','/ui/me/password',{current:'may-pass-1234',next:'may-pass-5678'})).status,200);
+ assert.equal((await U.login('may','may-pass-5678'))?.id,may.id);assert.equal((await U.login('','built-in-pass'))?.id,'owner');assert.equal(await U.login('','may-pass-5678'),null);
+ assert.equal((await call(m,'PUT','/ui/me',{name:'May Two',username:'may'})).status,200);assert.equal(U.byId('owner').name,owner.name);assert.equal(U.byId(may.id).name,'May Two');
+ assert.equal((await call(m,'POST','/ui/me/recovery',{current:'may-pass-5678'})).status,403);assert.ok(!('recovery' in (await call(m,'GET','/ui/me')).body));
+ // nobody can end up without a main admin
+ for(const [me,id] of [[m,'owner'],[m,may.id],[owner,'owner']])for(const [w,b] of [['DELETE'],['PATCH',{role:'member'}]])assert.ok((await call(me,w,'/ui/people/'+id,b)).status>=400,w+' '+id);
+ assert.equal(U.byId('owner').role,'owner');assert.equal(U.byId(may.id).role,'owner');
+ // chats: with Team view off they see members' chats, never the built-in sign-in's or another admin's
+ await U.own('c-o',owner);await U.own('c-ned',U.byId(ned.id));await U.own('c-oli',oli);await U.own('c-may',m);
+ assert.deepEqual(U.filter(m,'/hapi/sessions',{sessions:['c-o','c-ned','c-oli','c-may','c-old'].map(id=>({id}))}).sessions.map(x=>x.id),['c-oli','c-may']);
+ const rd=U.readable(m);assert.equal(rd.rest,false);assert.deepEqual(rd.mine.sort(),['c-may','c-oli']);
+ // taking over a leaving member's agent makes it theirs
+ await U.created(oli,'olibot');assert.equal((await call(m,'DELETE','/ui/people/'+oli.id+'?agents=take')).status,200);assert.equal(U.agentOwner('olibot'),may.id);
+ assert.equal((await call(owner,'PATCH','/ui/people/'+may.id,{role:'admin'})).status,200);assert.equal(U.byId(may.id).role,'admin')});

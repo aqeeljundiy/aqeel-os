@@ -213,9 +213,15 @@ async function wanted(){if(DEV||!win||!HOME_URL||!win.webContents.getURL().start
  const v=await win.webContents.executeJavaScript("fetch('/ui/code/app-version"+ASK+"',{headers:{'x-hui':'1'},credentials:'same-origin'}).then(r=>r.ok?r.json():{}).catch(()=>({}))");return String(v?.[PC]||'')}
 async function checkAppUpdate(){if(fetching)return;fetching=true;let why='';try{
  const want=await wanted();if(!want||!newer(want,app.getVersion())||ready?.version===want)return;
+<<<<<<< HEAD
  const name=(OWN||'aqeelOS')+(PC==='mac'?'.dmg':'-Setup.exe'),to=path.join(UPDATES,name);
  if(memo().version!==want){fs.rmSync(UPDATES,{recursive:true,force:true});memo({version:want,since:Date.now(),tries:0,asked:0})}
  if(!fs.existsSync(to)){fs.mkdirSync(UPDATES,{recursive:true});const r=await win.webContents.session.fetch(HOME_URL+'/ui/code/download/'+PC+ASK);if(!r.ok||!r.body)throw new Error('the download answered '+r.status);
+=======
+ const name=PC==='mac'?'aqeelOS.dmg':'aqeelOS-Setup.exe',to=path.join(UPDATES,name);
+ if(memo().version!==want){upd.clear(UPDATES);memo({version:want,since:Date.now(),tries:0,asked:0})}
+ if(!fs.existsSync(to)){fs.mkdirSync(UPDATES,{recursive:true});const r=await win.webContents.session.fetch(HOME_URL+'/ui/code/download/'+PC);if(!r.ok||!r.body)throw new Error('the download answered '+r.status);
+>>>>>>> origin/claude/app-auto-update
   await require('node:stream/promises').pipeline(require('node:stream').Readable.fromWeb(r.body),fs.createWriteStream(to+'.part'));fs.renameSync(to+'.part',to)}
  // run only what matches the release's own checksum, read from GitHub, not from the server (update-check.cjs)
  const check=require('./update-check.cjs'),chk=await check.verifyUpdate({file:to,name,version:want,releases:STAMP.releases,get:async u=>{if(TEST)return fs.readFileSync(path.join(app.getPath('userData'),'SHA256SUMS'),'utf8');const r=await fetch(u,{signal:AbortSignal.timeout(20000)});if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}});
@@ -245,6 +251,6 @@ async function checkNow(){showWin();const v=app.getVersion(),want=await wanted()
  if(!want||!newer(want,v))return say(appName()+' '+v+' is the newest version');
  if(ready?.version===want)return askUpdate();
  asap=true;void checkAppUpdate();return say(appName()+' '+want+' is downloading','You can keep working. It asks to restart when it is ready.')}
-app.whenReady().then(()=>{const u=memo();if(u.version&&!newer(u.version,app.getVersion())){addr.saveSettings(SETTINGS,{update:undefined});fs.rm(UPDATES,{recursive:true,force:true},()=>{})}
+app.whenReady().then(()=>{const u=memo();if(u.version&&!newer(u.version,app.getVersion())){addr.saveSettings(SETTINGS,{update:undefined});try{upd.clear(UPDATES)}catch(e){console.warn('app update: the old files stay:',e.message)}}
  session.defaultSession.on('will-download',countDownload);setInterval(()=>lookForAMoment().catch(e=>console.warn('app update:',e.message)),T.look)});
 app.whenReady().then(()=>{setTimeout(checkAppUpdate,T.first);setInterval(checkAppUpdate,T.every)});
