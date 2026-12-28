@@ -64,7 +64,8 @@ export function openThread(A, r, host, X, w0, o) {
   const off = () => !W.pc.on, live = () => [...runs.values()].filter(x => !x.done), running = () => live().length > 0, waits = () => live().some(x => x.view.state === 'waiting');
   const msgs = () => d?.messages || [], lastA = () => { for (let i = msgs().length - 1; i >= 0; i--) if (msgs()[i].role === 'assistant') return msgs()[i]; return null; };
   const qKey = () => 'aq3-cn-queue:' + (W.c?.id || ''), queue = () => (W.c ? store.get(qKey(), []) : []), setQueue = l => store.set(qKey(), l.length ? l : null);
-  const ctx = () => { const p = comp.choice().m?.provider, c = d?.context?.[p]; return c?.window ? { p, pct: Math.round(c.used / c.window * 100) } : null; };
+  let comp = null;   // the message box; it draws itself once while it is being made
+  const ctx = () => { const p = comp?.choice().m?.provider, c = d?.context?.[p]; return c?.window ? { p, pct: Math.round(c.used / c.window * 100) } : null; };
 
   // ---------- the strips over the message box ----------
   const bars = () => {
@@ -76,7 +77,7 @@ export function openThread(A, r, host, X, w0, o) {
     const f = ctx(); if (f && f.pct >= 75 && !running() && !off() && ['claude', 'codex'].includes(f.p)) l.push({ ic: 'info', text: `This chat is ${Math.min(100, f.pct)}% full`, acts: [['go', 'Make It Shorter']], run: () => compact(f.p) });
     return l;
   };
-  const comp = codeComposer(A, {
+  comp = codeComposer(A, {
     w: () => W, running, waits, last: lastA, bars, send: p => send(p), stop: () => stop(), sent: () => msgs().filter(m => m.role === 'user').map(m => m.text),
     ph: () => (off() ? `Write it now, Code starts when the ${W.pc.os === 'darwin' ? 'Mac' : 'PC'} is on` : running() ? 'Tell Code more' : fresh ? (kind ? kindOf(kind).ph : A.phone() ? 'Ask Code to build something' : 'Ask Code to build, write or find something') : 'Ask for a change'),
     typed: t => { if (!fresh || kind) return; const h = kindHint(t)?.id || ''; if (h !== hinted) { hinted = h; drawKinds(); } },
@@ -341,6 +342,8 @@ export function openThread(A, r, host, X, w0, o) {
     chapters: () => [...(tin?.querySelectorAll('[data-chapter]') || [])].map(n => [n.dataset.chapter, () => n.scrollIntoView({ block: 'start', behavior: 'smooth' })]),
     // the last question and its answer, or what Code does now, for the column beside an editor (code-full.js)
     recent() { const l = msgs(), u = [...l].reverse().find(m => m.role === 'user'), run = live()[0], a1 = lastA(); return { you: u?.text, agent: run ? run.view.agent : a1?.agent, now: run ? step() : '', text: !run && a1 && (!u || a1.time >= u.time) ? a1.text : '', time: a1 ? clock(a1.time) : '' }; },
+    // every command Code ran in this chat with what it printed, for the Terminal tab
+    commands: () => [...msgs().flatMap(kept).filter(x => (x.t || x.type) === 'command').map(x => ({ command: x.command, out: x.out ?? x.output ?? '', code: x.code ?? x.exitCode, on: false })), ...live().flatMap(r => [...r.events.values()].filter(e => e.type === 'command').map(e => ({ command: e.command, out: e.output || '', code: e.exitCode, on: e.status === 'running' })))],
     step, say, point: p => comp.point(p), text: t => comp.setText(t), add: f => comp.add(f), focus: () => comp.focus(), running, lastA,
     leave() { gone = true; clearInterval(clockT); removeEventListener('online', net); removeEventListener('offline', net); host.removeEventListener('click', onClick); comp.destroy(); for (const b of blobs.values()) if (b.url) URL.revokeObjectURL(b.url); },
   };

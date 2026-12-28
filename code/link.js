@@ -22,6 +22,6 @@ addEventListener('message',async e=>{const m=e.data;if(e.source!==parent||!m||ty
  if(m.aq==='stage')return void window.cbaDesktop?.stage(m.rect||{x:0,y:0,width:0,height:0,visible:false,overlays:[]});
  if(m.aq==='stop')return void stops.get(m.id)?.abort();
  if(m.aq==='pair'){try{const s=await json('/api/aqeelos/pair',{method:'POST',headers:{'content-type':'application/json','x-local-token':token},body:JSON.stringify({base:m.base,token:m.token})});say({type:'paired',ok:true,user:s.user});await hello()}catch(err){say({type:'paired',ok:false,error:err.message})}return}
- if(m.aq==='call'){stops.set(m.id,new AbortController());try{const a=await call(m);say({type:'reply',id:m.id,...a},a.data?[a.data]:[])}catch(err){say({type:'reply',id:m.id,status:0,json:{error:err.name==='AbortError'?'Stopped.':err.message}})}finally{stops.delete(m.id)}}});
+ if(m.aq==='call'){stops.set(m.id,new AbortController());try{const a=await call(m);say({...a,mime:a.type,type:'reply',id:m.id},a.data?[a.data]:[])}catch(err){say({type:'reply',id:m.id,status:0,json:{error:err.name==='AbortError'?'Stopped.':err.message}})}finally{stops.delete(m.id)}}});
 const gone=()=>window.cbaDesktop?.stage({x:0,y:0,width:0,height:0,visible:false,overlays:[]});addEventListener('pagehide',gone);
 hello().catch(()=>{});

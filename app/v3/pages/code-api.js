@@ -84,7 +84,7 @@ function direct(route, body, { signal, raw, ms = 180000 } = {}) {
     const stop = () => { waits.delete(id); post({ aq: 'stop', id }); end(() => no(Object.assign(Error('Stopped'), { name: 'AbortError' }))); };
     const t = setTimeout(() => { waits.delete(id); end(() => no(fail(0, 'Code on this computer did not answer'))); }, ms);
     if (signal?.aborted) return stop(); signal?.addEventListener('abort', stop);
-    waits.set(id, m => end(() => (!m.status || m.status >= 400 ? no(fail(m.status, m.json?.error)) : ok(m.data ? { bytes: m.data, type: m.type, seq: m.seq, name: m.name } : { json: m.json, raw }))));
+    waits.set(id, m => end(() => (!m.status || m.status >= 400 ? no(fail(m.status, m.json?.error)) : ok(m.data ? { bytes: m.data, type: m.mime, seq: m.seq, name: m.name } : { json: m.json, raw }))));
     post({ aq: 'call', id, route, ...(body === undefined ? {} : { body }) });
   });
 }

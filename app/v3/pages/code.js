@@ -134,7 +134,7 @@ export async function render(A, r, el) {
   // ---------- the bar: project / chat, its menu, Publish, the side panel ----------
   const chatMenu = b => { const w = now(); if (!w) return; if (w.c) X.chatMenu(b, w.pc, w.p, w.c, { open: true, chapters: chat?.chapters(), rename: b.closest('.cx-phead') ? null : inPlace(w.c), at: { alignLeft: false } }); else X.projectMenu(b, w.pc, w.p, { at: { alignLeft: false } }); };
   const drawBar = () => {
-    const w = now(), title = w ? (w.c ? chatTitle(w.c) : 'New chat') : 'Code', key = JSON.stringify([w?.p.name, title, w?.pc.on, !!w?.p.live, panel.isOpen()]);
+    const w = now(), title = w ? (w.c ? chatTitle(w.c) : 'New chat') : 'Code', key = JSON.stringify([w?.p.name, title, w?.pc.on, !!w?.p.live, panel.isOpen(), panel.listShown()]);
     if (key === barDrawn) return; barDrawn = key;
     if (!show) {   // a phone's list: the computer is the title, a new chat the one action
       A.crumb(); const cr = document.querySelector('#crumb'); if (cr) { cr.innerHTML = '<span data-l="who"></span>'; cr.onclick = listClick; }
@@ -142,8 +142,8 @@ export async function render(A, r, el) {
     }
     A.crumb(title); const cr = document.querySelector('#crumb');
     if (cr && !phone) {
-      cr.classList.add('cn-crumb'); cr.innerHTML = w ? `<button type="button" class="cn-up" title="Open the project’s page">${esc(w.p.name)}</button><span class="sl">/</span><button type="button" class="cn-cur"${w.c && w.pc.on ? ' title="Rename this chat"' : ''}>${esc(title)}</button>` : '<span class="cur">Code</span>';
-      cr.onclick = e => { const x = now(); if (!x) return; if (e.target.closest('.cn-up')) A.go(link(A, x.p.id, 'project')); else if (e.target.closest('.cn-cur') && x.c && x.pc.on) inPlace(x.c)(); };
+      cr.classList.add('cn-crumb'); cr.innerHTML = w ? `${panel.isOpen() ? ib('list', panel.listShown() ? 'Hide the projects' : 'Show the projects', 'cn-fold', 'data-fold') : ''}<button type="button" class="cn-up" title="Open the project’s page">${esc(w.p.name)}</button><span class="sl">/</span><button type="button" class="cn-cur"${w.c && w.pc.on ? ' title="Rename this chat"' : ''}>${esc(title)}</button>` : '<span class="cur">Code</span>';
+      cr.onclick = e => { if (e.target.closest('[data-fold]')) return panel.list(); const x = now(); if (!x) return; if (e.target.closest('.cn-up')) A.go(link(A, x.p.id, 'project')); else if (e.target.closest('.cn-cur') && x.c && x.pc.on) inPlace(x.c)(); };
     }
     const bar = A.bar(w && !phone ? `<div class="cn-acts">${ib('more', w.c ? 'More for this chat' : 'More for this project', '', 'data-b="more" aria-haspopup="menu" aria-expanded="false"')}${w.pc.on && w.c ? sm(w.p.live ? 'Update Live' : 'Publish', { attrs: 'data-b="publish"' }) : ''}${panel.isOpen() ? '' : ib('panel', 'Open the side panel', '', 'data-b="panel"')}</div>` : '');
     bar.onclick = e => { const b = e.target.closest('[data-b]'), x = now(); if (!b || !x) return; if (b.dataset.b === 'more') chatMenu(b); if (b.dataset.b === 'publish') X.publish(x.pc, x.p); if (b.dataset.b === 'panel') panel.toggle(); };
