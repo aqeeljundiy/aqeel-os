@@ -168,7 +168,7 @@ Run the named tests with `node --test scripts/<name>.test.mjs`, then the full su
 | 19 | Deploy, update, undo | `scripts/deploy.sh`, `box-deploy.sh`, `box-check.sh`, `box-live.sh`, `auto-update.mjs` | `box-undo` (Linux), `light-deploy`, `box-hardening`, `auto-update`, `services` |
 | 20 | Issues and the fixers; CI | `issues`, `cloud-fixer`, `fixer-git`, `route-handlers` (`issueReply`: who hears about an issue), `scripts/pr-gate.mjs`, `.github/` (owner territory) | `issues`, `cloud-fixer`, `fixer-git`, `fixer-untrusted`, `proof-fixer-tells`, `proof-needs` (the Needs-you buttons on the real app, `scripts/lib/app-rig.mjs`), `pr-gate`, `premerge-check` |
 | 21 | Code by aqeel | `code/` | `cd code && node --test test.mjs *.test.mjs desktop/*.test.mjs` |
-| 22 | First run, address, time zone, brand | `install`, `install-routes`, `tz`, `brand` | `install`, `accounts-brand`, `store-bypass-fixes` |
+| 22 | First run, address, time zone, brand | `install`, `install-routes`, `tz`, `brand` | `install`, `accounts-brand`, `v3-install-name`, `store-bypass-fixes` |
 | 23 | An engine plugin shipped in `engine/<name>/` | the plugin's files; `plugin-sync` (and `scripts/plugin-sync.mjs`) keeps every copy on a server the shipped version, so never copy a file by hand; a new kind of file a plugin writes into its own folder goes into `SKIP` there | `plugin-sync`, `agent-live`, `billion-context`, the plugin's own `tests/` |
 
 When a test you did not write fails: read what it says before changing it. Existing tests are judged from **main's** copy in the fixer gate; a pull request that must change one needs the owner.

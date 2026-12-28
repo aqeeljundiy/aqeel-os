@@ -2,7 +2,7 @@
 // Until 1.0.9 it only asked: "Later" kept it silent until the next start, the app hardly ever starts anew because closing its
 // window hides it, and on a Mac the new app had to be dragged in by hand. Now it goes in by itself when nobody would notice.
 // main.cjs downloads and checks the installer; here is the moment (step), and the commands for each system.
-const path=require('node:path'),fs=require('node:fs'),{execFile}=require('node:child_process');
+const path=require('node:path'),fs=require('node:fs'),{execFile,spawn}=require('node:child_process'),{once}=require('node:events');
 // ms, idle in seconds: how often it asks and looks, how long the computer must be untouched while the window is open, when it asks the person
 const T={first:90e3,every:3*3600e3,look:60e3,idle:15*60,ask:24*3600e3,typed:3600e3,tries:2};
 
@@ -14,10 +14,14 @@ function step(s){
  // no quiet moment for a day, or it did not work twice: the person decides, once a day, and only while the window is there to see it
  return s.shown&&s.now-Math.max(s.asked||0,s.tries<T.tries?s.since:0)>=T.ask?'ask':'wait'}
 
+// a command that outlives this app. On Windows a detached PowerShell does nothing at all (it gets no console, seen on 28 Dec 2026), and one
+// that is not detached ends with the app: so cmd, with a console nobody sees, starts it and closes; what `start` started stays
+async function launch(c){const p=spawn(c.cmd,c.args,{stdio:'ignore',windowsHide:true,...c.opts,env:{...process.env,...c.env}});
+ if(c.opts.detached){await once(p,'spawn');return p.unref()}const [code]=await once(p,'exit');if(code)throw new Error(c.cmd+' ended with '+code)}
 // Windows: the installer closes with the old version still in place when it fails, so this small waiter opens the app again either way.
 // Names go in as environment variables: nothing in a path can become a command
-const winBack=({pid,app,hidden})=>({cmd:'powershell.exe',args:['-NoProfile','-NonInteractive','-WindowStyle','Hidden','-Command',
- 'Wait-Process -Id $env:AQ_SETUP_PID -ErrorAction SilentlyContinue; if($env:AQ_HIDDEN){Start-Process -FilePath $env:AQ_APP -ArgumentList $env:AQ_HIDDEN}else{Start-Process -FilePath $env:AQ_APP}'],
+const winBack=({pid,app,hidden})=>({cmd:'cmd.exe',opts:{windowsVerbatimArguments:true},args:['/d','/s','/c','"start "" /b powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "'
+ +'Wait-Process -Id $env:AQ_SETUP_PID -ErrorAction SilentlyContinue; if($env:AQ_HIDDEN){Start-Process -FilePath $env:AQ_APP -ArgumentList $env:AQ_HIDDEN}else{Start-Process -FilePath $env:AQ_APP}""'],
  env:{AQ_SETUP_PID:String(pid),AQ_APP:app,AQ_HIDDEN:hidden?'--background':''}});
 
 // Mac: the app this program runs from, when it can be replaced where it is ('' for one opened from the disk image or moved aside by macOS)
@@ -31,10 +35,10 @@ async function macUnpack({dmg,dir,version}){const mnt=path.join(dir,'disk'),neu=
  const v=await run('/usr/bin/plutil',['-extract','CFBundleShortVersionString','raw','-o','-',path.join(neu,'Contents','Info.plist')]);
  if(v!==version)throw new Error('the disk image holds version '+v);return neu}
 // once this program has ended: the old app aside, the new one in its place, or the old one back; then it opens again
-const macSwap=({pid,app,neu,old,hidden,profile})=>({cmd:'/bin/sh',args:['-c',
+const macSwap=({pid,app,neu,old,hidden,profile})=>({cmd:'/bin/sh',opts:{detached:true},args:['-c',
  'n=0; while kill -0 "$1" 2>/dev/null && [ $n -lt 120 ]; do sleep 0.5; n=$((n+1)); done\n'
  +'mv "$2" "$4" && { mv "$3" "$2" || mv "$4" "$2"; }\n'
  +'set -- "$2" "$5" "$6"\n'
  +'if [ -n "$3" ]; then open -n "$1" --env "AQEELOS_TEST_PROFILE=$3" --args ${2:+"$2"}; elif [ -n "$2" ]; then open -g "$1" --args "$2"; else open "$1"; fi',
  'aqeelos-update',String(pid),app,neu,old,hidden?'--background':'',profile||'']});
-module.exports={T,step,winBack,macApp,macUnpack,macSwap};
+module.exports={T,step,launch,winBack,macApp,macUnpack,macSwap};

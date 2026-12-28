@@ -229,10 +229,9 @@ async function lookForAMoment(){if(!ready||asking||installing)return;const u=mem
  if(what==='install')await install();else if(what==='ask')await askUpdate()}
 async function install(byHand){if(!ready||installing)return '';installing=true;const {version,file:to,sha}=ready,hidden=!win.isVisible();memo({tries:(memo().tries||0)+1});
  try{if(await require('./update-check.cjs').fileSha256(to)!==sha)throw new Error('the download changed on this computer');
-  const go=c=>spawn(c.cmd,c.args,{detached:true,stdio:'ignore',windowsHide:true,env:{...process.env,...c.env}}).unref();
-  if(process.platform==='win32'){const p=spawn(to,['/S','--updated'],{detached:true,stdio:'ignore'});await require('node:events').once(p,'spawn');p.unref();go(upd.winBack({pid:p.pid,app:process.execPath,hidden}))}
+  if(process.platform==='win32'){const p=spawn(to,['/S','--updated'],{detached:true,stdio:'ignore'});await require('node:events').once(p,'spawn');p.unref();await upd.launch(upd.winBack({pid:p.pid,app:process.execPath,hidden}))}
   else if(byHand){await shell.openPath(to);installing=false;return ''}
-  else{const neu=await upd.macUnpack({dmg:to,dir:UPDATES,version});go(upd.macSwap({pid:process.pid,app:upd.macApp(process.execPath),neu,old:path.join(UPDATES,'old.app'),hidden,profile:TEST}))}
+  else{const neu=await upd.macUnpack({dmg:to,dir:UPDATES,version});await upd.launch(upd.macSwap({pid:process.pid,app:upd.macApp(process.execPath),neu,old:path.join(UPDATES,'old.app'),hidden,profile:TEST}))}
   app.isQuitting=true;app.quit();return ''}
  catch(e){console.warn('app update:',e.message);installing=false;ready=null;fs.rm(to,{force:true},()=>{});return e.message}}
 async function askUpdate(){if(!ready||asking)return;asking=true;try{

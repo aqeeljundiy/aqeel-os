@@ -45,6 +45,8 @@ jobs:
         env:
           AQ_RELEASES: ${{ github.server_url }}/${{ github.repository }}/releases/download
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          CSC_FOR_PULL_REQUEST: 'true'   # signed as the release is (ad hoc on a Mac); electron-builder leaves it out in a pull request
+          ARCH: ${{ matrix.target == 'mac' && 'universal' || '' }}
         run: |
           mkdir -p ../../e2e
           npm run dist:${{ matrix.target }}

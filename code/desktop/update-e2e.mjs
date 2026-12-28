@@ -38,7 +38,7 @@ try{
  await until('the old version to open its aqeelOS',()=>seen.includes(had),120);say('the old version is open, hidden');
  await until('the new version to be downloaded and checked',()=>sent&&existsSync(path.join(profile,'updates'))&&!existsSync(path.join(profile,'updates',(MAC?'aqeelOS.dmg':'aqeelOS-Setup.exe')+'.part')),240);say('downloaded');
  await wait(20000);assert.equal(version(),had,'somebody is using it: nothing may be installed');assert.ok(!seen.includes(V));say('still '+had+' while it is in use');
- quiet=true;await until('the new version to come back by itself',()=>seen.includes(V),300);say('the new version came back');
+ quiet=true;await until('the new version to come back by itself',()=>seen.includes(V),180);say('the new version came back');
  assert.equal(version(),V);assert.ok(lines().some(l=>l.includes('--background')),'it was hidden, so it comes back hidden: '+lines().join(' | '));
  await until('Code to be the new one too',()=>read('code/.app-version').trim()===V,120);
  await until('the updates folder to be cleared',()=>!existsSync(path.join(profile,'updates'))&&!('update' in JSON.parse(read('settings.json')||'{"update":1}')),60);
