@@ -26,6 +26,7 @@
       "package.json",
       "address.cjs",
       "update-check.cjs",
+      "update.cjs",
       "setup.html",
       "setup.js"
     ],

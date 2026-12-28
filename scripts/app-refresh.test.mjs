@@ -67,6 +67,10 @@ run('the server console, a waiting file and a recording keep the page as it is',
   for (const s of ['.bx-con', '.cx-att', '[data-dt]', '.dialog', '.pop']) { w.shows = s; await w.pass(60); assert.equal(w.reloads, 0, s); }
   w.shows = ''; await w.pass(3); assert.equal(w.reloads, 1);
 });
+run('the app hears the same answer before it restarts for a new version of itself', {}, async w => {
+  assert.equal(w.win.aqQuiet(), false, 'somebody was here a moment ago'); w.doc.hidden = true; w.fire('visibilitychange'); await w.pass(6); assert.equal(w.win.aqQuiet(), true);
+  const t = { isConnected: true, value: 'half a sentence', type: 'textarea', matches: () => true }; w.fire('input', { target: t }); assert.equal(w.win.aqQuiet(), false); t.value = ''; assert.equal(w.win.aqQuiet(), true);
+});
 run('a changed switch holds it back for an hour, not for ever', {}, async w => {
   w.fire('input', { target: { isConnected: true, type: 'select-one', value: 'week', matches: () => true } }); w.box = 'b'; w.doc.hidden = true; w.fire('visibilitychange');
   await w.pass(55); assert.equal(w.reloads, 0); await w.pass(8); assert.equal(w.reloads, 1);

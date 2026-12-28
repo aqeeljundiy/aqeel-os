@@ -76,8 +76,10 @@ aqeelOS data folder (`DATA` is the folder your aqeelOS keeps its data in):
 | `DATA/desktop/aqeelOS-Setup.exe` | The Windows installer. "Download for Windows" gives it out. |
 | `DATA/desktop/version.json` | `{"mac":"1.0.10","windows":"1.0.10"}`: the version in `desktop/package.json` of the installers above. |
 
-Installed apps ask their own aqeelOS for `version.json` every few hours. When it names a newer version they offer
-**Restart and update** and download the installer from that same aqeelOS. Raise `version` in `desktop/package.json`
+Installed apps ask their own aqeelOS for `version.json` every few hours. When it names a newer version they download the
+installer from that same aqeelOS, check it against the release, and install it by themselves once nobody is using the app
+and Code has nothing running (since 1.0.10, `desktop/update.cjs`). When no such moment came for a day they ask instead:
+**Restart and update**. **Check for updates** in the tray menu asks at once. Older apps only ask. Raise `version` in `desktop/package.json`
 before each build, then update `version.json` last, after both installers are in place.
 
 That is only for the app's own shell. What it shows comes from aqeelOS, and since 28 Dec 2026 a new version of that loads

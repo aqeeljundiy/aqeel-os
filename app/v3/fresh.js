@@ -43,6 +43,8 @@ export function startFresh({ build, sending, watching, onReady, doc = document, 
         || [...doc.querySelectorAll('audio, video')].some(m => !m.paused && !m.ended) || (shown && (frame || !!watching())),
       hidden: doc.hidden, away: hid ? Date.now() - hid : 0, still: Date.now() - touched, code: code && { ...code, ago: Date.now() - code.at } };
   };
+  // the app asks this before it restarts for a new version of itself (code/desktop/main.cjs): the same rule as for a new page
+  win.aqQuiet = () => mayLoad(now());
   const tick = async () => {
     const hz = await fetch('/healthz', { cache: 'no-store', signal: AbortSignal.timeout(10000) }).then(r => (r.ok ? r.json() : null)).catch(() => null);
     if (hz?.build) {   // no answer: the box restarts, nothing is known
