@@ -9,12 +9,16 @@
 // remembered in DATA/efficiency.json, so a later change of the default reaches the homes it set and nothing else.
 // 14 Nov 2026 (owner, "why is ur respond slow"): 200k -> 100k. Chats carried 115-145k tokens into every call (median 14 s a call
 // over 100k against 8 s under 40k); 100k keeps a long working chat whole and halves what the long ones resend.
+// 28 Dec 2026 (owner): back to 200k. At 100k the main agent stopped about every 13 steps to summarise its own chat, about a minute each time
+// (one answer in three, 21% of its answer time), and long chats are no longer slow: about 7 s a step at 90k, 8 s at 150-200k (20-28 Dec).
+// The engine never waits past half a model's window, so a 200k model still shortens at 100k. No agent runs on Haiku 5.5, which costs 5x over 100k
+// (prices.mjs): one that should gets compression.model_thresholds in its own settings.
 // Model-agnostic: both keys are engine settings; a model without prompt caching simply ignores the second.
 import {writeStore,readStore} from './store.mjs';
 import {readFile,writeFile,readdir,stat,mkdir,rename} from 'node:fs/promises';
 import path from 'node:path';
 
-export const DEFAULTS=Object.freeze({'compression.threshold_tokens':100000,'prompt_caching.cache_ttl':'auto'});
+export const DEFAULTS=Object.freeze({'compression.threshold_tokens':200000,'prompt_caching.cache_ttl':'auto'});
 // what the engine ships, treated like a missing value (nobody chose it)
 const ENGINE_DEFAULT={'compression.threshold_tokens':[null,undefined],'prompt_caching.cache_ttl':[null,undefined,'5m']};
 
