@@ -11,7 +11,7 @@ import {readFile,writeFile,mkdir,rename} from 'node:fs/promises';
 import path from 'node:path';
 import {lightList,lightChat} from './light.mjs';
 const W='/api/workspace';
-const GET=/^\/(list|chat|files|file|changes|agent|agents|outputs|outputs\/search|output\/(export|comments|shares)|memory|design-systems|git|git\/(branches|compare|pr|pr\/comments)|folder|live-name|live-status|search|prompts|browser\/(frame|status)|team\/(status|people|folders|history|conflict|remotes)|people|dev|usage|raw|project\/zip)$/;
+const GET=/^\/(list|chat|files|file|changes|agent|agents|outputs|outputs\/search|output\/(export|comments|shares)|memory|design-systems|git|git\/(branches|compare|pr|pr\/comments)|folder|live-name|live-status|search|prompts|browser\/(frame|status)|team\/(status|people|folders|history|conflict|remotes)|people|dev|usage|raw|upload|project\/zip)$/;
 const POST=/^\/(chat|chat\/(update|delete|fork|move|rewind|compact|seen)|project|project\/(update|order|delete|share)|agent|agent\/(decide|answer|steer|stop)|compare|compare\/keep|team|team\/(pull|push|share|update|unshare|leave|join|restore|resolve|abort)|file|file\/(move|delete)|restore|revert-block|revert-file|git\/(run|pr\/create|pr\/merge)|publish|deploy|upload|asset|output\/(copy|delete|data|comments|share|unshare)|memory|design-system|design-system\/(delete|from-url)|dev\/(start|stop|install)|browser\/(project|start|navigate|back|forward|reload|click|scroll|type|key|tab|view|screenshot|inspect|guard))$/;
 export function relayAllows(method,route){let u;try{u=new URL(String(route||''),'http://x')}catch{return false}if(u.host!=='x')return false;const p=u.pathname;
  if(method==='GET'&&(p==='/api/models'||p==='/api/aqeelos/agents'))return true;

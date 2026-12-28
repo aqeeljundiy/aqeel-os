@@ -339,6 +339,8 @@ export function openThread(A, r, host, X, w0, o) {
     // the list was read again: what is known about this chat changed (its name, a run started somewhere else, the computer went off)
     known(w) { const was = W; W = w; if (W.c && ((W.c.mark != null && W.c.mark !== seen && !running() && seen != null) || (W.c.busy && !running()) || was.pc.on !== W.pc.on)) { seen = W.c.mark; load(); } else { comp.draw(); if (was.pc.on !== W.pc.on || !d) paint(); } },
     chapters: () => [...(tin?.querySelectorAll('[data-chapter]') || [])].map(n => [n.dataset.chapter, () => n.scrollIntoView({ block: 'start', behavior: 'smooth' })]),
+    // the last question and its answer, or what Code does now, for the column beside an editor (code-full.js)
+    recent() { const l = msgs(), u = [...l].reverse().find(m => m.role === 'user'), run = live()[0], a1 = lastA(); return { you: u?.text, agent: run ? run.view.agent : a1?.agent, now: run ? step() : '', text: !run && a1 && (!u || a1.time >= u.time) ? a1.text : '', time: a1 ? clock(a1.time) : '' }; },
     step, say, point: p => comp.point(p), text: t => comp.setText(t), add: f => comp.add(f), focus: () => comp.focus(), running, lastA,
     leave() { gone = true; clearInterval(clockT); removeEventListener('online', net); removeEventListener('offline', net); host.removeEventListener('click', onClick); comp.destroy(); for (const b of blobs.values()) if (b.url) URL.revokeObjectURL(b.url); },
   };
