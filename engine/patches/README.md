@@ -599,7 +599,7 @@ keeps the lineage answer itself. aqeelOS test: `scripts/engine-chat-speed-patch.
 
 ## 2026-12-28-channels-config-once.patch (28 Dec 2026, applied by step 17b)
 
-`hermes_cli/web_routers/messaging.py`, marked `aqeelos:channels-config-once`. Go-lives on Elkiya were undone on 27 and 28 Dec because the
+`hermes_cli/web_routers/messaging.py`, marked `aqeelos:channels-config-once`. Two go-lives on Elkiya were undone on 28 Dec because the
 tools check timed out: it waits for each agent's channel list (`GET /api/messaging/platforms`), and the main agent's took 5 to 18 s, the
 others' under 0.25 s. For the main agent the engine read its whole gateway config again for each of the 32 channels (YAML, 27 plugin
 manifests, a check of WhatsApp's programs). Measured on the box: 23 channels with a read each 10.45 s, with one read 0.14 s, the same

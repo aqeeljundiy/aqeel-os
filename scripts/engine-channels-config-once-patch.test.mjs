@@ -1,4 +1,4 @@
-// 27 and 28 Dec 2026: go-lives were undone because the tools check waited for the main agent's channel list. The engine's
+// 28 Dec 2026: two go-lives were undone because the tools check waited for the main agent's channel list. The engine's
 // dashboard read its whole gateway config again for each of the 32 channels: 5 to 18 s, where one read takes 0.14 s.
 // 2026-12-28-channels-config-once.patch (and its v0.23.3 copy) reads it once per answer, as upstream does from v1.1.2 on.
 // This runs each copy's own code. The engine's own test is in the patch (tests/hermes_cli/test_aqeelos_channels_config_once.py).
