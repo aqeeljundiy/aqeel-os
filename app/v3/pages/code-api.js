@@ -66,7 +66,7 @@ function open() {
   frame.addEventListener('load', () => post({ aq: 'hello' }));
   document.body.append(frame);
 }
-addEventListener('message', async e => {
+globalThis.addEventListener?.('message', async e => {
   if (e.origin !== APP || !frame || e.source !== frame.contentWindow || !e.data?.cba) return; const m = e.data;
   if (m.type === 'reply') { const w = waits.get(m.id); if (w) { waits.delete(m.id); w(m); } return; }
   if (m.type === 'hello' && m.link) {

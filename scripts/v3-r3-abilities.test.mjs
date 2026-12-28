@@ -72,7 +72,7 @@ test('apps: Connections\u2019 apps outside the catalog are named; phone cards an
 });
 
 test('code: sibling tabs share one bar, Count Visits has its own icon, Connect Live gets a line', () => {
-  const s = src('code.js'), css = src('code.css');
+  const s = src('code-live.js'), css = src('code.css');
   assert.doesNotMatch(s, /A\.crumb\(tab === 'live'/);
   assert.match(s, /btn\('Count Visits', \{ icon: 'visits'/);
   assert.match(s, /banner cd-live-ban/);

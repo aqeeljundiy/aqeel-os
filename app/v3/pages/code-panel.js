@@ -18,7 +18,7 @@ const TABS = [
   ['terminal', 'Terminal', 'terminal', () => import('./code-term.js').then(m => m.termTab)],
 ];
 const P = { A: null, X: null, pc: null, p: null, c: null, note: () => {}, chat: () => null, el: null, tab: '', full: false, list: false, rail: false, counts: {}, git: null, versions: [] };
-const inst = new Map(), html = document.documentElement;
+const inst = new Map(), html = globalThis.document?.documentElement;
 let work = null, timer = 0;
 
 // what every tab gets; always the project and the chat that are open now
