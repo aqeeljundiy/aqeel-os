@@ -81,6 +81,7 @@ export function actions(A) {
       { label: 'Show in ' + explorer(pc), icon: 'folder', sub: away ? note : '', disabled: away, run: () => X.reveal(pc, p) },
       { label: 'Copy the Path', icon: 'copy', run: () => X.copyPath(pc, p) },
       { label: 'Chats From the Command Line', icon: 'terminal', disabled: off, run: () => X.cli(pc, p) }, '-',
+      ...(o.extra || []),
       { label: 'Move to a Section', icon: 'layers', more: true, disabled: off, run: () => X.sectionMenu(b, pc, p) },
       { label: 'Rename', icon: 'pen', disabled: off, run: () => (o.rename || (() => X.rename(pc, p)))() },
       { label: p.archived ? 'Put It Back in the List' : 'Archive', icon: 'archive', disabled: off, run: () => X.archive(pc, p) },

@@ -1,0 +1,65 @@
+/* A project's own page, the page with every project, and the windows for GitHub, publishing and the team (code-project.js,
+   code-git.js, code-publish.js, code-team.js). What they share with the rest of Code is in code.css. */
+.cp-page { display: grid; place-items: center; min-height: 40vh; }
+.cp-wait { display: grid; place-items: center; min-height: 72px; }
+.cp-pg .card-head { min-height: 48px; }
+.cp-pg .card-head .right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.cp-pg .card-head [data-g="branch"] { max-width: 180px; } .cp-pg .card-head [data-g="branch"] span { overflow: hidden; text-overflow: ellipsis; }
+.cp-pg .cn-r .two > span, .cp-pg .cn-r .two small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-pg [data-pr]:empty { display: none; }
+.cp-quote { margin: 0; overflow-wrap: anywhere; }
+.cp-pg + * { margin-top: 0; } [data-off]:empty { display: none; }
+.page > [data-off]:empty + .cp-pg { margin-top: 0; }
+
+/* every project */
+.cp-tools .seg i { font-style: normal; color: var(--ink3); margin-left: 4px; font-variant-numeric: tabular-nums; }
+.cp-tbl { table-layout: fixed; }
+.cp-tbl td:first-child, .cp-tbl th:first-child { width: auto; }
+.cp-tbl .cn-n { min-width: 0; color: inherit; text-decoration: none; } .cp-tbl .cn-n .two { min-width: 0; }
+.cp-tbl .cn-n .two > span, .cp-tbl .cn-n .two small, .cp-live, .cp-pc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.cp-tbl .cn-n .two > span { font-weight: 500; }
+.cp-live { color: var(--ink); text-decoration: none; } .cp-live:hover { text-decoration: underline; }
+.cp-pc small { color: var(--ink3); margin-left: 8px; }
+.cp-tr { cursor: pointer; } .cp-tr.cp-dragged { opacity: .4; }
+.cp-mm { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.cp-drop td { box-shadow: inset 0 2px 0 var(--blue); } .cp-drop.low td { box-shadow: inset 0 -2px 0 var(--blue); }
+.cp-scr { max-height: 480px; overflow: auto; }
+.cp-tbl .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* windows */
+.cp-dim { margin: 0; font-size: 13px; line-height: 20px; color: var(--ink2); }
+.cp-opts { display: flex; flex-direction: column; gap: 8px; }
+.field > .input.cp-addr { display: flex; align-items: center; padding: 0 12px; font-size: 14px; } .cp-addr input { flex: 1; min-width: 0; border: 0; padding: 0; background: none; font: inherit; color: inherit; outline: none; box-shadow: none; } .cp-addr > span { flex: none; color: var(--ink3); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-addr:focus-within { box-shadow: 0 0 0 1px var(--blue), 0 0 0 3px var(--ring2); } .field > .cp-addr:not(.off) { color: var(--ink); } .cp-addr.off { background: var(--sunk); }
+.cp-say { display: flex; align-items: center; gap: 8px; min-height: 20px; margin: -8px 0 0; font-size: 13px; line-height: 20px; color: var(--ink2); } .cp-say .ic { width: 16px; height: 16px; flex: none; } .cp-say[data-tone="pos"] .ic { color: var(--pos); } .cp-say[data-tone="neg"] { color: var(--neg); }
+.cp-steps { margin-top: 0; }
+.cp-hits:not(:empty) { margin-top: 8px; } .cp-hits button.cn-r { width: 100%; text-align: left; background: none; border-left: 0; border-right: 0; border-bottom: 0; cursor: pointer; font: inherit; color: inherit; } .cp-hits button.cn-r:hover { background: var(--sunk); }
+.cp-role .chev { width: 14px; height: 14px; }
+.cp-acts { display: contents; }
+.cp-v { flex-wrap: wrap; } .cp-vh { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; } .cp-vh .two { flex: 1; min-width: 0; } .cp-vh .ic { flex: none; width: 16px; height: 16px; color: var(--ink3); }
+.cp-files { flex-basis: 100%; list-style: none; margin: 0 0 8px; padding: 8px 12px; border-radius: var(--r-btn); background: var(--sunk); font-size: 13px; line-height: 24px; } .cp-files li { display: flex; gap: 12px; } .cp-files li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cp-files small { color: var(--ink3); font-size: 13px; }
+.cp-see { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; height: 32px; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--ink2); cursor: pointer; } .cp-see:hover { color: var(--ink); } .cp-see .ic { width: 16px; height: 16px; }
+.cp-diff { max-height: 320px; overflow: auto; border-radius: var(--r-btn); box-shadow: 0 0 0 1px var(--ring); }
+.cp-cmp { display: flex; flex-direction: column; gap: 8px; } .cp-f { border-radius: var(--r-btn); box-shadow: 0 0 0 1px var(--ring); overflow: hidden; } .cp-f .cn-dh { width: 100%; border: 0; text-align: left; cursor: pointer; font: inherit; font-size: 13px; color: var(--ink); } .cp-f .cn-dh > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cp-f .cn-code { max-height: 420px; overflow: auto; }
+.cp-skip { padding: 4px 16px; font-size: 12px; line-height: 20px; color: var(--ink3); background: var(--sunk); }
+.cp-said { padding: 12px 16px; border-top: 1px solid var(--line); font-size: 14px; line-height: 20px; } .cp-said:first-child { border-top: 0; } .cp-said small { display: block; font-size: 13px; line-height: 18px; color: var(--ink2); overflow-wrap: anywhere; } .cp-said p { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cp-talk { max-height: 50vh; overflow: auto; }
+.cp-blist { max-height: 340px; overflow: auto; }
+
+/* narrow: one column in the order Live, GitHub, Team, then the rest */
+@container page (max-width: 860px) {
+  .cp-pg.even { grid-template-columns: minmax(0, 1fr); } .cp-pg .cn-col { display: contents; }
+  [data-card="live"] { order: 1; } [data-card="github"] { order: 2; } [data-pr] { order: 3; } [data-card="team"] { order: 4; } [data-card="start"] { order: 5; } [data-card="know"] { order: 6; } [data-card="folder"] { order: 7; }
+  .cp-tbl .cp-c { display: none; }
+}
+@media (max-width: 640px) {
+  .cp-pg .card-head .btn, .cp-pg .card-head .icbtn { height: 40px; } .cp-pg .card-head .icbtn { width: 40px; }
+  .cp-pg .cn-r .two > span, .cp-pg .cn-r .two small { white-space: normal; overflow-wrap: anywhere; }
+  .cp-tools { flex-wrap: wrap; } .cp-tools .grow { display: none; } .cp-tools > span:first-child, .cp-tools .search, .cp-tools .seg { width: 100%; } .cp-tools .seg button { flex: 1 1 auto; min-width: 0; padding: 0 4px; white-space: nowrap; }
+  .cp-tbl thead, .cp-tbl .cp-c, .cp-tbl .cp-l, .cp-tbl .cp-n { display: none; }
+  .cp-tbl, .cp-tbl tbody { display: block; } .cp-tbl tr.cp-tr { display: flex; align-items: center; gap: 8px; min-height: 64px; padding: 8px 8px 8px 16px; border-top: 1px solid var(--line); } .cp-tbl tr.cp-tr:first-child { border-top: 0; } .cp-tbl tr.cp-tr td { padding: 0; border: 0; width: auto; height: auto; } .cp-tbl tr.cp-tr td:first-child { flex: 1; min-width: 0; }
+  .cp-tbl tr.cp-tr td.cp-w { flex: none; font-size: 13px; color: var(--ink2); } .cp-tbl .icbtn { width: 44px; height: 44px; } .cp-tbl .cp-m .btn { height: 40px; }
+  .cp-tbl tr.sec { display: block; } .cp-tbl tr.sec td { display: none; } .cp-tbl tr.sec td:first-child { display: flex; align-items: center; padding: 0 16px; }
+  .cn-dialog .cn-r:has(> .cn-acts2) { flex-wrap: wrap; } .cn-dialog .cn-r > .cn-acts2 { flex-basis: 100%; padding-left: 44px; } .cn-dialog .cn-r > .cn-acts2:empty { display: none; }
+  .cp-see { height: 44px; } .cp-vh { min-height: 44px; } .cn-dialog .cn-inv { flex-wrap: wrap; } .cn-dialog .cn-inv > .input:first-child { flex: 1 0 100%; } .cn-dialog .cn-inv > .cn-sel { flex: 1; width: auto; }
+}

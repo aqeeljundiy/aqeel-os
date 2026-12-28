@@ -56,7 +56,7 @@ test('with several actions on a phone the bar shows only ⋯, the main action fi
   // 23 Dec 2026, the new version (approved drawing): the Task board keeps its plus beside ⋯ too
   assert.match(f, /const keep = main && fold && main\.matches\('\[data-keep-ph\]'\) \? main : null;/);
   // 23 Dec 2026, boards "Abilities and Models": the plus stays on a phone on Skills, Connections and Plugins too; nowhere else
-  const PLUS = ['kanban.js', 'logins.js', 'plugins.js', 'schedules.js', 'skills.js'];
+  const PLUS = ['code-project.js', 'kanban.js', 'logins.js', 'plugins.js', 'schedules.js', 'skills.js'];
   assert.deepEqual(readdirSync(new URL('../app/v3/pages/', import.meta.url)).filter(p => p.endsWith('.js') && src('pages/' + p).includes('data-keep-ph') && !PLUS.includes(p)), []);
   assert.match(f, /const rest = \[main, \.\.\.acts\.filter\(k => k !== main\)\]/);
 });
