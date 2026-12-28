@@ -247,3 +247,34 @@ html.drawer-open .ch-need .btn-dark { background: var(--card); color: var(--ink)
   .ch-can .ab-line, .ch-share .ab-line { flex-wrap: nowrap; }
   .ch-can .btn, .ch-row-btn .btn, .ch-works .btn { height: 44px; font-size: 14px; }
 }
+/* a line's AI hours, one row per window: its days, then from, until, 24 hours and remove (28 Dec 2026) */
+.km-hours { display: flex; flex-direction: column; }
+.km-hours:empty { display: none; }
+.km-hrow { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.km-hrow:first-child { border-top: 0; padding-top: 0; }
+.km-hrow:last-child { padding-bottom: 0; }
+.km-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.km-day { height: 32px; border-radius: var(--r-btn); box-shadow: inset 0 0 0 1px var(--ring2); font-size: 12px; color: var(--ink3); text-align: center; white-space: nowrap; transition: background-color .15s, color .15s, box-shadow .15s; }
+.km-day:hover { color: var(--ink); background: var(--sunk); }
+.km-day[aria-pressed="true"] { background: var(--tint); color: var(--blue); box-shadow: none; font-weight: 500; }
+.km-hft { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink3); }
+.km-hft .input { flex: 0 1 112px; height: 32px; min-height: 32px; }
+.km-hft .km-day { flex: none; padding: 0 12px; }
+.km-hft .icbtn { margin-left: auto; }
+.km-hrs { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.km-fact:has(.km-hrs) { align-items: flex-start; padding: 10px 0; }
+.km-or .input + .input { margin-top: 2px; }
+.km-price [data-others] { margin-top: 16px; }
+.km-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.km-under { padding: 0 16px 12px; }
+.km-foot { display: flex; gap: 8px; }
+.km-foot .btn { flex: 1; justify-content: center; height: 44px; }
+@media (max-width: 640px) {
+  .km-3 { grid-template-columns: minmax(0, 1fr); }
+  .km-day { height: 44px; font-size: 13px; }
+  .km-hft .input { flex: 1 1 0; height: 44px; min-height: 44px; padding: 0 8px; justify-content: center; }
+  .km-hft .input .chev { display: none; }
+  .km-hft .km-day { padding: 0 10px; }
+  .km-hft .icbtn { width: 44px; height: 44px; }
+  .km-pr > .field:last-child:nth-child(even) { grid-column: 1 / -1; }
+}

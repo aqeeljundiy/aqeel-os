@@ -114,9 +114,30 @@ test('Kirimdev: what is broken comes first, with one dark button and the right r
 test('Kirimdev: questions stay before anything reaches a customer, and saving one thing never drops another', () => {
   const s = src('kirimdev.js');
   for (const x of ["title: 'Send this reply?'", "title: 'Answer every customer?'", "title: 'Release this chat?'", '`Disconnect ${l.business || l.persona}?`']) assert.ok(s.includes(x), x);
-  assert.match(s, /until: x\.until, min: x\.min, on: x\.on/, 'a promo code keeps its end date');
+  assert.match(s, /min: x\.min, on: x\.on/, 'a promo code keeps its lowest order and what it is for');
+  assert.match(s, /\['freeOver', 'Free over'\]/, 'free shipping over an amount is a field, so a save keeps it'); assert.match(s, /\['until', 'Last day'\]/, 'and so is the last day of a promo code');
   assert.match(s, /s\.testers \|\| l\?\.testers/, 'testers come with their numbers');
   assert.match(s, /people, dropOthers: false/);
-  assert.match(s, /\[\{ days: w0\?\.days .*\.\.\.rest\]/, 'the days and the other hours windows stay');
-  for (const x of ['Renew webhook secret', 'Send a test message', 'Pick a Group', 'Add a Tester', 'Add a Label', 'Highest card amount', 'Returning customers sheet', 'Card fee, in percent']) assert.ok(s.includes(x), x);
+  for (const x of ['Renew webhook secret', 'Send a test message', 'Pick a Group', 'Add a Tester', 'Add a Label', 'Highest card amount', 'Returning customers sheet', 'Card fee, in percent', 'Add AI Hours', '24 hours', 'Another group', 'Another topic', 'Another language', 'Highest virtual account amount', 'Also post paid orders to', 'Every interest label (I-)', 'Who to mention for a person']) assert.ok(s.includes(x), x);
+});
+// 28 Dec 2026: the new page of 23 Dec showed one window only, so the team could no longer set hours per day
+test('AI hours: every saved row is shown with its own days and saved back as it was', async () => {
+  const { hourRows, hourWindows, hourLines, hourWorry, daysText } = await import('../app/v3/pages/kirimdev.js');
+  const ai = [{ days: [0], from: '00:00', to: '09:00' }, { days: [0, 1, 2, 3, 4, 5, 6], from: '22:00', to: '08:00' }, { days: [0, 2, 3, 4, 5], from: '15:30', to: '22:00' }, { days: [3, 5], from: '08:00', to: '16:00' }, { days: [6], from: '08:00', to: '15:00' }, { days: [1], from: '08:00', to: '15:00' }];
+  assert.deepEqual(hourWindows(hourRows(ai)), ai);
+  assert.deepEqual(hourLines({ ai }), ['Sun, 00:00 to 09:00', 'Every day, 22:00 to 08:00', 'Tue to Fri, Sun, 15:30 to 22:00', 'Wed, Fri, 08:00 to 16:00', 'Sat, 08:00 to 15:00', 'Mon, 08:00 to 15:00']);
+  assert.deepEqual(hourLines(null), ['All day']); assert.equal(daysText([1, 2]), 'Mon, Tue');
+  // half a day alone, or two halves on different days, are not 24 hours
+  for (const x of [[{ days: [1], from: '00:00', to: '12:00' }], [{ days: [1], from: '00:00', to: '12:00' }, { days: [2], from: '12:00', to: '00:00' }]]) { assert.ok(hourRows(x).every(r => !r.all)); assert.deepEqual(hourWindows(hourRows(x)), x); }
+  assert.equal(hourWorry(hourRows(ai)), ''); assert.match(hourWorry([{ days: [], from: '08:00', to: '09:00' }]), /at least one day/); assert.match(hourWorry([{ days: [1], from: '08:00', to: '08:00' }]), /Press 24 hours/);
+  assert.match(hourWorry(Array(8).fill({ days: [1], all: true })), /14 fit/); assert.equal(hourWorry(Array(7).fill({ days: [1], all: true })), '');
+});
+test('AI hours: 24 hours on one day is every minute of that day and no other, by the server\'s own clock', async () => {
+  const { hourRows, hourWindows } = await import('../app/v3/pages/kirimdev.js'), { modeAt } = await import('../app/kirimdev.mjs');
+  const every = { days: [0, 1, 2, 3, 4, 5, 6], from: '00:00', to: '09:00', all: false }, sun = { days: [0], from: '22:00', to: '07:00', all: true };
+  const ai = hourWindows([every, sun]), line = { mode: 'live', hours: { ai } };
+  assert.deepEqual(hourRows(ai), [every, { days: [0], from: '00:00', to: '12:00', all: true }]);
+  const monday = Date.parse('2026-11-30T00:00:00+07:00'), wrong = [];
+  for (let m = 0; m < 7 * 1440; m++) { const live = modeAt(line, monday + m * 60e3) === 'live', want = m % 1440 < 540 || Math.floor(m / 1440) === 6; if (live !== want) wrong.push(m); }
+  assert.deepEqual(wrong, []);
 });

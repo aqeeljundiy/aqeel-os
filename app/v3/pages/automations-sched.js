@@ -8,7 +8,8 @@
 // /hapi/tools/toolsets, gateway /api/model/options; /ui/run-rules GET and PUT {agent, serial, rules}, POST /ui/run-rules/pause {agent, on}.
 import { icon } from '../icons.js';
 import { esc, clock, t as tms, words, wordsLow, alone, plural } from '../fmt.js';
-import { tag, btn, toggle, empty, sk, skHead, failBox, fold, saveBar, head } from '../ui.js';
+import { tag, btn, toggle, empty, sk, skHead, failBox, fold, saveBar, head, typedTime, pickTime } from '../ui.js';
+export { typedTime };
 import { arr, dot } from './lib.js';
 import { failedNow, failedTitle, failedText, scheduleFix, fixBtn, runAgain, needCard } from './needs.js';
 import { money, kvCard, copyLine, wireCopy, swRow, visit, nameCase, saidSaved, showing, showMenu } from './automations-ui.js';
@@ -166,13 +167,6 @@ const DRAFT = ['agent', 'name', 'prompt', 'skills', 'when', 'deliver', 'model', 
 const draftOf = s => JSON.stringify(Object.fromEntries(DRAFT.map(k => [k, s[k]])));
 const readDraft = A => { try { const d = JSON.parse(localStorage.getItem(draftKey(A)) || 'null'); return d && typeof d === 'object' ? Object.fromEntries(DRAFT.filter(k => k in d).map(k => [k, d[k]])) : null; } catch (e) { return null; } };
 const keepDraft = (A, v) => { try { v ? localStorage.setItem(draftKey(A), v) : localStorage.removeItem(draftKey(A)); } catch (e) { /* private mode */ } };
-// a time as people type it: 7, 730, 7.30, 07:30 -> 07:30; '' when it is no time
-export function typedTime(v) {
-  const m = /^\s*(\d{1,2})(?:[:.\s]?(\d{2}))?\s*$/.exec(String(v || '')); if (!m || +m[1] > 23 || +(m[2] || 0) > 59) return '';
-  return m[1].padStart(2, '0') + ':' + (m[2] || '00');
-}
-const USUAL = ['06:00', '07:00', '08:00', '09:00', '10:00', '12:00', '15:00', '17:00', '18:00', '21:00'];
-const TIMES = Array.from({ length: 48 }, (_, i) => String(Math.floor(i / 2)).padStart(2, '0') + ':' + (i % 2 ? '30' : '00'));
 
 async function form(A, r, el, ids) {
   const editing = !!ids, [agent0, id0] = ids || [];
@@ -265,19 +259,7 @@ async function form(A, r, el, ids) {
   const redraw = () => { keep(); draw(); };
   draw();
   if (!editing) V.on(el, 'input', () => { keep(); const v = draftOf(s); keepDraft(A, v === blank ? '' : v); });
-  // the usual hours first, a field for any other time, and every half hour behind the last row (board "New schedule, the time list")
-  const timeList = p => {
-    const set = v => { s.when.at = v; redraw(); }, cur = s.when.at || '09:00', l = USUAL.includes(cur) ? USUAL : [...USUAL, cur].sort();
-    const pop = A.popover(p, [...l.map(t => ({ label: t, on: t === cur, run: () => set(t) })), '-', { label: 'Other times, by half hour', sub: 1, run: () => setTimeout(() => A.popover(p, TIMES.map(t => ({ label: t, on: t === cur, run: () => set(t) })), { role: 'listbox', alignLeft: true, title: 'At what time?' }), 0) }], { role: 'listbox', alignLeft: true, search: 'Type a time, such as 07:30', title: 'At what time?', cls: 'au-times' });
-    const f = pop?.querySelector('.pop-search input'); if (!f) return;
-    f.type = 'text'; f.inputMode = 'numeric'; f.previousElementSibling.outerHTML = icon('calendar');
-    // a full time sets itself with Enter, or with the row that says it; the list itself does not shrink to the letters typed
-    const say = document.createElement('button'); say.type = 'button'; say.className = 'pop-item'; say.hidden = true; f.closest('label').after(say);
-    say.onclick = e => { e.stopPropagation(); go(); };
-    const go = () => { const t = typedTime(f.value); if (!t) return; p.click(); set(t); };
-    f.addEventListener('input', () => { const t = typedTime(f.value); pop.querySelectorAll('.pop-item').forEach(b => { b.hidden = false; }); say.hidden = !t; say.innerHTML = `<span>${esc(t ? 'Set ' + t : '')}</span>`; });
-    f.addEventListener('keydown', e => { if (e.key !== 'Enter') return; e.preventDefault(); e.stopImmediatePropagation(); if (typedTime(f.value)) go(); else if (f.value) A.toast('Write a time such as 07:30', 'neg'); }, true);
-  };
+  const timeList = p => pickTime(A, p, s.when.at || '09:00', v => { s.when.at = v; redraw(); });
   const choose = (b, items, cur, fn, o = {}) => A.popover(b, items.map(([v, l, n]) => ({ label: l, note: n, on: String(v) === String(cur), run: () => { fn(v); redraw(); } })), { role: 'listbox', alignLeft: true, ...o });
   V.on(el, 'click', async e => {
     const seg = e.target.closest('[data-seg="mode"] [data-v]'); if (seg) { keep(); s.mode = seg.dataset.v; draw(); return; }
