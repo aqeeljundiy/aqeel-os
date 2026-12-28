@@ -47,8 +47,8 @@ export function createReader({users,policy,addAccount=async()=>{throw Error('Lin
   if(RUNS.has(src))return {kind:'run',room:'private',name:'',ids:{},web:NOBODY};
   if(WEB.has(src)){let u=null;for(const id of [s.id,...(s.chain||[])]){const o=id&&users.sessionOwner(id);if(o){u=users.byId(o);break}}
    if(!u||u.disabled)return {kind:'unknown',room:'private',name:'',ids:{},web:NOBODY};
-   const owner=u.role==='owner'||u.id==='owner',p=owner?pol?.owner:(pol?.teams||[]).flatMap(t=>t.members||[]).find(m=>idsOf(m,'app').includes(u.id));
-   return {kind:owner?'owner':'member',room:'private',name:u.name||p?.name||'',uid:u.id,person:p||null,by:['app',u.id],ids:accounts(p),web:users.readable(u,{all:owner&&!!seeAll()})}}
+   const owner=u.id==='owner',p=owner?pol?.owner:(pol?.teams||[]).flatMap(t=>t.members||[]).find(m=>idsOf(m,'app').includes(u.id));
+   return {kind:owner?'owner':'member',room:'private',name:u.name||p?.name||'',uid:u.id,person:p||null,by:['app',u.id],ids:accounts(p),web:users.readable(u,{all:(owner||u.role==='owner')&&!!seeAll()})}}
   const hit=personBy(pol,src,s.user_id);
   const known=hit?{kind:hit.owner?'owner':'member',name:hit.name,person:hit.person,by:[src,String(s.user_id)],ids:accounts(hit.person),uid:hit.owner?'owner':idsOf(hit.person,'app')[0]||null}:{kind:'unknown',name:'',ids:{},uid:null};
   const u=known.uid?users.byId(known.uid):null,web=u&&!u.disabled?users.readable(u,{all:known.kind==='owner'&&!!seeAll()}):NOBODY;

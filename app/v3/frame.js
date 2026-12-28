@@ -450,8 +450,8 @@ function personAv(me, size) {
 }
 const F_personAv = personAv;
 function openProfile() {
-  const me = A.me || {}, owner = me.role === 'owner';
-  const role = { owner: 'owner', admin: 'admin', member: 'member' }[me.role] || '';
+  const me = A.me || {}, owner = me.id === 'owner';   // the built-in sign-in: only it has a recovery code
+  const role = { owner: 'main admin', admin: 'admin', member: 'member' }[me.role] || '';
   const mailTag = me.email ? (me.emailVerified ? tag('Confirmed', 'pos') : tag('Not confirmed', 'cau')) : '';
   const el = A.drawer({
     title: 'Your profile', sub: esc(me.name || me.username || '') + (role ? ', ' + role : ''), label: 'Your profile',
