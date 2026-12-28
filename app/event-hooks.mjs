@@ -49,10 +49,14 @@ export function cleanHook(h){if(!h||typeof h!=='object')return null;const on=[].
 
 // the agent's own rows of the payment log and its paid state, written where its scripts read them (what the 2-minute feed schedule did);
 // a row priced from the price list carries "lines", what it sold with bundles as their parts (customer-tools.mjs, at payLog)
+// A paid order whose labels are still being set is written here as labelled, with "labels":"pending" (28 Dec 2026): the events go out before the
+// labels, so a script that counts "state": "labelled" could run first and say 0 paid orders. Only this copy says so. aqeelOS's own record gets
+// its state when the labels are really set, or a restart in between would leave them unset. paid===true: a part-paid order keeps an amount there.
+const forScripts=v=>v&&!v.state&&(v.paid===true||(v.order&&v.order.state!=='sending'))?{...v,state:'labelled',labels:'pending'}:v;
 export async function writeFeed({DATA,WORK,agent,dir}){const ws=path.join(WORK,base(agent)),out=await ensureDirNoFollow(ws,dir),changed=[];
  const pays=(await readFile(path.join(DATA,'payments.jsonl'),'utf8').catch(()=>'')).split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(p=>p&&p.agent===agent);
  let done={};try{done=JSON.parse(await readFile(path.join(DATA,'paid-labels.json'),'utf8')).done||{}}catch{}
- const state=Object.fromEntries(Object.entries(done).filter(([k])=>k.startsWith(agent+'|')));
+ const state=Object.fromEntries(Object.entries(done).filter(([k])=>k.startsWith(agent+'|')).map(([k,v])=>[k,forScripts(v)]));
  for(const [name,text] of [['payments.jsonl',pays.map(p=>JSON.stringify(p)+'\n').join('')],['paid-labels.json',JSON.stringify({done:state},null,1)]]){const f=path.join(out,name);
   if((await readFile(f,'utf8').catch(()=>null))===text)continue;await writeNoFollow(ws,path.join(dir,name),text,{mode:0o640});changed.push(name)}
  return changed}

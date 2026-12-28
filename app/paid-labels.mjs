@@ -159,7 +159,8 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
    if(!st.length||!st.every(s=>s==='PAID'))continue;
    // the order goes to the team whatever happens with the labels, and only once
    // told as soon as both are saved, before the labels: what waited for the end of the tick was lost by a restart in between. The order comes
-   // first: whoever listens to payment.paid counts the paid orders in this very record (scripts/proof-events.test.mjs)
+   // first: whoever listens to payment.paid counts the paid orders in this very record, through the feed copy, which already calls this order
+   // labelled (event-hooks.mjs writeFeed, scripts/paid-feed-race.test.mjs)
    const fresh=!d.order;if(fresh){d.order=await postOnce(db,key,p,refs,'',{...d,refs});d.refs=refs;changed=true}
    const who={agent:p.agent,kind:p.kind||'qris'},evs=d.paid?[]:[{...who,type:'payment.paid'}];if(fresh&&d.order.state==='posted')evs.push({...who,type:'order.posted'});
    if(!d.paid){d.paid=true;d.refs=refs;d.at=t;if(protocol)d.protocol={at:t,n:0};db.done[key]=d;await put(db)}
