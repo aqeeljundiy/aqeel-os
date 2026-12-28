@@ -4,12 +4,12 @@
 //   appPic(name, about, size)   the same for the catalog of apps, where every neighbour is in colour: the topic tile is coloured too
 //   toolPic(id, size)           the engine's tool groups, by id
 // Never a first letter, and never one icon repeated down a list.
-import { MARK } from './icons.js';
+import { DRAWN } from './icons.js';
 import { APPS, APP_MARKS } from './app-logos.js';
 import { TOPICS } from './topics.js';
 import { addLogos, brandLogo } from './cues.js';
 
-APP_MARKS.aqeelos = ['0 0 100 100', `<path d="${MARK.chevron}"/>${MARK.dots.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}`];
+APP_MARKS.aqeelos = [DRAWN.vb, `${DRAWN.path ? `<path d="${DRAWN.path}"/>` : ''}${DRAWN.dots.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}`];
 APPS.aqeelos = ['aqeelOS', 'aqeelos', '#1c2742', '#0b1633']; APPS.x = ['X', 'x', '#2b2b2b', '#0a0a0a'];
 for (const [k, n, c] of [['telegram', 'Telegram', '#26a5e4'], ['slack', 'Slack', '#4a154b'], ['whatsapp', 'WhatsApp', '#25d366'], ['discord', 'Discord', '#5865f2']]) APPS[k] = [n, k, c, c];   // the channels' own tiles, found inside a longer name
 // a name that is also a plain word (Close, Box, Make) counts only when it is the whole name
