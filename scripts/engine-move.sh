@@ -33,7 +33,20 @@ P
 # (a finished process nobody collected yet still answers kill -0)
 alive(){ [ -n "$1" ] && kill -0 "$1" 2>/dev/null && ! grep -q "^State:.Z" "/proc/$1/status" 2>/dev/null; }
 dash(){ curl -s -m 8 http://127.0.0.1:9119/api/status | python3 -I -c 'import json,sys;print(json.load(sys.stdin).get("active_agents",0))' 2>/dev/null; }
-active(){ local n; n=$(dash); echo "${n:-$(gw active)}"; }   # (a dashboard that is away must not hold up a move, least of all the way back)
+# how many agents are at work, from the running engine itself. The number in its state file (the dashboard shows the same one) is only
+# written again when a chat turn starts or ends: on 28 Dec it said 2 for minutes after the last schedule was done, and a move waits at
+# most 30 minutes. It can be too low the same way, while a schedule runs.
+asked(){ local p py sp; p=$(gw pid); alive "$p" || return 1; py=$(tr '\0' '\n' < "/proc/$p/cmdline" | head -1)
+ sp=$(grep -oE '/[^ ]*/venv/lib/python3[^/]*/site-packages' "/proc/$p/maps" | sort | uniq -c | sort -rn | awk 'NR==1{print $2}'); [ -n "$sp" ] || return 1
+ HERMES_HOME=$H timeout 20 "$py" -B - "$H" "$sp" <<'P' 2>/dev/null
+import sys
+from pathlib import Path
+sys.path[:0]=[sys.argv[1]+'/hermes-agent',sys.argv[2]]
+from gateway.control_socket import query_gateway_control
+print(int(query_gateway_control(Path(sys.argv[1]),'active-work')['active_agents']))
+P
+}
+active(){ local n; n=$(asked) || n=$(dash); echo "${n:-$(gw active)}"; }   # (a dashboard that is away must not hold up a move, least of all the way back)
 # every engine process of this user, by what it is: gateway, dashboard (the shell around them loads no engine code)
 procs(){ local p c; for p in /proc/[0-9]*; do [ -O "$p" ] || continue; c=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null) || continue
  case "$c" in *"$1"*) case "$c" in "bash -c"*|"tmux "*|*engine-move.sh*) ;; *) grep -q "$H/" "$p/maps" 2>/dev/null && echo "${p#/proc/}" ;; esac ;; esac; done; }
