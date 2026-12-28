@@ -61,6 +61,6 @@ test('app.json with a wrong name, id or version is not used', async () => {
 test('the page knows its own app, and its link and words follow', async () => {
   const D = install(APP), b = createBrand({ DATA: D, ownApp: createNamedApp({ DATA: D }).page }); assert.equal(await b.page(), null); await b.setName('Example OS');
   assert.deepEqual((await b.page()).app, { id: 'example-os', os: ['windows'] });
-  const c = read('app/v3/pages/code.js'); assert.match(c, /aqDesktop\?\.port === 4331 \? 4331 : 4321/); assert.match(c, /href="\$\{LINK\}:\/\/code"/);
+  const c = read('app/v3/pages/code.js'); assert.match(c, /OWN_APP && !BRAND\.app\.os\.includes\(os\) \? ''/, 'no button for a system it is not made for'); assert.match(c, /aqDesktop\?\.port === 4331 \? 4331 : 4321/); assert.match(c, /href="\$\{LINK\}:\/\/code"/);
   assert.match(read('app/server.mjs'), /frame-src [^;]*http:\/\/127\.0\.0\.1:4331 /, 'the page may show the second Code');
 });

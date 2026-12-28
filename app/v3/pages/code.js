@@ -95,7 +95,7 @@ async function build({ A, r, el, tabs }, handoff) {
     box.hidden = state === 'on'; f.hidden = state !== 'on';
     if (state === 'wait') box.innerHTML = `<div class="cd-wait"><span class="wring" aria-hidden="true"></span><span>Looking for aqeelOS Code on this computer</span></div>`;
     if (state === 'lock') box.innerHTML = seen() ? card('Code is not running', `<ol class="cd-steps"><li><i class="num">1</i><span>${isMac() ? 'It starts by itself when you log in to your Mac. If it does not, run the installer again; it keeps your projects.' : 'Open aqeelOS Code from the Start menu'}</span></li><li><i class="num">2</i><span>Sign in as ${esc(A.me?.name || 'yourself')} if it asks</span></li><li><i class="num">3</i><span>Come back here. This page finds it by itself.</span></li></ol><p class="cd-perm" hidden></p>`, { right: btn('Look Again', { act: 'cd-again', cls: 'btn-sm' }) })
-      : card('Install aqeelOS Code once', `<p class="cd-why">Code needs the app on this computer to open its folders and run commands</p><div class="cd-dl">${dls()}</div><p class="cd-or">There is no app for Linux yet</p><p class="cd-perm" hidden></p>`);
+      : card('Install aqeelOS Code once', `<p class="cd-why">Code needs the app on this computer to open its folders and run commands</p><div class="cd-dl">${dls()}</div><p class="cd-or">There is no app for ${NO_APP} yet</p><p class="cd-perm" hidden></p>`);
     if (state === 'lock') perm();
   };
   const perm = async () => { let s = ''; for (const n of ['local-network-access', 'loopback-network']) { try { s = (await navigator.permissions.query({ name: n })).state; break; } catch { /* not this name */ } }
@@ -154,9 +154,11 @@ async function build({ A, r, el, tabs }, handoff) {
   return () => { clearTimeout(timer); clearInterval(beat); removeEventListener('message', onMsg); };
 }
 const LINK = OWN_APP ? BRAND.app.id : 'aqeelos';
+const NO_APP = OWN_APP && !BRAND.app.os.includes('mac') ? 'Mac or Linux' : 'Linux';
 const dls = () => `${dl('windows', !isMac())}${dl('mac', isMac())}`;
-const dl = (os, main) => `<a class="btn${main ? ' btn-dark' : ''}" href="/ui/code/download/${os}" data-dl="${os}" download><span>Download for ${os === 'mac' ? 'Mac' : 'Windows'}</span></a>`;
-const lockCard = () => `<section class="card cd-lock">${empty('Install aqeelOS Code on this computer', 'It signs in with your aqeelOS account and finds this page by itself', 'lock', '', `<div class="cd-dl">${dls()}</div><p class="cd-or">There is no app for Linux yet. Already installed? <a class="lnk" href="${LINK}://code">Open the aqeelOS app</a> and sign in.</p>`)}</section>`;
+// a system the install's own app is not made for has no button here: it would hand out the aqeelOS app under this install's name
+const dl = (os, main) => OWN_APP && !BRAND.app.os.includes(os) ? '' : `<a class="btn${main ? ' btn-dark' : ''}" href="/ui/code/download/${os}" data-dl="${os}" download><span>Download for ${os === 'mac' ? 'Mac' : 'Windows'}</span></a>`;
+const lockCard = () => `<section class="card cd-lock">${empty('Install aqeelOS Code on this computer', 'It signs in with your aqeelOS account and finds this page by itself', 'lock', '', `<div class="cd-dl">${dls()}</div><p class="cd-or">There is no app for ${NO_APP} yet. Already installed? <a class="lnk" href="${LINK}://code">Open the aqeelOS app</a> and sign in.</p>`)}</section>`;
 // a download is checked first, so a missing build says so instead of a broken file
 function wireDownloads(A, el) {
   el.addEventListener('click', async e => {
