@@ -43,20 +43,20 @@ async function make({mode='live',protocols=[],paid='PAID'}={}){
 const minutes=async(s,n,P=s.P)=>{for(let i=0;i<n;i++){s.later(MIN);await P.tick()}};
 
 test('a protocol already set at the first check goes out once, at about +2 min, and the Orders topic hears ✅; a restart sends nothing more',async()=>{
- const s=await make({protocols:[{name:'Retatrutide Month 1',status:'not_started',createdAt:new Date(Date.parse('2026-11-30T05:00:30Z')).toISOString()}]});
+ const s=await make({protocols:[{name:'Example Item Month 1',status:'not_started',createdAt:new Date(Date.parse('2026-11-30T05:00:30Z')).toISOString()}]});
  assert.equal(s.told(/PAID ORDER/).length,1);assert.equal(s.docs().length,0,'not before the first check');
  await minutes(s,1);assert.equal(s.docs().length,0,'+1 min: not yet');
  await minutes(s,1);assert.equal(s.docs().length,1,'+2 min: sent');
- const d=s.docs()[0];assert.equal(d.to,PHONE);assert.equal(d.document.filename,'Nadia - Retatrutide Month 1.pdf');assert.equal(d.document.caption,'Ini protokolnya, kak.');assert.match(d.document.link,/^https:\/\/ai\.example\/doc\//);
- assert.equal(s.told(/^✅ Protocol sent to …6789 by Rory after the paid order: Nadia - Retatrutide Month 1\.pdf$/).length,1);
+ const d=s.docs()[0];assert.equal(d.to,PHONE);assert.equal(d.document.filename,'Nadia - Example Item Month 1.pdf');assert.equal(d.document.caption,'Ini protokolnya, kak.');assert.match(d.document.link,/^https:\/\/ai\.example\/doc\//);
+ assert.equal(s.told(/^✅ Protocol sent to …6789 by Rory after the paid order: Nadia - Example Item Month 1\.pdf$/).length,1);
  const calls=s.member.calls;await minutes(s,40);assert.equal(s.docs().length,1,'once');assert.equal(s.member.calls,calls,'no more checks after it went');
  const P2=s.paidLabels();await minutes(s,5,P2);assert.equal(s.docs().length,1,'a restart sends nothing more');assert.equal(s.told(/✋/).length,0)});
 
 test('last month\'s active protocol does not count; one set at +10 min goes out then, also across a restart between the checks',async()=>{
- const old={name:'Retatrutide Month 1',status:'active',createdAt:'2026-10-30T05:00:00.000Z'};
+ const old={name:'Example Item Month 1',status:'active',createdAt:'2026-10-30T05:00:00.000Z'};
  const s=await make({protocols:[old]});
  await minutes(s,2);assert.equal(s.member.calls,1,'+2 min: asked');assert.equal(s.docs().length,0,'an older protocol is not this order\'s');assert.equal(s.told(/Protocol|protocol/).length,0,'nothing said while waiting');
- s.member.protocols=[old,{name:'Retatrutide Month 2',status:'not_started',createdAt:s.at(0)}];
+ s.member.protocols=[old,{name:'Example Item Month 2',status:'not_started',createdAt:s.at(0)}];
  const P2=s.paidLabels();   // aqeelOS restarted: the schedule is read back from paid-labels.json
  await minutes(s,7,P2);assert.equal(s.docs().length,0,'+9 min: not asked again yet');assert.equal(s.member.calls,1);
  await minutes(s,1,P2);assert.equal(s.docs().length,1,'+10 min: sent');assert.equal(s.told(/^✅ Protocol sent to …6789/).length,1);

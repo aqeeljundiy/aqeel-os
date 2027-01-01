@@ -47,7 +47,7 @@ export function createProtocolPdf({WORK,keyOf=null,fetchFn=(...a)=>fetch(...a)})
   if(since&&!m.detail.protocols.some(p=>['active','not_started'].includes(p?.status)&&Date.parse(p.createdAt)>=since))return {none:'No protocol was set for this member since the order.'};
   const pdf=await m.call('/api/protocols/export-all.pdf?customerId='+m.id+'&lang='+encodeURIComponent(cfg.lang||'id'),null,true);
   if(!pdf.subarray(0,4).equals(Buffer.from('%PDF')))throw Error('the member app did not return a PDF');
-  // 30 Nov 2026: named like the team's own files ("Raka - Retatrutide 10mg Month 2.pdf"): the member and the protocols the PDF holds
+  // 30 Nov 2026: named like the team's own files ("Raka - Example Item 10mg Month 2.pdf"): the member and the protocols the PDF holds
   // (export-all takes the active and not-started ones). The line's fixed filename is only the fallback.
   const d=m.detail,names=(d.protocols||[]).filter(p=>['active','not_started'].includes(p?.status)).map(p=>String(p.name||'').trim()).filter(Boolean).join(' + ');
   const own=names&&[String(d.displayName||'').trim(),names].filter(Boolean).join(' - ');

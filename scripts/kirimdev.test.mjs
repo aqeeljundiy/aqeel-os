@@ -722,7 +722,7 @@ test('row 9/40: a team reply to the HANDOFF post that says protokol runs that tu
  const r2=await u.k.teamMessage('cove-support',{chatId:-100,threadId:3,userId:'7001',text:quote+'Protokol sudah ada di member app'});assert.deepEqual([r2.handled,r2.protocol],[true,'628123']);assert.match(u.posts.at(-1)[3],/sends its PDF in a few seconds/);
  await u.settle();assert.equal(u.asked.length,m+1);assert.match(u.asked.at(-1)[1],/NOTE from aqeelOS/)});
 
-// 30 Nov 2026 (Biomarkers has no member app): the team replies to the HANDOFF post with a PDF it made elsewhere, and that PDF goes to the chat
+// 30 Nov 2026 (a store without a member app): the team replies to the HANDOFF post with a PDF it made elsewhere, and that PDF goes to the chat
 // the post names, within the line's rules. The engine notes the file's path, or the hook's 500-character cut hides it: then the newest PDF of
 // the last 2 minutes in the agent's own cache/documents. A file anywhere else is refused.
 test('a PDF on a team reply to the HANDOFF post goes to that chat: by its noted path or the fresh one in the cache; nothing outside it; Draft and Test hold',async()=>{
@@ -924,7 +924,7 @@ test('AI hours are saved from the line dialog: days 0 to 6, times like 22:00, st
  await assert.rejects(save({ai:[{days:ALL,from:'22:00',to:'07:00'}],outside:'mute'}),/drafts or stays silent/);
  await save({ai:[]});assert.equal((await line()).settings.hours,null);assert.equal((await line()).modeNow,'live','no hours: Live all day')});
 
-// 2 Dec 2026, Dillah on biomarkers-support: the team had closed the chat, she reacted 🙏, and the agent answered about an old photo
+// 2 Dec 2026, a support chat: the team had closed the chat, she reacted 🙏, and the agent answered about an old photo
 test('a reaction never starts a reply, but a real message after it is answered',async()=>{
  const t=await make({mode:'live'});
  const react=JSON.parse(meta('628123','x','wamid.r1'));const m=react.entry[0].changes[0].value.messages[0];delete m.text;m.type='reaction';m.reaction={message_id:'wamid.old',emoji:'🙏'};

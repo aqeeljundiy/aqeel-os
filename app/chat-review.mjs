@@ -36,7 +36,7 @@ const clean=t=>String(t||'').replace(/^Gateway message origin[^\n]*\n?(\{[^\n]*\
 const compact=/^\[CONTEXT COMPACTION|^\[PRIOR CONTEXT/;
 
 // 9 Dec 2026 (Elkiya, report r1e1861686a67): the item said "1 unhappy" but not which chat, and the agent's own run could not open it
-// (the customer tools' conversation works only inside a customer run), so Biomarkers Support filed a report instead of reading the
+// (the customer tools' conversation works only inside a customer run), so Customer Care Support filed a report instead of reading the
 // team's complaint in its Telegram group. Each flagged chat (at most 3) now gets a short reference the item names and chat-review.json
 // keeps (refs); my_flagged_chat (agent-versions.mjs, flaggedChat below) opens only a chat the agent's own latest review names.
 export const chatRef=sid=>'c'+createHash('sha256').update(String(sid)).digest('hex').slice(0,9);
@@ -49,7 +49,7 @@ export function reviewRows(rows,{now=Date.now()/1000,answerWithin=30*60}={}){con
   for(let i=0;i<l.length;i++){const [,src,role,ts,raw,ct,mid='',sum='']=l[i];if(compact.test(raw))continue;
    if(role==='assistant'){if(NOT_PROCESSED.test(raw)){r.notProcessed++;ex(src,'not processed','',sid,ts)}prev=null;continue}
    // what aqeelOS itself posted in the team's topic (team-post.mjs MIRROR_LABEL: HANDOFF posts and the like) is no team message (9 Dec 2026,
-   // Elkiya: Biomarkers' 8 Dec review counted its own HANDOFF post, "…tool menolak permintaan dan belum bisa…", as an unhappy team chat)
+   // the 8 Dec review counted its own HANDOFF post, "…tool menolak permintaan dan belum bisa…", as an unhappy team chat)
    if(SYSTEM_ROW.test(raw)||String(raw).trimStart().startsWith(MIRROR_LABEL))continue;const t=clean(raw);if(!t)continue;
    // twice = the very same message: the whole text, and the channel's own id where it has one. 24 Dec 2026: only the first 600 characters were
    // compared, so a corrected order form (Telegram sends the edit with the same id) and four forwards with the same opening each counted as a double

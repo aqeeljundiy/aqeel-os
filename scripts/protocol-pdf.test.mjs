@@ -75,12 +75,12 @@ test('the tool: only on a line with the setting, once per run, only to this chat
  const t3=C.begin({agent:'bay-sales',line:'2',conversation:'c',phone:'6281',mode:'live'});assert.equal((await C.call('bay-sales',t3,'send_protocol_pdf',{})).isError,true)});
 
 // ---- audit 12 Nov 2026, H8a: the protocol as text follows the PDF's rule (one member, or nothing), and the member list must be whole
-// 30 Nov 2026: the team names its own files "Raka - Retatrutide 10mg Month 2 ….pdf"; the box's fixed "Protokol Continue.pdf" told the
+// 30 Nov 2026: the team names its own files "Raka - Example Item 10mg Month 2 ….pdf"; the box's fixed "Protokol Continue.pdf" told the
 // customer nothing. And a name must open on Windows: no \/:*?"<>|, always .pdf, short enough, never CON.pdf.
 test('the PDF is named after the member and the protocols in it; the fixed name is only the fallback; every name is safe on Windows',async()=>{
- const P=[{name:'Retatrutide 10mg Month 2',status:'active'},{name:'BPC-157 5mg',status:'not_started'},{name:'Old 2mg',status:'completed'}];
- assert.equal((await (await member({displayName:'Raka',protocols:P})).make('cove-support','6281234567890',CFG)).filename,'Raka - Retatrutide 10mg Month 2 + BPC-157 5mg.pdf','only active and not-started, as the export');
- assert.equal((await (await member({protocols:P})).make('cove-support','6281234567890',CFG)).filename,'Retatrutide 10mg Month 2 + BPC-157 5mg.pdf','no member name: the protocols alone');
+ const P=[{name:'Example Item 10mg Month 2',status:'active'},{name:'BPC-157 5mg',status:'not_started'},{name:'Old 2mg',status:'completed'}];
+ assert.equal((await (await member({displayName:'Raka',protocols:P})).make('cove-support','6281234567890',CFG)).filename,'Raka - Example Item 10mg Month 2 + BPC-157 5mg.pdf','only active and not-started, as the export');
+ assert.equal((await (await member({protocols:P})).make('cove-support','6281234567890',CFG)).filename,'Example Item 10mg Month 2 + BPC-157 5mg.pdf','no member name: the protocols alone');
  const none=await member({displayName:'Raka',protocols:[{name:'Old',status:'completed'}]});
  assert.equal((await none.make('cove-support','6281234567890',{...CFG,filename:'Protokol Continue'})).filename,'Protokol Continue.pdf','the fallback gets its .pdf');
  assert.equal((await none.make('cove-support','6281234567890',{...CFG,filename:''})).filename,'Protocol.pdf');
@@ -92,7 +92,7 @@ test('the PDF is named after the member and the protocols in it; the fixed name 
  // the sender: WhatsApp gets the real name, the public link keeps a plain one (no member name or dose in a URL that proxies log)
  const m=await member({displayName:'Raka',protocols:P}),docLinks=createDocLinks({DATA:await mkdtemp(path.join(tmpdir(),'dl-')),PUBLIC_URL:'https://ai.example'}),sent=[];
  await createProtocolSender({make:m.make,docLinks,sendDocument:async(a,to,o)=>{sent.push(o)}})('cove-support',{phone:'6281234567890'},CFG);
- assert.equal(sent[0].filename,'Raka - Retatrutide 10mg Month 2 + BPC-157 5mg.pdf');assert.match(sent[0].link,/\/Protocol\.pdf$/);assert.doesNotMatch(sent[0].link,/Raka|Retatrutide/)});
+ assert.equal(sent[0].filename,'Raka - Example Item 10mg Month 2 + BPC-157 5mg.pdf');assert.match(sent[0].link,/\/Protocol\.pdf$/);assert.doesNotMatch(sent[0].link,/Raka|Example Item/)});
 
 import {listWhole} from '../app/protocol-pdf.mjs';
 const PROTO=[{name:'Reta 12 minggu',status:'active',frequency:'weekly',durationWeeks:12,product:{name:'Product A',strength:10,strengthUnit:'mg',format:'vial'},phases:[{weekNumber:2,doseMg:4,units:40},{weekNumber:1,doseMg:2,units:20,notes:'malam'}],instructions:'Suntik di perut',notes:'{"internal":1}'}];

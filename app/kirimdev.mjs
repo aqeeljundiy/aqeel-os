@@ -364,8 +364,8 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
     // result now says the line does receive, slowly
     {const late=lateProbe(st.probes?.[agent],String(m.text||''),now());if(late){st.probes[agent]=late;log('kirimdev '+agent+': delivery check: '+late.why)}}
     continue}
-   // a reaction (🙏 👍 ❤️ on a message) is the customer acknowledging, not asking: it never starts a reply (2 Dec 2026, Dillah on
-   // biomarkers-support: the team closed the chat with "sehat selalu kaa", she reacted 🙏 two hours later, and the agent answered
+   // a reaction (🙏 👍 ❤️ on a message) is the customer acknowledging, not asking: it never starts a reply (2 Dec 2026, a support chat:
+   // the team closed the chat with "sehat selalu kaa", she reacted 🙏 two hours later, and the agent answered
    // "fotonya sudah kami terima" about a payment photo from the day before). It still opens WhatsApp's 24 hours (above). Polling skips them too.
    if(m.type==='reaction'){log('kirimdev '+agent+': '+tail(m.from)+' reacted to a message; not answered');continue}
    const tester=isTester(line,m);
@@ -913,7 +913,7 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
      await saveState();log('kirimdev '+agent+': the team answered the handoff for …'+String(h.from).slice(-4)+'; the hold ends in '+Math.round(TEAM_GRACE/60e3)+' min')}
    // row 9/40: a reply that says protokol ("protokol sudah diset"): the post names the chat, whose hold may be over already (releaseMin); the
    // turn waits for the hold's TEAM_GRACE like the customer's own messages, so the team's answer goes first
-   // 30 Nov 2026 (Biomarkers): a PDF attached to the reply goes to that chat (handoffFile); a file there is never also a protocol request
+   // 30 Nov 2026: a PDF attached to the reply goes to that chat (handoffFile); a file there is never also a protocol request
    const fl=who?await handoffFile(agent,line,rq[1],text):null;if(fl)await telegram(agent,t.chatId,threadId||t.threadId,fl.say).catch(()=>false);
    let pt=null;if(who&&!fl&&line.protocolPdf&&/proto[ck]ol/i.test(cmdText(text))){pt=await protocolTurn(agent,line,rq[1],'the team (a reply to the HANDOFF post)');
     await telegram(agent,t.chatId,threadId||t.threadId,pt?'✋ '+line.persona+' does not send the protocol of the chat ending in '+rq[1].slice(-4)+': '+pt+'.':'✅ '+line.persona+' checks the protocol of the chat ending in '+rq[1].slice(-4)+' on the member profile and sends its PDF'+(holdOf(agent,rq[1])?' when the hold ends (within '+Math.round(TEAM_GRACE/60e3)+' min)':' in a few seconds')+'. If none is found, it hands off again with what it found.').catch(()=>false)}
@@ -931,7 +931,7 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
   try{const r=await draft(agent,d.id,a.action==='discard'?'discard':'send',a.action==='text'?a.text:'',by,{human:true,via:'telegram',userId:String(userId)});
    await say(r.dropped?'🗑 Draft #'+d.id+' dropped by '+(ap.who||'the team')+'. Nothing was sent.':'✅ Draft #'+d.id+' sent to the customer ('+r.sent+' message'+(r.sent===1?'':'s')+'), approved by '+(ap.who||'the team')+'.');return {handled:true,draft:d.id,...r}}
   catch(e){await say('⚠️ Draft #'+d.id+' was not sent: '+e.message);return {handled:false,why:e.message,draft:d.id}}}
- // 30 Nov 2026 (Biomarkers has no member app): the team makes a protocol PDF elsewhere and replies to the HANDOFF post with it, but the agent
+ // 30 Nov 2026 (a store without a member app): the team makes a protocol PDF elsewhere and replies to the HANDOFF post with it, but the agent
  // only had the file on disk and its WhatsApp tool takes a public link. The engine saves a Telegram file in the agent's own cache/documents and
  // notes its path in the text; the hook gets only the first 500 characters, so a long quoted post can hide the note: then the newest PDF of
  // the last 2 minutes there. Only a file directly in that folder, each file once (a hook that fires twice sends nothing more); sendDocument

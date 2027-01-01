@@ -390,7 +390,7 @@ test('cost: a schedule over 40M tokens a week, over 250k a run, or twice the wee
   assert.deepEqual((await x.G.needs(true,{force:true}))[0].jobs.map(j=>j.job),['c2','s1'],'kept until its tokens double')
  }finally{x.close()}});
 
-// 3 Dec 2026: "ERROR AdmissionSight Sales->Notion sync failed" reached the team chat every hour while the Notion sign-in was out
+// 3 Dec 2026: "ERROR Sales->Notion sync failed" reached the team chat every hour while the Notion sign-in was out
 test('a script-only schedule sends the same text once, again only after 20 hours, and again after the problem went away and came back',{skip:!bash&&'no bash here'},async()=>{
  const {withRepeatGuard}=await import('../app/design-guard.mjs');
  const d=await mkdtemp(path.join(tmpdir(),'dg-rep-')),bin=path.join(d,'bin');await mkdir(bin);await writeFile(path.join(bin,'ssh'),'#!/bin/bash\nfor last; do :; done\neval "$last"\n',{mode:0o755});

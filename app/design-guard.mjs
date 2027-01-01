@@ -169,7 +169,7 @@ const sshRun=({user,local=false,key,cwd,cmd})=>{if(local&&!user){if(/'/.test(Str
  if(!/^ag-[\w-]+$/.test(user)||/'/.test(key+cwd))throw Error('this agent has no own Linux user');
  return `ssh -i '${key}' -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 '${user}@127.0.0.1' "cd '${cwd}' && echo ${b64(cmd)} | base64 -d | bash"`};
 // a script-only schedule: the command's lines, filtered by keep and drop, each with the prefix; nothing printed when nothing is left.
-// The same text as the last one sent is not sent again for 20 hours (3 Dec 2026: "ERROR AdmissionSight Sales->Notion sync failed: HTTP
+// The same text as the last one sent is not sent again for 20 hours (3 Dec 2026: "ERROR Sales->Notion sync failed: HTTP
 // Error 400" reached the team chat every hour while the Notion sign-in was out). What was sent is remembered next to the script
 // (<script>.sent: its hash and time); a run with nothing to say forgets it, so the same problem coming back later is told again.
 const REPEAT_GUARD=['S="$0.sent"; if [ -n "$out" ]; then h=$(printf \'%s\' "$out" | sha1sum | cut -c1-40); t=$(date +%s)',

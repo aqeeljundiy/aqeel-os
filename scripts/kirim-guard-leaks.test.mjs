@@ -82,7 +82,7 @@ test('30 real support replies, Indonesian and English, pass both checks untouche
   assert.equal(g.hold,null,'held: '+t+' → '+g.hold);assert.deepEqual(g.parts,parts,t);assert.deepEqual(leaks(t,CTX),[],'exit check: '+t)}});
 test('an order form with the address left empty goes out; an address under the label is still looked at',()=>{
  for(const t of ['Email:\nNomor HP: 0812-0000-1111\nAlamat Lengkap:\nVoucher / Referral Code: IG5\n\n*Pesanan:*',
-  'Alamat:\nVoucher Code: LUNA\nOrder:\n• 1x GHK-Cu 50mg','*Alamat Lengkap:*\n\n*Pesanan:*\n1x Retatrutide 10mg','Alamat Lengkap: \nMengetahui Continue Life dari:\n• Instagram',
+  'Alamat:\nVoucher Code: LUNA\nOrder:\n• 1x GHK-Cu 50mg','*Alamat Lengkap:*\n\n*Pesanan:*\n1x Example Item 10mg','Alamat Lengkap: \nMengetahui Continue Life dari:\n• Instagram',
   'Address:\nVoucher / Referral Code: IG5'])assert.deepEqual(foreign(t,OWN),[],t);
  for(const t of ['Alamat:\nDesa Cangkringan dekat pasar lama','Alamat Lengkap: Desa Cangkringan dekat pasar lama\nVoucher Code: LUNA','Alamat:\nOrder: ke Jl. Mawar Merah No. 45','Alamat:\nDesa: Cangkringan dekat pasar lama'])
   assert.ok(foreign(t,OWN).some(x=>/address/.test(x.why)),t)});
@@ -120,7 +120,7 @@ test('a note about the customer or the chat, instead of a message to them, never
   assert.deepEqual(leaks(t,CTX).map(x=>x.why),[],t)});
 test('a map link the customer sent is their own address, also with a delivery note beside it; a map link from elsewhere is still stopped (i3cbded1a)',()=>{
  const own={...OWN,text:OWN.text+'\nCUSTOMER: https://maps.app.goo.gl/AbCdEf12345?g_st=iw\nCUSTOMER: Stay nya disini kak'};
- const form='Nama: Rania Putri\nAlamat: https://maps.app.goo.gl/AbCdEf12345?g_st=iw (diambil di parkiran motor area bandara, tanggal 30 Desember jam 3-6 sore)\nVoucher Code:\n\nOrder:\n• 1x Retatrutide 10mg';
+ const form='Nama: Rania Putri\nAlamat: https://maps.app.goo.gl/AbCdEf12345?g_st=iw (diambil di parkiran motor area bandara, tanggal 30 Desember jam 3-6 sore)\nVoucher Code:\n\nOrder:\n• 1x Example Item 10mg';
  assert.deepEqual(foreign(form,own),[],form);
  assert.ok(foreign('Alamat: https://maps.app.goo.gl/ZzYyXx99887 (kirim ke sini ya kak)',own).some(x=>/address/.test(x.why)))});
 test('the customer\'s own map link excuses only that place: another place on the same map site, or a street that is not theirs beside it, is still stopped',()=>{

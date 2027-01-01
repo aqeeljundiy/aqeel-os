@@ -1,6 +1,6 @@
 // An agent closes its own outdated reports, and opens the chat Health flagged for it (9 Dec 2026). P&P: Wood Origins filed two reports
 // asking a person to clear its own outdated ones ("There is no agent action exposed to close that historical blocker"); Elkiya:
-// Biomarkers Support could not open the chat its Health item was about. Run: node --test scripts/own-reports.test.mjs
+// Customer Care Support could not open the chat its Health item was about. Run: node --test scripts/own-reports.test.mjs
 import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdtemp} from 'node:fs/promises';import {tmpdir} from 'node:os';import path from 'node:path';
 import {createBottlenecks} from '../app/bottlenecks.mjs';

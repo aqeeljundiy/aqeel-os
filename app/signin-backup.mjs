@@ -1,6 +1,6 @@
 // An app sign-in (MCP OAuth) starts in the engine by deleting the saved token and registering a new client with the service, which
 // overwrites <tool>.client.json. If the person does not finish, aqeelOS puts the earlier sign-in back. It put back only the token, so
-// the old token sat next to the new client's id and the service refused every renewal (3 Dec 2026: Donna's AdmissionSight Notion
+// the old token sat next to the new client's id and the service refused every renewal (3 Dec 2026: a workspace’s Notion
 // sign-in was started and left at 19:15 on 1 Dec; from then on Notion answered "invalid_grant: Client ID mismatch", and the hourly
 // Sales->Notion sync failed until a person signed in again). The token, its client and the server's metadata are one set: kept and
 // put back together.

@@ -318,7 +318,7 @@ export const ENDED=['fixed','declined','gone','closed','expired'],CAP=300;
 export function capItems(items,cap=CAP){const live=items.filter(i=>!ENDED.includes(i.state)).length;if(items.length<=cap)return {items,dropped:[],live,over:false};
  const drop=new Set(items.filter(i=>ENDED.includes(i.state)).sort((a,b)=>(a.updated||a.created||0)-(b.updated||b.created||0)).slice(0,items.length-cap).map(i=>i.id));
  return {items:items.filter(i=>!drop.has(i.id)),dropped:[...drop],live,over:live>cap}}
-// Is an app's sign-in working, for "fixed by itself"? Its token file being there is not enough (3 Dec 2026: Donna's AdmissionSight Notion
+// Is an app's sign-in working, for "fixed by itself"? Its token file being there is not enough (3 Dec 2026: a workspace’s Notion
 // sign-in ran out on 1 Dec and Notion refused to renew it, the file stayed, and issue i38c1e471 was closed as "signed in now" 12 minutes
 // after it was filed; it was filed again and the owner was told twice, while the hourly sync kept failing). It works only when the sign-in
 // check has run since the app started and does not list it as needing a sign-in, unless the file is newer than that finding (a new sign-in).
