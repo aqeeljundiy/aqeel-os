@@ -310,7 +310,7 @@ A.crumb = (...extra) => {
 // one promise per sheet: a second caller waits for the same load (it resolved at once while the link was still loading,
 // so Chat could paint unstyled, 21 Dec 2026 audit)
 // Start only the selected destination's sheet alongside its module. Never paint an unstyled table or grid.
-const desktopSheets = { 'box/overview': 'box', 'system/health': 'system', 'automations/schedules': 'automations' };
+const desktopSheets = { chat: 'chat', 'agents/profiles': 'agents', 'box/overview': 'box', 'system/health': 'system', 'automations/schedules': 'automations' };
 const cssWait = {};
 A.css = name => cssWait[name] ||= new Promise(done => {
   const href = new URL(`./pages/${name}.css`, import.meta.url).href;
