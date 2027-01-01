@@ -44,3 +44,14 @@ test('counts are scoped to a signed-in account and its current access', () => {
   restore({ ...me, id: 'another' }); assert.deepEqual(Object.keys(A.counts), []);
   restore({ ...me, agents: {} }); assert.deepEqual(Object.keys(A.counts), []);
 });
+
+test('the server preloads form modules for visitors and frame plus chat for sessions, in either order', async () => {
+  const { v3For, visitorPage } = await import('../app/v2-page.mjs');
+  for (const signedIn of [false, true, false]) {
+    const html = await (signedIn ? v3For : visitorPage)('/', 'sample');
+    const files = [...html.matchAll(/rel="modulepreload" href="\/app\/v3\/_b\/sample\/([^"]+)"/g)].map(m => m[1]);
+    assert.ok(files.includes('app.js')); assert.equal(files.length, new Set(files).size);
+    assert.equal(files.includes('signin.js'), !signedIn);
+    for (const f of ['frame.js', 'pages/chat.js', 'pages/chat-thread.js']) assert.equal(files.includes(f), signedIn);
+  }
+});

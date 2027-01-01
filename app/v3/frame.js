@@ -364,7 +364,7 @@ async function checkBanners(initialProfiles) {
     A._boxN = off.length; A.setCount('box', off.length, true); A.setCount('box/running', off.length, true);
     // round 2: the badge counts what the AI box pages call "needs you" (a channel offline, could not start), so the menu
     // says 2 when Overview says "two agents need you"
-    import('./pages/box-lib.js').then(async m => { if (!current() || !A.agents?.length) return; const all = await m.statuses(A); if (!current() || Object.values(all).every(v => !v)) return;   // no agent answered: that is one lost connection, not every agent down; the engine's own list above stays
+    import('./pages/box-lib.js').then(async m => { if (!current() || !A.agents?.length) return; const all = await m.statuses(A); if (!current()) return; if (Object.values(all).every(v => !v)) return;   // no agent answered: that is one lost connection, not every agent down; the engine's own list above stays
       const n = m.needCount(all); A._boxN = n; A._eng = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, m.agentState(v)])); paintAccount(); A.setCount('box', n, true); A.setCount('box/running', n, true); }).catch(() => {});
     if (off.length) out.push({ key: 'agents-off', level: off.length, tone: 'neg', icon: 'warn', text: on.length ? `Only ${listWords(on.slice(0, 3).map(p => A.agentName(p.name)))}${on.length > 3 ? ' and others are' : on.length > 1 ? ' are' : ' is'} answering. ${listWords(off.slice(0, 3).map(p => A.agentName(p.name)))}${off.length > 3 ? ' and others' : ''} stopped.` : 'No agent is answering. They all stopped.', action: { label: 'Fix on Health', href: '#/system/health' } });
   }
