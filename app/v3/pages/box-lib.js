@@ -80,11 +80,14 @@ export const stateTag = s => (s.busy ? `<span class="bx-busy">${ring()}<span>${e
 let SHARED = null;
 // the agents a person stopped, and whether this engine can stop one alone
 export const pausedOf = A => A.ui('/agents/paused').then(j => ({ can: !!j?.can, paused: j?.paused || [] }), () => ({ can: false, paused: [] }));
-// The frame asks for the main agent at startup too. Share that read for this sign-in while it is in flight.
+// A cold Agents module can open after the frame's request finished. Share a successful result within the
+// same 15-second window as the other agent cards. A failed request or a forced refresh invalidates it.
 let main = null;
-export const mainStatus = A => {
-  if (main && main.me === A.me && Date.now() - main.at < 15e3) return main.p;
-  const p = A.h('/status').finally(() => { if (main?.p === p) main = null; });
+export const mainStatus = (A, force = false) => {
+  if (!force && main && main.me === A.me && Date.now() - main.at < 15e3) return main.p;
+  const p = A.h('/status', 'default', force ? { fresh: true } : {});
+  const drop = () => { if (main?.p === p) main = null; };
+  p.then(value => { if (!value) drop(); }, drop);
   main = { me: A.me, at: Date.now(), p }; return p;
 };
 // Keep each answer as a promise so a slow agent never makes the cards ask everyone again (1 Jan 2027).
@@ -92,7 +95,7 @@ export const statusReads = (A, force = false) => {
   if (!force && SHARED && SHARED.me === A.me && SHARED.agents === A.agents.join() && Date.now() - SHARED.at < 15e3) return SHARED.p;
   const paused = pausedOf(A);
   const p = new Map(A.agents.map(a => {
-    const read = a === 'default' && !force ? mainStatus(A) : A.h('/status', a, force ? { fresh: true } : {});
+    const read = a === 'default' ? mainStatus(A, force) : A.h('/status', a, force ? { fresh: true } : {});
     return [a, Promise.all([paused, read.catch(() => null)]).then(([pz, v]) => pz.paused.includes(a) ? { ...v, aq_paused: true } : v)];
   }));
   SHARED = { at: Date.now(), me: A.me, agents: A.agents.join(), p };
