@@ -174,7 +174,7 @@ const openLink=u=>{showWin();if(win&&/^aqeelos:\/\/code/i.test(String(u||'')))wi
 app.on('second-instance',(e,argv)=>openLink(argv.find(x=>/^aqeelos:/i.test(x))));app.on('open-url',(e,u)=>{e.preventDefault();openLink(u)});app.on('activate',showWin);
 let tray=null;
 const trayMenu=()=>Menu.buildFromTemplate([{label:'Open '+appName(),click:showWin},{label:'Change aqeelOS address…',click:changeAddress},{type:'separator'},{label:appName()+' '+app.getVersion(),enabled:false},{label:'Check for updates',click:checkNow},{type:'separator'},{label:'Quit '+appName(),click:()=>{app.isQuitting=true;app.quit()}}]);
-function makeTray(){try{tray=new Tray(path.join(BUNDLED,'assets',process.platform==='win32'?'icon.ico':'icon-180.png'));tray.setToolTip(appName());
+function makeTray(){try{tray=new Tray(path.join(BUNDLED,'assets',process.platform==='win32'?'icon.ico':process.platform==='darwin'?'trayTemplate.png':'icon-180.png'));tray.setToolTip(appName());
  tray.setContextMenu(trayMenu());tray.on('click',showWin)}catch(e){console.warn('tray:',e.message)}}
 app.on('before-quit',()=>{app.isQuitting=true;try{server?.kill()}catch{}});
 app.on('window-all-closed',()=>app.quit());
