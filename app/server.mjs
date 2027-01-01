@@ -336,8 +336,8 @@ accountHooks.afterSetup=n=>{rec.trigger();return agentDefaults.added(n).catch(e=
 const applyDefaults=async({why}={})=>{await defGate.prepare(await agentNames(),{force:why==='start'||why==='safety sweep'});const n=await agentDefaults.all({gate:defGate});if(n){console.log('agent defaults: '+n+' settings applied; restarting the agents when idle');restartLater('agent defaults')}};   // an agent whose settings did not move since its last pass is skipped
 // about every minute: new agents (made any way) get the defaults, every agent gets the main agent's skills it lacks
 const defaultsTick=()=>agentDefaults.tick().then(n=>{if(n){console.log('agent defaults: new agent set up; restarting the agents when idle');restartLater('new agent defaults')}}).catch(e=>console.warn('agent defaults tick:',e.message));
-// the tab an agent works in comes to the front of its screen (screen-follow.mjs); at most 12 tabs per browser (tab-limit.mjs)
-const tabLimit=createTabLimit({DATA,watched:a=>screens.watched(a)});if(LIVE_APP)startScreenFollow({tabs:tabLimit});
+// Follow each agent's work on its screen unless a person has control. The same socket limits tabs.
+const tabLimit=createTabLimit({DATA,watched:a=>screens.watched(a)});
 if(LIVE_APP){rec.add('agent defaults',{run:applyDefaults,reads:['cfg','top'],files:[path.join(DATA,'users.json')],why:'was every 10 min, every agent'});setTimeout(()=>{defaultsTick();setInterval(loops.track('new agents and skills (every minute)',defaultsTick),60000).unref()},90000)}   // the minute check only lists agents and compares skill folder times
 const mailer=createMail(DATA);
 const usage=createUsage(DASH.origin,DASH_TOKEN,DATA);
@@ -2314,6 +2314,7 @@ async function hermesCall(req,res,u,url){
 
 /* ---------- live screens: the shared one (noVNC on 127.0.0.1:6080) and one per agent (screens.mjs) ---------- */
 const screenTickets=createScreenTickets({sign}),screens=createScreens({keepOn:a=>agentAds.keepOn(a),wake:a=>boxOps.wake(a),tickets:screenTickets});
+if(LIVE_APP)startScreenFollow({tabs:tabLimit,screen:screens});
 // every agent's own AdsPower on its own screen, as its own user, with its own port and sign-in (app/agent-adspower.mjs, 1 Nov 2026)
 const agentAds=createAgentAdspower({DATA,HERMES_HOME,screens,wanted:a=>optins.on('adspower',a),onDemand:async a=>adsOnDemand(a,JSON.parse(await readFile(path.join(DATA,'agent-limits.json'),'utf8').catch(()=>'{}')||'{}')),help:a=>a===HELP_AGENT,codeUser:a=>agentDefaults.codeUser(a),agentNames,readConfig,pick,withAgent,live:LIVE_APP,nameOf:a=>agentName(a),skip:async a=>a===HELP_AGENT||await isTestAgent(a),
  mcp:(a,m,p,b)=>fetch(`${DASH.origin}/api/mcp/servers${p}?profile=${encodeURIComponent(a)}`,{method:m,headers:{'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'},body:b?JSON.stringify(b):undefined,signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok&&r.status!==404)throw new Error('MCP '+m+' '+r.status+' '+(await r.text().catch(()=>'')).slice(0,120))})});
