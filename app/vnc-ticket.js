@@ -6,7 +6,7 @@
 (()=>{
  const q=new URLSearchParams(location.search),path=q.get('path')||'websockify',pq=new URLSearchParams(path.split('?')[1]||'');
  const agent=pq.get('agent')||'default',ads=pq.get('screen')==='ads';
- const base=path.split('?')[0]+'?agent='+encodeURIComponent(agent)+(ads?'&screen=ads':'');
+ const base=path.split('?')[0]+'?agent='+encodeURIComponent(agent)+(ads?'&screen=ads':'')+(q.get('view_only')==='0'?'&control=1':'');
  const root=document.documentElement,$=id=>document.getElementById(id);
  let tries=0,timer=null,stop=false,state=null;
  const style=document.createElement('style');style.textContent='#noVNC_connect_dlg{display:none!important}';document.head.append(style);

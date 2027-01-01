@@ -208,6 +208,24 @@ class OneRunOneTab(Case):
         self.call('new_tab("https://shop.example/b")')
         self.assertEqual(self.pages(), ["first"])
 
+    def test_a_lost_current_tab_reconnects_to_the_live_one(self):
+        self.call('new_tab("https://shop.example/one")')
+        self.b.at["default"] = "gone"
+        self.assertTrue(self.call('new_tab("https://shop.example/two")')["success"])
+        self.assertEqual(self.pages(), ["first"])
+        self.assertEqual(self.b.tabs["first"]["url"], "https://shop.example/two")
+
+    def test_a_stuck_page_gets_one_spare_then_waits_until_it_recovers(self):
+        self.call('new_tab("https://shop.example/one")')
+        self.b.tabs["first"]["holds"] = "silent"
+        self.call('new_tab("https://shop.example/two")')
+        self.b.tabs["t1"]["holds"] = "silent"
+        self.assertIn("not responding", self.call('new_tab("https://shop.example/three")')["stderr"])
+        self.assertEqual(self.pages(), ["first", "t1"])
+        self.b.tabs["first"]["holds"] = ""
+        self.assertTrue(self.call('new_tab("https://shop.example/four")')["success"])
+        self.assertEqual(self.b.tabs["first"]["url"], "https://shop.example/four")
+
     def test_named_sessions_have_tabs_of_their_own_within_the_same_three(self):
         self.b.tabs["first"]["url"] = "https://other.example/"
         self.call('new_tab("https://shop.example/a")')

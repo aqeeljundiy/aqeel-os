@@ -46,7 +46,10 @@ def start(G, here, state):
 
     def mine():   # this run's tabs that are still open, the one it worked in last first
         s = load()
-        live = {t.get("targetId") for t in raw("Target.getTargets").get("targetInfos", [])}
+        targets = raw("Target.getTargets").get("targetInfos")
+        if not isinstance(targets, list) or not targets:
+            raise RuntimeError("[aqeelOS] Chrome did not list its tabs. Reconnect before opening another.")
+        live = {t.get("targetId") for t in targets}
         own = [t for t in s.get("tabs") or [] if t in live]
         return sorted(own, key=lambda t: t != s.get("current"))
 
@@ -63,7 +66,7 @@ def start(G, here, state):
                 raw("Target.detachFromTarget", sessionId=sid)
             return v["keep"] in ("", "active")
         except Exception:
-            return False
+            return None  # unavailable, distinct from a positive reason to keep it
 
     def cdp(method, *a, **p):
         if method == "Target.createTarget":
@@ -87,14 +90,27 @@ def start(G, here, state):
         calls.append(url)
         if len(calls) == 1 and not extra:
             who = load().get("who") or {}
-            tab = next((t for t in mine() if who.get(t) == me and free(t)), None)
-            if tab:
-                if H.current_tab().get("targetId") != tab:
+            unavailable = 0
+            for tab in mine():
+                if who.get(tab) != me:
+                    continue
+                safe = free(tab)
+                if not safe:
+                    unavailable += safe is None
+                    continue
+                try:
+                    current = H.current_tab().get("targetId")
+                except Exception:
+                    current = None  # the daemon may still point at a closed tab
+                if current != tab:
                     H.switch_tab(tab)
                 H.goto_url(url)
                 save(current=tab)
                 print(REUSED, file=sys.stderr)
                 return tab
+            # One spare if a page is stuck. If that one also stops answering, no chain of replacements.
+            if unavailable >= 2:
+                raise RuntimeError("[aqeelOS] Two tabs are not responding. Reconnect to Chrome before opening another.")
         tab = make(url)
         own = load().get("tabs") or []
         if tab and tab not in own:   # it took the empty tab it was in, without opening one
