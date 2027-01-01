@@ -9,7 +9,7 @@
 //    "currency": "Rp",
 //    "products":  { "<id>": {"name": "Reta 10mg", "price": 3200000, "label": "S-Reta"} },   // label: the sales label set once paid (optional)
 //                 uses: the usage estimate the customer reads, e.g. "Estimasi sekitar 5x pemakaian." (optional; scripts/price-catalog-import.mjs --uses-only)
-//                 a bundle may have "parts": [{"name": "Retatrutide 10mg", "price": 3600000, "label": "S-Reta"}, {"name": "Add On Pen", "price": 1000000}]
+//                 a bundle may have "parts": [{"name": "Example Item 10mg", "price": 3600000, "label": "S-Reta"}, {"name": "Add On Pen", "price": 1000000}]
 //                 (30 Nov 2026: the kit sheet's stock tracks each item). The customer still pays the product's own price; the parts' prices
 //                 (their normal prices) only share out what the product was charged, in the "lines" of the payment log (quote().sold).
 //    "shipping":  { "free": {"name": "Gratis", "price": 0}, "jawa": {"name": "Premium Cold Shipping", "price": 100000, "freeOver": 5000000} },   // optional freeOver uses product subtotal before discounts

@@ -290,6 +290,17 @@ a.card:hover { box-shadow: 0 0 0 1px var(--ring2), var(--sh-pop); transform: tra
 html.desktop, html.desktop *:not(.ca-show-s), html.desktop *::before, html.desktop *::after {
   transition: none !important; animation: none !important; scroll-behavior: auto !important;
 }
+/* Native pages show their destination and keep the menu available while figures arrive. */
+html.desktop.full .page:empty { visibility: hidden; }
+html.desktop:not(.full) .page[data-destination]:empty::before {
+  content: attr(data-destination); display: block; padding: 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -.012em;
+}
+html.desktop .page .pre-card:is([data-loading], .cx-hold) { min-height: 36px; padding: 10px 16px; align-items: flex-start; }
+html.desktop .page .pre-card:is([data-loading], .cx-hold) > .pre-mk { display: none; }
+html.desktop .page .pre-card:is([data-loading], .cx-hold):not(.late) > span:not(.pre-mk, .sk) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+html.desktop .page .pre-card:is([data-loading], .cx-hold):not(.late)::before { content: '…'; color: var(--ink3); }
 html.desktop details::details-content { transition: none !important; }
 html.desktop :is(.btn, .ag-pick-i, .ag-pick-c, .ch-kind):active, html.desktop a.card:hover { transform: none; }
 html.desktop :is(.nav-item, .nav-sub, .cx-row, .cx-ag, .pop-item):active { background-color: var(--nav-on); }

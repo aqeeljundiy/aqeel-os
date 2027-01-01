@@ -1,4 +1,4 @@
-// The agent picker (owner's notes, 22 Dec 2026): "Biomarkers Support" was cut to "Biomarkers Supp..." with room to spare, and the
+// The agent picker (owner's notes, 22 Dec 2026): "Customer Care Support" was cut to "Customer Care Supp..." with room to spare, and the
 // picker's rows had no avatars unlike every other list of agents. 23 Dec: the picker stands on top of the chat list, which is one
 // agent's at a time (v3-chats-per-agent.test.mjs), and Manage chats at its foot opens that agent's chats, so its number is theirs.
 import { test } from 'node:test';

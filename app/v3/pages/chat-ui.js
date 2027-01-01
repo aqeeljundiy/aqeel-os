@@ -13,7 +13,7 @@ export function markIn(box, words) {
   const had = box.querySelector('.cx-hold'); if (had?.dataset.w === words) return;
   box.innerHTML = `<div class="pre-card cx-hold" role="status" data-w="${esc(words)}">${preMark(40)}<span>${esc(words)}</span></div>`;
   const el = box.firstElementChild;
-  setTimeout(() => { if (el.isConnected) el.lastElementChild.textContent = `${words}. The AI box is slow to answer right now.`; }, 8000);
+  setTimeout(() => { if (!el.isConnected) return; el.classList.add('late'); el.lastElementChild.textContent = `${words}. The AI box is slow to answer right now.`; }, 8000);
 }
 // a ring that shows how full something is (the account limit): f from 0 to 1
 export const fillRing = (f, size = 16) => {

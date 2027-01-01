@@ -23,7 +23,8 @@ export const appPage=(page,p,BUILD)=>(isV1(p)?page:v2Html(page)).replace(/(\.(?:
 // function it has is in the new one, and /v2 and /v1 keep opening what they always did.
 export const isOld=p=>/^\/(old|v2|v1)\/?$/.test(p);
 // the new design's page (app/v3/index.html), or null for the old addresses, which get appPage
-export const v3For=async(p,BUILD,file=new URL('./v3/index.html',import.meta.url))=>isOld(p)?null:v3Page(await readFile(file,'utf8'),BUILD);
+export const v3For=async(p,BUILD,file=new URL('./v3/index.html',import.meta.url),signedIn=true)=>isOld(p)?null:v3Page(await readFile(file,'utf8'),BUILD,signedIn);
+export const visitorPage=(p,build)=>v3For(p,build,undefined,false);
 const at=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 // this install's own name and mark in the new design's page (brand.mjs page()); an install that has none keeps the page byte for byte,
 // and the classic pages read /ui/brand themselves (lang.js)
@@ -36,6 +37,15 @@ export const brandPage=(p,page,b)=>b&&!isOld(p)?page.replace(/aqeelOS/g,()=>at(b
 const V3=new URL('./v3/',import.meta.url),IMP=/^\s*(?:import|export)\s(?:[^'"]*?\sfrom\s*)?['"](\.[^'"]+)['"]/gm;
 export function v3Modules(entry,read=f=>readFileSync(new URL(f,V3),'utf8')){const out=[],go=f=>{if(out.includes(f))return;out.push(f);
  for(const m of read(f).matchAll(IMP))go(new URL(m[1],new URL(f,V3)).href.slice(V3.href.length))};go(entry);return out}
-let pre=null;const preload=()=>{if(pre==null)try{const app=v3Modules('app.js');pre=[...app.slice(1),...v3Modules('pages/chat.js').filter(f=>!app.includes(f))].map(f=>`\n<link rel="modulepreload" href="/app/v3/${f}">`).join('')}catch(e){console.warn('v3 modules',e.message);pre=''}return pre};
+// The cookie is just a hint for public module downloads. /ui/me still decides access. Visitors need the
+// sign-in form, returning users need the frame and chat together even though the frame loads on demand.
+const hints=new Map();
+function preload(signedIn){
+ if(!hints.has(signedIn))try{
+  const files=new Set(['app.js',...(signedIn?['frame.js','pages/chat.js']:['signin.js'])].flatMap(f=>v3Modules(f)));
+  files.delete('app.js');
+  hints.set(signedIn,[...files].map(f=>`\n<link rel="modulepreload" href="/app/v3/${f}">`).join(''))
+ }catch(e){console.warn('v3 modules',e.message);return ''}
+ return hints.get(signedIn)}
 const APP='<link rel="modulepreload" href="/app/v3/app.js">';
-const v3Page=(page,BUILD)=>page.replace(APP,()=>APP+preload()).replace(/\/app\/v3\/([\w./-]+\.(?:js|css))"/g,`/app/v3/_b/${BUILD}/$1"`).replace('<meta charset="utf-8">',`<meta charset="utf-8"><meta name="build" content="${BUILD}">`);
+const v3Page=(page,BUILD,signedIn)=>page.replace(APP,()=>APP+preload(signedIn)).replace(/\/app\/v3\/([\w./-]+\.(?:js|css))"/g,`/app/v3/_b/${BUILD}/$1"`).replace('<meta charset="utf-8">',`<meta charset="utf-8"><meta name="build" content="${BUILD}">`);

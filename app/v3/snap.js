@@ -38,7 +38,7 @@ const words = el => { let t = el.textContent; el.querySelectorAll('[data-loading
 export const hasWords = el => words(el).length > 0;
 // a card still loading (its empty bars) that shows nothing but its title gets the small mark under the title
 export function waitCards(root) {
-  if (!root.querySelector('.sk')) return;
+  if (globalThis.aqDesktop || !root.querySelector('.sk')) return;
   root.querySelectorAll('.card').forEach(c => {
     const head = c.querySelector(':scope > .card-head');
     const body = words(c).length - (head ? words(head).length : 0);
@@ -109,6 +109,8 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
   // its title gets the small mark in its body
   const look = () => {
     if (over) return;
+    // Desktop destinations stay visible and interactive while individual sections fill in.
+    if (globalThis.aqDesktop) { page.setAttribute('aria-busy', 'true'); return; }
     waitCards(page);
     if (snap) return;
     if (!hasWords(page) || allWait(page)) { showPre(); return; }
@@ -131,7 +133,7 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
   };
   const finish = () => {
     if (over) return; over = true;
-    timers.forEach(clearTimeout); obs?.disconnect();
+    timers.forEach(clearTimeout); obs?.disconnect(); page.removeAttribute('aria-busy');
     const fromSnap = !!snap, fromPre = !!pre;
     snap?.remove(); snap = null; hidePre(); page.classList.remove('under-snap'); A.warm?.done();
     if (tick) { tick.hidden = true; tick.innerHTML = ''; tick.removeAttribute('title'); }
@@ -157,7 +159,10 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
   timers.push(setTimeout(() => {
     if (drawn(page)) return;
     late = true;
-    if (snap && tick) { tick.title = `Still updating after ${SLOW / 1e3} s. What you see is from ${hhmm(kept.at)}.`; tick.setAttribute('aria-label', tick.title); }
+    if (globalThis.aqDesktop && tick) {
+      tick.hidden = false;
+      tick.innerHTML = '<span class="bar-pre-t">Still waiting</span><button class="btn" type="button" data-retry>Try Again</button>';
+    } else if (snap && tick) { tick.title = `Still updating after ${SLOW / 1e3} s. What you see is from ${hhmm(kept.at)}.`; tick.setAttribute('aria-label', tick.title); }
     else if (pre) showPre();
   }, SLOW));
   // the kept page gives way once the live one has drawn, or after 15 s whatever it shows (then the mark says it is slow)

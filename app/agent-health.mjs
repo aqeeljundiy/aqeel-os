@@ -233,7 +233,7 @@ print(json.dumps(out))`;
    // urgent (aqeelOS's own tool server): no agent can fix aqeelOS's code, so straight to the fixer
    const ag=x.agent?String(x.agent).split('--')[0]:null,recent=(st.selfStarts[ag]||[]).filter(t=>now-t<3600e3);
    // the item's text goes along as its detail (9 Dec 2026, Elkiya r1e1861686a67: a Health item keeps its detail in text, so the agent's
-   // own run got "Biomarkers Support's chats yesterday: 1 unhappy" and nothing of which chat, and could not find it)
+   // own run got "Customer Care Support's chats yesterday: 1 unhappy" and nothing of which chat, and could not find it)
    if(fixFirst&&ag&&!x.data?.urgent&&!st.selfTried[k]&&recent.length<SELF_PER_HOUR){
     try{await fixFirst(ag,{...x,detail:x.detail||x.text});st.selfTried[k]=now;st.selfStarts[ag]=[...recent,now];console.log('health: '+x.agent+' fixes it itself first: '+k);continue}catch(e){console.log('health: '+x.agent+' cannot fix it itself ('+e.message+')')}}
    if(st.selfTried[k]&&now-st.selfTried[k]<45*60e3)continue;toFile.push(x)}

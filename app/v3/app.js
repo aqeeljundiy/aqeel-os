@@ -8,16 +8,16 @@
 import { picOf, picTile } from './cues.js';
 import { pageStart, holdPage, pageLeave, forget, keep, ownDrafts } from './snap.js';
 import { createWarm } from './warm.js';
-import { steadyNav } from './nav.js';
+import { steadyNav, refreshBadges } from './nav.js';
 import { icon, mark } from './icons.js';
 import { NAME, startBrand } from './brand.js';
 import { esc, initials, toneOf } from './fmt.js';
 import { wireSort, avatar, empty, failBox } from './ui.js';
-import { initFrame, startFrame, searchPlaces } from './frame.js';
-import { signinScreens } from './signin.js';
+// The authenticated frame and the sign-in forms are mutually exclusive at startup.
+const searchPlaces = () => import('./frame.js').then(m => m.searchPlaces());
 
 const $ = s => document.querySelector(s);
-const A = window.AQ = { me: null, ids: {}, agents: [], counts: (() => { try { return JSON.parse(sessionStorage.getItem('aq3-counts') || '{}') || {}; } catch (e) { return {}; } })() };
+const A = window.AQ = { me: null, ids: {}, agents: [], counts: {} };
 
 // ---------- the menu: the old front end's sections and pages (core.js SECTIONS), drawn as the boards draw them ----------
 const SECTIONS = [
@@ -132,10 +132,26 @@ const call = async (path, o = {}) => {
 };
 // a page's reads are asked for together, and already while the pointer rests on its menu row (warm.js)
 A.warm = createWarm(call, { get: k => keep(A).get('urls:' + k)?.v, set: (k, v) => keep(A).set('urls:' + k, v) });
-A.api = (path, o) => A.warm.api(path, o);
+// The schedule list and badge often start the same read together. Never reuse an answer across a write or sign-in.
+let jobsRead;
+A.api = (path, o = {}) => {
+  if (o.body !== undefined || (o.method && o.method !== 'GET')) jobsRead = null;
+  if (path !== '/hapi/cron/jobs?profile=all' || !A.me || Object.keys(o).some(k => k !== 'q')) return A.warm.api(path, o);
+  if (jobsRead?.me === A.me) return jobsRead.promise;
+  const promise = A.warm.api(path, o), clear = () => { if (jobsRead?.promise === promise) jobsRead = null; };
+  jobsRead = { me: A.me, promise }; promise.then(clear, clear); return promise;
+};
 {
   let t = 0;
-  const ahead = a => { const h = a.getAttribute('href'); if (A.me && h !== location.hash && !/^#\/?chat(\/|$)/.test(h)) A.warm.ahead(h); };
+  const ahead = a => {
+    const h = a.getAttribute('href');
+    if (!A.me || h === location.hash) return;
+    if (window.aqDesktop) {
+      const [, sec, page] = h.split('/'), s = A.sections().find(x => x.id === sec);
+      (s?.pages ? s.pages.find(x => x.id === page) : s)?.mod().catch(() => {});
+    }
+    if (!opening && !/^#\/?chat(\/|$)/.test(h)) A.warm.ahead(h);
+  };
   const row = e => e.target.closest?.('#nav a[href^="#/"], .side-foot a[href^="#/"], #tabs a[href^="#/"], .more-sheet a[href^="#/"]');
   document.addEventListener('pointerover', e => { clearTimeout(t); const a = e.pointerType === 'mouse' && row(e); if (a) t = setTimeout(ahead, 90, a); });
   document.addEventListener('pointerdown', e => { const a = row(e); if (a) { clearTimeout(t); ahead(a); } });
@@ -186,7 +202,7 @@ $('#nav').addEventListener('click', e => {
   const a = e.target.closest('.nav-sec'), r = cur.r; if (!a || !r || a.dataset.k !== r.sec.id || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
   if (a.querySelector('span').offsetWidth) return paintNav.toggle();
-  A.popover(a, [{ head: r.sec.label }, ...r.sec.pages.map(p => ({ label: p.label, on: r.page?.id === p.id, run: () => A.go(A.href(r.sec.id, p.id)) }))]);
+  A.popover(a, [{ head: r.sec.label }, ...r.sec.pages.filter(p => A.can(r.sec.id + '/' + p.id)).map(p => ({ label: p.label, on: r.page?.id === p.id, run: () => A.go(A.href(r.sec.id, p.id)) }))]);
 });
 function drawNav(r) {
   paintNav(r.sec.id);
@@ -243,7 +259,25 @@ function placeTabPill() {
 }
 // round 4: the Automations "2" was missing on some first paints (the board count came 2.5 s after the page). The last counts are
 // kept for this tab, so the menu shows them on the first paint and the checks only correct them.
-A.setCount = (key, n, hot) => { if (n) A.counts[key] = { n, hot }; else delete A.counts[key]; try { sessionStorage.setItem('aq3-counts', JSON.stringify(A.counts)); } catch (e) { /* private mode */ } if (cur.r) { drawNav(cur.r); drawTabs(); placeTabPill(); } };
+// Badges belong to the signed-in person and their current permissions. A refresh never replaces a focused menu link.
+const countScope = me => JSON.stringify([me.id || me.username, me.admin, me.agents, me.caps]);
+function restoreCounts(me) {
+  A.counts = {};
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('aq3-counts') || 'null');
+    if ((me.id || me.username) && saved?.scope === countScope(me)) {
+      for (const [key, c] of Object.entries(saved.values)) if (Number.isSafeInteger(c?.n) && c.n > 0) A.counts[key] = c;
+    }
+  } catch (e) { /* private mode */ }
+}
+A.setCount = (key, n, hot) => {
+  if (!A.me || (!n && !A.counts[key]) || (A.counts[key]?.n === n && A.counts[key]?.hot === hot)) return;
+  if (n) A.counts[key] = { n, hot }; else delete A.counts[key];
+  try { sessionStorage.setItem('aq3-counts', JSON.stringify({ scope: countScope(A.me), values: A.counts })); } catch (e) { /* private mode */ }
+  if (!cur.r) return;
+  if (window.aqDesktop) refreshBadges($('#nav'), $('#tabs'), key, A.counts[key], TABS(), moreN());
+  else { drawNav(cur.r); drawTabs(); placeTabPill(); }
+};
 // a section's count is the sum of its pages' (23 Dec 2026): each problem is counted once, on the page that fixes it
 A.setPageCount = (sec, page, n) => { A.setCount(sec + '/' + page, n, true); A.setCount(sec, Object.keys(A.counts).filter(k => k.startsWith(sec + '/')).reduce((s, k) => s + A.counts[k].n, 0), true); };
 
@@ -275,6 +309,8 @@ A.crumb = (...extra) => {
 // a page's own stylesheet, pages/<name>.css, loaded once (each section keeps its look in its own file)
 // one promise per sheet: a second caller waits for the same load (it resolved at once while the link was still loading,
 // so Chat could paint unstyled, 21 Dec 2026 audit)
+// Start only the selected destination's sheet alongside its module. Never paint an unstyled table or grid.
+const desktopSheets = { 'box/overview': 'box', 'system/health': 'system', 'automations/schedules': 'automations' };
 const cssWait = {};
 A.css = name => cssWait[name] ||= new Promise(done => {
   const href = new URL(`./pages/${name}.css`, import.meta.url).href;
@@ -360,8 +396,21 @@ const wide = r => (r.sec.id === 'chat' ? r.arg[0] !== 'manage' : r.key === 'code
 // (audit, 25 Dec 2026). What an earlier page still draws after you left it now lands in its own, removed element.
 const blankPage = $('#page').cloneNode(false);
 const freshPage = old => { const p = blankPage.cloneNode(false); old.replaceWith(p); return p; };
+// On a cold desktop start only the rights check gates the menu. Keep the latest route while the agent list arrives.
+let opening = false;
+function openMenu() {
+  const r = cur.r = route(), def = r.page || r.sec;
+  drawNav(r); placeTabPill(); A.crumb();
+  if (A.can(r.key)) {
+    $('#page').dataset.destination = def.label;
+    if (desktopSheets[r.key]) A.css(desktopSheets[r.key]);
+    def.mod().catch(() => {});
+  }
+  else delete $('#page').dataset.destination;
+}
 async function render() {
   if (!A.me) return;
+  if (opening) return openMenu();
   const r = route(), n = ++cur.n, prev = cur.r;
   // round 7 (owner, 21 Dec 2026: pressing a chat replayed the whole page from the bottom): moving from one chat to another
   // keeps the list where it was and does not animate the page; on a phone, opening a chat pushes in from the right and
@@ -398,11 +447,15 @@ async function render() {
   const early = window.aqDesktop && !chatHop;
   if (early) {
     swapNow(); scrollTo(0, 0);
-    if (r.sec.id === 'chat') page.innerHTML = '<div role="status" class="pre-card">Loading Chat</div>';
+    page.dataset.destination = def.label;
     pageStart(A, location.hash || '#/', page, def.label);
   }
   let mod;
-  try { mod = await def.mod(); } catch (e) {
+  try {
+    const style = early && desktopSheets[r.key] && A.css(desktopSheets[r.key]);
+    mod = await def.mod();
+    if (style) await style;
+  } catch (e) {
     if (!r.alive()) return;
     if (!early) swapNow();
     page.innerHTML = failHtml('this page', e); loader.done(); return;
@@ -826,7 +879,10 @@ A.act = async (btn, fn, done) => {
 };
 
 // ---------- sign-in (the screens are in signin.js) ----------
-function showApp(on) { $('#app').hidden = !on; $('#tabs').hidden = !on; $('#signin').hidden = on; }
+function showApp(on) {
+  if (!on) { opening = false; A.counts = {}; try { sessionStorage.removeItem('aq3-counts'); } catch (e) { /* private mode */ } }
+  $('#app').hidden = !on; $('#tabs').hidden = !on; $('#signin').hidden = on;
+}
 function signedOut() { if (!A.me) return; forget(); A.me = null; A.setAgent?.(''); showApp(false); drawSignin(); }
 async function signOut() { try { await A.api('/auth/logout', { method: 'POST' }); } catch (e) { /* signed out anyway */ } forget(); A.me = null; A.setAgent?.(''); showApp(false); drawSignin(); }
 A.signOut = signOut;
@@ -845,9 +901,13 @@ async function restartAll() {
   A.toast(n ? `Restarting as soon as ${n === 1 ? 'the reply in progress finishes' : n + ' replies in progress finish'}` : 'Restarting the agents. They are back in about 25 seconds.');
 }
 let SI = null;
-const siScreens = () => SI || (SI = signinScreens(A, $('#signin'), () => start(), () => loader.done()));
-function drawSignin() {
-  const S = siScreens(), h = location.hash;
+async function drawSignin() {
+  try {
+    const { signinScreens } = await import('./signin.js');
+    if (A.me) return;
+    SI ||= signinScreens(A, $('#signin'), () => start(), () => loader.done());
+  } catch (e) { $('#signin').innerHTML = failHtml('sign-in', e); loader.done(); return; }
+  const S = SI, h = location.hash;
   const inv = /^#\/?invite\/([^/?]+)/.exec(h), rs = /^#\/?reset\/([^/?]+)/.exec(h);
   if (inv) return S.invite(decodeURIComponent(inv[1]));
   if (rs) return S.reset(decodeURIComponent(rs[1]));
@@ -891,7 +951,19 @@ async function start() {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(r => r.update()).catch(() => {});
   const admin = me.admin !== false;
   try { localStorage.setItem('aq3-adm', admin ? '1' : '0'); } catch (e) { /* private mode */ }
-  const [ids, profs] = await Promise.all([(ids0 || readIds()).catch(() => ({})), admin ? (profs0 || readProfs()).catch(() => null) : null]);
+  restoreCounts(me);
+  if (window.aqDesktop && !framed) {
+    opening = true; A.paintMe(); showApp(true); drawTabs(); openMenu();
+  }
+  const [ids, profs, frame] = await Promise.all([(ids0 || readIds()).catch(() => ({})), admin ? (profs0 || readProfs()).catch(() => null) : null, import('./frame.js').catch(() => null)]);
+  if (A.me !== me) return;
+  if (opening) { opening = false; cur.r = null; }
+  if (!frame) {
+    $('#page').innerHTML = failHtml('aqeelOS', new Error('Reload to reconnect.'));
+    $('#page [data-retry]')?.addEventListener('click', e => { e.stopPropagation(); location.reload(); });
+    showApp(true); loader.done(); return;
+  }
+  const { initFrame, startFrame } = frame;
   A.ids = ids || {};
   const fromEngine = profs && Array.isArray(profs.profiles) ? profs.profiles.map(p => p.name) : null;
   A.profiles = profs?.profiles || [];

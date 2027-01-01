@@ -1,5 +1,5 @@
 // node --test scripts/automation-guard-dead-tool.test.mjs — a web tool server whose site is gone is a question, never removed by
-// itself (6 Dec 2026, owner: "make it ask before removing dead tool servers"; Elkiya Creative's two servers on the deleted Penpot
+// itself (6 Dec 2026, owner: "make it ask before removing dead tool servers"; Demo Studio's two servers on the deleted Penpot
 // site alerted "the automatic fix did not work" every 6 hours). The guard runs against a fake engine dashboard.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,13 +9,13 @@ import path from 'node:path';
 import {createAutomationGuard,SITE_GONE,deadQuestion,hostOf} from '../app/automation-guard.mjs';
 
 test('which Test answers mean the site is gone: Not Found, 404, a name that no longer exists; not a busy or broken server',()=>{
- for(const w of ['MCPError: Not Found','HTTP 404','getaddrinfo ENOTFOUND design.elkiyagroup.com','[Errno -2] Name or service not known'])assert.match(w,SITE_GONE,w);
+ for(const w of ['MCPError: Not Found','HTTP 404','getaddrinfo ENOTFOUND design.example.com','[Errno -2] Name or service not known'])assert.match(w,SITE_GONE,w);
  for(const w of ['MCPError: Connection closed','HTTP 502 Bad Gateway','no answer within 15 s','getaddrinfo EAI_AGAIN x.com','unauthorized'])assert.doesNotMatch(w,SITE_GONE,w);
- assert.equal(hostOf('https://design.elkiyagroup.com/mcp/stream?userToken=x'),'design.elkiyagroup.com')});
+ assert.equal(hostOf('https://design.example.com/mcp/stream?userToken=x'),'design.example.com')});
 
 test('the question names the agent, the server and only the site (never the token in its address); Remove is recommended, Keep is there',()=>{
- const q=deadQuestion({agentName:'Elkiya Creative',name:'elkiya-design',url:'https://design.elkiyagroup.com/mcp/stream?userToken=SECRET',why:'MCPError: Not Found'});
- assert.match(q.question,/^Elkiya Creative’s tool server "elkiya-design" points at design\.elkiyagroup\.com, which is gone \(Not Found\)\. Remove it from Elkiya Creative\?$/);
+ const q=deadQuestion({agentName:'Demo Studio',name:'demo-design',url:'https://design.example.com/mcp/stream?userToken=SECRET',why:'MCPError: Not Found'});
+ assert.match(q.question,/^Demo Studio’s tool server "demo-design" points at design\.example\.com, which is gone \(Not Found\)\. Remove it from Demo Studio\?$/);
  assert.doesNotMatch(JSON.stringify(q),/SECRET/);assert.equal(q.allowOther,false);
  assert.deepEqual(q.options.map(o=>[o.label,!!o.recommended]),[['Remove it',true],['Keep it',false]]);assert.ok(q.options.every(o=>o.effect))});
 
@@ -25,7 +25,7 @@ async function rig(url='https://design.gone.example/mcp?token=SECRET',store=null
  const dash=async(m,p)=>{st.calls.push(m+' '+p);if(m==='POST'&&/\/test/.test(p))return {ok:true,status:200,j:{ok:false,error:'MCPError: Not Found'}};
   if(m==='DELETE'){delete st.cfg.mcp_servers.pen;return {ok:true,status:200,j:{}}}return {ok:true,status:200,j:{}}};
  const g=createAutomationGuard({DATA:d,HERMES_HOME:d,LIVE:true,listAgents:async()=>['a'],readConfig:async()=>st.cfg,withAgent:async(a,fn)=>fn(),setKey:async()=>({ok:true}),dash,
-  nameOf:()=>'Elkiya Creative',tell:async(t,o)=>{st.sent.push([t,o])},...(store?{questions:()=>store}:{ask:async(o,q)=>{st.asked.push([o,q])},unask:async(a,s)=>{st.unasked.push(a+'|'+s)}})});
+  nameOf:()=>'Demo Studio',tell:async(t,o)=>{st.sent.push([t,o])},...(store?{questions:()=>store}:{ask:async(o,q)=>{st.asked.push([o,q])},unask:async(a,s)=>{st.unasked.push(a+'|'+s)}})});
  return {g,st,home}}
 const deletes=st=>st.calls.filter(c=>c.startsWith('DELETE')).length;
 

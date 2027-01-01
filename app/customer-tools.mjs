@@ -115,7 +115,7 @@ export function createCustomerTools({WORK,DATA,catalogOf=async()=>null,saveDisco
  // so the reply was held and the card link went out 20 minutes late): ask the line's store (the website_form login) and keep a valid code
  // in the list for a day (source "store"). A code with a condition aqeelOS cannot apply is refused with the reason; a store that cannot be
  // asked never lets a code through. A line without a store, or a code the store does not have, is refused as before (quote()).
- // Returns null when cat is ready for quote(), else the tool's refusal. Biomarkers' Shopify is not asked: aqeelOS holds no key for it.
+ // Returns null when cat is ready for quote(), else the tool's refusal. The store’s Shopify account is not asked: aqeelOS holds no key for it.
  async function storeCode(agent,r,cat,raw){const all=[...new Set(String(raw||'').trim().toUpperCase().split(/[\s,+&]+/).filter(Boolean))];   // stacked codes (price-catalog quote): check each
   if(all.length>1){for(const c of all.slice(0,2)){const x=await storeCode1(agent,r,cat,c);if(x)return x}return null}return storeCode1(agent,r,cat,raw)}
  async function storeCode1(agent,r,cat,raw){const code=String(raw||'').trim().toUpperCase(),had=cat.discounts[code];

@@ -18,9 +18,23 @@ import { agentTags } from './pages/chat-agents.js';
 import { startFresh } from './fresh.js';
 
 let A, $, emojis = null, noBoard = false;   // noBoard: the task board plugin is not installed, so it is not asked again
-const later = new Map();   // poll timers
-const poll = (name, fn, every, first = 1500) => {
-  const run = async () => { if (!A.me) return; if (!document.hidden) await fn().catch(() => {}); later.set(name, setTimeout(run, every)); };
+// A profile edit may replace A.me. A new sign-in, even to the same account, starts a new frame.
+let sameFrame = () => false;
+const later = new Map();
+function beginFrame() {
+  const id = A.me.id, current = () => sameFrame === current && !!A.me && A.me.id === id;
+  sameFrame = current;
+  for (const timer of later.values()) clearTimeout(timer);
+  later.clear();
+  return current;
+}
+const poll = (name, fn, every, first = 1500, background = false) => {
+  const current = sameFrame;
+  const run = async () => {
+    if (!current()) return;
+    if (background || !document.hidden) await fn().catch(() => {});
+    if (current()) later.set(name, setTimeout(run, every));
+  };
   clearTimeout(later.get(name)); later.set(name, setTimeout(run, first));
 };
 
@@ -189,10 +203,12 @@ function F_showNeed(x, after) {
 
 // ---------------------------------------------------------------- things stuck
 const stuck = { items: [], loaded: false };
-async function loadStuck() { const d = await A.ui('/bottlenecks'); stuck.items = d.items || []; stuck.loaded = true; paintTools(); return stuck.items; }
+async function loadStuck() { const current = sameFrame, d = await A.ui('/bottlenecks'); if (!current()) return; stuck.items = d.items || []; stuck.loaded = true; paintTools(); return stuck.items; }
 function openStuck() {
+  const current = sameFrame;
   A.css('repairs');
   const draw = () => {
+    if (!current()) return;
     const n = stuck.items.length;
     const el = A.drawer({ title: 'Things stuck', sub: !stuck.loaded ? 'Loading' : n ? `${plural(n, 'thing waits', 'things wait')} for you` : 'Nothing waits for you', label: 'Things stuck',
       body: !stuck.loaded ? skLines(6) : n ? `<div class="st-list">${stuck.items.map((x, i) => itemHtml(x, i)).join('')}</div>`
@@ -201,27 +217,26 @@ function openStuck() {
     oneDark(el);
   };
   draw();
-  if (!stuck.loaded) loadStuck().then(draw, e => A.drawer({ title: 'Things stuck', body: A.fail('things stuck', e) }));
+  if (!stuck.loaded) loadStuck().then(draw, e => current() && A.drawer({ title: 'Things stuck', body: A.fail('things stuck', e) }));
   else loadStuck().then(draw).catch(() => {});
 }
 
 // ---------------------------------------------------------------- the bell
 const bell = { items: [], needs: [], waits: [], code: { waits: [], done: [] }, loaded: false };
 const said = new Set();   // answered here a moment ago: not shown again while the engine takes the answer in
-async function loadWaits() { if (!A.can('chat')) return; const l = await waitingChats(A).catch(() => null); if (!l) return; bell.waits = l.filter(x => !said.has(x.id)); paintTools(); }
+async function loadWaits() { if (!A.can('chat')) return; const current = sameFrame, l = await waitingChats(A).catch(() => null); if (!current() || !l) return; bell.waits = l.filter(x => !said.has(x.id)); paintTools(); }
 // your Code chats, on your own computers: asked for every 20 s, also while the window is behind others, so a note can still come
 let codeKnown = null;
 async function loadCode() {
-  if (!A.can('code/build')) return; const d = await codeNow(A); if (!d) return;
+  if (!A.can('code/build')) return; const current = sameFrame, d = await codeNow(A); if (!current() || !d) return;
   const all = [...d.waits, ...d.done], fresh = codeKnown ? all.filter(x => !codeKnown.has(x.id + x.state)) : [];
   codeKnown = new Set(all.map(x => x.id + x.state)); bell.code = d; paintTools();
   for (const x of fresh.slice(0, 3)) if (!tellOutside(A, x) && !location.hash.startsWith(x.href) && !document.documentElement.classList.contains('drawer-open')) A.toast(`${x.title}: ${x.chatTitle}`, x.state === 'failed' ? 'neg' : null, { label: 'Open', run: () => A.go(x.href) });
 }
-let codeTimer = 0;
-const codeTick = () => { clearTimeout(codeTimer); codeTimer = setTimeout(async () => { if (A.me) await loadCode().catch(() => {}); codeTick(); }, 20000); };
 // something you started that finished while you were here gets a toast with Open (board Notifications)
 async function loadBell() {
-  const d = await A.ui('/news'), was = bell.loaded ? new Set(bell.items.map(x => String(x.id))) : null;
+  const current = sameFrame, d = await A.ui('/news'); if (!current()) return;
+  const was = bell.loaded ? new Set(bell.items.map(x => String(x.id))) : null;
   bell.items = Array.isArray(d.items) ? d.items : []; bell.needs = Array.isArray(d.needs) ? urgent(d.needs) : bell.needs; bell.loaded = true; paintTools();
   const fresh = was ? bell.items.filter(x => !x.read && !was.has(String(x.id))) : [];
   if (fresh.length === 1 && !document.documentElement.classList.contains('drawer-open')) { const x = fresh[0]; A.toast(x.title, null, x.go ? { label: x.label || 'Open', run: () => A.go('#' + String(x.go).replace(/^#?\/?/, '/')) } : null); }
@@ -234,8 +249,10 @@ const bellCount = () => needN() || bell.items.filter(x => !x.read).length + bell
 // a thing stuck that the bell already lists under Needs you (same id, like a signed-out account) is counted once, in the bell
 const stuckOnly = () => stuck.items.filter(x => !bell.needs.some(n => String(n.id) === String(x.id)));
 function openBell() {
+  const current = sameFrame;
   A.css('repairs');
   const draw = () => {
+    if (!current()) return;
     const W = bell.waits, CW = bell.code.waits, nn = needN(), l = [...bell.code.done, ...bell.items].sort((x, y) => ms(y.t || y.at) - ms(x.t || x.at));
     const un = l.filter(x => !x.read).length, sn = phone() ? stuckOnly().length : 0;
     const stuckCard = sn ? `<button class="st-item nt-stuck" type="button" data-stuck><span class="icbox" data-tone="cau">${icon('warn')}</span><span class="st-body"><b>${plural(sn, 'thing is', 'things are')} stuck</b><small>${sn === 1 ? 'Open it to answer or fix it' : 'Open them to answer or fix them'}</small></span>${icon('right')}</button>` : '';
@@ -278,7 +295,7 @@ function openBell() {
     if (unread.length) setTimeout(() => { post('/news/read', { ids: unread }).catch(() => {}); bell.items.forEach(x => { x.read = true; }); paintTools(); }, 3000);
   };
   draw();
-  Promise.all([loadBell(), loadWaits(), loadCode().catch(() => {})]).then(draw, e => { if (!bell.loaded) A.drawer({ title: 'Notifications', body: A.fail('notifications', e) }); });
+  Promise.all([loadBell(), loadWaits(), loadCode().catch(() => {})]).then(draw, e => { if (current() && !bell.loaded) A.drawer({ title: 'Notifications', body: A.fail('notifications', e) }); });
 }
 
 // ---------------------------------------------------------------- the top bar's own buttons
@@ -334,27 +351,31 @@ let seenBuild = '';
 const READY = { tone: 'blue', icon: 'sparkle', text: 'A new version of aqeelOS is ready', action: { label: 'Reload', act: 'reload' }, action2: { label: 'Later', act: 'later' } };
 // in the aqeelOS app everybody hears of a new version, not only admins, while it waits for a quiet moment (fresh.js)
 const newVersion = b => { seenBuild = b; bans = [...bans.filter(x => !x.key.startsWith('build-')), { key: 'build-' + b, ...READY }]; paintBanner(); };
-async function checkBanners() {
+async function checkBanners(initialProfiles) {
+  const current = sameFrame;
   if (!A.isAdmin()) return;
   const out = [];
   // agents that stopped answering (the engine's own list)
-  const [profs, pz] = await Promise.all([A.h('/profiles').catch(() => null), A.ui('/agents/paused').then(j => j?.paused || [], () => [])]);   // an agent a person paused is no alarm
+  const [profs, pz] = await Promise.all([initialProfiles || A.h('/profiles').catch(() => null), A.ui('/agents/paused').then(j => j?.paused || [], () => [])]);   // an agent a person paused is no alarm
+  if (!current()) return;
   if (profs && Array.isArray(profs.profiles) && profs.profiles.length > 1) {
     A.profiles = profs.profiles;
     const off = profs.profiles.filter(p => p.gateway_running === false && !pz.includes(p.name)), on = profs.profiles.filter(p => p.gateway_running !== false);
     A._boxN = off.length; A.setCount('box', off.length, true); A.setCount('box/running', off.length, true);
     // round 2: the badge counts what the AI box pages call "needs you" (a channel offline, could not start), so the menu
     // says 2 when Overview says "two agents need you"
-    import('./pages/box-lib.js').then(async m => { if (!A.agents?.length) return; const all = await m.statuses(A); if (Object.values(all).every(v => !v)) return;   // no agent answered: that is one lost connection, not every agent down; the engine's own list above stays
+    import('./pages/box-lib.js').then(async m => { if (!current() || !A.agents?.length) return; const all = await m.statuses(A); if (!current()) return; if (Object.values(all).every(v => !v)) return;   // no agent answered: that is one lost connection, not every agent down; the engine's own list above stays
       const n = m.needCount(all); A._boxN = n; A._eng = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, m.agentState(v)])); paintAccount(); A.setCount('box', n, true); A.setCount('box/running', n, true); }).catch(() => {});
     if (off.length) out.push({ key: 'agents-off', level: off.length, tone: 'neg', icon: 'warn', text: on.length ? `Only ${listWords(on.slice(0, 3).map(p => A.agentName(p.name)))}${on.length > 3 ? ' and others are' : on.length > 1 ? ' are' : ' is'} answering. ${listWords(off.slice(0, 3).map(p => A.agentName(p.name)))}${off.length > 3 ? ' and others' : ''} stopped.` : 'No agent is answering. They all stopped.', action: { label: 'Fix on Health', href: '#/system/health' } });
   }
   // the AI box running out of memory (box-routes.mjs /ui/box)
   const box = await A.ui('/box').catch(() => null);
+  if (!current()) return;
   const m = box?.memory;
   if (m && typeof m.pct === 'number' && m.pct >= 85) out.push({ key: 'box-mem', level: Math.floor(m.pct / 5), tone: m.pct >= 95 ? 'neg' : 'cau', icon: 'cpu', text: `Memory on the AI box is at ${Math.round(m.pct)}%. Big replies may stop.`, action: { label: 'Open Overview', href: '#/box/overview' } });
   // a new version of aqeelOS (the build number in /healthz)
   const hz = await fetch('/healthz', { cache: 'no-store' }).then(r => r.json()).catch(() => null);
+  if (!current()) return;
   // round 4 (live, 21 Dec): during a deploy that was then put back, the banner came up for a build that was gone a minute later
   // and stayed on every page. It shows only once the box has answered with the same other build on two checks in a row.
   const other = build() && hz?.build && String(hz.build) !== build() ? String(hz.build) : '';
@@ -363,7 +384,9 @@ async function checkBanners() {
   // health problems that need a person: the menu count on Health. A signed-out AI account counts on Models and a channel that is
   // down on Channels, the pages that fix them (23 Dec 2026: every problem is counted once)
   const iss = await A.ui('/health/issues').catch(() => null);
+  if (!current()) return;
   const ha = await A.ui('/health/agents').catch(() => null);
+  if (!current()) return;
   const own = (ha?.agents || []).find(x => !x.agent)?.problems || [], selfN = own.filter(p => p.kind !== 'account').length;
   if (ha) {
     A.setCount('models', own.filter(p => p.kind === 'account').length, true);
@@ -374,12 +397,13 @@ async function checkBanners() {
 }
 // the task board's count: cards that are blocked or wait for a review
 async function checkBoard() {
+  const current = sameFrame;
   // schedules whose last run failed, by the page's own rule (needs.js), so the menu and the page always agree
-  if (A.can('automations/schedules')) A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).then(async j => { const m = await import('./pages/needs.js'); const l = Array.isArray(j) ? j : j?.jobs || []; A.setPageCount('automations', 'schedules', l.filter(x => (A.isAdmin() || A.agents.includes(x.profile || 'default')) && m.failedNow(x)).length); }).catch(() => {});
+  if (A.can('automations/schedules')) A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).then(async j => { const m = await import('./pages/needs.js'); if (!current()) return; const l = Array.isArray(j) ? j : j?.jobs || []; A.setPageCount('automations', 'schedules', l.filter(x => (A.isAdmin() || A.agents.includes(x.profile || 'default')) && m.failedNow(x)).length); }).catch(() => {});
   if (!A.can('automations/kanban')) return;
   if (noBoard) return;
-  const d = await A.h('/plugins/kanban/board', 'default', { q: { include_archived: 'false' } }).catch(e => { if (e.status === 404) noBoard = true; return null; });
-  if (!d || !Array.isArray(d.columns)) return;
+  const d = await A.h('/plugins/kanban/board', 'default', { q: { include_archived: 'false' } }).catch(e => { if (current() && e.status === 404) noBoard = true; return null; });
+  if (!current() || !d || !Array.isArray(d.columns)) return;
   const n = d.columns.filter(c => c.name === 'blocked' || c.name === 'review').reduce((t, c) => t + (c.tasks || []).length, 0);
   A.setPageCount('automations', 'kanban', n);
 }
@@ -667,29 +691,37 @@ export function initFrame(app) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && A.me) { loadStuck().catch(() => {}); loadBell().catch(() => {}); loadWaits(); loadCode().catch(() => {}); } });
 }
 export async function startFrame() {
+  const current = beginFrame(), started = Date.now();
+  let initial = A.profiles?.length ? { profiles: A.profiles } : null;
+  noBoard = false; said.clear(); A._eng = null; A._healthN = A._boxN = 0;
+  bans = bans.filter(b => b.key.startsWith('build-')); paintBanner();
   // another person may have signed in on this same page: nothing of the last one stays in the bell (23 Dec 2026)
   Object.assign(bell, { items: [], needs: [], waits: [], code: { waits: [], done: [] }, loaded: false }); codeKnown = null; Object.assign(stuck, { items: [], loaded: false });
   // preferences saved on the account (old Prefs: hui-theme, hui-currency)
   A.ui('/prefs').then(({ prefs = {} }) => {
+    if (!current()) return;
     if (localStorage.getItem('hui-currency')) { /* picked in this browser */ } else if (prefs['hui-currency']) A.currency = prefs['hui-currency'];
-    else A.ui('/defaults').then(d => d?.currency && defaultCurrency(d.currency)).catch(() => {});
+    else A.ui('/defaults').then(d => current() && d?.currency && defaultCurrency(d.currency)).catch(() => {});
     if (prefs['hui-theme'] && !localStorage.getItem('aq3-theme')) { document.documentElement.classList.toggle('dark', prefs['hui-theme'] === 'dark'); paintTools(); }
     if (A.currency === 'IDR') loadFx();
   }).catch(() => {});
   paintTools(); paintAccount(); watchBar();
-  const me = A.me; A._active = 0;
-  if (A.agents.includes('default')) mainStatus(A).then(s => { if (A.me === me) A._active = s?.active_sessions || 0; }).catch(() => {});
+  A._active = 0;
+  if (A.agents.includes('default')) mainStatus(A).then(s => { if (current()) A._active = s?.active_sessions || 0; }).catch(() => {});
   poll('stuck', loadStuck, 120000, 600);
   poll('bell', loadBell, 60000, 900);
   // Help shows New while an answer waits there; Team view tells everybody who chats that admins can review chats
-  poll('help', async () => A.helpNew((await A.ui('/help/peek')).unseen > 0 && !/^#\/help/.test(location.hash)), 300000, 2000);
+  poll('help', async () => { const d = await A.ui('/help/peek'); if (current()) A.helpNew(d.unseen > 0 && !/^#\/help/.test(location.hash)); }, 300000, 2000);
   // the last answer is kept, so the first chat after a reload says it from its first drawing
-  A.teamView = localStorage.getItem('aq3-team-view') === '1'; A.ui('/supervision').then(v => { A.teamView = !!v.on; localStorage.setItem('aq3-team-view', v.on ? '1' : '0'); }, () => {});
-  poll('banners', async () => { await checkBanners(); paintAccount(); }, 120000, 1200);
+  A.teamView = localStorage.getItem('aq3-team-view') === '1'; A.ui('/supervision').then(v => { if (!current()) return; A.teamView = !!v.on; localStorage.setItem('aq3-team-view', v.on ? '1' : '0'); }, () => {});
+  poll('banners', async () => {
+    const first = Date.now() - started < 10000 ? initial : null; initial = null;
+    await checkBanners(first); if (current()) paintAccount();
+  }, 120000, 1200);
   poll('board', checkBoard, 300000, 400);
   // chats that wait for your answer count on Chat on every page, not only after Chat was opened
   if (A.can('chat')) poll('chatnow', loadWaits, 30000, 500);
-  if (A.can('code/build')) { setTimeout(() => loadCode().catch(() => {}), 1100); codeTick(); }
+  if (A.can('code/build')) poll('code', loadCode, 20000, 1100, true);
 }
 
 // Replace Key opens its panel on the page you are on (pages/key-panel.js); its address, Keys and secrets, is where it leads when

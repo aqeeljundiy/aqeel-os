@@ -13,27 +13,71 @@ import { needRows, agentRows, startReasons, scheduleRows, jobsOf, maintNeeds, ma
 import { failedNow } from './needs.js';
 
 export async function render(A, r, el) {
-  await A.css('box');
-  if (!A.isAdmin()) { A.bar(''); el.innerHTML = head('The AI box is for admins', 'An admin starts, stops and updates the box and its agents') + memberLock(); return; }
+  const desktop = !!globalThis.aqDesktop, css = A.css('box');
+  if (!desktop) await css;
+  if (!r.alive()) return;
+  if (!A.isAdmin()) { A.bar(''); el.innerHTML = head('The AI box is for admins', 'An admin starts, stops and updates the box and its agents') + memberLock(); await css; return; }
   A.bar('');
-  el.innerHTML = loading('The AI box', 'Reading the box\'s numbers');
+  if (!desktop) el.innerHTML = loading('The AI box', 'Reading the box\'s numbers');
   const ac = new AbortController();
-  const draw = force => paint(A, r, el, force);
+  let request = 0;
+  const draw = force => {
+    const id = ++request, me = A.me;
+    return paint(A, el, force, desktop, () => id === request && !ac.signal.aborted && r.alive() && me === A.me && A.isAdmin());
+  };
   wireNeeds(A, el, { signal: ac.signal }, { draw: force => r.alive() && draw(force) });
   el.addEventListener('click', e => { const b = e.target.closest('[data-act="again"]'); if (b) A.act(b, () => draw(true)); }, { signal: ac.signal });
-  await draw();
+  await Promise.all([css, draw()]);
   return () => ac.abort();
 }
 
-async function paint(A, r, el, force) {
-  const [sys, box, st, cron, au, eu, chk, bk, hooks, ssh, inst] = await Promise.all([
-    settle(A.h('/system/stats', 'default', { fresh: true })), settle(A.ui('/box')), statuses(A, force).catch(() => ({})),
-    settle(A.h('/cron/jobs', 'default', { q: { profile: 'all' } })), settle(A.ui('/automations')),
-    settle(A.ui('/engine-updates')), settle(A.h('/hermes/update/check')), settle(A.ui('/backups')),
-    settle(A.h('/ops/hooks')), settle(A.ui('/ssh-keys')), settle(A.ui('/install'))]);
-  if (!r.alive()) return;
-  if (bad(sys) && bad(box)) { el.innerHTML = head('The AI box') + stateCard('The box\'s numbers did not load', esc(whyFailed(sys.err || box.err)) + ' Check the connection, then try again.', tryAgain()); return; }
-  const why = await startReasons(A, st); if (!r.alive()) return;
+// No snapshots of admin data. Keep the links and card layout mounted, updating only the fields
+// whose answers changed. A slow version check or log must not hold up the CPU and memory figures.
+async function paint(A, el, force, desktop, alive) {
+  const data = {}, previous = new Map(), folded = desktop && A.phone();
+  const show = () => {
+    if (!alive()) return;
+    const first = !previous.size;
+    const slot = (key, html, cls) => {
+      if (!desktop) return cls ? `<span class="${cls}">${html}</span>` : html;
+      if (!first && previous.get(key) !== html) el.querySelector(`[data-overview="${key}"]`).innerHTML = html;
+      previous.set(key, html);
+      if (cls) return `<span class="${cls}" data-overview="${key}">${html}</span>`;
+      return `<div data-overview="${key}"${key === 'title' || key === 'needs' ? ' style="display:contents"' : ''}>${html}</div>`;
+    };
+    const html = overview(A, data, slot, desktop, desktop ? folded : A.phone());
+    if (first) el.innerHTML = html;
+  };
+  let queued;
+  const schedule = () => queued ||= Promise.resolve().then(() => { queued = null; show(); });
+  if (desktop) show();
+  const requests = {
+    sys: A.h('/system/stats', 'default', { fresh: true }), box: A.ui('/box'), st: statuses(A, force).catch(() => ({})),
+    cron: A.h('/cron/jobs', 'default', { q: { profile: 'all' } }), au: A.ui('/automations'),
+    eu: A.ui('/engine-updates'), chk: A.h('/hermes/update/check'), bk: A.ui('/backups'),
+    hooks: A.h('/ops/hooks'), ssh: A.ui('/ssh-keys'), inst: A.ui('/install')
+  };
+  await Promise.all(Object.entries(requests).map(async ([key, request]) => {
+    const value = await settle(request);
+    if (!alive()) return;
+    data[key] = desktop && bad(value) ? { err: { status: value.err?.status, message: 'The server did not answer.' } } : value;
+    if (desktop) {
+      await schedule();
+      if (key === 'st' && alive()) { data.why = await startReasons(A, data.st); if (alive()) await schedule(); }
+    }
+  }));
+  if (!desktop && alive()) {
+    if (!bad(data.sys) || !bad(data.box)) data.why = await startReasons(A, data.st);
+    show();
+  }
+}
+
+function overview(A, data, slot, desktop, folded) {
+  const { sys = {}, box = {}, st = {}, cron, au, eu, chk = {}, bk, hooks, ssh = {}, inst, why } = data;
+  const pending = (...keys) => keys.some(k => !(k in data));
+  const unavailable = bad(sys) && bad(box);
+  const failure = unavailable ? head('The AI box') + stateCard('The box\'s numbers did not load', esc(whyFailed(sys.err || box.err)) + ' Check the connection, then try again.', tryAgain()) : '';
+  if (unavailable && !desktop) return failure;
 
   const mem = !bad(box) && box.memory && box.memory.limit ? box.memory : null, sm = sys.memory || {}, dk = sys.disk || {};
   const memPct = mem ? mem.used / mem.limit : sm.total ? sm.used / sm.total : NaN, diskPct = dk.total ? dk.used / dk.total : NaN;
@@ -55,7 +99,7 @@ async function paint(A, r, el, force) {
   const up = sys.uptime_seconds, since = Number.isFinite(up) ? Date.now() - up * 1000 : NaN;
   const strp = strip(stats([
     { k: 'CPU', v: cpu ? Math.round(sys.cpu_percent) + '% used' : cores || '—', sub: esc(cap([cpu && cores, load].filter(Boolean).join(', '))) },
-    { k: 'RAM', v: mem ? gbOf(mem.used, mem.limit) : gbOf(sm.used, sm.total), sub: mem && isFinite(memPct) ? `${Math.round(memPct * 100)}% of the box's own limit${sm.total ? `. The whole server uses ${gbOf(sm.used, sm.total)}.` : ''}` : 'The whole server', tone: memPct > 0.9 ? 'neg' : memPct > 0.85 ? 'cau' : '' },
+    { k: 'RAM', v: pending('box') ? '—' : mem ? gbOf(mem.used, mem.limit) : gbOf(sm.used, sm.total), sub: pending('box') && desktop ? 'Memory limit' : mem && isFinite(memPct) ? `${Math.round(memPct * 100)}% of the box's own limit${sm.total ? `. The whole server uses ${gbOf(sm.used, sm.total)}.` : ''}` : 'The whole server', tone: memPct > 0.9 ? 'neg' : memPct > 0.85 ? 'cau' : '' },
     { k: 'Disk', v: gbOf(dk.used, dk.total), sub: Number.isFinite(dk.free) ? gb(dk.free) + ' free' : '', tone: diskPct > 0.9 ? 'neg' : diskPct > 0.85 ? 'cau' : '' },
     { k: 'Up for', v: upFor(up), sub: Number.isFinite(since) ? 'Since the restart on ' + dm(since) : '' }]));
 
@@ -63,7 +107,7 @@ async function paint(A, r, el, force) {
   const parts = !bad(box) && Array.isArray(box.parts) ? box.parts : [];
   const of = mem ? mem.limit : sm.total;
   const kills = mem && mem.oom_kills;
-  const ramBody = bad(box)
+  const ramBody = pending('box') || (!mem && !parts.length && pending('sys')) ? '—' : bad(box)
     ? empty('The box did not say what uses its RAM', esc(plainErr(box.err, 'The box')), 'cpu', 'cau')
     : parts.length ? `<div class="bx-meters"><p>Near the limit the box stops the biggest program, often a browser or a reply in progress${kills ? `. It has done that ${kills === 1 ? 'once' : kills === 2 ? 'twice' : kills + ' times'} since the box started.` : ''}</p>${parts.slice(0, 6).map(p => meter(esc(p.name), gb(p.bytes), '', of ? p.bytes / of : 0)).join('')}</div>`
       // no breakdown: show the same total as the RAM tile, and say plainly why there is no list by program
@@ -75,7 +119,7 @@ async function paint(A, r, el, force) {
   const nAwake = Object.keys(awake).length;
   const ag = !bad(box) && Array.isArray(box.agents) ? box.agents.filter(x => A.agents.includes(x.agent)) : [];
   const top = Math.max(...ag.map(x => x.bytes), 1);
-  const agentBody = ag.length
+  const agentBody = pending('box') ? '—' : ag.length
     ? `<div class="bx-meters"><p>What each agent with its own user runs: its screen, its Chrome and its commands. A screen sleeps when nobody uses it.</p>${ag.map(x => {
       const s = agentState(st[x.agent]);
       const say = [A.agentName(x.agent), awake[x.agent] != null && 'screen awake', s.busy && s.label.toLowerCase()].filter(Boolean).join(', ');
@@ -103,21 +147,23 @@ async function paint(A, r, el, force) {
   const keys = !bad(ssh) && Array.isArray(ssh.keys) ? ssh.keys.length : null;
   const acc = keys == null ? [ssh.err?.status === 403 ? 'Only the main admin sees the SSH keys' : 'Could not read the SSH keys', tag('Main admin only', 'grey')]
     : [keys ? `${words(keys)} key${keys > 1 ? 's' : ''} can sign in` : 'No key can sign in', keys ? tag(`${keys} key${keys === 1 ? '' : 's'}`, 'grey') : '']; // round 3: no 0 chip, the sentence says it
+  const waiting = ['—', ''];
+  const unknown = desktop && A.agents.some(a => !(a in st));
   const PARTS = [
-    ['running', 'users', 'Agents running', [`${words(on)} of ${words(A.agents.length).toLowerCase()} engines run${on === 1 ? 's' : ''}`, n ? tag(`${n} need${n > 1 ? '' : 's'} you`, 'cau') : tag('All fine', 'pos')]],
-    ['updates', 'refresh', 'Updates', upd],
-    ['backups', 'folder', 'Backups', bkp],
-    ['maintenance', 'settings', 'Maintenance', mnt],
-    ['access', 'lock', 'Access', acc],
+    ['running', 'users', 'Agents running', pending('st') ? waiting : unknown ? ['Could not check the agents', ''] : [A.agents.length === 1 ? (on ? 'Engine running' : 'Engine not running') : `${on} of ${A.agents.length} engines running`, n ? tag(`${n} need${n > 1 ? '' : 's'} you`, 'cau') : tag('All fine', 'pos')]],
+    ['updates', 'refresh', 'Updates', pending('eu', 'chk') ? waiting : upd],
+    ['backups', 'folder', 'Backups', pending('bk') ? waiting : bkp],
+    ['maintenance', 'settings', 'Maintenance', pending('cron', 'hooks', 'au') ? waiting : mnt],
+    ['access', 'lock', 'Access', pending('ssh') ? waiting : acc],
     ['console', 'terminal', 'Console', ['Engine commands, for admins', tag('Admins', 'grey')]]];
   // the name and its state stand on one line; a phone has the state under the name
   const partsCard = card('The parts of the AI box', `<nav class="bx-parts bx-wide" aria-label="The parts of the AI box">${PARTS.map(([id, ic, name, [say, t]]) =>
-    `<a class="bx-part" href="${A.href('box', id)}">${icon(ic)}<span class="bx-name">${name}</span><span class="bx-say">${say}</span><span class="bx-tg">${t}</span>${icon('right')}</a>`).join('')}</nav>`, { flush: true });
+    `<a class="bx-part" href="${A.href('box', id)}">${icon(ic)}<span class="bx-name">${name}</span>${slot(id, say, 'bx-say')}${slot(id + '-tag', t, 'bx-tg')}${icon('right')}</a>`).join('')}</nav>`, { flush: true });
 
   // the box's own facts
   const tz = !bad(inst) && (inst.timezone?.zone || inst.timezone) ;
   const addr = [!bad(ssh) && ssh.host, location.hostname].find(h => h && !loop(h));
-  const aboutBody = bad(sys) ? empty('The engine did not send the box\'s facts', esc(plainErr(sys.err, 'The engine')), 'server', 'cau')
+  const aboutBody = pending('sys') ? '<div class="bx-pad">—</div>' : bad(sys) ? empty('The engine did not send the box\'s facts', esc(plainErr(sys.err, 'The engine')), 'server', 'cau')
     : `<div class="bx-pad">${facts([
       sys.hostname && ['Name', esc(sys.hostname)],
       addr && ['Address', esc(addr)],
@@ -127,22 +173,32 @@ async function paint(A, r, el, force) {
       sys.os && ['System', esc([sys.os, sys.os_release].filter(Boolean).join(' '))],
       typeof tz === 'string' && tz && ['Time zone', esc(tz)]])}</div>`;
 
-  const needCard = needRows(A, [...agentRows(A, st, { why }), ...scheduleRows(A, jobs)]);
+  const needCard = pending('why', 'cron') || unavailable || unknown ? '' : needRows(A, [...agentRows(A, st, { why }), ...scheduleRows(A, jobs)]);
   let rest;
-  if (A.phone()) {
+  if (folded) {
     // the biggest user of each list says what is inside while its fold is shut
     const most = l => l.slice().sort((a, b) => b.bytes - a.bytes)[0], p0 = most(parts), a0 = most(ag);
     const say = (shut, open) => `<span class="bx-shut">${esc(shut || open)}</span><span class="bx-open">${esc(open || shut)}</span>`;
     const again = `<div class="bx-again">${btn('Check Again', { icon: 'refresh', act: 'again' })}</div>`;
-    rest = `<section class="card bx-folds">${[['What uses RAM', say(p0 ? `${p0.name} ${/s$/.test(p0.name) ? 'use' : 'uses'} most, ${gb(p0.bytes)}` : 'The box\'s memory in total', ramNote), ramBody],
-      ['RAM per agent', say(a0 ? `${A.agentName(a0.agent)} uses most, ${gb(a0.bytes)}` : 'No agent runs as its own user yet', agentNote), agentBody],
-      ['About this box', say('Its name, address and versions'), aboutBody + again]].map(([t, s, b]) => fold(t, s, b)).join('')}</section>`;
+    rest = slot('details', `<section class="card bx-folds">${[['What uses RAM', say(pending('box') ? '—' : p0 ? `${p0.name} ${/s$/.test(p0.name) ? 'use' : 'uses'} most, ${gb(p0.bytes)}` : 'The box\'s memory in total', ramNote), ramBody],
+      ['RAM per agent', say(pending('box') ? '—' : a0 ? `${A.agentName(a0.agent)} uses most, ${gb(a0.bytes)}` : 'No agent runs as its own user yet', agentNote), agentBody],
+      ['About this box', say('Its name, address and versions'), aboutBody + again]].map(([t, s, b]) => fold(t, s, b)).join('')}</section>`);
   } else {
     const nt = s => (s ? `<span class="card-note">${s}</span>` : '');
-    rest = `<div class="grid2">${card('What uses RAM', ramBody, { right: nt(ramNote) })}${card('RAM per agent', agentBody, { right: nt(agentNote) })}</div>`
-      + card('About this box', aboutBody, { flush: true, cls: 'bx-about', right: icbtn('refresh', 'Read the box again', { act: 'again' }) });
+    // Reserve the space of the two RAM panels while their independent reads arrive.
+    const reserve = desktop && (pending('box') || (!mem && !parts.length && pending('sys')));
+    rest = slot('details', `<div class="grid2"${reserve ? ' style="min-height:214px" aria-busy="true"' : ''}>${card('What uses RAM', ramBody, { right: nt(ramNote) })}${card('RAM per agent', agentBody, { right: nt(agentNote) })}</div>`)
+      + card('About this box', slot('about', aboutBody), { flush: true, cls: 'bx-about', right: icbtn('refresh', 'Read the box again', { act: 'again' }) });
   }
-  el.innerHTML = head(esc(title), esc(line), subBits.filter(Boolean).map(sentence).join(' ')) + needCard + partsCard + strp + rest;
+  const heading = failure || (pending('sys', 'box', 'st', 'cron') ? head('The AI box', 'Checking the box and its agents') : head(esc(title), esc(line || (desktop ? subBits.find(Boolean) || 'Agents and schedules' : '')), subBits.filter(Boolean).map(sentence).join(' ')));
+  // Keep a single status row above the links. A problem replaces the schedule summary in the same space.
+  const waitingForChecks = pending('why', 'cron'), hasJobs = !bad(cron) && (Array.isArray(cron) || Array.isArray(cron.jobs));
+  const summary = desktop && !needCard && !unavailable ? needRows(A, [{
+    icon: 'calendar', title: 'Scheduled jobs',
+    text: waitingForChecks ? 'Checking agents and schedules' : !hasJobs ? 'Schedules are unavailable' : `${jobs.filter(j => j.enabled !== false).length} enabled`,
+    acts: waitingForChecks ? '' : btn('Open Schedules', { href: A.href('automations', 'schedules') }),
+  }]) : '';
+  return slot('title', heading) + slot('needs', needCard || summary) + partsCard + slot('stats', strp) + rest;
 }
 // "yesterday at 03:00", "on 12 Dec at 03:00", "today at 03:00": a day after "Last one"
 const onAt = v => { const s = relAt(v); return /^\d\d:\d\d today$/.test(s) ? 'today at ' + s.slice(0, 5) : /^\d/.test(s) ? 'on ' + s : s; };

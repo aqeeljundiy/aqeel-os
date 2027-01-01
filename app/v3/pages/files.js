@@ -30,7 +30,7 @@ const dlIcon = () => icon('upload').replace(/<path[\s\S]*<\/svg>$/, '<path d="M9
 const dlBtn = (href, small, iconOnly) => iconOnly ? `<a class="icbtn" href="${esc(href)}" aria-label="Download" title="Download">${dlIcon()}</a>` : `<a class="btn${small ? ' btn-sm' : ''}" href="${esc(href)}">${dlIcon()}<span>Download</span></a>`;
 const bytes = b => size(b).replace(',', '.');   // 1.1 MB in every language, like the rest of the page
 // "The reports folder in Donna's workspace holds six items."; a place itself is named by its own name
-// the headline and the line under it: "6 items in guldbrev" and "In Donna's workspace"
+// the headline and the line under it: "6 items in Design" and "In the team's workspace"
 export const folderSays = (where, folder, n) => [folder ? `${n ? plural(n, 'item') : 'Nothing'} in ${folder}` : n ? plural(n, 'item') : 'This folder is empty', where ? `In ${where}` : ''];
 const holds = n => (n ? plural(n, 'item') : 'Empty');
 // what the folders below answered: { list, more, err }; this folder's own hits are in the list above already

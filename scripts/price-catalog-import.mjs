@@ -3,7 +3,7 @@
 // DRY RUN by default: it prints the list it read and changes nothing.
 //   node scripts/price-catalog-import.mjs <agent> <file> [--apply] [--data <aqeelOS data folder>] [--currency Rp]
 //     [--shipping free=Gratis:0,jawa="Ongkir Jawa":100000] [--discount THREADS5=5,LUNA=5] [--free pen-id=5000000] [--card-fee 2.5]
-//     [--parts reta-pen="Retatrutide 10mg":3600000:S-Reta+"Add On Pen":1000000:S-Pen,…]   (a bundle's parts: name:price[:label] joined by +;
+//     [--parts reta-pen="Example Item 10mg":3600000:S-Reta+"Add On Pen":1000000:S-Pen,…]   (a bundle's parts: name:price[:label] joined by +;
 //      the prices are the parts' normal prices, used only to share out what the bundle was charged; a product re-imported keeps its parts)
 // <file> is one of three shapes (see parsePriceList): "- Name: jual Rp3.200.000 | coret …", "SKU | title | list | price",
 // or "title | variant | sku | price | gid://… | ACTIVE". Product ids are the SKU when the file has one, else the name in small letters

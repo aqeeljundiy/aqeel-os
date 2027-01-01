@@ -79,7 +79,8 @@ test('signing in to an app goes to the address the engine gives, and only to a w
   for (const bad of ['javascript:alert(1)', '', 'data:text/html,x']) { const r = await run({ authorization_url: bad }); assert.equal(r.w.location.href, '', bad); assert.equal(r.w.closed, true); }
 });
 test('names from the drawings\' sample data are not in the pages', () => {
-  for (const p of pages) assert.doesNotMatch(src(`pages/${p}.js`).replace(/^\s*\/\/.*$/gm, ''), /Guldbrev|Donna|ai\.example\.com|team@elkiya/, p);
+  // Cover the whole family of sample names ending in the Swedish word for letter.
+  for (const p of pages) assert.doesNotMatch(src(`pages/${p}.js`).replace(/^\s*\/\/.*$/gm, ''), /[A-Z][a-z]+brev|Donna|ai\.example\.com|team@elkiya/, p);
 });
 test('the picture people share is dark in dark mode too, under its white words', () => {
   assert.match(src('pages/abilities.css'), /\.ac-share-pic \{[^}]*background: #0b1633;[^}]*color: #fff/);
