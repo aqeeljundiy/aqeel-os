@@ -144,7 +144,7 @@ export const isOpen = () => (open ? open.panel.src() : null);
 export const onScreenChange = fn => { subs.add(fn); return () => subs.delete(fn); };
 // round 5 (owner: the side panel was not smooth): the panel slides out before it goes; with reduced motion it goes at once
 const leave = node => {
-  if (!node.isConnected || matchMedia('(prefers-reduced-motion: reduce)').matches) return node.remove();
+  if (!node.isConnected || globalThis.aqDesktop || matchMedia('(prefers-reduced-motion: reduce)').matches) return node.remove();
   node.classList.add('leaving'); let done = false; const end = () => { if (!done) { done = true; node.remove(); } };
   node.addEventListener('animationend', end, { once: true }); setTimeout(end, 320);
 };

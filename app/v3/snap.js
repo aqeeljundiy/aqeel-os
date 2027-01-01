@@ -70,7 +70,7 @@ export function holdPage(page) {
 // one story from click to ready (owner, 23 Dec 2026: "it doesnt seem naturally and intutively i know its loading", "its not
 // smooth"): faint is loading, full strength is ready. The old page goes faint at the click; the next one comes in once.
 const HOLD = 240; // the longest the old page holds
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const calm = () => globalThis.aqDesktop || matchMedia('(prefers-reduced-motion: reduce)').matches;
 // a page comes in from the top down, block by block. Only the blocks there now move: one drawn later is never faded again
 export function rise(page, y = 8) {
   if (calm() || !page.animate) return;
@@ -122,7 +122,8 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
     waits = now;
   };
   const save = () => {
-    if (!keepable(page)) return;
+    // A desktop click goes straight to the live controls. Avoid serializing a whole inactive page on every hop.
+    if (globalThis.aqDesktop || !keepable(page)) return;
     const css = [...document.querySelectorAll('link[data-css]')].map(l => l.dataset.css);
     k.set('page:' + key, { html: page.innerHTML, css });
     const list = (k.get('pages')?.v || []).filter(x => x !== key); list.unshift(key);
@@ -140,7 +141,7 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
     if (fromPre) comeIn(); else fill();
   };
   A.warm?.start(key);
-  const kept = k.get('page:' + key);
+  const kept = !globalThis.aqDesktop && k.get('page:' + key);
   if (kept?.v?.html) {
     // its page stylesheets first, so the kept page never shows unstyled (they come from the browser's cache)
     (kept.v.css || []).forEach(n => A.css(n));
@@ -152,7 +153,7 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
     if (tick) { tick.innerHTML = preMark(16) + '<span class="bar-pre-t">Updating</span>'; tick.title = `Showing this page from ${hhmm(kept.at)}. Updating it now.`; tick.setAttribute('aria-label', tick.title); tick.hidden = false; }
   }
   look();
-  timers.push(setTimeout(letGo, HOLD));
+  if (hold) timers.push(setTimeout(letGo, HOLD));
   timers.push(setTimeout(() => {
     if (drawn(page)) return;
     late = true;

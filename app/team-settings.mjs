@@ -13,6 +13,7 @@ import {readFile,writeFile,mkdir,rename,copyFile} from 'node:fs/promises';
 import {readStore,saveStore,storeBad,atomicWrite} from './store.mjs';
 import path from 'node:path';
 import {holdUntil} from './alert-quiet.mjs';
+import {isDeepStrictEqual} from 'node:util';
 
 export const FIXER_DEFAULTS={on:true,agent:'default',cap:20,minutes:25,proof_minutes:15};
 const str=(v,n=80)=>String(v??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n);
@@ -28,6 +29,11 @@ export function cleanPerson(p,agents=null){const o={name:str(p?.name,60)};
  if(tg.length)o.telegram=tg;if(tn.length)o.telegram_names=tn;if(wa.length)o.whatsapp=wa;if(sl.length)o.slack=sl;if(ap.length)o.app=ap;
  if(agents){const fa=list(p?.full_authority).filter(a=>agents.includes(a));if(fa.length)o.full_authority=fa}
  return o}
+
+// 1 Jan 2027: a Teams save dropped the owner's ACP link. Only the server may set it. A new person
+// with the same name must not inherit it, so compare every cleaned account too, regardless of order.
+function ownerIdentity(p){const o=cleanPerson(p);for(const ids of Object.values(o))if(Array.isArray(ids))ids.sort();return o}
+function rejectAcp(p){if(p&&Object.hasOwn(p,'acp'))throw Error('The server manages ACP access. Reload Teams and try again.')}
 
 // the fixer's settings, each kept in its range; the fixing agent must exist
 export function cleanFixer(f,known=[],before={}){const o={...FIXER_DEFAULTS,...before};
@@ -65,12 +71,15 @@ export function createTeamSettings({DATA,HERMES_HOME,listAgents=async()=>[],now=
 
  async function view(){const p=await policy(),agents=await listAgents().catch(()=>[]),tests=await testAgents();
   const hold=await readJson(HOLD,null),until=holdUntil(hold);
-  return {owner:p.owner||{},teams:p.teams||[],fixer:{...FIXER_DEFAULTS,...(p.fixer||{})},agents,tests:[...tests],
+  const owner={...p.owner};delete owner.acp;
+  return {owner,teams:p.teams||[],fixer:{...FIXER_DEFAULTS,...(p.fixer||{})},agents,tests:[...tests],
    alerts:(await readJson(ALERTS,{})).target||null,info:(await readJson(ALERTS,{})).info||null,pause:until>now()?{until,why:hold?.why||''}:null}}
 
  // owner and teams in one save; unknown keys (notes, _about) stay as they were
  const setTeams=b=>queue(async()=>{const p=await policy(),known=await listAgents().catch(()=>[]);
+  rejectAcp(b?.owner);if(Array.isArray(b?.teams))for(const t of b.teams)if(Array.isArray(t?.members))t.members.forEach(rejectAcp);
   const owner=cleanPerson(b?.owner?{slack:p.owner?.slack,app:p.owner?.app,...b.owner}:p.owner);if(!owner.name)owner.name=p.owner?.name||'Owner';
+  if(p.owner?.acp&&(!b?.owner||isDeepStrictEqual(ownerIdentity(p.owner),ownerIdentity(owner))))owner.acp=p.owner.acp;
   const next={...p,owner,teams:cleanTeams(b?.teams??p.teams,known)};await write(POL,next);return next});
  // one more account for a person, after they proved it with a one-time code (reader.mjs linkTo)
  const addAccount=(who,platform,id)=>queue(async()=>{const p=await policy();linkTo(p,who,platform,id);await write(POL,p)});

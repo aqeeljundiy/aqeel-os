@@ -13,6 +13,7 @@ import { needWords, waitingChats, choiceOf, askedIn, YES } from './pages/chat-be
 import { codeNow, hear, waitRow, tellOutside, alertsOn, soundOn, setAlerts, setSound } from './pages/code-bell.js';
 import { accountHref, loginHref, low } from './pages/needs.js';
 import { designActs, stepsOf, needActs, otherAnswer, placeHref, whyLines } from './pages/repairs.js';
+import { mainStatus } from './pages/box-lib.js';
 import { agentTags } from './pages/chat-agents.js';
 import { startFresh } from './fresh.js';
 
@@ -676,7 +677,8 @@ export async function startFrame() {
     if (A.currency === 'IDR') loadFx();
   }).catch(() => {});
   paintTools(); paintAccount(); watchBar();
-  if (A.agents.includes('default')) A.h('/status').then(s => { A._active = s?.active_sessions || 0; }).catch(() => {});
+  const me = A.me; A._active = 0;
+  if (A.agents.includes('default')) mainStatus(A).then(s => { if (A.me === me) A._active = s?.active_sessions || 0; }).catch(() => {});
   poll('stuck', loadStuck, 120000, 600);
   poll('bell', loadBell, 60000, 900);
   // Help shows New while an answer waits there; Team view tells everybody who chats that admins can review chats

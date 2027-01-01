@@ -9,7 +9,7 @@ import { esc, plural, words, wordsLow, alone, listWords } from '../fmt.js';
 import { head, tag, btn, icbtn, card, empty, table, seg, scopes } from '../ui.js';
 import { arr, wirePick } from './lib.js';
 import { statusOf, splitNotes, agentHome, readText } from './agents-lib.js';
-import { statuses, agentState } from './box-lib.js';
+import { statuses, statusReads, agentState } from './box-lib.js';
 import { agentNeed, startReasons, fixBtn, runAgain, footNote, groupTitle } from './needs.js';
 // round 5: the state's tone as the ring on the agent's picture (cues.js picTile)
 const RING = { cau: 'you', neg: 'fail', grey: 'off', blue: 'run' };
@@ -31,9 +31,13 @@ export function setupWords(failed) {
 }
 export async function render(A, r, el) {
   await A.css('agents');
+  if (!r.alive()) return;
   const [a0] = r.arg;
-  if (a0 === 'new' && !A.agents.includes('new')) return (await import('./agents-new.js')).render(A, r, el);
-  if (a0) return (await import('./agents-edit.js')).render(A, r, el, a0);
+  if (a0) {
+    const mod = a0 === 'new' && !A.agents.includes('new') ? await import('./agents-new.js') : await import('./agents-edit.js');
+    if (r.alive()) return mod.render(A, r, el, a0);
+    return;
+  }
   return list(A, r, el);
 }
 
@@ -200,16 +204,29 @@ async function list(A, r, el) {
   if (admin) got(A.ui('/agent-setup').catch(() => null), v => { setup = v; });
   if (canMake) got(A.ui('/agent-trash').catch(() => null), v => { trash = v; });
   if (admin) got(A.ui('/install').catch(() => null), v => { if (v) { inst = v; keep(); } });
-  // each agent's state: asked of each agent on its own, so each card fills in as its agent answers. The answer the frame's badge
-  // shares (box-lib statuses, 15 s) fills every card at once when it is already there.
-  const ask = (id, fresh = false) => {
+  // A slow profile used to trigger a second request for every agent after 250 ms (1 Jan 2027).
+  // Patch once if all answer together. After one frame, let each card use its own pending read, with its pause flag.
+  const wait = id => {
     clearTimeout(timers[id]); late[id] = false; delete why[id];
     timers[id] = setTimeout(() => { if (!(id in eng)) { late[id] = true; refresh(); } }, LATE);
-    A.h('/status', id, fresh ? { fresh: true } : {}).then(v => v, () => null).then(v => { clearTimeout(timers[id]); if (!r.alive()) return; eng[id] = v; refresh(); });
+    return timers[id];
   };
   let shared = false;
-  got(statuses(A).catch(() => null), m => { if (!m) return; shared = true; A.agents.forEach(id => { if (!(id in eng)) eng[id] = m[id] ?? null; }); });
-  setTimeout(() => { if (!shared && r.alive()) A.agents.forEach(id => { if (!(id in eng)) ask(id); }); }, 250);
+  got(statuses(A).catch(() => null), m => {
+    shared = true;
+    if (m) for (const id of A.agents) if (!(id in timers)) eng[id] = m[id] ?? null;
+  });
+  requestAnimationFrame(() => {
+    if (shared || !r.alive()) return;
+    for (const [id, read] of statusReads(A)) {
+      const t = wait(id);
+      read.then(v => { if (!r.alive() || timers[id] !== t) return; clearTimeout(t); eng[id] = v; refresh(); });
+    }
+  });
+  const ask = (id, fresh = false) => {
+    wait(id);
+    A.h('/status', id, fresh ? { fresh: true } : {}).then(v => v, () => null).then(v => { clearTimeout(timers[id]); if (!r.alive()) return; eng[id] = v; refresh(); });
+  };
   const again = id => { delete eng[id]; late[id] = false; refresh(); ask(id, true); };
 
   el.onclick = async e => {

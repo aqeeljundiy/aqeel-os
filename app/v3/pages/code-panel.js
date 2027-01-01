@@ -128,7 +128,7 @@ export const panel = {
     P.told = !now; if (!P.el) return; const el = P.el; drop(); P.el = null; P.full = false; if (!now) store.set('aq3-cn-panel', 0);
     removeEventListener('resize', layout); removeEventListener('popstate', back); if (P.pushed && !now) { P.pushed = false; history.back(); } P.pushed = false;
     html.classList.remove('scr-open', 'cn-folded', 'cn-wide'); if (P.rail) { P.rail = false; html.classList.remove('rail'); }
-    if (now || matchMedia('(prefers-reduced-motion: reduce)').matches) el.remove(); else { el.classList.add('leaving'); setTimeout(() => el.remove(), 200); }
+    if (now || globalThis.aqDesktop || matchMedia('(prefers-reduced-motion: reduce)').matches) el.remove(); else { el.classList.add('leaving'); setTimeout(() => el.remove(), 200); }
     if (!now) P.note();
   },
   // files changed: Code wrote something, or the person did. Several in a row count once

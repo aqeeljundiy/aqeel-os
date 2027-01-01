@@ -30,8 +30,18 @@ const strip = s => String(s || '').replace(/\s*\[This carries on the chat [\s\S]
 const titleOf = s => s.kd ? (s.kd.name || (s.kd.phone ? '+' + s.kd.phone.replace(/^(\d{2})(\d{3})(\d{4})(\d+)$/, '$1 $2 $3 $4') : 'A Kirimdev customer')) : alone(plainTitle(s.title) || plainTitle(s.preview) || 'Untitled chat');
 // round 5 (owner: chats were titled "kirimdev-<id>"): a Kirimdev chat is titled by the person, from the names aqeelOS saved per thread
 const KD = /^kirimdev-[a-f0-9]{64}$/;
-let NAMES = null, namesAt = 0;
-const kdNames = async A => { if (!A.isAdmin()) return {}; if (NAMES && Date.now() - namesAt < 120e3) return NAMES; NAMES = (await A.ui('/kirimdev', { q: { names: '1' } }).catch(() => null))?.names || NAMES || {}; namesAt = Date.now(); return NAMES; };
+// A lookup can read many threads. Only ask for lists that need it, once per sign-in while in flight.
+let namesCache = null;
+const kdNames = A => {
+  if (!A.isAdmin()) return Promise.resolve({});
+  if (namesCache?.me === A.me && Date.now() - namesCache.at < 120e3) return namesCache.p;
+  const p = A.ui('/kirimdev', { q: { names: '1' } }).then(j => j?.names || {}, () => {
+    if (namesCache?.p === p) namesCache = null;
+    return {};
+  });
+  namesCache = { me: A.me, at: Date.now(), p };
+  return p;
+};
 const pinned = () => ls.get('aq3-pinned', []);
 // under each title the agent's last words, asked for again only when the chat has new messages; and which of your chats work or
 // wait, from the box (the same answer as the menu's number)
@@ -222,15 +232,16 @@ export async function render(A, r, el) {
   const loadList = async (fromKept = true) => {
     const a = agent, scope = S.scope, L = listOf(a, scope), key = `chats:${a}:${scope}`, mine = () => r.alive() && agent === a && S.scope === scope;
     if (!L.rows) { const k = fromKept && kept.get(key); if (k?.v?.rows?.length) { L.rows = k.v.rows; L.total = k.v.total || 0; } L.err = null; drawList(); }
-    const ask = ++L.ask, me = A.me?.id, namesP = kdNames(A), nowP = loadNow(A);
+    const ask = ++L.ask, me = A.me?.id, nowP = loadNow(A);
     const draw = () => { if (mine() && !renaming) drawList(); };
     try {
       // a schedule that only runs a script leaves a record with no message in it, about 90 a day for one agent: those are not chats
       const j = await A.h('/sessions', a, { q: { limit: 60, offset: 0, order: 'recent', ...(scope === 'chats' ? {} : { min_messages: 1 }), ...(scope === 'chats' ? { exclude_sources: AUTO.join(',') } : scope === 'runs' ? { sources: AUTO.join(',') } : {}) } });
-      const names = await namesP, was = new Map((L.rows || []).map(s => [s.id, s.said]));
-      const got = (j.sessions || []).map(s => ({ ...s, agent: a, title: strip(s.title), preview: strip(s.preview), said: LAST.get(a + '|' + s.id)?.t || was.get(s.id) || '' }));
-      for (const s of got) if (KD.test(s.title || '')) { s.kd = names[a]?.[s.title] || {}; s.source = 'kirimdev'; }
-      if (L.ask !== ask) return;
+      if (L.ask !== ask || A.me?.id !== me) return;
+      const was = new Map((L.rows || []).map(s => [s.id, s]));
+      const got = (j.sessions || []).map(s => ({ ...s, agent: a, title: strip(s.title), preview: strip(s.preview), said: LAST.get(a + '|' + s.id)?.t || was.get(s.id)?.said || '' }));
+      const customers = got.filter(s => KD.test(s.title || ''));
+      for (const s of customers) { s.kd = was.get(s.id)?.kd || {}; s.source = 'kirimdev'; }
       // a chat you just started here has no message on the box yet, and stays
       if (scope === 'all') for (const s of L.rows || []) if (LIVE.get(a + '|' + s.id)?.run && !got.some(x => x.id === s.id)) got.unshift(s);
       Object.assign(L, { rows: got, total: j.total ?? got.length, at: Date.now(), err: null });
@@ -239,6 +250,12 @@ export async function render(A, r, el) {
       save(); draw();
       // the last words and what works now come after the rows, so the list never waits for them
       Promise.all([nowP, lastWords(A, a, got)]).then(() => { if (L.ask !== ask) return; save(); draw(); });
+      // A safe generic label hides the internal id until the name arrives. Never hold up unrelated rows.
+      if (customers.length && A.isAdmin()) kdNames(A).then(names => {
+        if (L.ask !== ask || A.me?.id !== me) return;
+        for (const s of customers) s.kd = names[a]?.[s.title] || s.kd;
+        save(); draw(); if (sid && mine() && customers.some(s => s.id === sid)) setCrumb();
+      });
       if (sid && mine()) { const s = rowOf(agent, sid); if (s) { const m = seen(); m[agent + '|' + sid] = s.message_count; ls.set('aq3-seen', m); setCrumb(); } }
     } catch (e) { if (L.ask === ask) { L.err = e || {}; draw(); } }
   };
@@ -381,7 +398,7 @@ export async function render(A, r, el) {
     chat = openChat(A, r, host, {
       agent, sid, row: sid ? rowOf(agent, sid) : null, find: () => sid && rowOf(agent, sid), actions,
       title: () => { const s = sid && rowOf(agent, sid); return chatTitle || (s && titleOf(s)) || ''; },
-      onCreated: (id, text) => { chatTitle = alone(String(text || '').replace(/\s+/g, ' ').slice(0, 80)); if (r.alive()) { crumb(chatTitle || 'Chat'); drawPhoneHead(); } for (const k of ['chats', 'all']) { const L = listOf(agent, k); if (L.rows) { L.rows.unshift({ id, agent, title: '', preview: text, source: 'api_server', started_at: Date.now() / 1000, last_active: Date.now() / 1000, message_count: 1 }); L.total++; } } drawList(); setTimeout(() => loadList(), 1500); },
+      onCreated: (id, text) => { chatTitle = alone(String(text || '').replace(/\s+/g, ' ').slice(0, 80)); if (r.alive()) { crumb(chatTitle || 'Chat'); drawPhoneHead(); } for (const k of ['chats', 'all']) { const L = listOf(agent, k); if (L.rows) { L.rows.unshift({ id, agent, title: '', preview: text, source: 'api_server', started_at: Date.now() / 1000, last_active: Date.now() / 1000, message_count: 1 }); L.total++; } } drawList(); setTimeout(() => r.alive() && loadList(), 1500); },
       onChanged: () => { drawList(); clearTimeout(S.lt); S.lt = setTimeout(() => r.alive() && loadList(), 1200); },
       onState: () => { drawHead(); drawPhoneHead(); },   // the ring on the agent's picture
     });
@@ -403,7 +420,9 @@ export async function render(A, r, el) {
   const useMine = { label: 'Use my browser', ic: 'globe', run: () => openScreen(A, 'mine', { agent }) };
   A.commands = (A.commands || []).filter(c => c.label !== useMine.label); A.commands.push(useMine);
   drawHead();
-  if (!cur().rows || Date.now() - cur().at > 5000) loadList(); else setTimeout(() => loadList(), 400);
+  // Four quick hops used to queue four full refreshes. Only the final view needs a new list.
+  let refreshTimer;
+  if (!cur().rows || Date.now() - cur().at > 5000) loadList(); else refreshTimer = setTimeout(() => loadList(), 400);
 
   // the page is drawn for the width it opens in: a turned tablet or a resized window kept the phone's bar beside the wide one.
   // What you typed is kept per chat, so drawing it again loses nothing
@@ -411,7 +430,7 @@ export async function render(A, r, el) {
 
   return late => {
     mq.removeEventListener('change', turned);
-    clearInterval(tick); clearInterval(steps); clearTimeout(S.lt); chat && chat.leave(); if (late) return; screenContext(null); setTimeout(() => A.netCheck?.(), 0);
+    clearTimeout(refreshTimer); clearTimeout(restT); clearTimeout(hold?.t); clearInterval(tick); clearInterval(steps); clearTimeout(S.lt); chat && chat.leave(); if (late) return; screenContext(null); setTimeout(() => A.netCheck?.(), 0);
     A.commands = (A.commands || []).filter(c => c !== useMine);
     const cr = document.querySelector('#crumb'); if (cr) { cr.onclick = null; cr.removeAttribute('title'); }
     // a hop to another chat keeps the layout; leaving Chat drops it only when the next page clears this one (app.js swapNow)
