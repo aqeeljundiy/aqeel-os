@@ -53,3 +53,36 @@ test('normalised inputs and legacy saves omitting Slack and app accounts keep th
  await T.setTeams({owner:{name:' Ana ',telegram:'1000000002, 1000000001'}});
  const p=await read();assert.equal(personBy(p,'acp',link[0]).owner,true);assert.deepEqual(p.owner.slack,owner.slack);assert.deepEqual(p.owner.app,owner.app)
 });
+
+test('an unrelated save keeps direct grants on a legacy team without assigning the agents to the team',async t=>{
+ const member={name:'Bo',slack:['U0BO00001'],full_authority:['desk']};
+ const p={owner:{name:'Ana',acp:link},teams:[{name:'Sales',members:[member,{name:'Dee',full_authority:[]}]}]};
+ const DATA=await mkdtemp(path.join(tmpdir(),'team-direct-'));
+ t.after(()=>rm(DATA,{recursive:true,force:true}));
+ await writeFile(path.join(DATA,'team-policy.json'),JSON.stringify(p));
+ const settings=createTeamSettings({DATA,HERMES_HOME:DATA,listAgents:async()=>['desk','ops']});
+ const page=await settings.view();
+ await settings.setTeams({owner:page.owner,teams:page.teams});
+ const saved=(await settings.view()).teams[0];
+ assert.deepEqual(saved.agents,[]);
+ assert.deepEqual(saved.members,p.teams[0].members);
+ saved.members[0].full_authority.push('ops');
+ await settings.setTeams({teams:[saved]});
+ assert.deepEqual((await settings.view()).teams[0].members[0].full_authority,['desk']);
+ saved.members[0].slack=['U0BO00002'];
+ await settings.setTeams({teams:[saved]});
+ assert.equal((await settings.view()).teams[0].members[0].full_authority,undefined)
+});
+
+test('direct grants can be removed and a team agent removed from scope does not become a direct grant',async t=>{
+ for(const assigned of [false,true]){
+  const DATA=await mkdtemp(path.join(tmpdir(),'team-revoke-'));
+  t.after(()=>rm(DATA,{recursive:true,force:true}));
+  const team={name:'Sales',agents:assigned?['desk']:[],members:[{name:'Bo',slack:['U0BO00001'],full_authority:['desk']}]};
+  await writeFile(path.join(DATA,'team-policy.json'),JSON.stringify({owner:{name:'Ana'},teams:[team]}));
+  const settings=createTeamSettings({DATA,HERMES_HOME:DATA,listAgents:async()=>['desk']});
+  team.agents=[];if(!assigned)team.members[0].full_authority=[];
+  await settings.setTeams({teams:[team]});
+  assert.deepEqual((await settings.view()).teams[0].members[0].full_authority||[],[])
+ }
+});
