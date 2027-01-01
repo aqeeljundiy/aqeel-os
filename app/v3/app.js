@@ -393,8 +393,20 @@ async function render() {
   if (A.noAgent && !['code', 'help', 'system'].includes(r.sec.id) && !(r.key === 'agents/profiles' && A.me.canMake)) { swapNow(); page.innerHTML = noAgentHtml(); loader.done(); return; }
   if (!A.can(r.key)) { swapNow(); page.innerHTML = `<div class="card"><div class="empty"><span class="icbox" data-tone="cau">${icon('key')}</span><b>This page is not open to you</b><small>Ask an admin of this aqeelOS for access</small></div></div>`; loader.done(); return; }
   remember(r);
+  // On desktop the destination owns the page immediately. During a cold import the previous page's
+  // buttons must not stay clickable under the new selection. Leave the phone's push transition intact.
+  const early = window.aqDesktop && !chatHop;
+  if (early) {
+    swapNow(); scrollTo(0, 0);
+    if (r.sec.id === 'chat') page.innerHTML = '<div role="status" class="pre-card">Loading Chat</div>';
+    pageStart(A, location.hash || '#/', page, def.label);
+  }
   let mod;
-  try { mod = await def.mod(); } catch (e) { swapNow(); page.innerHTML = failHtml('this page', e); return; }
+  try { mod = await def.mod(); } catch (e) {
+    if (!r.alive()) return;
+    if (!early) swapNow();
+    page.innerHTML = failHtml('this page', e); loader.done(); return;
+  }
   if (!r.alive()) return;
   const draw = async () => {
     try {
@@ -407,7 +419,8 @@ async function render() {
     catch (e) { if (r.alive() && e.status !== 401) { console.error(e); page.innerHTML = failHtml(def.label.toLowerCase(), e); } }
     finally { loader.done(); }
   };
-  const calm = cur.soft && document.visibilityState === 'visible' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (early) return draw();
+  const calm = !window.aqDesktop && cur.soft && document.visibilityState === 'visible' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   const soft = calm && hopDir && document.startViewTransition;
   // round 13 (owner, 22 Dec 2026: the fade between pages "is kind of buggy"; the line "crosses the sidebar"): the old page
   // faded out to a blank page, then the new one faded in a second time, and the browser's page transition drew over the
@@ -634,7 +647,8 @@ function openMore() {
       const sec = head.parentElement, open = !sec.classList.contains('open');
       el.querySelectorAll('.ms-sec.open').forEach(x => { x.classList.remove('open'); x.querySelector('.ms-head').setAttribute('aria-expanded', 'false'); });
       sec.classList.toggle('open', open); head.setAttribute('aria-expanded', String(open));
-      if (open) setTimeout(() => sec.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 240);
+      if (open && window.aqDesktop) sec.scrollIntoView({ block: 'nearest' });
+      else if (open) setTimeout(() => sec.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 240);
       return;
     }
     const act = e.target.closest('[data-act]')?.dataset.act;
@@ -795,7 +809,7 @@ document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.ke
 A.toast = (text, tone, action) => {
   const t = document.createElement('div'); t.className = 'toast' + (tone === 'neg' ? ' bad' : ''); t.setAttribute('role', tone === 'neg' ? 'alert' : 'status');
   t.innerHTML = icon(tone === 'neg' ? 'warn' : 'check') + `<span>${esc(text)}</span>` + (action ? `<button class="toast-act" type="button">${esc(action.label)}</button>` : '');
-  const bye = () => { t.classList.add('out'); setTimeout(() => t.remove(), 250); };
+  const bye = () => { if (window.aqDesktop) return t.remove(); t.classList.add('out'); setTimeout(() => t.remove(), 250); };
   if (action) t.querySelector('.toast-act').addEventListener('click', () => { bye(); action.run && action.run(); });
   $('#toasts').append(t);
   let left = action ? 6000 : tone === 'neg' ? 5200 : 4000, t0 = Date.now(), tm = setTimeout(bye, left);

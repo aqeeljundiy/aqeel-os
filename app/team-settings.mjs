@@ -13,6 +13,7 @@ import {readFile,writeFile,mkdir,rename,copyFile} from 'node:fs/promises';
 import {readStore,saveStore,storeBad,atomicWrite} from './store.mjs';
 import path from 'node:path';
 import {holdUntil} from './alert-quiet.mjs';
+import {isDeepStrictEqual} from 'node:util';
 
 export const FIXER_DEFAULTS={on:true,agent:'default',cap:20,minutes:25,proof_minutes:15};
 const str=(v,n=80)=>String(v??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n);
@@ -29,6 +30,11 @@ export function cleanPerson(p,agents=null){const o={name:str(p?.name,60)};
  if(agents){const fa=list(p?.full_authority).filter(a=>agents.includes(a));if(fa.length)o.full_authority=fa}
  return o}
 
+// 1 Jan 2027: a Teams save dropped the owner's ACP link. Only the server may set it. A new person
+// with the same name must not inherit it, so compare every cleaned account too, regardless of order.
+function personIdentity(p){const o=cleanPerson(p);for(const ids of Object.values(o))if(Array.isArray(ids))ids.sort();return o}
+function rejectAcp(p){if(p&&Object.hasOwn(p,'acp'))throw Error('The server manages ACP access. Reload Teams and try again.')}
+
 // the fixer's settings, each kept in its range; the fixing agent must exist
 export function cleanFixer(f,known=[],before={}){const o={...FIXER_DEFAULTS,...before};
  if(f?.on!=null)o.on=!!f.on;if(f?.agent!=null){const a=str(f.agent);if(known.length&&!known.includes(a))throw Error('That agent does not exist: '+a);o.agent=a||'default'}
@@ -38,14 +44,25 @@ export function cleanFixer(f,known=[],before={}){const o={...FIXER_DEFAULTS,...b
 
 // the teams as the page sends them: names unique, each agent in one team at most (the last team that lists it keeps
 // it), aliases only for the team's own agents, the contact one of its members (or nobody, then the owner hears)
-export function cleanTeams(teams,known=[]){const out=[],names=new Set(),taken=new Map();
+// Some teams have no assigned agents, only direct member grants. Do not widen team scope on save.
+// Only retain a previously saved grant for the same contact. A removed team assignment stays removed.
+function cleanMember(m,t,previous,taken){
+ const person=cleanPerson(m,t.agents);
+ if(t.agents.length||!previous||previous.agents?.length||!Array.isArray(previous.members))return person;
+ const old=previous.members.find(x=>x.name===person.name&&isDeepStrictEqual(personIdentity(x),personIdentity(person)));
+ if(!Array.isArray(old?.full_authority)||!Array.isArray(m?.full_authority))return person;
+ const keep=list(m.full_authority).filter(a=>old.full_authority.includes(a)&&!taken.has(a));
+ if(keep.length||!old.full_authority.length&&!m.full_authority.length)person.full_authority=keep;
+ return person
+}
+export function cleanTeams(teams,known=[],before=[]){const out=[],names=new Set(),taken=new Map();
  for(const t of (Array.isArray(teams)?teams:[]).slice(0,30)){const name=str(t?.name,40);if(!name)throw Error('Every team needs a name.');
   if(names.has(name.toLowerCase()))throw Error('Two teams are called '+name+'.');names.add(name.toLowerCase());
   const agents=list(t?.agents).filter(a=>!known.length||known.includes(a));
   out.push({name,agents,aliases:t?.aliases||{},members:t?.members||[],contact:str(t?.contact,60)});for(const a of agents)taken.set(a,name)}
  for(const t of out){t.agents=t.agents.filter(a=>taken.get(a)===t.name);
   const al={};for(const a of t.agents){const w=list(t.aliases?.[a],40);if(w.length)al[a]=w}t.aliases=al;if(!Object.keys(al).length)delete t.aliases;
-  const seen=new Set();t.members=(Array.isArray(t.members)?t.members:[]).slice(0,40).map(m=>cleanPerson(m,t.agents)).filter(m=>m.name&&!seen.has(m.name.toLowerCase())&&seen.add(m.name.toLowerCase()));
+  const previous=before.find(x=>x.name===t.name),seen=new Set();t.members=(Array.isArray(t.members)?t.members:[]).slice(0,40).map(m=>cleanMember(m,t,previous,taken)).filter(m=>m.name&&!seen.has(m.name.toLowerCase())&&seen.add(m.name.toLowerCase()));
   if(t.contact&&!t.members.some(m=>m.name===t.contact))t.contact='';if(!t.contact)delete t.contact}
  return out}
 
@@ -65,13 +82,16 @@ export function createTeamSettings({DATA,HERMES_HOME,listAgents=async()=>[],now=
 
  async function view(){const p=await policy(),agents=await listAgents().catch(()=>[]),tests=await testAgents();
   const hold=await readJson(HOLD,null),until=holdUntil(hold);
-  return {owner:p.owner||{},teams:p.teams||[],fixer:{...FIXER_DEFAULTS,...(p.fixer||{})},agents,tests:[...tests],
+  const owner={...p.owner};delete owner.acp;
+  return {owner,teams:p.teams||[],fixer:{...FIXER_DEFAULTS,...(p.fixer||{})},agents,tests:[...tests],
    alerts:(await readJson(ALERTS,{})).target||null,info:(await readJson(ALERTS,{})).info||null,pause:until>now()?{until,why:hold?.why||''}:null}}
 
  // owner and teams in one save; unknown keys (notes, _about) stay as they were
  const setTeams=b=>queue(async()=>{const p=await policy(),known=await listAgents().catch(()=>[]);
+  rejectAcp(b?.owner);if(Array.isArray(b?.teams))for(const t of b.teams)if(Array.isArray(t?.members))t.members.forEach(rejectAcp);
   const owner=cleanPerson(b?.owner?{slack:p.owner?.slack,app:p.owner?.app,...b.owner}:p.owner);if(!owner.name)owner.name=p.owner?.name||'Owner';
-  const next={...p,owner,teams:cleanTeams(b?.teams??p.teams,known)};await write(POL,next);return next});
+  if(p.owner?.acp&&(!b?.owner||isDeepStrictEqual(personIdentity(p.owner),personIdentity(owner))))owner.acp=p.owner.acp;
+  const next={...p,owner,teams:cleanTeams(b?.teams??p.teams,known,p.teams||[])};await write(POL,next);return next});
  // one more account for a person, after they proved it with a one-time code (reader.mjs linkTo)
  const addAccount=(who,platform,id)=>queue(async()=>{const p=await policy();linkTo(p,who,platform,id);await write(POL,p)});
  const setFixer=b=>queue(async()=>{const p=await policy(),known=await listAgents().catch(()=>[]);const fixer=cleanFixer(b,known,p.fixer||{});

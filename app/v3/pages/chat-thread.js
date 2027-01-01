@@ -28,11 +28,12 @@ const MSGS = new Map(), MSG_KEEP = 10 * 60e3, MSG_MAX = 30;
 const msgKey = (agent, sid) => agent + '|' + sid;
 function fetchMsgs(A, agent, sid, limit = 150) {
   const k = msgKey(agent, sid), had = MSGS.get(k);
-  if (had?.p && Date.now() - had.at < 5e3) return had.p;
+  // A cached message may be minutes old when a pointer starts a new read. Time the request itself.
+  if (had?.p && Date.now() - had.started < 5e3) return had.p;
   const p = A.h(`/sessions/${encodeURIComponent(sid)}/messages`, agent, { q: { limit, order: 'latest' } })
-    .then(j => { MSGS.set(k, { at: Date.now(), j, p: null }); while (MSGS.size > MSG_MAX) MSGS.delete(MSGS.keys().next().value); return j; },
+    .then(j => { if (MSGS.get(k)?.p !== p) return j; MSGS.set(k, { at: Date.now(), j, p: null }); while (MSGS.size > MSG_MAX) MSGS.delete(MSGS.keys().next().value); return j; },
       e => { if (MSGS.get(k)?.p === p) MSGS.delete(k); throw e; });
-  MSGS.set(k, { ...(had || {}), at: had?.j ? had.at : Date.now(), p });
+  MSGS.set(k, { ...had, started: Date.now(), p });
   return p;
 }
 export function prefetchChat(A, agent, sid) {

@@ -80,14 +80,25 @@ export const stateTag = s => (s.busy ? `<span class="bx-busy">${ring()}<span>${e
 let SHARED = null;
 // the agents a person stopped, and whether this engine can stop one alone
 export const pausedOf = A => A.ui('/agents/paused').then(j => ({ can: !!j?.can, paused: j?.paused || [] }), () => ({ can: false, paused: [] }));
-export const statuses = (A, force = false) => {
-  if (!force && SHARED && SHARED.agents === A.agents.join() && Date.now() - SHARED.at < 15e3) return SHARED.p;
-  const p = Promise.all([pausedOf(A), ...A.agents.map(a => A.h('/status', a, force ? { fresh: true } : {}).then(v => [a, v], () => [a, null]))])
-    .then(([pz, ...all]) => Object.fromEntries(all.map(([a, v]) => [a, pz.paused.includes(a) ? { ...v, aq_paused: true } : v])));
-  const me = SHARED = { at: Date.now(), agents: A.agents.join(), p };
-  p.catch(() => { if (SHARED === me) SHARED = null; });
+// The frame asks for the main agent at startup too. Share that read for this sign-in while it is in flight.
+let main = null;
+export const mainStatus = A => {
+  if (main && main.me === A.me && Date.now() - main.at < 15e3) return main.p;
+  const p = A.h('/status').finally(() => { if (main?.p === p) main = null; });
+  main = { me: A.me, at: Date.now(), p }; return p;
+};
+// Keep each answer as a promise so a slow agent never makes the cards ask everyone again (1 Jan 2027).
+export const statusReads = (A, force = false) => {
+  if (!force && SHARED && SHARED.me === A.me && SHARED.agents === A.agents.join() && Date.now() - SHARED.at < 15e3) return SHARED.p;
+  const paused = pausedOf(A);
+  const p = new Map(A.agents.map(a => {
+    const read = a === 'default' && !force ? mainStatus(A) : A.h('/status', a, force ? { fresh: true } : {});
+    return [a, Promise.all([paused, read.catch(() => null)]).then(([pz, v]) => pz.paused.includes(a) ? { ...v, aq_paused: true } : v)];
+  }));
+  SHARED = { at: Date.now(), me: A.me, agents: A.agents.join(), p };
   return p;
 };
+export const statuses = async (A, force = false) => Object.fromEntries(await Promise.all(Array.from(statusReads(A, force), async ([a, p]) => [a, await p])));
 // "Rafi has a channel offline and Kirana could not start."
 export const needLine = (A, st) => { const l = A.agents.map(a => [a, agentState(st[a])]).filter(([, s]) => s.needs).map(([a, s]) => A.agentName(a) + ' ' + s.why); return l.length ? cap(listWords(l)) : ''; };
 export const needCount = st => Object.values(st).filter(s => agentState(s).needs).length;

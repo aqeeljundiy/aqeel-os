@@ -285,6 +285,16 @@ a.card:hover { box-shadow: 0 0 0 1px var(--ring2), var(--sh-pop); transform: tra
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
 }
 
+/* Native desktop (1 Jan 2027). Keep the target under the pointer, the focus ring and the actual loading text.
+   Leave presentation playback alone. Pages load their own styles after this sheet. */
+html.desktop, html.desktop *:not(.ca-show-s), html.desktop *::before, html.desktop *::after {
+  transition: none !important; animation: none !important; scroll-behavior: auto !important;
+}
+html.desktop details::details-content { transition: none !important; }
+html.desktop :is(.btn, .ag-pick-i, .ag-pick-c, .ch-kind):active, html.desktop a.card:hover { transform: none; }
+html.desktop :is(.nav-item, .nav-sub, .cx-row, .cx-ag, .pop-item):active { background-color: var(--nav-on); }
+html.desktop .pre-mk .mark circle.on { fill: var(--blue); transform: none; }
+
 /* ---------- the phone tab bar (Aqeel's floating pill, Dec 2026) ---------- */
 .tabs { display: none; }
 

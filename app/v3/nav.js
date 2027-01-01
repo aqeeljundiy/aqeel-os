@@ -3,7 +3,7 @@
 // the rows between; and the section that was open closed at once, so the rows jumped and the pointer stood on another label.
 // Now rows stay and only what changed in them is written, the row pressed is lit itself, and nothing above the pointer moves
 // while it is in the menu: a section left behind folds once the pointer has gone.
-const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const still = () => globalThis.aqDesktop || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const SLIDE = { duration: 180, easing: 'cubic-bezier(.2, .8, .2, 1)' };
 const key = n => n.dataset?.k || '';
 
@@ -36,7 +36,7 @@ export function steadyNav(nav, draw) {
   const paint = () => { const box = document.createElement('div'); box.innerHTML = draw(id => (id === now ? !shut : stay.has(id))); patch(nav, box, !first); first = false; };
   const hold = () => { clearTimeout(t); t = 0; };
   nav.addEventListener('pointerenter', hold);
-  nav.addEventListener('pointerleave', () => { hold(); if (stay.size) t = setTimeout(() => { t = 0; stay.clear(); paint(); }, 250); });
+  nav.addEventListener('pointerleave', () => { hold(); if (!stay.size) return; const fold = () => { t = 0; stay.clear(); paint(); }; if (globalThis.aqDesktop) fold(); else t = setTimeout(fold, 250); });
   const go = id => { if (id !== now) { if (now && !shut && inside()) stay.add(now); now = id; shut = false; stay.delete(id); } if (!inside() && !t) stay.clear(); paint(); };
   return Object.assign(go, { toggle: () => { shut = !shut; paint(); } });
 }
