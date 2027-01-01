@@ -74,8 +74,8 @@ async function rig(){
  await new Promise(r=>http.listen(0,'127.0.0.1',r));const port=http.address().port;
  // a browser's WebSocket: the handshake's answer, then the frames it receives
  const opened=[];
- function open(agent,{cookie,ticket,origin,ads}={}){return new Promise(res=>{const s=connect(port,'127.0.0.1');opened.push(s);let buf=Buffer.alloc(0),status=null;const frames=[];
-  const q=new URLSearchParams({agent,...(ticket?{ticket}:{}),...(ads?{screen:'ads'}:{})});
+ function open(agent,{cookie,ticket,origin,ads,control}={}){return new Promise(res=>{const s=connect(port,'127.0.0.1');opened.push(s);let buf=Buffer.alloc(0),status=null;const frames=[];
+  const q=new URLSearchParams({agent,...(ticket?{ticket}:{}),...(ads?{screen:'ads'}:{}),...(control?{control:'1'}:{})});
   s.on('connect',()=>s.write(`GET /screen/websockify?${q} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${randomBytes(16).toString('base64')}\r\nSec-WebSocket-Protocol: binary\r\n${cookie?'Cookie: hui='+cookie+'\r\n':''}${origin?'Origin: '+origin+'\r\n':''}\r\n`));
   s.on('data',d=>{buf=Buffer.concat([buf,d]);if(status===null){const i=buf.indexOf('\r\n\r\n');if(i<0)return;const head=buf.subarray(0,i).toString();status=Number(head.split(' ')[1]);buf=buf.subarray(i+4);res({s,status,head,frames})}
    while(buf.length>=2){let len=buf[1]&127,off=2;if(len===126){len=buf.readUInt16BE(2);off=4}if(buf.length<off+len)break;frames.push({op:buf[0]&15,data:buf.subarray(off,off+len)});buf=buf.subarray(off+len)}});
@@ -83,7 +83,7 @@ async function rig(){
  const send=(s,text)=>{const p=Buffer.from(text),m=randomBytes(4);s.write(Buffer.concat([Buffer.from([0x82,0x80|p.length]),m,Buffer.from(p.map((b,i)=>b^m[i%4]))]))};
  const ticketFor=(cookie,agent,ads=false)=>tickets.issue(req(cookie),agent,{ads});
  const close=()=>{for(const s of opened)s.destroy();http.close();http.closeAllConnections?.();vnc.a.srv.close();vnc.b.srv.close()};
- return {open,send,ticketFor,vnc,people,close}}
+ return {open,send,ticketFor,vnc,people,close,screens}}
 const wait=(f,ms=3000)=>new Promise((res,rej)=>{const t0=Date.now();const i=setInterval(()=>{if(f()){clearInterval(i);res()}else if(Date.now()-t0>ms){clearInterval(i);rej(new Error('timed out'))}},20)});
 
 test('end to end: only a signed-in person allowed to see that screen, with a fresh ticket for it, gets connected',{skip:!posix&&'Unix sockets'},async()=>{
@@ -125,6 +125,16 @@ test('end to end: rights taken away while the screen is open close it; the scree
   await wait(()=>r.vnc.a.length===2);r.vnc.a[1].sock.destroy();
   await wait(()=>w.frames.some(f=>f.op===8));assert.equal(w.frames.find(f=>f.op===8).data.readUInt16BE(0),1000,'a clean close, so noVNC reconnects with a new ticket')
  }finally{r.close()}});
+
+test('watching allows the screen to follow, Take over holds focus only for that agent until the last controller leaves',{skip:!posix},async t=>{
+ const r=await rig();t.after(r.close);
+ const cookie='owner.1.x.s',open=control=>r.open('agent-a',{cookie,control,ticket:r.ticketFor(cookie,'agent-a')});
+ assert.equal((await open(false)).status,101);
+ assert.ok(await r.screens.mayFollow('agent-a'));
+ const a=await open(true),b=await open(true);assert.equal(a.status,101);assert.equal(b.status,101);
+ assert.equal(await r.screens.mayFollow('agent-a'),false);assert.ok(await r.screens.mayFollow('agent-b'));
+ a.s.destroy();await wait(()=>r.screens.watched('agent-a')===2);assert.equal(await r.screens.mayFollow('agent-a'),false);
+ b.s.destroy();await wait(()=>r.screens.watched('agent-a')===1);assert.ok(await r.screens.mayFollow('agent-a'))});
 
 test('an expired ticket is refused at the door',{skip:!posix&&'Unix sockets'},async()=>{
  let t=Date.now();const tk=createScreenTickets({sign,now:()=>t});const x=tk.issue(req('owner.1.x.s'),'agent-a');t+=TICKET_MS+5;

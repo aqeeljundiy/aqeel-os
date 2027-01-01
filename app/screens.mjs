@@ -74,7 +74,18 @@ export function createScreens({keepOn=()=>false,wake=async()=>false,tickets=null
  // 13 Nov 2026: no websockify any more. It listened on 127.0.0.1:<random port> with no password, so while anyone watched (and a
  // minute after) every user on the box could open that agent's screen through it. Watching counts as using the screen, so it is
  // not stopped as idle while someone has it open.
- const watching=new Map();   // agent -> open viewers
+ const watching=new Map(),controls=new Set();   // a control connection suppresses automatic focus until Done or disconnect
+ // Test browsers and copies of another install can have the same directory suffix. Only our own profiles count.
+ async function ownsProfile(agent,dir){
+  if(!NAME.test(agent))return false;
+  const expected=[path.join(workspaces,agent,'.browser'),path.join(homeOf(agent),'bot-desktop','browser-profile')];
+  if(expected.includes(dir))return true;
+  const actual=await realpath(dir).catch(()=>null);
+  return !!actual&&(await Promise.all(expected.map(d=>realpath(d).catch(()=>null)))).includes(actual)}
+ async function mayFollow(agent){
+  if(!NAME.test(agent)||[...controls].some(c=>c.agent===agent))return false;
+  try{return JSON.parse(await readFile(path.join(homeOf(agent),'bot-desktop','lease.json'),'utf8')).holder!=='human'}
+  catch(e){return e.code==='ENOENT'}}
  // an own-user agent's screen that sleeps (OPS-4, 11 Nov 2026) is woken and waited for (up to 30 s)
  async function woken(a){if(await alive(a))return true;if(!await ownUser(a)||!await wake(a))return false;for(let i=0;i<60;i++){await new Promise(r=>setTimeout(r,500));if(await alive(a))return true}return false}
  // still(): the viewer's rights, looked at again every minute (false closes the connection)
@@ -85,9 +96,11 @@ export function createScreens({keepOn=()=>false,wake=async()=>false,tickets=null
   if(!own&&!isAdmin){sock.end('HTTP/1.1 403 Forbidden\r\n\r\n');return}
   if(sock.destroyed||!acceptWs(req,sock))return;
   if(own)watching.set(agent,(watching.get(agent)||0)+1);
+  const viewer={agent};
+  if(own&&new URL(req.url,'http://local').searchParams.get('control')==='1')controls.add(viewer);
   const act=path.join(homeOf(agent||'default'),'bot-desktop','activity');
   const tick=setInterval(async()=>{if(own){const t=new Date();utimes(act,t,t).catch(()=>{})}if(!await still().catch(()=>false))end(1008)},recheckMs);
-  const end=pipeWs(sock,connect(target),headBuf,()=>{clearInterval(tick);if(own)watching.set(agent,Math.max(0,(watching.get(agent)||1)-1))})}
+  const end=pipeWs(sock,connect(target),headBuf,()=>{clearInterval(tick);controls.delete(viewer);if(own)watching.set(agent,Math.max(0,(watching.get(agent)||1)-1))})}
 
  // DISPLAY and XAUTHORITY of a running agent screen, strictly validated so an agent-writable env file cannot inject PATH/LD_PRELOAD (P0-1).
  const dispOnly=e=>({...(e?.DISPLAY?{DISPLAY:e.DISPLAY}:{}),...(e?.XAUTHORITY?{XAUTHORITY:e.XAUTHORITY}:{})});
@@ -207,5 +220,5 @@ export function createScreens({keepOn=()=>false,wake=async()=>false,tickets=null
   const bd=path.join(homeOf(a),'bot-desktop'),udd=path.join(bd,'browser-profile'),uid=typeof process.getuid==='function'?process.getuid():null;
   for(const p of [bd,udd]){const st=await lstat(p).catch(()=>null);if(!st)continue;if(st.isSymbolicLink()||!st.isDirectory()||uid!=null&&st.uid!==uid)return {error:"This agent's browser profile is not the app's own, so it is not opened from here. Use the agent's own browser."}}
   return {env:e,udd}}
- return {handle,upgrade,status,displayEnv,homeOf,valid,shared,ensure,typeInto,start,alive,browserPlan,woken,watched:a=>watching.get(a)||0};
+ return {handle,upgrade,status,displayEnv,ownsProfile,mayFollow,homeOf,valid,shared,ensure,typeInto,start,alive,browserPlan,woken,watched:a=>watching.get(a)||0};
 }

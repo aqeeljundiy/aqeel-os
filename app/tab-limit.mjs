@@ -68,15 +68,18 @@ export function createTabLimit({DATA,watched=()=>0,homeOf=agentHome,log=m=>conso
  /* ---- may this tab go? '' or why it stays ---- */
  const person=async agent=>{try{if(await watched(agent))return true}catch{return true}   // not known is not "nobody"
   return JSON.parse(await readFile(path.join(homeOf(agent),'bot-desktop','lease.json'),'utf8').catch(()=>'{}')||'{}').holder==='human'};
- async function look(b,t){const x=await b.call('Target.attachToTarget',{targetId:t.id,flatten:true});if(!x?.sessionId)return null;
-  const r=await b.call('Runtime.evaluate',{expression:await probe(),returnByValue:true,silent:true},x.sessionId);b.call('Target.detachFromTarget',{sessionId:x.sessionId});return r?.result?.value||null}
+ async function look(b,t){b.probing.add(t.id);
+  try{const x=await b.call('Target.attachToTarget',{targetId:t.id,flatten:true});if(!x?.sessionId)return null;
+   try{const r=await b.call('Runtime.evaluate',{expression:await probe(),returnByValue:true,silent:true},x.sessionId);return r?.result?.value||null}
+   finally{await b.call('Target.detachFromTarget',{sessionId:x.sessionId})}}
+  finally{b.probing.delete(t.id)}}
  async function why(b,t,c){
   if(c.run.has(t.id))return 'run';if(c.newest.has(t.id))return 'newest';
   if(!await probe())return 'unsure';
   const v=await look(b,t);if(!v||typeof v.keep!=='string')return 'unsure';
   if(v.keep)return v.keep;
   if(isBlank(v.url)&&!isBlank(t.url))return 'unsure';   // still on its way to its page
-  if(v.vis&&(c.person||c.shown.has(t.id)))return 'shown';
+  if(v.vis&&(c.temp||c.person||c.shown.has(t.id)))return 'shown';
   return c.driven.has(t.id)?'driven':''}
  // idle (the tidy-up after 3 quiet hours): nobody works here, so only what a page holds or a person looks at counts. One window shows one tab;
  // a flood in many windows must not make every tab "the one in front", hence the newest few
@@ -86,9 +89,14 @@ export function createTabLimit({DATA,watched=()=>0,homeOf=agentHome,log=m=>conso
  async function note(agent,l){const seen=l.filter(t=>/^https?:/.test(t.url||'')).map(t=>({at:new Date(now()).toISOString(),url:cleanAddress(t.url),title:cleanTitle(t.title),why:t.why}));if(!seen.length||!DATA)return;
   await updateStore(path.join(DATA,'closed-tabs',agent+'.json'),[],l=>{l.unshift(...seen.reverse());l.splice(NOTED)},{mode:0o600}).catch(e=>log('tab limit: the closed tabs of '+agent+' were not noted ('+e.message+')'))}
  // close `need` of these tabs, in this order, four pages asked at a time; the browser's last tab always stays (Chrome would end)
- async function shut(b,list,cand,need,reason,o){const c=await facts(b,list,o),gone=[],stay=[];let left=list.length;
+ async function shut(b,list,cand,need,reason,o){const c=await facts(b,list,o),gone=[],stay=[];c.temp=!!o.temp;
+  if(c.temp&&c.person)return {n:0,left:list.length,stay};let left=list.length;
   for(let i=0;i<cand.length&&gone.length<need;i+=4){const part=cand.slice(i,i+4),w=await Promise.all(part.map(t=>why(b,t,c)));
    for(const [j,t] of part.entries()){if(w[j]){stay.push(w[j]);continue}if(gone.length>=need||left<2)continue;
+    if(c.temp){
+     // A client can reattach during our own page check, with no 'attached' transition to observe.
+     const info=(await b.call('Target.getTargetInfo',{targetId:t.id}))?.targetInfo;
+     if(info?.attached!==false||info.url!==t.url||await person(b.agent)||!expired(b,t.id))continue}
     if((await b.call('Target.closeTarget',{targetId:t.id}))?.success){gone.push({...t,why:reason});left--}}}
   await note(b.agent,gone);return {n:gone.length,left,stay}}
  // one at a time per browser
@@ -103,10 +111,35 @@ export function createTabLimit({DATA,watched=()=>0,homeOf=agentHome,log=m=>conso
 
  /* ---- screen-follow's side ---- */
  // call(method, params, sessionId) answers with the result, or null when Chrome refuses or says nothing in time
- function join(agent,port,call){const b={agent,port,call,at:new Map(),looked:0,said:0,sum:0,told:false,ends:new Map()};open.set(port,b);
-  return {seen(id,fresh){b.at.set(id,fresh?now():b.at.get(id)||0);if(fresh)due(b)},gone(id){b.at.delete(id)},ready(){due(b)},leave(){clearTimeout(b.timer);if(open.get(port)===b)open.delete(port)},
+ // A direct script can be killed between opening its scratch tab and closing it. Only track a new
+ // blank target without an opener, attached to immediately. Pre-existing and manually opened pages
+ // are not candidates. Give a disconnected client a minute to come back, keep all visible tabs and
+ // anything the page check protects. Never interfere when a person is at the screen.
+ function activity(b,id,{created,attached,blank,opener,changed}){
+  const t=now();
+  if(created&&blank&&!opener)b.temp.set(id,{born:t});
+  const w=b.temp.get(id);if(!w)return;
+  if(!w.used&&t-w.born>10000){b.temp.delete(id);return}
+  if(attached){w.used=true;w.left=null}
+  else if(w.used&&(w.left==null||changed))w.left=t}
+ const expired=(b,id)=>{const t=b.temp.get(id)?.left;return t!=null&&now()-t>=60000&&open.get(b.port)===b};
+ async function leftovers(b){
+  const ids=new Set();
+  for(const [id,w] of b.temp){
+   if(!w.used&&now()-w.born>10000)b.temp.delete(id);
+   else if(expired(b,id))ids.add(id)}
+  if(!ids.size)return;
+  await turn(b,async()=>{
+   const list=await pages(b);if(!list)return;
+   const owned=new Set((await runTabs(b.agent)).flatMap(s=>s.tabs));
+   const cand=list.filter(t=>ids.has(t.id)&&!owned.has(t.id)&&expired(b,t.id)).reverse();
+   if(cand.length)await shut(b,list,cand,cand.length,'script disconnected',{temp:true,newest:1});
+   // One check per disconnect. The normal limit still applies to everything left.
+   for(const id of ids)if(expired(b,id))b.temp.delete(id)})}
+ function join(agent,port,call,probing=new Set()){const b={agent,port,call,probing,temp:new Map(),at:new Map(),looked:0,said:0,sum:0,told:false,ends:new Map()};open.set(port,b);
+  return {seen(id,fresh){b.at.set(id,fresh?now():b.at.get(id)||0);if(fresh)due(b)},activity:(id,e)=>activity(b,id,e),gone(id){b.at.delete(id);b.temp.delete(id)},ready(){due(b)},leave(){clearTimeout(b.timer);if(open.get(port)===b)open.delete(port)},
    // with screen-follow's own pass: runs that ended, and a browser that stayed over the limit is looked at again once a minute
-   async pass(){await ended(b);if(b.at.size>limit&&now()-b.looked>60e3)due(b)}}}
+   async pass(){await ended(b);await leftovers(b);if(b.at.size>limit&&now()-b.looked>60e3)due(b)}}}
  // a run that ended: its extra tabs go; the one it worked in stays when a person may go on in that chat, for a schedule it goes too
  async function ended(b){const dir=dirOf(b.agent),m=(await stat(dir).catch(()=>null))?.mtimeMs;if(!m||m===b.dirAt)return;b.dirAt=m;
   for(const s of await runTabs(b.agent)){const k=s.file+'|'+s.run;
