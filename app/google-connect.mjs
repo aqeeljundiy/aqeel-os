@@ -18,7 +18,7 @@ export const SERVICES={
  drive:{label:'Drive',api:'drive.googleapis.com',apiName:'Google Drive API',scopes:['https://www.googleapis.com/auth/drive']},
  sheets:{label:'Sheets',api:'sheets.googleapis.com',apiName:'Google Sheets API',scopes:['https://www.googleapis.com/auth/spreadsheets']},
  docs:{label:'Docs',api:'docs.googleapis.com',apiName:'Google Docs API',scopes:['https://www.googleapis.com/auth/documents']},
- contacts:{label:'Contacts',api:'people.googleapis.com',apiName:'People API',scopes:['https://www.googleapis.com/auth/contacts.readonly']}};
+ contacts:{label:'Contacts',api:'people.googleapis.com',apiName:'People API',scopes:['https://www.googleapis.com/auth/contacts.readonly','https://www.googleapis.com/auth/contacts']}};
 const ID_SCOPES=['openid','https://www.googleapis.com/auth/userinfo.email'];
 const AUTH='https://accounts.google.com/o/oauth2/v2/auth',TOKEN='https://oauth2.googleapis.com/token';
 const TTL=20*60e3;
