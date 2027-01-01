@@ -173,7 +173,7 @@ if(!DEV&&!TEST)app.setAsDefaultProtocolClient('aqeelos');
 const openLink=u=>{showWin();if(win&&/^aqeelos:\/\/code/i.test(String(u||'')))win.webContents.executeJavaScript("location.hash='#/code/code'").catch(()=>{})};
 app.on('second-instance',(e,argv)=>openLink(argv.find(x=>/^aqeelos:/i.test(x))));app.on('open-url',(e,u)=>{e.preventDefault();openLink(u)});app.on('activate',showWin);
 let tray=null;
-const trayMenu=()=>Menu.buildFromTemplate([{label:'Open '+appName(),click:showWin},{label:'Change aqeelOS address…',click:changeAddress},{type:'separator'},{label:appName()+' '+app.getVersion(),enabled:false},{label:'Check for updates',click:checkNow},{type:'separator'},{label:'Quit '+appName(),click:()=>{app.isQuitting=true;app.quit()}}]);
+const trayMenu=()=>Menu.buildFromTemplate([{label:'Open '+appName(),click:showWin},...(process.platform==='darwin'?[]:[{label:'Change aqeelOS address…',click:changeAddress}]),{type:'separator'},{label:appName()+' '+app.getVersion(),enabled:false},{label:'Check for updates',click:checkNow},{type:'separator'},{label:'Quit '+appName(),click:()=>{app.isQuitting=true;app.quit()}}]);
 function makeTray(){try{tray=new Tray(path.join(BUNDLED,'assets',process.platform==='win32'?'icon.ico':process.platform==='darwin'?'trayTemplate.png':'icon-180.png'));tray.setToolTip(appName());
  tray.setContextMenu(trayMenu());tray.on('click',showWin)}catch(e){console.warn('tray:',e.message)}}
 app.on('before-quit',()=>{app.isQuitting=true;try{server?.kill()}catch{}});
@@ -182,10 +182,10 @@ app.on('window-all-closed',()=>app.quit());
 // ---------- the basics of a desktop app: keyboard shortcuts and a right-click menu ----------
 app.whenReady().then(()=>{
  Menu.setApplicationMenu(Menu.buildFromTemplate([
-  ...(process.platform==='darwin'?[{label:app.name,submenu:[{role:'about'},{label:'Check for updates…',click:()=>checkNow()},{type:'separator'},{label:'Change aqeelOS address…',click:()=>changeAddress()},{type:'separator'},{role:'services'},{type:'separator'},{role:'hide'},{role:'hideOthers'},{role:'unhide'},{type:'separator'},{role:'quit'}]}]
+  ...(process.platform==='darwin'?[{label:app.name,submenu:[{role:'about'},{label:'Check for updates…',click:()=>checkNow()},{type:'separator'},{label:'Change aqeelOS address…',click:()=>changeAddress()},{type:'separator'},{role:'hide'},{role:'hideOthers'},{role:'unhide'},{type:'separator'},{role:'quit'}]}]
    :[{label:'File',submenu:[{label:'Change aqeelOS address…',click:()=>changeAddress()},{label:'Check for updates…',click:()=>checkNow()},{type:'separator'},{label:'Quit',click:()=>{app.isQuitting=true;app.quit()}}]}]),
   {label:'Edit',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'pasteAndMatchStyle'},{role:'selectAll'}]},
-  {label:'View',submenu:[{role:'reload'},{role:'forceReload'},{type:'separator'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'},{role:'toggleDevTools'}]},
+  {label:'View',submenu:[{role:'reload'},...(process.platform==='darwin'?[]:[{role:'forceReload'}]),{type:'separator'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'},...(process.platform==='darwin'?[]:[{role:'toggleDevTools'}])]},
   {role:'windowMenu'}]));
  const menuFor=(wc,p,inTab)=>{const items=[];
   if(p.linkURL&&/^https?:\/\//i.test(p.linkURL)){items.push({label:'Open link in your browser',click:()=>shell.openExternal(p.linkURL)},{label:'Copy link',click:()=>require('electron').clipboard.writeText(p.linkURL)},{type:'separator'})}
