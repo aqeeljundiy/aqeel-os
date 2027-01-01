@@ -150,7 +150,7 @@ function overview(A, data, slot, desktop, folded) {
   const waiting = ['—', ''];
   const unknown = desktop && A.agents.some(a => !(a in st));
   const PARTS = [
-    ['running', 'users', 'Agents running', pending('st') ? waiting : unknown ? ['Could not check the agents', ''] : [`${words(on)} of ${words(A.agents.length).toLowerCase()} engines run${on === 1 ? 's' : ''}`, n ? tag(`${n} need${n > 1 ? '' : 's'} you`, 'cau') : tag('All fine', 'pos')]],
+    ['running', 'users', 'Agents running', pending('st') ? waiting : unknown ? ['Could not check the agents', ''] : [A.agents.length === 1 ? (on ? 'Engine running' : 'Engine not running') : `${on} of ${A.agents.length} engines running`, n ? tag(`${n} need${n > 1 ? '' : 's'} you`, 'cau') : tag('All fine', 'pos')]],
     ['updates', 'refresh', 'Updates', pending('eu', 'chk') ? waiting : upd],
     ['backups', 'folder', 'Backups', pending('bk') ? waiting : bkp],
     ['maintenance', 'settings', 'Maintenance', pending('cron', 'hooks', 'au') ? waiting : mnt],

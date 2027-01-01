@@ -61,3 +61,11 @@ test('the desktop status row stays above the links and a missing job list is not
   assert.match(fields.needs, /Schedules are unavailable/);
   assert.doesNotMatch(fields.needs, /0 enabled/);
 });
+
+test('one agent has a singular offline state, not an empty count', async t => {
+  const { downTitle } = await import('../app/v3/pages/box-needs.js');
+  assert.deepEqual(downTitle({ agents: ['default'] }, 1, 0), ['The agent is down']);
+  const { fields, pending, finish } = fixture(t);
+  pending.get('/status').resolve({ gateway_running: false });
+  await finish(); assert.equal(fields.running, 'Engine not running');
+});

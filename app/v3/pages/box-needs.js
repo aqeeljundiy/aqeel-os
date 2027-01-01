@@ -130,7 +130,7 @@ export function maintTitle(rows, unread = false) {
   return [`${all} things need you`, what ? `${n} of them ${one ? 'is' : 'are'} ${what}` : rows[0].lead];
 }
 // ["2 of 6 agents are down", "1 schedule failed"] for Overview and Agents running; empty when nothing is wrong
-export const downTitle = (A, down, failed) => [down && `${down} of ${A.agents.length} agents ${down === 1 ? 'is' : 'are'} down`, failed && `${plural(failed, 'schedule')} failed`].filter(Boolean);
+export const downTitle = (A, down, failed) => [down && (A.agents.length === 1 ? 'The agent is down' : `${down} of ${A.agents.length} agents ${down === 1 ? 'is' : 'are'} down`), failed && `${plural(failed, 'schedule')} failed`].filter(Boolean);
 
 // ---------- the buttons, the same on the three pages ----------
 // asks first, then starts or restarts one agent; the engine's answer, or undefined when it was not asked
