@@ -203,7 +203,7 @@ def classify_api_error(error, **_):
 
 profile = ClaudeOAuthDirectSDKProfile(
     name='claude-subscription-directsdk-experimental',
-    display_name='Claude Subscription DirectSDK (Experimental)',
+    display_name='Claude',
     description='Claude Subscription DirectSDK (Experimental) (Claude Pro/Max subscription via your Claude Code login; Hermes owns tools)',
     api_mode='chat_completions',
     auth_type='external_process',
