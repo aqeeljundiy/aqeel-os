@@ -38,6 +38,9 @@ function smallAt(size){const d=size<24?1:2,p=d+1,area=3*p-1,gap=size<24?1:size<3
  return (u,v)=>{const t=ground(u,v);if(!t)return null;const x=u/64*size,y=v/64*size,c=(x-dx)/p,w=(y-dy)/p,i=Math.floor(c),j=Math.floor(w);
   const dot=i>=0&&i<3&&j>=0&&j<3&&(i<2||j===1)&&(c-i)*p<d&&(w-j)*p<d,ax=(x-left)/k;
   return dot||(ax<=tip&&onMark(ax,50+(y-mid)/k))?[...WHITE,255]:t}}
+// the Mac's menu bar (1 Jan 2027: it got icon-180.png, which macOS drew 180 points wide, a cropped navy block). 18 points, the mark alone in black on
+// transparent: a "template" image, which macOS colours itself for a light or dark bar. Electron knows it by its name: it ends in Template, and the sharp one adds @2x.
+function menuBarAt(size){const at=smallAt(size);return (u,v)=>{const c=at(u,v);return c&&c[0]===255?[0,0,0,255]:null}}
 // margin 4: room round the tile, so it sits like other apps' icons in the Mac's Dock; Windows and browsers draw their icons edge to edge
 const draw=(size,margin=4)=>png(size,size<=32?smallAt(size):tileAt(margin,look(size)));
 // the mark alone, white on transparent, filling the square (assets/aqeelos-mark-render.png: what the web app's home-screen icons are drawn from)
@@ -64,6 +67,7 @@ for(const d of [dir,path.join(top,'assets')]){
  for(const [size,b] of big)writeFileSync(path.join(d,`icon-${size}.png`),b);
  writeFileSync(path.join(d,'aqeelos-mark.svg'),svg('#0b1633','#fff'));
  writeFileSync(path.join(d,'aqeelos-mark-light.svg'),svg('#edeef2','#0b1633'))}
+for(const [size,scale] of [[18,''],[36,'@2x']])writeFileSync(path.join(dir,`trayTemplate${scale}.png`),png(size,menuBarAt(size)));
 writeFileSync(path.join(dir,'icon.ico'),ico([16,20,24,32,40,48,64,128,256]));
 writeFileSync(path.join(top,'assets','aqeelos-mark-render.png'),drawMark(2048));
 for(const size of [16,32,48,128])writeFileSync(path.join(top,'extension',`icon-${size}.png`),draw(size,size>48?4:0));

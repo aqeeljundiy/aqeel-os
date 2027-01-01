@@ -96,5 +96,5 @@ aqeelOS works fine for testing.
 
 ## New icons
 
-`node scripts/make-icons.mjs` draws `assets/icon-180.png`, `assets/icon-512.png` and `assets/icon.ico` from the
+`node scripts/make-icons.mjs` draws `assets/icon-180.png`, `assets/icon-512.png`, `assets/trayTemplate*.png` (the Mac menu bar) and `assets/icon.ico` from the
 mark the app itself shows (`MARK` in `app/v3/icons.js`). Swap them for your own files if you like; keep the names.
