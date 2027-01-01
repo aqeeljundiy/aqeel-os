@@ -69,9 +69,31 @@ export const schedTabs = (A, on) => { const b = A.href('automations', 'schedules
 export const schedButtons = (A, canMake, list = true) => (A.isAdmin() ? btn('Run Rules', { kind: 'ghost', href: A.href('automations', 'schedules', 'rules') }) + (list ? btn('New Folder', { icon: 'folder', act: 'folder' }) : '') : '') + (canMake ? btn('New Schedule', { icon: 'plus', href: A.href('automations', 'schedules', 'new'), attrs: 'data-main data-keep-ph' }) : '');
 export const summaryOf = (j, info) => info.meta?.[key(j)]?.summary || '';
 
+const tableStart = '<div class="tbl-wrap"><table class="tbl au-st"><thead><tr><th class="c-sw" aria-label="On"></th><th class="c-name">Schedule</th><th class="c-when">When</th><th class="c-to">Sends to</th><th class="c-next">Next and last run</th><th class="c-model">Model</th><th class="c-cost">This month</th><th class="c-more" aria-label="More"></th></tr></thead>';
+// The desktop can show real navigation immediately. Until relays and folders arrive, show only
+// fields owned by the jobs endpoint. In particular "local" may actually send through another agent.
+function pendingList(A, el) {
+  el.innerHTML = head('Schedules', '<span role="status">Total — · Paused — · Failed —</span>')
+    + schedTabs(A, 'list') + `<div class="card au-st-card" aria-busy="true">${tableStart}<tbody></tbody></table></div></div>`;
+}
+function previewJobs(A, el, jobs) {
+  const failed = jobs.filter(failedNow).length;
+  el.querySelector('.head [role=status]').textContent = `Total ${jobs.length} · Paused ${jobs.filter(j => !isOn(j)).length} · Failed ${failed}`;
+  A.setPageCount('automations', 'schedules', failed);
+  el.querySelector('tbody').innerHTML = jobs.map(j => `<tr><td class="c-sw"></td>
+    <td class="c-name"><span class="two"><span>${esc(alone(stripB(j.name) || 'Untitled schedule'))}</span><small>${esc(A.agentName(prof(j)))}</small></span></td>
+    <td class="c-when">${esc(human(j))}</td><td class="c-to">—</td>
+    <td class="c-next">${!isOn(j) ? 'Paused' : j.state === 'running' ? 'Running now' : j.next_run_at ? esc(dayWord(j.next_run_at, true)) : '—'}</td>
+    <td class="c-model">${esc(modelLabel(j.model) || '—')}</td><td class="c-cost">—</td><td class="c-more"></td></tr>`).join('');
+}
+
 export async function render(A, r, el) {
-  const stop = V.start();
-  await A.css('automations');
+  const stop = V.start(), signal = V.sig.signal, person = A.me;
+  const current = () => !signal.aborted && r.alive() && A.me === person;
+  const instant = globalThis.aqDesktop && !r.arg.length;
+  const css = A.css('automations');
+  if (!instant) await css;
+  if (!current()) return;
   if (r.arg.length) return (await import('./automations-sched.js')).route(A, r, el);
   const admin = A.isAdmin();
   const canMake = admin || A.agents.some(a => A.mayEdit(a, 'schedules'));
@@ -80,13 +102,24 @@ export async function render(A, r, el) {
   // the agent filter says what is on screen: "Showing all agents", or the agent's name
   const whoWord = () => (who ? A.agentName(who) : A.phone() ? 'All agents' : 'Showing all agents');
   const filters = fltBtn('who', 'users', '', whoWord()) + fltBtn('sort', 'sort', 'Sort', 'Next run');
-  const phTools = tools(A, el, { search: 'Find a schedule', filters,
+  const listTools = () => tools(A, el, { search: 'Find a schedule', filters,
     buttons: schedButtons(A, canMake) });
-  el.innerHTML = skHead() + `<div class="card au-sk">${Array.from({ length: 6 }, () => `<div class="au-sk-row">${sk(4, 20)}${sk(40)}${sk(14)}${sk(14)}${sk(12)}</div>`).join('')}</div>`;
-  const [jobsJ, relays, info] = await Promise.all([A.h('/cron/jobs', 'default', { q: { profile: 'all' } }), relaysOf(A), A.ui('/schedules/info').catch(() => ({ meta: {}, runs: {}, names: {}, folders: [], order: [], colors: {}, folds: {}, partial: true }))]);
-  if (!r.alive()) return;
-  const mineOf = x => arr(x, 'jobs').filter(j => admin || A.agents.includes(prof(j))).map(j => withRelay(j, relays));
+  if (instant) {
+    A.bar(schedButtons(A, canMake, false));
+    pendingList(A, el);
+  }
+  let phTools = instant ? '' : listTools();
+  if (!instant) el.innerHTML = skHead() + `<div class="card au-sk">${Array.from({ length: 6 }, () => `<div class="au-sk-row">${sk(4, 20)}${sk(40)}${sk(14)}${sk(14)}${sk(12)}</div>`).join('')}</div>`;
+  const visible = x => arr(x, 'jobs').filter(j => admin || A.agents.includes(prof(j)));
+  const read = A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).then(x => {
+    if (instant && current() && el.querySelector('.head [role=status]')) previewJobs(A, el, visible(x));
+    return x;
+  });
+  const [jobsJ, relays, info] = await Promise.all([read, relaysOf(A), A.ui('/schedules/info').catch(() => ({ meta: {}, runs: {}, names: {}, folders: [], order: [], colors: {}, folds: {}, partial: true })), css]);
+  if (!current()) return;
+  const mineOf = x => visible(x).map(j => withRelay(j, relays));
   let jobs = mineOf(jobsJ);
+  if (instant && jobs.length) phTools = listTools();
   const colors = info.colors || {}, folds = info.folds || {};
   const cost = j => monthRuns(info, j).reduce((s, x) => s + (+x.cost || 0), 0);
   const agentModel = a => (A.profiles || []).find(p => p.name === a)?.model;
@@ -127,9 +160,9 @@ export async function render(A, r, el) {
   };
   page();
   let own = null; const leave = () => { own?.leave(); stop(); };
-  import('./code-parts.js').then(m => { if (r.alive()) (own = m.schedulesPart(A, r, el, { day: dayWord })).place(); }).catch(() => {});
+  import('./code-parts.js').then(m => { if (current()) (own = m.schedulesPart(A, r, el, { day: dayWord })).place(); }).catch(() => {});
   const setN = () => A.setPageCount('automations', 'schedules', jobs.filter(failedNow).length);
-  setN();
+  if (!instant) setN();
   const box = el.querySelector('#sc');
 
   const row = j => {
@@ -163,7 +196,7 @@ export async function render(A, r, el) {
     for (const j of list) (groups[folderOf(j, info)] ??= []).push(j);
     const named = [...new Set([...(info.order || []), ...(info.folders || []), ...Object.keys(groups).filter(f => f !== 'General').sort()])].filter(f => f !== 'General' && (groups[f] || (!q && !who)));
     const order = [...named, ...(groups.General ? ['General'] : [])];
-    box.innerHTML = `<div class="tbl-wrap"><table class="tbl au-st"><thead><tr><th class="c-sw" aria-label="On"></th><th class="c-name">Schedule</th><th class="c-when">When</th><th class="c-to">Sends to</th><th class="c-next">Next and last run</th><th class="c-model">Model</th><th class="c-cost">This month</th><th class="c-more" aria-label="More"></th></tr></thead>
+    box.innerHTML = `${tableStart}
       ${order.map(f => {
         const l = groups[f] || [], shut = !q && (f === 'General' ? folds[f] === true : folds[f] === true || (folds[f] !== false && order.length > 1 && !l.some(failedNow)));
         const c = l.reduce((s, j) => s + cost(j), 0), tone = colors[f] || '';
@@ -176,7 +209,7 @@ export async function render(A, r, el) {
   draw();
 
   const jobOf = k => jobs.find(j => key(j) === k);
-  const reload = () => render(A, r, el);
+  const reload = () => current() && render(A, r, el);
   const folders = () => [...new Set([...(info.folders || []), ...jobs.map(j => folderOf(j, info))])].filter(f => f !== 'General').sort();
   const setFolder = async (j, f) => { if (await A.act(null, () => A.ui('/schedules/meta', { method: 'PUT', body: { profile: prof(j), id: j.id, folder: f } }), f === 'General' ? 'Taken out of its folder' : `Moved to ${f}`) !== undefined) reload(); };
   const newFolder = async j => {
@@ -239,9 +272,10 @@ export async function render(A, r, el) {
   const need = el.querySelector('#s-need');
   need.addEventListener('click', e => { const b = e.target.closest('[data-act="nd-run"]'); if (b) runAgain(A, b).then(v => v !== undefined && setTimeout(fresh, 1500)); const x = e.target.closest('[data-act="restart"]'); if (x) restartAgents(A); });
   // while something runs the list, the card on top, the heading and the menu count follow it together
-  async function fresh() { const n = await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null); if (!n || !r.alive()) return; jobs = mineOf(n); draw(); need.innerHTML = needRows(); setHead(el, ...headline()); setN(); }
+  async function fresh() { if (!current()) return; const n = await A.h('/cron/jobs', 'default', { q: { profile: 'all' } }).catch(() => null); if (!n || !current()) return; jobs = mineOf(n); draw(); need.innerHTML = needRows(); setHead(el, ...headline()); setN(); }
   const tick = setInterval(() => { if (document.visibilityState === 'visible' && jobs.some(j => j.state === 'running')) fresh(); }, 10000);
-  return () => { clearInterval(tick); leave(); };
+  signal.addEventListener('abort', () => clearInterval(tick), { once: true });
+  return leave;
 }
 
 export const runNow = (A, j) => A.act(null, () => A.h(`/cron/jobs/${encodeURIComponent(j.id)}/trigger`, prof(j), { body: {} }), `${stripB(j.name)} started. The result goes where it sends to.`);

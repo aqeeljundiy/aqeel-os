@@ -40,3 +40,20 @@ export function steadyNav(nav, draw) {
   const go = id => { if (id !== now) { if (now && !shut && inside()) stay.add(now); now = id; shut = false; stay.delete(id); } if (!inside() && !t) stay.clear(); paint(); };
   return Object.assign(go, { toggle: () => { shut = !shut; paint(); } });
 }
+
+// Keep the label, icon, keyboard focus and pointer target alive as each background check finishes.
+export function refreshBadges(nav, tabs, key, count, entries, more) {
+  const update = (el, cls, value) => {
+    const old = el.querySelector('.' + cls);
+    if (!value?.n) { old?.remove(); return; }
+    const badge = old || document.createElement('span');
+    badge.className = cls + (cls === 'count' && value.hot ? ' hot' : '');
+    if (badge.textContent !== String(value.n)) badge.textContent = value.n;
+    if (!old) el.insertBefore(badge, el.querySelector('.nav-chev'));
+  };
+  for (const a of nav.querySelectorAll('a[data-k]')) if (a.dataset.k === key) {
+    update(a, 'count', count);
+    if (!key.includes('/')) { if (count) a.dataset.count = count.n; else delete a.dataset.count; }
+  }
+  for (const a of tabs.querySelectorAll('.tab')) update(a, 'tab-n', a.id === 'more' ? { n: more } : entries.find(t => t.k === a.dataset.k)?.n);
+}

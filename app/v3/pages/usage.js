@@ -27,14 +27,22 @@ export async function render(A, r, el) {
   const bh = el;
   bh.addEventListener('click', e => {
     const b = e.target.closest('#u-tools .seg [data-v]'); if (b) { const s = b.closest('.seg').dataset.seg || b.closest('.seg').getAttribute('aria-label');
-      if (/cur/i.test(s)) setCur(b.dataset.v); else { days = +b.dataset.v; localStorage.setItem('aq3-usage-days', days); }
+      if (/cur/i.test(s)) {
+        if (cur() === b.dataset.v) return;
+        setCur(b.dataset.v);
+        b.closest('.seg').querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-selected', x === b));
+        if (ready) draw(); // a pending ledger will use the newly selected currency when it arrives
+        return;
+      }
+      if (days === +b.dataset.v) return;
+      days = +b.dataset.v; localStorage.setItem('aq3-usage-days', days);
       b.closest('.seg').querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-selected', x === b)); load(); }
     if (e.target.closest('#u-re')) { own?.load(); load(); }
   });
   // the part of the person's own computers stands under the page once the page is drawn, and never holds it up
-  let own = null, drawn = false; const putOwn = () => { drawn = true; own?.place(days); };
+  let own = null, drawn = false, ready = false; const putOwn = () => { drawn = true; own?.place(days); };
   import('./code-usage.js').then(m => { if (!r.alive()) return; own = m.usagePart(A, r, el); if (drawn) putOwn(); }).catch(() => {});
-  const loading = () => { drawn = false; el.innerHTML = skHead() + tools() + `<div class="stack"><section class="card"><div class="card-head"><h3>Cost per day, by agent</h3></div><div class="card-body">${sk(100, 200)}</div></section><section class="card"><div class="card-head"><h3>What it cost</h3></div><div class="card-body">${sk(80)}${sk(60)}${sk(70)}</div></section></div><p class="sk-note" data-loading>Reading the usage ledger</p>`; };
+  const loading = () => { ready = drawn = false; el.innerHTML = skHead() + tools() + `<div class="stack"><section class="card"><div class="card-head"><h3>Cost per day, by agent</h3></div><div class="card-body">${sk(100, 200)}</div></section><section class="card"><div class="card-head"><h3>What it cost</h3></div><div class="card-body">${sk(80)}${sk(60)}${sk(70)}</div></section></div><p class="sk-note" data-loading>Reading the usage ledger</p>`; };
   let L, P, U, S, M, J = [], top = [], per = {}, turn = 0, talk = null, C = null, cFor = 0;
   const load = async () => {
     // only the newest load draws: a slow answer for 7 days never lands on the 30 days picked after it
@@ -60,6 +68,7 @@ export async function render(A, r, el) {
   // Code is counted elsewhere and comes in under the page, once per choice of days
   const askCode = async () => { const d = cFor = days; C = null; const v = await A.ui('/code/usage', { q: { days: d } }).catch(() => null); if (!r.alive() || cFor !== d) return; C = codeUse(A, v); if (C && !el.querySelector('#u-code')) el.querySelector('.sy-folds')?.insertAdjacentHTML('beforeend', foldOf('Code', ...C, { id: 'u-code' })); };
   const draw = () => {
+    ready = true;
     if (cFor !== days) askCode();
     // the ledger counts today as well: a 7-day chart shows exactly the last 7 days
     if ((L.days || []).length > days) L.days = L.days.slice(-days);
