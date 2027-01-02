@@ -179,12 +179,21 @@ const STEP = {
   todo: ['Updated its checklist', 'check'], todo_list: ['Updated its checklist', 'check'], todo_write: ['Updated its checklist', 'check'],
   send_message: ['Sent a message', 'send'], ask_secret: ['Asked for a secret', 'key'], vision_analyze: ['Looked at a picture', 'image'], image_generate: ['Made a picture', 'image'],
   delegate_task: ['Handed part of it to another agent', 'users'], clarify: ['Asked you a question', 'chat'], cronjob: ['Changed a schedule', 'calendar'],
+  tool_search: ['Looked for a tool', 'search'], tool_describe: ['Read how a tool works', 'note'], tool_call: ['Used a tool', 'bolt'],
+};
+// aqeelOS's own tools: one of these, else the tool's own name in plain words
+const OWN = {
+  flows: ['Worked on a flow', 'bolt'], past_chats: ['Searched past chats', 'chat'], ask_owner: ['Asked you a question', 'chat'], request_access: ['Asked for access', 'key'],
+  ask_secret: ['Asked for a secret', 'key'], request_secret_link: ['Asked for a secret', 'key'], type_secret: ['Typed a secret', 'key'], send_to_person: ['Sent a message', 'send'],
+  whatsapp_reply: ['Answered on WhatsApp', 'send'], whatsapp_draft: ['Wrote a WhatsApp draft', 'note'], open_in_code: ['Opened it in Code', 'terminal'], my_schedules: ['Checked its schedules', 'calendar'],
+  organize_schedule: ['Changed a schedule', 'calendar'], computer_browser: ['Used the browser', 'globe'], choose_browser: ['Chose a browser', 'globe'], name_thing: ['Gave it a name', 'note'],
 };
 const APPS = { gmail: ['Searched Gmail', 'mail'], google_sheets: ['Read a Google Sheet', 'doc'], sheets: ['Read a Google Sheet', 'doc'], drive: ['Opened Google Drive', 'doc'], calendar: ['Checked the calendar', 'calendar'], slack: ['Used Slack', 'slack'] };
 export function stepInfo(tool) {
   const t = String(tool || '');
   if (STEP[t]) return { name: STEP[t][0], ic: STEP[t][1] };
   if (/^browser_/.test(t)) return { name: 'Used the browser', ic: 'globe' };
+  const own = /^mcp__?aqeelos[_-]notify__?(\w+)$/.exec(t)?.[1]; if (own) return { name: OWN[own]?.[0] || alone(own.replace(/_+/g, ' ').replace(/^./, c => c.toUpperCase())), ic: OWN[own]?.[1] || 'bolt' };
   for (const [key, v] of Object.entries(APPS)) if (t.toLowerCase().includes(key)) return { name: v[0], ic: v[1] };
   const m = /^mcp__?([^_]+(?:_[^_]+)*?)__/.exec(t) || /^mcp_([a-z]+)/.exec(t);
   if (m) { const k = m[1].replace(/^aqeelos[_-]?/, '').toLowerCase(); for (const [key, v] of Object.entries(APPS)) if (k.includes(key)) return { name: v[0], ic: v[1] }; return { name: alone('Used ' + (k.replace(/[_-]+/g, ' ') || 'an app')), ic: 'bolt' }; }

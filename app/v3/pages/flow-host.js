@@ -6,7 +6,8 @@
 //   flowCards(A, o)      the card and the questions under an answer, always with the flow as it is now
 const TOOL = /(^|_)flows$/, ID = /\bfl_\w+/, ABOUT = /^flows for (.+) \((fl_\w+)\)$/;
 const MAKES = ['draft', 'change', 'test'];
-export const flowsOf = steps => [...new Set((steps || []).filter(s => TOOL.test(s.tool || '') && s.done && !s.failed && !s.slip && MAKES.includes(s.args?.action)).map(s => ID.exec(String(s.out || ''))?.[0]).filter(Boolean))];
+export const flowStep = s => TOOL.test(s?.tool || '') && MAKES.includes(s.args?.action);
+export const flowsOf = steps => [...new Set((steps || []).filter(s => flowStep(s) && s.done && !s.failed && !s.slip).map(s => ID.exec(String(s.out || ''))?.[0]).filter(Boolean))];
 // A draft the tool refused and the agent then put right is a try of its own, not a failure for you to read about.
 // While the agent works (live) nothing is called failed, afterwards only what it never got right.
 export function mend(steps, live) {
