@@ -13,7 +13,7 @@ import { steadyNav, refreshBadges, sidebarLayout } from './nav.js';
 import { icon, mark } from './icons.js';
 import { NAME, startBrand } from './brand.js';
 import { keyNames, esc, initials, toneOf } from './fmt.js';
-import { menuKeys, takeEnter, wireSort, avatar, empty, failBox } from './ui.js';
+import { menuKeys, takeEnter, wireSort, avatar, empty, failBox, preMark } from './ui.js';
 // The authenticated frame and the sign-in forms are mutually exclusive at startup.
 const searchPlaces = () => import('./frame.js').then(m => m.searchPlaces());
 
@@ -607,6 +607,28 @@ const freshPage = old => { const p = blankPage.cloneNode(false); old.replaceWith
 // Only the rights check gates the cold menu. Keep the latest route while the agent list arrives.
 // Account and search actions require the frame and its agent list.
 let opening = false;
+// Chat and Code draw their whole page themselves, once their files are here. Until then it says what is coming; the words fade
+// in after 240 ms, so a quick page never shows them. Code stood white for five seconds on a slow line (owner's box, 2 Jan 2027).
+const ownPage = r => r.sec.id === 'chat' || r.key === 'code/build';
+const sayWait = (page, r) => {
+  page.innerHTML = `<div class="pg-pre" role="status" style="top:0"><div class="pg-pre-in">${preMark(56)}<span class="pg-pre-t">Loading ${esc(r.sec.label)}</span></div></div>`;
+};
+// The files of Chat, Code, Agents and Flows come by themselves once the first page stands, a few at a time and behind everything
+// you ask for. Opening one of them later waits for its data only. Phones and lines that save data read them on the press.
+let restRead = false;
+function readRest() {
+  const line = navigator.connection;
+  if (restRead || phone() || line?.saveData || /2g/.test(line?.effectiveType || '')) return;
+  restRead = true;
+  const rest = [...($('#landing')?.content.children || [])].map(l => l.cloneNode());
+  const next = () => {
+    const l = rest.shift();
+    if (!l) return;
+    l.fetchPriority = 'low'; l.onload = l.onerror = next; document.head.append(l);
+  };
+  const idle = window.requestIdleCallback || (f => setTimeout(f, 300));
+  setTimeout(() => idle(() => { for (let i = 0; i < 4; i++) next(); }), 2500);
+}
 function openMenu() {
   closeSheets(false);
   const r = cur.r = route(), def = r.page || r.sec;
@@ -615,6 +637,7 @@ function openMenu() {
     $('#page').dataset.destination = def.label;
     desktopStyle(r.key);
     def.mod().catch(() => {});
+    if (ownPage(r)) sayWait($('#page'), r); else $('#page').innerHTML = '';
   }
   else delete $('#page').dataset.destination;
 }
@@ -643,11 +666,13 @@ async function render() {
   placeTabPill();
   A.noTabs(false);
   let page = $('#page');
+  const said = !!page.querySelector(':scope > .pg-pre');   // it says already what is coming: no second fade
   // round 11 (owner, 22 Dec 2026: "Why is the margin and padding for both pages different?"): the old page keeps its own
   // layout, top bar and title until the moment it is cleared, so the chat list is never seen inside another page's edges
   const swapNow = () => {
     if (!r.alive()) return;
     page = freshPage(page);
+    if (ownPage(r) && !chatHop) { sayWait(page, r); if (said) page.firstChild.style.animation = 'none'; }
     if (changeColumns) drawNav(r);
     document.documentElement.classList.toggle('full', r.sec.id === 'chat' || r.sec.id === 'help' || wide(r));
     if (!chatHop) { A.bar(''); A.crumb(); }
@@ -688,7 +713,7 @@ async function render() {
     catch (e) { if (r.alive() && e.status !== 401) { console.error(e); clearWork(); page.innerHTML = failHtml(def.label.toLowerCase(), e); } }
     finally { loader.done(); }
   };
-  if (early) return draw();
+  if (early) return draw().then(readRest);
   const calm = !window.aqDesktop && cur.soft && document.visibilityState === 'visible' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   const soft = calm && hopDir && document.startViewTransition;
   // round 13 (owner, 22 Dec 2026: the fade between pages "is kind of buggy"; the line "crosses the sidebar"): the old page
@@ -702,7 +727,7 @@ async function render() {
   else { page.innerHTML = ''; swapNow(); }
   scrollTo(0, 0);
   pageStart(A, location.hash || '#/', page, def.label, held);
-  draw();
+  draw().then(readRest);
 }
 // what you opened last, on this device and forgotten on sign out: the search window starts with it (23 Dec 2026)
 function remember(r) {

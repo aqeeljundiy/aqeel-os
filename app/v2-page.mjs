@@ -48,8 +48,12 @@ function preload(signedIn){
  let html=[...shared].map(f=>link(f)).join('\n');
  if(!signedIn)return html;
  const pages=new Map();
- for(const page of ['chat','code','agents']){
+ for(const page of ['chat','code','agents','flows']){
   const entry='pages/'+page+'.js',files=v3Modules(entry);
+  // the Flows page is drawn by files its host asks for on the way (flow-host.js)
+  if(page==='flows'){const host=read('pages/flow-host.js');
+   for(const m of host.matchAll(/import\('\.\/([\w-]+\.js)'\)/g))files.push(...v3Modules('pages/'+m[1]));
+   for(const m of host.matchAll(/A\.css\('\.\.\/([\w-]+)'\)/g))files.push(m[1]+'.css')}
   // A page starts its own sheets. Sheets used only by a dialog in one of its imports stay on demand.
   for(const m of read(entry).matchAll(/(?:A\.css\(\s*|cssReady\(A,\s*)['"]([\w-]+)['"]/g))files.push('pages/'+m[1]+'.css');
   for(const f of new Set(files))if(!shared.has(f))pages.set(f,[...pages.get(f)||[],page]);
