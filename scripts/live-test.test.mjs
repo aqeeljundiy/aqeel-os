@@ -1,7 +1,7 @@
 // The real-life test after every deploy (scripts/live-test.mjs): its decisions, without a box.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ownServers,mustList,overdue,replied,answered,summary,heard,sawRed,startFault,warnings,withRetry,waitGate,chatChanges} from './live-test.mjs';
+import {ownServers,mustList,overdue,replied,answered,summary,heard,sawRed,startFault,warnings,withRetry,waitGate,stillStarting,whenReady,chatChanges} from './live-test.mjs';
 
 test('only the agent’s own local aqeelOS tool servers are checked',()=>{
  assert.deepEqual(ownServers({mcp_servers:{'aqeelos-notify':{url:'http://127.0.0.1:4400/mcp/notify/a/x'},'aqeelos-self':{url:'http://127.0.0.1:4400/mcp/self/a/y'},'aqeelos-off':{url:'http://127.0.0.1:4400/x',enabled:false},
@@ -113,4 +113,18 @@ test('changing a chat: imported, renamed, deleted; a refusal names the step, tak
   e = engine('gate PATCH'); const r = await chatChanges(e.ask, 'aq-livetest', 'made-up'); assert.match(r.why, /at rename: 409/); assert.equal(e.log.at(-1), 'gate DELETE /p/aq-livetest/api/sessions/made-up');
   assert.equal(summary([{ name: 'chats', ...r }]).ok, true); assert.equal(warnings([{ name: 'chats', ...r }]).length, 1);
   e = engine('dash POST /api/sessions/import'); assert.match((await chatChanges(e.ask, 'aq-livetest', 'x')).why, /at import/); assert.ok(!e.log.some(k => k.startsWith('gate')), 'nothing to take away');
+});
+
+test('an engine that listens but is still starting is asked again; one that never gets ready fails', async () => {
+  const draining = '{"error": {"message": "runtime_draining", "type": "invalid_request_error"}}';
+  assert.equal(stillStarting(503, draining), true); assert.equal(stillStarting(503, 'the profile is still starting'), true);
+  assert.equal(stillStarting(500, draining), false); assert.equal(stillStarting(503, 'engine is restarting'), false); assert.equal(stillStarting(200), false);
+  let t = 0, asked = 0; const clock = { now: () => t, pause: async ms => { t += ms; } };
+  const ready = await whenReady(async () => { asked++; return t < 200e3 ? { ok: false, status: 503, text: draining } : { ok: true, status: 200, text: 'hello' }; }, clock);
+  assert.equal(ready.text, 'hello'); assert.equal(asked, 21);
+  t = 0; const never = await whenReady(async () => ({ ok: false, status: 503, text: draining }), clock);
+  assert.equal(never.status, 503); assert.ok(t >= 300e3 && t < 320e3); assert.equal(startFault(never.status, never.text), 'fail');
+  t = 0; assert.equal((await whenReady(async () => ({ ok: false, status: 0, text: 'fetch failed' }), clock)).status, 0); assert.equal(t, 0, 'no answer at all is not waited for here');
+  const src = (await import('node:fs')).readFileSync(new URL('./live-test.mjs', import.meta.url), 'utf8');
+  for (const path of ['/api/sessions', '/v1/chat/completions']) assert.ok(src.includes("ready(()=>said(fetch(GATE+'/p/'+TEST_AGENT+'" + path + "'"), path);
 });
