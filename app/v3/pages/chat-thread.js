@@ -118,19 +118,24 @@ function readTodos(ai, args, result) {
 }
 // The engine does not send what a step gave back while it works. The saved chat has it, and the card of a flow needs it.
 // A saved step belongs to one step only, and every step takes its own, also one that has its answer already: the same test run
-// twice gives two answers. One saved with other words is taken by its place, and only when the chat holds all of that tool.
+// twice gives two answers. One saved with other words is taken by its place, and only when the chat holds the whole turn.
 export function fillSteps(steps, items) {
-  const saved = items.slice(items.findLastIndex(x => x.k === 'u' && !x.steer) + 1).flatMap(x => x.steps || []), free = new Set(saved), own = new Map();
+  const from = items.findLastIndex(x => x.k === 'u' && !x.steer), saved = items.slice(from + 1).flatMap(x => x.steps || []), free = new Set(saved), own = new Map();
   const take = (s, x) => { if (x && free.delete(x)) own.set(s, x); }, same = s => s.tool + JSON.stringify(s.args), of = (l, s) => l.filter(x => x.tool === s.tool);
   for (const s of steps) take(s, [...free].find(x => same(x) === same(s)));
-  for (const s of steps) if (!own.has(s) && of(steps, s).length === of(saved, s).length) take(s, of(saved, s)[of(steps, s).indexOf(s)]);
+  if (from >= 0) for (const s of steps) if (!own.has(s) && of(steps, s).length === of(saved, s).length) take(s, of(saved, s)[of(steps, s).indexOf(s)]);
   return steps.filter(s => {
     const { out, failed, slip } = own.get(s) || {};
     return s.done && s.out == null && out != null && Object.assign(s, { out, failed, slip });
   });
 }
-// the last words a person said, to know whether the saved chat has this turn yet
-const askedIn = l => l.findLast(x => x.k === 'u' && !x.steer)?.text?.trim();
+const saidIn = l => l.filter(x => x.k === 'u' && !x.steer).map(x => String(x.text || '').trim());
+const askedIn = l => saidIn(l).at(-1);
+// Does the saved chat have this turn yet? "Yes" twice is two turns. A long turn can reach back further than what was read.
+export function sameTurn(saved, here) {
+  const [a, b] = [saidIn(saved), saidIn(here)], n = l => l.length - 1 - l.findLastIndex(x => x !== l.at(-1));
+  return !a.length || a.at(-1) === b.at(-1) && n(a) >= n(b);
+}
 const progressOf = ai => { const l = (ai?.todos || []).filter(x => x.status !== 'cancelled'); if (!l.length) return null; return { done: l.filter(x => x.status === 'completed').length, total: l.length, waiting: l.filter(x => x.status === 'pending').length, now: l.find(x => x.status === 'in_progress')?.text || '', items: l }; };
 const modelLabel = id => id ? modelName(String(id).split('/').pop()) : '';
 
@@ -888,7 +893,7 @@ export function openChat(A, r, host, ctx) {
     try {
       const j = await A.h(`/sessions/${encodeURIComponent(sid)}/messages`, agent, { q: { limit: Math.min(150, 2 * steps.length + 20), order: 'latest' } });
       if (away()) return;
-      const history = toItems(j.messages || [], ctx.row); if (askedIn(history) !== askedIn(C.items)) return;   // this turn is not saved yet
+      const history = toItems(j.messages || [], ctx.row); if (!sameTurn(history, C.items)) return;
       const filled = fillSteps(steps, history); if (!filled.length) return;
       mend(steps, !rn.done); const made = flowsOf(filled).at(-1);
       if (made) { cards.again(); if (r.alive() && C.view === view) ctx.onFlows?.(made, true); }
