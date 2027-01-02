@@ -90,12 +90,21 @@ const squash=s=>String(s||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim
 // a link as one place: without what a phone adds when sharing it (g_st, utm_…); '' for a bare site address, which names no place
 const linkKey=u=>{try{const x=new URL(String(u).replace(/[.,;!?]+$/,''));for(const k of [...x.searchParams.keys()])if(/^(g_st|g_ep|entry|coh|skid|si|hl|authuser|utm_\w+)$/.test(k))x.searchParams.delete(k);
  const q=x.searchParams.toString(),p=x.pathname.replace(/\/+$/,'')+(q?'?'+q:'');return p?x.host.replace(/^www\./,'')+p:''}catch{return ''}};
+// The customer's own address in other words (iae9aca7f: "Kec." left out, a note added): every word and every number of it stands close together
+// in this chat. A changed house number, or words picked from different places in the chat, is not their address.
+const ADDRESS_NOTE=new Set('alamat lengkap address guest hotel phone telp telepon tel no nomor as you sent sesuai yang kakak kirim'.split(' '));
+export function sameAddress(addr,ownSquash){const want=new Set(squash(String(addr).replace(/^(alamat(\s+lengkap)?|address)\s*:/i,'')).split(' ').filter(w=>w&&!ADDRESS_NOTE.has(w)));
+ if(want.size<3)return false;const words=ownSquash.trim().split(' '),span=want.size*2+10,seen=new Map();let left=0;
+ for(let i=0;i<words.length;i++){if(want.has(words[i]))seen.set(words[i],(seen.get(words[i])||0)+1);
+  if(i-left>=span){const w=words[left++];if(seen.has(w)){const n=seen.get(w)-1;if(n)seen.set(w,n);else seen.delete(w)}}
+  if(seen.size===want.size)return true}
+ return false}
 export function foreign(text,own={}){const out=[],t=String(text||'');if(!t.trim())return out;
  const ownText=String(own.text||''),ownDigits=ownText.replace(/\D/g,''),ownSquash=' '+squash(ownText+' '+(own.names||[]).join(' '))+' ';
  const ownLinks=new Set((ownText.match(URLS)||[]).map(linkKey).filter(Boolean));
  const phones=new Set((own.phones||[]).map(normPhone).filter(Boolean));for(const m of ownText.match(PHONE)||[])phones.add(normPhone(m));
  for(const m of t.match(PHONE)||[]){const n=normPhone(m),raw=m.replace(/\D/g,'');if(n.length<10||phones.has(n)||ownDigits.includes(raw)||ownDigits.includes(n))continue;out.push({kind:'foreign',why:'a phone number that is not this customer\'s',line:'…'+n.slice(-4)})}
- for(const m of t.replace(EMPTY_ADDRESS,'\n').match(ADDRESS)||[]){const s=squash(m.replace(/^(alamat(\s+lengkap)?|address)\s*:/i,''));if(s.length<6||ownSquash.includes(' '+s+' ')||ownSquash.includes(s))continue;
+ for(const m of t.replace(EMPTY_ADDRESS,'\n').match(ADDRESS)||[]){const s=squash(m.replace(/^(alamat(\s+lengkap)?|address)\s*:/i,''));if(s.length<6||ownSquash.includes(' '+s+' ')||ownSquash.includes(s)||sameAddress(m,ownSquash))continue;
   // a map link the customer sent is their own address, also with the agent's delivery note beside it (i3cbded1a: a hotel pin + "diambil di parkiran")
   // The whole link has to match (two places on Google Maps can differ only after the "?"), and a street written beside it is checked by itself.
   if((m.match(URLS)||[]).some(u=>ownLinks.has(linkKey(u)))&&!(m.replace(URLS,' ').replace(/^(alamat(\s+lengkap)?|address)\s*:/i,' ').match(ADDRESS)||[]).some(a=>!ownSquash.includes(squash(a))))continue;out.push({kind:'foreign',why:'an address that is not from this chat',line:m.slice(0,24)+'…'})}
