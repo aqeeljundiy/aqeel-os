@@ -1,0 +1,133 @@
+diff --git a/gateway/run_runtime.py b/gateway/run_runtime.py
+index 1cb024b..4ec321a 100644
+--- a/gateway/run_runtime.py
++++ b/gateway/run_runtime.py
+@@ -702,6 +702,22 @@ def _prime_recovered_egress(bindings):
+             prime(MessageEvent(text='', source=origin))
+ 
+ 
++async def _aq_waiting_routes(authority, store, entries):
++    """aqeelos:start-routes-fast (2 Jan 2027): the conversations of this profile with input waiting, and the chats routed to them.
++
++    A start looked up every saved chat here, for every profile, on the loop and without a pause. With 18,600
++    chats and 10 profiles on a busy server that outlasted the loop's liveness watchdog, which ended the engine
++    in the middle of its start. Nothing waiting: nothing to look up. Otherwise the loop gets its turn in between."""
++    waiting = store.admissions.pending_targets(statuses=frozenset({'queued', 'unknown'}))
++    routed = {}  # by identity; holding the entry keeps its id its own
++    for n, entry in enumerate(entries if waiting else ()):
++        if n % 50 == 49:
++            await asyncio.sleep(0)
++        if entry.origin is not None and authority.logical_owner(entry.session_id) in waiting:
++            routed[id(entry)] = entry
++    return waiting, routed
++
++
+ async def recover_profile_native_sessions(runner, authority):
+     """Bind one authority's queued native rows to the adapters connected now."""
+     from gateway.session_authorities import owner_scope
+@@ -711,9 +727,13 @@ async def recover_profile_native_sessions(runner, authority):
+     with owner_scope(authority):
+         if (store := authority_persistence(authority)) is None:
+             raise StoreUnavailable(f'no storage handle for {authority.profile_id}')
+-        pending = store.admissions.pending_targets(statuses=frozenset({'queued', 'unknown'}))
++        waiting, routed = await _aq_waiting_routes(authority, store, runner.session_store.list_sessions())
++        # Both are read again, with no pause from here to the binding: input that came in or was taken up meanwhile,
++        # and a chat that moved on, belong to their own live path.
++        pending = waiting & store.admissions.pending_targets(statuses=frozenset({'queued', 'unknown'}))
+         bindings = [(owner, origin, runner._adapter_for_source(origin))
+-                    for entry in runner.session_store.list_sessions() if entry.origin is not None
++                    for entry in (runner.session_store.list_sessions() if routed else ())
++                    if id(entry) in routed and entry.origin is not None
+                     for owner in [authority.logical_owner(entry.session_id)] if owner in pending
+                     for origin in [recovered_native_source(runner, authority, entry, owner)]]
+         _prime_recovered_egress(bindings)
+diff --git a/tests/gateway/test_aqeelos_start_routes_fast.py b/tests/gateway/test_aqeelos_start_routes_fast.py
+new file mode 100644
+index 0000000..7ff5a04
+--- /dev/null
++++ b/tests/gateway/test_aqeelos_start_routes_fast.py
+@@ -0,0 +1,84 @@
++"""aqeelOS, 2 Jan 2027: a start looks up only the chats it has work for, and lets the loop run meanwhile.
++
++``recover_profile_native_sessions`` read every saved chat of every profile on the event loop; with 18,600 chats the
++loop's liveness watchdog ended the engine in the middle of its start (gateway/run_runtime.py, ``aqeelos:start-routes-fast``)."""
++import asyncio
++from types import SimpleNamespace as NS
++
++import pytest
++
++from gateway import run_runtime
++
++
++class _Admissions:
++    def __init__(self, *answers):
++        self.answers, self.asked = list(answers), []
++
++    def pending_targets(self, *, statuses):
++        self.asked.append(statuses)
++        return frozenset(self.answers.pop(0) if len(self.answers) > 1 else self.answers[0])
++
++
++def _authority(roots=None):
++    looked = []
++
++    def logical_owner(sid):
++        looked.append(sid)
++        return (roots or {}).get(sid, sid)
++    return NS(profile_id='p', logical_owner=logical_owner, looked=looked)
++
++
++def _chats(n):
++    return [NS(session_id=f's{i}', origin=object()) for i in range(n)]
++
++
++@pytest.mark.asyncio
++async def test_nothing_waiting_looks_up_no_chat():
++    authority, store = _authority(), NS(admissions=_Admissions(()))
++    assert await run_runtime._aq_waiting_routes(authority, store, _chats(500)) == (frozenset(), {})
++    assert authority.looked == [] and store.admissions.asked == [frozenset({'queued', 'unknown'})]
++
++
++@pytest.mark.asyncio
++async def test_finds_the_chat_by_the_start_of_its_conversation_and_lets_the_loop_run():
++    authority, store = _authority({'s321': 'root'}), NS(admissions=_Admissions(('root', 's7')))
++    chats, turns, done = _chats(500) + [NS(session_id='s7', origin=None)], 0, False
++
++    async def other():
++        nonlocal turns
++        while not done:
++            turns += 1
++            await asyncio.sleep(0)
++    beside = asyncio.ensure_future(other())
++    waiting, routed = await run_runtime._aq_waiting_routes(authority, store, chats)
++    done = True
++    await beside
++    assert waiting == {'root', 's7'} and [e.session_id for e in routed.values()] == ['s7', 's321']
++    assert turns >= 10  # every 50 chats
++
++
++@pytest.mark.asyncio
++async def test_input_that_came_or_went_meanwhile_is_left_to_its_own_path(monkeypatch):
++    from contextlib import nullcontext
++    import gateway.session_authorities as authorities
++    import gateway.session_detached as detached
++    import gateway.session_native_recovery_routes as routes
++    import gateway.session_persistence as persistence
++    # s1 waits all the time, s2 was taken up while the chats were read, s3 came in meanwhile, and the chat of s4 moved on
++    store = NS(admissions=_Admissions(('s1', 's2', 's4'), ('s1', 's3', 's4')))
++    monkeypatch.setattr(authorities, 'owner_scope', lambda authority: nullcontext())
++    monkeypatch.setattr(persistence, 'authority_persistence', lambda authority: store)
++    monkeypatch.setattr(routes, 'recovered_native_source', lambda runner, authority, entry, owner: entry.session_id)
++    left = []
++    monkeypatch.setattr(detached, 'recover_detached_sessions', lambda authority, pending: left.append(set(pending)) or [])
++    authority, bound = _authority(), []
++
++    async def recover(bindings):
++        bound.extend(bindings)
++        return {owner: 'ready' for owner, _, _ in bindings}
++    authority.recover_native_sessions = recover
++    chats = _chats(6)
++    lists = [chats, chats[:4] + [NS(session_id='new', origin=object())] + chats[5:]]
++    runner = NS(session_store=NS(list_sessions=lambda: lists.pop(0)), _adapter_for_source=lambda origin: None)
++    assert await run_runtime.recover_profile_native_sessions(runner, authority) == {'s1': 'ready'}
++    assert [b[0] for b in bound] == ['s1'] and left == [{'s4'}]  # s4's chat moved on: its input runs detached

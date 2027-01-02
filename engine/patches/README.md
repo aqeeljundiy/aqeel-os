@@ -738,3 +738,17 @@ Three faults, all marked `aqeelos:sync-back-own-home`:
 It does not remove the files that went to the wrong folder before. Engine test in the patch:
 `tests/tools/test_aqeelos_sync_back_own_home.py` (3, all fail without it); the engine's file-sync and SSH tests pass with it
 (108 passed, 13 skipped, on a copy of v0.23.3). The new code runs from the next engine restart.
+
+## 2027-01-02-start-routes-fast.patch (2 Jan 2027, applied by step 17b)
+
+`gateway/run_runtime.py`, marked `aqeelos:start-routes-fast`. Elkiya's engine was ended by its watchdog on 2 Jan 2027 22:24 WIB, in
+the middle of its start; the one of 1 Jan 10:02 WIB shows the same place. Once the channels are connected, a start asks for each
+agent which chats have input waiting. To find them it looked up every saved chat in that agent's store, one read after the other, on
+the event loop and without a pause: 18,600 chats for each of 10 agents, 84 s on a start that got through. Now:
+- an agent with nothing waiting looks up no chat (most agents, most starts);
+- for the others the loop gets its turn after every 50 chats. What is waiting and where the chats are is then read once more, and from
+  there to the binding nothing else runs, as before. Input that came in or was taken up meanwhile belongs to its own live path.
+Which chats are continued does not change. Written for v0.23.3. Engine test in the patch:
+`tests/gateway/test_aqeelos_start_routes_fast.py` (3, all fail without it); the engine's own tests of this recovery and all
+`test_aqeelos_*` of the gateway pass with it (188, on a copy of v0.23.3). aqeelOS test: `scripts/engine-start-routes-patch.test.mjs`
+(runs the patch's own code; needs python3). The new code runs from the next engine restart.
