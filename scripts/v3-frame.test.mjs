@@ -2,6 +2,7 @@
 // the page name twice ("Agents / AgentsAgents"), and the old front end's sign-in, profile and things-stuck endpoints.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -55,4 +56,16 @@ test('the theme is set before the first paint', () => {
   assert.match(boot, /localStorage\.getItem\('aq3-theme'\)/);
   assert.match(boot, /classList\.add\('dark'\)/);
   assert.match(css, /html\.dark \{[^}]*--bg:/);
+});
+
+// 3 Jan 2027, seen live: the account said light, the computer dark, and every page opened dark until the account's answer came
+test('the account\'s light or dark is known before the first paint too, and a pick in this browser comes first', async () => {
+  const first = (kept, dark) => { const on = new Set(['ld']); runInNewContext(read('boot.js').split('// Only a session page')[0], { window: { aqDesktop: true }, document: { documentElement: { classList: { add: c => on.add(c) } } }, localStorage: { getItem: k => kept[k] ?? null }, sessionStorage: {}, matchMedia: q => ({ matches: dark && /dark/.test(q) }), setTimeout() {} }); return on.has('dark'); };
+  for (const [kept, dark, want] of [[{}, true, true], [{}, false, false], [{ 'hui-theme': 'light' }, true, false], [{ 'hui-theme': 'dark' }, false, true], [{ 'aq3-theme': 'dark', 'hui-theme': 'light' }, false, true], [{ 'aq3-theme': 'light', 'hui-theme': 'dark' }, true, false]])
+    assert.equal(first(kept, dark), want, JSON.stringify([kept, dark]));
+  const frame = read('frame.js'), body = frame.slice(frame.indexOf("    const look = prefs['hui-theme'];"), frame.indexOf("    if (A.currency === 'IDR') loadFx();"));
+  const answer = (prefs, kept, dark) => { const store = { ...kept }; let on = null; runInNewContext(body, { prefs, paintTools() {}, matchMedia: () => ({ matches: dark }), document: { documentElement: { classList: { toggle: (c, v) => { on = v; } } } }, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } } }); return [on, store['hui-theme'] ?? null]; };
+  assert.deepEqual(answer({ 'hui-theme': 'light' }, {}, true), [false, 'light']);
+  assert.deepEqual(answer({ 'hui-theme': 'dark' }, { 'aq3-theme': 'light' }, true), [null, 'dark'], 'a pick here stays');
+  assert.deepEqual(answer({}, { 'hui-theme': 'dark' }, false), [false, null], 'another person signed in here has none of it');
 });

@@ -147,6 +147,7 @@
 .fl-verb { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; line-height: 20px; color: var(--ink2); margin-bottom: 4px; }
 .fl-box b { display: block; font-size: 13px; font-weight: 500; line-height: 18px; }
 .fl-result { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; font-size: 12px; line-height: 16px; white-space: normal; color: var(--ink3); }
+.fl-result > .fl-diff { flex: 1 0 100%; margin-top: 0; }   /* under its label: beside it the label's ground grew as tall as the words */
 .fl-box.quiet { background: none; box-shadow: none; border: 1px dashed var(--ring2); }
 .fl-box.need { box-shadow: 0 0 0 1.5px var(--cau); }
 .fl-box.bad { box-shadow: 0 0 0 1.5px var(--neg); }
