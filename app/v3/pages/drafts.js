@@ -257,7 +257,7 @@ export function outgoing(scope, current, storage = store, receipt, started, fres
     if (!current() || box.read(p)) return false;
     // Publish 'sending' only under the send lock. Other tabs check it immediately.
     if (fresh) p.group = group ||= p.sendId;
-    if (p.files?.some(f => f.pending) || p.attachments?.some(f => !f.id)) p.uploading = true;
+    if (p.early || p.files?.some(f => f.pending) || p.attachments?.some(f => !f.id)) p.uploading = true;
     const last = list().at(-1);
     if (last?.at === p.at) p.order = (last.order || 0) + 1;
     if (!update(p, 'staged')) { if (group === p.sendId) group = null; return false; }
@@ -405,7 +405,7 @@ export function outgoing(scope, current, storage = store, receipt, started, fres
       const upload = p.uploading && p.state === 'staged' && automatic(p);
       const sending = !upload && !other && owned(p) && (p.state === 'sending' || p.state === 'staged' && Date.now() - p.at < 1000), active = other || sending || p.state === 'checking';
       const status = other ? 'Sending in another tab' : p.state === 'checking' ? 'Checking whether it started' :
-        upload ? 'Uploading' : sending ? 'Sending' : uncertain ? 'May have started' : failed ? 'Not sent' :
+        upload ? p.early ? 'Waiting for the model list' : 'Uploading' : sending ? 'Sending' : uncertain ? 'May have started' : failed ? 'Not sent' :
         !automatic(p) && !held ? p.unsure ? 'May have been read' : 'Paused' : target && !p.net ? 'Waiting' : p.retryModels ? 'Waiting for the model list' : theirs ? 'Waiting for another tab' : p.net ? 'Waiting for connection' : 'After';
       const files = [...(p.files || []), ...(p.attachments || []), ...(p.images || []), ...(p.paths || []).map(path => ({ name: path.split('/').pop() }))];
       const text = p.text || files[0]?.name || 'Message', copy = ['copy','Copy'], drop = ['drop','Discard'], edit = ['edit','Edit'];

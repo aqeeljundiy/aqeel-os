@@ -88,13 +88,17 @@ export function codeComposer(A, o) {
   const list = () => catalog().list;
   const preference = () => defaultModelKey(session, W().pc, agents()[0] || '');
   const defaults = new Map();
-  const choice = () => {
+  // what this chat asks for, the nearest wish first
+  const wishes = () => {
     if (!defaults.has(preference())) defaults.set(preference(), store.get(preference(), null));
-    const l = list(), s = W().p.settings || {}, last = o.last(), [model, effort] = String(s.model || '').split('|');
-    for (const c of [own().model != null ? own() : null, last?.provider && !last.compare && !last.team ? { ...last, model: last.model === 'default' ? '' : last.model } : null, s.provider ? { provider: s.provider, model, effort } : null, defaults.get(preference())]) {
+    const s = W().p.settings || {}, last = o.last(), [model, effort] = String(s.model || '').split('|'), mine = own();
+    return { mine, all: [mine.model != null ? mine : null, last?.provider && !last.compare && !last.team ? { ...last, model: last.model === 'default' ? '' : last.model } : null, s.provider ? { provider: s.provider, model, effort } : null, defaults.get(preference())] };
+  };
+  const choice = (l = list(), { mine, all } = wishes()) => {
+    for (const c of all) {
       if (c?.provider !== 'aqeelos') continue;
       const x = osChoice(l, c); if (x) return x;
-      if (c.model != null && own().model === c.model && own().provider === c.provider) return { m: null, effort: '', stale: true };
+      if (c.model != null && mine.model === c.model && mine.provider === c.provider) return { m: null, effort: '', stale: true };
     }
     const m = l.find(x => x.isDefault) || l[0];
     return m ? osChoice(l, { provider: m.provider, model: m.id }) : { m: null, effort: '' };
@@ -371,12 +375,15 @@ export function codeComposer(A, o) {
     if (instruction(text, all ? points : []).length > MAX_CHARS) return A.toast(`${MAX_CHARS.toLocaleString('en')} characters at most. Put the long part in a file.`, 'neg');
     if (W().pc.requiredProtocol > (W().pc.protocol || 0)) return A.toast('Code updates itself on this computer within half an hour. Then you can go on.');
     if (!navigator.onLine && !o.offlineReady()) return A.toast('Connect the project computer before sending. Your draft is here.');
-    const x = catalog(), pick = extra.provider ? osChoice(x.list, extra) : choice();
-    if (!pick?.m) return A.toast(x.unpaired ? 'Connect or update the desktop app.' : 'Choose an available model or refresh the list.', 'neg');
+    const x = catalog(), wish = wishes(), found = () => extra.provider ? osChoice(x.list, extra) : choice(x.list, wish), pick = found();
+    const noModel = () => x.unpaired ? 'Connect or update the desktop app.' : x.err ? 'Could not load the models. Try again.' : 'Choose an available model or refresh the list.';
+    // Sent before the models were here: the message goes now and takes its model when they are.
+    const early = !pick?.m && !!x.busy && !x.list.length;
+    if (!pick?.m && !early) return A.toast(noModel(), 'neg');
     const requested = mode(), files = all ? atts.slice() : [], pack = () => files.map(({ id, name, size }) => ({ id, name, size }));
     const location = !W().c && git?.copyVersion === 1 && git.head ? { head: git.head, branch: git.branch } : undefined;
     const p = { ...o.destination(), ...(mine && target), location, text: instruction(text, all ? points : []) || 'Look at the file I added.',
-      attachments: pack(), agents: agents(), mode: requested, how: timing(), ...extra, provider: pick.m.provider, model: pick.m.id, effort: pick.effort, multi: 'single' };
+      attachments: pack(), agents: agents(), mode: requested, how: timing(), ...extra, provider: pick?.m?.provider, model: pick?.m?.id, effort: pick?.effort, multi: 'single', ...(early && { early }) };
     if (p.how === 'steer') {
       p.expectedRun ??= o.current()?.sendId || o.current()?.id;
       p.runMode = o.steerMode() || requested;
@@ -398,6 +405,10 @@ export function codeComposer(A, o) {
         const missing = files.find(a => !a.id || a.err);
         if (missing) throw Error(`Attach ${missing.name} again.`);
         if (x.busy) await x.busy;
+        if (early) {
+          delete p.early; const now = found(); if (!now?.m) throw Error(noModel());
+          Object.assign(p, { provider: now.m.provider, model: now.m.id, effort: now.effort });
+        }
         if (!x.list.some(m => m.provider === p.provider && m.id === p.model)) throw Error('Model unavailable. Refresh or switch agents.');
         return andNew; // Only this press, never a retry or a delivery from another tab.
       });

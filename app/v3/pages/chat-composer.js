@@ -312,6 +312,8 @@ export function composer(A, o) {
     if (e && (!m || m.efforts)) body.model_options = { reasoning_effort: e };
     return { body, choice: m && { provider: m.provider, model: m.id }, modelName: m?.name || '', effort: EFFORT_LABEL[e] || '', cwd: cwd()?.path || null, allowAll: permission() === 'all' };
   }
+  // A message sent before the models were here takes its model when they are. Everything else stays as it was at the press.
+  const settle = s => { if (!s.choice) { const { body, choice, modelName, effort } = sendSettings(); Object.assign(s, { body, choice, modelName, effort }); } return s.choice; };
   let parked = false;
   async function send(enter = false) {
     if (!active()) return;
@@ -325,13 +327,13 @@ export function composer(A, o) {
     if (!text.trim() && !files.some(a => a.ok || a.ready)) return;
     if (!edit && /^\/\S+/.test(text.trim()) && !files.length) { const [cmd, ...rest] = text.trim().split(/\s+/); if (SLASH.some(s => s[0] === cmd)) { ta.value = ''; saveDraft(); grow(); hideSlash(); o.onSlash(cmd, rest.join(' ').trim()); drawRow(); return; } }
     const s = sendSettings();
-    if (!s.choice) { A.toast('Choose an available model or refresh the list.'); modelMenu(at('model')); return; }
+    if (!s.choice && info.models) { A.toast('Choose an available model or refresh the list.', 'neg'); modelMenu(at('model')); return; }
     const alone = files.find(a => a.alone);
     if (alone) {
       if (text.trim() || files.length !== 1) return A.toast(alone.err);
       delete alone.err; delete alone.alone; uploadFile(alone, alone.file);
     }
-    const payload = { text, files: pack(files), tools: tools.slice(), mode: messageMode(o.running(), mode, files, tools), s, edit }, flow = !(/^\/\S+/.test(text) && SLASH.some(s => s[0] === text.trim().split(/\s+/)[0])) && aboutNow(files);
+    const payload = { text, files: pack(files), tools: tools.slice(), mode: messageMode(o.running(), mode, files, tools), s, edit, ...(!s.choice && { early: true }) }, flow = !(/^\/\S+/.test(text) && SLASH.some(s => s[0] === text.trim().split(/\s+/)[0])) && aboutNow(files);
     // a correction goes into a job that knows its flow; the line goes along for when that job ended first
     if (flow) payload.mode === 'steer' ? payload.about = aboutLine(flow) : payload.tools.push({ label: aboutLine(flow) });
     if (payload.mode === 'steer') Object.assign(payload, o.destination());
@@ -346,7 +348,8 @@ export function composer(A, o) {
       const failed = files.find(a => a.alone);
       if (failed) throw Error(failed.err);
       files.forEach(a => a.thumb && URL.revokeObjectURL(a.thumb));
-      return allowedModel(info.models, s.choice);
+      delete payload.early;
+      return settle(s) && allowedModel(info.models, s.choice);
     });
   }
 
@@ -504,9 +507,10 @@ export function composer(A, o) {
         }
         if (x === 'refresh') {
           forgetAgent(agent); const fresh = agentInfo(A, agent);
-          selected = null; info.models = null; again(); await fresh.ready;
+          selected = null; info.models = null; info.ready = fresh.ready.then(() => { if (viewer === A.me) Object.assign(info, fresh); });
+          again(); await info.ready;
           if (viewer !== A.me || !el.isConnected) return;
-          Object.assign(info, fresh); selected = curModel(); level = effort(); again(); drawRow();
+          selected = curModel(); level = effort(); again(); drawRow();
         }
         if (e.target.closest('a')) close();
       });
@@ -688,7 +692,7 @@ export function composer(A, o) {
       if (A.me !== viewer) return false;
       Object.assign(info, fresh);
       const selected = settings?.choice || chosen();
-      const ok = !!allowedModel(info.models, selected);
+      const ok = !!allowedModel(info.models, selected) && (!settings || !!settle(settings));
       if (!ok) A.toast('The queued model is unavailable. Your message is still in the queue.');
       return ok;
     },
