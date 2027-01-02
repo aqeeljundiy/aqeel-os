@@ -5,7 +5,7 @@
 var h = document.documentElement;
 if (window.aqDesktop) h.classList.add('desktop');
 try {
-  var t = localStorage.getItem('aq3-theme');
+  var t = localStorage.getItem('aq3-theme') || localStorage.getItem('hui-theme');   // picked in this browser, or the account's own (frame.js keeps it)
   if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) h.classList.add('dark');
   if (!window.aqDesktop && !sessionStorage.getItem('aq3-ld') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     h.classList.add('ld'); sessionStorage.setItem('aq3-ld', '1');

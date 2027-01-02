@@ -757,7 +757,10 @@ export async function startFrame() {
     if (!current()) return;
     if (localStorage.getItem('hui-currency')) { /* picked in this browser */ } else if (prefs['hui-currency']) A.currency = prefs['hui-currency'];
     else A.ui('/defaults').then(d => current() && d?.currency && defaultCurrency(d.currency)).catch(() => {});
-    if (prefs['hui-theme'] && !localStorage.getItem('aq3-theme')) { document.documentElement.classList.toggle('dark', prefs['hui-theme'] === 'dark'); paintTools(); }
+    // kept for boot.js: without it the next page opened in the computer's own light or dark and changed when this answer came
+    const look = prefs['hui-theme'];
+    if (look) localStorage.setItem('hui-theme', look); else localStorage.removeItem('hui-theme');
+    if (!localStorage.getItem('aq3-theme')) { document.documentElement.classList.toggle('dark', look ? look === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches); paintTools(); }
     if (A.currency === 'IDR') loadFx();
   }).catch(() => {});
   paintTools(); paintAccount(); watchBar();
