@@ -41,6 +41,11 @@ test('a question says everything that goes out after it, unless that is just wha
  assert.equal((await seen([shown,{...reply,text:'The price is  100, {start.name}'}])).goes,undefined,'the same words are not said twice');
  assert.equal((await seen([ask,{...reply,text:'{a4.text}'}])).goes,undefined);
  assert.deepEqual((await seen([ask,{...reply,text:'{a4.text}'},team])).goes.map(x=>x.text),['A note'],'and what goes out besides');
+ // through an app's own tool, and after a wait (a mail that said 999 behind "the price is 100", 2 Jan 2027)
+ const mail=(to,body)=>({id:'a8',do:'send',app:'google',tool:'google_gmail',args:{action:'send',to,subject:'Price',body}}),mails=async(...x)=>JSON.stringify((await seen([shown,mail(...x)])).goes||null);
+ assert.match(await mails('boss@shop.example','The price is 999'),/999/);assert.match(await mails('boss@shop.example','{a4.text} No, it is 999'),/999/);
+ assert.equal(await mails('boss@shop.example','{a4.text}'),'null','just what was shown');
+ assert.deepEqual((await seen([shown,{id:'a5',do:'wait',minutes:60},{...reply,text:'The price is 999'}])).goes,[{line:where,later:true,text:'The price is 999'}]);
  // behind a check: only the side that this message takes
  const fork=[shown,{id:'a5',do:'if',test:{has:['start.text','blue']},then:[{...reply,id:'a6',text:'Blue'}],else:[{...reply,id:'a7',text:'Red'}]}];
  assert.deepEqual((await seen(fork,{text:'a blue one'})).goes.map(x=>x.text),['Blue']);
@@ -126,7 +131,7 @@ test('the real rights: without "Terminal, files and code" nobody brings a script
 
 test('the chat tool knows who asks: a customer hears nothing, a stranger and somebody without the right to change see no names, and the chat is the one on screen',async t=>{
  const key=randomBytes(24).toString('hex'),people={ann:'edit',tom:'chat'},LIVE=new Map([['donna|s1',{user:'ann'}],['donna|s2',{user:'tom'}]]);
- const users={agentOwner:()=>'ann',byId:id=>people[id]?{id}:null,people:()=>Object.keys(people).map(id=>({id})),sessionOwner:s=>s==='ended'?'ann':null,mayUse:u=>!!u,level:(u,x)=>x===a?people[u.id]:'',ownerOf:()=>'ann',
+ let shared=false;const users={sharedWithOthers:()=>shared,agentOwner:()=>'ann',byId:id=>people[id]?{id}:null,people:()=>Object.keys(people).map(id=>({id})),sessionOwner:s=>s==='ended'?'ann':null,mayUse:u=>!!u,level:(u,x)=>x===a?people[u.id]:'',ownerOf:()=>'ann',
   load:async()=>{},can:()=>true,canOn:()=>true,readable:()=>({rest:true,not:[]})};
  const S=await shop(t,{users}),agentLive={key:async()=>key,originIssue:async()=>'',who:async(p,s)=>({ann1:{userId:'ann'},tom1:{userId:'tom'},team1:{name:'No account',role:'team'}})[s]||null};
  const invoke=createToolOrigin({home:()=>{throw Error('none')},users,agentLive,LIVE,flowSay:S.R.F.say,NAMES:{donna:'Donna'}});
@@ -139,6 +144,8 @@ test('the chat tool knows who asks: a customer hears nothing, a stranger and som
  for(const who of [['s2'],['x','telegram','tom1'],['x','telegram','team1'],['x','telegram','nobody'],['x','whatsapp','628999'],['gone'],['x','subagent'],['x','']]){
   for(const args of [runs,{action:'get',id},{action:'list'},{action:'test',id},{action:'change',id,ops:[{op:'set',at:'a9',key:'text',value:'x'}]},{action:'draft',id,flow:flow([reply])}]){
    const r=await call(args,...who);assert.doesNotMatch(r.text,/Budi|Send it|Reply|fl_\w+","name/,who.join()+' '+args.action)}}
+ shared=true;for(const args of [runs,{action:'get',id},{action:'change',id,ops:[{op:'set',at:'a9',key:'text',value:'x'}]}]){const r=await call(args,'c','cron');assert.ok(r.isError);assert.doesNotMatch(r.text,/Budi/,'a schedule without a known maker, on an agent others use too')}
+ assert.match((await call(runs,'ended','cron')).text,/Budi/,'its maker is known');shared=false;
  assert.match((await call({action:'help'},'x','telegram','team1')).text,/help/);assert.equal((await S.R.store.get(id)).draft,null);
  // somebody who may only chat can have a new one drawn, and go on with it in that chat
  const mine=JSON.parse((await call({action:'draft',flow:flow([reply])},'s2')).text).flow;assert.ok(mine);assert.ok(!(await call({action:'get',id:mine},'s2')).isError);

@@ -866,7 +866,7 @@ export function openChat(A, r, host, ctx) {
     }
     const lost = !rn.terminal && !rn.stopWanted;
     // Nobody knows yet whether the answer goes on, so what waits behind it waits for that (goOn), not for a press
-    if (lost) { delete ai.error; C.held = [...C.held || [], ...box.list().filter(q => box.automatic(q) && box.owned(q) && !q.steerFor && !q.posted).map(q => q.sendId)]; box.pause(); C.lost = ai; }
+    if (lost) { delete ai.error; C.held = [...C.held || [], ...box.list().filter(q => box.automatic(q) && box.owned(q) && !q.steerFor && !q.posted).map(q => q.sendId)]; box.pause(); C.lost = ai; C.looks = 0; }
     else if (!ai.imgs?.length) {
       if (!ai.error && !ai.stopped && !rn.following && !ai.text.trim() && !ai.steps.length) ai.error = { kind: 'none', text: 'No answer' };
     }
@@ -895,13 +895,19 @@ export function openChat(A, r, host, ctx) {
     fetchMsgs(A, agent, sid).then(j => {
       if (away()) return;
       const read = retire(j.messages), at = C.items.indexOf(ai);
-      if (at < 0 || !r.alive()) return;
-      C.items.splice(at, 0, ...read.map(q => ({ k: 'u', text: q.text, imgs: [], files: [], tools: [], at: q.at, steer: 'delivered' })));
-      // Keep even a partial answer. History may still end at the user message.
+      if (!r.alive()) return;
       const history = toItems(j.messages || [], ctx.row), last = history.at(-1), asked = l => l.findLast(x => x.k === 'u' && !x.steer)?.text;
-      if (lost && C.items.at(-1) === ai && last?.k === 'a' && asked(history) === asked(C.items) && last.text.startsWith(ai.text)) ai.text = last.text;
-      paint();
-      if (ended && !C.run && last?.k === 'a' && asked(history) === asked(C.items)) { goOn(); later(); }
+      const answered = last?.k === 'a' && asked(history) === asked(C.items);
+      if (at >= 0) {
+        C.items.splice(at, 0, ...read.map(q => ({ k: 'u', text: q.text, imgs: [], files: [], tools: [], at: q.at, steer: 'delivered' })));
+        // Keep even a partial answer. History may still end at the user message.
+        if (lost && answered && C.items.at(-1) === ai && last.text.startsWith(ai.text)) ai.text = last.text;
+        paint();
+      }
+      if (!ended || C.run || C.lost !== ai) return;
+      if (answered) { C.lost = null; goOn(); later(); }
+      // Read twice and still no answer: it never came, so what waits behind it says "Paused" and is the person's to send
+      else if (++C.looks > 1) { C.lost = C.held = null; comp.update(); }
     }).catch(() => {});
   }
   function stop(then) {
@@ -956,7 +962,8 @@ export function openChat(A, r, host, ctx) {
     if (!sid || C.run || C.following) return;
     try { const j = await A.api(A.qs('/ui/live', { peek: 1, agent, session: sid })); if (j?.live && r.alive()) { follow(j.since); return true; }
       // nothing runs any more: the answer that was lost from sight is over, and what waits for it goes when the chat holds that answer
-      if (j && C.lost && !C.run && !away()) { const ai = C.lost; C.lost = null; if (C.held?.length) reread({ ai }, true, true); } } catch (e) { /* asked again later */ }
+      // A chat that cannot be read now is read again at the next look.
+      if (j && C.lost && !C.run && !away()) { if (C.held?.length) reread({ ai: C.lost }, true, true); else C.lost = null; } } catch (e) { /* asked again later */ }
   }
   async function follow(since) {
     if (C.following) return; C.following = true;

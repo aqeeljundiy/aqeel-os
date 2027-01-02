@@ -11,6 +11,7 @@ import {NOBODY} from './browser-ask.mjs';
 const mainChat='This task has no chat of its own. Do this step in the main chat.';
 const update='aqeelOS is updating this agent. Try again in a minute.';
 const codeOnly='Call again with the run code from your instructions. Project tools are only available in a Code run.';
+const unmade='This schedule has no verified author. Ask the person to open the agent in aqeelOS and run this step from their chat.';
 const failure=text=>({text,isError:true});
 const windowMs=300000;
 const away=platform=>!['api_server','cron','web','cli','tool','oneshot','local'].includes(platform);   // a channel outside aqeelOS
@@ -51,7 +52,8 @@ export function createToolOrigin({users,LIVE,home=homeOf,agentLive,bottlenecks,c
   const message=reason||'This engine did not identify the chat. Ask the owner to check aqeelos-live or choose another model.';
   report(agent,message);return failure(message)}
  // Flows is not about a computer: it only has to know who asks, and shows that person what the panel would (flows-say.mjs). The agent's own schedule
- // asks for whoever made it. Nobody known is nobody, and a customer never hears of it.
+ // asks for whoever made it, and for the agent's owner only when nobody else uses the agent: a colleague who may only chat can have a schedule made.
+ // Nobody known is nobody, and a customer never hears of it.
  async function flows(agent,args,source){
   if(!source)return missing(agent);
   const base=agent.split('--')[0],[, ,sid,,,platform,sender]=source;
@@ -64,7 +66,8 @@ export function createToolOrigin({users,LIVE,home=homeOf,agentLive,bottlenecks,c
   }else{
    const session=LIVE.has(agent+'|'+sid)?sid:compressed(agent,sid,LIVE,home),rec=LIVE.get(agent+'|'+session);
    if(rec&&!rec.code)chat=session;
-   id=rec?.user||users.sessionOwner(sid)||(platform==='cron'?users.agentOwner(base):null)}
+   id=rec?.user||users.sessionOwner(sid);
+   if(!id&&platform==='cron'){if(users.sharedWithOthers(base))return failure(unmade);id=users.agentOwner(base)}}
   const user=id&&users.byId(id);
   return flowSay.call(base,args,{chat,user:users.mayUse(user,base)?user:null,by:NAMES[base]||base})}
  async function run(agent,name,args,source){
@@ -98,7 +101,7 @@ export function createToolOrigin({users,LIVE,home=homeOf,agentLive,bottlenecks,c
      const maker=users.sessionOwner(sid);
      if(maker)origin={user:maker};
      else if(!users.sharedWithOthers(base))origin={user:owner,guard:()=>!users.sharedWithOthers(base)};
-     else return failure('This schedule has no verified author. Ask the person to open the agent in aqeelOS and run this step from their chat.')
+     else return failure(unmade)
     }else if(channel){
      const user=person?.role==='owner'?'owner':person?.userId||(!person&&solo?owner:null);
      if(!user)return failure('This channel sender is not linked to a person in aqeelOS. Ask them to use their own aqeelOS chat.');

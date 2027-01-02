@@ -1,7 +1,7 @@
 // A chat can show a flow without exposing its runs. Resolve permissions again on every request,
 // including the agents and approvers of an older version still waiting for an answer.
 import {createHash,randomUUID} from 'node:crypto';
-import {checkFlow,editFlow,agentsOf,needsOf,findStep,walk,risksOf,valueOf,DEFAULTS,THINK,RUN_OPEN,MAX,REPLY,sendsTo,openOnes,keySites,fillText,unnamed,spoken,checkTest,usesFirst,toStranger} from './flows-shape.mjs';
+import {checkFlow,editFlow,agentsOf,needsOf,findStep,walk,risksOf,valueOf,DEFAULTS,THINK,RUN_OPEN,MAX,REPLY,sendsTo,openOnes,keySites,fillText,unnamed,spoken,checkTest,usesFirst} from './flows-shape.mjs';
 import {sayFlow,sayFault,sayRun,changesOf,sameSteps,productAt,PLACES,period,pastText,orderText,fullPlace,paidText,paidStarts} from './flows-words.mjs';
 import {replay,sameSettings} from './flows-replay.mjs';
 import {pictureOf} from './flows-picture.mjs';
@@ -124,21 +124,24 @@ export function createFlowRoutes({lacks=()=>'',twice=()=>false,picture,waiting,g
   return needs}
  function fix(x,flow){const v=sayFault(x,{names,flow}),s=findStep(flow,x.step),key=x.need&&s?placeOfValue(s,x.need):'';return {title:v.title,text:v.todo,button:{...v.button,app:x.app,...(key?{key}:{})}}}
  // What an answer does, when the question does not show it: under "is the money in?" stood only "Send", and the text that went out nobody had read. And a
- // question that showed "the price is 100" stood before a reply that said 999 (2 Jan 2027). So: every send behind it, unless it is just what was shown.
+ // question that showed "the price is 100" stood before a reply that said 999 (2 Jan 2027). So: every send behind it, also after a wait and through an app's
+ // own tool, unless it is just what was shown.
  // With choices of its own, each with what follows on it.
  function goesOut(f,id,r,{text:shown,options}){
   const rest=l=>{for(const [i,s] of l.entries()){if(s.id===id)return l.slice(i+1);for(const k of ['then','else']){const x=rest(s[k]||[]);if(x)return [...x,...l.slice(i+1)]}}return null},lines=sayFlow(f,{names}).lines;
   const known={start:r.start};for(const {step:s} of walk(f.steps))if(r.steps[s.id]?.state==='done'&&s.do!=='if'){if(s.do==='look')Object.assign(known,r.steps[s.id].out);else known[s.id]=r.steps[s.id].out}
   const same=(a,b)=>String(a).replace(/\s+/g,' ').trim()===String(b).replace(/\s+/g,' ').trim();
   const after=choice=>{
-   const out=[],scope={...known,[id]:{choice,text:shown}};let open=false;   // open: a step in between still has to find something out
+   const out=[],scope={...known,[id]:{choice,text:shown}};let open=false,later=false;   // open: a step in between still has to find something out
+   const asShown=v=>typeof v==='string'?v.trim()==='{'+id+'.text}':!!v&&typeof v==='object'&&Object.values(v).some(asShown);
    const go=list=>{for(const s of list){
-    if(out.length>=4||s.do==='wait'||s.do==='stop'||s.do==='ask')return true;
+    if(out.length>=4||s.do==='stop'||s.do==='ask')return true;
+    if(s.do==='wait'){later=true;continue}
     if(s.do==='if'){let yes;if(open||s.once||usesFirst(s.test))return true;try{yes=checkTest(s.test,scope)}catch{return true}if(go(s[yes?'then':'else']||[]))return true;continue}
     if(s.do!=='send'){open=true;continue}
     const l=lines.find(x=>x.id===s.id),x=!s.tool&&s.text&&fillText(unnamed(s.text,scope),spoken(f,scope)),whole=x&&!x.missing.length;
-    if(shown&&(whole?same(x.text,shown):s.tool&&(!toStranger(s)||JSON.stringify(s.args).includes('{'+id+'.text}'))))continue;
-    out.push({line:flat(l),text:whole?mask(x.text).slice(0,4000):(l.sub||[]).map(p=>p.t??p.text).join('')})}};
+    if(shown&&(whole?same(x.text,shown):s.tool&&asShown(s.args)))continue;
+    out.push({line:flat(l),...(later?{later}:{}),text:whole?mask(x.text).slice(0,4000):(l.sub||[]).map(p=>p.t??p.text).join('')})}};
    go(rest(f.steps)||[]);return out};
   if(!options)return after('yes');
   const ways=options.map(o=>after(o)),one=JSON.stringify(ways[0]);

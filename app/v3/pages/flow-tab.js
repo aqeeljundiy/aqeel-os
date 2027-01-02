@@ -90,7 +90,7 @@ function replies(v, may, edits) {
   return (v.asks || []).map((x, i) => {
     const id = x.run + '/' + x.step, choices = x.options || ['no', 'yes'], text = edits.get(id) ?? x.text;
     return `<section class="fl-reply" data-ask="${i}"><h3>${esc(x.question)}</h3>${wrote(x, x.to)}
-      ${x.edit ? `<textarea class="input" aria-label="${esc('Reply to ' + (x.name || x.to || 'send'))}" rows="3" data-reply="${esc(id)}">${esc(text)}</textarea>` : text ? `<p class="fl-quote">${esc(text)}</p>` : ''}${(x.goes || []).map((g, n, l) => `<p>${esc((n && l[n - 1].on === g.on ? 'And: ' : g.on ? `After “${g.on}”: ` : x.options ? 'Then: ' : 'After a yes: ') + g.line)}</p>${g.text ? `<p class="fl-quote">${esc(g.text)}</p>` : ''}`).join('')}
+      ${x.edit ? `<textarea class="input" aria-label="${esc('Reply to ' + (x.name || x.to || 'send'))}" rows="3" data-reply="${esc(id)}">${esc(text)}</textarea>` : text ? `<p class="fl-quote">${esc(text)}</p>` : ''}${(x.goes || []).map((g, n, l) => `<p>${esc((n && l[n - 1].on === g.on ? 'And' : g.on ? `After “${g.on}”` : x.options ? 'Then' : 'After a yes') + (g.later ? ', later: ' : ': ') + g.line)}</p>${g.text ? `<p class="fl-quote">${esc(g.text)}</p>` : ''}`).join('')}
       <div>${choices.map(c => btn('answer', x.options ? c : x.goes ? c === 'yes' ? 'Yes' : 'No' : c === 'yes' ? 'Send' : 'Don’t Send', !x.options && c === 'yes' ? 'btn-dark' : '', `data-choice="${esc(c)}"`)).join('')}</div></section>`;
   }).join('');
 }

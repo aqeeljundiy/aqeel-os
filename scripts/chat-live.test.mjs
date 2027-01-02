@@ -3,7 +3,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {chrome,start,sleep,chips,say} from './fixtures/chat-server.mjs';
 const browser=await chrome(),now=Date.now()/1000,A='[Use these tools for this: flows for Flow A (fl_a0001)]\n\n';
 test.after(()=>browser?.close());
-const soon=async(f,ok,why)=>{let v;for(let i=0;i<120;i++){v=await f();if(ok(v))return v;await sleep(100)}assert.fail(why+': '+JSON.stringify(v))};
+const soon=async(f,ok,why)=>{let v;for(let i=0;i<160;i++){v=await f();if(ok(v))return v;await sleep(100)}assert.fail(why+': '+JSON.stringify(v))};
 // two chats of one agent; the first made Flow A
 const chat=(name,f)=>test(name,{skip:!browser&&'no Chrome to look with',timeout:60e3},async()=>{const S=await start(browser);S.flow.fl_a0001='Flow A';
  S.chat('lead',[{id:1,role:'user',content:'make A',timestamp:now-300},...S.toolTurn('fl_a0001',now-290),{id:4,role:'assistant',content:'Made A.',timestamp:now-280}]);
@@ -32,8 +32,16 @@ for(const how of ['while it runs','after it ended'])chat('the connection drops a
  if(how==='while it runs'){await sleep(6000);assert.equal(S.streams.length,1,'not while the first is running');assert.match(await p.locator('.cx-qchips').innerText(),/After/);t.say('done');t.end()}
  await soon(()=>S.streams.map(x=>x.text),l=>l.length===2&&l[1].endsWith('second'),'the waiting message goes');S.streams[1].end();await sleep(1500);assert.equal(S.streams.length,2)});
 
+for(const how of ['was lost','cannot be read for a moment'])chat('the connection drops and the answer '+how+': what waits never says After for good',async(S,p)=>{await say(p,'first');await soon(()=>S.streams.length,n=>n===1,'sent');const t=S.streams[0];t.say('working ');let bad=0;
+ S.handlers.push(({P,J})=>{if(bad&&P.endsWith('/messages')){bad--;J({error:'busy'},503);return true}});
+ const ta=p.locator('.cx-comp textarea');await ta.fill('second');await p.locator('.cx-comp [data-mode=queue]').click();await ta.press('Enter');const row=p.locator('.cx-qchips',{hasText:'second'});await row.waitFor();
+ t.done=true;S.live.delete('lead');if(how!=='was lost'){S.chats.lead.push({id:99,role:'assistant',content:'working done',timestamp:Date.now()/1000});bad=2}t.subs.forEach(r=>r.destroy());t.subs=[];
+ if(how==='was lost'){await soon(()=>row.innerText(),x=>/Paused/.test(x),'it says so');await sleep(5500);assert.equal(S.streams.length,1,'and waits for the person');await row.locator('button',{hasText:'Send now'}).click()}
+ await soon(()=>S.streams.map(x=>x.text),l=>l.length===2&&l[1].endsWith('second'),'it goes');S.streams[1].end();await sleep(1200);assert.equal(S.streams.length,2)});
+
 chat('a stopped answer still keeps what waits, after a dropped connection too',async(S,p,c)=>{await say(p,'first');await soon(()=>S.streams.length,n=>n===1,'sent');const t=S.streams[0];t.say('working ');const ta=p.locator('.cx-comp textarea');await ta.fill('second');await p.locator('.cx-comp [data-mode=queue]').click();await ta.press('Enter');
- t.subs.forEach(r=>r.destroy());t.subs=[];await p.locator('.cx-runbar [data-run=stop], .cx-comp [data-c=stop]').first().waitFor({timeout:9000});await p.locator('.cx-runbar [data-run=stop], .cx-comp [data-c=stop]').first().click();await sleep(7000);
+ // Stop is away until the page follows the answer again, which it looks for every five seconds
+ const stop=p.locator('.cx-runbar [data-run=stop], .cx-comp [data-c=stop]').first();t.subs.forEach(r=>r.destroy());t.subs=[];await soon(()=>t.subs.length,n=>n===1,'the page follows it again');await stop.click({timeout:9000});await sleep(7000);
  assert.equal(S.streams.length,1);assert.match(await p.locator('.cx-qchips').innerText(),/Paused/)});
 
 chat('Change in Chat opens the chat the flow was made in, or a new one when that is gone',async(S,p)=>{const change=async()=>{await p.evaluate(()=>{location.hash='#/automations/flows/fl_a0001'});await p.locator('[data-act=chat]',{hasText:'Change in Chat'}).first().click()};
