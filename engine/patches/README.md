@@ -725,3 +725,16 @@ the raw message. It now uses the in-flight journal's `_aq_event_blob`, which lea
 message's own link is not touched, and the next engine pins its own. One copy fits v0.22.5 and v0.23.3. Checked with the engine's
 own classes (0.22.5, a temp home): old code lost, new code kept and handled once by the next adapter.
 Test: `scripts/engine-held-live-links-patch.test.mjs`.
+
+## 2027-01-02-sync-back-own-home.patch (2 Jan 2027, applied by step 17b)
+
+Elkiya's engine was ended by its watchdog on 2 Jan 2027 19:57 WIB (and on 30 Dec) while it copied an agent's files back. When a
+chat's SSH terminal is closed, the engine copies that agent's `.hermes` folder back and compares it with the files it knows.
+Three faults, all marked `aqeelos:sync-back-own-home`:
+- For every unknown file it looked up the real path of every known file. Now it compares names first (`file_sync.py`).
+- Garbage collection could run the copy on the event loop, which stopped every agent. Now a thread does it (`ssh.py`, `__del__`).
+- The idle cleanup, housekeeping and garbage collection run outside the agent's scope, so the files went into the folder of
+  whichever agent was current, mostly the main one. The terminal now remembers its own agent's home (`_sync_home`).
+It does not remove the files that went to the wrong folder before. Engine test in the patch:
+`tests/tools/test_aqeelos_sync_back_own_home.py` (3, all fail without it); the engine's file-sync and SSH tests pass with it
+(108 passed, 13 skipped, on a copy of v0.23.3). The new code runs from the next engine restart.

@@ -1,0 +1,156 @@
+diff --git a/tests/tools/test_aqeelos_sync_back_own_home.py b/tests/tools/test_aqeelos_sync_back_own_home.py
+new file mode 100644
+index 0000000..f495e2d
+--- /dev/null
++++ b/tests/tools/test_aqeelos_sync_back_own_home.py
+@@ -0,0 +1,63 @@
++"""aqeelos:sync-back-own-home: a copy-back writes into its own agent's folder, off the event loop, and fast."""
++import asyncio
++import threading
++
++from hermes_constants import get_hermes_home, reset_hermes_home_override, set_hermes_home_override
++from tools.environments import file_sync
++from tools.environments.file_sync import FileSyncManager
++from tools.environments.ssh import SSHEnvironment
++
++
++class _Sync:
++    def __init__(self):
++        self.home = self.thread = None
++        self.done = threading.Event()
++
++    def sync_back(self):
++        self.home, self.thread = get_hermes_home(), threading.current_thread()
++        self.done.set()
++
++
++def _env(home, tmp_path):
++    env = object.__new__(SSHEnvironment)
++    env._sync_manager, env._sync_home = _Sync(), home
++    env.host, env.user = "h", "u"
++    env.control_socket, env._owns_control_dir = tmp_path / "none.sock", False
++    env.stop_all_processes = lambda: None
++    return env
++
++
++def test_copy_back_uses_the_agents_own_home(tmp_path):
++    env = _env(tmp_path / "agent", tmp_path)
++    token = set_hermes_home_override(tmp_path / "other")
++    try:
++        env.cleanup()
++        assert get_hermes_home() == tmp_path / "other"
++    finally:
++        reset_hermes_home_override(token)
++    assert env._sync_manager.home == tmp_path / "agent"
++
++
++def test_garbage_collection_on_the_event_loop_uses_a_thread(tmp_path):
++    env = _env(tmp_path / "agent", tmp_path)
++    sync = env._sync_manager
++
++    async def collect():
++        env.__del__()
++
++    asyncio.run(collect())
++    assert sync.done.wait(5)
++    assert sync.thread is not threading.main_thread()
++    assert sync.home == tmp_path / "agent"
++
++
++def test_unknown_files_do_not_resolve_every_known_file(monkeypatch):
++    calls = []
++    real = file_sync._resolve_host_path_str
++    monkeypatch.setattr(file_sync, "_resolve_host_path_str", lambda p: calls.append(p) or real(p))
++    mapping = [(f"/host/cache/{i}/f", f"/r/.hermes/cache/{i}/f") for i in range(500)]
++    manager = object.__new__(FileSyncManager)
++    assert manager._infer_host_path("/r/.hermes/external_skills/0/x.md", mapping) is None
++    assert calls == []
++    assert manager._infer_host_path("/r/.hermes/cache/7/new", mapping).replace("\\", "/") == "/host/cache/7/new"
++    assert len(calls) == 1
+diff --git a/tools/environments/file_sync.py b/tools/environments/file_sync.py
+index b949df2..e077bf2 100644
+--- a/tools/environments/file_sync.py
++++ b/tools/environments/file_sync.py
+@@ -508,11 +508,14 @@ class FileSyncManager:
+         substitution (``/root/.hermes/skills/b.md`` -> ``~/.hermes/skills/b.md``)."""
+         upload_only_host_paths = upload_only_host_paths or set()
+         for host, remote in file_mapping or []:
++            remote_dir = posixpath.dirname(remote)  # remote paths are POSIX even on a Windows host
++            # aqeelos:sync-back-own-home: names first. Resolving the real path of every known file for
++            # every unknown one held the gateway for minutes.
++            if not remote_path.startswith(remote_dir + "/"):
++                continue
+             if self._is_upload_only_host_path(host, upload_only_host_paths):
+                 continue
+-            remote_dir = posixpath.dirname(remote)  # remote paths are POSIX even on a Windows host
+-            if remote_path.startswith(remote_dir + "/"):
+-                return str(Path(host).parent / remote_path[len(remote_dir) + 1:])
++            return str(Path(host).parent / remote_path[len(remote_dir) + 1:])
+         return None
+ 
+     @staticmethod
+diff --git a/tools/environments/ssh.py b/tools/environments/ssh.py
+index bdb4573..10ec4a7 100644
+--- a/tools/environments/ssh.py
++++ b/tools/environments/ssh.py
+@@ -1,5 +1,6 @@
+ """SSH remote execution environment with ControlMaster connection persistence."""
+ 
++import asyncio
+ import contextlib
+ import hashlib
+ import logging
+@@ -9,10 +10,12 @@ import shutil
+ import stat
+ import subprocess
+ import tempfile
++import threading
+ from pathlib import Path
+ from typing import Iterable
+ 
+-from hermes_constants import socket_safe_tmpdir
++from hermes_constants import (
++    get_hermes_home, reset_hermes_home_override, set_hermes_home_override, socket_safe_tmpdir)
+ from tools.environments.base import BaseEnvironment, EnvironmentConnectionError
+ from tools.environments.base_output import _popen_bash
+ from tools.environments.file_sync import (
+@@ -126,6 +129,7 @@ class SSHEnvironment(BaseEnvironment):
+         _socket_id = hashlib.sha256(socket_key.encode()).hexdigest()[:16]
+         self.control_socket = self.control_dir / f"{_socket_id}.sock"
+         self._sync_manager = None  # cleanup() reads it; set before anything below can raise
++        self._sync_home = get_hermes_home()  # aqeelos:sync-back-own-home: whose files these are
+         try:
+             _ensure_ssh_available()
+             self._establish_connection()
+@@ -346,6 +350,16 @@ class SSHEnvironment(BaseEnvironment):
+         return _popen_bash(cmd, stdin_data, env=client_env) if client_env is not None else _popen_bash(cmd, stdin_data)
+ 
+     def __del__(self):
++        # aqeelos:sync-back-own-home: garbage collection can run this on the gateway's event loop, where
++        # a copy-back stops every agent until the watchdog ends the gateway. A thread does it there.
++        try:
++            asyncio.get_running_loop()
++        except RuntimeError:
++            self._finalize()
++        else:
++            threading.Thread(target=self._finalize, name="ssh-env-finalize", daemon=True).start()
++
++    def _finalize(self):
+         # The fallback dir goes only after the LAST cleanup() (a poller still reconnects through a
+         # cleaned-up env), and after it, not before: a weakref finalizer runs ahead of __del__ in
+         # cyclic GC and at exit, and sync_back() would then connect through a deleted ControlPath.
+@@ -357,7 +371,13 @@ class SSHEnvironment(BaseEnvironment):
+         self.stop_all_processes()
+         if self._sync_manager:
+             logger.info("SSH: syncing files from sandbox...")
+-            self._sync_manager.sync_back()
++            # aqeelos:sync-back-own-home: the idle reaper, housekeeping and garbage collection run outside the
++            # agent's own scope; the files then went into whichever agent's folder was current.
++            token = set_hermes_home_override(getattr(self, "_sync_home", None) or get_hermes_home())
++            try:
++                self._sync_manager.sync_back()
++            finally:
++                reset_hermes_home_override(token)
+         for socket in self._control_sockets():
+             if not socket.exists():
+                 continue
