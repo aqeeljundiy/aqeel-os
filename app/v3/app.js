@@ -156,10 +156,8 @@ A.api = (path, o = {}) => {
   const ahead = a => {
     const h = a.getAttribute('href');
     if (!A.me || h === location.hash) return;
-    if (window.aqDesktop) {
-      const [, sec, page] = h.split('/'), s = A.sections().find(x => x.id === sec);
-      (s?.pages ? s.pages.find(x => x.id === page) : s)?.mod().catch(() => {});
-    }
+    const [, sec, page] = h.split('/'), s = A.sections().find(x => x.id === sec);
+    (s?.pages ? s.pages.find(x => x.id === page) : s)?.mod().catch(() => {});
     if (!opening && !/^#\/?chat(\/|$)/.test(h)) A.warm.ahead(h);
   };
   const row = e => e.target.closest?.('#nav a[href^="#/"], .side-foot a[href^="#/"], #tabs a[href^="#/"], .more-sheet a[href^="#/"]');

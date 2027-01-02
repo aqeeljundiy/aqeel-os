@@ -52,7 +52,8 @@ export async function flowChats(A, agent) {
 }
 
 export async function mountTab(el, A, o = {}) {
-  const m = await import('./flow-tab.js');
+  // asked for together: on a slow line one after the other took many times as long
+  const [m] = await Promise.all([import('./flow-tab.js'), import('./flow-picture.js'), import('./flow-pick.js'), import('./system-lib.js'), A.css('../flow')]);
   if (!el.isConnected || o.gone?.()) return null;
   const t = m.mountFlows(el, A, { ...o, onShow: f => { tell(f); o.onShow?.(f); } });
   return { ...t, leave() { t.leave(); tell(null); } };

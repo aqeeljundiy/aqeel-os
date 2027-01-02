@@ -60,3 +60,18 @@ test('the answer to a correction does not stick to the words before it', () => {
   assert.equal(apart('1\n2\nready' + 'second', 'second'), '1\n2\nready\n\nsecond');
   for (const [all, last] of [['second', 'second'], ['one\n\nsecond', 'second'], ['\nsecond', 'second'], ['one two', ''], ['one two', undefined], ['one two', 'three']]) assert.equal(apart(all, last), all);
 });
+
+// 2 Jan 2027, seen on a slow line: the Flows page stood empty for 18 s, each of its files asked for after the one before it
+test('Flows asks for its files together and says that it loads', () => {
+  assert.match(src('flow-host.js'), /Promise\.all\(\[import\('\.\/flow-tab\.js'\), import\('\.\/flow-picture\.js'\), import\('\.\/flow-pick\.js'\), import\('\.\/system-lib\.js'\), A\.css\('\.\.\/flow'\)\]\)/);
+  const page = src('flows.js');
+  assert.match(page, /preCard\('Loading flows'\)/);
+  assert.doesNotMatch(page, /await A\.css/);
+});
+
+test('what an answer adds to the chat you are in is read, not new', () => {
+  const js = src('chat.js');
+  assert.match(js, /if \(sid && answered\) \{ const s = got\.find\(x => includesSession\(x, sid\)\); if \(s\) read\(sid, sessionRow\(s, sid\)\.message_count\); \}/);
+  assert.match(js, /onChanged: \(\) => \{ answered = true;/);
+  assert.ok(js.indexOf('read(sid, sessionRow(s, sid)') < js.indexOf('save(); draw();'), 'before the list is drawn, so the mark never flashes');
+});
