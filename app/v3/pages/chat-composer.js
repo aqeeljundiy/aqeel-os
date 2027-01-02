@@ -343,7 +343,9 @@ export function composer(A, o) {
     else { parked = false; ta.value = ''; atts = []; saved.received(saved.key()); grow(); hideSlash(); }
     drawAtts(); drawRow(); drawQueue(); ta.focus();
     return o.onSend(payload, async () => {
-      await Promise.all(files.map(a => a.ready)); await info.ready;
+      // the model of this moment, before the files are up: one chosen meanwhile is for the next message
+      await info.ready; if (settle(s)) { delete payload.early; drawQueue(); }
+      await Promise.all(files.map(a => a.ready));
       payload.files = pack(files);
       const failed = files.find(a => a.alone);
       if (failed) throw Error(failed.err);
