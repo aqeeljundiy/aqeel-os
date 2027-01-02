@@ -671,6 +671,7 @@ export function openThread(A, r, host, X, w0, o) {
     if (!prepare && pc.on) {
       const x = osModels(session, pc, p.agents?.[0] || '', true); if (x.busy) await x.busy;
       if (x.err) { p.retryModels = true; return 'wait'; }
+      if (!p.provider) { const { m, effort } = comp.choice(x.list); if (m) Object.assign(p, { provider: m.provider, model: m.id, effort }); } // closed before the models were here
       if (!queuedChoice(x.list, p, A.ids)) throw Error('Choose an available model or agent.');
     }
     if (!valid() || locked()) return false;

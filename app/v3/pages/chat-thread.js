@@ -222,6 +222,11 @@ export function finishCorrections(run, items, box) {
     if (u.steer === 'delivered' || settleCorrection(run, u, box, left)) items.splice(items.indexOf(run.ai), 0, u);
   }
 }
+// The answer to a correction, read without a tool step between, arrives glued to the words before it. The last answer gets its own paragraph.
+export const apart = (all, last) => {
+  const before = last && all.endsWith(last) ? all.slice(0, -last.length) : '';
+  return before.trim() && !/\n\s*$/.test(before) ? before + '\n\n' + last : all;
+};
 const turn = rn => rn?.payload?.sendId || rn?.id;
 export const corrects = (p, rn, allowAll) => !!rn && !rn.done && !rn.terminal && !rn.stopWanted && !!p.expectedRun && turn(rn) === p.expectedRun &&
   (!(p.runAll || rn.allowAll) || (p.s?.allowAll && allowAll));
@@ -840,7 +845,7 @@ export function openChat(A, r, host, ctx) {
         if (rn.allowAll && rn.id) { const pick = 'once'; A.g(`/v1/runs/${encodeURIComponent(rn.id)}/approval`, agent, { body: { choice: pick, ...(e.request_id ? { request_id: e.request_id } : {}) } }).then(() => { ai.approval.resolved = pick; ai.approval.auto = true; ai.approval.at = Date.now(); soon(); }).catch(() => {}); }
         secretsCheck(); C.view && C.view.changed(); break;
       case 'approval.responded': if (ai.approval) { ai.approval.resolved = e.choice || 'once'; ai.approval.at = ai.approval.at || Date.now(); } break;
-      case 'assistant.completed': { const imgs = imagesOf(e.content); if (imgs.length) ai.imgs = imgs; const c = noThink(textOf(e.content || '')); if (c && c.length >= ai.text.length) ai.text = c; if (e.runtime?.model) ai.model = modelLabel(e.runtime.model); break; }
+      case 'assistant.completed': { const imgs = imagesOf(e.content); if (imgs.length) ai.imgs = imgs; const c = noThink(textOf(e.content || '')); ai.text = c && c.length >= ai.text.length ? c : apart(ai.text, c); if (e.runtime?.model) ai.model = modelLabel(e.runtime.model); break; }
       case 'run.completed': rn.unread = e.pending_steer || false; loadFill(); break;
       case 'aqeelos.steer': if (e.text && !C.items.some(it => it.runId === rn.id && it.text === e.text)) C.items.push({ k: 'u', text: e.text, imgs: [], files: [], tools: [], at: Date.now(), steer: 'sent', runId: rn.id }); break;
       case 'run.failed': rn.unread = e.pending_steer; ai.error = { text: e.error?.message || e.error || `${name} stopped with an error` }; break;
