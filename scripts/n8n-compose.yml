@@ -1,32 +1,8 @@
-# n8n workflow automation, connected to aqeelOS (MCP at https://${N8N_HOST}). Data lives in the n8n-data-v2 volume.
-# Addresses come from variables (Dokploy env or .env next to this file): N8N_HOST, CODE_HOST, CODE_PREVIEW_HOST, PUBLIC_URL, AQEELOS_UPSTREAM.
-# All of N8N_HOST goes through "edge" (caddy): /aqeelos-login goes to aqeelOS (opens an agent's n8n without signing in),
-# CODE_HOST and CODE_PREVIEW_HOST (aqeelOS Code online) go to aqeelOS, which checks the sign-in;
-# everything else to n8n, which may then be shown inside aqeelOS (PUBLIC_URL) and nowhere else.
+# The small web server in front of aqeelOS Code online: CODE_HOST and CODE_PREVIEW_HOST go to aqeelOS, which checks the sign-in.
+# The file keeps its old name because installs point at it. n8n used to run here and is gone since 2 Jan 2027 (Flows took its place);
+# its data stays in the volumes n8n-data-v2 and n8n-data until somebody deletes them by hand (scripts/n8n-off.mjs says how).
+# Addresses come from variables (Dokploy env or .env next to this file): CODE_HOST, CODE_PREVIEW_HOST, AQEELOS_UPSTREAM.
 services:
-  n8n:
-    image: n8nio/n8n:2.42.2
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      - N8N_HOST=${N8N_HOST:?set N8N_HOST, e.g. n8n.example.com}
-      - N8N_PROTOCOL=https
-      - N8N_PORT=5678
-      - WEBHOOK_URL=https://${N8N_HOST:?set N8N_HOST, e.g. n8n.example.com}/
-      - N8N_EDITOR_BASE_URL=https://${N8N_HOST:?set N8N_HOST, e.g. n8n.example.com}/
-      - N8N_PROXY_HOPS=2
-      - GENERIC_TIMEZONE=${TZ:-UTC}
-      - TZ=${TZ:-UTC}
-      - N8N_DIAGNOSTICS_ENABLED=false
-      - N8N_PERSONALIZATION_ENABLED=false
-      - N8N_VERSION_NOTIFICATIONS_ENABLED=false
-      - N8N_RUNNERS_ENABLED=true
-      - N8N_SECURE_COOKIE=true
-    volumes:
-      - n8n-data-v2:/home/node/.n8n
-    networks:
-      - dokploy-network
-    mem_limit: 1536m
   aqeelos-login:
     image: caddy:2.8.4-alpine
     restart: unless-stopped
@@ -40,14 +16,8 @@ services:
           handle @code {
             reverse_proxy ${AQEELOS_UPSTREAM:-claude-box-ibjaqq-ai-box-1:4400}
           }
-          handle /aqeelos-login* {
-            reverse_proxy ${AQEELOS_UPSTREAM:-claude-box-ibjaqq-ai-box-1:4400}
-          }
           handle {
-            reverse_proxy n8n:5678 {
-              header_down -X-Frame-Options
-            }
-            header Content-Security-Policy "frame-ancestors ${PUBLIC_URL:?set PUBLIC_URL}"
+            respond 404
           }
         }
         CADDY
@@ -55,9 +25,6 @@ services:
     networks:
       - dokploy-network
     mem_limit: 64m
-volumes:
-  n8n-data:
-  n8n-data-v2:
 networks:
   dokploy-network:
     external: true

@@ -60,6 +60,5 @@ test('a fixer that is off works on nothing', () => {
 test('wide rows give way inside their card', () => {
   assert.match(src('aqeelos.css'), /\.tbl td:has\(> \.with-pic > \.two\)[^}]*max-width: 0/);
   assert.match(src('pages/box.css'), /\.tbl\.bx-run td:nth-child\(3\) \{ white-space: normal/);
-  assert.match(src('pages/automations.css'), /tr\[data-space\] > td:not\(:last-child\) \{ white-space: normal/);
   assert.match(src('pages/models.css'), /@container mdlist \(max-width: 760px\)/);
 });

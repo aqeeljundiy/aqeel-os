@@ -8,7 +8,7 @@ DevTools protocol, the same way it drives a Chrome, so the AI's own tab, its cur
 
 - `main.cjs`: the window, Code's engine (run with Electron's own Node, so nothing else to install), the browser tabs
   and the control channel Code's engine uses (127.0.0.1, with a random key).
-- `preload.cjs`: aqeelOS says where Code's frame is; Code says where its browser area is.
+- `preload.cjs`: the window sends both frame and browser bounds. The hidden Code frame has no preload.
 - `address.cjs` and `setup.html`: "Your aqeelOS address": asked on first launch, checked (its /install-ping), kept in the
   app's settings.json; an app already paired with an aqeelOS keeps that address. Change it in the app menu.
 - `update.cjs`: when the app may put a new version of itself in place, and how on Windows and Mac. `update-check.cjs`

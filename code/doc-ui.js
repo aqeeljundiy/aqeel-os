@@ -104,7 +104,7 @@ export function createDocView(root,ctx){
  function replaceBlock(i,text){const b=blocks[i];if(!b)return;remember(md);const lines=md.replace(/\r/g,'').split('\n');lines.splice(b.start,b.end-b.start,...text.split('\n'));setText(lines.join('\n'));save()}
  function setText(t){md=t;blocks=parse(md);render()}
  let undo=[],redo=[];const remember=prev=>{undo.push(prev);if(undo.length>60)undo.shift();redo=[]};
- function save(){clearTimeout(saveTimer);saveTimer=setTimeout(async()=>{try{await ctx.save(md)}catch(e){ctx.notify(e.message)}},200)}
+ function save(wait=200){clearTimeout(saveTimer);const t=saveTimer=setTimeout(async()=>{try{await ctx.save(md)}catch(e){ctx.notify(e.message)}finally{if(t===saveTimer)saveTimer=null}},wait)}
 
  // ---- formatting: style, bold, italic, link, lists ----
  const styleOf=b=>b?.type==='h'?String(Math.min(3,b.level)):b?.type==='quote'?'q':'p';
@@ -161,7 +161,7 @@ export function createDocView(root,ctx){
  root.addEventListener('keydown',e=>{const mod=e.ctrlKey||e.metaKey,k=e.key.toLowerCase();
   if(mod&&k==='f'){e.preventDefault();openFind();return}
   if(editing&&mod&&(k==='b'||k==='i')){e.preventDefault();wrap(k==='b'?'**':'*');return}if(editing&&mod&&k==='k'){e.preventDefault();link();return}
-  if(editing||!mod)return;if(k==='z'||k==='y'){e.preventDefault();const back=k==='z'&&!e.shiftKey;const from=back?undo:redo,to=back?redo:undo;if(!from.length)return ctx.notify(back?'Nothing to undo.':'Nothing to redo.');to.push(md);setText(from.pop());clearTimeout(saveTimer);saveTimer=setTimeout(()=>ctx.save(md).catch(err=>ctx.notify(err.message)),150)}});
+  if(editing||!mod)return;if(k==='z'||k==='y'){e.preventDefault();const back=k==='z'&&!e.shiftKey;const from=back?undo:redo,to=back?redo:undo;if(!from.length)return ctx.notify(back?'Nothing to undo.':'Nothing to redo.');to.push(md);setText(from.pop());save(150)}});
 
  // select text to comment on it or ask the AI about it
  let picked='';
@@ -175,5 +175,5 @@ export function createDocView(root,ctx){
   const send=el('button','primary','Send to AI');send.type='button';send.addEventListener('click',async()=>{ctx.send('Please address these comments on '+ctx.title()+', then remove nothing else:\n'+notes.map((c,i)=>(i+1)+'. On “'+c.quote+'”: '+c.text).join('\n'));comments=comments.filter(c=>c.kind==='suggestion');await ctx.saveComments(comments);paintComments()});head.append(send);cbar.append(head);
   notes.forEach(c=>{const row=el('div','doc-comment');const q=el('q','',c.quote.slice(0,140));const t=el('p','',c.text);const x=el('button','link-button','Resolve');x.type='button';x.addEventListener('click',async()=>{comments=comments.filter(y=>y!==c);await ctx.saveComments(comments);paintComments()});row.append(q,t,x);cbar.append(row)})}
 
- return {set(text,{previous,notes}={}){if(editing)return;before=previous??null;comments=notes||comments;md=text;blocks=parse(md);render()},
+ return {set(text,{previous,notes}={}){if(editing||saveTimer)return;before=previous??null;comments=notes||comments;md=text;blocks=parse(md);render();return true},
   markdown:()=>md}}

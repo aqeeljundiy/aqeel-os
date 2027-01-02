@@ -1,5 +1,4 @@
-// Runs in aqeelOS (the window) and in Code's frame inside it. aqeelOS says where Code's frame is; Code says where its
-// browser area is and whether it shows; the app puts the real browser tab exactly there.
+// The window owns both rectangles. Sandboxed subframes (including /link) have no preload.
 const {contextBridge,ipcRenderer}=require('electron');
 // main passes Code's port (CBA_PORT can move it off 4321)
 const port=(process.argv.find(a=>a.startsWith('--cba-port='))||'').split('=')[1]||'4321';
@@ -9,4 +8,4 @@ const rect=r=>r&&{...box(r),radius:Math.min(60,Math.max(0,+r.radius||0)),visible
 // the app's own "Your aqeelOS address" screen (setup.html, a local file)
 if(location.protocol==='file:')contextBridge.exposeInMainWorld('aqSetup',{state:()=>ipcRenderer.invoke('aq:setup-state'),check:u=>ipcRenderer.invoke('aq:setup-check',String(u||'')),use:u=>ipcRenderer.invoke('aq:setup-use',String(u||'')),cancel:()=>ipcRenderer.invoke('aq:setup-cancel')});
 else if(code)contextBridge.exposeInMainWorld('cbaDesktop',{stage:r=>ipcRenderer.send('aq:stage',rect(r)),info:()=>ipcRenderer.invoke('aq:info')});
-else contextBridge.exposeInMainWorld('aqDesktop',{frame:r=>ipcRenderer.send('aq:frame',rect(r)),info:()=>ipcRenderer.invoke('aq:info')});
+else contextBridge.exposeInMainWorld('aqDesktop',{stage:r=>ipcRenderer.send('aq:stage',rect(r)),frame:r=>ipcRenderer.send('aq:frame',rect(r)),info:()=>ipcRenderer.invoke('aq:info')});

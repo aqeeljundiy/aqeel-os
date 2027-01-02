@@ -35,7 +35,7 @@ import {createScheduleModels} from './schedule-models.mjs';   // routine schedul
 import {createScheduleRetire} from './schedule-retire.mjs';   // pause dead or broken schedules, tell the owner (9 Dec 2026)
 import {createScheduleFinish} from './schedule-finish.mjs';   // a schedule finishing is an event: chained schedules (12 Nov 2026)
 import {createPaymentCallbacks} from './payment-callbacks.mjs';   // Tripay / Xendit "paid" callbacks wake the payment check at once (12 Nov 2026)
-import {createEventHooks} from './event-hooks.mjs';   // a payment found PAID runs the agent's recap script at once, no model (12 Nov 2026)
+import {createFlows,flowEventHooks} from './flows-wire.mjs';
 import {createEventRuns} from './event-runs.mjs';   // a Tebar event starts the matching schedule at once (11 Nov 2026)
 import {createTebar} from './tebar.mjs';   // Tebar webhooks: failed posts and expired accounts as alerts, comments and DMs as notices (11 Nov 2026)
 import {mcpAddProblem} from './mcp-add-check.mjs';   // an app added by address: no spaces in its name, no Google file links (11 Nov 2026)
@@ -80,7 +80,6 @@ import {createEngineConsole} from './engine-console.mjs';
 import {createAccess} from './access.mjs';
 import {createAccessRequests} from './access-requests.mjs';
 import {startScreenFollow} from './screen-follow.mjs';
-import {createN8n} from './n8n.mjs';
 import {createCode} from './code.mjs';
 import {createCodeAgents,safeRel} from './code-agents.mjs';import {createCodeAgent} from './code-agent.mjs';import {createFixerAgent} from './fixer-agent.mjs';import {memberBody} from './role-scope.mjs';
 import {createCodeBridge} from './code-bridge.mjs';
@@ -95,7 +94,7 @@ import {createInstructions} from './instructions.mjs';
 import {createNews,eveningLine} from './news.mjs';
 import {createMorning} from './morning.mjs';
 import {mayStartAgents,busyTotal,holdTotal,guardPaused} from './busy.mjs';
-import {createResume} from './resume.mjs';   // continue what a restart cut off (12 Nov 2026)
+import {createResume} from './resume.mjs';import {createChatSent} from './chat-sent.mjs';
 import {createResumeEngine} from './resume-engine.mjs';
 import {windowOf,inWindow,resumeMaxMs,restartGraceMs,restartWaitPolls} from './maintenance.mjs';
 import {stopGatewayCmd,stopTimeoutMs,parseGatewayList,ownGateways,stopOwnGatewayCmd,startOwnGatewayCmd} from './gateway-stop.mjs';
@@ -147,7 +146,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createDesignGuard,RULE_LINES as DESIGN_RULE_LINES} from './design-guard.mjs';   // better design by default (12 Nov 2026)
 import {createAgentVersions,VERSION_TOOLS} from './agent-versions.mjs';   // self-repair kit (workstream E)
-import {createPluginSync} from './plugin-sync.mjs';import {createAgentLive} from './agent-live.mjs';import {createReader} from './reader.mjs';import {createRoomPeople} from './room-people.mjs';import {createAskAgent} from './ask-agent.mjs';import {createUnsure,UNSURE} from './send-once.mjs';import {createGroupReplies} from './group-replies.mjs';
+import {createPluginSync} from './plugin-sync.mjs';import {createAgentLive} from './agent-live.mjs';import {createReader} from './reader.mjs';import {createRoomPeople} from './room-people.mjs';import {createAskAgent} from './ask-agent.mjs';import {createUnsure} from './send-once.mjs';import {createGroupReplies} from './group-replies.mjs';
 import {createBillionContext} from './billion-context.mjs';
 import {createRunGates} from './run-gates.mjs';
 import {createGraphify} from './graphify.mjs';
@@ -165,9 +164,9 @@ import {createCatalog} from './price-catalog.mjs';import {createPaymentProviders
 import {createCustomerTools,DEFAULT_CARD_MAX} from './customer-tools.mjs';   // customer-run sandbox (7 Nov 2026)   // old setup, checks after changes, script-only schedules (7 Nov 2026)
 import {readPicture,emojiSlugs,emojiAuto,AVATAR_TYPES} from './avatar-file.mjs';
 import {parseEnv,setEnvLine,channelWho,globalWho,removePerson,engineChange,approvedWithout,samePerson as allowSame} from './allowlist.mjs';
-import {createNotifyToolsRoutes,appSettings} from './notify-tools-routes.mjs';import {createCodeDeviceRoutes} from './code-device-routes.mjs';import {createChannelsRoutes} from './channels-routes.mjs';import {createHealthRoutes} from './health-routes.mjs';import {createConnectedRoutes} from './connected-routes.mjs';import {createSystemRoutes} from './system-routes.mjs';import {createAbilitiesRoutes} from './abilities-routes.mjs';import {createInstructionsRoutes} from './instructions-routes.mjs';import {createAccessRoutes} from './access-routes.mjs';import {createMcpSecretsRoutes} from './mcp-secrets-routes.mjs';import {createSchedulesRoutes} from './schedules-routes.mjs';import {createIdentitiesRoutes} from './identities-routes.mjs';import {createHooksRoutes} from './hooks-routes.mjs';import {createOAuthCallbackRoutes} from './oauth-callback-routes.mjs';import {createBoxRoutes} from './box-routes.mjs';import {createChatExtras} from './chat-extras.mjs';   // the routes that used to sit in this file (one module each)
-import {createScreenLink,createScreenTickets} from './screen-link.mjs';import {appPage,v3For as sessionPage,visitorPage,brandPage} from './v2-page.mjs';
-import {computeBuildHash,createStaticServe} from './static-serve.mjs';import {createTeamPost} from './team-post.mjs';   // the screen viewer's own connection, ticket per connection (AUD-15)
+import {createNotifyToolsRoutes,appSettings} from './notify-tools-routes.mjs';import {createCodeDeviceRoutes} from './code-device-routes.mjs';import {createChannelsRoutes} from './channels-routes.mjs';import {createHealthRoutes} from './health-routes.mjs';import {createConnectedRoutes} from './connected-routes.mjs';import {createSystemRoutes} from './system-routes.mjs';import {createAbilitiesRoutes} from './abilities-routes.mjs';import {createInstructionsRoutes} from './instructions-routes.mjs';import {createAccessRoutes} from './access-routes.mjs';import {createMcpSecretsRoutes} from './mcp-secrets-routes.mjs';import {createSchedulesRoutes} from './schedules-routes.mjs';import {createIdentitiesRoutes} from './identities-routes.mjs';import {createHooksRoutes} from './hooks-routes.mjs';import {createOAuthCallbackRoutes} from './oauth-callback-routes.mjs';import {createBoxRoutes} from './box-routes.mjs';import {liveRecord} from './live-record.mjs';import {createChatExtras} from './chat-extras.mjs';
+import {createScreenLink,createScreenTickets} from './screen-link.mjs';import {appPage,v3For as sessionPage,visitorPage,brandPage,pageSecurity} from './v2-page.mjs';
+import {createWebAssets} from './v3-assets.mjs';import {createTeamPost} from './team-post.mjs';   // shared static assets and team posting
 import {createAgentReload} from './agent-reload.mjs';
 import {createRestartRoutes} from './restart-routes.mjs';
 
@@ -180,7 +179,7 @@ const env=process.env;
 {const added=process.argv[2]==='hash'?[]:ensureEngineKeys();if(added.length)console.warn('engine keys added to the engine\'s .env ('+added.join(', ')+'): restart the engine once so it uses them');
  const k=engineKeys();for(const n of ['API_SERVER_KEY','HERMES_DASHBOARD_SESSION_TOKEN'])if(!env[n]&&k[n])env[n]=k[n]}
 // Your address: env PUBLIC_URL, else the owner's setting on System › Settings; reads the current one wherever it is used (install.mjs)
-const PUBLIC_URL=PUBLIC_URL_REF,N8N_URL=(env.N8N_URL||'http://localhost:5678').replace(/\/$/,'');
+const PUBLIC_URL=PUBLIC_URL_REF;
 const CODE_HOST=hostSetting('codeHost'),CODE_PREVIEW_HOST=hostSetting('codePreviewHost'),OWNER_CONTACT=env.OWNER_CONTACT||'the owner of this aqeelOS install';
 const PUBLIC_HOST=PUBLIC_HOST_REF,SSH_HOST=env.SSH_HOST||PUBLIC_HOST,SSH_PORT=+(env.SSH_PORT||2222);
 // every log line starts with the time (UTC), so problems can be matched with the engine's own logs
@@ -202,7 +201,7 @@ if(process.argv[2]==='hash'){const salt=randomBytes(16);console.log('scrypt:'+sa
 if(!PW_HASH)console.log('UI_PASSWORD_HASH is not set: the owner password is the one saved in the app (a new install asks for it on first open).');
 
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.ico':'image/x-icon','.webmanifest':'application/manifest+json'};
-const security={'x-content-type-options':'nosniff','referrer-policy':'same-origin','permissions-policy':'camera=(), geolocation=()','content-security-policy':"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-src 'self' blob: "+N8N_URL+" http://127.0.0.1:4321 http://localhost:4321 http://127.0.0.1:4331 https://"+CODE_HOST+" https://"+CODE_PREVIEW_HOST+"; frame-ancestors 'self' chrome-extension://jdfbikbihabglfkcckkmmfbmfdpifbgf; base-uri 'none'; form-action 'self'"};
+const security={'x-content-type-options':'nosniff','referrer-policy':'same-origin','permissions-policy':'camera=(), geolocation=()','content-security-policy':"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-src 'self' blob: http://127.0.0.1:4321 http://localhost:4321 http://127.0.0.1:4331 https://"+CODE_HOST+" https://"+CODE_PREVIEW_HOST+"; frame-ancestors 'self' chrome-extension://jdfbikbihabglfkcckkmmfbmfdpifbgf; base-uri 'none'; form-action 'self'"};
 
 /* ---------- sessions ---------- */
 const sign=v=>createHmac('sha256',SECRET).update(v).digest('base64url');
@@ -240,46 +239,43 @@ const codeRuns=new Map();   // Code's engine runs (aqeelOS models): handle → a
 // fetch cuts a response body silent for 5 minutes (undici's bodyTimeout): an engine turn waiting on an approval is read
 // through a copy of fetch's own client without that limit (none made yet, or another Node: the default one)
 let longOne=null;const longFetch=()=>{if(!longOne){const d=globalThis[Symbol.for('undici.globalDispatcher.1')];try{if(d?.constructor)longOne=new d.constructor({bodyTimeout:0})}catch{}}return longOne?{dispatcher:longOne}:{}};
-// and one that sends no answer at all before it is done (stream:false) is cut after 5 minutes too (headersTimeout): the caller's own signal is the limit
 let slowOne=null;const slowFetch=()=>{if(!slowOne){const d=globalThis[Symbol.for('undici.globalDispatcher.1')];try{if(d?.constructor)slowOne=new d.constructor({bodyTimeout:0,headersTimeout:0})}catch{}}return slowOne?{dispatcher:slowOne}:{}};
-// a provider's name as the chat's model menu shows it (core.js provLabel)
 const codeProvName=p=>{const s=String(p?.slug||''),n=String(p?.name||s);if(s==='moa')return 'Team of models';if(/claude-subscription|^claude-code/.test(s))return 'Claude';if(/codex/.test(s))return 'ChatGPT';if(s==='openrouter')return 'OpenRouter';if(/gemini/.test(s))return 'Gemini';return n.replace(/\s*\((experimental|beta)\)$/i,'')};
-function liveStart(key,user){const rec={user,chunks:[],size:0,subs:new Set(),done:false,t:Date.now(),last:Date.now(),gw:gwPidNow};LIVE.set(key,rec);return rec}
-setInterval(()=>{for(const [k,r] of LIVE)if(!r.done&&Date.now()-r.last>(r.asking?4*3600e3:20*60e3)){console.warn('live stream idle, ending it:',k);liveEnd(k,r)}},60000).unref();
-function liveEnd(key,rec){if(rec.done)return;rec.done=true;resumeLiveEnd(rec);saveThinking(key,rec);for(const r of rec.subs)r.end();rec.subs.clear();setTimeout(()=>{if(LIVE.get(key)===rec)LIVE.delete(key)},120000)}
+function liveStart(key,user,code=false){const rec=liveRecord(user,gwPidNow,code);LIVE.set(key,rec);return rec}
+setInterval(()=>{for(const [k,r] of LIVE)if(!r.done&&Date.now()-r.last>(r.asking?4*3600e3:20*60e3)){console.warn('live stream idle, ending it:',k);if(r.expire)r.expire();else liveEnd(k,r)}},60000).unref();
+function liveEnd(key,rec){if(rec.done)return;rec.done=true;delete rec.expire;rec.release?.();code.prune();resumeLiveEnd(rec);saveThinking(key,rec);for(const r of rec.subs)r.end();rec.subs.clear();setTimeout(()=>{if(LIVE.get(key)===rec)LIVE.delete(key)},120000)}
 function proxy(req,res,target,prefix,authHeaders,{transform,body,live}={}){
  const url=new URL(req.url,'http://x');
  // /hapi/status → dashboard /api/status · /gapi/api/sessions → gateway /api/sessions
  const upstreamPath=(prefix==='/hapi'?'/api':'')+url.pathname.slice(prefix.length)+url.search;
  const headers={...req.headers};
- for(const h of ['cookie','host','authorization','x-hermes-session-token','origin','referer','x-forwarded-for','x-forwarded-proto','x-forwarded-host','x-hui'])delete headers[h];
+ for(const h of ['cookie','host','authorization','x-hermes-session-token','origin','referer','x-forwarded-for','x-forwarded-proto','x-forwarded-host','x-hui','x-aq-send'])delete headers[h];
  for(const h of Object.keys(headers))if(/^x-hermes-/i.test(h))delete headers[h];   // nothing the browser sends may pass for the engine's own headers
  Object.assign(headers,authHeaders,{host:target.host});
  if(body!==undefined){delete headers['transfer-encoding'];headers['content-length']=String(body.length)}
  if(transform)delete headers['accept-encoding'];
  const up=httpRequest({hostname:target.hostname,port:target.port,path:upstreamPath,method:req.method,headers,...(live?{}:{timeout:120000})},r=>{
-  if(live?.jid&&!((r.statusCode||500)<300&&String(r.headers['content-type']||'').includes('text/event-stream')))resume.end(live.jid);
+  const stream=r.statusCode>=200&&r.statusCode<300&&String(r.headers['content-type']||'').includes('text/event-stream');live?.answer?.(r.statusCode,stream);if(live?.jid&&!stream)resume.end(live.jid);
   const out={...r.headers};delete out['set-cookie'];delete out['content-security-policy'];
   if(String(r.headers['content-type']||'').includes('text/event-stream')){out['cache-control']='no-cache';out['x-accel-buffering']='no';res.socket?.setNoDelay(true)}
   if(transform&&String(r.headers['content-type']||'').includes('json')){const chunks=[];let sz=0;r.on('data',c=>{sz+=c.length;if(sz>32e6)r.destroy();else chunks.push(c)});r.on('error',()=>{if(!res.headersSent)send(res,502,{error:'Upstream interrupted'})});r.on('end',async()=>{let txt=Buffer.concat(chunks).toString('utf8');
     if((r.statusCode||500)<300){try{txt=JSON.stringify(await transform(JSON.parse(txt)))}catch{res.writeHead(502,{'content-type':'application/json',...security});return res.end('{"error":"Could not check what you may see. Try again."}')}}delete out['content-length'];delete out['content-encoding'];res.writeHead(r.statusCode||502,{...out,...security});res.end(txt)});return}
-  if(live&&(r.statusCode||500)<300&&String(r.headers['content-type']||'').includes('text/event-stream')){
-   const rec=liveStart(live.key,live.user);rec.jid=live.jid||'';res.writeHead(r.statusCode,{...out,...security});
-   r.on('data',c=>{rec.last=Date.now();rec.size+=c.length;rec.chunks.push(c);if(rec.size>8e6){const head=rec.chunks.slice(0,40);let tail=[],sz=0;for(let i=rec.chunks.length-1;i>=40&&sz<4e6;i--){tail.unshift(rec.chunks[i]);sz+=rec.chunks[i].length}rec.chunks=[...head,...tail];rec.size=rec.chunks.reduce((a,b)=>a+b.length,0)}{const t=c.toString('utf8');if(!rec.runId){const m=/"run_id"\s*:\s*"([^"]+)"/.exec(t);if(m){rec.runId=m[1];runOwner.set(m[1],{user:rec.user,t:Date.now()});if(runOwner.size>2000)for(const k of [...runOwner.keys()].slice(0,500))runOwner.delete(k)}}if(/approval\.request/.test(t))rec.asking=true;if(/approval\.responded/.test(t))rec.asking=false;{const mt=/(?:"type"\s*:\s*"|^event: *|\nevent: *)run\.(completed|failed|cancelled|interrupted)\b/.exec(t);if(mt)rec.term=mt[1]}}if(!res.writableEnded&&!res.destroyed)res.write(c);for(const sub of rec.subs)if(!sub.writableEnded&&!sub.destroyed&&sub.writableLength<2e6)sub.write(c)});
-   r.on('end',()=>{liveEnd(live.key,rec);if(!res.writableEnded)res.end()});r.on('error',()=>{liveEnd(live.key,rec);res.end()});live.started=true;return}
-  // a file uploaded through the engine (chat attachments, /hapi/files): readable by the agents once it is written (OPS-18; the engine's own
-  // writer has the same fix, this covers an engine without it)
+  if(live&&stream){
+   const rec=liveStart(live.key,live.user);rec.sendId=live.sendId;rec.jid=live.jid||'';delete out['content-length'];res.writeHead(r.statusCode,{...out,...security});
+   const finish=()=>{if(rec.done)return;rec.cut?.(res);liveEnd(live.key,rec);if(!res.writableEnded)res.end()};rec.expire=()=>{finish();r.destroy?.()};users.watchChat(live.key,rec,()=>{liveEnd(live.key,rec);res.end();r.destroy?.()});
+   r.on('data',c=>{if(rec.done)return;rec.observe?.(c,runOwner);if(!res.writableEnded&&!res.destroyed)res.write(c);for(const sub of rec.subs)if(!sub.writableEnded&&!sub.destroyed&&sub.writableLength<2e6)sub.write(c)});
+   r.on('end',finish).on('error',finish).on('close',finish);live.started=true;return}
   if(prefix==='/hapi'&&req.method==='POST'&&url.pathname==='/hapi/files'&&(r.statusCode||500)<300)res.on('finish',()=>boxOps.uploadsReadable().catch(()=>{}));
   if(prefix==='/hapi'&&/^\/hapi\/files\/(download|stream|read)$/.test(url.pathname))safeFileHeaders(out);
   res.writeHead(r.statusCode||502,{...out,...security,...(out['content-security-policy']?{'content-security-policy':out['content-security-policy']}:{})});r.pipe(res);
  });
- up.on('error',e=>{if(live?.jid&&!live.started)resume.end(live.jid);if(!res.headersSent)send(res,502,{error:'The aqeelOS engine is not reachable',detail:e.code||e.message});else res.end()});
+ up.on('error',e=>{if(live?.started)return;if(e.code==='ECONNREFUSED')live?.answer?.(0);if(live?.jid&&!live.started)resume.end(live.jid);if(!res.headersSent)send(res,502,{error:'The aqeelOS engine is not reachable',detail:e.code||e.message});else res.end()});
  req.on('aborted',()=>{if(!live?.started)up.destroy()});res.on('close',()=>{if(!res.writableEnded&&!live?.started)up.destroy()});
  if(req.method==='GET'&&!live)headTimeout(res,up,send);   // no reply head in 30 s: 504 (app/proxy-guard.mjs)
  if(body!==undefined)up.end(body);else req.pipe(up);
 }
 
-const serveFile=createStaticServe({root,types,security,legalFill:t=>legalFill(t),ownerContact:()=>globalThis.AQ_CONTACT||OWNER_CONTACT,send});
+const {serveFile,BUILD}=createWebAssets({root,types,security,legalFill:t=>legalFill(t),ownerContact:()=>globalThis.AQ_CONTACT||OWNER_CONTACT,send});
 
 /* ---------- agent identities (name, title, picture) ----------
    Hermes has no avatars and its default profile can't be renamed, so the UI keeps identities itself,
@@ -369,8 +365,6 @@ async function googleContext(a){const home=a==='default'?HERMES_HOME:path.join(H
 const madeHere=new Set();
 // agents a test copy makes are its own: it lists them here and the live app leaves them alone (no setup, tools or health on them)
 const TEST_LIST=path.join(HERMES_HOME,'.aqeelos-test-agents');let testAgents={t:0,v:new Set()};
-// n8n's restart reason names the agent as shown ("Mb-z4b1u"): a deploy check's throwaway agent restarts nothing (7 Nov 2026)
-const testAgentShown=why=>{const n=String(why).replace(/^n8n connected for /,'').toLowerCase();return [...testAgents.v].some(a=>a.toLowerCase()===n)||/^(mb|dp|pc|lk|sc|ms|nt|rl|ky|wd|wa|sh-[ab]|lt-sub|role-a|owner-test|creator-test|controls-check)-/.test(n)};
 const isTestAgent=async a=>{if(Date.now()-testAgents.t>20000)testAgents={t:Date.now(),v:new Set((await readFile(TEST_LIST,'utf8').catch(()=>'')).split('\n').filter(Boolean))};return testAgents.v.has(a)};
 const noteMade=n=>{madeHere.add(n);if(!LIVE_APP)writeFile(TEST_LIST,n+'\n',{flag:'a'}).catch(()=>{})};
 let notifyRun=null,notifyAgain=false;
@@ -473,7 +467,7 @@ async function writeAgentContext(){const all=await listAgents();const names={};f
    '','## Connecting an MCP tool that needs a sign-in','',
    'Never use manage_connections (authorize/install/enable) or “hermes mcp login” for MCP tools, and never a 127.0.0.1 / localhost callback: the person is not at this server, so that page never opens for them. Add the tool (with its client ID/secret if the service needs its own app), then call the connect_mcp_tool tool (from aqeelos-notify) and send the person its steps exactly as written. Never make up steps, addresses or commands for connecting: the people using this are often not technical, so keep it to what the tool says. aqeelOS sets the return address itself: '+PUBLIC_URL+'/mcp-oauth/api/mcp/oauth/callback/<tool name> (this is what goes in the service’s Redirect URLs).',
    '','## Logins that act as the person','',
-   'When you create a login that acts as the person (their own Google account, a Slack or Notion sign-in as them, their personal Telegram account, anything where what you do goes out under their name), call register_account (from aqeelos-notify) right after, with what it is, what they agreed you may do (read, draft, send) and where the credential is stored. Bots and services (n8n, API keys) are not this. The owner sees these under Abilities › Connections and can pause or disconnect them; a paused account says so when you use it: then stop and tell the person.',
+   'When you create a login that acts as the person (their own Google account, a Slack or Notion sign-in as them, their personal Telegram account, anything where what you do goes out under their name), call register_account (from aqeelos-notify) right after, with what it is, what they agreed you may do (read, draft, send) and where the credential is stored. Bots and services (API keys) are not this. The owner sees these under Abilities › Connections and can pause or disconnect them; a paused account says so when you use it: then stop and tell the person.',
    ...(gacc.length?['','## Your Google accounts','',
     'The person named these and said what each is for. When they mention one by its name ("from my work account") or the job fits its note, use that account (account in the google_* tools); when it is unclear which one, ask.',...gacc]:[]),
    '','## Your instructions','',
@@ -486,7 +480,7 @@ async function writeAgentContext(){const all=await listAgents();const names={};f
    '','## Passwords, API keys and other secrets','',
    'Never ask the person to type a password, code or API key into the chat, and never ask them to type it on the screen viewer. Call ask_secret (from aqeelos-notify): mode "type" types it into the field you clicked on your screen, mode "save" stores it as a named key. The person can also send you one with the lock button; you then get its name. To enter a saved one, click the field and call type_secret with its name. You never see the values. When the person is talking to you anywhere but the aqeelOS app (Telegram, WhatsApp, Slack, any other channel, or a schedule run) and you need a password, code or key saved (they may call it the lock box link), call request_secret_link (from aqeelos-notify) instead and send them the link it gives: they open it on their phone and paste it there. It saves a new key; to log in somewhere with it afterwards, click the field and call type_secret with that name. Then call secret_link_status with wait true (or when they say it is saved) and carry on.',
    '','## Look it up first','',
-   'Before you ask anyone a question (the team, the owner, a group), find the answer yourself from what you already have, in this order: your knowledge sheet and decisions/briefing files; your past chats (session_search)'+(await chatHistory.has(a).catch(()=>false)?'; your own line\'s past customer chats with past_chats (how our staff answered it before). A product or how-it-works question (how many per vial, how long it lasts, how to use it, where a link comes from) that your sheet does not answer MUST be searched with past_chats before you ask anyone: our staff have answered most of them already':'')+'; the API or docs of every service you hold a key or tool for (call it: a payment provider, a messaging API, a shop, n8n); your own workspace files. Only ask people for a real business decision (a price, a promise, a rule that does not exist yet) or what no source has. When you do ask, say in one line what you already checked and what you found, and ask one precise question.',
+   'Before you ask anyone a question (the team, the owner, a group), find the answer yourself from what you already have, in this order: your knowledge sheet and decisions/briefing files; your past chats (session_search)'+(await chatHistory.has(a).catch(()=>false)?'; your own line\'s past customer chats with past_chats (how our staff answered it before). A product or how-it-works question (how many per vial, how long it lasts, how to use it, where a link comes from) that your sheet does not answer MUST be searched with past_chats before you ask anyone: our staff have answered most of them already':'')+'; the API or docs of every service you hold a key or tool for (call it: a payment provider, a messaging API, a shop); your own workspace files. Only ask people for a real business decision (a price, a promise, a rule that does not exist yet) or what no source has. When you do ask, say in one line what you already checked and what you found, and ask one precise question.',
    '','## Reports and requests from your team','',
    'When the owner or a team member reports a problem or asks for something in your chat or topic, you handle it yourself in that same chat: never answer only "logged" or "noted", and never send them to another agent. 1) Look it up (above) and find the cause. 2) If it is in your own scope (your answers, knowledge sheet, decisions, instructions, your own tools and scripts in your workspace, your own schedules), change it, test it'+(await srEligible(a).catch(()=>false)?' (run_self re-runs you to check it)':'')+', and say what you changed and what the test showed. 3) If the cause is outside your own files (the sending code, aqeelOS, the engine, a tool server, another agent), file it with report_bottleneck system true, with evidence and a proposed fix: aqeelOS fixes it by itself, or asks the owner first when it touches other teams, keys, permissions, money or deleting data, and the answer comes back to this chat. Tell them in one line which of these happened. Nobody should need to message another agent about your problems.',
    '','## When something is broken outside your own files','',
@@ -535,9 +529,6 @@ async function checkSigninsNow(){const h={'x-hermes-session-token':DASH_TOKEN};c
 // cheap: only looks at the token files (the full check above also tests each app, every 3 hours)
 async function freshSignins(){for(const [k,x] of [...signinsDue]){const tok=path.join(x.agent==='default'?HERMES_HOME:path.join(HERMES_HOME,'profiles',x.agent),'mcp-tokens',x.name+'.json');const st=await stat(tok).catch(()=>null);
   if(st&&st.size>2&&(x.why==='not signed in'||st.mtimeMs>(x.last||0)+1000))signinsDue.delete(k)}}
-// every agent gets its own n8n user once n8n is connected (new agents within a few minutes); nothing happens before that
-async function n8nForAll(){if(!await n8n.ready())return;for(const a of await listAgents()){if(await isTestAgent(a))continue;try{await n8n.ensure(a)}catch(e){console.warn('n8n for',a,e.message)}}}
-if(LIVE_APP)rec.add('n8n users',{run:()=>n8nForAll(),reads:['cfg'],files:[path.join(DATA,'n8n.json')],every:3600e3,why:'was every 10 min'});
 // decided 20 Oct (ABIL-64): apps added to an agent but never signed in to use their owner's sign-in. Done once; apps whose
 // owner isn't signed in either stay on the sign-in list.
 async function useOwnerSigninsOnce(){const flag=path.join(DATA,'once-owner-signins.json');if(await stat(flag).catch(()=>null))return;const l=await access.list('mcp').catch(()=>null);if(!l)return;const done=[];
@@ -663,7 +654,7 @@ async function saveThinking(key,rec){try{const sid=key.split('|').slice(1).join(
   if(ty==='run.started'){const c=e.user_message?.content;user=typeof c==='string'?c:Array.isArray(c)?c.map(x=>x.text||'').join(''):''}
   if(ty==='reasoning.delta'||ty==='assistant.reasoning'||(ty==='tool.progress'&&e.tool_name==='_thinking')){const d=e.delta||e.text||'';if(d)think+=d}}
  if(!think.trim()||!user)return;const f=path.join(DATA,'thinking',sid+'.json');const l=await readFile(f,'utf8').then(JSON.parse).catch(()=>[]);
- l.push({u:user.slice(0,300),think:think.slice(0,20000),by:rec.user,t:Date.now()});await mkdir(path.dirname(f),{recursive:true});await atomicWrite(f,JSON.stringify(l.slice(-200)))}catch(e){console.warn('save thinking',e.message)}}
+ l.push({agent:key.split('|')[0],u:user.slice(0,300),think:think.slice(0,20000),by:rec.user,t:Date.now()});await mkdir(path.dirname(f),{recursive:true});await atomicWrite(f,JSON.stringify(l.slice(-200)))}catch(e){console.warn('save thinking',e.message)}}
 const liveCount=()=>[...LIVE.values()].filter(r=>!r.done).length;const liveWith=a=>[...LIVE].some(([k,r])=>!r.done&&String(k).split('|')[0]===a);
 /* Agents the engine itself has mid-turn (a long task, a job from WhatsApp or a schedule, not only replies aqeelOS proxies): engine-work.mjs.
    0 when the engine does not answer, so a restart is never blocked by one that is down. The engine's own restart drain is off (restart_drain_timeout 0). */
@@ -832,18 +823,16 @@ if(LIVE_APP){const t=()=>googleFiles.ensureClients().catch(e=>console.warn('goog
 if(LIVE_APP){const t=()=>googleShares.fold().then(r=>{const ok=r.filter(x=>x.changed);if(ok.length)console.log('google shares: '+ok.length+' copy(ies) now shared keys: '+ok.map(x=>x.agent+' '+x.email+' ('+x.level+')').join(', '))}).catch(e=>console.warn('google fold',e.message));setTimeout(t,3*60e3).unref();dailyJobs.push(t)}
 if(LIVE_APP){const t=()=>googleShares.renew().then(r=>{if(r.renewed||r.removed)console.log('google shares: renewed',r.renewed,'removed',r.removed)}).catch(e=>console.warn('google shares',e.message));setInterval(t,5*60e3).unref();setTimeout(t,60e3).unref()}
 const access=createAccess({googleShares,HERMES_HOME,DATA,listAgents:()=>listAgents(),reload:(a,why)=>agentReload.plugins([a].flat(),why),readConfig,setKey,hermes:hcmd,editEnv,names:a=>agentName(a),writeJson:(f,v)=>writeJsonAtomic(f,v),restart:why=>restartGateway(why).catch(()=>{}),
- own:{n8n:{owner:'aqeelOS',note:'every agent has its own n8n user',grant:a=>n8n.ensure(a)}},
  dash:(method,p)=>fetch(DASH.origin+p,{method,headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(r=>r.json().catch(()=>({})))});
 const accessAsk=createAccessRequests({DATA,access,listAgents:()=>listAgents(),names:a=>agentName(a)});
 // conflicts (11 Nov 2026): a schedule's prompt against Run rules, or what an agent files; an answer edits Run rules and jobs.json
 const conflicts=createConflicts({DATA,HERMES_HOME,names:a=>agentName(a),lock:withFlock,setRules:(a,rules)=>postingLimits.set(a,{rules})});
-const n8n=createN8n({BASE:N8N_URL,readConfig,removeMcp:(a,name)=>fetch(DASH.origin+'/api/mcp/servers/'+encodeURIComponent(name)+'?profile='+encodeURIComponent(a),{method:'DELETE',headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(r=>{if(!r.ok&&r.status!==404)throw new Error('Could not remove the tool ('+r.status+')');return true}),DATA,setKey,restart:why=>{if(/^n8n connected for /.test(why)&&testAgentShown(why))return;restartLater(why)},names:a=>NAMES[a]||a});
 const code=createCode({DATA,SRC:path.join(homedir(),'apps','aqeel-code'),PUBLIC_URL,ROOT:root});
 // team folders (Plan 4): Code project folders shared with team members, one bare git repo each, served only through here
 const teamFolders=createTeamFolders({DATA,names:uid=>{const x=users.byId(uid);return x?.name||x?.username||'Someone'},known:uid=>{const x=users.byId(uid);return !!x&&!x.disabled}});
 const codeAgents=createCodeAgents({HERMES_HOME,DATA,sign,readIds,outboxAccess:(a,d)=>agentDefaults.outboxAccess(a,d)});
 // every aqeelOS model for Code projects on a person's computer: the engine reaches the project through this bridge only
-const codeBridge=createCodeBridge({PORT,DATA,sign:v=>createHmac('sha256',relayKeys.cur).update(v).digest('base64url'),sigOk:(given,a)=>relayKeys.ok(given,'code-bridge:',a),code,mayUse:(uid,a)=>{const w=users.byId(uid);return !!w&&!users.gate(w,'/gapi/api/model/options','GET',new URLSearchParams(),a)},workspaces:a=>path.join(homedir(),'workspaces',a),access:(a,d)=>agentDefaults.outboxAccess(a,d)});
+const codeBridge=createCodeBridge({PORT,DATA,sign:v=>createHmac('sha256',relayKeys.cur).update(v).digest('base64url'),sigOk:(given,a)=>relayKeys.ok(given,'code-bridge:',a),code,mayUse:(uid,a)=>{return users.mayUse(users.byId(uid),a)},workspaces:a=>path.join(homedir(),'workspaces',a),access:(a,d)=>agentDefaults.outboxAccess(a,d)});
 const codeAgent=createCodeAgent({DASH:DASH.origin,DASH_TOKEN,API_KEY,live:LIVE_APP,codeBridge,readConfig,pick,restart:why=>restartGateway(why).catch(()=>{})});setTimeout(()=>void codeAgent.ensure(),20000).unref?.();   // the plain agent for Code turns with no agent picked
 /* A Code run asks one of its attached agents (aqeelos_ask in Code, code_ask_agent on the engine): one chat turn for
    that agent, as the person who sent the run (their daily limit and the models they may use, as in Chat), with a
@@ -927,7 +916,7 @@ const news=createNews({DATA});
 // what this install has, for the one button of a need (need-action.mjs): connected apps, who is signed in, signed-out AI accounts
 // (12 Nov 2026: a button is only offered when it will start: signin = a sign-in page can open for that agent's copy)
 const needCtxs=swr({fresh:60000}),needCtx=()=>{const k=needCtxs.peek('ctx'),old=k&&'v' in k&&Date.now()-k.t>300e3;return needCtxs.get('ctx',needCtxNow,old?{force:true,partial:()=>k.v}:{})};async function needCtxNow(){const [m,a,ag,g]=await Promise.all([access.list('mcp').catch(()=>({items:[]})),accountsApi.known().catch(()=>[]),listAgents().catch(()=>[]),access.list('google').catch(()=>({items:[]}))]);return {google:(g.items||[]).map(x=>({id:x.id,users:(x.users||[]).map(y=>({id:y.id}))})),agents:ag.map(id=>({id,name:agentName(id)})),mcp:(m.items||[]).map(x=>({id:x.id,label:x.label,detail:x.detail||'',users:(x.users||[]).map(y=>({id:y.id,name:y.name,signed:!!y.signed,signin:!!y.signin}))})),accounts:a}}
-async function needsFor(u){const admin=users.isAdmin(u);if(admin)await freshSignins();const items=await bottlenecks.list({admin,uid:admin?null:u.id,mayUse:a=>!users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),a),signins:admin?[...signinsDue.values()]:[],invites:admin?users.expiredInvites():[],accounts:admin?await accountsApi.signedOut().catch(()=>[]):[],channels:admin?await channelAttention(false).catch(()=>[]):[]});const mayU=a=>!users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),a);items.push(...await accessAsk.open(admin?()=>true:mayU).catch(()=>[]));items.push(...await conflicts.open(mayU,admin).catch(()=>[]));items.push(...await questions.open(mayU,admin).catch(()=>[]));items.push(...await runGates.needs(admin).catch(()=>[]));items.push(...await designGuard.needs(admin).catch(()=>[]));items.push(...await help.items(u).catch(()=>[]));
+async function needsFor(u){const admin=users.isAdmin(u);if(admin)await freshSignins();const items=await bottlenecks.list({admin,uid:admin?null:u.id,mayUse:a=>users.mayUse(u,a),signins:admin?[...signinsDue.values()]:[],invites:admin?users.expiredInvites():[],accounts:admin?await accountsApi.signedOut().catch(()=>[]):[],channels:admin?await channelAttention(false).catch(()=>[]):[]});const mayU=a=>users.mayUse(u,a);items.push(...await accessAsk.open(admin?()=>true:mayU).catch(()=>[]));items.push(...await conflicts.open(mayU,admin).catch(()=>[]));items.push(...await questions.open(mayU,admin).catch(()=>[]));items.push(...await runGates.needs(admin).catch(()=>[]));items.push(...await designGuard.needs(admin).catch(()=>[]));items.push(...await help.items(u).catch(()=>[]));
     for(const {a,p:pr} of await instructions.openProposals(await listAgents()).catch(()=>[]))if(admin||users.agentOwner(a)===u.id)items.push({id:'instr|'+a+'|'+pr.id,kind:'instructions',agent:a,pid:pr.id,title:(NAMES[a]||a)+': new instructions wait for your approval',detail:pr.why,created:pr.at,from:null});
     // member sees only what they can act on
     const issueList=items.some(x=>issueOfAlert(x))?(await issues.list().catch(()=>({items:[]}))).items:[];
@@ -1136,7 +1125,7 @@ const signInRoutes=createSignInRoutes({users,guard:signInGuard,send,readBody,cli
 const help=createHelp({DATA,root,DASH:DASH.origin,DASH_TOKEN,GATE:GATE.origin,API_KEY,users,listAgents:()=>listAgents(),names:a=>agentName(a),platforms:a=>platformsCached(a),signins:()=>[...signinsDue.values()],agentModel:a=>agentModel(a),security,send,readBody,
  accounts:u=>new Promise(r=>Promise.resolve(accountsApi({method:'GET',url:'/ui/accounts',headers:{}},null,'/ui/accounts',(x,code,data)=>r(code===200?data:null),readBody,a=>!!users.level(u,a))).catch(()=>r(null)))});
 const starters=createStarters(DATA,{python:enginePython,root});
-const me=async req=>{const id=cookieId(req);return id?await users.user(id):null};
+const me=async req=>{const id=cookieId(req),a=req.headers['x-hui-account'];return id&&(!a||a===id)?users.user(id):null};
 // The agent a call is for: /gapi/p/<agent>/… or ?profile=<agent> (none = the main agent).
 // for the app's own /ui routes only (screens): the engine proxy decides its agent in proxy-agent.mjs
 const agentOf=(p,q)=>q.get('profile')||q.get('agent')||'default';
@@ -1243,7 +1232,7 @@ const hapiLists=swr({fresh:20000});
 // read once when the app starts, so the first page after a restart (every deploy) does not wait for a busy engine either
 if(LIVE_APP)setTimeout(()=>{for(const p of ['/profiles','/profiles/active'])hapiLists.get('/hapi'+p+'?',()=>fetch(DASH.origin+'/api'+p,{headers:{'x-hermes-session-token':DASH_TOKEN},signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()})).catch(()=>{})},3000).unref?.();
 // the slow status reads are read once soon after start (read-only), so even the first page that asks answers from them
-setTimeout(()=>{channelList(false).catch(()=>{});antigravity.status().catch(()=>{});n8n.spaces().catch(()=>{})},15000).unref();
+setTimeout(()=>{channelList(false).catch(()=>{});antigravity.status().catch(()=>{})},15000).unref();
 // System › Usage's engine reports (last 7 days, and the 62 the Spending overview needs) for every agent, once after start, so
 // the first visit answers at once; later visits refresh in the background (usage.mjs, 1 Nov 2026). Live app only
 if(LIVE_APP)setTimeout(async()=>usage.warm([...await listAgents().catch(()=>[]),HELP_AGENT]),25000).unref();
@@ -1462,8 +1451,8 @@ if(LIVE_APP){setInterval(()=>waGuard().catch(e=>console.warn('whatsapp guard',e.
    goes straight where it is needed (typed into the agent's screen, or saved as a key). It never enters the
    conversation, the logs or the agent's context. A request waits about 4½ minutes (the engine gives a tool call 5). */
 const secretAsks=new Map();
-function askSecret(agent,a){return new Promise(resolve=>{const id=randomBytes(9).toString('base64url');
- const rec={id,agent,base:agent.split('--')[0],label:String(a.label||'A password or key').slice(0,140),mode:a.mode==='save'?'save':'type',name:String(a.name||'').trim().toUpperCase().replace(/[^A-Z0-9_]/g,'_').slice(0,60),enter:!!a.press_enter,t:Date.now(),resolve};
+function askSecret(agent,a,origin){return new Promise(resolve=>{const id=randomBytes(9).toString('base64url');
+ const rec={...origin,id,agent,base:agent.split('--')[0],label:String(a.label||'A password or key').slice(0,140),mode:a.mode==='save'?'save':'type',name:String(a.name||'').trim().toUpperCase().replace(/[^A-Z0-9_]/g,'_').slice(0,60),enter:!!a.press_enter,t:Date.now(),resolve};
  if(rec.mode==='save'&&!/^[A-Z][A-Z0-9_]{1,59}$/.test(rec.name))return resolve({text:'For mode "save", give the key a name in capitals, like OPENAI_API_KEY, and ask again.',isError:true});
  secretAsks.set(id,rec);console.log('secret asked by',agent+':',rec.label,'('+rec.mode+')');
  setTimeout(()=>{if(secretAsks.get(id)===rec){secretAsks.delete(id);resolve({text:'The person did not fill in the protected field in time. Ask again if you still need it.',isError:true})}},270000)})}
@@ -1496,7 +1485,7 @@ const teamGroups=createTeamGroups({DATA,tell:async(a,before,g)=>{const t=x=>x?.c
 const docLinks=createDocLinks({DATA,PUBLIC_URL:()=>String(PUBLIC_URL)});
 const protocolMake=createProtocolPdf({WORK:path.join(homedir(),'workspaces'),keyOf:(a,n)=>agentKeys.get(a,n)});
 const teamPost=createTeamPost({HERMES_HOME,live:LIVE_APP,python:enginePython});
-const kirimdev=createKirimdev({onEvent:(a,ev)=>emitEvent(a,ev),pastOwn:(a,c)=>chatHistory.mine(a,c),engineBusy:ms=>RQ.customersWaiting(ms),DATA,docLinks,protocolMake,engineRestarting:async()=>process.uptime()<600||Date.now()-lastOwnRestart<6e5||!!engineStatus.trouble(Date.now(),{before:2*60e3,after:0,busy:false}),engineTrouble:async()=>!!gwRestarting||!!engineStatus.trouble(Date.now(),{before:2*60e3,after:0,busy:false}),teamPerson:async(a,uid)=>{const p=personOf(await issues.policy(),'telegram',uid);return p&&(p.owner||p.team?.agents?.includes(a))?p:null},routeOf:async a=>{const c=await readConfig(a).catch(()=>null);return c?String(pick(c,'model.provider')||'')+'/'+String(pick(c,'model.default')||''):''},WORK:path.join(homedir(),'workspaces'),PUBLIC_URL,log:m=>console.log(m),teamGroup:a=>teamGroups.get(a),
+const kirimdev=createKirimdev({onEvent:(a,ev)=>emitEvent(a,ev),onMessage:(a,ev)=>flows.event(a,ev),pastOwn:(a,c)=>chatHistory.mine(a,c),engineBusy:ms=>RQ.customersWaiting(ms),DATA,docLinks,protocolMake,engineRestarting:async()=>process.uptime()<600||Date.now()-lastOwnRestart<6e5||!!engineStatus.trouble(Date.now(),{before:2*60e3,after:0,busy:false}),engineTrouble:async()=>!!gwRestarting||!!engineStatus.trouble(Date.now(),{before:2*60e3,after:0,busy:false}),teamPerson:async(a,uid)=>{const p=personOf(await issues.policy(),'telegram',uid);return p&&(p.owner||p.team?.agents?.includes(a))?p:null},routeOf:async a=>{const c=await readConfig(a).catch(()=>null);return c?String(pick(c,'model.provider')||'')+'/'+String(pick(c,'model.default')||''):''},WORK:path.join(homedir(),'workspaces'),PUBLIC_URL,log:m=>console.log(m),teamGroup:a=>teamGroups.get(a),
  // kind "customer" (a customer left without a reply, an unanswered handoff, a stopped message): shown and counted on Health, for the
  // team; agent-health.mjs never gives it to the agent or the code fixer, neither can answer a customer (audit H7)
  problem:(a,topic,title,detail)=>health.problem(a,String(topic).startsWith('kirimdev|')?'kirimdev':/^(customer|unanswered)\|/.test(String(topic))?'customer':'handoff',title,{topic,fix:detail}),solved:(a,topic)=>health.ok(a,topic),
@@ -1520,7 +1509,7 @@ const kirimdev=createKirimdev({onEvent:(a,ev)=>emitEvent(a,ev),pastOwn:(a,c)=>ch
 const eventRuns=createEventRuns({DATA,trigger:async(a,id)=>{runGates.noteManual(a,id);const r=await fetch(DASH.origin+'/api/cron/jobs/'+encodeURIComponent(id)+'/trigger?profile='+encodeURIComponent(a),{method:'POST',headers:{'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(90000)});if(!r.ok)throw Error('the engine answered '+r.status)}});
 const emitEvent=(a,ev)=>Promise.allSettled([eventRuns.fire(a,ev),eventHooks.fire(a,ev)]);   // every event of design-guard.mjs EVENTS passes here: a schedule's run and a script hook can both start from it
 // a finished schedule is an event too (schedule-finish.mjs): rules with "after" chain schedules
-const scheduleFinish=createScheduleFinish({HERMES_HOME,watched:()=>eventRuns.watched(),onEvent:(a,ev)=>emitEvent(a,ev),log:m=>console.log(m)});
+const scheduleFinish=createScheduleFinish({HERMES_HOME,watched:async()=>flows.watched(await eventRuns.watched()),onEvent:(a,ev)=>emitEvent(a,ev),log:m=>console.log(m)});
 if(LIVE_APP)setInterval(()=>scheduleFinish.tick().catch(e=>console.warn('schedule finish',e.message)),30e3).unref();
 const tebar=createTebar({DATA,onEvent:(a,ev)=>emitEvent(a,ev),publicUrl:()=>String(PUBLIC_URL??''),nameOf:a=>NAMES[a]||a,log:m=>console.log(m),
  problem:(a,topic,title,fix)=>health.problem(a,'tebar',title,{topic,fix}),solved:(a,topic)=>health.ok(a,topic),
@@ -1530,13 +1519,7 @@ if(LIVE_APP)setTimeout(()=>kirimdev.resume().catch(e=>console.warn('kirimdev res
 // a paid order goes to the line's Orders topic with the same check (8 Nov 2026)
 const lineOrders=async a=>{const l=(await kirimdev.lines().catch(()=>({})))[a],o=l?.orders;return o?.chatId?{chatId:o.chatId,threadId:o.threadId||null,persona:l.persona||a,currency:l.payment?.currency||'',context:l.payment?.orderContext||null,forward:l.forwardPaidTo}:null};
 // event hooks (event-hooks.mjs): the script runs as the agent's user; output goes to the schedule's chat
-const eventHooks=createEventHooks({DATA,WORK:path.join(homedir(),'workspaces'),enabled:()=>LIVE_APP,
- runAs:async(a,remote,ms)=>{const c=await readConfig(a).catch(()=>null)||{};const user=String(pick(c,'terminal.ssh_user')||'');if(!/^ag-[\w-]+$/.test(user))return {ok:false,err:'this agent has no own user'};
-  const {execFile}=await import('node:child_process');return new Promise(res=>execFile('ssh',['-i',path.join(HERMES_HOME,'agent-ssh','id_ed25519'),'-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=accept-new','-o','ConnectTimeout=20',user+'@127.0.0.1',
-   "cd '"+path.join(homedir(),'workspaces',String(a).split('--')[0])+"' && "+remote],{timeout:ms,encoding:'utf8',maxBuffer:4e6},(e,out,err)=>res({ok:!e,out:out||'',err:err||(e?e.message:''),code:e?(e.killed?124:typeof e.code==='number'?e.code:1):0})))},
- deliver:async(a,target,text)=>{const m=/^telegram:(-?\d+)(?::(\d+))?$/.exec(String(target||''));if(!m)throw Error('delivery to '+target+' is not supported (telegram:<chat>[:<topic>])');
-  const r=await kirimdev.teamPost(a,m[1],m[2]?Number(m[2]):null,text);if(!r)throw Object.assign(Error(r===null?'Telegram did not confirm the message. '+UNSURE:'Telegram did not take the message'),{unsure:r===null})},
- unsure:(a,text)=>mayBeMissing({from:a,text}),problem:(a,topic,title,fix)=>health.problem(a,'run',title,{topic,fix}),solved:(a,topic)=>health.ok(a,topic),log:m=>console.log(m)});
+const eventHooks=flowEventHooks({DATA,HERMES_HOME,live:LIVE_APP,kirimdev,mayBeMissing,health:()=>health,flows:()=>flows});
 // keys aqeelOS uses for an agent (agent-keys.mjs), payments (payment-providers.mjs), the price list (price-catalog.mjs)
 const agentKeys=createAgentKeys({DATA,WORK:path.join(homedir(),'workspaces'),log:m=>console.log(m)});
 const payProviders=createPaymentProviders({DATA,keyOf:(a,n)=>agentKeys.get(a,n),log:m=>console.log(m)});
@@ -1815,20 +1798,15 @@ async function resumeSend(e,note,plan,signal){const key=e.agent+'|'+e.session,cu
  const pre=e.agent==='default'?'':'/p/'+encodeURIComponent(e.agent);
  const up=await fetch(GATE.origin+pre+'/api/sessions/'+encodeURIComponent(e.session)+'/chat/stream',{method:'POST',headers:{authorization:'Bearer '+API_KEY,'content-type':'application/json',accept:'text/event-stream'},body:JSON.stringify({message:note,...(e.opts||{})}),...longFetch(),...(signal?{signal}:{})}).catch(er=>({ok:false,status:0,text:async()=>er.message}));   // signal: resume.mjs gives up on a stream that stays silent (audit H10)
  if(!up.ok||!up.body){const t=String(await up.text().catch(()=>'')).replace(/\s+/g,' ').slice(0,120);return up.status===404?{fail:true,why:'the chat no longer exists'}:{retry:true,why:'the engine did not take it ('+(up.status||t)+')'}}
- const rec=liveStart(key,e.user);rec.jid=resume.begin({agent:e.agent,session:e.session,user:e.user,userName:e.userName,text:e.text,opts:e.opts,gw:gwPidNow,from:e.id,n:e.n,cut0:e.cut0});
+ const rec=liveStart(key,e.user);users.watchChat(key,rec,()=>liveEnd(key,rec));rec.sendId=e.sendId;rec.jid=resume.begin({sendId:e.sendId,agent:e.agent,session:e.session,user:e.user,userName:e.userName,text:e.text,opts:e.opts,gw:gwPidNow,from:e.id,n:e.n,cut0:e.cut0});
  return new Promise(res=>{let said=false;const say=r=>{if(!said){said=true;res(r)}};
-  (async()=>{const dec=new TextDecoder();let pend='';
-   const onEvent=raw=>{let ev='',data='';for(const line of raw.split(/\r?\n/)){if(line.startsWith('event:'))ev=line.slice(6).trim();else if(line.startsWith('data:'))data+=line.slice(5).trimStart()}
-    let d=null;try{d=JSON.parse(data)}catch{}const type=d?.type||ev;
-    if(!rec.runId&&(type==='run.started'||d?.run_id)){const id=String(d?.run_id||'');if(id&&/^[\w.:-]{1,200}$/.test(id)){rec.runId=id;runOwner.set(id,{user:e.user,t:Date.now()})}}
-    if(type==='approval.request')rec.asking=true;else if(type==='approval.responded')rec.asking=false;
-    const mt=/^run\.(completed|failed|cancelled|interrupted)$/.exec(type);if(mt)rec.term=mt[1];
+  (async()=>{const onEvent=(type,d)=>{
     if(/^(assistant\.|tool\.|reasoning\.)/.test(type)||type==='run.completed')say({ok:true});
     else if(type==='run.failed'){const why=String(d?.error?.message||d?.error||'it stopped with an error').replace(/\s+/g,' ').slice(0,160);say(PROVIDER_WAIT.test(why)?{retry:true,why}:{fail:true,why})}};
-   try{for await(const c of up.body){const buf=Buffer.from(c);rec.last=Date.now();rec.size+=buf.length;rec.chunks.push(buf);if(rec.size>8e6)rec.size-=rec.chunks.splice(40,Math.max(0,rec.chunks.length-200)).reduce((x,y)=>x+y.length,0);
-     pend+=dec.decode(buf,{stream:true});let i;while((i=pend.search(/\r?\n\r?\n/))>=0){const raw=pend.slice(0,i);pend=pend.slice(i).replace(/^\r?\n\r?\n/,'');onEvent(raw)}if(pend.length>4e6)pend='';
+   try{for await(const c of up.body){if(rec.done)break;const buf=Buffer.from(c);
+     rec.observe(buf,runOwner,onEvent);
      for(const sub of rec.subs)sub.write(buf)}}catch{}
-   liveEnd(key,rec);
+   rec.cut();liveEnd(key,rec);
    // ended before anything came: cut again by another restart (the new journal entry carries on), or the engine closed it
    if(!said)say(await rec.ended==='cut'?{skip:true,why:'interrupted again; it continues from there'}:{retry:true,why:'the engine closed the reply before it began'})})()})}
 // a streamed reply ended: by itself or by the person (the entry is closed), or under an engine that went away (continued)
@@ -1902,7 +1880,7 @@ const askAgent=createAskAgent({DATA,reader,nameOf:async a=>NAMES[a]||await displ
 // shipped engine plugins stay current in every home; the engine reloads after an update (plugin-sync.mjs)
 const pluginSync=createPluginSync({DATA,engineDir:path.join(root,'engine'),readConfig,pick,restartLater,isTest:isTestAgent,nameOf:agentName,enginePid:gatewayPid,bottlenecks});
 if(LIVE_APP){const liveInstall=()=>agentLive.install().then(async c0=>{const c=[];for(const a of c0)if(!await isTestAgent(typeof a==='string'?a:a?.agent||'').catch(()=>false))c.push(a);if(c.length)agentReload.plugins(c.map(a=>typeof a==='string'?a:a?.agent).filter(Boolean),'aqeelos-live plugin installed').catch(()=>{})}).catch(e=>{console.warn('agent-live install',e.message);throw e});
- rec.add('aqeelos-live plugin',{run:liveInstall,reads:['cfg','plugins'],why:'was every 10 min'}).add('plugin sync',{run:()=>pluginSync.tick(),reads:['plugins']})}
+ void liveInstall().catch(()=>{});rec.add('aqeelos-live plugin',{run:liveInstall,reads:['cfg','plugins'],why:'was every 10 min'}).add('plugin sync',{run:()=>pluginSync.tick(),reads:['plugins']})}
 // billion-context (fewer tokens in long chats) in every agent's home, same rhythm; the engine reloads once no reply runs
 const billion=createBillionContext({HERMES_HOME,readConfig,setKey,pick});
 // Efficiency on System › Health (efficiency-view.mjs): where model use goes and what drifts back, read only, kept a minute
@@ -1989,7 +1967,7 @@ async function srPlace(a){const c=await readConfig(a).catch(()=>null);if(!c)retu
  // restart, and until then run_self is refused on those channels anyway (judge in self-runs.mjs)
  if(JSON.stringify(m)!==before)await atomicWrite(SR_PLACED,JSON.stringify(m));if(changed)console.log('self-run tool lists updated for',a,'(in effect from the next engine restart)')}
 // every 5 seconds: runs that started or ended, trusted-person codes that arrived, and (live) the 08:00 summary
-let srTicking=false;setInterval(()=>{if(srTicking)return;srTicking=true;(async()=>{await selfRuns.check();
+let srTicking=false;setInterval(()=>{if(LIVE_APP)void flows.tick();if(srTicking)return;srTicking=true;(async()=>{await selfRuns.check();
   const codes=await selfRuns.pendingCodes();if(codes.length){const hits=await srBox.findCodes(await listAllProfiles(),Math.min(...codes.map(c=>c.at))-60e3);
    for(const h of hits){const m=/TRUST-[A-Z2-9]{4}-[A-Z2-9]{4}/.exec(h.text||'');if(!m||!codes.some(c=>c.code===m[0]))continue;
     const t=await selfRuns.codeSeen({code:m[0],platform:h.platform,uid:h.uid,name:h.name,agent:h.agent});if(t){console.log('self-runs: a trusted person was added on',t.platform);syncNotifyTool().catch(()=>{})}}}
@@ -2079,7 +2057,7 @@ async function hermesCall(req,res,u,url){
  // A10: a member's new chat gets the id the engine gives it, never one the request names (an existing chat would become theirs)
  if(!users.isAdmin(u)&&req.method==='POST'&&/^\/gapi(\/p\/[^/]+)?\/api\/sessions$/.test(p)){let b={};try{b=JSON.parse((await readRaw(req,65536)).toString('utf8')||'{}')}catch{}if(b&&typeof b==='object'&&!Array.isArray(b)){delete b.id;delete b.session_id;delete b.sessionId}else b={};body=Buffer.from(JSON.stringify(b))}
  if(u.role==='owner'&&agent&&users.lockedByOwner(agent)){const o=users.byId(users.agentOwner(String(agent).split('--')[0]));if(o&&o.id!==u.id)teamView.lookedAgent(u.name||'Owner',o.name,agent).catch(()=>{})}
- {const rm=/\/v1\/runs\/([^/]+)/.exec(p);if(rm&&!users.isAdmin(u)){const own=runOwner.get(decodeURIComponent(rm[1]));if(!own||own.user!==u.id)return send(res,403,{error:'That reply is not yours.'})}}
+ {const rm=/\/v1\/runs\/([^/]+)/.exec(p);if(rm&&!users.mayRun(u,runOwner.get(decodeURIComponent(rm[1]))))return send(res,403,{error:'That reply is not yours.'})}
  if(p.startsWith('/gapi/p/')&&agent&&agent!=='default'&&!keyOk.has(agent)){const envF=path.join(HERMES_HOME,'profiles',agent,'.env');const e=await readFile(envF,'utf8').catch(()=>null);
   if(e!==null){if(!/^API_SERVER_KEY=/m.test(e)&&API_KEY){await writeFile(envF,(e&&!e.endsWith('\n')?e+'\n':e)+'API_SERVER_KEY='+API_KEY+'\n',{mode:0o600});console.log('added the missing gateway key for',agent);await new Promise(r=>setTimeout(r,1500))}keyOk.add(agent)}}
  // the engine's usage reports, per agent: cached, a few at a time, with a time limit and the last good answer on failure (usage.mjs)
@@ -2116,7 +2094,7 @@ async function hermesCall(req,res,u,url){
  {const m=users.isAdmin(u)&&/^\/(?:hapi|gapi(?:\/p\/[^/]+)?\/api)\/sessions\/([^/]+)(\/|$)/.exec(p),id=m&&decodeURIComponent(m[1]),who=id&&!['search','prune','bulk-delete','empty','import','stats'].includes(id)?users.sessionOwner(id):null;
   const owner=u.role==='owner',all=owner&&installSettings().supervision===true;   // Team view off: as an admin (13 Nov)
   if(who&&who!==u.id){
-   if(!all&&!users.memberChat(id))return send(res,403,{error:'That chat is not yours.'});
+   if(!users.mayRead(u,agent,id))return send(res,403,{error:'That chat is not yours.'});
    if(req.method!=='GET')return send(res,403,{error:'This is someone else’s chat. You can read it, but not change it.'});
    teamView.opened(u.name||'Owner',users.byId(who)?.name||who,id,agent,{always:!all}).catch(()=>{})}}
  const chatM=/^\/gapi(?:\/p\/[^/]+)?\/api\/sessions\/([^/]+)\/chat\/stream$/.exec(p);
@@ -2293,8 +2271,6 @@ async function hermesCall(req,res,u,url){
   try{return send(res,200,transform(await hapiLists.get(k,read)))}catch{}}
  if(p.startsWith('/hapi/'))return proxy(req,res,DASH,'/hapi',{'x-hermes-session-token':DASH_TOKEN},{transform,body});
  const live=chatM&&req.method==='POST'?{key:agent+'|'+decodeURIComponent(chatM[1]),user:u.id}:undefined;
- // a new message starts a new turn: the person's browser lifts a Stop they pressed in this chat
- if(live)localBrowser.turn(decodeURIComponent(chatM[1]),u.id);
  // a steer: sent to the engine, then added to the live reply so other tabs on the same chat show it too
  {const sm=/^\/gapi(\/p\/[^/]+)?\/v1\/runs\/([^/]+)\/steer$/.exec(p);
   if(sm&&req.method==='POST'){const raw=body||await readRaw(req,65536);
@@ -2303,11 +2279,13 @@ async function hermesCall(req,res,u,url){
     for(const rec of LIVE.values())if(rec.runId===sm[2]&&!rec.done){const c=Buffer.from('event: aqeelos.steer\ndata: '+JSON.stringify({type:'aqeelos.steer',text,run_id:sm[2],from:u.id})+'\n\n');rec.chunks.push(c);for(const sub of rec.subs)sub.write(c)}}
    res.writeHead(r.status,{'content-type':'application/json',...security});return res.end(t)}}
  // Stop pressed: the reply's end is the person's doing, not a restart's (resume.mjs)
- {const st=/^\/gapi(?:\/p\/[^/]+)?\/v1\/runs\/([^/]+)\/stop$/.exec(p);if(st&&req.method==='POST')for(const rec of LIVE.values())if(rec.runId===decodeURIComponent(st[1]))rec.stopped=true}
+ {const st=/^\/gapi(?:\/p\/[^/]+)?\/v1\/runs\/([^/]+)\/stop$/.exec(p);if(st&&req.method==='POST')for(const rec of LIVE.values())if(rec.runId===decodeURIComponent(st[1])){rec.stopped=true;code.prune()}}
  // the reply is journaled as it starts, so a restart in the middle of it can continue it (resume.mjs)
- if(live&&LIVE_APP){if(body===undefined){try{body=await readRaw(req,40e6)}catch{return send(res,413,{error:'That message is too large to send.'})}}
-  try{const b=JSON.parse(body.toString('utf8')),m=b.message,text=typeof m==='string'?m:Array.isArray(m)?m.filter(x=>x?.type==='text').map(x=>x.text||'').join('\n'):'';
-   live.jid=resume.begin({agent,session:decodeURIComponent(chatM[1]),user:u.id,userName:u.name||'',text,gw:gwPidNow,opts:resumeOpts(b)})}catch{}}
+ if(live){if(body===undefined){try{body=await readRaw(req,40e6)}catch{return send(res,413,{error:'That message is too large to send.'})}}
+  const sid=decodeURIComponent(chatM[1]);if(!users.mayRead(u,agent,sid)||users.ownerOf(sid)!==u.id)return send(res,403,{error:'That chat is not yours.'});
+  const denied=sent.claim(live,req.headers['x-aq-send']);if(denied)return send(res,...denied);localBrowser.turn(sid,u.id);
+  if(LIVE_APP)try{const b=JSON.parse(body.toString('utf8')),m=b.message,text=typeof m==='string'?m:Array.isArray(m)?m.filter(x=>x?.type==='text').map(x=>x.text||'').join('\n'):'';
+   live.jid=resume.begin({agent,session:decodeURIComponent(chatM[1]),sendId:live.sendId,user:u.id,userName:u.name||'',text,gw:gwPidNow,opts:resumeOpts(b)})}catch{}}
  return proxy(req,res,GATE,'/gapi',{authorization:'Bearer '+API_KEY},{transform,body,live});
 }
 
@@ -2318,7 +2296,7 @@ if(LIVE_APP)startScreenFollow({tabs:tabLimit,screen:screens});
 // every agent's own AdsPower on its own screen, as its own user, with its own port and sign-in (app/agent-adspower.mjs, 1 Nov 2026)
 const agentAds=createAgentAdspower({DATA,HERMES_HOME,screens,wanted:a=>optins.on('adspower',a),onDemand:async a=>adsOnDemand(a,JSON.parse(await readFile(path.join(DATA,'agent-limits.json'),'utf8').catch(()=>'{}')||'{}')),help:a=>a===HELP_AGENT,codeUser:a=>agentDefaults.codeUser(a),agentNames,readConfig,pick,withAgent,live:LIVE_APP,nameOf:a=>agentName(a),skip:async a=>a===HELP_AGENT||await isTestAgent(a),
  mcp:(a,m,p,b)=>fetch(`${DASH.origin}/api/mcp/servers${p}?profile=${encodeURIComponent(a)}`,{method:m,headers:{'x-hermes-session-token':DASH_TOKEN,'content-type':'application/json'},body:b?JSON.stringify(b):undefined,signal:AbortSignal.timeout(30000)}).then(async r=>{if(!r.ok&&r.status!==404)throw new Error('MCP '+m+' '+r.status+' '+(await r.text().catch(()=>'')).slice(0,120))})});
-const BUILD=computeBuildHash(root);
+// BUILD is pinned with the public v3 assets above.
 // home-screen app (pwa.mjs): icons from the brand's real mark, manifest, service worker
 const brandNeeds=async(set,s)=>{try{const ask={kind:'app',issue:'brand-logo'};if(set.needsLogo)await questions.file(ask,{question:'No logo found for '+s.name+': upload its mark',options:[{label:'Upload the mark',effect:'Opens Branding, where you choose its SVG or PNG file.',recommended:true,go:'/system/branding'},{label:'Use its first letter',effect:'The first letter on the colour tile instead. You can still upload the mark later.'}],allowOther:false});else await questions.retire(ask)}catch(e){console.warn('brand icon question:',e.message)}};
 // Icons are drawn off the main thread with a time limit, never holding up the start (audit C2: a bad logo hung every start). A logo that
@@ -2345,21 +2323,22 @@ async function openBrowser(res,agent){
 }
 
 /* ---------- routes ---------- */
+const flows=createFlows({DATA,HERMES_HOME,agentAccess,live:LIVE_APP&&process.env.FLOWS!=='0',users,lockedAgent,questions,issues,agentName,agentOps,googleTools,kirimdev,relay,secretAccess,connections,connectors,channelList,listAgents,send,readBody,origin:()=>PUBLIC_URL,tz:()=>tzNow});if(LIVE_APP)flows.resume().catch(()=>console.warn('Flows: no start'));
 const LOCAL_KEY=await localKey(DATA).catch(e=>{console.warn('local owner key:',e.message);return null});   // DATA/local-owner.key, mode 600, kept across restarts
-const notifyToolsRoutes=createNotifyToolsRoutes({DASH,DASH_TOKEN,MCP_OAUTH_BASE,NAMES,OWN_SETTINGS,PUBLIC_URL,accessAsk,addMcpByUrl,adminTier,agentAccess,agentAds,appSettings,appsOff,askBrowser,askSecret,bottlenecks,chatHistory,closeSolvedSignins,code,codeAgents,codeAsk,conflicts,connAccounts,googleTools,instructions,issues,keysId,kirimdev,labels,lockedAgent,nameThing,optins,originOf,pausedLoad,platformsCached,postingLimits,questions,readBody,reconnectAsked,reconnectOne,relay,relayKeys,restartGateway,restartLater,schedules,screens,secretAccess,secretDir,secretHow,secretLinks,send,sharing,slackClientFor,slackc,startSignin,teamGroups,users,versions,waGroups,whyOf});
-const codeDeviceRoutes=createCodeDeviceRoutes({API_KEY,GATE,NAMES,accountsApi,agentDefaults,agentModel,code,codeAgent,codeAgents,codeAsk,codeBridge,codeOnline,codeProvName,codeRuns,displayName,googleContext,isTestAgent,listAgents,listAllProfiles,live,liveEnd,liveStart,longFetch,readBody,runOwner,security,send,sign,teamFolders,usage,users});
+const notifyToolsRoutes=createNotifyToolsRoutes({flowSay:flows.say,agentLive,LIVE,codeBridge,DASH,DASH_TOKEN,MCP_OAUTH_BASE,NAMES,OWN_SETTINGS,PUBLIC_URL,accessAsk,addMcpByUrl,adminTier,agentAccess,agentAds,appSettings,appsOff,askBrowser,askSecret,bottlenecks,chatHistory,closeSolvedSignins,code,codeAgents,codeAsk,conflicts,connAccounts,googleTools,instructions,issues,keysId,kirimdev,labels,lockedAgent,nameThing,optins,originOf,pausedLoad,platformsCached,postingLimits,questions,readBody,reconnectAsked,reconnectOne,relay,relayKeys,restartGateway,restartLater,schedules,screens,secretAccess,secretDir,secretHow,secretLinks,send,sharing,slackClientFor,slackc,startSignin,teamGroups,users,versions,waGroups,whyOf});
+const codeDeviceRoutes=createCodeDeviceRoutes({flowSay:flows.say,API_KEY,GATE,NAMES,accountsApi,agentDefaults,agentModel,code,codeAgent,codeAgents,codeAsk,codeBridge,codeOnline,codeProvName,codeRuns,displayName,googleContext,isTestAgent,listAgents,listAllProfiles,live,liveEnd,liveStart,longFetch,readBody,runOwner,security,send,sign,teamFolders,usage,users});
 const channelsRoutes=createChannelsRoutes({ADDED_FILE,DASH,DASH_TOKEN,HERMES_HOME,NAMES,PERSON_HELP,approvePerson,attention:{get t(){return attention.t},set t(v){attention.t=v}},channelAttention,checkChannel,editAdded,envQueue,links,listAllProfiles,pairingDir,pausedLoad,pausedSave,personId,platCache,platformsCached,readBody,relay,restartGateway,samePerson,send,stopBridges,syncNotifyTool,users,waLinking,waMapping,waPrepOff});
 const healthRoutes=createHealthRoutes({agentGraph,agentMemory,agentName,chatHistory,cloudFixer,codeChanges,effView,escalations,health,issues,listAgents,listAllProfiles,memWatch,needCtx,ownerSend,questions,readBody,relay,resume,send,teamSettings,usage,users});
-const chatExtras=createChatExtras({LIVE,secretAsks,browserAsks,users,send,readBody,DASH:DASH.origin,TOKEN:DASH_TOKEN});
+const sent=createChatSent(DATA,LIVE),chats=createChatExtras({sent,DATA,sign,teamGroups,LIVE,secretAsks,browserAsks,users,send,readBody,DASH,DASH_TOKEN});
 const connectedRoutes=createConnectedRoutes({googleFold:()=>googleShares.fold(),DASH,DASH_TOKEN,HERMES_HOME,NAMES,PUBLIC_URL,backupModels,backups,engineUpd,gconnect,googleConnected,guard,kirimdev,kirimdevChanged,kirimdevSetup,listAgents,localAppVersions,namedApp,mcpEdit,msconnect,newerApp,ownsAgent,priceCatalog,privateAddress,readBody,releaseAppVersions,secretLinks,selfRuns,send,slackc,srEligible,syncNotifyTool,teamGroups,teamSettings,tebar,users,whyOf,writeAgentContext});
 const systemRoutes=createSystemRoutes({accountsApi,addonBy,addons,agentAds,agentHealth,antigravity,appsOff,boxOps,brand,closeSolvedSignins,connectors,cookieAttrs,DATA,env,googleLabels,HERMES_HOME,links,listAllProfiles,makeCookie,makeLead,memNow,NAMES,optins,ownsAgent,platCache,PUBLIC_URL,pwa,readBody,readRaw,restartGateway,revokeSessions,security,send,SESSION_DAYS,setChannelOn,setGlabels:v=>{GLABELS=v},SSH_HOST,SSH_PORT,syncNotifyTool,sysEvents:()=>sysEvents,users,writeAgentContext,writeJsonAtomic});
-const abilitiesRoutes=createAbilitiesRoutes({agentReload,agentDefaults,channelIdentity,code,codeAgents,codeBridge,codeOnline,displayName,envOf,isTestAgent,listAgents,listAllProfiles,live,lockedAgent,lockTools,MCP_OAUTH_BASE,n8n,NAMES,readBody,restartGateway,send,sharing,slackClientChannels,slackQuiet,users});
-const instructionsRoutes=createInstructionsRoutes({accountsApi,backupModels,bottlenecks,cfgLimit,channelAttention,code,DATA,DESKTOP_RELEASES,displayName,help,instructions,listAgents,localAppVersions,namedApp,n8n,NAMES,needsFor,newerApp,readBody,releaseAppVersions,security,send,signinsDue,teamFolders,users,versions});
+const abilitiesRoutes=createAbilitiesRoutes({agentReload,agentDefaults,channelIdentity,code,codeAgents,codeBridge,codeOnline,displayName,envOf,isTestAgent,listAgents,listAllProfiles,live,lockedAgent,lockTools,MCP_OAUTH_BASE,NAMES,readBody,restartGateway,send,sharing,slackClientChannels,slackQuiet,users});
+const instructionsRoutes=createInstructionsRoutes({accountsApi,backupModels,bottlenecks,cfgLimit,channelAttention,code,DATA,DESKTOP_RELEASES,displayName,help,instructions,listAgents,localAppVersions,namedApp,NAMES,needsFor,newerApp,readBody,releaseAppVersions,security,send,signinsDue,teamFolders,users,versions});
 const accessRoutes=createAccessRoutes({access,accessAsk,agentAccess,bottlenecks,conflicts,connAccounts,connections,DATA,keysId,labels,listAgents,NAMES,questions,readBody,send,shareLevels,users});
 const mcpSecretsRoutes=createMcpSecretsRoutes({access,browserAsks,browserCardSeen,channelList,displayName,freshSignins,HERMES_HOME,listAgents,localBrowser,MCP_OAUTH_BASE,memberSecretName,NAMES,optins,ownsAgent,readBody,saveSecret,screens,secretAsks,secretDir,secretHow,security,send,sharing,signinsAt:()=>signinsAt,signinsDue,slackClientFor,startSignin,users,whyOf});
 const schedulesRoutes=createSchedulesRoutes({designGuard,postingLimits,readBody,relay,schedules,send,users});
 const identitiesRoutes=createIdentitiesRoutes({accountsApi,billion,builtins,channels,connect,DASH,DASH_TOKEN,DATA,designGuard,displayName,explain,graphify,HERMES_HOME,keysId,labels,listAgents,listAllProfiles,NAMES,okProfile,ownsAgent,pausedLoad,platCache,readBody,readIds,reconnectOne,restartGateway,runGates,security,send,setChannelOn,setDisplayName,starters,usage,users,waitingNow,withIds,writeIds});
-const hooksRoutes=createHooksRoutes({askAgent,reader,agentAccess,agentLive,customerTools:()=>customerTools,designGuard,groupReplies:createGroupReplies({readConfig,setKey,versions,restartNow:why=>restartGateway(why,{wait:true}),pid:gatewayPid,python:enginePython,mirror:teamPost.mirror,nameOf:a=>NAMES[a]||a}),HOOKS,issues,kirimdev,paymentCallbacks,pressKey,proxy,readBody,readRaw,send,smokeWatch,teamView,tebar,versions,WA_CLOUD});
+const hooksRoutes=createHooksRoutes({flows,askAgent,reader,agentAccess,agentLive,customerTools:()=>customerTools,designGuard,groupReplies:createGroupReplies({readConfig,setKey,versions,restartNow:why=>restartGateway(why,{wait:true}),pid:gatewayPid,python:enginePython,mirror:teamPost.mirror,nameOf:a=>NAMES[a]||a}),HOOKS,issues,kirimdev,paymentCallbacks,pressKey,proxy,readBody,readRaw,send,smokeWatch,teamView,tebar,versions,WA_CLOUD});
 const oauthCallbackRoutes=createOAuthCallbackRoutes({DASH,DASH_TOKEN,esc,gconnect,googleConnected,HERMES_HOME,listAllProfiles,msconnect,NAMES,PUBLIC_URL,security,sharing,signinFlows:()=>signinFlows,writeAgentContext});
 const boxRoutes=createBoxRoutes({agentLive,agentOps,codeBridge,eventHooks,fixerSandbox,googleFiles,kirimdev,postingLimits,readBody,relayKeys,runGates,selfRuns,send,sign,srBox,srDur,srEligible,users});
 const restartRoutes=createRestartRoutes({users,send,readBody,agentNames,backups:{busy:()=>backups.busy()},agentReload,waitingNow:()=>waitingNow(),restartGateway});
@@ -2404,9 +2383,6 @@ const server=createServer(async(req,res)=>{
   if(await codeDeviceRoutes(req,res,p,url))return;
   if(p==='/ui/brand'&&req.method==='GET')return send(res,200,{...await brand.get(),aq:/aqeelos-mark/.test(env.BRAND_LOGO_FALLBACK||'aqeelos-mark'),owner:legalOwner(),pwa:await pwa.info().catch(()=>null)});
   if(p==='/ui/brand/logo'&&req.method==='GET'){const l=await brand.logo();if(!l){res.writeHead(302,{location:env.BRAND_LOGO_FALLBACK||'/assets/aqeelos-mark.svg'});return res.end()}res.writeHead(200,{'content-type':l.type,'cache-control':'public, max-age=86400','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'",'x-content-type-options':'nosniff'});return res.end(l.data)}
-  if(p==='/aqeelos-login'&&req.method==='GET'){res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-frame-options':'DENY','x-content-type-options':'nosniff'});return res.end(n8n.page())}
-  if(p==='/aqeelos-login/go'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}
-   try{const set=await n8n.go(b.t,b.b);res.writeHead(200,{'content-type':'application/json','cache-control':'no-store','set-cookie':set});return res.end('{"ok":true}')}catch(e){return send(res,400,{error:e.message})}}
   if(p.startsWith('/screen/')){if(!validCookie(req))return send(res,401,'Sign in first.');return screenLink.page(req,res)}
   if(p==='/ui/screen/browser'||p.startsWith('/ui/screens')){const u=await me(req);if(!u)return send(res,401,{error:'Sign in first.'});if(req.method!=='GET'&&req.headers['x-hui']!=='1')return send(res,403,{error:'Sign in first.'});
    const sm=/^\/ui\/screens\/([^/]+)/.exec(p);if(p==='/ui/screens'&&!users.isAdmin(u))return send(res,200,{screens:[]});
@@ -2417,13 +2393,14 @@ const server=createServer(async(req,res)=>{
   if(p==='/ui/adspower'){const u=await me(req);if(!u)return send(res,401,{error:'Sign in first.'});return agentAds.handle(req,res,p,send,{admin:users.isAdmin(u)})}
   if(p.startsWith('/auth/')&&await accountAuth(req,res,p,url))return;
   if(p.startsWith('/auth/')&&await signInRoutes(req,res,p,url))return;
-  // the page's own header, which a form or link on another site cannot send: no site can sign a person out (audit triage, 5 Dec 2026)
-  if(p==='/auth/logout'&&req.method==='POST')return req.headers['x-hui']!=='1'?send(res,403,{error:'Missing request header.'}):send(res,200,{ok:true},{'set-cookie':'hui=; '+cookieAttrs(0)});
-  if(p==='/auth/logout-all'&&req.method==='POST'){const id=cookieId(req);if(!id)return send(res,401,{error:'Sign in first.'});await revokeSessions(id);console.log('signed out everywhere:',id);return send(res,200,{ok:true},{'set-cookie':'hui=; '+cookieAttrs(0)})}
+  // Both sign-out actions need the app header (5 Dec 2026).
+  if((p==='/auth/logout'||p==='/auth/logout-all')&&req.method==='POST'){if(req.headers['x-hui']!=='1')return send(res,403,{error:'Missing request header.'});
+   if(p==='/auth/logout-all'){const id=cookieId(req);if(!id)return send(res,401,{error:'Sign in first.'});await revokeSessions(id)}return send(res,200,{ok:true},{'set-cookie':'hui=; '+cookieAttrs(0)})}
   if(p==='/auth/me'){const u=await me(req);return send(res,u?200:401,{signedIn:!!u,name:u?.name,role:u?.role})}
   if(p.startsWith('/ui/')){
    const u=await me(req);if(!u)return send(res,401,{error:'Sign in first.'},{'x-hui-auth':'required'});
    if(req.method!=='GET'&&req.headers['x-hui']!=='1')return send(res,403,{error:'Missing request header.'});
+   if((p==='/ui/flows'||p.startsWith('/ui/flows/'))&&await flows.routes(req,res,p,url,u))return;
    if(p.startsWith('/ui/plugin-'))return plugins.handle(req,res,u,url);
    if(p.startsWith('/ui/help/'))return help.handle(req,res,u,url);
    if((p==='/ui/install'||p.startsWith('/ui/install/'))&&await install.handle(req,res,u,url))return;
@@ -2444,9 +2421,9 @@ const server=createServer(async(req,res)=>{
     if(p==='/ui/news/import')return send(res,200,{n:await news.importOwn(u,b.items)});
     if(p==='/ui/news/read')return send(res,200,{n:await news.read(u,admin,{ids:Array.isArray(b.ids)?b.ids.map(String).slice(0,200):[],all:!!b.all})});
     if(p==='/ui/news/hide')return send(res,200,{n:await news.hide(u,admin,{id:b.id?String(b.id):'',read:!!b.read})})}
-   if(p==='/ui/thinking'&&req.method==='GET'){const sid=String(url.searchParams.get('session')||'');if(!/^[\w.-]{3,120}$/.test(sid))return send(res,200,{items:[]});const l=await readFile(path.join(DATA,'thinking',sid+'.json'),'utf8').then(JSON.parse).catch(()=>[]);return send(res,200,{items:l.filter(x=>users.isAdmin(u)||x.by===u.id).map(({u:q,think})=>({u:q,think}))})}
-   if(p==='/ui/live'&&req.method==='GET'){const rec=LIVE.get((url.searchParams.get('agent')||'default')+'|'+(url.searchParams.get('session')||''));
-    if(!rec||rec.done||rec.user!==u.id){const it=url.searchParams.has('peek')?resume.peekFor(url.searchParams.get('agent')||'default',url.searchParams.get('session')||''):null;
+   if(p==='/ui/thinking'&&req.method==='GET'){const sid=String(url.searchParams.get('session')||'');if(!/^[\w.-]{3,120}$/.test(sid))return send(res,200,{items:[]});const l=await readFile(path.join(DATA,'thinking',sid+'.json'),'utf8').then(JSON.parse).catch(()=>[]);return send(res,200,{items:await users.progress(u,sid,l,url.searchParams.get('agent'))})}
+   if(p==='/ui/live'&&req.method==='GET'){const a=url.searchParams.get('agent')||'default',sid=url.searchParams.get('session')||'';if(!users.mayRead(u,a,sid))return send(res,403,{});const rec=LIVE.get(a+'|'+sid);
+    if(!rec||rec.code||rec.done||rec.user!==u.id){const it=url.searchParams.has('peek')?resume.peekFor(a,sid):null;
      return send(res,url.searchParams.has('peek')?200:204,url.searchParams.has('peek')?{live:false,...(it&&it.user===u.id?it.peek:{})}:'')}
     if(url.searchParams.has('peek'))return send(res,200,{live:true,since:rec.t});
     res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache','x-accel-buffering':'no',...security});res.socket?.setNoDelay(true);
@@ -2468,7 +2445,7 @@ const server=createServer(async(req,res)=>{
      const keys=Object.keys(cur);if(JSON.stringify(cur).length>500000)for(const k of keys.filter(k=>/^(cronFail:|chAlert:|draft:)/.test(k)).slice(0,Math.ceil(keys.length/4)))delete cur[k];
      await atomicWrite(f,JSON.stringify(cur));return send(res,200,{ok:true})}}
    if(await abilitiesRoutes(req,res,p,url,u))return;
-   if(await chatExtras(req,res,p,url,u)||await connectedRoutes(req,res,p,url,u))return;
+   if(await chats(req,res,p,url,u)||await connectedRoutes(req,res,p,url,u))return;
    // company-wide defaults (the currency for people who never picked one): everyone reads them, admins set them
    if(p==='/ui/defaults'){const F=path.join(DATA,'defaults.json');let d={};try{d=JSON.parse(await readFile(F,'utf8'))}catch{}
     if(req.method==='GET')return send(res,200,d);if(!users.isAdmin(u))return send(res,403,{error:'Only admins.'});let b={};try{b=JSON.parse(await readBody(req,2048))}catch{}
@@ -2511,7 +2488,7 @@ const server=createServer(async(req,res)=>{
   if(req.method==='GET'||req.method==='HEAD'){
    const v3For=validCookie(req)?sessionPage:visitorPage;
    const html=await v3For(p,BUILD)??appPage(await readFile(path.join(root,'app','index.html'),'utf8'),p,BUILD);
-   res.writeHead(200,{'content-type':types['.html'],'cache-control':'no-store',...security});return res.end(req.method==='HEAD'?undefined:brandPage(p,html,await brand.page().catch(()=>null)))}
+   res.writeHead(200,{'content-type':types['.html'],'cache-control':'no-store',...pageSecurity(security,p)});return res.end(req.method==='HEAD'?undefined:brandPage(p,html,await brand.page().catch(()=>null)))}
   send(res,404,'Not found');
  }catch(e){console.error(e);if(!res.headersSent)send(res,500,{error:'Server error'})}
 });

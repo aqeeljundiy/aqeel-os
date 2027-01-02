@@ -6,16 +6,20 @@
 import {readStore,writeStore} from './store.mjs';
 import {readFile,writeFile,mkdir,rename} from 'node:fs/promises';
 import path from 'node:path';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHmac} from 'node:crypto';
 
 const KINDS={mcp:'app',google:'Google account',plugin:'plugin',key:'key'};
 export function createAccessRequests({DATA,access,names,listAgents}){
  const FILE=path.join(DATA,'access-requests.json');let db=null;
  const load=async()=>{if(!db){db=await readStore(FILE);db.items||=[]}return db};
  const save=async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(db,null,1))};
+ const salt=randomBytes(32);
+ const alias=(kind,id)=>kind==='google'||/[\\/:@]/.test(id)&&kind!=='key'
+  ?'request-'+createHmac('sha256',salt).update(kind+'|'+id).digest('hex').slice(0,20):id;
+ const publicItem=(kind,it)=>({id:alias(kind,it.id),label:kind==='google'||/[\\/:@]/.test(it.label)?KINDS[kind]:it.label});
  // what the other agents have that this agent does not (names only)
  async function others(agent){const out=[];for(const kind of Object.keys(KINDS)){let l;try{l=await access.list(kind)}catch{continue}
-  for(const it of l.items)if(!it.bot&&!it.own&&!it.users.some(u=>u.id===agent))out.push({kind,what:KINDS[kind],id:it.id,label:it.label,detail:kind==='key'?'':String(it.detail||'').slice(0,120),owner:it.owner,ownerName:it.ownerName})}
+  for(const it of l.items)if(!it.bot&&!it.own&&!it.users.some(u=>u.id===agent))out.push({kind,what:KINDS[kind],...publicItem(kind,it),owner:it.owner,ownerName:it.ownerName})}
   return out}
  // what this agent has (to offer to another agent)
  async function mine(agent){const out=[];for(const kind of Object.keys(KINDS)){let l;try{l=await access.list(kind)}catch{continue}
@@ -24,7 +28,7 @@ export function createAccessRequests({DATA,access,names,listAgents}){
  // dir "get": `to` wants item; dir "give": `by` (who has it) offers it to `to`
  async function ask({kind,id,to,by,dir='get',why='',person='',from=null}){if(!KINDS[kind])throw Error('Ask for an app, a Google account, a plugin or a key.');
   const agents=await listAgents();if(!agents.includes(to))throw Error('No agent called '+to+'.');
-  const l=await access.list(kind);const it=l.items.find(x=>x.id===id||x.label===id);if(!it)throw Error('No '+KINDS[kind]+' called '+id+'. List what exists first.');
+  const l=await access.list(kind);const it=l.items.find(x=>x.id===id||x.label===id||alias(kind,x.id)===id);if(!it)throw Error('No '+KINDS[kind]+' called '+id+'. List what exists first.');
   if(it.bot)throw Error(it.label+' answers as one agent only, so it can’t be shared.');
   if(it.users.some(u=>u.id===to))return {already:true,text:names(to)+' can already use '+it.label+'.'};
   if(dir==='give'&&by&&!it.users.some(u=>u.id===by))throw Error(names(by)+' does not have '+it.label+', so it can’t offer it.');
@@ -43,4 +47,4 @@ export function createAccessRequests({DATA,access,names,listAgents}){
   if(ok)await access.grant(r.kind,r.id,r.to);r.done=Date.now();r.ok=!!ok;r.decidedBy=admin||'';await save();return r}
  // what an agent's own requests came to (so it can tell the person)
  async function of(agent){await load();return db.items.filter(r=>r.to===agent||r.by===agent).slice(0,20)}
- return {others,mine,ask,open,decide,of,KINDS}}
+ return {others,mine,ask,open,decide,of,KINDS,alias,publicItem}}

@@ -24,7 +24,7 @@ const api=async(method,p,body)=>fetch(base+p,{method,headers:{cookie,'x-hui':'1'
 
 async function startApp(){
  const env={PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,HOME:home,USERPROFILE:home,TMPDIR:tmp,TEMP:tmp,TMP:tmp,HERMES_HOME:hh,UI_DATA_DIR:data,UI_PORT:String(port),UI_HOST:'127.0.0.1',UI_INSECURE_COOKIE:'1',
-  AQEELOS_LIVE:'1',HERMES_DASH:engine.dashUrl,HERMES_API:engine.gateUrl,HERMES_WEBHOOKS:stub,HERMES_WA_CLOUD:stub,N8N_URL:stub,API_SERVER_KEY:'k',HERMES_DASHBOARD_SESSION_TOKEN:'t',HERMES_BIN:path.join(tmp,'no-engine'),
+  AQEELOS_LIVE:'1',HERMES_DASH:engine.dashUrl,HERMES_API:engine.gateUrl,HERMES_WEBHOOKS:stub,HERMES_WA_CLOUD:stub,API_SERVER_KEY:'k',HERMES_DASHBOARD_SESSION_TOKEN:'t',HERMES_BIN:path.join(tmp,'no-engine'),
   UI_SECRET:'resume-e2e-secret-'+port,UI_SIGNIN_FREE_TRIES:'1000000',E2E_WARP:String(WARP),E2E_R0:String(R0),E2E_LOG:logf,E2E_FAKE_PY:fakePy};
  const mine=proc=spawn(process.execPath,['--import',pathToFileURL(path.join(ROOT,'scripts','lib','e2e-preload.mjs')).href,path.join(ROOT,'app','server.mjs')],{cwd:home,stdio:['ignore','pipe','pipe'],env});
  mine.stdout.on('data',d=>appLog+=d);mine.stderr.on('data',d=>appLog+=d);mine.on('exit',()=>{if(proc===mine)proc=null});

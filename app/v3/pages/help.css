@@ -136,3 +136,8 @@ html.dark .hp-link .icbtn:hover { background: #0000001f; }
   .hp-row:has(> .hp-v > .btn:first-child) { align-items: start; }
   .hp-row:has(> .hp-v > .btn:first-child) > .hp-k { line-height: 32px; }
 }
+
+@media (any-pointer: coarse), (max-width: 640px) {
+  .hp-chip { min-height: 44px; }
+  .hp-send { width: 44px; height: 44px; background-clip: padding-box; border: 5px solid transparent; border-radius: 13px; }
+}

@@ -1,5 +1,8 @@
 // Words, numbers and times, the way the boards write them: Rp 412 rb, Rp 1,02 jt, 84,200 tokens, "Today, 10:58".
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Ctrl also works as Cmd, and a Mac says so. Where macOS or the browser keeps the Cmd key to itself, it stays Ctrl
+const MAC = /^Mac/.test(globalThis.navigator?.platform || '');
+export const keyNames = (s, mac = MAC) => mac ? s.replace(/\bCtrl\b(?! (?:1 to 9|`|H\b|C\b))/g, 'Cmd').replace(/\bAlt\b/g, 'Option') : s;
 export const ok = v => typeof v === 'number' && isFinite(v);
 const dec = (v, d) => v.toFixed(d).replace('.', ',').replace(/,0+$/, '');
 export function idr(v) {

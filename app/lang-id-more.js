@@ -160,13 +160,7 @@ Object.assign(ID,{
  'No webhooks yet':'Belum ada webhook',
  'Give a service like GitHub or Stripe a URL to call, and tell aqeelOS what to do with each event.':'Beri layanan seperti GitHub atau Stripe sebuah URL untuk dipanggil, lalu beri tahu aqeelOS apa yang harus dilakukan dengan setiap kejadian.',
  'Outside services post to the address shown on each webhook. Each one must sign its requests with the webhook secret.':'Layanan luar mengirim ke alamat yang tertera di setiap webhook. Masing-masing harus menandatangani permintaannya dengan rahasia webhook.',
- 'Each agent’s own n8n, for workflows it builds and runs. Opens without signing in.':'n8n milik setiap agen, untuk alur kerja yang dibuat dan dijalankannya. Terbuka tanpa perlu masuk.',
- 'Connect aqeelOS to n8n':'Hubungkan aqeelOS ke n8n',
- 'Once only. With the n8n owner login, aqeelOS gives each agent its own n8n user, connects the agent’s n8n tool to it, and opens it here without signing in. The login stays on the AI box.':'Cukup sekali. Dengan login pemilik n8n, aqeelOS memberi setiap agen pengguna n8n sendiri, menghubungkan alat n8n agen ke sana, dan membukanya di sini tanpa perlu masuk. Login tetap di server AI.',
- 'n8n owner email':'Email pemilik n8n',
- 'n8n owner password':'Kata sandi pemilik n8n',
  'Connect':'Hubungkan',
- 'Open n8n':'Buka n8n',
  'Hand work to your agents':'Serahkan pekerjaan ke agenmu',
  'Add a task, give it to an agent and move it to Ready. The agent picks it up, works on it, and moves it along.':'Tambah tugas, berikan ke agen, lalu pindahkan ke Siap. Agen akan mengambilnya, mengerjakannya, dan memindahkannya.',
  'To do':'Akan dikerjakan',
@@ -1362,7 +1356,7 @@ Object.assign(ID,{'Edit access':'Atur akses','Edit your profile':'Ubah profilmu'
  '50k tokens a day':'50 rb token sehari','200k tokens a day':'200 rb token sehari','1M tokens a day':'1 jt token sehari','5M tokens a day':'5 jt token sehari'});
 ID_PATTERNS.push([/^(\d+) permissions?$/,'$1 izin'],[/^(\d+) agents$/,'$1 agen'],[/^seen (.+)$/,'terlihat $1'],[/^Every agent \((\d+)\)$/,'Semua agen ($1)'],[/^Role of (.+)$/,'Peran $1'],[/^Settings for (.+)$/,'Pengaturan untuk $1']);
 // 10 Nov 2026: sharing, Connections-style lists, run status, audit wording
-// (the Share dialog, Connections/Skills/Plugins/Keys/n8n lists, the run status bar, Health/Activity plain titles,
+// (the Share dialog, Connections/Skills/Plugins/Keys lists, the run status bar, Health/Activity plain titles,
 // Memory, Settings, Teams, Usage, Agents/People and schedules in words)
 Object.assign(ID,{
  // run status bar (run-status.js)
@@ -1447,14 +1441,6 @@ Object.assign(ID,{
  'What is it for? (only you see this)':'Untuk apa? (hanya kamu yang melihat ini)','That channel is gone. Reload the page.':'Saluran itu sudah tidak ada. Muat ulang halaman.',
  'Moving after the engine restarts (replies in progress finish first). This list updates by itself.':'Dipindahkan setelah mesin dimulai ulang (balasan yang sedang berjalan selesai dulu). Daftar ini diperbarui sendiri.',
  'From the server (free, may land in spam)':'Dari server (gratis, bisa masuk spam)','An extra number':'Nomor tambahan',
- // n8n spaces (n8n-page.js)
- 'n8n space':'Ruang n8n','No n8n spaces yet':'Belum ada ruang n8n','Every agent gets its own n8n space within a few minutes.':'Setiap agen mendapat ruang n8n sendiri dalam beberapa menit.',
- 'Each agent has its own n8n space for its workflows, and you choose who else can use it.':'Setiap agen punya ruang n8n sendiri untuk workflow-nya, dan kamu memilih siapa lagi yang bisa memakainya.',
- 'Every agent has its own space, so it stays with this agent':'Setiap agen punya ruang sendiri, jadi ini tetap di agen ini',
- 'Can find and run its workflows':'Bisa menemukan dan menjalankan workflow-nya','Workflows not counted yet':'Workflow belum dihitung','Open all workflows':'Buka semua workflow',
- 'Agents added here get a second n8n tool that works in this space. They pick it up by themselves once nobody is mid-reply.':'Agen yang ditambahkan di sini mendapat alat n8n kedua yang bekerja di ruang ini. Mereka memakainya sendiri begitu tidak ada yang sedang membalas.',
- 'Turn on “Available in MCP” in a workflow’s settings so agents can run it.':'Nyalakan “Available in MCP” di pengaturan workflow agar agen bisa menjalankannya.',
- 'That n8n space is gone. Reload the page.':'Ruang n8n itu sudah tidak ada. Muat ulang halaman.',
  // Agents and People pages (people.js)
  'Agents you can use and change.':'Agen yang bisa kamu pakai dan ubah.','Search agents':'Cari agen','Search people':'Cari orang','Show as':'Tampilkan sebagai',
  'Private':'Privat','No owner':'Tanpa pemilik','Owner:':'Pemilik:','No agents yet':'Belum ada agen','Make your first one with New agent.':'Buat yang pertama dengan Agen baru.',
@@ -1557,16 +1543,15 @@ Object.assign(ID,{
  [/^Who can use (.+)$/,'Siapa yang bisa memakai $1'],
  [/^Adding an agent gives it (.+?) (with the same sign-in|with the same Google sign-in|turned on|with the same value \(still hidden\)); removing it takes it away\. (It works straight away\.|The agents restart by themselves once nobody is mid-reply\.) To hand it over, choose Make owner next to an agent\.$/,
   (m,x,w,r)=>'Menambahkan agen memberinya '+x+' '+({'with the same sign-in':'dengan akun masuk yang sama','with the same Google sign-in':'dengan akun Google yang sama','turned on':'dalam keadaan menyala','with the same value (still hidden)':'dengan nilai yang sama (tetap tersembunyi)'}[w])+'; menghapusnya mengambilnya kembali. '+tr(r)+' Untuk menyerahkannya, pilih Jadikan pemilik di samping sebuah agen.'],
- [/^(.+)’s n8n (on for|taken from) (.+) · ready in about a minute$/,(m,a,w,b)=>'n8n '+a+(w==='on for'?' aktif untuk ':' diambil dari ')+b+' · siap dalam sekitar satu menit'],
  [/^(.+) on for (every agent|.+?)((?: · (?:Read only, change it here|ready in about a minute|works at once|the agents follow in about a minute|applies after the agents restart))*)$/,(m,a,b,c)=>a+' aktif untuk '+(b==='every agent'?'semua agen':b)+tails(c)],
  [/^(.+) off for every agent((?: · (?:works at once|applies after the agents restart))*)$/,(m,a,c)=>a+' mati untuk semua agen'+tails(c)],
  [/^(.+) can use it · ready in about a minute$/,'$1 bisa memakainya · siap dalam sekitar satu menit'],
  [/^(?!.*\b(?:is|are|and|will)\b)([^.]+) removed from ([^.]+)$/,'$1 dihapus dari $2'],[/^(.+) now owns (.+)$/,'$2 sekarang milik $1'],[/^(.+) now belongs to (.+)$/,'$1 sekarang milik $2'],[/^(.+) owns (.+) now$/,'$2 sekarang milik $1'],
- [/^Take it from (.+)$/,'Ambil dari $1'],[/^Take (.+)’s n8n from (.+?)(\?)?$/,'Ambil n8n $1 dari $2$3'],[/^Take (.+) from (.+?)(\?)?$/,'Ambil $1 dari $2$3'],
+ [/^Take it from (.+)$/,'Ambil dari $1'],[/^Take (.+) from (.+?)(\?)?$/,'Ambil $1 dari $2$3'],
  [/^Its sign-in on (.+) is removed\. (.+) can’t use (.+) until it is added here again\.$/,'Akun masuknya di $1 dihapus. $2 tidak bisa memakai $3 sampai ditambahkan lagi di sini.'],
  [/^(?:Its sign-in on (.+?) is removed\. )?(.+) can’t use it until it is given again here\.$/,(m,a,b)=>(a?'Akun masuknya di '+a+' dihapus. ':'')+b+' tidak bisa memakainya sampai diberikan lagi di sini.'],
  [/^(.+) can’t find or run its workflows until it is given again here\.$/,'$1 tidak bisa menemukan atau menjalankan workflow-nya sampai diberikan lagi di sini.'],
- [/^Give (.+)’s n8n to$/,'Berikan n8n $1 ke'],[/^Give (.+) to (.+)\?$/,'Berikan $1 ke $2?'],[/^Give (.+) to$/,'Berikan $1 ke'],
+ [/^Give (.+) to (.+)\?$/,'Berikan $1 ke $2?'],[/^Give (.+) to$/,'Berikan $1 ke'],
  [/^Which agent (.+) belongs to$/,'Agen pemilik $1'],[/^Ask for (.+) for$/,'Minta $1 untuk'],[/^Ask for (.+)$/,'Minta $1'],
  [/^What (.+) needs it for \(an admin reads this\)$/,'Untuk apa $1 membutuhkannya (dibaca admin)'],
  [/^Search (\d+) (skill|plugin|key|connection)s?$/,(m,n,w)=>'Cari '+n+' '+({skill:'keahlian',plugin:'plugin',key:'kunci',connection:'koneksi'}[w])],
@@ -1586,9 +1571,7 @@ Object.assign(ID,{
  [/^Moved\. (.+) answers it now\.$/,'Sudah dipindahkan. $1 sekarang menjawabnya.'],
  [/^(.+) answers (.+) again( \(the engine restarts once\))?$/,(m,a,b,c)=>a+' menjawab '+b+' lagi'+(c?' (mesin dimulai ulang sekali)':'')],
  [/^Quiet in channels starting with (.+)$/,'Diam di saluran yang diawali $1'],
- // n8n
- [/^Open (.+)’s n8n$/,'Buka n8n $1'],[/^(.+)’s n8n$/,'n8n $1'],[/^(\d+) workflows?$/,'$1 workflow'],
- [/^(.+)’s own workflows in n8n\. Open goes straight in, without signing in\.$/,'Workflow milik $1 di n8n. Buka langsung masuk, tanpa perlu login.'],
+ [/^(\d+) workflows?$/,'$1 workflow'],
  // agents and people
  [/^Only (.+) and the people they share it with can open it\.$/,(m,a)=>'Hanya '+(a==='its owner'?'pemiliknya':a)+' dan orang yang dibagikan olehnya yang bisa membukanya.'],
  [/^Shared with (\d+) people$/,'Dibagikan dengan $1 orang'],[/^Shared with (.+) · Can chat$/,'Dibagikan dengan $1 · Bisa mengobrol'],[/^Shared with (.+)$/,'Dibagikan dengan $1'],

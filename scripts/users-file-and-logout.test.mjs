@@ -25,3 +25,14 @@ test('sign-out needs the page\'s own header: a POST from another site signs nobo
 
 test('the page sends the header when it signs out',async()=>{
  const s=await readFile(new URL('../app/core.js',import.meta.url),'utf8');assert.match(s,/fetch\('\/auth\/logout',\{method:'POST',headers:\{'x-hui':'1'\}\}\)/)});
+
+test('an account-bound request rejects a changed cookie and signing out everywhere requires the app header',async()=>{
+ const rig=await startApp();
+ try{
+  const get=async id=>rig.http('GET','/ui/me',{cookie:rig.owner,headers:{'x-hui-account':id}});
+  assert.equal((await get('other')).status,401);assert.equal((await get('owner')).status,200);
+  const exit=async v=>rig.http('POST','/auth/logout-all',{cookie:rig.owner,headers:{'x-hui':v}});
+  assert.equal((await exit('')).status,403);assert.equal((await get('owner')).status,200);
+  assert.equal((await exit('1')).status,200);assert.equal((await get('owner')).status,401);
+ }finally{await rig.stop()}
+});

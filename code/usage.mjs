@@ -1,6 +1,8 @@
+import {diskOwner,personDir} from './pairing.mjs';
+import {privateWrite} from './private-data.mjs';
 // Usage accounting: per-run token log (data/usage.jsonl), a price table (data/prices.json) used to show an
 // API-equivalent USD cost, and the latest subscription limits per account (data/limits.json).
-import {readFile,writeFile,rename,mkdir} from 'node:fs/promises';
+import {readFile,rename} from 'node:fs/promises';
 import path from 'node:path';
 
 // Starting prices, USD per million tokens. Third-party aggregator figures (October 2026); "Sync prices" replaces
@@ -34,12 +36,12 @@ export class Usage{
  constructor(root){this.dir=path.join(root,'data')}
  async lines(){try{return (await readFile(path.join(this.dir,'usage.jsonl'),'utf8')).split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(Boolean)}catch{return []}}
  async read(name,fallback){try{return JSON.parse(await readFile(path.join(this.dir,name),'utf8'))}catch{return structuredClone(fallback)}}
- async write(name,value){await mkdir(this.dir,{recursive:true});const f=path.join(this.dir,name);await writeFile(f+'.tmp',JSON.stringify(value,null,2));await rename(f+'.tmp',f)}
+ async write(name,value){const f=path.join(this.dir,name);await privateWrite(f+'.tmp',JSON.stringify(value,null,2));await rename(f+'.tmp',f)}
  prices(){return this.read('prices.json',SEED)}
  // keepKnown: a sync never replaces a known price with null (the page may simply not list that model)
  async savePrices(models,source,{keepKnown=false}={}){const current=await this.prices();const incoming=validatePrices(models);
   if(keepKnown)for(const [id,p] of Object.entries(incoming))for(const f of FIELDS)if(p[f]==null&&current.models[id]?.[f]!=null)p[f]=current.models[id][f];
   const next={updatedAt:new Date().toISOString(),source:source||'Edited by hand',models:{...current.models,...incoming}};await this.write('prices.json',next);return next}
- limits(){return this.read('limits.json',{})}
- async saveLimit(key,value){const all=await this.limits();all[key]={...value,at:Date.now()};await this.write('limits.json',all);return all}
+ async limits(owner){owner??=await diskOwner(this.dir);return this.read(path.relative(this.dir,path.join(personDir(this.dir,owner),'limits.json')),{})}
+ async saveLimit(key,value,owner){owner??=await diskOwner(this.dir);const all=await this.limits(owner);all[key]={...value,at:Date.now()};await this.write(path.relative(this.dir,path.join(personDir(this.dir,owner),'limits.json')),all);return all}
 }

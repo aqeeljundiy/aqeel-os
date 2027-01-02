@@ -1,6 +1,7 @@
 // Outputs: what the AI makes besides apps (decks, documents, designs, reports, dashboards, media).
 // Each lives in <project>/outputs/<slug>/ with an output.json {kind, title, entry}. This module knows the kinds,
 // lists outputs, keeps design systems, and exports (PPTX, DOCX, PDF, PNG).
+import {privateWrite} from './private-data.mjs';
 import {readFile,readdir,stat,writeFile,mkdir,rm,mkdtemp} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -24,10 +25,12 @@ const SLUG=/^[a-z0-9][a-z0-9-]{0,59}$/;
 export const checkSlug=s=>{if(!SLUG.test(String(s||'')))throw Error('Unknown output.');return s};
 
 // ---------- instructions the AI gets for each kind ----------
-const COMMON=`Put what you make in outputs/<slug>/ where <slug> is a short lowercase-hyphen name (list outputs/ first; reuse a folder only to change that same output). Each output folder holds one kind: to make a different kind from an existing output (slides from a document, a document from a deck), create a NEW folder such as <slug>-slides, and never change or delete another output's files or output.json.
+// tools: false for aqeelOS's models. They have none of Code's own tools, and Code sees what they write (madeOutputs in workspace-api.mjs).
+const common=tools=>`Put what you make in outputs/<slug>/ where <slug> is a short lowercase-hyphen name (list outputs/ first; reuse a folder only to change that same output). Each output folder holds one kind: to make a different kind from an existing output (slides from a document, a document from a deck), create a NEW folder such as <slug>-slides, and never change or delete another output's files or output.json.
 Also write outputs/<slug>/output.json: {"kind":"KIND","title":"<short title>","entry":"ENTRY"}.
-As soon as the first version of the file exists, call the app tool show_output with the slug, so it opens in the user's Artifacts panel; it refreshes live as you write.
-When you are done, call the app tool next_steps with a one or two sentence recap (what is now true, what is not done) and up to two suggested next actions.`;
+${tools?`As soon as the first version of the file exists, call the app tool show_output with the slug, so the person finds it in the Artifacts tab; it refreshes live as you write.
+When you are done, call the app tool next_steps with a one or two sentence recap (what is now true, what is not done) and up to two suggested next actions.`
+ :'The person finds it in this chat and in the Artifacts tab as soon as its first version is written, and it refreshes live as you write. Nothing else is needed to show it. They may need to press Open, so do not say it is open on their screen.'}`;
 const DECK=`Make the deck as outputs/<slug>/deck.json, valid JSON: {"title": string, "slides": [slide, ...]}.
 Each slide has "layout" and "notes" (speaker notes; put the sources for facts here). Layouts and their fields:
 title: eyebrow?, title, subtitle? · section: number, title, subtitle? · bullets: title, text?, bullets (3 to 5) · two-column: title, left {title, text?, bullets}, right {title, text?, bullets}
@@ -46,19 +49,19 @@ const KIND_TEXT={
 };
 // a chat with no kind picked: the AI works out from each message what to make, and one chat can mix things
 const KIND_LABEL={deck:'slide decks',doc:'documents',research:'research reports',design:'designs (screens, posts, ads)',data:'data analysis with charts',media:'images or video'};
-export function flexInstructions(ds,dir,systems=[]){
+export function flexInstructions(ds,dir,systems=[],tools=true){
  const others=systems.filter(x=>x.name&&x.name!==ds?.name).map(x=>x.name+' ('+Object.entries(x.colors||{}).map(([a,b])=>a+' '+b).join(', ')+'; fonts '+(x.fonts?.heading||'Plus Jakarta Sans')+' / '+(x.fonts?.body||'Plus Jakarta Sans')+')');
  return `\n\nIn this chat the person can ask for anything, and one chat can mix things: build or change the app or website in this project (the live preview shows it), use the side browser, collect files, or make ${Object.values(KIND_LABEL).join(', ')}. Work out from each message what they want; when a message asks for several things, do each of them.
 Apps and websites: edit this project's own files as usual.
 Finding, collecting or downloading files (nothing to build): save them into this folder: ${dir}. Sort them into subfolders by type: ${RESULT_TYPES.map(t=>t[0]).join(', ')} and Other (a subfolder only when it gets a file). Keep the original names where you can and never overwrite a different file with the same name (add -2, -3). Reply with a short list of what you saved and where.
 Never open windows, folders, files or apps on the person's screen (explorer, Invoke-Item, start, open) unless they ask: Code shows them the folder when they want it.
-Everything else you make goes in outputs/. ${COMMON.replace('"KIND"','"<kind>"').replace('"ENTRY"','"<entry>"')}
+Everything else you make goes in outputs/. ${common(tools).replace('"KIND"','"<kind>"').replace('"ENTRY"','"<entry>"')}
 <kind> and <entry> for each: ${Object.entries(KIND_TEXT).map(([k,v])=>k+' = '+KIND_LABEL[k]+', entry '+v.entry).join('; ')}.
 ${Object.entries(KIND_TEXT).map(([k,v])=>'How to make '+KIND_LABEL[k]+' ('+k+'): '+v.text).join('\n')}${dsLook(ds)}${others.length?'\nIf the person names another design system, use it instead: '+others.join('; ')+'.':''}`}
 const dsLook=ds=>ds?`\nDesign system "${ds.name}" (use it unless the person names another): colours ${Object.entries(ds.colors||{}).map(([a,b])=>a+' '+b).join(', ')}; heading font ${ds.fonts?.heading||'Plus Jakarta Sans'}, body font ${ds.fonts?.body||'Plus Jakarta Sans'}; corner radius ${ds.radius??12}px.${ds.voice?' Tone of voice: '+ds.voice:''}`:'';
-export function kindInstructions(kind,ds){const k=KIND_TEXT[kind];if(!k)return '';
+export function kindInstructions(kind,ds,tools=true){const k=KIND_TEXT[kind];if(!k)return '';
  const look=ds?`\nDesign system "${ds.name}": colours ${Object.entries(ds.colors||{}).map(([a,b])=>a+' '+b).join(', ')}; heading font ${ds.fonts?.heading||'Plus Jakarta Sans'}, body font ${ds.fonts?.body||'Plus Jakarta Sans'}; corner radius ${ds.radius??12}px.${ds.voice?' Tone of voice: '+ds.voice:''}`:'';
- return `\n\nThe user is making: ${({deck:'a slide deck',doc:'a document',research:'a research report',design:'a design',data:'data analysis with charts',media:'images or video'})[kind]}.\n${COMMON.replace('KIND',kind).replace('ENTRY',k.entry)}\n${k.text}${look}`}
+ return `\n\nThe user is making: ${({deck:'a slide deck',doc:'a document',research:'a research report',design:'a design',data:'data analysis with charts',media:'images or video'})[kind]}.\n${common(tools).replace('KIND',kind).replace('ENTRY',k.entry)}\n${k.text}${look}`}
 
 // ---------- listing ----------
 const entryKind=e=>e.endsWith('deck.json')?'deck':e.endsWith('.md')?'doc':'design';
@@ -84,7 +87,7 @@ export class DesignSystems{
  async list(){let own=[];try{for(const n of await readdir(this.dir))if(n.endsWith('.json'))try{own.push(JSON.parse(await readFile(path.join(this.dir,n),'utf8')))}catch{}}catch{}return [...BUILT_IN,...own.sort((a,b)=>a.name.localeCompare(b.name))]}
  // projects saved before 7 Nov 2026 name the first built-in design system by its old id
  async get(id){if(id==='el'+'kiya')id=DEFAULT_DS.id;return (await this.list()).find(d=>d.id===id)||null}
- async save(d){const ds=cleanDS(d);if(BUILT_IN.some(b=>b.id===ds.id))ds.id=randomUUID().slice(0,8);await mkdir(this.dir,{recursive:true});await writeFile(path.join(this.dir,ds.id+'.json'),JSON.stringify(ds,null,1));return ds}
+ async save(d){const ds=cleanDS(d);if(BUILT_IN.some(b=>b.id===ds.id))ds.id=randomUUID().slice(0,8);await privateWrite(path.join(this.dir,ds.id+'.json'),JSON.stringify(ds,null,1));return ds}
  async remove(id){if(BUILT_IN.some(b=>b.id===id))throw Error('Built-in design systems cannot be deleted.');if(!/^[\w-]{1,40}$/.test(id))throw Error('Unknown design system.');await rm(path.join(this.dir,id+'.json'),{force:true})}
 }
 // Read colours and fonts off a live page (run in the side browser). Returns raw candidates; cleanDS tidies them.

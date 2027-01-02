@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rowPress } from '../app/v3/pages/chat-ui.js';
 
 const v3 = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'app', 'v3');
 const read = f => readFileSync(path.join(v3, f), 'utf8').replace(/\r\n/g, '\n');
@@ -27,11 +28,25 @@ test('chat row: the time is top right beside the title, the unread count under i
   assert.match(css, /\.cx-rmore \{ position: absolute; top: 4px; right: 4px; width: 28px; height: 28px;/);
 });
 
-test('chat row on a phone: press and hold opens the menu, and the tap after it does not open the chat', () => {
-  const js = read('pages/chat.js');
-  assert.match(js, /e\.pointerType !== 'touch'/);
-  assert.match(js, /setTimeout\(\(\) => \{ hold = null; openHeld\(n\); \}, 480\)/);
-  assert.match(js, /if \(Date\.now\(\) - held < 700 && e\.target\.closest\('\.cx-ra'\)\) \{ e\.preventDefault\(\);/);
+test('chat row on a phone: press and hold opens the menu, and the tap after it does not open the chat', t => {
+  assert.match(read('pages/chat.js'), /rowPress\(rowsEl, listen, '\.cx-row'/);
+  assert.match(read('pages/code.js'), /rowPress\(rowsEl, listen, '\.cn-p,\.cn-c'/);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const handlers = {}, row = {}, target = { closest: () => row };
+  let opened = 0, cancelled = 0, stopped = 0;
+  rowPress({}, (_, name, fn) => { handlers[name] = fn; }, '.cx-row', el => {
+    assert.equal(el, row); opened++;
+  });
+  const click = { detail: 1, preventDefault() { cancelled++; }, stopPropagation() { stopped++; } };
+  handlers.pointerdown({ pointerType: 'mouse', target });
+  t.mock.timers.tick(480); assert.equal(opened, 0);
+  handlers.pointerdown({ pointerType: 'touch', target });
+  t.mock.timers.tick(479); assert.equal(opened, 0);
+  t.mock.timers.tick(1); assert.equal(opened, 1);
+  handlers.pointerup(); handlers.click(click);
+  assert.equal(cancelled, 1); assert.equal(stopped, 1);
+  handlers.pointerdown({ pointerType: 'touch', target }); handlers.pointerup(); handlers.click(click);
+  assert.equal(cancelled, 1); assert.equal(stopped, 1);
 });
 
 test('channels: no tiles under the list; one last row and the bar button open one picker', () => {
@@ -56,7 +71,10 @@ test('top bar: one main action, the rest in ⋯, one Watch button, then the bell
 test('opening another chat keeps the list and its scroll, and does not replay the page (owner, 21 Dec 2026)', () => {
   const a = read('app.js'), js = read('pages/chat.js'), css = read('aqeelos.css');
   assert.match(a, /const soft = calm && hopDir && document\.startViewTransition;/);
-  assert.match(a, /A\._cxKeep = chatHop \? \$\('#cx-rows'\)\?\.scrollTop \?\? null : null;/);
+  assert.match(a, /A\._cxKeep = chatHop && phone\(\) \? \$\('#page #cx-rows'\)\?\.scrollTop \?\? null : null;/);
+  assert.match(a, /if \(work\.dataset\.key !== key\) \{[^}]*work\.innerHTML = content/);
+  assert.match(js, /const groups = listGroups\(rows,[\s\S]*patchRows\(rowsEl, old \+ groups/);
+  assert.match(read('nav.js'), /const top = box\.scrollTop;[\s\S]+patch\(box, next\.content\);[\s\S]+box\.scrollTop = top/);
   assert.match(js, /if \(A\._cxKeep != null\) \{ if \(S\.top === agent\) rowsEl\.scrollTop = A\._cxKeep;/, 'another agent\'s list starts at its top');
   // a page change fades with no rise from below; a phone pushes a chat in from the right
   assert.match(css, /@keyframes vt-in \{ from \{ opacity: 0; \} \}/);

@@ -6,6 +6,8 @@
 const {app,BrowserWindow,WebContentsView,session,ipcMain,shell,dialog,Tray,Menu,nativeTheme,powerMonitor}=require('electron');
 const path=require('node:path'),fs=require('node:fs'),http=require('node:http'),crypto=require('node:crypto'),{spawn}=require('node:child_process');
 
+// a connection that is dropped just as a request is written must not end the app (Node 24 on a Mac, see code/platform.mjs)
+{const P=require('node:net').Socket.prototype,set=P.setTypeOfService;if(set)P.setTypeOfService=function(v){try{return set.call(this,v)}catch{return this}}}
 const CODE_PORT=Number(process.env.CBA_PORT||4321);
 const DEV=!app.isPackaged;
 // a test run of a built app (AQEELOS_TEST_PROFILE=<folder>): its own settings folder, and it never registers itself to
@@ -103,11 +105,13 @@ function close(id){const t=tabs.get(id);if(!t)return;tabs.delete(id);win.content
 function closeAll(){for(const id of [...tabs.keys()])close(id)}
 // where the tab goes: Code's browser area, inside Code's frame, inside aqeelOS
 function place(){const t=active&&tabs.get(active);if(!t)return;if(!shown||!stageRect||!frameRect){t.view.setVisible(false);return}
- const fx=frameRect.x,fy=frameRect.y,b={x:Math.round(fx+stageRect.x),y:Math.round(fy+stageRect.y),width:Math.max(1,Math.round(stageRect.width)),height:Math.max(1,Math.round(stageRect.height))};
+ // DOM rectangles and overlays are CSS pixels. WebContentsView uses window units even after Cmd +/-.
+ const fx=frameRect.x,fy=frameRect.y,b={x:fx+stageRect.x,y:fy+stageRect.y,width:stageRect.width,height:stageRect.height};
  const hit=o=>o.width>0&&o.height>0&&o.x<b.x+b.width&&o.x+o.width>b.x&&o.y<b.y+b.height&&o.y+o.height>b.y;
  const covered=(frameRect.overlays||[]).some(hit)||(stageRect.overlays||[]).some(o=>hit({...o,x:o.x+fx,y:o.y+fy}));
- if(t.radius!==(stageRect.radius||0)){t.radius=stageRect.radius||0;try{t.view.setBorderRadius(t.radius)}catch{}}
- t.view.setVisible(!covered);move(t,b)}
+ const px=n=>Math.round(n*win.webContents.getZoomFactor()),radius=px(stageRect.radius||0);
+ if(t.radius!==radius){t.radius=radius;try{t.view.setBorderRadius(radius)}catch{}}
+ t.view.setVisible(!covered);move(t,{x:px(b.x),y:px(b.y),width:px(b.x+b.width)-px(b.x),height:px(b.y+b.height)-px(b.y)})}
 // a size switch (Desktop, Tablet, Mobile…) glides to the new bounds; small changes (dragging the window) follow at once
 function move(t,b){const from=t.bounds,same=from&&from.x===b.x&&from.y===b.y&&from.width===b.width&&from.height===b.height;if(same)return;
  const big=from&&(Math.abs(from.width-b.width)>from.width*.08||Math.abs(from.height-b.height)>from.height*.08);clearTimeout(t.tween);t.bounds=b;
@@ -138,6 +142,7 @@ async function open(){win=new BrowserWindow({width:1440,height:920,show:!BACKGRO
   webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegrationInSubFrames:false,sandbox:true,additionalArguments:['--cba-port='+CODE_PORT]}});
  win.webContents.setWindowOpenHandler(({url})=>{if(/^https?:/.test(url))shell.openExternal(url);return {action:'deny'}});
  win.on('resize',place);
+ win.webContents.on('did-start-navigation',(e,url,inPlace,main)=>{if(main&&!inPlace){frameRect=stageRect=null;shown=false;place()}});
  // closing the window keeps aqeelOS running in the background (Code keeps working for agents and other browsers); Quit is in the tray
  win.on('close',e=>{if(!app.isQuitting){e.preventDefault();win.hide()}});
  // the saved aqeelOS does not answer (moved, typo, offline at first start): the address screen says so
@@ -166,7 +171,9 @@ const changeAddress=()=>showSetup({change:true});
 
 app.whenReady().then(async()=>{await new Promise(r=>ctl.listen(0,'127.0.0.1',()=>{ctlPort=ctl.address().port;if(DEV)console.log('control: http://127.0.0.1:'+ctlPort+'/'+CTL_KEY+'/');r()}));
  if(!DEV&&!TEST)app.setLoginItemSettings({openAtLogin:true,args:['--background']});makeTray();
- await open();try{await startCode();await attach()}catch(e){dialog.showErrorBox(appName(),'Code could not start: '+e.message)}});
+ // A saved address lets the local engine start while the remote window loads. Keep first-time setup in order.
+ const engine=async()=>{try{await startCode();await attach()}catch(e){dialog.showErrorBox(appName(),'Code could not start: '+e.message)}};
+ if(HOME_URL)await Promise.all([open(),engine()]);else{await open();await engine()}});
 const showWin=()=>{if(!win)return;if(win.isMinimized())win.restore();win.show();win.focus()};
 // aqeelos://code links (from the website when Code is opened in a normal browser) bring this app forward on Code
 if(!DEV&&!TEST)app.setAsDefaultProtocolClient('aqeelos');

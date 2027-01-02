@@ -1,6 +1,7 @@
+import {privateWrite} from './private-data.mjs';
 // Phone access: off by default. When enabled the app also listens on the local network, and every
 // non-local request must carry a paired device cookie. Pairing uses a short-lived 6-digit code shown on the computer.
-import {readFile,writeFile,rename} from 'node:fs/promises';
+import {readFile,rename} from 'node:fs/promises';
 import {randomBytes,randomInt,createHash,timingSafeEqual,randomUUID} from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +12,7 @@ export const isLoopback=addr=>/^(127\.|::1$|::ffff:127\.)/.test(String(addr||'')
 export class Remote{
  constructor(root){this.file=path.join(root,'data','remote.json');this.state={enabled:false,devices:[]};this.code=null;this.attempts=0}
  async init(){try{this.state=JSON.parse(await readFile(this.file,'utf8'))}catch{}return this}
- async save(){await writeFile(this.file+'.tmp',JSON.stringify(this.state,null,2));await rename(this.file+'.tmp',this.file)}
+ async save(){await privateWrite(this.file+'.tmp',JSON.stringify(this.state,null,2));await rename(this.file+'.tmp',this.file)}
  addresses(port){const out=[];for(const [name,list] of Object.entries(os.networkInterfaces()))for(const a of list||[]){if(a.family==='IPv4'&&!a.internal)out.push({name,url:`http://${a.address}:${port}`,tailscale:/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a.address)})}return out}
  view(port){return {enabled:this.state.enabled,addresses:this.state.enabled?this.addresses(port):[],devices:this.state.devices.map(({id,name,createdAt,lastSeen})=>({id,name,createdAt,lastSeen})),code:this.code&&this.code.expires>Date.now()?{value:this.code.value,expires:this.code.expires}:null}}
  async setEnabled(on){this.state.enabled=Boolean(on);if(!on)this.code=null;await this.save()}

@@ -59,6 +59,12 @@ A janitor compares, every minute, what should run for each agent with what does 
 
 *Incident, 7–11 Nov:* 11 fixer patches existed only on servers, and deploys put the old files back. Some fixes were lost twice and queued to be redone a third time. Taken into git in `4f7243a`.
 
+- **After the release of 2 Jan 2027 (Code protocol 7, Flows) a team server is repaired forward, never taken back.** Code on the computers updates itself from its server and sorts a person's own files by account (`code/pairing.mjs`). An older server refuses that Code, and then nobody in the team can use it. The undo that a deploy does by itself stays safe: computers get the new files only after the live test passed. If a server must go back all the same:
+  1. Start the running version once with `FLOWS=0`. That empties the list of flows the engine waits for; otherwise a customer's message to such a flow stays unanswered.
+  2. Each computer needs the older Code put back by hand. What a person wrote is in `data/people/<id>/`, and as it was before in `data-before-people-<time>` beside the data folder.
+- **The desktop app is released after the servers.** A change of `code/desktop/package.json` on main builds and publishes the app at once, and the app brings its own Code along. So: first both servers, then the computers follow by themselves (about half an hour), then the new version number.
+- While a server has the new version and a team's computer does not yet, Code there says that it updates itself. Deploy such a change at a quiet hour.
+
 ## 6. Checks give the same answer every time
 
 - A check that can block a deploy must be deterministic.

@@ -14,7 +14,7 @@ const VIEW = {
 
 // T: { ctx, K, M, list(), open(slug), reload(), left(slug) }
 export async function openArt(T, o) {
-  const { ctx, K, M } = T, A = ctx.A, type = typeOf(o); let state = 'saved', on = false, view = null, asked = 0, last = Date.now(), seen = o.mtime;
+  const { ctx, M } = T, K = T.K.editor(), A = ctx.A, type = typeOf(o); let state = 'saved', on = false, view = null, asked = 0, last = Date.now(), seen = o.mtime;
   const writes = () => !!(ctx.chat?.running?.() || ctx.p?.chats?.some(c => c.busy === 'running'));
   const ver = () => { const n = E.o.versions?.length || 0; return on ? 'Code is writing' : state === 'saving' ? 'Saving' : state === 'later' ? 'Saves when Code is done' : state === 'bad' ? 'Not saved' : n ? `Version ${n}, saved` : 'Saved'; };
   const F = full(A, {
@@ -35,13 +35,13 @@ export async function openArt(T, o) {
     state(s) { state = s; E.head(); }, named(v) { E.o.title = v; E.head(); },
     // text that saves itself a moment after the last change. get() gives the text; known(text): what is on the computer now, done(): it is on the computer. While Code works in the project the computer takes no changes: it tries again until it does
     saver(path, get, ms = 700, done) {
-      let t = 0, dirty = false, at = null, going = null, told = false;
+      let t = 0, dirty = false, edit, at = null, going = null, told = false;
       const S = {
-        get dirty() { return dirty; }, known(x) { at = x; dirty = false; }, same: x => x === at,
+        get dirty() { return dirty; }, expected: () => edit.expected(), known(x, source) { edit = K.accepted(path, x, source); at = x; dirty = false; }, same: x => x === at,
         touch() { dirty = true; E.state('saving'); clearTimeout(t); t = setTimeout(S.flush, ms); },
         async flush() {
           clearTimeout(t); if (going) await going; if (!dirty) return true; const x = get(); if (x === at) { dirty = false; E.state('saved'); return true; }
-          going = K.write(path, x).then(() => { at = x; told = false; dirty = get() !== x; if (dirty) S.touch(); else { E.state('saved'); E.count(); done?.(); } return true; }, e => { if (/build to finish/i.test(e.message)) { E.state('later'); t = setTimeout(S.flush, 3000); return false; } E.state('bad'); if (!told) { told = true; A.toast(e.message || 'This could not be saved', 'neg', { label: 'Try Again', run: () => { told = false; S.flush(); } }); } return false; });
+          going = edit.save(x).then(() => { at = x; told = false; dirty = get() !== x; if (dirty) S.touch(); else { E.state('saved'); E.count(); done?.(); } return true; }, e => { if (/build to finish/i.test(e.message)) { E.state('later'); t = setTimeout(S.flush, 3000); return false; } E.state('bad'); if (!told) { told = true; K.retry(path, e, () => { told = false; S.flush(); }); told = false; } return false; });
           const ok = await going; going = null; return ok;
         },
       };

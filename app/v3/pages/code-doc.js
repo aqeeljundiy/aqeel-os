@@ -1,7 +1,7 @@
 // The document editor (board "doc"): the outline, the page you type in, and on the right what waits for you (what Code changed, what
 // you suggest, your comments, the sources) with "Ask Code" under it. The file stays Markdown; a press on a paragraph makes it text you
 // can type in, and leaving it puts it back in the file. Tables are edited cell by cell.
-import { esc, plural } from '../fmt.js';
+import { keyNames, esc, plural } from '../fmt.js';
 import { icon } from '../icons.js';
 import { btn } from '../ui.js';
 import { listMenu, closeMenu } from './chat-ui.js';
@@ -119,7 +119,7 @@ export async function docView(E) {
   const words = () => { const n = md.replace(/[#>*_`|-]/g, ' ').split(/\s+/).filter(Boolean).length, s = F.tools.querySelector('.ca-words'); if (s) { s.textContent = plural(n, 'word'); s.title = `About ${plural(Math.max(1, Math.round(n / 220)), 'minute')} to read`; } };
   function bar() {
     if (gone) return; const b = blocks[cur], no = E.running, text = !no && b && (ed?.fresh ? ed.item == null : TEXT.includes(b.type)), mark = !no && (ed ? true : b && [...TEXT, ...LIST].includes(b.type)), st = ed?.fresh ? 'p' : styleOf(b);
-    toolbar(E, `${drop('insert', 'Insert', { icon: 'plus', disabled: no })}${V}${drop('style', STYLES.find(s => s[0] === st)[1], { disabled: !text, title: 'Style of the text', cls: 'ca-dfont' })}${tl('<b>B</b>', 'Bold (Ctrl B)', 'bold', on('strong,b'), !mark)}${tl('<em>I</em>', 'Italic (Ctrl I)', 'italic', on('em,i'), !mark)}${tb('link', 'Link (Ctrl K)', 'link', undefined, !mark)}${tb('menu', 'List', 'list', LIST.includes(b?.type), no || !b || ![...TEXT, ...LIST].includes(b.type))}${V}${drop('sources', 'Sources')}${tb('search', 'Find and replace (Ctrl F)', 'find')}<span class="grow"></span><span class="cn-dim ca-words num"></span>${drop('mode', suggest ? 'Suggesting' : 'Editing', { icon: 'pen', title: 'How you change it' })}${E.sideB('What waits for you', 'chat')}`, press); words();
+    toolbar(E, `${drop('insert', 'Insert', { icon: 'plus', disabled: no })}${V}${drop('style', STYLES.find(s => s[0] === st)[1], { disabled: !text, title: 'Style of the text', cls: 'ca-dfont' })}${tl('<b>B</b>', keyNames('Bold (Ctrl B)'), 'bold', on('strong,b'), !mark)}${tl('<em>I</em>', keyNames('Italic (Ctrl I)'), 'italic', on('em,i'), !mark)}${tb('link', keyNames('Link (Ctrl K)'), 'link', undefined, !mark)}${tb('menu', 'List', 'list', LIST.includes(b?.type), no || !b || ![...TEXT, ...LIST].includes(b.type))}${V}${drop('sources', 'Sources')}${tb('search', 'Find and replace (Ctrl F)', 'find')}<span class="grow"></span><span class="cn-dim ca-words num"></span>${drop('mode', suggest ? 'Suggesting' : 'Editing', { icon: 'pen', title: 'How you change it' })}${E.sideB('What waits for you', 'chat')}`, press); words();
   }
   const on = q => { const s = getSelection(), n = s.rangeCount && s.anchorNode?.parentElement; return !!n && paper.contains(n) && !!n.closest(q); };
   function press(k, b) {
@@ -180,7 +180,7 @@ export async function docView(E) {
   return {
     undo: () => step(true), redo: () => step(false), flush: () => { settle(); return saver.flush(); }, pics: () => { if (!ed) render(); }, restyle() {}, busy(x) { settle(); render(); if (x) look('ask'); },
     async reread() { K.fresh(); const n = await read(); await compare(); if (changes.length || base != null) side = 'look'; if ((n || base != null) && !ed) render(); can(); },
-    more: () => [{ label: 'Find and Replace', icon: 'search', note: 'Ctrl F', run: () => find.show('') }, { label: 'Show as A4 Pages', on: pages, run: () => { pages = !pages; localStorage.setItem('aq3-cn-pages', pages ? '1' : '0'); render(); } }, ...(A.phone() && !out.hidden ? [{ label: 'Outline', icon: 'menu', more: true, run: () => listMenu(F.head.querySelector('[data-h="more"]'), blocks.map((b, i) => [b, i]).filter(([b]) => b.type === 'h').map(([b, i]) => ({ label: plain(b.text), run: () => node(i)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) })), { width: 280 }) }] : [])],
+    more: () => [{ label: 'Find and Replace', icon: 'search', note: keyNames('Ctrl F'), run: () => find.show('') }, { label: 'Show as A4 Pages', on: pages, run: () => { pages = !pages; localStorage.setItem('aq3-cn-pages', pages ? '1' : '0'); render(); } }, ...(A.phone() && !out.hidden ? [{ label: 'Outline', icon: 'menu', more: true, run: () => listMenu(F.head.querySelector('[data-h="more"]'), blocks.map((b, i) => [b, i]).filter(([b]) => b.type === 'h').map(([b, i]) => ({ label: plain(b.text), run: () => node(i)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) })), { width: 280 }) }] : [])],
     leave() { gone = true; closeMenu(false); find.close(); paint('ca-note', []); clearTimeout(live); clearTimeout(selT); document.removeEventListener('selectionchange', onSel); document.removeEventListener('keydown', key); },
   };
 }

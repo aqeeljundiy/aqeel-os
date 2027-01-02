@@ -37,21 +37,22 @@ export function summarize(files){const by={A:[],M:[],D:[]};let chats=false;for(c
 export function parseUnmerged(text){const by=new Map();for(const e of String(text).split('\0')){const m=/^\d+ [0-9a-f]+ ([123])\t(.+)$/.exec(e);if(!m)continue;const c=by.get(m[2])||{path:m[2],mine:false,theirs:false};if(m[1]==='2')c.mine=true;if(m[1]==='3')c.theirs=true;by.set(m[2],c)}return [...by.values()]}
 const pairs=t=>{const a=String(t).split('\0').filter(Boolean),o=[];for(let i=0;i+1<a.length;i+=2)o.push([a[i],a[i+1]]);return o};
 // chats that leave this computer: only what a teammate needs to read and continue them, with keys and tokens hidden
-export const redact=t=>String(t||'').replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,'[hidden key]').replace(/\b(aqc_[\w-]{10,}|sk-ant-[\w-]{10,}|sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|xox[abpr]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,})/g,'[hidden]').replace(/(Bearer\s+)[\w.~+/-]{16,}=*/gi,'$1[hidden]');
-const KEEP=['role','text','time','agent','provider','model','mode','steered','by'];
+import {redact,redactCopy} from './redact.mjs';
+export {redact};
+const KEEP=['role','text','time','agent','provider','model','mode','steered','by','state','turnId'];
 // (each request keeps who wrote it, so a teammate's copy shows their name instead of "You")
-export function cleanChat(c,me=''){return {id:c.id,title:String(c.title||'Chat').slice(0,120),updated:Math.max(0,...(c.messages||[]).map(m=>+m.time||0)),
- messages:(c.messages||[]).slice(-500).map(m=>{const o={};for(const k of KEEP)if(m[k]!==undefined)o[k]=k==='text'?redact(m[k]).slice(0,100000):m[k];if(m.role==='user'&&!o.by&&me)o.by=me;for(const k of ['files','outputs'])if(Array.isArray(m[k]))o[k]=m[k].slice(0,100).map(String);return o})}}
+export function cleanChat(c,me=''){return {id:c.id,title:redact(c.title||'Chat').slice(0,120),updated:Math.max(0,...(c.messages||[]).map(m=>+m.time||0)),
+ messages:(c.messages||[]).slice(-500).map(m=>{const o={};for(const k of KEEP)if(m[k]!==undefined)o[k]=k==='text'?redact(m[k]).slice(0,100000):m[k];if(m.role==='user'&&!o.by&&me)o.by=me;for(const k of ['files','outputs'])if(Array.isArray(m[k]))o[k]=m[k].slice(0,100).map(String);return redactCopy(o)})}}
 /* Chats coming in from teammates ({uid,name,chat}), merged into this project's chats. An imported chat is "t-<who>-<id>"
    here, labelled with who wrote it; a newer version replaces it while nobody here wrote in it. Once someone here
    continues it, it becomes theirs (a new id, so the next import of the original has its own place again). */
 export function mergeChats(chats,incoming,me,newId=randomUUID,people={}){const renamed={};let added=0,updated=0;
  for(const {uid,name,chat:x} of incoming){if(!/^[\w-]{1,80}$/.test(String(uid||''))||uid===me||!x||!/^[\w-]{1,100}$/.test(String(x.id||''))||!Array.isArray(x.messages))continue;const id='t-'+uid+'-'+x.id;const cur=chats.find(c=>c.id===id);
-  const msgs=x.messages.map(m=>{if(m?.role!=='user')return m;const by=/^[\w-]{1,80}$/.test(String(m.by||''))?m.by:uid;return {...m,by,...(by!==me?{byName:people[by]||(by===uid?name:'')||'Someone'}:{})}});
-  const fresh=()=>({id,title:String(x.title||'Chat').slice(0,120),messages:msgs,shared:{from:uid,fromName:name||'Someone',count:x.messages.length}});
+  const msgs=redactCopy(x.messages).map(m=>{if(m?.role!=='user')return m;const by=/^[\w-]{1,80}$/.test(String(m.by||''))?m.by:uid;return {...m,by,...(by!==me?{byName:people[by]||(by===uid?name:'')||'Someone'}:{})}});
+  const fresh=()=>({id,historyId:randomUUID(),sessions:{},title:redact(x.title||'Chat').slice(0,120),messages:msgs,shared:{from:uid,fromName:name||'Someone',count:x.messages.length}});
   if(!cur){chats.unshift(fresh());added++;continue}
   if(cur.messages.length<=(cur.shared?.count??0)){if(JSON.stringify(cur.messages)!==JSON.stringify(msgs)||cur.title!==x.title){Object.assign(cur,fresh());updated++}continue}
-  const old=cur.id;cur.id=newId();cur.forkedFrom=old;delete cur.shared;renamed[old]=cur.id;chats.unshift(fresh());added++}
+  const old=cur.id;cur.id=newId();cur.historyId=randomUUID();cur.forkedFrom=old;delete cur.shared;renamed[old]=cur.id;chats.unshift(fresh());added++}
  return {added,updated,renamed}}
 
 export function createTeam({store,aqeelos,gitPath,env,busy,placeFor}){
@@ -59,7 +60,7 @@ export function createTeam({store,aqeelos,gitPath,env,busy,placeFor}){
  const G=async(cwd,args,extra={},timeout=300000)=>{const git=await gitPath();if(!git)throw Error('git is not installed. Install it from git-scm.com, then try again.');return tool(git,args,{cwd,env:{...env,...extra},timeout})};
  // the team address gets this computer's key as a header (only for that address); no saved passwords, no pop-ups
  const auth=async()=>{const l=await aqeelos.teamGit();return {GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'never',GIT_CONFIG_COUNT:'2',GIT_CONFIG_KEY_0:'credential.helper',GIT_CONFIG_VALUE_0:'',GIT_CONFIG_KEY_1:'http.'+l.base+'/ui/code/team/.extraHeader',GIT_CONFIG_VALUE_1:'Authorization: Bearer '+l.token}};
- const friendly=t=>{t=String(t||'');if(/\b401\b|could not read Username|Authentication failed/i.test(t))return 'This computer is not paired with aqeelOS any more. Open Code in aqeelOS to pair it again.';
+ const friendly=t=>{t=redact(t,{git:true});if(/\b401\b|could not read Username|Authentication failed/i.test(t))return 'This computer is not paired with aqeelOS any more. Open Code in aqeelOS to pair it again.';
   if(/\b403\b|not push/i.test(t))return 'You can pull from this team folder but not push. Ask the person who shared it to let you push.';
   if(/\b404\b|not in it/i.test(t))return 'This team folder is gone from aqeelOS, or you were removed from it.';
   if(/\b413\b|too large|maxInputSize|over \d+ MB/i.test(t))return 'This push is too big for a team folder (200 MB at most). Leave big files out: add them to .gitignore.';
@@ -91,7 +92,7 @@ export function createTeam({store,aqeelos,gitPath,env,busy,placeFor}){
  function link(p,f,me){p.team={id:f.id,name:f.name,chats:!!f.chats,role:f.role,owner:f.owner,ownerName:f.ownerName,me:me||p.team?.me||'',people:{[f.owner]:f.ownerName,...Object.fromEntries((f.members||[]).map(m=>[m.uid,m.name]))},members:f.members||[]}}
  // my chats into .code-team/chats/<me>/ (a chat I continued from someone else becomes mine first)
  async function exportChats(p,cwd){const me=p.team.me;if(!/^[\w-]{1,80}$/.test(me))return {};const dir=path.join(cwd,'.code-team','chats',me),renamed={};await mkdir(dir,{recursive:true});const keep=new Set();
-  for(const c of p.chats){if(c.temporary||!c.messages?.length)continue;if(c.shared&&c.shared.from!==me){if(c.messages.length<=c.shared.count)continue;const old=c.id;c.id=randomUUID();c.forkedFrom=old;delete c.shared;renamed[old]=c.id}
+  for(const c of p.chats){if(c.temporary||!c.messages?.length)continue;if(c.shared&&c.shared.from!==me){if(c.messages.length<=c.shared.count)continue;const old=c.id;c.id=randomUUID();c.historyId=randomUUID();c.forkedFrom=old;delete c.shared;renamed[old]=c.id}
    if(!/^[\w-]{1,100}$/.test(c.id))continue;const f=path.join(dir,c.id+'.json'),text=JSON.stringify(cleanChat(c,me),null,1)+'\n';keep.add(c.id+'.json');if(await readFile(f,'utf8').catch(()=>'')!==text)await writeFile(f,text)}
   for(const n of await readdir(dir).catch(()=>[]))if(n.endsWith('.json')&&!keep.has(n))await unlink(path.join(dir,n)).catch(()=>{});
   if(Object.keys(renamed).length)await save();return renamed}
@@ -151,11 +152,11 @@ export function createTeam({store,aqeelos,gitPath,env,busy,placeFor}){
  async function unlinkLocal(p){const cwd=await store.folder(p.id);const cur=await G(cwd,['remote','get-url','team']);if(cur.code===0&&cur.stdout.includes('/ui/code/team/git/'))await G(cwd,['remote','remove','team']);
   const f=await excludeFile(cwd);const t=await readFile(f,'utf8').catch(()=>null);if(t!==null&&t.includes(START))await writeFile(f,without(t));delete p.team;await save()}
 
- return async function handle(url,req,data,send){if(!url.pathname.startsWith('/api/workspace/team'))return false;const r=url.pathname.slice(19),q=url.searchParams,GET=req.method==='GET';
+ return async function handle(url,req,data,send,owner,projects=store.state.projects){if(!url.pathname.startsWith('/api/workspace/team'))return false;const r=url.pathname.slice(19),q=url.searchParams,GET=req.method==='GET';
   if(process.env.CBA_ONLINE)throw Error('Team folders work in Code on your own computer.');
   const proj=()=>{const p=store.project(data?.projectId||q.get('projectId'));if(!p.team)throw Error('This project is not shared with your team.');return p};
   const free=p=>{if(busy(p.id))throw Error('Wait for the AI to finish in this project first.');return p};
-  if(r==='/folders'&&GET){const j=await aqeelos.team('');return send(200,{me:j.me,folders:j.folders.map(f=>({...f,here:store.state.projects.find(p=>p.team?.id===f.id)?.id||null}))}),true}
+  if(r==='/folders'&&GET){const j=await aqeelos.team('');return send(200,{me:j.me,folders:j.folders.map(f=>({...f,here:projects.find(p=>p.team?.id===f.id)?.id||null}))}),true}
   // the project's other remotes (GitHub and so on): team pushes go to its main branch, so "files and chats" would carry
   // the .code-team chats there too on its next push; the share dialog says so (25 Oct 2026)
   if(r==='/remotes'&&GET){const p=store.project(q.get('projectId'));const g=await G(await store.folder(p.id),['remote']);return send(200,{remotes:g.code===0?g.stdout.split('\n').map(s=>s.trim()).filter(s=>s&&s!=='team'):[]}),true}
@@ -164,9 +165,9 @@ export function createTeam({store,aqeelos,gitPath,env,busy,placeFor}){
    const f=await aqeelos.team('/share',{name:String(data.name||p.name),members:data.members,chats:Boolean(data.chats)});
    try{await one(p.id,()=>setup(p,f,me));await save()}catch(e){await aqeelos.team('/unshare',{id:f.id}).catch(()=>{});throw e}
    let out={};try{out=await one(p.id,()=>push(p))}catch(e){return send(200,{team:p.team,warning:'Shared, but the first push did not go: '+e.message}),true}return send(200,{team:p.team,...out}),true}
-  if(r==='/join'&&!GET){const id=String(data.id||'');const had=store.state.projects.find(p=>p.team?.id===id);if(had)return send(200,{projectId:had.id}),true;
+  if(r==='/join'&&!GET){const id=String(data.id||'');const had=projects.find(p=>p.team?.id===id);if(had)return send(200,{projectId:had.id}),true;
    const me=(await aqeelos.team('')).me;const f=await aqeelos.team('/folder?id='+encodeURIComponent(id));const place=await placeFor(f.name);await mkdir(place,{recursive:true});
-   const p=await store.serialize(()=>store.addFolder(place,{name:f.name}));await one(p.id,()=>setup(p,f,me));await save();const out=await one(p.id,()=>pull(p));return send(200,{projectId:p.id,...out}),true}
+   const p=await store.serialize(()=>store.addFolder(place,{name:f.name,...(owner?{pairing:owner}:{})}));await one(p.id,()=>setup(p,f,me));await save();const out=await one(p.id,()=>pull(p));return send(200,{projectId:p.id,...out}),true}
   if(r==='/status'&&GET){const p=proj();return send(200,await one(p.id,()=>status(p))),true}
   if(r==='/pull'&&!GET){const p=free(proj());return send(200,await one(p.id,()=>pull(p))),true}
   if(r==='/push'&&!GET){const p=free(proj());return send(200,await one(p.id,()=>push(p))),true}

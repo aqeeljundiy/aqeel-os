@@ -160,3 +160,11 @@ test('batch writes: every batchUpdate asks for no spreadsheet and no grid data b
  await S(t,{action:'batch_update',requests:[{autoResizeDimensions:{dimensions:{sheetId:0,dimension:'COLUMNS',startIndex:0,endIndex:2}}}],include_spreadsheet_in_response:false,response_include_grid_data:false});
  const b=batches.at(-1);assert.equal(b.includeSpreadsheetInResponse,false);assert.equal(b.responseIncludeGridData,false);
 });
+
+test('update_row: the one row that holds a value is changed by its columns; none or several, or a wrong column, change nothing',async()=>{let rows=[['Order','Phone','Status','Note'],['A-101','+62 812-0000-0001','Ready'],['A-102','0812 0000 0002','Packing','fragile'],['A-102 ','1','x']];
+ const {t,calls}=await make({routes:[['GET',/values\//,()=>({status:200,body:{range:"'Bob''s data'!B2:E900",values:rows}})],['PUT',/values\//,()=>({status:200,body:{updatedCells:2}})]]}),go=(match,set)=>S(t,{action:'update_row',range:"'Bob''s data'!B2:E",match,set}),puts=()=>calls.filter(c=>c.o.method==='PUT');
+ const r=await go({order:'a-101'},{Note:'call first',Status:'Paid'});assert.equal(r.isError,undefined,r.text);assert.match(r.text,/^Changed row 3 of Bob's data \(order "a-101"\): Note, Status\.$/);
+ assert.match(decodeURIComponent(puts()[0].u),/values\/'Bob''s data'!B3:E3\?/);assert.deepEqual(JSON.parse(puts()[0].o.body).values,[[null,null,'Paid','call first']],'the cells in between stay as they are');
+ assert.match((await go({Phone:'+62 812 0000 0002'},{Status:'Paid'})).text,/Changed row 4/,'the same phone, written another way');
+ for(const [m,s,re] of [[{Order:'A-102'},{Status:'x'},/2 rows have Order "A-102", so nothing was changed/],[{Order:'A-9'},{Status:'x'},/No row has Order "A-9"/],[{Nr:'1'},{Status:'x'},/no column "Nr" here\. The columns: Order, Phone, Status, Note/],[{Order:'A-101'},{State:'x'},/no column "State"/],[{Order:''},{Status:'x'},/Give match/],[{Order:'A-101'},{},/Give set/],[{Order:'A-101'},{Status:{a:1}},/Give set/]]){const x=await go(m,s);assert.equal(x.isError,true);assert.match(x.text,re)}
+ assert.equal(puts().length,2)});

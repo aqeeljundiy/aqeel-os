@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 // MCP server (stdio) that gives Claude and Codex the same side browser. Each tool relays to the
 // running app (CBA_URL + CBA_TOKEN), so every action shows up live in the app's Browser tab.
-// a path in the project (index.html, /about.html, ./pages/x.html) opens the project's live preview
-const inProject=u=>{u=String(u||'').trim();const pv=process.env.CBA_PREVIEW;if(!pv||/^[a-z][a-z0-9+.-]*:/i.test(u))return u;if(/^\.?\//.test(u)||/^[\w./-]+\.html?([?#]|$)/i.test(u)||!/\.[a-z]{2,}(\/|$)/i.test(u))return pv+u.replace(/^\.?\//,'');return u};
+import {projectPage} from './browser.mjs';
 const BASE=(process.env.CBA_URL||'http://127.0.0.1:4321')+'/api/workspace/browser',TOKEN=process.env.CBA_TOKEN||'';
 
 const TOOLS=[
- {name:'browser_open',description:'Open an address in the shared side browser. It is guarded: you may open this computer’s own pages (previews, dev servers on localhost) and the sites the person allowed; anything else is refused with the list. It keeps one view (links that would open a new tab open here), and downloads are off. If the person takes over, stop and wait. Returns the page title and URL.',inputSchema:{type:'object',properties:{url:{type:'string',description:'Address, domain or search text'}},required:['url']}},
+ {name:'browser_open',description:'Open an address in the shared side browser. It is guarded: you may open this computer’s own pages (previews, dev servers on localhost) and the sites the person allowed; anything else is refused with the list. A successful load is available in Preview. The person may need to press Show. Never claim the panel is visible. It keeps one view (links that would open a new tab open here), and downloads are off. If the person takes over, stop and wait. Returns the page title and URL.',inputSchema:{type:'object',properties:{url:{type:'string',description:'Address, domain or search text'}},required:['url']}},
  {name:'browser_snapshot',description:'List visible interactive elements with numbered refs. Use the refs with browser_click and browser_type. Take a new snapshot after the page changes.',inputSchema:{type:'object',properties:{}}},
  {name:'browser_click',description:'Click the element with this ref from the latest snapshot.',inputSchema:{type:'object',properties:{ref:{type:'integer'}},required:['ref']}},
  {name:'browser_type',description:'Type text into the element with this ref (it is focused and its text selected first). Set submit to press Enter afterwards.',inputSchema:{type:'object',properties:{ref:{type:'integer'},text:{type:'string'},submit:{type:'boolean'}},required:['ref','text']}},
@@ -20,12 +19,12 @@ const TOOLS=[
 ];
 
 // every call is a POST marked by:'ai', so reading (snapshot, text, screenshot) happens in the same AI tab as clicking
-async function call(route,body){const r=await fetch(BASE+route,{method:'POST',headers:{'Content-Type':'application/json','X-Local-Token':TOKEN},body:JSON.stringify({...(body||{}),by:'ai',...(process.env.CBA_PROJECT?{projectId:process.env.CBA_PROJECT}:{}),...(process.env.CBA_CHAT!==undefined?{chatId:process.env.CBA_CHAT}:{})})});
+async function call(route,body){const r=await fetch(BASE+route,{method:'POST',headers:{'Content-Type':'application/json','X-Local-Token':TOKEN},body:JSON.stringify({...(body||{}),by:'ai',...(process.env.CBA_RUN?{run:process.env.CBA_RUN}:{}),...(process.env.CBA_PROJECT?{projectId:process.env.CBA_PROJECT}:{}),...(process.env.CBA_CHAT!==undefined?{chatId:process.env.CBA_CHAT}:{})})});
  const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||'The app did not respond.');return data}
 const page=s=>`Page: ${s.title||'(untitled)'}\nURL: ${s.url}`;
 
 async function run(name,a){
- if(name==='browser_open')return page(await call('/navigate',{url:inProject(a.url)}));
+ if(name==='browser_open'){const s=await call('/navigate',{url:projectPage(a.url,process.env.CBA_PREVIEW)});return page(s)+(s.note?'\n'+s.note:'')+'\nIt is in Preview. The person may need to press Show.'}
  if(name==='browser_snapshot'){const s=await call('/snapshot');return page(s)+'\n\nInteractive elements (ref | role | name):\n'+(s.elements.join('\n')||'(none visible — try browser_scroll or browser_read)')}
  if(name==='browser_click')return 'Clicked.\n'+page(await call('/click',{ref:a.ref}));
  if(name==='browser_type'){let s=await call('/type',{ref:a.ref,text:a.text});if(a.submit)s=await call('/key',{key:'Enter'});return 'Typed.\n'+page(s)}

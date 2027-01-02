@@ -6,11 +6,10 @@
 //   chats that wait for a yes (/ui/chat/now), which you can answer here (23 Dec 2026, boards "Notifications").
 import { brandLogo, brandOf } from './cues.js';
 import { icon } from './icons.js';
-import { forget } from './snap.js';
-import { esc, ago, plural, initials, toneOf, listWords, words, alone } from './fmt.js';
+import { keyNames, esc, ago, plural, initials, toneOf, listWords, words, alone } from './fmt.js';
 import { empty, skLines, tag, toggle, field, codeBoxes, wireCode, steps as stepList, banner } from './ui.js';
-import { needWords, waitingChats, choiceOf, askedIn, YES } from './pages/chat-bell.js';
-import { codeNow, hear, waitRow, tellOutside, alertsOn, soundOn, setAlerts, setSound } from './pages/code-bell.js';
+import { needWords, waitingChats, waitingAge, choiceOf, askedIn, YES } from './pages/chat-bell.js';
+import { codeNow, listWaits, sameChat, hear, waitRow, tellOutside, alertsOn, soundOn, setAlerts, setSound } from './pages/code-bell.js';
 import { accountHref, loginHref, low } from './pages/needs.js';
 import { designActs, stepsOf, needActs, otherAnswer, placeHref, whyLines } from './pages/repairs.js';
 import { mainStatus } from './pages/box-lib.js';
@@ -133,11 +132,14 @@ function paintActs(box, x, after) {
   const root = box.closest('.drawer-body');
   const c = { box, back: () => { paintActs(box, x, after); oneDark(root); }, after };
   let acts = actions(x);
-  if (x.kind === 'question') {
-    const opts = [...(x.options || [])].sort((p, q) => (q.recommended ? 1 : 0) - (p.recommended ? 1 : 0));
+  const opts = x.kind === 'question' ? [...(x.options || [])].sort((p, q) => (q.recommended ? 1 : 0) - (p.recommended ? 1 : 0)) : [];
+  // one place to go and nothing to choose (a flow that waits): one button, and Remind Me Later is the "later"
+  const one = opts.length === 2 && opts[0].go && opts[1].label === 'Later' && opts[0];
+  if (one) acts = [[one.label, away('#' + one.go.replace(/^#?\/?/, '/')), true]];
+  else if (x.kind === 'question') {
     let pick = opts[0]?.key;
     box.innerHTML = `<div class="st-opts" role="radiogroup" aria-label="${esc(x.title)}">${opts.map((o, i) => `<button type="button" role="radio" class="st-opt" data-k="${esc(o.key)}" aria-checked="${i === 0}"><span class="two"><span>${esc(o.label)}</span>${o.text ? `<small>${esc(o.text)}</small>` : ''}</span>${o.recommended ? tag('Recommended', 'blue') : ''}</button>`).join('')}</div><div class="st-acts"><button class="btn btn-sm" type="button" data-choose data-mainb>Choose</button><span class="st-q"><button class="txtbtn" type="button" data-later>Remind Me Later</button>${x.allowOther !== false ? '<button class="txtbtn" type="button" data-custom>Custom Prompt</button>' : ''}</span></div>`;
-    box.querySelectorAll('.st-opt').forEach(b => b.onclick = () => { pick = b.dataset.k; box.querySelectorAll('.st-opt').forEach(o => o.setAttribute('aria-checked', o === b)); });
+    box.querySelectorAll('.st-opt').forEach(b => b.onclick = () => { pick = b.dataset.k; const to = opts.find(y => y.key === pick)?.go; if (to) { A.closeDrawer(); return A.go('#' + to.replace(/^#?\/?/, '/')); } box.querySelectorAll('.st-opt').forEach(o => o.setAttribute('aria-checked', o === b)); });
     box.querySelector('[data-choose]').onclick = e => A.act(e.currentTarget, async () => { const o = opts.find(y => y.key === pick); if (o?.go) { A.closeDrawer(); A.go('#' + o.go.replace(/^#?\/?/, '/')); return; } const r = await post('/questions/answer', { qid: x.qid, choice: pick }); A.toast('Answered: ' + (r.answer || o?.label)); after(); });
     box.querySelector('[data-later]').onclick = e => A.act(e.currentTarget, async () => { await remind(); after(); });
     box.querySelector('[data-custom]')?.addEventListener('click', () => wordsField(c, { rows: true, go: 'Send', ph: 'What should happen instead?' }, async v => { const r = await post('/questions/answer', { qid: x.qid, choice: 'other', text: v }); A.toast('Answered'); }));
@@ -165,11 +167,11 @@ function paintActs(box, x, after) {
   if (x.kind !== 'system') {
     into = document.createElement('span'); into.className = 'st-q'; row.append(into);
     mk('Remind Me Later', async () => { await remind(); });
-    if (x.kind !== 'access') mk('Custom Prompt', c2 => wordsField(c2, { rows: true, go: 'Send', ph: '' }, async v => { await done(); A.prompt_(x.agent || 'default', 'About: ' + String(x.title || '') + (x.ask ? ' (' + x.ask + ')' : '') + '\n\n' + v); }));
+    if (x.kind !== 'access' && !one) mk('Custom Prompt', c2 => wordsField(c2, { rows: true, go: 'Send', ph: '' }, async v => { await done(); A.prompt_(x.agent || 'default', 'About: ' + String(x.title || '') + (x.ask ? ' (' + x.ask + ')' : '') + '\n\n' + v); }));
   }
   if (row.childElementCount) box.append(row);
   const it = box.closest('.st-item');
-  if (it && x.kind !== 'system' && !it.querySelector('.st-ign')) {
+  if (it && x.kind !== 'system' && !one && !it.querySelector('.st-ign')) {
     it.insertAdjacentHTML('beforeend', `<button class="icbtn nt-x st-ign" type="button" aria-label="Ignore" title="Ignore">${icon('x')}</button>`);
     it.querySelector('.st-ign').onclick = async e => { e.currentTarget.disabled = true; try { await done(); A.toast('Ignored'); } catch (er) { A.toast(er.message, 'neg'); } after(); };
   }
@@ -186,12 +188,12 @@ const cmdHtml = c => esc(c).replace(/(^|\s)(--?[a-z][\w-]{0,24})(?=\s|$)/gi, '$1
 // a chat that waits for a yes: what it wants to run, said in full, and the answer here (the same call the open chat makes)
 const waitHtml = (x, i) => {
   const { yes, no } = choiceOf(x.req), can = x.ask === 'approve' && x.run && x.req, p = askedIn(x);
-  return `<div class="st-item st-wait" data-w="${i}"><span class="icbox" data-tone="cau">${icon('key')}</span><div class="st-body"><div class="st-top"><b>${esc(x.title)}</b><small class="num">Now</small></div>${p ? `<p>${esc(p)}</p>` : ''}${x.req?.command ? `<pre class="st-req">${cmdHtml(x.req.command)}</pre>` : ''}<div class="st-acts">${can && yes ? `<button class="btn btn-sm" type="button" data-say="${yes}" data-mainb>${YES[yes]}</button>` : ''}<button class="btn btn-sm" type="button" data-openchat${can && yes ? '' : ' data-mainb'}>Open the Chat</button>${can && no ? '<span class="grow"></span><button class="btn btn-sm btn-danger-ghost" type="button" data-say="deny">Deny</button>' : ''}</div></div></div>`;
+  return `<div class="st-item st-wait" data-w="${i}"><span class="icbox" data-tone="cau">${icon('key')}</span><div class="st-body"><div class="st-top"><b>${esc(x.title)}</b><small class="num">${waitingAge(x.since)}</small></div>${p ? `<p>${esc(p)}</p>` : ''}${x.req?.command ? `<pre class="st-req">${cmdHtml(x.req.command)}</pre>` : ''}<div class="st-acts">${can && yes ? `<button class="btn btn-sm" type="button" data-say="${yes}" data-mainb>${YES[yes]}</button>` : ''}<button class="btn btn-sm" type="button" data-openchat${can && yes ? '' : ' data-mainb'}>Open the Chat</button>${can && no ? '<span class="grow"></span><button class="btn btn-sm btn-danger-ghost" type="button" data-say="deny">Deny</button>' : ''}</div></div></div>`;
 };
 // what stops an agent stands before what can wait
 const urgent = l => [...l].sort((p, q) => (needWords(q).tone === 'neg') - (needWords(p).tone === 'neg'));
 // 10:42 today, 12 Dec before that: one format in light and dark (21 Dec 2026 audit: "Sun" next to "21 Dec")
-const hhmm = t => { if (!t) return ''; const d = new Date(t > 1e12 ? t : t * 1000), now = new Date(); if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
+const hhmm = v => { const t = ms(v); if (!t) return ''; const d = new Date(t), now = new Date(); if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
 
 // one item on its own in the panel, with its repair: Health shows a problem it has no shorter repair for this way (25 Dec 2026)
 const F_canFix = x => x.kind === 'question' || !!actions(x)?.length;
@@ -224,14 +226,61 @@ function openStuck() {
 // ---------------------------------------------------------------- the bell
 const bell = { items: [], needs: [], waits: [], code: { waits: [], done: [] }, loaded: false };
 const said = new Set();   // answered here a moment ago: not shown again while the engine takes the answer in
-async function loadWaits() { if (!A.can('chat')) return; const current = sameFrame, l = await waitingChats(A).catch(() => null); if (!current() || !l) return; bell.waits = l.filter(x => !said.has(x.id)); paintTools(); }
+// Both the open page and the background checks publish here. All five marks
+// and the live list use the exact same authorized rows, even on a different page.
+const waiting = key => key === 'chat' ? bell.waits : key === 'code' ? bell.code.waits : [...bell.waits, ...bell.code.waits];
+let drawingWaits, codeRead = 0;
+function syncWaits(key, rows) {
+  if (!sameFrame()) return;
+  if (key === 'chat') rows = rows.filter(x => !said.has(x.id));
+  const changed = JSON.stringify(waiting(key)) !== JSON.stringify(rows);
+  if (key === 'chat') bell.waits = rows; else bell.code.waits = rows;
+  A.setCount(key, rows.length, true);
+  if (changed) { paintTools(); A.panelWaits?.(); }
+  drawingWaits?.();
+}
+function openWaits(key, navigate = href => A.go(href)) {
+  const rows = waiting(key); if (!rows.length) return openBell();
+  if (rows.length === 1) { A.closeDrawer(); navigate(rows[0].href); return; }
+  const el = A.drawer({ title: 'Needs you', body: '<div class="wait-list"></div>', foot: '<button class="txtbtn" type="button" data-all-notes>All notifications</button>', onClose: () => { drawingWaits = null; } });
+  const list = el.querySelector('.wait-list');
+  el.querySelector('[data-all-notes]').onclick = () => { drawingWaits = null; openBell(); };
+  list.onclick = e => {
+    const a = e.target.closest('a'); if (!a || e.ctrlKey || e.metaKey) return;
+    e.preventDefault(); A.closeDrawer(); navigate(a.getAttribute('href'));
+  };
+  drawingWaits = () => {
+    if (!list.isConnected) { drawingWaits = null; return; }
+    const html = waiting(key).map(x => {
+      const place = x.kind === 'code' ? [x.name, x.computer].filter(Boolean).join(' · ') : A.agentName(x.agent);
+      const title = x.chatTitle || x.chat || place, age = waitingAge(x.since);
+      const label = [title, x.reason, title !== place && place, age].filter(Boolean).join(', ');
+      return `<a href="${esc(x.href)}" aria-label="${esc(label)}"><span><b>${esc(title)}</b><small><strong>${esc(x.reason)}</strong> · ${esc(place)}</small></span><small class="num">${age}</small>${icon('right')}</a>`;
+    }).join('') || '<p role="status">No chats are waiting.</p>';
+    if (list._html !== html) { list.innerHTML = html; list._html = html; }
+  };
+  drawingWaits();
+}
+async function loadWaits() { if (!A.can('chat')) return; const current = sameFrame, l = await waitingChats(A).catch(() => null); if (current() && l) syncWaits('chat', l); }
 // your Code chats, on your own computers: asked for every 20 s, also while the window is behind others, so a note can still come
-let codeKnown = null;
+let codeKnown = null, checkedWork = 0;
+// /now includes approvals and completions only. Check for work in progress only if its menu
+// row is visible and Code is not already watching the project list (including the local computer).
+async function checkCodeWork() {
+  if (!A.can('code/build') || document.hidden || A.codeRows || A.counts.code || !$('#nav')?.offsetWidth || Date.now() - checkedWork < 15000) return;
+  const current = sameFrame; checkedWork = Date.now();
+  const d = await A.ui('/code/work').catch(e => e.status === 403 ? { computers: [] } : null);
+  if (!d || !current() || A.codeRows) return;
+  A.setWorking('code', (d.computers || []).some(c => c.on && !c.off && !c.denied && c.projects?.some(p => !p.archived && p.chats?.some(x => !x.archived && x.busy === 'running'))));
+}
 async function loadCode() {
-  if (!A.can('code/build')) return; const current = sameFrame, d = await codeNow(A); if (!current() || !d) return;
+  if (!A.can('code/build')) return; const current = sameFrame, token = ++codeRead, d = await codeNow(A); if (!current() || !d || token !== codeRead) return;
+  const local = A.codeRows?.();
+  if (local) d.waits = listWaits(A, local.computers); else checkCodeWork();
+  syncWaits('code', d.waits);
   const all = [...d.waits, ...d.done], fresh = codeKnown ? all.filter(x => !codeKnown.has(x.id + x.state)) : [];
   codeKnown = new Set(all.map(x => x.id + x.state)); bell.code = d; paintTools();
-  for (const x of fresh.slice(0, 3)) if (!tellOutside(A, x) && !location.hash.startsWith(x.href) && !document.documentElement.classList.contains('drawer-open')) A.toast(`${x.title}: ${x.chatTitle}`, x.state === 'failed' ? 'neg' : null, { label: 'Open', run: () => A.go(x.href) });
+  for (const x of fresh.slice(0, 3)) if (!tellOutside(A, x) && !sameChat(location.hash, x.href) && !document.documentElement.classList.contains('drawer-open')) A.toast(`${x.title}: ${x.chatTitle}`, x.state === 'failed' ? 'neg' : null, { label: 'Open', run: () => A.go(x.href) });
 }
 // something you started that finished while you were here gets a toast with Open (board Notifications)
 async function loadBell() {
@@ -275,7 +324,7 @@ function openBell() {
       it.querySelectorAll('[data-say]').forEach(b => b.onclick = async () => {
         const no = b.dataset.say === 'deny';
         const ok = await A.act(b, () => A.g(`/v1/runs/${encodeURIComponent(x.run)}/approval`, x.agent, { body: { choice: b.dataset.say, ...(x.req.request_id ? { request_id: x.req.request_id } : {}) } }), no ? `Denied. ${name} goes on without it.` : `Approved. ${name} goes on.`);
-        if (ok !== undefined) { said.add(x.id); bell.waits = bell.waits.filter(y => y.id !== x.id); paintTools(); }
+        if (ok !== undefined) { said.add(x.id); syncWaits('chat', bell.waits); }
         await loadWaits(); if (el.contains(it)) draw();
       });
     });
@@ -309,8 +358,9 @@ const phone = () => matchMedia('(max-width: 640px)').matches;
 let scr = null, scrOpen = () => null; const scrMod = () => (scr ||= import('./pages/chat-screen.js').then(m => { scrOpen = m.isOpen; return m; }));
 // the bell with its one number; Chat's phone header shows the same button (A.bellHtml), repainted here
 function bellHtml(attr) {
-  const s = stuckOnly().length, ph = phone(), n = (ph ? s : 0) + bellCount();
-  return `<button class="tb-btn tb-bell${n ? '' : ' none'}" type="button" ${attr} aria-label="${n ? plural(n, 'notification') : 'Notifications'}" title="Notifications">${icon('bell')}${n ? `<span class="tb-n${(ph && s) || needN() ? '' : ' blue'}">${nfmt(n)}</span>` : ''}</button>`;
+  const s = stuckOnly().length, ph = phone(), n = (ph ? s : 0) + bellCount(), requests = waiting();
+  const hint = requests.length ? requests.map(x => x.reason + ' · ' + waitingAge(x.since)).slice(0, 5).join(', ') : 'Notifications';
+  return `<button class="tb-btn tb-bell${n ? '' : ' none'}" type="button" ${attr} aria-label="${n ? plural(n, 'notification') : 'Notifications'}" title="${esc(hint)}">${icon('bell')}${n ? `<span ${n === requests.length ? 'data-waits-only ' : ''}class="tb-n${(ph && s) || needN() ? '' : ' blue'}">${nfmt(n)}</span>` : ''}</button>`;
 }
 function paintTools() {
   document.querySelectorAll('#page [data-b="bell"]').forEach(x => { x.outerHTML = bellHtml('data-b="bell"'); });
@@ -353,8 +403,16 @@ const READY = { tone: 'blue', icon: 'sparkle', text: 'A new version of aqeelOS i
 const newVersion = b => { seenBuild = b; bans = [...bans.filter(x => !x.key.startsWith('build-')), { key: 'build-' + b, ...READY }]; paintBanner(); };
 async function checkBanners(initialProfiles) {
   const current = sameFrame;
-  if (!A.isAdmin()) return;
   const out = [];
+  // a new version of aqeelOS (the build number in /healthz)
+  const hz = await fetch('/healthz', { cache: 'no-store' }).then(r => r.json()).catch(() => null);
+  if (!current()) return;
+  // round 4 (live, 21 Dec): during a deploy that was then put back, the banner came up for a build that was gone a minute later
+  // and stayed on every page. It shows only once the box has answered with the same other build on two checks in a row.
+  const other = build() && hz?.build && String(hz.build) !== build() ? String(hz.build) : '';
+  const steady = other && seenBuild === other; seenBuild = other;
+  if (steady) out.push({ key: 'build-' + hz.build, ...READY });
+  if (!A.isAdmin()) { bans = out; paintBanner(); return; }
   // agents that stopped answering (the engine's own list)
   const [profs, pz] = await Promise.all([initialProfiles || A.h('/profiles').catch(() => null), A.ui('/agents/paused').then(j => j?.paused || [], () => [])]);   // an agent a person paused is no alarm
   if (!current()) return;
@@ -373,14 +431,6 @@ async function checkBanners(initialProfiles) {
   if (!current()) return;
   const m = box?.memory;
   if (m && typeof m.pct === 'number' && m.pct >= 85) out.push({ key: 'box-mem', level: Math.floor(m.pct / 5), tone: m.pct >= 95 ? 'neg' : 'cau', icon: 'cpu', text: `Memory on the AI box is at ${Math.round(m.pct)}%. Big replies may stop.`, action: { label: 'Open Overview', href: '#/box/overview' } });
-  // a new version of aqeelOS (the build number in /healthz)
-  const hz = await fetch('/healthz', { cache: 'no-store' }).then(r => r.json()).catch(() => null);
-  if (!current()) return;
-  // round 4 (live, 21 Dec): during a deploy that was then put back, the banner came up for a build that was gone a minute later
-  // and stayed on every page. It shows only once the box has answered with the same other build on two checks in a row.
-  const other = build() && hz?.build && String(hz.build) !== build() ? String(hz.build) : '';
-  const steady = other && seenBuild === other; seenBuild = other;
-  if (steady) out.push({ key: 'build-' + hz.build, ...READY });
   // health problems that need a person: the menu count on Health. A signed-out AI account counts on Models and a channel that is
   // down on Channels, the pages that fix them (23 Dec 2026: every problem is counted once)
   const iss = await A.ui('/health/issues').catch(() => null);
@@ -473,7 +523,7 @@ function openPrefs(btn) {
     { label: 'Costs in Rupiah', icon: 'doc', on: idr, run: () => setCurrency('IDR') }, { label: 'Costs in US dollars', icon: 'doc', on: !idr, run: () => setCurrency('USD') }, '-',
     { label: 'English', icon: 'globe', on: true, run: () => {} }, { label: 'Bahasa Indonesia', icon: 'globe', note: 'Not ready yet', disabled: true }, '-',
     ...(A.can('code/build') ? [{ label: 'Tell me when Code is done', icon: 'bell', on: alertsOn(), run: () => setAlerts(A, !alertsOn()) }, { label: 'With a sound', icon: 'bell', on: soundOn(), run: () => setSound(!soundOn()) }, '-'] : []),
-    { label: 'Keyboard shortcuts', icon: 'key', kbd: 'Ctrl /', run: () => A.shortcuts() },
+    { label: 'Keyboard shortcuts', icon: 'key', kbd: keyNames('Ctrl /'), run: () => A.shortcuts() },
     ...(A.isAdmin() ? [{ label: 'Development board', icon: 'bolt', href: '/backlog', blank: true }] : []),
   ], { alignLeft: true, checks: true, cls: 'pop-wide', title: 'Preferences', again: true });
 }
@@ -553,8 +603,7 @@ function openProfile() {
     if (v) await A.act(null, () => A.ui('/me/password', { method: 'PUT', body: { current: v.current, next: v.next } }), 'Password changed');
   };
   el.querySelector('#pf-all').onclick = async () => {
-    if (!await A.confirm({ title: 'Sign out on every device?', body: 'Every browser and phone signed in as you is signed out, this one too', yes: 'Sign Out Everywhere', no: 'Cancel' })) return;
-    await fetch('/auth/logout-all', { method: 'POST', headers: { 'x-hui': '1' } }).catch(() => {}); forget(); location.reload();
+    if (await A.confirmSignOut(true)) await A.session.signOut('/auth/logout-all');
   };
   // name and username save when you leave the field; an error shows under it and the old value stays on the server
   const fieldErr = (inp, msg) => { const lab = inp.closest('.field'); lab.classList.toggle('bad', !!msg); inp.toggleAttribute('aria-invalid', !!msg); lab.querySelector('.field-msg').textContent = msg || lab.dataset.hint || ''; };
@@ -670,13 +719,19 @@ export function initFrame(app) {
     if (v === 'watch') { scrMod().then(m => { const on = m.isOpen(); A.popover(b, [{ head: 'Watch an agent work' },
       { label: "The agent's screen", two: 'The AI box, live', icon: 'image', on: on === 'box', run: () => m.toggleScreen(A, 'box') },
       { label: 'My browser', two: 'Agents work in your own Chrome', icon: 'globe', on: on === 'mine', run: () => m.toggleScreen(A, 'mine') }], { cls: 'pop-wide', title: 'Watch an agent work' }); }); return; }
-    ({ stuck: openStuck, bell: openBell, search: () => A.openSearch() })[v]();
+    ({ stuck: openStuck, bell: A.openBell, search: () => A.openSearch() })[v]();
   });
   $('#account').addEventListener('click', openAccount);
   // Rupiah unless the person picked dollars (21 Dec 2026: the boards are in Rp, and US dollars was ticked while pages showed Rp)
   A.currency = (() => { try { return localStorage.getItem('hui-currency') || localStorage.getItem('aq3-cur-default') || ''; } catch (e) { return ''; } })() || 'IDR';
   A.defaultCurrency = defaultCurrency;
-  A.openProfile = openProfile; A.openStuck = openStuck; A.openBell = openBell; A.bellHtml = bellHtml; A.needsNow = () => ({ waits: [...bell.waits, ...bell.code.waits], needs: bell.needs }); A.foldBar = () => { foldBar(); setTimeout(foldBar, 250); setTimeout(foldBar, 900); }; document.fonts?.ready.then(() => foldBar());
+  A.checkCodeWork = checkCodeWork;
+  A.openProfile = openProfile; A.openStuck = openStuck; A.openBell = () => waiting().length && !bell.needs.length && (!phone() || !stuckOnly().length) ? openWaits() : openBell();
+  A.openWaits = openWaits; A.loadBell = loadBell;
+  A.syncChat = rows => syncWaits('chat', rows);
+  A.syncCode = rows => syncWaits('code', rows);
+  A.clearAttention = () => { sameFrame = () => false; drawingWaits = null; bell.waits = []; bell.code = { waits: [], done: [] }; bell.needs = []; bell.items = []; };
+  A.bellHtml = bellHtml; A.needsNow = () => ({ waits: [...bell.waits, ...bell.code.waits], needs: bell.needs }); A.foldBar = () => { foldBar(); setTimeout(foldBar, 250); setTimeout(foldBar, 900); }; document.fonts?.ready.then(() => foldBar());
   // aqeelOS installs as an app (board Phone Install): the browser offers it once; More and search then list Add to Home Screen
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); A.install = async () => { e.prompt(); await e.userChoice.catch(() => {}); A.install = null; }; });
   addEventListener('appinstalled', () => { A.install = null; });
@@ -693,7 +748,7 @@ export function initFrame(app) {
 export async function startFrame() {
   const current = beginFrame(), started = Date.now();
   let initial = A.profiles?.length ? { profiles: A.profiles } : null;
-  noBoard = false; said.clear(); A._eng = null; A._healthN = A._boxN = 0;
+  noBoard = false; checkedWork = 0; said.clear(); A._eng = null; A._healthN = A._boxN = 0;
   bans = bans.filter(b => b.key.startsWith('build-')); paintBanner();
   // another person may have signed in on this same page: nothing of the last one stays in the bell (23 Dec 2026)
   Object.assign(bell, { items: [], needs: [], waits: [], code: { waits: [], done: [] }, loaded: false }); codeKnown = null; Object.assign(stuck, { items: [], loaded: false });
@@ -720,8 +775,8 @@ export async function startFrame() {
   }, 120000, 1200);
   poll('board', checkBoard, 300000, 400);
   // chats that wait for your answer count on Chat on every page, not only after Chat was opened
-  if (A.can('chat')) poll('chatnow', loadWaits, 30000, 500);
-  if (A.can('code/build')) poll('code', loadCode, 20000, 1100, true);
+  if (A.can('chat')) poll('chatnow', loadWaits, 10000, 500);
+  if (A.can('code/build')) poll('code', loadCode, 10000, 500, true);
 }
 
 // Replace Key opens its panel on the page you are on (pages/key-panel.js); its address, Keys and secrets, is where it leads when

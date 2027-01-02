@@ -2,6 +2,7 @@
 // itself after a change, the sites, the instructions, the memory and the secrets. A project's own page and the message box open the
 // same ones, with {p}: the project. Accounts and computers are in code-accounts.js.
 // One window at a time: a form or a question takes the place of the list inside it, and Esc or Cancel goes back to the list.
+import { fileEdit, readAgain } from './code-edit.js';
 import { icon } from '../icons.js';
 import { esc } from '../fmt.js';
 import { btn, two, toggle, skLines, tryAgain } from '../ui.js';
@@ -269,17 +270,25 @@ export function sites(A, pc, { done } = {}) {
 
 // ---------- your instructions: for every project, or one project's own (its AGENTS.md, which Claude and ChatGPT both read) ----------
 export function instructions(A, pc, { p, done } = {}) {
-  const F = flow(A, { title: 'Your instructions', done, width: 640 }), title = p ? `Instructions for ${p.name}` : 'Your instructions', no = stopped(pc, !p); let file = 'AGENTS.md', was = '';
+  const F = flow(A, { title: 'Your instructions', done, width: 640 }), title = p ? `Instructions for ${p.name}` : 'Your instructions', no = stopped(pc, !p); const api = C.api.bind(C, pc); let file = 'AGENTS.md', was = '', edit;
   const text = p ? 'Every chat in this project reads them first' : 'Every chat in every project reads them first';
   const open = async () => {
     F.show({ title, text, body: no || skLines(3) }); if (no) return;
     try {
       if (!p) was = (await C.api(pc, '/settings')).instructions || '';
-      else for (const f of ['AGENTS.md', 'CLAUDE.md']) { const x = await C.api(pc, `/file?projectId=${p.id}&path=${f}`).catch(e => { if (e.status === 0) throw e; return null; }); if (x?.content?.trim()) { was = x.content; file = f; break; } }
+      else {
+        const names = (await api('/files?projectId=' + p.id)).files.map(f => f.path || f.name || f);
+        let source = { revision: null };
+        for (const f of ['AGENTS.md', 'CLAUDE.md']) if (names.includes(f)) {
+          const x = await api(`/file?projectId=${p.id}&path=${f}`); if (f === 'AGENTS.md' || x.content.trim()) { source = x; was = x.content; file = f; } if (was.trim()) break;
+        }
+        edit = fileEdit(api, p.id, file, source);
+      }
     } catch (e) { return F.open && F.show({ title, text, body: mid('warn', 'They did not load', e.message, tryAgain('data-w="retry"'), 'cau'), on: { retry: open } }); }
     if (!F.open) return;
     F.show({ title, text, body: `<label class="field cs-write"><textarea class="input" name="text" rows="14" aria-label="${esc(title)}"${p ? '' : ' maxlength="8000"'} placeholder="${p ? 'What this project is, how it is built, and what Code must never change' : 'Write in plain English. Ask before you add a new package.'}" autofocus>${esc(was)}</textarea><small class="cn-h">${p ? `They are kept in the file ${file} of the project` : 'Up to 8,000 characters'}</small></label>`, acts: btn('Cancel', { kind: 'ghost', attrs: 'data-no' }) + go('Save', 'save'),
-      on: { save: async b => { const v = F.v('text'); if (v !== was && !await A.act(b, async () => { await C.api(pc, ...(p ? ['/file', { projectId: p.id, path: file, content: v }] : ['/settings', { instructions: v }])); return true; }, 'Saved. The next message reads them.')) return; F.end(); } } });
+      on: { save: async b => { const v = F.v('text'); if (v !== was && !await A.act(b, () => edit ? edit.save(v).catch(fail) : api('/settings', { instructions: v }).then(() => true))) return; was = v; if (v === F.v('text')) F.end(); } } });
+    const fail = p && readAgain(A, F.box.querySelector('textarea'), api, p.id, file, disk => { was = disk.content; edit = fileEdit(api, p.id, file, disk); });
   };
   open();
 }

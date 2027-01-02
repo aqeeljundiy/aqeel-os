@@ -266,3 +266,16 @@ label.md-pick-r > span { flex: 1; }
     .md-row > .md-mbtn, .md-row > span:nth-child(4) { grid-column: 3; grid-row: 2; justify-self: start; margin-left: 44px; }
   }
 }
+
+.md-separate { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 4px 16px; gap: 4px 12px; min-height: 44px; border-top: 1px solid var(--line); background: var(--sunk); color: var(--ink2); font-size: 13px; }
+.md-separate > span { display: inline-flex; align-items: center; gap: 8px; }
+.md-line a { color: var(--blue); }
+
+@media (any-pointer: coarse), (max-width: 640px) {
+  .md-separate .txtbtn, .md-mode { min-height: 44px; align-items: center; }
+  .md-separate { padding-block: 0; }
+}
+@media (max-width: 365px) {
+  .md-ag { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 8px; padding-inline: 12px; }
+  .md-ag .md-mbtn { padding-inline: 8px; gap: 6px; }
+}

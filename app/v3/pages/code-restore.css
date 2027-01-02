@@ -1,0 +1,7 @@
+.ca-restore .cn-fh [data-h=back-to] { height: 32px; }
+@media (pointer: coarse), (max-width: 768px) {
+  .ca-restore .cn-fh :is([data-h=back-to], [data-h=back]) { min-height: 44px; min-width: 44px; }
+}
+@media (max-width: 480px) {
+  .ca-restore .cn-fh .cn-fn { font-size: 13px; padding: 0; }
+}

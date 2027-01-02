@@ -24,6 +24,7 @@ export function createWarm(call, store) {
       if (w) { got.delete(u); if (Date.now() - w.at < AGE) return w.p; }
       return call(path, o);
     },
+    clear() { got.clear(); rec = null; },
     ahead: load,
     start(key) { rec = { key, urls: new Set() }; load(key); },
     done() { if (!rec) return; const { key, urls } = rec; rec = null; if (urls.size) store.set(key, [...urls]); for (const [u, w] of got) if (w.key === key) got.delete(u); },

@@ -64,6 +64,35 @@ test('pending snapshot survives service recreation; stable session and durable d
 });
 
 
+// A flow that writes back to the customer (app/flows-turn.mjs): one reply, never two and never none.
+test('a flow answers this customer: the agent stays silent, and answers the next message as always',async()=>{
+ const asks=[];let who='flow';const t=await make({kd:{flowTurn:async(...x)=>{asks.push(x);return who}}});
+ await t.post(meta('628123','halo','f1'));await t.settle();assert.equal(t.asked.length,0);assert.equal(t.sent.length,0);
+ assert.equal(asks.length,1);assert.deepEqual(asks[0].slice(0,2),['cove-support','628123']);assert.ok(asks[0][2]<=Date.now());
+ const disk=JSON.parse(await readFile(path.join(t.DATA,'kirimdev-state.json'),'utf8'));assert.deepEqual([disk.pending,disk.turns],[{},{}],'nothing is left that a restart would answer');
+ who='agent';t.later(20e3);await t.post(meta('628123','berapa?','f2'));await t.settle();assert.equal(t.asked.length,1);assert.match(t.asked[0][1],/CUSTOMER: berapa\?/);assert.equal(t.sent.length,1)});
+test('a flow that is still at work is waited for, 45 seconds for a look and 2 minutes for a writer, then the agent answers',async()=>{
+ for(const [state,sec] of [['wait',45],['soon',120]]){
+  const last=[];const t=await make({kd:{flowTurn:async(a,f,s,l)=>{last.push(!!l);return l?'agent':state}}});
+  await t.post(meta('628123','halo'));
+  for(let s=0;s<sec;s+=5){const [[i,f]]=[...t.due];t.due.delete(i);await f();assert.equal(t.asked.length,0,state+' after '+s+' s');t.later(5e3)}
+  await t.settle();assert.equal(t.asked.length,1,state);assert.equal(last.filter(Boolean).length,1);assert.equal(last.at(-1),true);assert.equal(t.sent.length,1)}});
+test('a flow that asks its owner first and cannot go on: the agent never answers instead, the message waits, and after two hours the team gets it',async()=>{
+ for(const end of ['agent','flow','late']){
+  let who='held';const t=await make({kd:{flowTurn:async()=>who}});await t.post(meta('628123','harga?','h1'));
+  const turn=async()=>{const [[i,f]]=[...t.due];t.due.delete(i);await f()};
+  for(let m=0;m<5;m++){await turn();t.later(60e3);assert.equal(t.asked.length,0);assert.equal(t.sent.length,0);assert.equal(t.due.size,1,'it is asked again')}
+  assert.ok(JSON.parse(await readFile(path.join(t.DATA,'kirimdev-state.json'),'utf8')).pending,'also after a restart');
+  if(end==='late')t.later(2*3600e3);else who=end;
+  await t.settle();assert.equal(t.asked.length,end==='agent'?1:0,end);assert.equal(t.sent.length,end==='agent'?1:0,end);
+  if(end==='late')assert.match(JSON.stringify(t.posts),/a flow shows the reply to its owner first/)}});
+test('flows that fail, hang up or are not there change nothing: the agent answers',async()=>{
+ for(const flowTurn of [async()=>{throw Error('down')},async()=>undefined,undefined]){
+  const t=await make({kd:flowTurn?{flowTurn}:{}});await t.post(meta('628123','halo'));await t.settle();assert.equal(t.asked.length,1);assert.equal(t.sent.length,1)}});
+test('a message that came while the flow was deciding is not lost with the first one',async()=>{
+ const gate=deferred(),began=deferred();let n=0;const t=await make({kd:{flowTurn:async()=>{if(++n===1){began.resolve();await gate.promise;return 'flow'}return 'agent'}}});
+ await t.post(meta('628123','satu','g1'));const work=t.settle();await began.promise;await t.post(meta('628123','dua','g2'));gate.resolve();await work;await t.settle();
+ assert.equal(t.asked.length,1);assert.match(t.asked[0][1],/CUSTOMER: dua/);assert.doesNotMatch(t.asked[0][1],/CUSTOMER: satu/)});
 test('reset during an active run suppresses old output and keeps the new message in a new session',async()=>{
  const gate=deferred(),started=deferred();let n=0;
  const t=await make({agentSays:async()=>{if(++n===1){started.resolve();await gate.promise}return 'reply'}});

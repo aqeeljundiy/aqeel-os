@@ -1,5 +1,6 @@
 // The chat's pictures, names, take back and memory fill (app/chat-extras.mjs, 21 Dec 2026), against a real state.db
 // made here and a stand-in for the engine's SessionDB (its rewind is the engine's own; this checks what we send it).
+import {liveRecord} from '../app/live-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -26,7 +27,7 @@ c.executescript("create table sessions(id text,source text);create table message
 c.executemany("insert into sessions values(?,?)",[('g1','telegram'),('a1','api_server'),('l1','api_server')])
 c.executemany("insert into messages(session_id,role,content,tool_calls,active) values(?,?,?,?,?)",[
  ('g1','user',"hi\\n\\n[Image attached at: /home/claude/.hermes/cache/documents/native-inputs/${HA}/img_4db4b6686514d.jpg]\\n[screenshot]\\n[Image attached at: /x/cache/documents/native-inputs/${HB}/upload_40b1rfjm.jpg]\\n[screenshot]",None,1),
- ('g1','user',"[rina|1000000001]\\n[image 'file_1593.jpg' saved at: /home/claude/.hermes/cache/images/img_4db4b6686514d.jpg]",None,1),
+ ('g1','user',"[rina|1000000001]\\n[quoted|1000000002]\\n[image 'file_1593.jpg' saved at: /home/claude/.hermes/cache/images/img_4db4b6686514d.jpg]",None,1),
  ('a1','assistant','First answer.',None,0),('a1','user','x'*4000,None,1),('l1','user','Hi',None,1),('l1','assistant','Old words.',None,1),('l1','assistant','# Leads\\n\\nMarket A **lost** 18.\\n\\n| a | b |\\n|---|---|',None,1),('l1','assistant','',None,1),('l1','user','Thanks',None,1),('a1','assistant','',"y"*400,1),('a1','tool','z'*3600,None,1),('a1','user','gone'*1000,None,0)])
 c.commit()`, path.join(H, 'state.db')]);
 // a stand-in hermes_state: the turns a chat has, and what rewind was asked for
@@ -42,13 +43,13 @@ class SessionDB:
     open(OUT,'w').write(json.dumps([sid,row,expected_active_ids])); return {'rewound_count':2}
 `);
 
-const users = {isAdmin: u => u.admin, gate: (u, p, m, q, a) => (u.admin || (a === 'default' && !p.includes('/sessions/g1')) ? null : 'no')};
+const users = {gate: u => u.admin ? null : {status:403}, isAdmin: u => u.admin, mayUse: (u,a) => u.admin || a === 'default', mayRead: (u,a,s) => u.admin || a === 'default' && s !== 'g1', ownerOf: () => 'o'};
 const sse = (...l) => l.map(e => Buffer.from('data: ' + JSON.stringify(e) + '\n\n'));
 const LIVE_NOW = new Map(), SECRETS = new Map(), BROWSERS = new Map();   // the same three maps server.mjs hands over
 const call = async (u, method, p, body) => {
   const out = {};
   const routes = createChatExtras({LIVE: LIVE_NOW, secretAsks: SECRETS, browserAsks: BROWSERS, engineDir: WS, users, python: async () => PY, readConfig: async () => ({c: {compression: {threshold_tokens: 4000}}}), pick: (c, k) => c.c.compression.threshold_tokens,
-    dashApi: async () => ({approved: [{user_id: 1000000001, user_name: 'Rina Sari'}, {user_id: 1, user_name: ''}]}),
+    dashApi: async () => ({approved: [{user_id: 1000000001, user_name: 'Rina Sari'}, {user_id: 1, user_name: ''}, {user_id: 1000000002, user_name: 'Unrelated'}]}),
     send: (res, status, b, headers) => Object.assign(out, {status, body: b, headers}), readBody: async () => JSON.stringify(body || {}), log: () => {}});
   const url = new URL('http://x' + p);
   const handled = await routes({method}, {}, url.pathname, url, u);
@@ -80,7 +81,15 @@ test('a picture the engine names by its second copy: that copy, else the first o
 
 test('group senders get the names Pairing has; a person without one is left out', async () => {
   const r = await call(admin, 'GET', '/ui/chat/people?agent=default');
-  assert.deepEqual(r.body, {names: {'1000000001': 'Rina Sari'}});
+  assert.deepEqual(r.body, {names: {'1000000001': 'Rina Sari', '1000000002': 'Unrelated'}});
+});
+
+test('names come only from a readable channel chat, and typed web markers cannot query the directory', {skip}, async () => {
+  const read = (who, sid='') => call(who, 'GET', '/ui/chat/people?agent=default&sid=' + sid);
+  assert.deepEqual((await read(member)).body.names, {});
+  assert.deepEqual((await read(member,'g1')).body.names, {});
+  assert.deepEqual((await read(member,'a1')).body.names, {});
+  assert.deepEqual((await read(admin,'g1')).body.names, {'1000000001':'Rina Sari'});
 });
 
 test('the memory fill counts only what the agent still sees, against the agent\'s shortening size', {skip}, async () => {
@@ -162,10 +171,23 @@ test('what works right now: your own chats, at which step, and whether they wait
   for (const [k, r] of [['default|c1', {user: 'm', t: 5, chunks}], ['default|c2', {user: 'o', t: 6, chunks: [], asking: true}], ['default|c3', {user: 'm', t: 7, chunks: [], done: true}]]) LIVE_NOW.set(k, r);
   assert.deepEqual((await call(member, 'GET', '/ui/chat/now')).body.chats.map(x => [x.sid, x.state, x.step]), [['c1', 'run', 2]]);   // not another person's, not an ended one
   assert.deepEqual((await call(admin, 'GET', '/ui/chat/now')).body.chats.map(x => [x.sid, x.state, x.ask]), [['c2', 'you', 'approve']]);
-  SECRETS.set('s1', {base: 'default', label: 'The bot token'});
+  SECRETS.set('s1', {user:'m',session:'c1',base: 'default', label: 'The bot token'});
   assert.deepEqual((await call(member, 'GET', '/ui/chat/now')).body.chats.map(x => [x.state, x.ask, x.label]), [['you', 'secret', 'The bot token']]);
-  SECRETS.clear(); BROWSERS.set('b1', {base: 'default', task: 'Post the ad'});
+  SECRETS.clear(); BROWSERS.set('b1', {user:'m',session:'c1',base: 'default', task: 'Post the ad'});
   const br = (await call(member, 'GET', '/ui/chat/now')).body.chats[0];
   assert.deepEqual([br.state, br.ask, br.label], ['you', 'browser', 'Post the ad']);
   LIVE_NOW.clear(); BROWSERS.clear();
+});
+
+test('the Code feed owns Code requests, and a wait counts from the request, only in a chat the person may open', async () => {
+  const r = {user: 'm', asking: true, t: 10, askedAt: 50, chunks: []};
+  LIVE_NOW.set('default|a1', r); LIVE_NOW.set('default|c1', {...r, code: true}); LIVE_NOW.set('default|g1', r);
+  try { assert.deepEqual((await call(member, 'GET', '/ui/chat/now')).body.chats.map(x => [x.sid, x.since]), [['a1', 50]]); } finally { LIVE_NOW.clear(); }
+});
+
+test('a wait starts when the yes is asked for, and a second question starts its own', t => {
+  t.mock.timers.enable({apis: ['Date'], now: 1000}); const r = liveRecord('m', 1);
+  assert.deepEqual([r.t, r.asking, r.askedAt], [1000, false, 0]);
+  t.mock.timers.setTime(5000); r.asking = true; t.mock.timers.setTime(9000); r.asking = true; assert.deepEqual([r.asking, r.askedAt], [true, 5000]);
+  r.asking = false; assert.equal(r.askedAt, 0); r.asking = true; assert.equal(r.askedAt, 9000);
 });

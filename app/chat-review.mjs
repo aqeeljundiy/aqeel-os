@@ -34,6 +34,10 @@ export const UNHAPPY=/\b(wrong|broken|broke|ugly|not working|doesn'?t work|still
 export const OWN_SLIP=/\b(?:aku|saya|gue|gw|i)\s+(?:yang\s+|was\s+|am\s+)?(?:salah|keliru|wrong)\b/gi;
 const clean=t=>String(t||'').replace(/^Gateway message origin[^\n]*\n?(\{[^\n]*\}\s*)?[^\n]*?insufficient\.\s*/,'').replace(/^\[Replying to:[\s\S]*?(?:"\]\s*|$)/,'').replace(/\[aqeelOS\][\s\S]*$/,'').trim();
 const compact=/^\[CONTEXT COMPACTION|^\[PRIOR CONTEXT/;
+// a message with a picture is stored as "\0json:[parts]": its words, and [picture] for the image (never the image data)
+const words=c=>{if(!c.startsWith('\0json:'))return c;try{return JSON.parse(c.slice(6)).map(p=>p?.type==='text'?p.text:'[picture]').join(' ')}catch{return '[a message that could not be read]'}};
+// What the person themselves wrote in a stored message, '' when it is not theirs (a notice of the engine, a post of aqeelOS)
+export const saidBy=raw=>{const t=typeof raw==='string'?words(raw):'';return compact.test(t)||SYSTEM_ROW.test(t)||t.trimStart().startsWith(MIRROR_LABEL)?'':clean(t)};
 
 // 9 Dec 2026 (Elkiya, report r1e1861686a67): the item said "1 unhappy" but not which chat, and the agent's own run could not open it
 // (the customer tools' conversation works only inside a customer run), so Customer Care Support filed a report instead of reading the
@@ -92,8 +96,6 @@ export async function flaggedChat({DATA,HERMES_HOME,open=null},agent,ref,{limit=
   try{rows=[...q('timestamp<=?','order by timestamp desc,id desc limit ?').all(x.chat,x.ts,x.chat,Math.min(50,Math.max(1,Math.round(+limit)||20))).reverse(),
    ...q('timestamp>? and timestamp<=?','order by timestamp,id limit 10').all(x.chat,x.ts,x.ts+2*3600,x.chat)]}finally{db.close()}}
  catch(e){return {isError:true,text:'The chat could not be read: '+e.message}}
- // a message with a picture is stored as "\0json:[parts]": its words, and [picture] for the image (never the image data)
- const words=c=>{if(!c.startsWith('\0json:'))return c;try{return JSON.parse(c.slice(6)).map(p=>p?.type==='text'?p.text:'[picture]').join(' ')}catch{return '[a message that could not be read]'}};
  const L=rows.filter(m=>typeof m.content==='string'&&!compact.test(m.content)).map(m=>{const t=m.role==='user'?clean(words(m.content)):words(m.content).trim();
   return t?(Math.abs(m.ts-x.ts)<1e-3?'>> ':'')+new Date(m.ts*1000).toISOString().slice(0,16).replace('T',' ')+' '+(m.role==='user'?'PERSON':'YOU')+': '+hideNumbers(t.slice(0,800)):''}).filter(Boolean);
  return {text:'Chat '+x.ref+' ('+x.src+'), flagged as '+x.kind+'; read only, oldest first, ">>" is the flagged message, times UTC, long numbers hidden:\n'+(L.join('\n')||'No messages left in it.')+'\n\nFix the cause in your own work (instructions, knowledge, skills); this tool sends nothing.'}}

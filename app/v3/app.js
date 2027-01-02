@@ -1,18 +1,19 @@
 // aqeelOS v3, the Elkiya front end (20 Dec 2026): the frame every page shares. No kit and no outside library.
-// The frame: sign-in, the sidebar (sections whose pages open under them; an icon rail on mid widths, a sheet on phones),
+// The frame: sign-in, the sidebar (sections whose pages open under them; an optional icon rail, a sheet on phones),
 // the 48 px header bar with the crumb, the phone tab bar, the first-visit loader, page changes without a reload
 // (hash routes #/section/page/rest, the same addresses as the old front end), the side panel, menus, the yes-or-no
 // question, the search window (Ctrl K) and toasts.
 // A page is a module in ./pages exporting render(A, r, el): it draws into el (grey lines first, then the data) and may
 // return a function that runs when the page is left. r = { sec, page, arg, alive() }.
 import { picOf, picTile } from './cues.js';
-import { pageStart, holdPage, pageLeave, forget, keep, ownDrafts } from './snap.js';
+import { pageStart, holdPage, pageLeave, forget, keep, ownDrafts, unsent } from './snap.js';
+import { browserSession } from './session.js';
 import { createWarm } from './warm.js';
-import { steadyNav, refreshBadges } from './nav.js';
+import { steadyNav, refreshBadges, sidebarLayout } from './nav.js';
 import { icon, mark } from './icons.js';
 import { NAME, startBrand } from './brand.js';
-import { esc, initials, toneOf } from './fmt.js';
-import { wireSort, avatar, empty, failBox } from './ui.js';
+import { keyNames, esc, initials, toneOf } from './fmt.js';
+import { menuKeys, takeEnter, wireSort, avatar, empty, failBox } from './ui.js';
 // The authenticated frame and the sign-in forms are mutually exclusive at startup.
 const searchPlaces = () => import('./frame.js').then(m => m.searchPlaces());
 
@@ -28,15 +29,15 @@ const SECTIONS = [
     { id: 'files', label: 'Files', mod: () => import('./pages/files.js') }] },
   // Code is one part of this app since 28 Dec 2026 (owner: "should be the same app"): its projects and chats, what is published, its settings
   { id: 'code', label: 'Code', ic: 'website', pages: [
-    { id: 'build', label: 'Build', mod: () => import('./pages/code.js') },
+    { id: 'build', label: 'Projects', mod: () => import('./pages/code.js') },
     { id: 'live', label: 'Live', mod: () => import('./pages/code-live.js') },
     { id: 'apps', label: 'All apps', mod: () => import('./pages/code-live.js') },
     { id: 'settings', label: 'Settings', mod: () => import('./pages/code-settings.js') }] },
   { id: 'automations', label: 'Automations', ic: 'bolt', tab: 3, pages: [
     { id: 'schedules', label: 'Schedules', mod: () => import('./pages/schedules.js') },
+    { id: 'flows', label: 'Flows', mod: () => import('./pages/flows.js') },
     { id: 'webhooks', label: 'Webhooks', mod: () => import('./pages/webhooks.js') },
     { id: 'selfruns', label: 'Runs itself', mod: () => import('./pages/selfruns.js') },
-    { id: 'n8n', label: 'n8n', mod: () => import('./pages/n8n.js') },
     { id: 'kanban', label: 'Task board', mod: () => import('./pages/kanban.js') }] },
   { id: 'channels', label: 'Channels', ic: 'forward', pages: [
     { id: 'channels', label: 'All channels', mod: () => import('./pages/channels.js') },
@@ -70,7 +71,7 @@ const SECTIONS = [
 const HELP = { id: 'help', label: 'Help', ic: 'note', mod: () => import('./pages/help.js') };
 const ALL_SECS = [...SECTIONS, HELP];
 // pages that moved keep their old addresses (core.js ROUTE_MOVED)
-const MOVED = { 'automations/channels': 'channels/channels', 'automations/pairing': 'channels/channels', 'system/status': 'system/health', 'system/host': 'box/overview', 'abilities/memory': 'agents/memory', 'abilities/files': 'agents/files', 'models/keys': 'system/keys', 'system/guide': 'help', 'abilities/accounts': 'abilities/logins', 'models/models': 'models', 'abilities/connections': 'abilities/logins', 'code/code': 'code/build/from' };
+const MOVED = { 'automations/n8n': 'automations/flows', 'automations/channels': 'channels/channels', 'automations/pairing': 'channels/channels', 'system/status': 'system/health', 'system/host': 'box/overview', 'abilities/memory': 'agents/memory', 'abilities/files': 'agents/files', 'models/keys': 'system/keys', 'system/guide': 'help', 'abilities/accounts': 'abilities/logins', 'models/models': 'models', 'abilities/connections': 'abilities/logins', 'code/code': 'code/build/from' };
 
 A.sections = () => SECTIONS.map(s => ({ ...s, pages: s.pages ? s.pages.filter(p => A.can(s.id + '/' + p.id)) : null })).filter(s => (s.pages ? s.pages.length : A.can(s.id)));
 // what a person may open (people.js applyRole): admins everything; a member by their level on each agent
@@ -85,7 +86,7 @@ A.can = key => {
   const rule = {
     chat: true, help: true, 'code/build': true, 'code/live': true, 'code/settings': true,   // every app of everybody (code/apps) is for admins
     'agents/profiles': has('create') || edits, 'agents/memory': owns, 'agents/files': true,
-    'automations/schedules': has('schedules'), 'automations/webhooks': edits,
+    'automations/schedules': has('schedules'), 'automations/flows': true, 'automations/webhooks': edits,   // the server shows each person the flows of their own agents
     'channels/channels': edits,
     'abilities/skills': has('skills'), 'abilities/mcp': has('mcp'), 'abilities/plugins': owns, 'abilities/logins': has('mcp'),
     'system/usage': has('usage'), 'system/health': edits, 'system/activity': edits,   // Keys and secrets is for admins: its page and its routes answer nobody else (23 Dec 2026)
@@ -95,7 +96,8 @@ A.can = key => {
 
 function route() {
   let p = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean).map(decodeURIComponent);
-  const mv = MOVED[p.slice(0, 2).join('/')];
+  // The desktop launcher uses #/code/code without a message. Only a link with an id needs a handoff.
+  const mv = p[0] === 'code' && p[1] === 'code' && !p[2] ? 'code/build' : MOVED[p.slice(0, 2).join('/')];
   if (mv) { p = [...mv.split('/'), ...p.slice(2)]; history.replaceState(null, '', '#/' + p.map(encodeURIComponent).join('/')); }
   const sec = ALL_SECS.find(s => s.id === p[0]) || SECTIONS[0];
   if (!sec.pages) return { sec, page: null, arg: sec.id === p[0] ? p.slice(1) : [], key: sec.id };
@@ -117,11 +119,19 @@ const call = async (path, o = {}) => {
     else { init.body = JSON.stringify(o.body); init.headers['content-type'] = 'application/json'; }
   }
   const sends = init.method !== 'GET'; let r;   // counted, so a new version never loads over something on its way (fresh.js)
+  const stamp = A.session.generation;
+  if (A.me) {
+    if (!A.session.current(A.me.id)) throw new HttpError(401, 'Sign in again');
+    init.headers['x-hui-account'] = A.me.id;
+    init.signal = o.signal ? AbortSignal.any([o.signal, requests.signal]) : requests.signal;
+  }
   if (sends) A.sending++;
   try { r = await fetch(path, init); } finally { if (sends) A.sending--; }
+  if (stamp !== A.session.generation) throw new HttpError(401, 'Sign in again');
   if (r.status === 401 && r.headers.get('x-hui-auth') === 'required') { signedOut(); throw new HttpError(401, 'Signed out'); }
   if (o.raw) { if (!r.ok) throw new HttpError(r.status, await r.text().catch(() => '') || 'status ' + r.status); return r; }
   const text = await r.text();
+  if (stamp !== A.session.generation) throw new HttpError(401, 'Sign in again');
   let j = null; try { j = text ? JSON.parse(text) : null; } catch (e) { j = text; }
   if (!r.ok) {
     const d = j && typeof j === 'object' ? j : {};
@@ -180,63 +190,260 @@ A.av = (id, size = 24, state = '') => {
 document.querySelectorAll('[data-icon]').forEach(s => { s.outerHTML = icon(s.dataset.icon); });
 startBrand();
 $('#brand-mark').innerHTML = mark();
+$('#brand').setAttribute('aria-label', NAME); $('#brand').title = NAME;
 
 // ---------- sidebar and tab bar ----------
+// The shell keeps the same slot across page swaps. A phone puts its list inside the page instead.
+const side = $('.side'), work = document.createElement('aside'), root = document.documentElement;
+work.id = 'work-list'; side.after(work);
+$('.side-search').setAttribute('aria-label', 'Search'); $('.side-search kbd').textContent = keyNames('Ctrl K');
+const foldButton = (name, controls) => {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'icbtn fold-' + name;
+  b.setAttribute('aria-controls', controls); b.innerHTML = icon('panel'); return b;
+};
+const menuButton = foldButton('menu', 'nav'), chatsButton = foldButton('chats', 'work-list');
+const waitsButton = document.createElement('button');
+waitsButton.type = 'button'; waitsButton.className = 'fold-waits'; waitsButton.hidden = true;
+waitsButton.onclick = () => { endPeek(); A.openWaits?.(); };
+chatsButton.insertAdjacentHTML('beforeend', '<span>Chats</span>');
+side.prepend(menuButton); work.before(chatsButton, waitsButton);
+const waitingCount = () => (A.counts.chat?.n || 0) + (A.counts.code?.n || 0);
+let pageTitle = NAME;
+function titleWithWaits() {
+  const n = waitingCount(), title = (n ? '(' + n + ') ' : '') + pageTitle;
+  if (document.title !== title) document.title = title;
+}
+const readSide = key => { try { return localStorage.getItem(key); } catch (e) { return null; } };
+const writeSide = (key, value) => { try { if (value) localStorage.setItem(key, String(value)); else localStorage.removeItem(key); } catch (e) { /* private mode */ } };
+const column = (button, el, key, width, min, start) => ({
+  button, el, key, width, min, start, folded: readSide(key) === '1',
+  size: Math.min(420, Math.max(min, Math.round(+readSide(width) || start))),
+});
+const menuCol = column(menuButton, side, 'aq3-rail', 'aq3-side-w', 220, 256);
+const chatCol = column(chatsButton, work, 'aq3-chats-folded', 'aq3-cx-list', 240, 288);
+let panelWidth = 0, focused = false, peekTimer, hideTimer;
+const hasList = () => root.classList.contains('has-chats');
+const folded = () => root.classList.contains('chats-folded');
+function foldLabel(button, name, closed, shortcut, count) {
+  const text = (closed ? 'Open ' : 'Hide ') + name + (closed && count ? ', ' + count + ' waiting' : '');
+  button.setAttribute('aria-label', text); button.title = text + ' (' + keyNames(shortcut) + ')';
+  button.setAttribute('aria-expanded', String(!closed));
+  if (closed && count) button.dataset.count = count; else delete button.dataset.count;
+  if (button === chatsButton) {
+    waitsButton.hidden = !closed || !count;
+    waitsButton.textContent = count ? String(count) : '';
+    waitsButton.title = (count || 0) + ' waiting · Open requests'; waitsButton.setAttribute('aria-label', waitsButton.title);
+  }
+}
+function layoutSides() {
+  const fit = sidebarLayout(innerWidth, menuCol.folded ? 56 : menuCol.size, hasList() && !chatCol.folded ? chatCol.size : 0, panelWidth);
+  const icons = fit.menu === 56 && !root.classList.contains('menu-over') && innerWidth > 640;
+  if (icons !== root.classList.contains('rail')) {
+    root.classList.toggle('rail', icons);
+    for (const a of side.querySelectorAll('.nav-sec')) {
+      if (icons) a.setAttribute('aria-haspopup', 'menu'); else a.removeAttribute('aria-haspopup');
+      a.setAttribute('aria-expanded', String(!icons && !!a.nextElementSibling?.matches('.nav-subs:not([data-going])')));
+    }
+  }
+  root.classList.toggle('chats-folded', hasList() && !fit.chats);
+  root.style.setProperty('--side-user', menuCol.size + 'px');
+  root.style.setProperty('--menu-pref', (menuCol.folded ? 56 : menuCol.size) + 'px');
+  root.style.setProperty('--chats-user', chatCol.size + 'px');
+  root.style.setProperty('--chats-w', fit.chats + 'px');
+  if (fit.panel) root.style.setProperty('--scr-w', fit.panel + 'px');
+  foldLabel(menuButton, 'menu', root.classList.contains('rail'), 'Ctrl B');
+  foldLabel(chatsButton, cur.r?.key === 'code/build' ? 'projects' : 'chats', folded(), 'Ctrl Alt B', waitingCount());
+  if (!folded()) endPeek();
+}
+function clearReservation() {
+  if (root.classList.contains('panel-pending')) { root.classList.remove('panel-pending'); panelWidth = 0; }
+}
+A.sizePanel = w => { clearReservation(); panelWidth = w; layoutSides(); };
+function endPeek() {
+  clearTimeout(peekTimer); clearTimeout(hideTimer); root.classList.remove('chats-over');
+  chatsButton.setAttribute('aria-expanded', String(!folded()));
+}
+function peek() {
+  if (!folded() || !hasList() || focused) return;
+  clearTimeout(hideTimer); root.classList.add('chats-over'); chatsButton.setAttribute('aria-expanded', 'true');
+}
+function leavePeek() {
+  clearTimeout(peekTimer); clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => {
+    if (!work.matches(':hover,:focus-within') && !chatsButton.matches(':hover,:focus-visible') && !waitsButton.matches(':hover,:focus-visible') && !work.querySelector('[aria-expanded=true][aria-haspopup]')) endPeek();
+  }, 140);
+}
+chatsButton.onpointerenter = e => { if (e.pointerType === 'mouse' && folded()) peekTimer = setTimeout(peek, 280); };
+chatsButton.onfocus = waitsButton.onfocus = e => { if (e.target.matches(':focus-visible')) peek(); };
+waitsButton.onpointerleave = waitsButton.onblur = chatsButton.onpointerleave = chatsButton.onblur = work.onpointerleave = work.onfocusout = leavePeek;
+work.onpointerenter = () => clearTimeout(hideTimer);
+work.addEventListener('click', e => { if (e.target.closest('a[href]') && !e.defaultPrevented) endPeek(); });
+function setFold(col, on) {
+  col.folded = on; writeSide(col.key, on ? '1' : '');
+  root.classList.remove('menu-over'); endPeek(); layoutSides();
+}
+function toggleMenu() {
+  if (root.classList.contains('menu-over')) { root.classList.remove('menu-over'); layoutSides(); return; }
+  const was = root.classList.contains('rail');
+  setFold(menuCol, !was);
+  // If the full menu would squeeze the chat, open it over the page until a destination is picked.
+  if (was && root.classList.contains('rail')) { root.classList.add('menu-over'); layoutSides(); }
+}
+function toggleChats() {
+  if (!hasList()) return;
+  const was = folded(); setFold(chatCol, !was);
+  if (was && folded()) peek();
+}
+menuButton.onclick = toggleMenu; chatsButton.onclick = toggleChats;
+document.addEventListener('pointerdown', e => {
+  if (!work.contains(e.target) && !chatsButton.contains(e.target) && !e.target.closest('.pop')) endPeek();
+  if (root.classList.contains('menu-over') && !side.contains(e.target) && !e.target.closest('.pop')) toggleMenu();
+});
+function toggleFocus(on = !focused) {
+  endPeek(); root.classList.remove('menu-over');
+  focused = on; root.classList.toggle('focus-mode', on); layoutSides();
+  if (on) $('#page').focus({ preventScroll: true });
+}
+A.exitFocus = () => { if (focused) toggleFocus(false); };
+const restore = document.createElement('button');
+restore.className = 'icbtn restore-sides'; restore.type = 'button'; restore.innerHTML = icon('panel');
+restore.title = keyNames('Exit Focus (Ctrl Shift .)'); restore.setAttribute('aria-label', 'Exit Focus'); restore.onclick = () => toggleFocus(false);
+$('.bar').prepend(restore);
+const clearWork = () => {
+  root.classList.remove('has-chats'); endPeek(); work.replaceChildren(); delete work.dataset.key; delete work.dataset.pc;
+  work.removeAttribute('aria-label'); work.removeAttribute('aria-busy');
+};
+A.workList = (key, label, content) => {
+  if (work.dataset.key !== key) {
+    work.dataset.key = key; work.className = key === 'code' ? 'cn' : '';
+    work.innerHTML = content;
+  }
+  work.setAttribute('aria-label', label); work.removeAttribute('aria-busy');
+  return work;
+};
+const working = new Set();
+const workLabel = (name, n, busy) => name + (n ? ', ' + n + ' waiting' : busy ? ', working' : '');
+A.setWorking = (key, on) => {
+  if (!A.me || working.has(key) === !!on) return;
+  if (on) working.add(key); else working.delete(key);
+  A.navState();
+};
+A.navState = () => {
+  titleWithWaits();
+  $('#tabs [data-k="chat"]')?.setAttribute('aria-label', workLabel('Chat', waitingCount()));
+  foldLabel(chatsButton, cur.r?.key === 'code/build' ? 'projects' : 'chats', folded(), 'Ctrl Alt B', waitingCount());
+  if (root.classList.contains('chats-over')) chatsButton.setAttribute('aria-expanded', 'true');
+  for (const key of ['chat', 'code']) {
+    const a = $('#nav [data-k="' + key + '"]'); if (!a) continue;
+    const n = A.counts[key]?.n, busy = !n && working.has(key);
+    a.toggleAttribute('data-working', busy);
+    a.setAttribute('aria-label', workLabel(a.title, n, busy));
+  }
+};
 // rows are written in place and a section left behind folds once the pointer has gone (nav.js)
+const menuRank = { chat: 0, code: 1 };
 const paintNav = steadyNav($('#nav'), isOpen => {
-  const r = cur.r;
-  return A.sections().map(s => {
+  const r = cur.r; if (!r) return '';
+  const sections = A.sections(), icons = root.classList.contains('rail');
+  if (!phone()) sections.sort((a, b) => (menuRank[a.id] ?? 2) - (menuRank[b.id] ?? 2));
+  return sections.map(s => {
     const here = r.sec.id === s.id, open = isOpen(s.id), c = A.counts[s.id];
     const cnt = c ? `<span class="count${c.hot ? ' hot' : ''}">${c.n}</span>` : '';
     const first = s.pages && s.pages[0], lone = s.pages && s.pages.length === 1, label = lone ? first.label : s.label;
     const href = s.pages ? A.href(s.id, first.id) : A.href(s.id);
-    const cur = here && (!s.pages || lone);
-    const row = `<a class="nav-item${s.pages && !lone ? ' nav-sec' : ''}" href="${href}" data-k="${s.id}" title="${esc(label)}" aria-label="${esc(label)}"${s.pages && !lone ? ` aria-expanded="${open}"` : ''}${cur ? ' aria-current="page"' : ''}${here ? ' data-here' : ''}${c ? ` data-count="${c.n}"` : ''}>${icon(s.ic)}<span>${esc(label)}</span>${cnt}${s.pages && !lone ? icon('down', 'nav-chev') : ''}</a>`;
-    const list = open && A.navList[s.id] ? `<div class="nav-list" data-k="${s.id}/list">${A.navList[s.id]}</div>` : '';
-    if (!open || !s.pages || s.pages.length < 2) return row + list;
-    return row + list + `<div class="nav-subs" data-k="${s.id}/pages" data-pages="1">${s.pages.map(p => { const pc = A.counts[s.id + '/' + p.id]; return `<a class="nav-sub" href="${A.href(s.id, p.id)}" data-k="${s.id}/${p.id}"${here && r.page && r.page.id === p.id ? ' aria-current="page"' : ''}>${esc(p.label)}${pc ? `<span class="count${pc.hot ? ' hot' : ''}">${pc.n}</span>` : ''}</a>`; }).join('')}</div>`;
+    const cur = here && (!s.pages || lone), busy = !c && working.has(s.id);
+    const row = `<a class="nav-item${s.pages && !lone ? ' nav-sec' : ''}" href="${href}" data-k="${s.id}" title="${esc(label)}" aria-label="${esc(workLabel(label, c?.n, busy))}"${busy ? ' data-working' : ''}${s.pages && !lone ? icons ? ' aria-haspopup="menu" aria-expanded="false"' : ` aria-expanded="${open}"` : ''}${cur ? ' aria-current="page"' : ''}${here ? ' data-here' : ''}${c ? ` data-count="${c.n}"` : ''}>${icon(s.ic)}<span>${esc(label)}</span>${cnt}${s.pages && !lone ? icon('down', 'nav-chev') : ''}</a>`;
+    if (!open || !s.pages || s.pages.length < 2) return row;
+    return row + `<div class="nav-subs" data-k="${s.id}/pages" data-pages="1">${s.pages.map(p => { const pc = A.counts[s.id + '/' + p.id]; return `<a class="nav-sub" href="${A.href(s.id, p.id)}" data-k="${s.id}/${p.id}"${here && r.page && r.page.id === p.id ? ' aria-current="page"' : ''}>${esc(p.label)}${pc ? `<span class="count${pc.hot ? ' hot' : ''}">${pc.n}</span>` : ''}</a>`; }).join('')}</div>`;
   }).join('');
 });
+function railPages(a, r) {
+  A.popover(a, [{ head: r.sec.label }, ...r.sec.pages.filter(p => A.can(r.sec.id + '/' + p.id)).map(p => ({ label: p.label, on: r.key === r.sec.id + '/' + p.id, href: A.href(r.sec.id, p.id) }))], { beside: true });
+}
 // pressing the group you are in folds or unfolds it; in the narrow menu, which shows icons only, its pages open beside it
 $('#nav').addEventListener('click', e => {
-  const a = e.target.closest('.nav-sec'), r = cur.r; if (!a || !r || a.dataset.k !== r.sec.id || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest('.nav-item'), r = cur.r; if (!a || !r || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  if (e.target.closest('.count') && ['chat', 'code'].includes(a.dataset.k)) { e.preventDefault(); return A.openWaits?.(a.dataset.k); }
+  if (!a.matches('.nav-sec')) return;
+  if (root.classList.contains('rail')) {
+    const section = A.sections().find(s => s.id === a.dataset.k); if (!section?.pages) return;
+    e.preventDefault();
+    return railPages(a, { sec: section, key: r.key });
+  }
+  if (a.dataset.k !== r.sec.id) return;
   e.preventDefault();
-  if (a.querySelector('span').offsetWidth) return paintNav.toggle();
-  A.popover(a, [{ head: r.sec.label }, ...r.sec.pages.filter(p => A.can(r.sec.id + '/' + p.id)).map(p => ({ label: p.label, on: r.page?.id === p.id, run: () => A.go(A.href(r.sec.id, p.id)) }))]);
+  paintNav.toggle();
 });
 function drawNav(r) {
-  paintNav(r.sec.id);
+  const show = !phone() && wide(r) && A.can(r.key) && (r.key !== 'chat' || !A.noAgent);
+  if (!show || work.dataset.section !== r.key) { clearWork(); work.dataset.section = r.key; }
+  endPeek(); root.classList.remove('menu-over'); root.classList.toggle('has-chats', show);
+  if (show && !work.firstChild) work.setAttribute('aria-busy', 'true');
+  // Reserve a remembered Code panel before the thread and its async tabs arrive.
+  if (show && r.key === 'code/build' && !panelWidth && innerWidth >= 1024 && readSide('aq3-cn-panel') === '1') {
+    panelWidth = +readSide('aq3-cn-w') || (readSide('aq3-cn-tab') === '"workspace"' ? Math.min(480, Math.max(420, Math.round(innerWidth / 3))) : Math.min(860, Math.round(innerWidth * .486)));
+    root.classList.add('panel-pending');
+  } else if (!show || r.key !== 'code/build') clearReservation();
+  layoutSides();
+  paintNav(r.sec.id); A.navState();
+  if (!show && !opening) A.checkCodeWork?.();
   $('.side-foot [data-k="help"]').toggleAttribute('aria-current', r.sec.id === 'help');
   if (r.sec.id === 'help') $('.side-foot [data-k="help"]').setAttribute('aria-current', 'page');
 }
-// a section's own list under it in the menu while it is open (board Sidebar: Chat lists its chats, Code its projects,
-// Help its tickets). The page that owns the list sets it: A.setNavList('chat', html); A.setNavList('chat') clears it.
-A.navList = {};
-A.setNavList = (sec, html) => { if (html) A.navList[sec] = html; else delete A.navList[sec]; if (cur.r) drawNav(cur.r); };
 // Help shows New until the latest news is read (the Help page calls it)
 A.helpNew = on => { $('#help-new').hidden = !on; };
-// the menu's right edge drags it 220 to 420 px wide; a double click resets it; the width is kept for next time
-(() => {
-  const side = $('.side'), edge = document.createElement('div'); edge.className = 'side-edge'; edge.setAttribute('aria-hidden', 'true');
-  side.after(edge);
-  const set = w => { if (w) document.documentElement.style.setProperty('--side-user', w + 'px'); else document.documentElement.style.removeProperty('--side-user'); };
-  try { set(+localStorage.getItem('aq3-side-w') || 0); } catch (e) { /* private mode */ }
+// Each separator keeps its own width. Folding keeps the last useful width for reopening.
+for (const col of [menuCol, chatCol]) {
+  const edge = document.createElement('div'); edge.className = 'side-edge'; edge.tabIndex = 0;
+  if (col === chatCol) edge.classList.add('chats-edge');
+  edge.setAttribute('role', 'separator'); edge.setAttribute('aria-orientation', 'vertical');
+  edge.setAttribute('aria-label', col === chatCol ? 'Chats width' : 'Menu width');
+  edge.setAttribute('aria-valuemin', '0'); edge.setAttribute('aria-valuemax', '420');
+  edge.title = 'Drag or use arrow keys to resize. Double-click to reset.';
+  new ResizeObserver(() => edge.setAttribute('aria-valuenow', col.el.offsetWidth)).observe(col.el);
+  col.el.after(edge);
+  function adjust(w, save) {
+    const fold = w < col.min - 8;
+    if (!fold) col.size = Math.min(420, Math.max(col.min, Math.round(w)));
+    col.folded = fold;
+    if (save) { setFold(col, fold); writeSide(col.width, col.size); }
+    else layoutSides();
+  }
   edge.addEventListener('pointerdown', e => {
-    if (document.documentElement.classList.contains('rail')) return;
+    if (e.button) return;
+    // Moving left can put a link under the original press. Suppress its native drag.
+    e.preventDefault(); edge.focus({ preventScroll: true });
     edge.setPointerCapture(e.pointerId); edge.classList.add('on');
-    const mv = ev => set(Math.round(Math.min(420, Math.max(220, ev.clientX))));
-    const up = () => { edge.classList.remove('on'); edge.removeEventListener('pointermove', mv); edge.removeEventListener('pointerup', up); try { localStorage.setItem('aq3-side-w', parseInt(getComputedStyle(document.documentElement).getPropertyValue('--side-user')) || ''); } catch (x) { /* private mode */ } };
-    edge.addEventListener('pointermove', mv); edge.addEventListener('pointerup', up);
+    const left = col === chatCol && folded() ? side.getBoundingClientRect().right : col.el.getBoundingClientRect().left, start = col.size; let moved = false;
+    const mv = ev => {
+      moved = true; if (ev.clientX - left < col.min - 8) col.size = start;
+      adjust(ev.clientX - left, false);
+    };
+    const up = () => {
+      edge.classList.remove('on'); edge.removeEventListener('pointermove', mv);
+      if (moved) adjust(col.folded ? 0 : col.size, true);
+    };
+    edge.addEventListener('pointermove', mv); edge.addEventListener('lostpointercapture', up, { once: true });
   });
-  edge.addEventListener('dblclick', () => { set(0); try { localStorage.removeItem('aq3-side-w'); } catch (e) { /* private mode */ } });
-})();
+  edge.addEventListener('dblclick', () => adjust(col.start, true));
+  edge.addEventListener('keydown', e => {
+    const d = { ArrowLeft: -16, ArrowRight: 16 }[e.key]; if (!d) return;
+    e.preventDefault(); const w = col.el.offsetWidth;
+    adjust(w <= 56 && d > 0 ? col.size : w + d, true);
+    if (!edge.offsetWidth) { col.button.focus({ preventScroll: true }); endPeek(); }
+  });
+}
+addEventListener('resize', layoutSides);
 addEventListener('resize', () => requestAnimationFrame(placeTabPill));
 
 // the phone tab bar (board Phone parts): the four things done away from a desk, then More. System's tab is Health.
 const TABS = () => A.sections().filter(s => s.tab).sort((a, b) => a.tab - b.tab).slice(0, 4).map(s => {
-  if (s.id !== 'system') return { k: s.id, label: s.label, ic: s.ic, href: s.pages ? A.href(s.id, s.pages[0].id) : A.href(s.id), n: A.counts[s.id] };
+  if (s.id !== 'system') return { k: s.id, label: s.label, ic: s.ic, href: s.pages ? A.href(s.id, s.pages[0].id) : A.href(s.id), n: s.id === 'chat' && waitingCount() ? { n: waitingCount() } : A.counts[s.id] };
   const hp = s.pages.find(p => p.id === 'health') || s.pages[0];
   return { k: s.id, label: hp.label, ic: 'pulse', href: A.href(s.id, hp.id), n: A.counts[s.id + '/' + hp.id] };
+});
+$('#tabs').addEventListener('click', e => {
+  if (e.target.closest('[data-k="chat"] .tab-n')) { e.preventDefault(); A.openWaits?.(); }
 });
 function drawTabs() {
   $('#tabs').innerHTML = '<span class="tab-pill" aria-hidden="true"></span>' + TABS().map(t => `<a class="tab" href="${t.href}" data-k="${t.k}" aria-label="${esc(t.label)}">${icon(t.ic)}<span class="tab-l" aria-hidden="true">${esc(t.label)}</span>${t.n ? `<span class="tab-n">${t.n.n}</span>` : ''}</a>`).join('') +
@@ -244,11 +451,13 @@ function drawTabs() {
   $('#more').addEventListener('click', openMore);
 }
 // round 2: More carries the counts of the sections it holds (AI box), so a phone never hides something waiting
-const moreN = () => { const inTabs = new Set(TABS().map(t => t.k)); return A.sections().filter(x => !inTabs.has(x.id)).reduce((n, x) => n + (A.counts[x.id]?.n || 0), 0); };
+const moreN = () => { const inTabs = new Set(TABS().map(t => t.k)); if (inTabs.has('chat')) inTabs.add('code'); return A.sections().filter(x => !inTabs.has(x.id)).reduce((n, x) => n + (A.counts[x.id]?.n || 0), 0); };
 function placeTabPill() {
   const r = cur.r; if (!r) return;
-  document.querySelectorAll('.tab[data-k]').forEach(a => (a.dataset.k === r.sec.id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
-  const tk = $(`.tab[data-k="${r.sec.id}"]`), tab = tk && !(r.sec.id === 'system' && r.page && r.page.id !== 'health') ? tk : $('#more'), tp = $('.tab-pill');
+  // Code shares the Chat tab on a phone: Agent and Code are its two halves.
+  const key = r.sec.id === 'code' && !$('.tab[data-k="code"]') ? 'chat' : r.sec.id;
+  document.querySelectorAll('.tab[data-k]').forEach(a => (a.dataset.k === key ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  const tk = $(`.tab[data-k="${key}"]`), tab = tk && !(r.sec.id === 'system' && r.page && r.page.id !== 'health') ? tk : $('#more'), tp = $('.tab-pill');
   if (tk && tab !== tk) tk.removeAttribute('aria-current');
   // a page that lives under More (Settings, People, the AI box) lights More, also on a phone where the pill is hidden
   // (a frame without the More tab threw here on every chat-to-chat hop: null === null lit a More that is not there)
@@ -266,7 +475,7 @@ function restoreCounts(me) {
   try {
     const saved = JSON.parse(sessionStorage.getItem('aq3-counts') || 'null');
     if ((me.id || me.username) && saved?.scope === countScope(me)) {
-      for (const [key, c] of Object.entries(saved.values)) if (Number.isSafeInteger(c?.n) && c.n > 0) A.counts[key] = c;
+      for (const [key, c] of Object.entries(saved.values)) if (!['code','chat'].includes(key) && Number.isSafeInteger(c?.n) && c.n > 0) A.counts[key] = c;
     }
   } catch (e) { /* private mode */ }
 }
@@ -275,8 +484,7 @@ A.setCount = (key, n, hot) => {
   if (n) A.counts[key] = { n, hot }; else delete A.counts[key];
   try { sessionStorage.setItem('aq3-counts', JSON.stringify({ scope: countScope(A.me), values: A.counts })); } catch (e) { /* private mode */ }
   if (!cur.r) return;
-  if (window.aqDesktop) refreshBadges($('#nav'), $('#tabs'), key, A.counts[key], TABS(), moreN());
-  else { drawNav(cur.r); drawTabs(); placeTabPill(); }
+  refreshBadges($('#nav'), $('#tabs'), key, A.counts[key], TABS(), moreN()); A.navState?.();
 };
 // a section's count is the sum of its pages' (23 Dec 2026): each problem is counted once, on the page that fixes it
 A.setPageCount = (sec, page, n) => { A.setCount(sec + '/' + page, n, true); A.setCount(sec, Object.keys(A.counts).filter(k => k.startsWith(sec + '/')).reduce((s, k) => s + A.counts[k].n, 0), true); };
@@ -303,7 +511,7 @@ A.crumb = (...extra) => {
     const pk = pg ? `<button class="crumb-pick${last ? ' last' : ''}" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(r.page.label)}, other pages of ${esc(r.sec.label)}">${esc(r.page.label)}${icon('down')}</button>` : '';
     return (i ? `<span class="sl${pg ? ' pg-sl' : ''}" aria-hidden="true">/</span>` : '') + el + pk;
   }).join('');
-  document.title = all[all.length - 1] + ' · ' + NAME;
+  pageTitle = all[all.length - 1] + ' · ' + NAME; titleWithWaits();
   $('#crumb .crumb-pick')?.addEventListener('click', e => A.popover(e.currentTarget, r.sec.pages.filter(p => A.can(r.sec.id + '/' + p.id)).map(p => ({ label: p.label, on: p.id === r.page.id, href: A.href(r.sec.id, p.id) })), { alignLeft: true }));
 };
 // a page's own stylesheet, pages/<name>.css, loaded once (each section keeps its look in its own file)
@@ -311,6 +519,7 @@ A.crumb = (...extra) => {
 // so Chat could paint unstyled, 21 Dec 2026 audit)
 // Start only the selected destination's sheet alongside its module. Never paint an unstyled table or grid.
 const desktopSheets = { chat: 'chat', 'agents/profiles': 'agents', 'box/overview': 'box', 'system/health': 'system', 'automations/schedules': 'automations' };
+const desktopStyle = key => key === 'code/build' ? Promise.all(['chat', 'chat-screen', 'code'].map(name => A.css(name))) : desktopSheets[key] && A.css(desktopSheets[key]);
 const cssWait = {};
 A.css = name => cssWait[name] ||= new Promise(done => {
   const href = new URL(`./pages/${name}.css`, import.meta.url).href;
@@ -341,7 +550,7 @@ A.busy = on => {
 // ---------- first visit: the loader's dots fill with the real progress (page, fonts, sign-in check, first page) ----------
 const loader = (() => {
   const h = document.documentElement, el = $('.ldr');
-  if (!h.classList.contains('ld')) { el.remove(); return { done() {}, step() {} }; }
+  if (!h.classList.contains('ld')) { el.remove(); return { reveal() {}, done() {}, step() {} }; }
   $('#ldr-mark').innerHTML = mark();
   const pct = el.querySelector('.ldr-pct'), dots = [...el.querySelectorAll('circle')];
   const t0 = performance.now(), MIN = 800;
@@ -349,6 +558,7 @@ const loader = (() => {
   document.fonts?.ready.then(() => { goal = Math.max(goal, 35); });
   const creep = setInterval(() => { if (!finished) goal = Math.min(90, goal + (90 - goal) * 0.08); }, 120);
   const step = now => {
+    if (!el.isConnected) return;
     const k = 1 - Math.exp(-(now - last) / 120); last = now;
     p = Math.min(p + Math.max(0, (finished ? 100 : goal) - p) * k, (now - t0) / MIN * 100, 100);
     if (finished && p > 99.5 && !end) { p = 100; end = now; }
@@ -361,9 +571,9 @@ const loader = (() => {
   requestAnimationFrame(step);
   // the dots run on animation frames, which a hidden or busy tab may hold back; once the page is ready the loader goes
   // within 1.5 s whatever the frames do (21 Dec 2026 audit: the mark with "100%" stayed over the chat)
-  const kill = () => { clearInterval(creep); h.classList.remove('ld', 'ld-out'); el.remove(); };
+  const kill = () => { finished = true; clearInterval(creep); h.classList.remove('ld', 'ld-out'); el.remove(); };
   setTimeout(() => { finished = true; setTimeout(kill, 1500); }, 6000);
-  return { done() { if (!finished) setTimeout(kill, 1500); finished = true; }, step(v) { goal = Math.max(goal, v); } };
+  return { reveal: kill, done() { if (!finished) setTimeout(kill, 1500); finished = true; }, step(v) { goal = Math.max(goal, v); } };
 })();
 
 // ---------- the fade between pages never holds the page change ----------
@@ -396,14 +606,16 @@ const wide = r => (r.sec.id === 'chat' ? r.arg[0] !== 'manage' : r.key === 'code
 // (audit, 25 Dec 2026). What an earlier page still draws after you left it now lands in its own, removed element.
 const blankPage = $('#page').cloneNode(false);
 const freshPage = old => { const p = blankPage.cloneNode(false); old.replaceWith(p); return p; };
-// On a cold desktop start only the rights check gates the menu. Keep the latest route while the agent list arrives.
+// Only the rights check gates the cold menu. Keep the latest route while the agent list arrives.
+// Account and search actions require the frame and its agent list.
 let opening = false;
 function openMenu() {
+  closeSheets(false);
   const r = cur.r = route(), def = r.page || r.sec;
   drawNav(r); placeTabPill(); A.crumb();
   if (A.can(r.key)) {
     $('#page').dataset.destination = def.label;
-    if (desktopSheets[r.key]) A.css(desktopSheets[r.key]);
+    desktopStyle(r.key);
     def.mod().catch(() => {});
   }
   else delete $('#page').dataset.destination;
@@ -418,7 +630,7 @@ async function render() {
   // Code's Build page is laid out as Chat is: from one of its chats to another is the same hop
   const chatHop = !!prev && prev.key === r.key && wide(prev) && wide(r);
   const hopDir = chatHop && phone() ? (!prev.arg[0] && r.arg[0] ? 'fwd' : prev.arg[0] && !r.arg[0] ? 'back' : '') : '';
-  A._cxKeep = chatHop ? $('#cx-rows')?.scrollTop ?? null : null;
+  A._cxKeep = chatHop && phone() ? $('#page #cx-rows')?.scrollTop ?? null : null;
   // a hop keeps the chat layout on: the old chat's leave leaves cx-on, and the top bar is not cleared, so no frame paints
   // the plain page between two chats (owner, 21 Dec 2026: "a split second of the frame where the UI is different")
   A._chatHop = chatHop;
@@ -426,7 +638,11 @@ async function render() {
   pageLeave();   // keeps how the page you leave looked (snap.js)
   if (cur.leave) { try { cur.leave(); } catch (e) { /* the old page is gone */ } cur.leave = null; }
   cur.r = r; r.alive = () => cur.n === n;
-  drawNav(r); placeTabPill();
+  // Keep the old page at its own width while a destination module loads. Change the
+  // column and page in the same frame, never show old content reflowing under a new header.
+  const changeColumns = prev && !phone() && wide(prev) !== wide(r);
+  if (!changeColumns) drawNav(r);
+  placeTabPill();
   A.noTabs(false);
   let page = $('#page');
   // round 11 (owner, 22 Dec 2026: "Why is the margin and padding for both pages different?"): the old page keeps its own
@@ -434,6 +650,7 @@ async function render() {
   const swapNow = () => {
     if (!r.alive()) return;
     page = freshPage(page);
+    if (changeColumns) drawNav(r);
     document.documentElement.classList.toggle('full', r.sec.id === 'chat' || r.sec.id === 'help' || wide(r));
     if (!chatHop) { A.bar(''); A.crumb(); }
     const undo = A._afterClear; A._afterClear = null; if (undo) undo();
@@ -452,24 +669,25 @@ async function render() {
   }
   let mod;
   try {
-    const style = early && desktopSheets[r.key] && A.css(desktopSheets[r.key]);
+    const style = early && desktopStyle(r.key);
     mod = await def.mod();
     if (style) await style;
   } catch (e) {
     if (!r.alive()) return;
     if (!early) swapNow();
-    page.innerHTML = failHtml('this page', e); loader.done(); return;
+    clearWork(); page.innerHTML = failHtml('this page', e); loader.done(); return;
   }
   if (!r.alive()) return;
   const draw = async () => {
     try {
       const leave = await mod.render(A, r, page);
+      if (r.alive() && A.messageTarget) { const target = A.messageTarget; A.messageTarget = null; revealMessage(page, r, target); }
       if (typeof leave !== 'function') return;
       // left before it was ready (27 Dec 2026): its timers and listeners stop now. They went on until the app was closed: Help
       // put its Tickets button on every page after a turn of the screen, and unseen pages kept asking the server
       if (r.alive()) cur.leave = leave; else leave(true);
     }
-    catch (e) { if (r.alive() && e.status !== 401) { console.error(e); page.innerHTML = failHtml(def.label.toLowerCase(), e); } }
+    catch (e) { if (r.alive() && e.status !== 401) { console.error(e); clearWork(); page.innerHTML = failHtml(def.label.toLowerCase(), e); } }
     finally { loader.done(); }
   };
   if (early) return draw();
@@ -496,10 +714,11 @@ function remember(r) {
   keep(A).set('last', [it, ...(keep(A).get('last')?.v || []).filter(x => !same(x))].slice(0, 8));
 }
 const noAgentHtml = () => {
-  const m = A.me || {}, first = String(m.name || m.username || '').split(/\s+/)[0], hi = first ? first + ', n' : 'N';
-  const note = `<p class="no-agent-note">${m.canMake ? 'Or ask an admin to share one with you. Usage and Code work without an agent.' : 'Usage and Code work without an agent'}</p>`;
-  return `<div class="no-agent">${empty(m.canMake ? 'Create your agent' : 'No agent is shared with you yet', esc(hi + 'obody has shared an agent with you yet. ' + (m.canMake ? 'Make your own: give it a name and pick a model. It takes a minute.' : 'Ask an admin to share one. This page updates by itself.')), 'sparkle', null,
-    (m.canMake ? `<a class="btn btn-dark" href="${A.href('agents', 'profiles', 'new')}">${icon('plus')}<span>Create Your Agent</span></a>` : '') + note)}</div>`;
+  const make = A.me?.canMake;
+  const links = [A.can('code/build') && `<a href="${A.href('code', 'build')}">Open Code</a>`, A.can('system/usage') && `<a href="${A.href('system', 'usage')}">View usage</a>`].filter(Boolean);
+  const note = links.length ? `<p class="no-agent-note">${links.join(' · ')}</p>` : '';
+  return `<div class="no-agent">${empty('No agent yet', make ? 'Choose a name and model, or ask an admin to share an agent.' : 'Ask an admin to share an agent. This page refreshes automatically.', 'sparkle', null,
+    (make ? `<a class="btn btn-dark" href="${A.href('agents', 'profiles', 'new')}">${icon('plus')}<span>Create agent</span></a>` : '') + note)}</div>`;
 };
 const failHtml = failBox;
 A.fail = failHtml;
@@ -507,10 +726,85 @@ A.wire = el => { wireSort(el); };
 addEventListener('hashchange', render);
 A.redraw = render;
 document.addEventListener('click', e => {
+  if (e.target.closest('[data-reload-page]')) { location.reload(); return; }
   if (e.target.closest('[data-retry]')) { render(); return; }
   const a = e.target.closest('a[href^="#/"]');
   if (a && $('.side.sheet')) closeSheets(false);
 });
+
+// 2 Jan: Ctrl Enter reached the composer under Changes. The shell knows which panels take space
+// and which cover the page. Watch only the shell and the open headers, never the transcript.
+function coverFocus() {
+  const layers = '.dialog,.cmd,.cx-scr,.cx-lb,.cn-full,.drawer,.pop', app = $('#app'), tabs = $('#tabs');
+  const last = new WeakMap(), from = new WeakMap(), ours = new Set();
+  let top, previous;
+  const owner = b => b?.closest?.(layers);
+  const remember = b => {
+    const area = owner(b) || app;
+    if (area !== app && !from.has(area)) from.set(area, previous);
+    last.set(area, b); previous = b;
+  };
+  document.addEventListener('focusin', e => remember(e.target));
+  const focus = b => { if (b?.isConnected && !b.closest('[inert]')) b.focus({ preventScroll: true }); };
+  const view = globalThis.visualViewport;
+  function fitDialog() {
+    if (!view || !top?.matches('.dialog')) return;
+    top.style.setProperty('--dialog-height', view.height + 'px');
+    top.style.setProperty('--dialog-top', view.offsetTop + 'px');
+  }
+  view?.addEventListener('resize', () => { fitDialog(); showField(); });
+  // The keyboard takes part of the dialog: the field being typed in stays above the buttons.
+  function showField() {
+    const field = document.activeElement;
+    if (top?.matches('.dialog') && top.contains(field) && field.matches('input,textarea,select')) field.scrollIntoView({ block: 'nearest' });
+  }
+  view?.addEventListener('scroll', fitDialog);
+  const change = new MutationObserver(sync), heads = new MutationObserver(sync);
+  function sync() {
+    const stack = [...document.body.children].filter(el => el.matches(layers) && !el.hidden);
+    const cover = el => el.matches('.cx-scr') ? !focused && !el.matches('.leaving') && (innerWidth < 1024 || el.matches('.cn-pfull,.is-big'))
+      : el.matches('.drawer') ? root.classList.contains('drawer-open') && innerWidth < 1280 : !el.matches('.pop:not(.as-sheet)');
+    placeNotice();
+    const before = top;
+    top = stack.findLast(cover);
+    if (top !== before) fitDialog();
+    const sideOpen = side.classList.contains('sheet') || root.classList.contains('menu-over');
+    // Beside a side panel the menu stays in reach, and in Chat its list too: only what the panel lies over is blocked. On a phone it is the whole screen
+    const beside = top?.matches('.cx-scr') && innerWidth > 640 && [$('.main'), ...(top.matches('.cn-panel,.is-big') ? [work] : [])];
+    const blocked = new Set(top ? [...(beside || [app]), tabs, ...stack.slice(0, stack.indexOf(top))] : sideOpen ? [$('.main'), work, tabs] : []);
+    for (const el of ours) if (!blocked.has(el)) { el.inert = false; ours.delete(el); }
+    for (const el of blocked) if (!el.inert) { el.inert = true; ours.add(el); }
+    heads.disconnect();
+    for (const el of stack) if (el.matches('.cx-scr')) {
+      heads.observe(el, { attributes: true, attributeFilter: ['class'] });
+      const head = el.querySelector('.cx-scr-h'); if (head) heads.observe(head, { childList: true });
+      if (el === top && !beside) { el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); }
+      else { el.removeAttribute('role'); el.removeAttribute('aria-modal'); }
+    }
+    if (app.hidden) { previous = null; last.delete(app); return; }
+    const active = document.activeElement;
+    if (before && before !== top && (!before.isConnected || !cover(before)) && (active === document.body || before.contains(active) || active.closest('[inert]'))) {
+      const back = from.get(before); from.delete(before);
+      focus(back?.isConnected ? back : back?.matches('[data-b=panel]') ? [...app.querySelectorAll('[data-b=panel]')].find(b => b.offsetWidth) : last.get(top || app));
+      if (!top && document.activeElement === document.body) focus(app.querySelector('.cx-comp textarea') || $('#page'));
+    }
+    if (top && !from.has(top)) from.set(top, previous);
+    const free = beside && app.contains(document.activeElement) && !document.activeElement.closest('[inert]');
+    if (top && !free && !top.contains(document.activeElement) && !document.activeElement.closest('.pop:not([inert]),#toasts')) {
+      focus(last.get(top));
+      if (!top.contains(document.activeElement)) focus(top.querySelector('.cx-scr-h [aria-selected=true], [data-p=x], [data-s=close], [autofocus]') || top.querySelector('button:enabled, a[href], input:enabled') || top);
+    } else if (!top && sideOpen && !side.contains(document.activeElement) && !document.activeElement.closest('.pop')) focus(menuButton.offsetWidth ? menuButton : side.querySelector('button:not(.brand,.fold-menu)'));
+    if (top !== before) showField();
+  }
+  change.observe(document.body, { childList: true });
+  for (const el of [root, side]) change.observe(el, { attributes: true, attributeFilter: ['class'] });
+  addEventListener('resize', sync);
+  document.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.key !== 'Escape' || !top?.matches('.cx-scr') || $('.pop:not([inert])')) return;
+    e.preventDefault(); e.stopPropagation(); top.querySelector('[data-p=x], [data-s=close]')?.click();
+  });
+}
+coverFocus();
 
 // ---------- the side panel: beside the page on wide screens, over it on narrow ones, a sheet from the bottom on phones ----------
 let drawer = null;
@@ -545,16 +839,24 @@ A.closeDrawer = () => {
 };
 
 // ---------- a yes-or-no question before something that cannot be undone; one-line and form prompts ----------
-A.confirm = ({ title, body = '', list = [], yes = 'Delete', no = 'Cancel', danger = true }) => new Promise(done => {
+A.confirm = ({ title, refreshTitle, body = '', list = [], yes = 'Delete', no = 'Cancel', danger = true }) => new Promise(done => {
   const scrim = document.createElement('div'); scrim.className = 'scrim top';
   const box = document.createElement('div'); box.className = 'dialog'; box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-label', title);
   box.innerHTML = `<h3>${esc(title)}</h3>${body ? `<p>${esc(body)}</p>` : ''}${list.length ? `<ul class="dialog-list">${list.map(([ic, t]) => `<li>${icon(ic)}<span>${esc(t)}</span></li>`).join('')}</ul>` : ''}<div class="dialog-acts"><button class="btn" type="button" data-no>${esc(no)}</button><button class="btn ${danger ? 'btn-danger' : 'btn-dark'}" type="button" data-yes>${esc(yes)}</button></div>`;
-  const end = v => { scrim.remove(); box.remove(); removeEventListener('keydown', key, true); done(v); };
+  const update = () => {
+    const next = refreshTitle();
+    if (next === title) return true;
+    if (!next) return end(true);
+    box.setAttribute('aria-label', next); box.querySelector('h3').textContent = title = next;
+    box.querySelector('[data-no]').focus({ preventScroll: true });
+  };
+  const timer = refreshTitle && setInterval(update, 300);
+  const end = v => { clearInterval(timer); scrim.remove(); box.remove(); removeEventListener('keydown', key, true); done(v); };
   const key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(false); } };
   addEventListener('keydown', key, true);
   scrim.addEventListener('click', () => end(false));
-  box.addEventListener('click', e => { if (e.target.closest('[data-yes]')) end(true); else if (e.target.closest('[data-no]')) end(false); });
-  document.body.append(scrim, box); box.querySelector('[data-no]').focus();
+  box.addEventListener('click', e => { if (e.target.closest('[data-yes]') && (!refreshTitle || update())) end(true); else if (e.target.closest('[data-no]')) end(false); });
+  document.body.append(scrim, box); box.querySelector('[data-no]').focus({ preventScroll: true }); // a long list stays at its start
 });
 // fields: [{ name, label, value, type: 'text'|'textarea'|'select'|'password'|'number', options: [[v, l]], required, hint }]
 A.form = ({ title, sub = '', fields, yes = 'Save', no = 'Cancel', wide }) => new Promise(done => {
@@ -583,7 +885,7 @@ const phone = () => matchMedia('(max-width: 640px)').matches;
 A.phone = phone;
 let openPop = null;
 function closeSheets(focus = true) {
-  if (openPop) { openPop.el.remove(); openPop.scrim?.remove(); openPop.btn?.setAttribute('aria-expanded', 'false'); if (focus) openPop.btn?.focus({ preventScroll: true }); openPop = null; }
+  if (openPop) { openPop.release?.(); openPop.el.remove(); openPop.scrim?.remove(); openPop.btn?.setAttribute('aria-expanded', 'false'); if (focus) openPop.btn?.focus({ preventScroll: true }); openPop = null; }
   const side = $('.side'); if (side.classList.contains('sheet')) { side.classList.remove('sheet'); $('.scrim.for-side')?.remove(); }
 }
 function popover(btn, items, o = {}) {
@@ -602,7 +904,7 @@ function popover(btn, items, o = {}) {
   if (o.search) {
     const f = el.querySelector('.pop-search input');
     f.addEventListener('input', () => { const q = f.value.trim().toLowerCase(); el.querySelectorAll('.pop-item').forEach(b => { b.hidden = !!q && !b.textContent.toLowerCase().includes(q); }); });
-    f.addEventListener('keydown', e => { if (e.key === 'ArrowDown') { e.preventDefault(); el.querySelector('.pop-item:not([hidden])')?.focus(); } if (e.key === 'Enter') { e.preventDefault(); el.querySelector('.pop-item:not([hidden])')?.click(); } });
+    f.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); el.querySelector('.pop-item:not([hidden],:disabled)')?.click(); } });
   }
   let scrim = null;
   if (phone()) { el.classList.add('as-sheet'); scrim = document.createElement('div'); scrim.className = 'scrim'; document.body.insertBefore(scrim, el); scrim.addEventListener('click', () => closeSheets()); }
@@ -612,17 +914,16 @@ function popover(btn, items, o = {}) {
     el.style.left = Math.min(Math.max(8, o.alignLeft ? r.left : r.right - w), innerWidth - w - 8) + 'px';
     const below = r.bottom + 4, h = el.offsetHeight;
     el.style.top = (below + h > innerHeight - 8 ? Math.max(8, r.top - h - 4) : below) + 'px';
+    if (o.beside && r.right + 8 + w <= innerWidth - 8) {
+      el.style.left = r.right + 8 + 'px';
+      el.style.top = Math.max(8, Math.min(r.top, innerHeight - h - 8)) + 'px';
+    }
   }
   btn.setAttribute('aria-expanded', 'true');
-  openPop = { el, scrim, btn };
+  openPop = { el, scrim, btn, release: menuKeys(el) };
   el.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { const it = items[+b.dataset.i]; closeSheets(); it.run && it.run(); } else if (e.target.closest('a')) closeSheets(false); });
-  el.addEventListener('keydown', e => {
-    const all = [...el.querySelectorAll('.pop-item:not([hidden])')], i = all.indexOf(document.activeElement);
-    if (!all.length) return;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus(); }
-  });
   if (o.search && !phone()) el.querySelector('.pop-search input').focus();
-  else (el.querySelector('[aria-selected="true"]') || el.querySelector('.pop-item'))?.focus({ preventScroll: true });
+  else (el.querySelector('[aria-selected="true"]:not(:disabled)') || el.querySelector('.pop-item:not(:disabled)'))?.focus({ preventScroll: true });
   return el;
 }
 // the small i after a headline opens how the page works: a short text at the button, a sheet on a phone
@@ -662,10 +963,10 @@ function openMenuSheet() {
   document.body.append(scrim); side.classList.add('sheet');
 }
 document.addEventListener('pointerdown', e => { if (openPop && !openPop.el.contains(e.target) && !openPop.btn.contains(e.target) && !openPop.scrim) closeSheets(false); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (openPop || cmd) { closeSheets(); closeCmd(); } else A.closeDrawer(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (openPop || cmd || side.classList.contains('sheet')) { closeSheets(); closeCmd(); } else if (root.classList.contains('chats-over')) { chatsButton.focus({ preventScroll: true }); endPeek(); } else if (root.classList.contains('menu-over')) toggleMenu(); else A.closeDrawer(); } });
 
 // More on the phone tab bar: every page, grouped like the menu, 44 px rows (board parts, phone)
-const PAGE_IC = { profiles: 'users', memory: 'journal', files: 'folder', schedules: 'calendar', webhooks: 'link', selfruns: 'refresh', n8n: 'bolt', kanban: 'today', channels: 'forward', kirimdev: 'phone', skills: 'sparkle', logins: 'key', mcp: 'link', plugins: 'archive', achievements: 'star', overview: 'server', running: 'users', updates: 'refresh', backups: 'archive', maintenance: 'settings', access: 'lock', console: 'terminal', people: 'applicants', usage: 'pulse', health: 'pulse', activity: 'journal', teams: 'users', logs: 'doc', keys: 'key', settings: 'settings' };
+const PAGE_IC = { profiles: 'users', memory: 'journal', files: 'folder', schedules: 'calendar', webhooks: 'link', selfruns: 'refresh', flows: 'bolt', kanban: 'today', channels: 'forward', kirimdev: 'phone', skills: 'sparkle', logins: 'key', mcp: 'link', plugins: 'archive', achievements: 'star', overview: 'server', running: 'users', updates: 'refresh', backups: 'archive', maintenance: 'settings', access: 'lock', console: 'terminal', people: 'applicants', usage: 'pulse', health: 'pulse', activity: 'journal', teams: 'users', logs: 'doc', keys: 'key', settings: 'settings' };
 A.pageIcon = (sec, page) => PAGE_IC[page] || ALL_SECS.find(s => s.id === sec)?.ic || 'doc';
 // round 7 (board "R7 Phone Menu"): More is the one way into the menu on a phone; the menu button left the top bar. The sheet
 // lists the sections; the one you are in is open with your page ticked, and tapping another opens its pages in place
@@ -688,12 +989,12 @@ function openMore() {
   }
   html += `<div class="pop-sep"></div>${row('#/help', 'note', 'Help', '', !!(r && r.sec.id === 'help'))}`;
   if (A.install) html += `<button class="pop-item ms-row" type="button" data-act="install">${icon('plus')}<span>Add to Home Screen</span></button>`;
-  html += `<button class="pop-item ms-row ms-me" type="button" data-act="account">${$('#me-av')?.outerHTML.replace(' id="me-av"', '') || ''}<span>${esc($('#me-name')?.textContent || 'Your account')}</span>${icon('more', 'pop-chev')}</button>`;
-  el.innerHTML = `<button class="search ms-find" type="button" data-act="search">${icon('search')}<span>Search</span></button><div class="ms-scroll">${html}</div>`;
+  html += `<button class="pop-item ms-row ms-me" type="button" data-act="account"${framed ? '' : ' disabled'}>${$('#me-av')?.outerHTML.replace(' id="me-av"', '') || ''}<span>${esc($('#me-name')?.textContent || 'Your account')}</span>${icon('more', 'pop-chev')}</button>`;
+  el.innerHTML = `<button class="search ms-find" type="button" data-act="search"${framed ? '' : ' disabled'}>${icon('search')}<span>Search</span></button><div class="ms-scroll">${html}</div>`;
   const scrim = document.createElement('div'); scrim.className = 'scrim'; scrim.addEventListener('click', () => closeSheets());
   document.body.append(scrim, el);
   btn.setAttribute('aria-expanded', 'true');
-  openPop = { el, scrim, btn };
+  openPop = { el, scrim, btn, release: menuKeys(el) };
   el.addEventListener('click', e => {
     const head = e.target.closest('.ms-head');
     if (head) {
@@ -717,11 +1018,11 @@ const cur_r = () => cur.r;
 $('#menu-btn').addEventListener('click', openMenuSheet);
 
 // keys: Ctrl K search, Ctrl B folds the menu to a rail, Ctrl 1 to 9 opens a section, Ctrl / lists them (board Search and Commands)
-const SHORTCUTS = [['Search and commands', 'Ctrl K'], ['Fold the menu', 'Ctrl B'], ['Open a section', 'Ctrl 1 to 9'], ['Send', 'Enter'], ['New line', 'Shift Enter'], ['Close or stop', 'Esc'], ['Slash commands', '/'], ['This list', 'Ctrl /']];
+const SHORTCUTS = [['Search and commands', 'Ctrl K'], ['Fold the menu', 'Ctrl B'], ['Fold chats', 'Ctrl Alt B'], ['Focus', 'Ctrl Shift .'], ['Open a section', 'Ctrl 1 to 9'], ['Send', 'Enter'], ['New line', 'Shift Enter'], ['Close or stop', 'Esc'], ['Slash commands', '/'], ['This list', 'Ctrl /']];
 // what only works in Code, listed below the rest while you are there
-const CODE_KEYS = [['New chat', 'Alt N'], ['Go to the message box', 'Ctrl L'], ['Name a file', '@'], ['Earlier messages', 'Up Down'], ['Change when Code asks', 'Shift Tab'], ['Open a tab of the side panel', 'Alt 1 to 5'], ['Search in the files', 'Ctrl Shift F'], ['Show or hide the terminal', 'Ctrl `'], ['Save the open file', 'Ctrl S'], ['Find in the open file', 'Ctrl F'], ['Go to a line', 'Ctrl G']];
+const CODE_KEYS = [['New chat', 'Alt N'], ['Send and new', 'Ctrl Shift Enter'], ['Go to the message box', 'Ctrl L'], ['Name a file', '@'], ['Earlier messages', 'Up Down'], ['Go to the next decision', 'Alt J'], ['Usage of this chat', 'Alt U'], ['Open a tab of the side panel', 'Alt 1 to 5'], ['Search in the files', 'Ctrl Shift F'], ['Show or hide the terminal', 'Ctrl `'], ['Save the open file', 'Ctrl S'], ['Find in the open file', 'Ctrl F'], ['Go to a line', 'Ctrl G']];
 A.shortcuts = () => {
-  const row = ([l, k]) => `<div><span>${esc(l)}</span><kbd>${esc(k)}</kbd></div>`;
+  const row = ([l, k]) => `<div><span>${esc(l)}</span><kbd>${esc(keyNames(k))}</kbd></div>`;
   const scrim = document.createElement('div'); scrim.className = 'scrim top';
   const box = document.createElement('div'); box.className = 'dialog'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Keyboard shortcuts');
   box.innerHTML = `<div class="dialog-top"><h3>Keyboard shortcuts</h3><button class="icbtn" type="button" data-no aria-label="Close">${icon('x')}</button></div><div class="keylist">${SHORTCUTS.map(row).join('')}${cur.r?.key === 'code/build' ? `<h4>In Code</h4>${CODE_KEYS.map(row).join('')}` : ''}</div>`;
@@ -731,12 +1032,13 @@ A.shortcuts = () => {
   box.addEventListener('click', e => { if (e.target.closest('[data-no]')) end(); });
   document.body.append(scrim, box); box.querySelector('[data-no]').focus();
 };
-const setRail = on => { document.documentElement.classList.toggle('rail', on); try { localStorage.setItem('aq3-rail', on ? '1' : ''); } catch (e) { /* private mode */ } };
-try { if (localStorage.getItem('aq3-rail')) document.documentElement.classList.add('rail'); } catch (e) { /* private mode */ }
 document.addEventListener('keydown', e => {
-  if (!(e.ctrlKey || e.metaKey) || e.altKey || !A.me) return;
+  if (!(e.ctrlKey || e.metaKey) || !A.me) return;
+  if (!phone() && e.altKey && e.code === 'KeyB') { e.preventDefault(); if (focused) toggleFocus(false); toggleChats(); return; }
+  if (e.altKey) return;
   if (e.key === '/') { e.preventDefault(); A.shortcuts(); }
-  else if (e.key.toLowerCase() === 'b' && !e.shiftKey) { e.preventDefault(); setRail(!document.documentElement.classList.contains('rail')); }
+  else if (!phone() && e.code === 'Period' && e.shiftKey) { e.preventDefault(); toggleFocus(); }
+  else if (!phone() && e.key.toLowerCase() === 'b' && !e.shiftKey) { e.preventDefault(); if (focused) toggleFocus(false); toggleMenu(); }
   else if (/^[1-9]$/.test(e.key)) { const s = A.sections()[+e.key - 1]; if (s) { e.preventDefault(); A.go(s.pages ? A.href(s.id, s.pages[0].id) : A.href(s.id)); } }
 });
 
@@ -750,18 +1052,44 @@ $('#brand').addEventListener('click', e => A.popover(e.currentTarget, [
 // Before you type it lists what needs you, what you opened last, this page's own buttons and the commands. The places it looks
 // in, and who may find what, are in pages/chat-search.js. What stops or signs out (Restart agents) always stands last and is
 // never chosen for you, so Enter alone cannot start it (boards "Search" and "One Search", 23 Dec 2026).
+// Match rendered messages only. Keep the query out of URLs, saved history and chat drafts.
+// If the message has been removed or falls outside the loaded window, leave the chat open.
+let signingOut = false;
+function revealMessage(page, r, { viewer, href, q, index }) {
+  if (viewer !== A.me || location.hash !== href) return;
+  if (r.around && Number.isInteger(index)) return r.around(index);
+  const words = (q.toLowerCase().match(/"[^"]+"|[^"\s]+/g) || []).map(w => w.replace(/^"|"$/g, ''));
+  const observer = new MutationObserver(look), timer = setTimeout(stop, 6000);
+  let found;
+  function stop() { clearTimeout(timer); observer.disconnect(); }
+  function look() {
+    if (!r.alive() || viewer !== A.me || found && document.activeElement !== found && document.activeElement !== document.body) return stop();
+    if (found?.isConnected) return;
+    const rows = [...page.querySelectorAll('.cx-host .cx-u, .cx-host .cx-a')];
+    const hit = el => words.every(w => el.textContent.toLowerCase().replace(/\s+/g, ' ').includes(w));
+    const row = rows.find(el => Number(el.dataset.u ?? el.dataset.ai) === index && hit(el)) || rows.reverse().find(hit);
+    if (!row) return;
+    found = row;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!r.alive() || viewer !== A.me || !row.isConnected || row.closest('[inert]')) return;
+      row.tabIndex = -1; row.focus({ preventScroll: true }); row.scrollIntoView({ block: 'center' }); row.classList.add('message-found');
+      setTimeout(() => row.classList.remove('message-found'), 4000);
+    }));
+  }
+  observer.observe(page, { subtree: true, childList: true }); look();
+}
 let cmd = null;
-function closeCmd() { if (cmd) { cmd.box.remove(); cmd.scrim.remove(); cmd = null; } }
+function closeCmd() { if (cmd) { cmd.cancel?.(); cmd.box.remove(); cmd.scrim.remove(); cmd.opener?.focus({ preventScroll: true }); cmd = null; } }
 A.searchSources = []; // pages may add more: fn(q) => Promise<[{ g, label, ic, run }]>
 A.commands = []; // pages may add commands shown before you type: { label, ic, run } (Chat adds Use my browser)
-function openCmd() {
-  if (!A.me) return;
+function openCmd(initial) {
+  if (!A.me || !framed || signingOut) return;
   closeSheets(); closeCmd();
   const ph = phone(), scrim = document.createElement('div'); scrim.className = 'scrim'; scrim.addEventListener('click', closeCmd);
   const box = document.createElement('div'); box.className = 'cmd'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Search');
-  box.innerHTML = `${icon('search', 'lead')}<input type="text" placeholder="${ph ? 'Search aqeelOS' : 'Search pages, chats, schedules, people and settings'}" aria-label="Search" autocomplete="off"><kbd class="cmd-esc">Esc</kbd><button class="cmd-cancel" type="button">Cancel</button><div class="cmd-list" role="listbox"></div><div class="cmd-foot" aria-hidden="true"><span><kbd>Up Down</kbd> to move</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span></div>`;
+  box.innerHTML = `${icon('search', 'lead')}<input type="text" maxlength="160" placeholder="${ph ? 'Search aqeelOS' : 'Search pages, chats, projects and more'}" aria-label="Search" role="combobox" aria-controls="cmd-results" aria-autocomplete="list" aria-expanded="true" autocomplete="off"><kbd class="cmd-esc">Esc</kbd><button class="cmd-cancel" type="button">Cancel</button><div class="cmd-list" id="cmd-results" role="listbox" aria-label="Search results"></div><div class="cmd-foot" aria-hidden="true"><span><kbd>Up Down</kbd> to move</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span></div>`;
   document.body.append(scrim, box);
-  const me = cmd = { box, scrim }, input = box.querySelector('input'), list = box.querySelector('.cmd-list');
+  const me = cmd = { box, scrim, opener: document.activeElement }, input = box.querySelector('input'), list = box.querySelector('.cmd-list');
   box.querySelector('.cmd-cancel').addEventListener('click', closeCmd);
   const adm = A.isAdmin(), dark = document.documentElement.classList.contains('dark');
   // last: it stops something for everyone or signs you out, so it is never the chosen row, and stands under every other result
@@ -773,7 +1101,7 @@ function openCmd() {
     ...(A.can('models') ? [{ g: 'Commands', label: 'Switch model', ic: 'cpu', run: () => A.go('#/models') }] : []),
     { g: 'Commands', label: 'Your profile', ic: 'applicants', run: () => A.openProfile && A.openProfile() },
     // a phone has no keyboard shortcuts to show
-    ...(A.phone() ? [] : [{ g: 'Commands', label: 'Keyboard shortcuts', ic: 'key', kbd: 'Ctrl /', run: () => A.shortcuts() }]),
+    ...(A.phone() ? [] : [{ g: 'Commands', label: 'Keyboard shortcuts', ic: 'key', kbd: keyNames('Ctrl /'), run: () => A.shortcuts() }, { g: 'Commands', label: focused ? 'Exit Focus' : 'Focus', ic: 'panel', kbd: keyNames('Ctrl Shift .'), run: () => toggleFocus() }]),
     ...A.commands.map(c => ({ g: 'Commands', ...c })),
     ...(A.install ? [{ g: 'Commands', label: 'Add aqeelOS to this device', ic: 'plus', run: () => A.install() }] : []),
     { g: 'Commands', label: 'Sign out', ic: 'logout', last: 1, run: signOut },
@@ -789,27 +1117,34 @@ function openCmd() {
   ];
   // this page's own buttons, from its bar: the same button is pressed, wherever the bar put it
   const bar = [...document.querySelectorAll('#bar-extra > button, #bar-extra > a')].filter(b => !b.disabled && !b.matches('[aria-haspopup], .search')).map(b => ({ g: 'On this page', label: (b.getAttribute('aria-label') || b.title || b.textContent || '').trim().replace(/\s+/g, ' '), av: b.querySelector('.ic')?.outerHTML || icon('right'), run: () => b.click() })).filter(b => b.label && !COMMANDS.some(c => c.label.toLowerCase() === b.label.toLowerCase()));
-  let S = null, start = { needs: [], opened: [] }, places = [], extra = [], failed = false, waiting = 0, tk = 0, shown = [], act = null, moved = false;
-  const idOf = x => x.g + '|' + x.label + '|' + (x.href || '');
+  let S = null, start = { needs: [], opened: [] }, notes = [], places = [], extra = [], failed = false, waiting = 0, tk = 0, shown = [], act = null, moved = false;
+  const idOf = x => x.g + '|' + x.label + '|' + (x.href || '') + '|' + (x.index ?? x.snippet ?? '');
   const markQ = (t, q) => (S && q ? S.mark(t, q) : esc(t));
   const line = (x, q) => (x.sub != null
-    ? `${x.lead || ''}<span class="two"><span>${markQ(x.label, q)}</span>${x.sub ? `<small>${markQ(x.sub, q)}</small>` : ''}</span>${x.end || ''}${x.date ? `<small class="num">${esc(x.date)}</small>` : ''}`
+    ? `${x.lead || ''}<span class="two"><span>${markQ(x.label, q)}</span>${x.sub ? `<small>${markQ(x.sub, q)}</small>` : ''}${x.snippet ? `<small class="cmd-snippet" data-raw>${markQ(x.snippet, q)}</small>` : ''}</span>${x.end || ''}${x.date ? `<small class="num">${esc(x.date)}</small>` : ''}`
     : `${x.av || icon(x.ic || 'doc')}<span class="cmd-l">${markQ(x.label, q)}</span>${x.note ? `<small>${esc(x.note)}</small>` : ''}`);
   const draw = () => {
     if (cmd !== me) return;
+    const back = list.contains(document.activeElement), previous = moved ? shown.findIndex(x => idOf(x) === act) : -1;
     const raw = input.value.trim(), q = raw.toLowerCase(), has = x => q.split(/\s+/).every(w => x.label.toLowerCase().includes(w));
     shown = (q ? [...base.filter(has), ...places, ...extra, ...COMMANDS.filter(c => c.last && has(c))] : [...start.needs, ...start.opened, ...bar, ...COMMANDS]).slice(0, 70);
     // Enter opens the first row until you move with the arrows, and never a "last" one by itself
     let at = moved ? shown.findIndex(x => idOf(x) === act) : -1;
+    if (at < 0 && previous >= 0 && !shown[previous]?.last && shown[previous]) at = previous;
     if (at < 0) at = shown.findIndex(x => !x.last);
     act = at < 0 ? null : idOf(shown[at]);
     let g = '';
+    const warnings = notes.map(note => `<p class="cmd-warn" role="status">${esc(note)}</p>`).join('');
     const busy = q && waiting > 0 ? '<p class="cmd-busy" role="status">Searching</p>' : q && failed ? '<p class="cmd-busy">Some places did not answer, so a result may be missing</p>' : '';
-    list.innerHTML = shown.length ? shown.map((x, i) => (x.g !== g ? `<div class="cmd-group">${esc((g = x.g))}</div>` : '') + `<button class="pop-item${x.sub != null ? ' cmd-hit' : ''}${i === at ? ' act' : ''}" type="button" role="option" data-i="${i}" aria-selected="${i === at}">${line(x, q)}${i === at ? '<kbd class="cmd-enter">Enter</kbd>' : x.kbd ? `<kbd class="cmd-enter">${esc(x.kbd)}</kbd>` : ''}</button>`).join('') + busy
-      : busy && waiting ? busy : `<div class="cmd-empty">${empty(`Nothing matches ${esc(raw)}`, 'Try fewer letters, or a page, an agent or words from a chat. Help can also look for you.', 'search', null, `<button class="btn btn-dark" type="button" data-help>${icon('note')}<span>Ask Help About This</span></button>`)}${failed ? busy : ''}</div>`;
+    list.innerHTML = warnings + (shown.length ? shown.map((x, i) => (x.g !== g ? `<div class="cmd-group">${esc((g = x.g))}</div>` : '') + `<button class="pop-item${x.sub != null ? ' cmd-hit' : ''}${i === at ? ' act' : ''}" type="button" role="option" id="cmd-result-${i}" tabindex="-1" data-i="${i}" aria-selected="${i === at}">${line(x, q)}${i === at ? '<kbd class="cmd-enter">Enter</kbd>' : x.kbd ? `<kbd class="cmd-enter">${esc(x.kbd)}</kbd>` : ''}</button>`).join('') + busy
+      : busy && waiting ? busy : `<div class="cmd-empty">${empty(`Nothing matches ${esc(raw)}`, 'Try fewer letters, or a page, an agent or words from a chat. Help can also look for you.', 'search', null, `<button class="btn btn-dark" type="button" data-help>${icon('note')}<span>Ask Help About This</span></button>`)} ${failed ? busy : ''}</div>`);
+    if (at < 0) input.removeAttribute('aria-activedescendant');
+    else input.setAttribute('aria-activedescendant', 'cmd-result-' + at);
+    if (back) input.focus({ preventScroll: true });
     list.querySelector('.act')?.scrollIntoView({ block: 'nearest' });
   };
-  const ready = searchPlaces().then(async m => {
+  const loaded = searchPlaces();
+  loaded.then(async m => {
     S = { ...m.searcher(A), mark: m.mark };
     if (cmd !== me) return;
     start.needs = S.needs().map(x => ({ g: 'Needs you', ...x })); draw();
@@ -824,28 +1159,42 @@ function openCmd() {
     if (!input.value.trim()) draw();
   });
   const look = async (q, t) => {
-    await ready.catch(() => {}); if (!S || t !== tk || cmd !== me) return;
-    const got = [], add = () => { places = S.order.flatMap(g => got.filter(x => x.g === g).flatMap(x => x.hits).slice(0, 8).map(x => ({ g, ...x }))); };
-    const jobs = [...S.find(q).map(p => p.then(x => { got.push(x); if (x.failed) failed = true; })), ...(q.length < 3 ? [] : A.searchSources.map(f => f(q).then(l => { extra = extra.concat(l); }, () => {})))];
-    waiting = jobs.length; if (t === tk) draw();
-    jobs.forEach(p => p.then(() => { if (t !== tk || cmd !== me) return; waiting--; add(); draw(); }));
+    await loaded.catch(() => {}); if (!S || t !== tk || cmd !== me) return;
+    const got = [], active = () => t === tk && cmd === me;
+    const add = () => {
+      const rows = g => got.filter(x => x.g === g).flatMap(x => x.hits);
+      places = S.order.flatMap(g => rows(g).filter(x => !x.snippet).slice(0, 8).map(x => ({ g, ...x })));
+      places.push(...['Chats', 'Code'].flatMap(g => rows(g).filter(x => x.snippet).map(x => ({ g: 'Messages', ...x }))).sort((a, b) => b.at - a.at));
+      notes = got.flatMap(x => x.notes || []);
+    };
+    const jobs = [...S.find(q, controller.signal).map(p => p.then(x => { if (active()) { got.push(x); if (x.failed) failed = true; } })),
+      ...(q.length < 3 ? [] : A.searchSources.map(f => f(q).then(l => { if (active()) extra = extra.concat(l); }, () => {})))];
+    waiting = jobs.length; if (active()) draw();
+    jobs.forEach(p => p.then(() => { if (!active()) return; waiting--; add(); draw(); }));
   };
-  let typing = 0;
+  let typing = 0, controller;
+  me.cancel = () => { clearTimeout(typing); controller?.abort(); };
   input.addEventListener('input', () => {
-    const q = input.value.trim(), t = ++tk; clearTimeout(typing);
+    const q = input.value.trim(), t = ++tk; me.cancel(); controller = new AbortController(); notes = [];
     act = null; moved = false; places = []; extra = []; failed = false; waiting = q.length > 1 ? 1 : 0; draw();
     if (waiting) typing = setTimeout(() => look(q, t), 200);
   });
-  const run = x => { closeCmd(); x.href ? A.go(x.href) : x.run(); };
+  const run = x => {
+    const q = input.value.trim(); closeCmd();
+    if (x.snippet) A.messageTarget = { viewer: A.me, href: x.href, q, index: x.index };
+    x.href ? A.go(x.href) : x.run();
+  };
   input.addEventListener('keydown', e => {
+    if (moved && shown.length && ['Home', 'End'].includes(e.key)) { e.preventDefault(); act = idOf(shown.at(e.key === 'Home' ? 0 : -1)); draw(); }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!shown.length) return; const i = shown.findIndex(x => idOf(x) === act), d = e.key === 'ArrowDown' ? 1 : -1; act = idOf(shown[i < 0 ? (d > 0 ? 0 : shown.length - 1) : (i + d + shown.length) % shown.length]); moved = true; draw(); }
-    if (e.key === 'Enter' && !e.isComposing) { const x = shown.find(y => idOf(y) === act); if (x) run(x); else list.querySelector('[data-help]')?.click(); }
+    if (takeEnter(e)) { const x = shown.find(y => idOf(y) === act); if (x) run(x); else list.querySelector('[data-help]')?.click(); }
   });
   list.addEventListener('click', e => {
     const b = e.target.closest('[data-i]'); if (b) return run(shown[+b.dataset.i]);
     if (e.target.closest('[data-help]')) { const q = input.value.trim(); closeCmd(); askHelp(q); }
   });
   draw(); input.focus();
+  if (typeof initial === 'string' && initial.trim()) { input.value = initial.trim().slice(0, input.maxLength); input.dispatchEvent(new Event('input')); }
 }
 // Help opens with the question already written, not sent: you read it first
 function askHelp(q) {
@@ -858,37 +1207,103 @@ document.querySelector('[data-cmd]').addEventListener('click', openCmd);
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); cmd ? closeCmd() : openCmd(); } });
 
 // ---------- toasts ----------
-// A.toast(text, tone, action): tone 'neg' for a failure; action { label, run } adds one button (Undo, Open, Try Again)
+// A single notice takes its own line above the conversation or the open work area.
+// The slot moves with the surface so closing Changes cannot leave it on top of Send.
+const notices = $('#toasts');
+function placeNotice() {
+  const modal = [...document.querySelectorAll('body > .dialog,body > .cn-full,body > .cx-lb,body > .cmd')].at(-1);
+  const slot = !notices.firstElementChild ? null : modal ? modal.querySelector('.dialog-acts,.cn-fb') :
+    root.classList.contains('drawer-open') ? $('.drawer-body') : (!focused && $('.cx-scr:not(.leaving) .cx-scr-in > :is(.cx-scr-v,.cn-panes)')) ||
+    (root.classList.contains('cx-on') && $('#page'));
+  const parent = slot?.parentNode || document.body;
+  if (notices.parentNode !== parent) parent.insertBefore(notices, slot || null);
+}
+// A.toast(text, tone, action): tone 'neg' for a failure; action { label, run, stay } adds one button (Undo, Open, Try Again), stay in ms for news you did not wait for
 A.toast = (text, tone, action) => {
   const t = document.createElement('div'); t.className = 'toast' + (tone === 'neg' ? ' bad' : ''); t.setAttribute('role', tone === 'neg' ? 'alert' : 'status');
   t.innerHTML = icon(tone === 'neg' ? 'warn' : 'check') + `<span>${esc(text)}</span>` + (action ? `<button class="toast-act" type="button">${esc(action.label)}</button>` : '');
-  const bye = () => { if (window.aqDesktop) return t.remove(); t.classList.add('out'); setTimeout(() => t.remove(), 250); };
+  const back = document.activeElement;
+  const bye = () => {
+    if (t.contains(document.activeElement) && back?.isConnected) back.focus({ preventScroll: true });
+    if (window.aqDesktop) return t.remove(); t.classList.add('out'); setTimeout(() => t.remove(), 250);
+  };
   if (action) t.querySelector('.toast-act').addEventListener('click', () => { bye(); action.run && action.run(); });
-  $('#toasts').append(t);
-  let left = action ? 6000 : tone === 'neg' ? 5200 : 4000, t0 = Date.now(), tm = setTimeout(bye, left);
-  t.addEventListener('pointerenter', () => { clearTimeout(tm); left -= Date.now() - t0; });
-  t.addEventListener('pointerleave', () => { t0 = Date.now(); tm = setTimeout(bye, Math.max(1500, left)); });
+  const was = notices.contains(document.activeElement);
+  notices.replaceChildren(t); placeNotice();
+  if (was) (t.querySelector('button') || $('#page')).focus({ preventScroll: true });
+  let left = action ? action.stay || 6000 : tone === 'neg' ? 5200 : 4000, t0 = Date.now(), tm = setTimeout(bye, left);
+  const pause = () => { if (tm) { clearTimeout(tm); tm = 0; left -= Date.now() - t0; } };
+  const resume = () => { if (!tm && !t.matches(':hover,:focus-within')) { t0 = Date.now(); tm = setTimeout(bye, Math.max(1500, left)); } };
+  for (const k of ['pointerenter', 'focusin']) t.addEventListener(k, pause);
+  for (const k of ['pointerleave', 'focusout']) t.addEventListener(k, resume);
   return t;
 };
 // run a change with its button busy, a toast on the way out, and the error said plainly
 A.act = async (btn, fn, done) => {
+  const hadFocus = btn === document.activeElement;
   if (btn) { btn.disabled = true; btn.classList.add('busy'); }
   try { const v = await fn(); if (done) A.toast(done); return v; }
   catch (e) { if (e.status !== 401) A.toast(e.message || 'That did not work', 'neg'); return undefined; }
-  finally { if (btn && btn.isConnected) { btn.disabled = false; btn.classList.remove('busy'); } }
+  finally { if (btn && btn.isConnected) { btn.disabled = false; btn.classList.remove('busy'); if (hadFocus && document.activeElement === document.body) btn.focus({ preventScroll: true }); } }
 };
 
 // ---------- sign-in (the screens are in signin.js) ----------
 function showApp(on) {
-  if (!on) { opening = false; A.counts = {}; try { sessionStorage.removeItem('aq3-counts'); } catch (e) { /* private mode */ } }
+  if (!on) {
+    ++cur.n; A._chatHop = false; cur.r = null;
+    try { cur.leave?.(); } catch (e) { /* already closed */ } cur.leave = null;
+    A.chatRows = A.codeRows = null;
+    A._afterClear?.(); A._afterClear = null; clearWork(); working.clear();
+    $('#page').replaceChildren(); $('#nav').replaceChildren(); $('#crumb').replaceChildren(); $('#bar-extra').replaceChildren();
+    clearReservation(); toggleFocus(false); delete chatsButton.dataset.count; A.closeDrawer();
+    notices.replaceChildren(); closeSheets(false); closeCmd(); opening = false; A.counts = {}; try { sessionStorage.removeItem('aq3-counts'); } catch (e) { /* private mode */ }
+  }
   $('#app').hidden = !on; $('#tabs').hidden = !on; $('#signin').hidden = on;
 }
-function signedOut() { if (!A.me) return; forget(); A.me = null; A.setAgent?.(''); showApp(false); drawSignin(); }
-async function signOut() { try { await A.api('/auth/logout', { method: 'POST' }); } catch (e) { /* signed out anyway */ } forget(); A.me = null; A.setAgent?.(''); showApp(false); drawSignin(); }
+function signedOut() { if (A.me) A.session.expired(); }
+let requests = new AbortController();
+function hideSession(explicit) {
+  explicit = explicit && A.me;
+  $('#app').hidden = $('#tabs').hidden = true;
+  requests.abort(); requests = new AbortController(); jobsRead = null;
+  clearAttention(); A.me = null; A.setAgent?.(''); pageLeave(); A.warm.clear(); showApp(false);
+  A.disconnectCode?.(); A.clearCodeMemory?.(); A.clearChatMemory?.();
+  A.clearCodeMemory = A.clearChatMemory = A.messageTarget = null;
+  A.ids = {}; A.agents = []; A.profiles = [];
+  $('#me-name').textContent = ''; $('#me-av').replaceChildren();
+  document.querySelectorAll('.page-hold,.page-snap,.toast').forEach(x => x.remove());
+  document.querySelectorAll('body > .scrim.top').forEach(x => x.click());
+  forget(explicit); noAgent();
+}
+function signingCover(all, failed, retry, login) {
+  const box = $('#signin'); box.hidden = false; loader.done();
+  const title = all ? (failed ? 'Could not sign out everywhere' : 'Signing out everywhere…') : (failed ? 'Sign-out incomplete' : 'Signing out…');
+  box.innerHTML = `<section class="signin-card"><div class="si-brand"><span class="brand-mark">${mark()}</span>${esc(NAME)}</div><div class="si-head" role="status"><h1>${title}</h1>${failed ? '<p>You are still signed in on this browser. Connect to the internet to finish signing out.</p>' : ''}</div>${failed ? '<button class="btn btn-dark" data-again>Retry</button><button class="txtbtn" data-login>Sign in again</button>' : ''}</section>`;
+  if (failed) { box.querySelector('[data-again]').onclick = retry; box.querySelector('[data-login]').onclick = login; }
+}
+A.session = browserSession({ release: () => A.releaseUploads?.(), hide: hideSession, waiting: signingCover, signin: drawSignin });
+
+function clearAttention() {
+  signingOut = true; A.messageTarget = null; A.clearAttention?.(); A.setCount('chat', 0, true); A.setCount('code', 0, true);
+  A.closeDrawer(); document.querySelector('.drawer-body')?.replaceChildren();
+  $('#bar-tools').replaceChildren(); pageTitle = NAME; document.title = NAME;
+}
+A.confirmSignOut = async (all = false) => {
+  const viewer = A.me;
+  const refreshTitle = () => {
+    const n = unsent(viewer.id, viewer.username);
+    return n ? `Sign out${all ? ' everywhere' : ''} and delete ${n} draft${n === 1 ? '' : 's'}?` : all ? 'Sign out everywhere?' : '';
+  };
+  const title = refreshTitle();
+  if (title && !await A.confirm({ title, refreshTitle, body: 'Work you already sent goes on.', yes: all ? 'Sign out everywhere' : 'Sign out', no: 'Stay' })) return false;
+  return viewer === A.me && A.session.current(viewer.id);
+};
+async function signOut() {
+  if (await A.confirmSignOut()) return A.session.signOut('/auth/logout');
+}
 A.signOut = signOut;
 async function signOutAll() {
-  if (!await A.confirm({ title: 'Sign out everywhere?', body: 'Every browser and phone signed in as you is signed out, this one too', yes: 'Sign Out Everywhere', no: 'Cancel', danger: false })) return;
-  await fetch('/auth/logout-all', { method: 'POST', headers: { 'x-hui': '1' } }).catch(() => {}); forget(); A.me = null; A.setAgent?.(''); showApp(false); drawSignin();
+  if (await A.confirmSignOut(true)) return A.session.signOut('/auth/logout-all');
 }
 A.signOutAll = signOutAll; A.restartAll = () => restartAll();
 // restart every agent (old core.js restartGateway): the engine is shared, so all of them stop for about 25 seconds
@@ -902,17 +1317,18 @@ async function restartAll() {
 }
 let SI = null;
 async function drawSignin() {
+  const stamp = A.session.generation;
   try {
     const { signinScreens } = await import('./signin.js');
-    if (A.me) return;
-    SI ||= signinScreens(A, $('#signin'), () => start(), () => loader.done());
+    if (A.me || stamp !== A.session.generation) return;
+    SI ||= signinScreens(A, $('#signin'), () => { A.session.authenticated(); return start(); }, () => loader.done());
   } catch (e) { $('#signin').innerHTML = failHtml('sign-in', e); loader.done(); return; }
   const S = SI, h = location.hash;
   const inv = /^#\/?invite\/([^/?]+)/.exec(h), rs = /^#\/?reset\/([^/?]+)/.exec(h);
   if (inv) return S.invite(decodeURIComponent(inv[1]));
   if (rs) return S.reset(decodeURIComponent(rs[1]));
   S.password();
-  fetch('/auth/setup', { cache: 'no-store' }).then(r => r.json()).then(d => { if (d.needed && !A.me) S.setup(); }).catch(() => {});
+  fetch('/auth/setup', { cache: 'no-store' }).then(r => r.json()).then(d => { if (d.needed && !A.me && stamp === A.session.generation) S.setup(); }).catch(() => {});
 }
 // ---------- start: who is signed in, the agents and their faces, then the page ----------
 let framed = false;
@@ -934,6 +1350,8 @@ A.paintMe = () => {
 // nobody is signed in: the next person opens in their own agent, not in the last one of this tab
 const noAgent = () => { A.agent = ''; try { sessionStorage.removeItem('aq3-agent'); localStorage.removeItem('aq3-adm'); } catch (e) { /* private mode */ } };
 async function start() {
+  if (A.session?.resume()) return;
+  const stamp = A.session?.generation;
   if (/^#\/?(invite|reset)\//.test(location.hash)) { noAgent(); showApp(false); drawSignin(); return; }
   let me;
   // the three first reads go out together; the last visit here tells whether this person may ask for every agent (27 Dec 2026: one after
@@ -943,17 +1361,22 @@ async function start() {
   const ids0 = was && ahead(readIds()), profs0 = was === '1' && ahead(readProfs());
   try {
     me = await A.api('/ui/me');
+    if (!me?.id || typeof me.admin !== 'boolean') throw new Error('Could not verify your account.');
+    if (A.session && !A.session.accept(me.id, stamp)) return;
     if (backToLive()) return;
-  } catch (e) { if (e.status === 401) { noAgent(); showApp(false); drawSignin(); return; } $('#signin').innerHTML = `<div class="signin-card">${failHtml('aqeelOS', e)}</div>`; showApp(false); loader.done(); return; }
+  } catch (e) { if (A.session?.generation !== stamp) return; if (e.status === 401) { noAgent(); forget(false); showApp(false); drawSignin(); return; } $('#signin').innerHTML = `<div class="signin-card">${failHtml('aqeelOS', e)}</div>`; showApp(false); loader.done(); return; }
   loader.step(60);
-  A.me = me || {}; ownDrafts(A.me.id);
+  A.me = me; ownDrafts(A.me.id);
   // the small service worker: it caches nothing, Chrome on Android wants one before it offers Install (it was only registered by the old design)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(r => r.update()).catch(() => {});
   const admin = me.admin !== false;
   try { localStorage.setItem('aq3-adm', admin ? '1' : '0'); } catch (e) { /* private mode */ }
-  restoreCounts(me);
-  if (window.aqDesktop && !framed) {
+  signingOut = false; restoreCounts(me);
+  const cold = !framed;
+  if (cold) {
+    $('#account').disabled = $('[data-cmd]').disabled = true;
     opening = true; A.paintMe(); showApp(true); drawTabs(); openMenu();
+    loader.reveal();
   }
   const [ids, profs, frame] = await Promise.all([(ids0 || readIds()).catch(() => ({})), admin ? (profs0 || readProfs()).catch(() => null) : null, import('./frame.js').catch(() => null)]);
   if (A.me !== me) return;
@@ -972,8 +1395,9 @@ async function start() {
   A.agents.sort((a, b) => (a === 'default' ? -1 : b === 'default' ? 1 : A.agentName(a).localeCompare(A.agentName(b))));
   A.noAgent = !admin && !Object.keys(me.agents || {}).length;
   if (!framed) { framed = true; initFrame(A); }
+  $('#account').disabled = $('[data-cmd]').disabled = false;
   A.paintMe();
-  showApp(true); drawTabs();
+  if (!cold) { showApp(true); drawTabs(); }
   startFrame();
   render();
 }

@@ -73,9 +73,8 @@ test('one task: the reason and its three buttons on top, and only for someone wh
   for (const x of ['data-act="give"', "act: 'retry'", 'taskForm(A, all, { assignee: t.assignee, parent: t.id }']) assert.ok(s.includes(x), x);
   assert.doesNotMatch(s, /'Owner'/);
 });
-test('n8n and Runs itself keep every part', () => {
-  const n = src('n8n.js'), r = src('selfruns.js');
-  for (const x of ['All Workflows', 'Give It to Another Agent', 'Open in n8n']) assert.ok(n.includes(x), x);
+test('Runs itself keeps every part', () => {
+  const r = src('selfruns.js');
   for (const x of ['Raise the Limit', 'Trusted people', 'Refused lately', 'Add a Trusted Person']) assert.ok(r.includes(x), x);
 });
 test('Channels: one name for every rule, and a check says what the engine said', () => {

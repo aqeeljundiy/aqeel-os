@@ -121,3 +121,59 @@ test('complete: a script gets one tool-free model answer, parsed JSON and measur
 test('a script\'s model call runs without the engine\'s prepare-and-restart, which would lose the request on stdin (AU-26)',async()=>{
  const src=(await import('node:fs')).readFileSync(new URL('../app/tool-bridge.mjs',import.meta.url),'utf8');
  assert.match(src,/HERMES_HOME:homeOf\(agent\),HERMES_DISABLE_LAZY_INSTALLS:'1'/)});
+
+test('complete passes only the requested model and effort to the engine, including an explicit none',async t=>{
+ const {rm}=await import('node:fs/promises'),H=await mkdtemp(path.join(tmpdir(),'tb-complete-'));t.after(()=>rm(H,{recursive:true,force:true}));
+ const engine=path.join(H,'hermes-agent','agent');await mkdir(engine,{recursive:true});await writeFile(path.join(engine,'__init__.py'),'');
+ const py=path.join(engine,'auxiliary_client.py'),fake=extra=>`from types import SimpleNamespace as NS
+import json
+def call_llm(*, task, messages, max_tokens, timeout${extra}):
+    return NS(choices=[NS(message=NS(content=json.dumps(locals())))])
+`;
+ await writeFile(py,fake(', **options'));
+ const b=createToolBridge({HERMES_HOME:H,homeOf:()=>H,python:async()=>'python3',readConfig:async()=>CFG,log:()=>{}});t.after(()=>b.close());
+ const ask=o=>b.call('bot',{op:'complete',prompt:'Check',...o});
+ const plain=JSON.parse((await ask({})).json.text);assert.deepEqual(plain,{task:'script_completion',messages:[{role:'user',content:'Check'}],max_tokens:1000,timeout:120,options:{}});
+ for(const o of [{model:'m1'},{think:'none'},{model:'m2',think:'high'},{model:null,think:null}]){
+  const r=await ask(o);assert.equal(r.status,200);assert.deepEqual(JSON.parse(r.json.text).options,{...(o.model?{model:o.model}:{}),...(o.think?{reasoning_effort:o.think}:{})})}
+ for(const o of [{think:'lots'},{model:{}},{model:' '}])assert.equal((await ask(o)).status,400);
+ await writeFile(py,fake(''));assert.equal((await ask({})).status,200);
+ for(const [o,word] of [[{think:'low'},'reasoning_effort'],[{model:'m1'},'model']]){const r=await ask(o);assert.equal(r.status,502);assert.ok(r.json.error.includes('does not support '+word),r.json.error)}});
+
+test('a flow\'s write is sent once: a dropped connection says it may have arrived, a script\'s call still gets its second try',async t=>{
+ const {rm}=await import('node:fs/promises'),H=await mkdtemp(path.join(tmpdir(),'tb-once-'));t.after(()=>rm(H,{recursive:true,force:true}));
+ const eng=path.join(H,'hermes-agent'),log=path.join(H,'calls');for(const d of ['hermes_cli','tools']){await mkdir(path.join(eng,d),{recursive:true});await writeFile(path.join(eng,d,'__init__.py'),'')}
+ await writeFile(path.join(eng,'hermes_cli','mcp_config.py'),'def _get_mcp_servers(): return {"airtable":{"url":"x"}}\ndef _resolve_mcp_server_config(c): return c\ndef _tool_filters(c): return None,None\n');
+ await writeFile(path.join(eng,'tools','mcp_tool_loop.py'),'def _ensure_mcp_loop(): pass\ndef _run_on_mcp_loop(f,timeout=0): return f()\n');
+ await writeFile(path.join(eng,'tools','mcp_oauth.py'),['import contextlib','@contextlib.contextmanager','def suppress_interactive_oauth(): yield',''].join('\n'));
+ // "drop": the app took the call and the connection fell before the answer; "down": no connection can be made
+ await writeFile(path.join(eng,'tools','mcp_tool_discovery.py'),`from types import SimpleNamespace as NS
+import os
+LOG=${JSON.stringify(log)}
+class S:
+    def __init__(s): s._tools=[NS(name=n) for n in ("create","gone","slow","no")]; s.session=s
+    def shutdown(s): return lambda: None
+    def call_tool(s,tool,a):
+        def go():
+            with open(LOG,"a") as f: f.write(tool+"\\n")
+            if tool=="gone": s.session=None; raise ConnectionError("closed")
+            if tool=="slow": raise TimeoutError("no answer")
+            if tool=="no": raise ValueError("no such field")
+            return NS(content=[NS(type="text",text="made")],isError=False)
+        return go
+def _connect_server(name,cfg):
+    def go():
+        if os.path.exists(LOG+".down"): raise ConnectionError("refused")
+        return S()
+    return go
+`);
+ const b=createToolBridge({HERMES_HOME:H,homeOf:()=>H,python:async()=>'python3',readConfig:async()=>CFG,log:()=>{}});t.after(()=>b.close());
+ const ask=(tool,once)=>b.call('bot',{server:'airtable',tool,...(once?{once:true}:{})}),sent=async()=>{const x=(await readFile(log,'utf8').catch(()=>'')).trim().split('\n').filter(Boolean);await rm(log,{force:true});return x};
+ let r=await ask('create',true);assert.deepEqual([r.status,r.json.text],[200,'made']);assert.deepEqual(await sent(),['create']);
+ r=await ask('gone',true);assert.deepEqual([r.status,r.json.unsure,r.json.early],[502,true,false]);assert.deepEqual(await sent(),['gone']);
+ r=await ask('create',true);assert.equal(r.json.ok,true,'the next call starts on a new connection');assert.deepEqual(await sent(),['create']);
+ r=await ask('slow',true);assert.deepEqual([r.json.unsure,await sent()],[true,['slow']]);
+ r=await ask('no',true);assert.deepEqual([r.json.unsure,r.json.early,await sent()],[false,false,['no']]);
+ await ask('gone',true);await sent();await writeFile(log+'.down','');
+ r=await ask('create',true);assert.deepEqual([r.json.unsure,r.json.early,await sent()],[false,true,[]],'nothing left, so a flow may try it again');
+ await rm(log+'.down');r=await ask('gone');assert.equal(r.json.ok,false);assert.equal('unsure' in r.json,false);assert.deepEqual(await sent(),['gone','gone'])});

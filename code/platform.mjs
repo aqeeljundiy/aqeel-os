@@ -4,9 +4,15 @@ import {spawn} from 'node:child_process';
 import {access} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import net from 'node:net';
 
 export const isWindows=process.platform==='win32',isMac=process.platform==='darwin';
 const exists=async p=>{try{await access(p);return true}catch{return false}};
+
+// Node 24 on a Mac: when the other side drops a connection just as a request is written, setting its type of service throws
+// outside that request and ends the whole program, with every run in it. The request itself still fails as it should.
+const service=net.Socket.prototype.setTypeOfService;
+if(service)net.Socket.prototype.setTypeOfService=function(v){try{return service.call(this,v)}catch{return this}};
 
 // Executable names: Windows needs .exe; macOS/Linux use the bare name.
 export const exeName=name=>isWindows?name+'.exe':name;

@@ -60,14 +60,6 @@ export function createCodeAgents({HERMES_HOME,DATA,sign,readIds,outboxAccess}){
   if(real!==root&&!real.startsWith(root+path.sep))throw Error('That folder is outside the project.');const saved=[];
   for(const f of files.slice(0,FILES_MAX)){if(!Buffer.isBuffer(f.data)||f.data.length>FILE_MAX)continue;const nm=safeName(f.name),x=path.extname(nm),stem=nm.slice(0,nm.length-x.length);let to2=path.join(real,nm);
    for(let i=2;await lstat(to2).then(()=>true,()=>false)&&i<100;i++)to2=path.join(real,stem+'-'+i+x);await writeFile(to2,f.data,{flag:'wx'});saved.push(path.relative(root,to2).split(path.sep).join('/'))}return saved}
- /* Engine runs that may ask agents (aqeelOS models): the agent doing the run gets code_ask_agent while it runs, for the
-    other agents attached to it. Kept per run, by the agent doing it; the ask goes to the run of that agent whose
-    attached agents include the one asked (several such runs at once by different people: refused, it can't tell). */
- const engineRuns=new Map();
- function runStart(agent,r){const k=randomBytes(9).toString('hex');engineRuns.set(k,{...r,agent,t:Date.now()});return ()=>engineRuns.delete(k)}
- const runsOf=agent=>[...engineRuns.values()].filter(r=>r.agent===agent&&r.agents.length>1);
- function runFor(agent,target){if(!runsOf(agent).length)return {error:'This only works during an aqeelOS Code run that has other agents attached.'};const l=runsOf(agent).filter(r=>r.agents.includes(target));if(!l.length)return {error:'That agent is not attached to this Code run. Only the agents attached in Code can be asked.'};
-  if(new Set(l.map(r=>r.user)).size>1)return {error:'Several people have Code runs going with you right now, so this ask cannot be matched to one of them. Answer without it.'};return {run:l.sort((x,y)=>y.t-x.t)[0]}}
  /* Plan only on the engine (any model): the turn works in a copy of the project (next to it, .plan-<id>), which the
     agent may only read (its user gets read entries; aqeelOS removes the copy after the turn), so whatever it tries to
     change never reaches the project. Dependencies, builds and git history are left out; a copy over 300 MB is refused. */
@@ -91,4 +83,4 @@ export function createCodeAgents({HERMES_HOME,DATA,sign,readIds,outboxAccess}){
   if(cur.avatar){const body=await readFile(path.join(DATA,'avatars',path.basename(cur.avatar))).catch(()=>null);if(body)return {type:AVATAR_TYPES[cur.avatar.split('.').pop()]||'application/octet-stream',body,v:String(cur.avatarV||'')}}
   const l=await emojiSlugs(),e=l.includes(cur.emoji)?cur.emoji:emojiAuto(a,l);if(!e)return null;if(head)return {v:'e-'+e};
   const body=await readFile(path.join(EMOJI_DIR,e+'.png')).catch(()=>null);return body?{type:'image/png',body,v:'e-'+e}:null}
- return {ticket,ticketAgents,intro,outbox,collect,saveInto,runStart,runsOf,runFor,planCopy,planDrop,handoff,handoffGet,avatar}}
+ return {ticket,ticketAgents,intro,outbox,collect,saveInto,planCopy,planDrop,handoff,handoffGet,avatar}}

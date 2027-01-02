@@ -1,11 +1,11 @@
 # aqeelOS
 
-aqeelOS is a web interface and team layer for the [Hermes Agent](https://github.com/NousResearch/hermes-agent) engine: several agents, each with their own channels (Telegram, WhatsApp, Slack, web chat), schedules, tools, Google and n8n connections, sharing levels and a self-fixing issue loop, in five sections (Chat, Automations, Abilities, Models, System).
+aqeelOS is a web interface and team layer for the [Hermes Agent](https://github.com/NousResearch/hermes-agent) engine: several agents, each with their own channels (Telegram, WhatsApp, Slack, web chat), schedules, tools, Google and other app connections, flows, sharing levels and a self-fixing issue loop, in five sections (Chat, Automations, Abilities, Models, System).
 
 ## Requirements
 - Linux server, Node.js 22+, Python 3.11+
 - Hermes Agent installed in `~/.hermes/hermes-agent` with its gateway (port 8642) and dashboard (port 9119) running
-- Optional: n8n, Xvfb + noVNC (the live agent screen), the `gws` CLI for Google, AdsPower
+- Optional: Xvfb + noVNC (the live agent screen), the `gws` CLI for Google, AdsPower
 
 ## Setup
 On the server, as your own user (not root):
@@ -34,7 +34,6 @@ The Mac and Windows apps are on [the latest release](https://github.com/aqeeljun
 - Models › **Install Claude sign-in** installs the Claude app on the server and turns on the engine's Claude plugin (shipped in `engine/claude-subscription-directsdk-experimental`, MIT, from Nous Research's official plugins), so a Claude Pro or Max plan can be added as an account.
 - Agents says when the **per-agent Linux users** are missing (agents other than the main one then have no terminal, files, code or Runs itself of their own) and shows the one command that fixes it: `sudo bash scripts/install.sh --agent-users`.
 - **Google** (Gmail, Drive, Sheets, Docs and Calendar for the agents) is set up once by an admin in Connections › Add › A Google account, a step-by-step setup in the app (about 10 minutes, free). The same steps, and why each matters (Testing vs In production, the unverified-app warning, the 100-user cap): [Set up Google sign-in](docs/google-setup.md). After that, everyone connects their own Google account there.
-- Automations › n8n asks for the n8n address when nothing answers there, and checks it.
 - **Browser profiles (AdsPower)** and **sign-in apps** are off for every agent until switched on in Edit agent › Abilities (AdsPower alone runs about a gigabyte per agent). Off, the agent has none of their tools and nothing asks it to sign in. On an existing install the first start keeps each only for agents that ran its tools in the last 14 days, with backups (`*.bak-optins-*`) and a note in Activity.
 - **Apps connect directly.** Agents reach an outside app through its own catalog MCP tool and sign-in, its own API key, or aqeelOS's own skills, MCP tools and browser; aqeelOS never offers or installs a middleman connector (Composio was removed on 11 Nov 2026).
 - **Sign-in apps** (Notion, Slack, any app that signs in through a page) are switched per agent the same way, in Edit agent › Abilities. The first count keeps an app only where the agent ran its tools in the last 14 days; the main agent keeps all its own (the owner's sign-ins). Agents can turn off an app they do not need themselves with the `switch_my_app_off` tool (never on). Their own reports about sign-ins for apps that are now off close by themselves.

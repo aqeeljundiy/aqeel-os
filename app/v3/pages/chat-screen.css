@@ -5,6 +5,8 @@
 .cx-scr { position: fixed; z-index: 40; top: 8px; right: 8px; bottom: 8px; display: flex; width: var(--scr-w); max-width: 65vw; min-width: 320px; border-radius: var(--r-card); background: var(--card); box-shadow: 0 0 0 1px var(--ring), var(--sh-card); overflow: hidden; }
 .cx-scr-grip { position: absolute; z-index: 2; top: 0; bottom: 0; left: 0; width: 8px; cursor: col-resize; outline: none; }
 @media (min-width: 1024px) { html.scr-open .main { margin-right: calc(var(--scr-w) + 16px); } }
+/* a drawer opens over this panel, so the page next to it makes room only for what sticks out */
+@media (min-width: 1280px) { html.scr-open.drawer-open .page { padding-right: max(16px, calc(436px - var(--scr-w))); } }
 @media (max-width: 1023px) and (min-width: 641px) { .cx-scr { box-shadow: 0 0 0 1px var(--ring), var(--sh-pop); max-width: calc(100vw - 96px); } }
 @media (max-width: 640px) {
   .cx-scr { z-index: 46; top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 86dvh; max-width: none; min-width: 0; border-radius: var(--r-panel) var(--r-panel) 0 0; box-shadow: var(--sh-pop); padding-bottom: env(safe-area-inset-bottom); }
@@ -15,11 +17,18 @@
   .cx-scr-f .icbtn { width: 44px; height: 44px; }
   .cx-scr-h .seg button { height: 40px; }
   .cx-scr-scrim { position: fixed; z-index: 45; inset: 0; background: rgba(11, 22, 51, .32); }
+  /* the bell is a drawer too: it comes to the front, and the panel is still here once it closes */
+  html.drawer-open .cx-scr { z-index: 40; }
+  html.drawer-open .cx-scr-scrim { z-index: 39; }
 }
 .cx-scr-grip:hover, .cx-scr-grip:focus-visible, .cx-scr.drag .cx-scr-grip { background: linear-gradient(90deg, transparent 3px, var(--blue) 3px, var(--blue) 5px, transparent 5px); }
 .cx-scr.drag iframe { pointer-events: none; }
 .cx-scr-in { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .cx-scr-h { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); flex: none; }
+/* Close is always there: on a narrow screen the state gives way first, then the copy button (the address can be read below) */
+.cx-scr-h > :is(.seg, .icbtn) { flex: none; }
+.cx-scr-h > .tag { min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 400px) { .cx-scr-h { gap: 4px; padding-left: 8px; } .cx-scr-h > [data-s=copy] { display: none; } }
 .cx-scr-v { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; background: #0b1633; overflow: hidden; }
 .cx-scr-v iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #0b1633; }
 .cx-scr-v img { max-width: 100%; max-height: calc(100% - 44px); object-fit: contain; margin-top: 44px; }
@@ -41,13 +50,13 @@
 .cx-scr-f > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 
-/* round 5: the panel slides in from its edge and out again (chat-screen.js leave), and the page makes room smoothly */
+/* Only an overlay slides. A docked panel and the chat change width together. */
 @media (prefers-reduced-motion: no-preference) {
   .cx-scr { animation: scr-in .26s var(--ease) both; }
   .cx-scr.leaving { animation: scr-out .2s var(--ease) both; }
   .cx-scr-scrim { animation: scr-fade .2s var(--ease) both; }
   .cx-scr-scrim.leaving { animation: scr-fade .2s var(--ease) reverse both; }
-  @media (min-width: 1024px) { .main { transition: margin-right .26s var(--ease); } }
+  @media (min-width: 1024px) { .cx-scr, .cx-scr.leaving { animation: none; } }
   @media (max-width: 640px) { .cx-scr { animation-name: scr-up; } .cx-scr.leaving { animation-name: scr-down; } }
 }
 @keyframes scr-in { from { transform: translateX(24px); opacity: 0; } }
@@ -55,3 +64,13 @@
 @keyframes scr-up { from { transform: translateY(32px); opacity: 0; } }
 @keyframes scr-down { to { transform: translateY(32px); opacity: 0; } }
 @keyframes scr-fade { from { opacity: 0; } }
+
+/* Flows in the same panel (flow-tab.js): a page, not a dark screen */
+.cx-scr.is-flows .cx-scr-v { display: flex; flex-direction: column; align-items: stretch; background: var(--card); }
+.cx-scr.is-flows .cx-scr-say { margin: auto; color: var(--ink); }
+.cx-scr.is-flows .cx-scr-say span { color: var(--ink2); }
+.cx-scr.is-big { left: calc(var(--side-w) + 8px); width: auto; max-width: none; z-index: 41; }
+.cx-scr.is-big .cx-scr-grip { display: none; }
+.cx-scr-h .seg [data-src] { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cx-scr-h .seg .ic { width: 16px; height: 16px; }
+@media (max-width: 640px) { .cx-scr.is-flows .cx-scr-h { height: 56px; } }

@@ -5,6 +5,7 @@
 // allowed; it works in one view (links that open a new tab or window open here, it can't make or switch tabs); no
 // downloads; while it works the page shows a frame, a status line and a cursor that moves to what it clicks; and the
 // person can take over at any time (the AI is told to wait) and hand back.
+import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {AsyncLocalStorage} from 'node:async_hooks';
 // which actions are the AI's: they go to the AI's own tab, so the person can use other tabs at the same time
@@ -20,7 +21,13 @@ export const PRESETS={desktop:{width:1440,height:900,mobile:false},laptop:{width
 const MOBILE_UA='Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
 const SCHEMES=new Set(['light','dark','system']);
 
+// A path in the project (index.html, /about.html, outputs/menu/) is a page of its live preview.
+export function projectPage(u,preview){u=String(u||'').trim();if(!preview||!u||/^[a-z][a-z0-9+.-]*:|^\d+(\.\d+){3}([:/]|$)|^[^/?#]+\.[a-z]{2,}\//i.test(u))return u;
+ return /^(\.?|outputs)\//.test(u)||/^[\w./-]+\.html?([?#]|$)/i.test(u)||!/\.[a-z]{2,}(\/|$)/i.test(u)?preview+u.replace(/^\.?\//,''):u}
 // What the address bar accepts: full http(s) URLs, local addresses, bare domains, otherwise a web search.
+// why a page did not open, for a person; a code nobody translated stays as it is
+const NO_PAGE=[[/CONNECTION_REFUSED/,'Nothing answers at this address.'],[/NAME_NOT_RESOLVED/,'This address was not found.'],[/INTERNET_DISCONNECTED/,'This computer is offline.'],[/ERR_[A-Z_]*TIMED_OUT|Page\.navigate timed out/,'The site does not answer.'],[/ERR_(CERT|SSL)/,'The connection to this site is not safe.'],[/ERR_ABORTED/,'The page stopped before it opened.']];
+const noPage=m=>NO_PAGE.find(([re])=>re.test(m))?.[1]||String(m).replace(/^net::ERR_([A-Z_]+)$/,(_,w)=>'This page cannot be opened ('+w.toLowerCase().replaceAll('_',' ')+').');
 export function normalizeUrl(input){const s=String(input||'').trim();if(!s)throw Error('Enter an address.');
  if(/^https?:\/\//i.test(s)||s==='about:blank')return s;
  if(/^[a-z][a-z0-9+.-]*:/i.test(s)&&!/^(localhost|127\.0\.0\.1)(:\d+)/i.test(s))throw Error('Only http and https pages can be opened.');
@@ -44,9 +51,36 @@ const PERM_NAME={audioCapture:'microphone',videoCapture:'camera',geolocation:'lo
 const ROBOT_JS=`(()=>{const t=(document.title+' '+(document.body?document.body.innerText.slice(0,3000):'')).toLowerCase();
  if([...document.querySelectorAll('iframe')].some(f=>/recaptcha|hcaptcha|challenges\\.cloudflare|turnstile|arkoselabs|funcaptcha/.test(f.src||'')))return 'captcha';
  if(/just a moment|verify you are human|are you a robot|i'm not a robot|unusual traffic|press and hold|security check/.test(t))return 'check';return ''})()`;
+// The desktop controller can select a distinct Electron session by profile path.
+// Never recycle an instance for another person. Pending callbacks keep the old one.
 export class SideBrowser{
- constructor(dataDir){this.chat='';this.owner=new Map();this.lastTab=new Map();this.aiTargets=new Map();this.guardFile=path.join(dataDir,'browser-guard.json');this.guard={sites:[],paused:false};readFile(this.guardFile,'utf8').then(t=>{const g=JSON.parse(t);this.guard.sites=Array.isArray(g.sites)?g.sites:[]}).catch(()=>{});this.dataDir=dataDir;this.profile=path.join(dataDir,'browser-profile');this.pidFile=path.join(dataDir,'browser.pid');this.perms={};this.downloads=null;process.on('exit',()=>killTree(this.child));this.frame=null;this.frameSeq=0;this.waiters=[];this.log=[];this.state='stopped';this.preset='desktop';this.view={...PRESETS.desktop};this.scheme='light';this.tabs=[]}
- status(){return {guard:{sites:this.guard.sites,paused:this.guard.paused,reason:this.guard.reason||'',ask:this.guard.ask?{host:this.guard.ask.host}:null,perm:this.guard.perm?{origin:this.guard.perm.origin,what:this.guard.perm.kinds.map(k=>PERM_NAME[k]||k)}:null,file:this.guard.file?{origin:this.guard.file.origin}:null},state:this.state,url:this.url||'',title:this.title||'',width:this.view.width,height:this.view.height,preset:this.preset,scheme:this.scheme,tabs:this.tabs,tab:this.target||null,aiTab:this.aiTarget||null,native:Boolean(this.ctlUrl),error:this.error||null,errors:this.errors||[],log:this.log.slice(-40)}}
+ async handover(dir,personal){
+  if(dir===this.dataDir)return this;
+  this.retired=true;this.guard.ask?.done(false);this.guard={sites:[],paused:false};
+  await this.starting?.catch(()=>{});this.stop();process.off('exit',this.exit);
+  const next=new SideBrowser(dir,personal);
+  if(this.ctlUrl){
+   next.ctlUrl=this.ctlUrl;next.desktopPort=this.desktopPort;
+   await next.ctl('profile',{dir:next.profile,downloads:path.join(dir,'Downloads')})}
+  return next}
+ // One CDP connection to the AI tab. Keep selection and use together.
+ action(chat,fn,check,verify){
+  if(this.tail)this.note({by:'ai',action:'waiting',detail:'Waiting for another browser action.'});
+  const task=(this.tail||Promise.resolve()).then(async()=>{
+   if(this.retired)throw Error('Computer access changed.');
+   check?.();await this.aiTab(chat);check?.();
+   return AI.run({check,verify},async()=>{
+    const result=await fn();
+    if(this.retired)throw Error('Computer access changed.');
+    if(result?.guard){const {title,url}=this.aiView();return {title,url,...(result.note?{note:result.note}:{})}}
+    return result})});
+  const done=()=>{if(this.tail===tail)this.tail=null};
+  const tail=this.tail=task.then(done,done);return task}
+
+ loads=new Map();   // tab -> what it is opening, or why it could not
+ docs=new Map();    // tab -> the document in it (Chrome's loaderId)
+ constructor(dataDir,personal=false){this.personal=personal;this.chat='';this.owner=new Map();this.lastTab=new Map();this.aiTargets=new Map();this.guardFile=path.join(dataDir,'browser-guard.json');this.guard={sites:[],paused:false};readFile(this.guardFile,'utf8').then(t=>{const g=JSON.parse(t);this.guard.sites=Array.isArray(g.sites)?g.sites:[]}).catch(()=>{});this.dataDir=dataDir;this.profile=path.join(dataDir,'browser-profile');this.pidFile=path.join(dataDir,'browser.pid');this.perms={};this.downloads=null;this.exit=()=>killTree(this.child);process.on('exit',this.exit);this.frame=null;this.frameSeq=0;this.waiters=[];this.log=[];this.state='stopped';this.preset='desktop';this.view={...PRESETS.desktop};this.scheme='light';this.tabs=[]}
+ status(){return {...this.loads.get(this.target),guard:{sites:this.guard.sites,paused:this.guard.paused,reason:this.guard.reason||'',ask:this.guard.ask?{host:this.guard.ask.host}:null,perm:this.guard.perm?{origin:this.guard.perm.origin,what:this.guard.perm.kinds.map(k=>PERM_NAME[k]||k)}:null,file:this.guard.file?{origin:this.guard.file.origin}:null},state:this.state,url:this.url||'',title:this.title||'',width:this.view.width,height:this.view.height,preset:this.preset,scheme:this.scheme,tabs:this.tabs,tab:this.target||null,aiTab:this.aiTargets.get(this.chat)||null,native:Boolean(this.ctlUrl),error:this.error||null,errors:this.errors||[],log:this.log.slice(-40)}}
  // may the AI open this address? This computer's own pages and the sites the person allowed
  allowed(u){try{const x=new URL(u);return /^(https?|about):$/.test(x.protocol)}catch{return false}}   // any website; microphone, camera and files still ask
  // a site the AI may not open yet: the browser asks the person (Allow this site / Not now) and the AI waits for the answer
@@ -61,7 +95,8 @@ export class SideBrowser{
    if(this.guard.reason==='robot'){if(!(await this.robotOnPage())){this.resume('The robot check is done, so the AI carries on');break}}
    else if(Date.now()-this.lastPerson()>30000){this.resume('You left the browser for 30 seconds, so the AI carries on');break}
    await new Promise(r=>setTimeout(r,1000))}
-  if(this.guard.paused)throw Error(this.guard.reason==='robot'?'A robot check is still on the page. The person solves those; wait, then try again.':'The person is still using the browser. Wait a little, then try again.')}
+  if(this.guard.paused)throw Error(this.guard.reason==='robot'?'A robot check is still on the page. The person solves those; wait, then try again.':'The person is still using the browser. Wait a little, then try again.');
+  await this.beforeInput()}
  lastPerson(){const l=this.log.filter(x=>x.by==='user');return Math.max(this.pausedAt||0,...l.map(x=>x.time))}
  resume(why){this.guard.paused=false;this.guard.reason='';this.note({by:'page',action:'handed back',detail:why});this.off().catch(()=>{})}
  async robotOnPage(){return await this.eval(ROBOT_JS).catch(()=>'')}
@@ -70,10 +105,12 @@ export class SideBrowser{
   await writeFile(this.guardFile,JSON.stringify({sites:this.guard.sites},null,1)).catch(()=>{});return this.status()}
  // the project's own browser profile (cookies, sign-ins, history, permissions) and where its downloads go
  async useProject(folder,downloads){if(downloads&&downloads!==this.downloads){this.downloads=downloads;await mkdir(downloads,{recursive:true}).catch(()=>{});if(this.state==="running")await this.send("Page.setDownloadBehavior",{behavior:"allow",downloadPath:downloads}).catch(()=>{})}
-  const prof=folder&&!process.env.CBA_ONLINE?path.join(folder,'.aqeelos','browser'):path.join(this.dataDir,'browser-profile');if(prof===this.profile)return false;
+  const prof=folder&&!process.env.CBA_ONLINE?
+   this.personal?path.join(this.dataDir,'browsers',createHash('sha256').update(folder).digest('hex'),'browser'):path.join(folder,'.aqeelos','browser')
+   :path.join(this.dataDir,'browser-profile');if(prof===this.profile)return false;
   const was=this.state==='running';if(was||this.starting){try{await this.starting}catch{}this.stop();await new Promise(r=>setTimeout(r,700))}
   this.profile=prof;this.pidFile=path.join(path.dirname(prof),'browser.pid');this.aiTarget=null;this.aiWs=null;this.tabs=[];this.owner=new Map();this.lastTab=new Map();this.aiTargets=new Map();this.perms={};this.guard.perm=null;this.guard.file=null;
-  if(folder){await mkdir(path.dirname(prof),{recursive:true}).catch(()=>{});// keep it out of git (only this computer's copy of the repo knows)
+  if(folder&&!this.personal){await mkdir(path.dirname(prof),{recursive:true}).catch(()=>{});// keep it out of git (only this computer's copy of the repo knows)
    const ex=path.join(folder,'.git','info','exclude');try{await fsAccess(path.join(folder,'.git'));const cur=await readFile(ex,'utf8').catch(()=>'');if(!/^\.aqeelos\/?$/m.test(cur)){await mkdir(path.dirname(ex),{recursive:true});await appendFile(ex,(cur&&!cur.endsWith('\n')?'\n':'')+'.aqeelos/\n')}}catch{}}
   if(was)this.note({by:'page',action:'profile',detail:'Switched to this project’s browser'});return was}
  permFile(){return path.join(path.dirname(this.profile),'browser-permissions.json')}
@@ -107,11 +144,11 @@ export class SideBrowser{
  async stayInside(){await this.robotCheck();const u=await this.eval('location.href').catch(()=>this.url);if(this.allowed(u))return;await this.send('Page.navigateToHistoryEntry',{entryId:(await this.send('Page.getNavigationHistory')).entries.slice(-2)[0].id}).catch(()=>{});await this.waitLoad(4000);if(await this.permit(u)){await this.send('Page.navigate',{url:u});await this.waitLoad();return}throw this.refuse(u,true)}
  note(entry){this.log.push({time:Date.now(),...entry});if(this.log.length>200)this.log.shift()}
 
- // the aqeelOS app's built-in browser: its tabs are real views in the app's window (no Chrome of our own, no picture)
+ // The app owns the tabs. A phone and an older app can ask for pictures of those same tabs.
  async attachDesktop({ctl,debugPort}){if(!/^http:\/\/127\.0\.0\.1:\d+\//.test(String(ctl||'')))throw Error('Not the app.');const was=this.state==='running'&&!this.ctlUrl;this.ctlUrl=String(ctl).replace(/\/$/,'');this.desktopPort=Number(debugPort);
   if(was||this.child){this.stop();await new Promise(r=>setTimeout(r,500))}this.state='stopped';this.ws=null;this.aiWs=null;this.aiTarget=null;this.tabs=[];this.note({by:'page',action:'app',detail:'Using the aqeelOS app’s built-in browser'});return {ok:true}}
- async ctl(route,body){const r=await fetch(this.ctlUrl+'/'+route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body||{}),signal:AbortSignal.timeout(30000)});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'The aqeelOS app did not answer.');return j}
- async start(){if(this.state==='running')return this.status();if(this.starting)return this.starting;
+ async ctl(route,body){if(this.retired)throw Error('Computer access changed.');const r=await fetch(this.ctlUrl+'/'+route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body||{}),signal:AbortSignal.timeout(30000)});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'The aqeelOS app did not answer.');return j}
+ async start(){if(this.retired)throw Error('Computer access changed.');if(this.state==='running')return this.status();if(this.starting)return this.starting;
   if(this.ctlUrl)return this.starting=(async()=>{try{this.state='starting';this.error=null;this.port=this.desktopPort;
    await this.ctl('profile',{dir:this.profile,downloads:this.downloads});let info=await this.ctl('info');if(!info.tabs.length){await this.ctl('new',{url:'about:blank'});info=await this.ctl('info')}
    const page=(await this.devtools('list')).find(t=>t.id===(info.active||info.tabs[0]));if(!page)throw Error('The app’s browser did not open.');
@@ -131,14 +168,14 @@ export class SideBrowser{
 
  // Attach to one tab (a DevTools page target). Switching tabs swaps the connection; the old one is ignored.
  connect(page){return new Promise((resolve,reject)=>{
-  const old=this.ws;const ws=new WebSocket(page.webSocketDebuggerUrl);this.ws=ws;this.target=page.id;this.url=page.url;this.title=page.title;this.id=0;this.pending=new Map();this.errors=[];try{old?.close()}catch{}
+  this.clearFrame();if(this.target!==page.id&&this.loads.get(this.target)?.by==='user')this.loads.delete(this.target);const old=this.ws;const ws=new WebSocket(page.webSocketDebuggerUrl);this.ws=ws;this.target=page.id;this.url=page.url;this.title=page.title;this.id=0;this.pending=new Map();this.errors=[];try{old?.close()}catch{}
   ws.onopen=async()=>{try{await this.send('Page.enable');await this.send('Runtime.enable');await this.send('Log.enable').catch(()=>{});await this.send('Page.addScriptToEvaluateOnNewDocument',{source:ONE_VIEW}).catch(()=>{});await this.send('Runtime.addBinding',{name:'__cbaPerm'}).catch(()=>{});await this.send('Page.addScriptToEvaluateOnNewDocument',{source:PERM_JS}).catch(()=>{});await this.send('Runtime.evaluate',{expression:PERM_JS}).catch(()=>{});await this.send('Page.setDownloadBehavior',this.downloads?{behavior:'allow',downloadPath:this.downloads}:{behavior:'deny'}).catch(()=>{});if(!this.ctlUrl)await this.send('Page.setInterceptFileChooserDialog',{enabled:true}).catch(()=>{});await this.applyView();resolve()}catch(e){reject(e)}};
   ws.onerror=()=>reject(Error('Could not connect to the browser.'));ws.onclose=()=>{if(this.ws===ws)this.state='stopped'};
   ws.onmessage=ev=>{if(this.ws!==ws)return;const m=JSON.parse(ev.data);if(m.id&&this.pending.has(m.id)){const p=this.pending.get(m.id);this.pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result);return}
    if(m.method==='Page.screencastFrame'){this.frame=Buffer.from(m.params.data,'base64');this.frameSeq++;this.send('Page.screencastFrameAck',{sessionId:m.params.sessionId}).catch(()=>{});for(const w of this.waiters.splice(0))w();
     // the live stream comes at the page's size; once the page holds still, a full-resolution picture replaces it (sharp text)
     if((this.dpr||1)>1){clearTimeout(this.sharpT);this.sharpT=setTimeout(()=>{if(this.ws!==ws)return;this.send('Page.captureScreenshot',{format:'jpeg',quality:92}).then(r=>{if(this.ws!==ws||!r?.data)return;this.frame=Buffer.from(r.data,'base64');this.frameSeq++;for(const w of this.waiters.splice(0))w()}).catch(()=>{})},350)}}
-   if(m.method==='Page.frameNavigated'&&!m.params.frame.parentId){this.url=m.params.frame.url;this.errors=[]}
+   if(m.method==='Page.frameNavigated'&&!m.params.frame.parentId){this.url=m.params.frame.url;this.arrived(page.id,m.params.frame);this.clearFrame();this.errors=[]}
    // what went wrong on the page the person looks at, so they can send it to Code
    if(m.method==='Runtime.exceptionThrown'){const d=m.params.exceptionDetails;this.pageError('error',(d.exception?.description||d.text||'').split('\n')[0],(d.url||'').split('/').pop()+(d.lineNumber>=0?':'+(d.lineNumber+1):''))}
    if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')this.pageError('console',m.params.args.map(a=>a.description?.split('\n')[0]??a.value??a.type).join(' '),'');
@@ -154,8 +191,18 @@ export class SideBrowser{
  async clearSite(){await this.ensure();let origin='';try{origin=new URL(this.url).origin}catch{}if(!origin||origin==='null')throw Error('Open a site first.');
   await this.send('Storage.clearDataForOrigin',{origin,storageTypes:'all'});this.note({by:'user',action:'cleared',detail:origin});return this.reload()}
  inAi(){return Boolean(AI.getStore()&&this.aiTarget&&this.aiTarget!==this.target&&this.aiWs)}
- send(method,params={}){const ai=this.inAi(),ws=ai?this.aiWs:this.ws,pending=ai?this.aiPending:this.pending;if(!ws||ws.readyState!==1)return Promise.reject(Error('The side browser is not running.'));const id=ai?++this.aiN:++this.id;ws.send(JSON.stringify({id,method,params}));
-  return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});setTimeout(()=>{if(pending.delete(id))reject(Error(method+' timed out.'))},30000)})}
+ // The first input can be minutes after the tab was requested. One remote
+ // decision covers the input sequence, local cancellation applies to every event.
+ async beforeInput(){
+  const a=AI.getStore();
+  if(a?.verify)await (a.permission??=a.verify());
+  a?.check?.()}
+ async send(method,params={}){
+  if(/^(?:Input\.|Page\.navigate)/.test(method))await this.beforeInput();
+  if(this.retired||AI.getStore()&&this.aiTarget&&this.aiTarget!==this.target&&!this.aiWs)return Promise.reject(Error('The AI’s tab is closed.'));
+  const ai=this.inAi(),ws=ai?this.aiWs:this.ws,pending=ai?this.aiPending:this.pending;if(!ws||ws.readyState!==1)return Promise.reject(Error('The side browser is not running.'));const id=ai?++this.aiN:++this.id;ws.send(JSON.stringify({id,method,params}));
+  return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{if(pending.delete(id))reject(Error(method+' timed out.'))},30000);
+   pending.set(id,{resolve:x=>{clearTimeout(timer);resolve(x)},reject:e=>{clearTimeout(timer);reject(e)}})})}
  // the AI's own tab: the tab on screen if it is empty, else a new one (the person stays where they are)
  // chat: the chat whose AI is acting (it may not be the one the person has open)
  async aiTab(chat=this.chat){chat=String(chat||'');await this.ensure();await this.refreshTabs();
@@ -171,12 +218,12 @@ export class SideBrowser{
    const {width,height,mobile}=this.view;await s('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:this.dpr||1,mobile}).catch(()=>{});resolve()}catch(e){reject(e)}};
   ws.onerror=()=>reject(Error('Could not connect to the AI’s tab.'));ws.onclose=()=>{if(this.aiWs===ws)this.aiWs=null};
   ws.onmessage=ev=>{if(this.aiWs!==ws)return;const m=JSON.parse(ev.data);if(m.id&&this.aiPending.has(m.id)){const p=this.aiPending.get(m.id);this.aiPending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result);return}
-   if(m.method==='Page.frameNavigated'&&!m.params.frame.parentId)this.aiUrl=m.params.frame.url;if(m.method==='Page.fileChooserOpened')this.fileAsk(m.params,'ai');if(m.method==='Runtime.bindingCalled'&&m.params.name==='__cbaPerm')this.permAsk(m.params.payload,'ai');if(m.method==='Page.downloadWillBegin')this.note({by:'page',action:'download',detail:(m.params.suggestedFilename||'a file')+' → '+(this.downloads||'')})}})}
+   if(m.method==='Page.frameNavigated'&&!m.params.frame.parentId){this.aiUrl=m.params.frame.url;this.arrived(id,m.params.frame)}if(m.method==='Page.fileChooserOpened')this.fileAsk(m.params,'ai');if(m.method==='Runtime.bindingCalled'&&m.params.name==='__cbaPerm')this.permAsk(m.params.payload,'ai');if(m.method==='Page.downloadWillBegin')this.note({by:'page',action:'download',detail:(m.params.suggestedFilename||'a file')+' → '+(this.downloads||'')})}})}
  // what the AI sees: its own tab's address and title
  aiView(){const s=this.status();return this.inAi()?{...s,url:this.aiUrl||'',title:this.aiTitle||''}:s}
  async eval(expression){const r=await this.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||'Script error');return r.result.value}
  async refreshTitle(){try{const t=await this.eval('document.title');if(this.inAi())this.aiTitle=t;else this.title=t}catch{}}
- async ensure(){if(this.state!=='running')await this.start()}
+ async ensure(){if(this.retired)throw Error('Computer access changed.');if(this.state!=='running')await this.start()}
 
  // Apply the viewport preset and colour scheme to the current tab, then restart the screencast at that size.
  async applyView(){const {width,height,mobile}=this.view;
@@ -212,24 +259,67 @@ export class SideBrowser{
   if(!this.tabs.some(t=>t.id===this.target)){const back=this.lastTab.get(this.chat),to=this.tabs.find(t=>t.id===back)||this.tabs[0];
    if(to)await this.switchTab(to.id,'user',true);else{const t=await this.devtools('new?about:blank','PUT');this.owner.set(t.id,this.chat);await this.switchTab(t.id,'user',true)}}}catch{}return this.tabs}
  async newTab(url='about:blank',by='user'){if(by==='ai')return this.navigate(url,'ai');await this.ensure();const u=normalizeUrl(url);
-  const t=await this.devtools('new?'+encodeURI(u),'PUT');this.owner.set(t.id,this.chat);this.note({by,action:'new tab',detail:u});await this.switchTab(t.id,by,true);if(u!=='about:blank')await this.waitLoad();return this.status()}
- async switchTab(id,by='user',quiet=false){if(by==='ai')throw Error('This browser keeps you in one view: open the address you need instead of switching tabs.');await this.ensure();const list=await this.devtools('list');const page=list.find(t=>t.id===id&&t.type==='page');if(!page)throw Error('That tab is closed.');
+  const t=await this.devtools('new?about:blank','PUT');this.owner.set(t.id,this.chat);this.note({by,action:'new tab',detail:u});await this.switchTab(t.id,by,true);return u==='about:blank'?this.status():this.navigate(u,by)}
+ async switchTab(id,by='user',quiet=false){if(by==='ai')throw Error('This browser keeps you in one view: open the address you need instead of switching tabs.');await this.ensure();const list=await this.devtools('list');const page=list.find(t=>t.id===id&&t.type==='page');if(!page||this.owner.get(id)!==this.chat)throw Error('That tab is closed.');
   if(!quiet)this.note({by,action:'switch tab',detail:page.title||page.url});await this.devtools('activate/'+id).catch(()=>{});await this.connect(page);this.state='running';await this.refreshTitle();await this.refreshTabs();return this.status()}
  async closeTab(id,by='user'){if(by==='ai')throw Error('This browser keeps you in one view; there are no tabs to close.');await this.ensure();await this.refreshTabs();if(this.tabs.length<=1)return this.newTab('about:blank',by).then(()=>this.closeTab(id,by));
   const was=this.tabs.find(t=>t.id===id);if(!was)return this.status();this.note({by,action:'close tab',detail:was.title||was.url});
-  if(id===this.target){const next=this.tabs.find(t=>t.id!==id);await this.switchTab(next.id,by,true)}await this.devtools('close/'+id).catch(()=>{});await this.refreshTabs();return this.status()}
+  if(id===this.target){const next=this.tabs.find(t=>t.id!==id);await this.switchTab(next.id,by,true)}await this.devtools('close/'+id).catch(()=>{});if(this.aiTargets.get(this.chat)===id)this.aiTargets.delete(this.chat);this.owner.delete(id);this.loads.delete(id);this.docs.delete(id);await this.refreshTabs();return this.status()}
 
- // Wait for the next screencast frame newer than `after` (long-poll for the UI).
- nextFrame(after,timeout=1500){if(this.frameSeq>after&&this.frame)return Promise.resolve();return new Promise(r=>{this.waiters.push(r);setTimeout(r,timeout)})}
+ // a page that opens by itself after a failed one (Back, a link, the server is there again) takes the message away
+ arrived(id,frame){this.docs.set(id,frame.loaderId);if(!frame.unreachableUrl&&this.loads.get(id)?.loadError)this.loads.delete(id)}
+ clearFrame(){this.frame=null;this.picture='';this.capture=null;clearTimeout(this.sharpT);for(const wake of this.waiters.splice(0))wake()}
+ // 2 Jan 2027: Electron does not stream a hidden view. A picture is taken only while someone asks, one for all who ask, and a
+ // page that stands still sends nothing new. Another tab or page drops a picture that was under way.
+ async nextFrame(after,timeout=1500){const start=Date.now(),target=this.target;
+  while(this.ctlUrl&&this.state==='running'&&this.target===target){
+   await (this.capture||=this.takePicture());
+   if(this.frame&&this.frameSeq!==after||Date.now()-start>timeout)return;
+   await new Promise(r=>setTimeout(r,250))}
+  if(this.ctlUrl||this.frameSeq>after&&this.frame)return;
+  await new Promise(r=>{const wake=()=>{clearTimeout(timer);r()},timer=setTimeout(()=>{this.waiters=this.waiters.filter(f=>f!==wake);r()},timeout);this.waiters.push(wake)})}
+ takePicture(){const target=this.target,job=(async()=>{
+   await new Promise(r=>setTimeout(r,Math.max(0,(this.lastPicture||0)+120-Date.now())));if(this.capture!==job)return;
+   const {data}=await this.send('Page.captureScreenshot',{format:'jpeg',quality:82}).catch(()=>({}));
+   if(this.capture!==job||this.target!==target)return;this.lastPicture=Date.now();
+   if(data&&data!==this.picture){this.picture=data;this.frame=Buffer.from(data,'base64');this.frameSeq++}
+  })().finally(()=>{if(this.capture===job)this.capture=null});return job}
 
- async navigate(url,by='user'){await this.ensure();const u=normalizeUrl(url);
-  if(by==='ai'){await this.aiGate();if(!(await this.permit(u)))throw this.refuse(u,true);await this.say('AI is opening '+(()=>{try{return new URL(u).hostname}catch{return u}})())}
-  this.note({by,action:'open',detail:u});await this.send('Page.navigate',{url:u});await this.waitLoad();if(by==='ai'){await this.robotCheck();await this.say('AI is reading '+((this.inAi()?this.aiTitle:this.title)||(this.inAi()?this.aiUrl:this.url)))}return by==='ai'?this.aiView():this.status()}
+ async navigate(url,by='user'){await this.ensure();const u=normalizeUrl(url),ai=by==='ai';
+  if(ai){if(u==='about:blank')throw Error('That address is a blank page.');if(!(await this.permit(u)))throw this.refuse(u,true);await this.aiGate();await this.say('AI is opening '+(()=>{try{return new URL(u).hostname}catch{return u}})())}
+  const target=this.inAi()?this.aiTarget:this.target,load={loading:u,by},mine=()=>this.loads.get(target)===load;
+  if(!ai&&this.aiTargets.get(this.chat)===target)this.aiTargets.delete(this.chat);   // the person went on in this tab: Code takes another one
+  this.loads.set(target,load);this.note({by,action:'open',detail:u});
+  try{
+   const before=this.docs.get(target),nav=await this.send('Page.navigate',{url:u});
+   if(nav.isDownload){if(ai)throw Error('That address is a download, not a page.');if(mine())this.loads.delete(target);return this.status()}
+   if(nav.errorText)throw Error(noPage(nav.errorText));
+   const note=await this.settle(target,nav.loaderId&&before,ai?3000:0);
+   if(!mine()){if(ai)throw Error('Somebody else opened another page in this tab.');return this.status()}
+   if(ai){await this.robotCheck();await this.say('AI is reading '+(this.aiView().title||this.aiView().url))}
+   this.loads.delete(target);return ai?{...this.aiView(),note}:this.status()
+  }catch(e){
+   if(!mine()&&!ai)return this.status();   // another address was written meanwhile, or another tab chosen
+   if(mine())this.loads.set(target,{loadError:noPage(e.message),retryUrl:u});throw Error(noPage(e.message))}}
+ // Waits until the new page can be seen. Pictures and scripts may go on loading, and a page that answers 404 or 500 is still
+ // a page (its text is what a coder needs): what is odd about it comes back as a sentence for the AI.
+ async settle(target,before,patience){let p={},done=0;const start=Date.now();
+  for(;;){
+   p=await this.eval(`({url:location.href,state:document.readyState,status:performance.getEntriesByType('navigation')[0]?.responseStatus||0,seen:!!(document.body&&(document.body.innerText.trim()||
+    [...document.querySelectorAll('img,video,svg,canvas,iframe,object,embed,input,textarea,button,[role=img]')].some(e=>e.getClientRects().length)||[document.documentElement,document.body].some(e=>{const s=getComputedStyle(e);return s.backgroundImage!=='none'||!/^(rgba\\(0, 0, 0, 0\\)|rgb\\(255, 255, 255\\))$/.test(s.backgroundColor)})))})`).catch(()=>({}));
+   const t=Date.now()-start,here=p.url&&p.url!=='about:blank'&&!p.url.startsWith('chrome-error:')&&(!before||this.docs.get(target)!==before);
+   if(here&&p.state==='complete')done||=Date.now();else done=0;
+   if(here&&(done&&(p.seen||Date.now()-done>1500)||p.seen&&p.state!=='loading'&&t>patience))break;
+   if(t>12000){if(here)break;throw Error('The page did not open in 12 seconds.')}
+   await new Promise(r=>setTimeout(r,150))}
+  await this.refreshTitle();if(this.inAi())this.aiUrl=p.url;else this.url=p.url;await this.refreshTabs();
+  return [p.status>=400&&`It answered HTTP ${p.status}.`,!p.seen&&'Nothing can be seen on it yet.',p.state!=='complete'&&'It is still loading.'].filter(Boolean).join(' ')}
  async waitLoad(ms=8000){const start=Date.now();while(Date.now()-start<ms){try{if(await this.eval('document.readyState')==='complete')break}catch{}await new Promise(r=>setTimeout(r,150))}await this.refreshTitle();{const u=await this.eval('location.href').catch(()=>this.inAi()?this.aiUrl:this.url);if(this.inAi())this.aiUrl=u;else this.url=u};await this.refreshTabs()}
  async history(delta,by='user'){if(by==='ai')await this.aiGate();await this.ensure();const h=await this.send('Page.getNavigationHistory');const e=h.entries[h.currentIndex+delta];if(!e)return this.status();this.note({by,action:delta<0?'back':'forward',detail:e.url});await this.send('Page.navigateToHistoryEntry',{entryId:e.id});await this.waitLoad();return this.status()}
  async reload(by='user'){await this.ensure();this.note({by,action:'reload',detail:this.url});await this.send('Page.reload');await this.waitLoad();return this.status()}
 
- async mouse(x,y,{button='left',clickCount=1}={}){for(const type of ['mouseMoved','mousePressed','mouseReleased'])await this.send('Input.dispatchMouseEvent',{type,x,y,button,clickCount:type==='mouseMoved'?0:clickCount})}
+ // Chrome holds a mouse move in a tab behind another one for five seconds. A press needs none.
+ async mouse(x,y,{button='left',clickCount=1}={}){for(const type of [...(this.inAi()?[]:['mouseMoved']),'mousePressed','mouseReleased'])await this.send('Input.dispatchMouseEvent',{type,x,y,button,clickCount:type==='mouseMoved'?0:clickCount})}
  async clickAt(x,y,by='user'){await this.ensure();if(by==='ai'){await this.aiGate();await this.say('AI is clicking');await this.point(x,y,true)}this.note({by,action:'click',detail:Math.round(x)+','+Math.round(y)});await this.mouse(x,y);await new Promise(r=>setTimeout(r,250));await this.waitLoad(3000);if(by==='ai')await this.stayInside();
   // the person's tap landed in a text field (a phone then keeps its keyboard open)
   const editing=by==='user'?await this.eval(`(()=>{let e=document.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e)return false;if(e.isContentEditable||e.tagName==='IFRAME')return true;if(e.tagName==='TEXTAREA')return !e.readOnly;return e.tagName==='INPUT'&&!e.readOnly&&!/^(checkbox|radio|button|submit|reset|range|color|file|image|hidden)$/i.test(e.type)})()`).catch(()=>false):false;return {...this.status(),editing:Boolean(editing)}}
@@ -246,13 +336,14 @@ export class SideBrowser{
    const ref=++n;e.setAttribute('data-cba-ref',ref);const role=e.getAttribute('role')||e.tagName.toLowerCase()+(e.type?'['+e.type+']':'');
    const name=(e.getAttribute('aria-label')||e.innerText||e.value||e.placeholder||e.title||e.alt||'').trim().replace(/\\s+/g,' ').slice(0,80);out.push(ref+' | '+role+' | '+name+(e.href?' → '+e.href.slice(0,100):''));if(n>=150)break}
   return {url:location.href,title:document.title,elements:out}})()`)}
- async clickRef(ref,by='ai'){await this.ensure();const box=await this.eval(`(()=>{const e=document.querySelector('[data-cba-ref="${Number(ref)}"]');if(!e)return null;e.scrollIntoView({block:'center',inline:'center'});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,name:(e.innerText||e.getAttribute('aria-label')||e.value||'').trim().slice(0,60)}})()`);
-  if(!box)throw Error('Element '+ref+' is not on the page any more. Take a new snapshot.');if(by==='ai'){await this.aiGate();await this.say('AI is clicking '+(box.name?'“'+box.name+'”':''));await this.point(box.x,box.y,true)}this.note({by,action:'click',detail:'#'+ref+' '+box.name});await this.mouse(box.x,box.y);await new Promise(r=>setTimeout(r,300));await this.waitLoad(4000);if(by==='ai')await this.stayInside();return this.status()}
- async focusRef(ref){const ok=await this.eval(`(()=>{const e=document.querySelector('[data-cba-ref="${Number(ref)}"]');if(!e)return false;e.scrollIntoView({block:'center'});e.focus();if('value' in e&&e.select)e.select();return true})()`);if(!ok)throw Error('Element '+ref+' is not on the page any more. Take a new snapshot.')}
+ async clickRef(ref,by='ai'){await this.ensure();if(by==='ai')await this.aiGate();const box=await this.eval(`(()=>{const e=document.querySelector('[data-cba-ref="${Number(ref)}"]');if(!e)return null;e.scrollIntoView({block:'center',inline:'center'});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,name:(e.innerText||e.getAttribute('aria-label')||e.value||'').trim().slice(0,60)}})()`);
+  if(!box)throw Error('Element '+ref+' is not on the page any more. Take a new snapshot.');if(by==='ai'){await this.say('AI is clicking '+(box.name?'“'+box.name+'”':''));await this.point(box.x,box.y,true)}this.note({by,action:'click',detail:'#'+ref+' '+box.name});await this.mouse(box.x,box.y);await new Promise(r=>setTimeout(r,300));await this.waitLoad(4000);if(by==='ai')await this.stayInside();return this.status()}
+ async focusRef(ref){if(AI.getStore())await this.aiGate();const ok=await this.eval(`(()=>{const e=document.querySelector('[data-cba-ref="${Number(ref)}"]');if(!e)return false;e.scrollIntoView({block:'center'});e.focus();if('value' in e&&e.select)e.select();return true})()`);if(!ok)throw Error('Element '+ref+' is not on the page any more. Take a new snapshot.')}
  // the element under a point: a short CSS selector, its text and a trimmed outerHTML
  async inspect(x,y){await this.ensure();return this.eval(`(()=>{const e=document.elementFromPoint(${Number(x)},${Number(y)});if(!e)return null;const sel=n=>{const parts=[];while(n&&n.nodeType===1&&parts.length<5){let s=n.tagName.toLowerCase();if(n.id){parts.unshift(s+'#'+CSS.escape(n.id));break}const cls=[...n.classList].slice(0,2).map(c=>'.'+CSS.escape(c)).join('');s+=cls;const sib=n.parentElement?[...n.parentElement.children].filter(c=>c.tagName===n.tagName):[];if(sib.length>1)s+=':nth-of-type('+(sib.indexOf(n)+1)+')';parts.unshift(s);n=n.parentElement}return parts.join(' > ')};
   const box=e.getBoundingClientRect();return {url:location.href,tag:e.tagName.toLowerCase(),rect:{x:box.left,y:box.top,w:box.width,h:box.height},selector:sel(e),text:(e.innerText||e.value||'').trim().replace(/\\s+/g,' ').slice(0,120),html:e.outerHTML.slice(0,600)}})()`)}
- async text(max=20000){await this.ensure();const t=await this.eval('document.body?document.body.innerText:""');return {url:this.url,title:this.title,text:String(t).replace(/\n{3,}/g,'\n\n').slice(0,max)}}
+ async text(max=20000){await this.ensure();const t=await this.eval('document.body?document.body.innerText:""');const {url,title}=this.aiView();return {url,title,text:String(t).replace(/\n{3,}/g,'\n\n').slice(0,max)}}
  async screenshot(){await this.ensure();const r=await this.send('Page.captureScreenshot',{format:'jpeg',quality:60});return r.data}
- stop(){try{this.ws?.close()}catch{}killTree(this.child);this.state='stopped'}
+ stop(){try{this.ws?.close();this.aiWs?.close()}catch{}killTree(this.child);this.child=null;
+  this.ws=this.aiWs=null;this.loads.clear();this.clearFrame();this.tabs=[];this.state='stopped'}
 }

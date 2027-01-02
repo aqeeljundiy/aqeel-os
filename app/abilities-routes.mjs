@@ -1,7 +1,7 @@
 // An agent's abilities and Code: approvals (ask or Smart), Safe tools, quiet Slack channels, Trusted, Skills › Only these agents and who
-// has a skill, the locks, copying abilities to other agents, an MCP provider's own client, n8n status, Open in Code, pairing Code and Code
+// has a skill, the locks, copying abilities to other agents, an MCP provider's own client, Open in Code, pairing Code and Code
 // online, Files search, Code usage and Connected apps › Code (/ui/agent-approvals, /ui/agent-safe, /ui/slack-quiet, /ui/agent-trust,
-// /ui/skills-policy, /ui/agent-locks, /ui/share, /ui/mcp/oauth-client, /ui/n8n/status, /ui/code/handoff, /ui/code/pair, /ui/code/online,
+// /ui/skills-policy, /ui/agent-locks, /ui/share, /ui/mcp/oauth-client, /ui/code/handoff, /ui/code/pair, /ui/code/online,
 // /ui/files, /ui/code/usage, /ui/code/connected). They used to sit in server.mjs inside the signed-in /ui/ gate. Same checks in the same order;
 // server.mjs calls this where the block was (the person `u` is already signed in and the x-hui header already checked) and it answers true
 // when it handled the request.
@@ -13,7 +13,7 @@ import {onlineCodeOn,ONLINE_CODE_MSG} from './install-routes.mjs';
 import path from 'node:path';
 import {homedir} from 'node:os';
 import {readdir,stat} from 'node:fs/promises';
-export function createAbilitiesRoutes({agentReload=null,agentDefaults,channelIdentity,code,codeAgents,codeBridge,codeOnline,displayName,envOf,isTestAgent,listAgents,listAllProfiles,live,lockedAgent,lockTools,MCP_OAUTH_BASE,n8n,NAMES,readBody,restartGateway,send,sharing,slackClientChannels,slackQuiet,users}){
+export function createAbilitiesRoutes({agentReload=null,agentDefaults,channelIdentity,code,codeAgents,codeBridge,codeOnline,displayName,envOf,isTestAgent,listAgents,listAllProfiles,live,lockedAgent,lockTools,MCP_OAUTH_BASE,NAMES,readBody,restartGateway,send,sharing,slackClientChannels,slackQuiet,users}){
 // the other way (Unlock): terminal, files, code and computer use back on for this agent, where its owner may have them
 async function unlockTools(a){const c=await readConfig(a);if(!c)throw new Error('the settings could not be read');
  const cur=pick(c,'agent.disabled_toolsets')||[];const list=Array.isArray(cur)?cur.map(String):String(cur).split(',').map(x=>x.trim()).filter(Boolean);
@@ -70,13 +70,9 @@ async function unlockTools(a){const c=await readConfig(a);if(!c)throw new Error(
    if(p==='/ui/mcp/oauth-client'&&req.method==='POST'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins can set this.'}),true;let b={};try{b=JSON.parse(await readBody(req,8192))}catch{}
     try{return send(res,200,await sharing.setOauthClient(String(b.agent||'default'),String(b.name||''),String(b.client_id||'').trim(),String(b.client_secret||'').trim(),MCP_OAUTH_BASE+'/api/mcp/oauth/callback/'+encodeURIComponent(String(b.name||'')))),true}catch(e){return send(res,400,{error:e.message}),true}}
    // every agent's model and the account it runs on, for "All agents" on Agents' models
-   if(p==='/ui/n8n/status'&&req.method==='GET'){const a=String(url.searchParams.get('agent')||'default');
-    // every agent's n8n address is for admins only; a member sees an agent's own only when they have that agent
-    // (the n8n page always asks for the main agent, so no access still answers, just without the address)
-    const s=await n8n.status(a);if(!users.isAdmin(u)){delete s.users;if(users.gate(u,'/ui/screens/'+a,'GET',new URLSearchParams(),a))s.user=null}return send(res,200,s),true}
    // "Open in Code" from a chat: the request an agent kept, for a person who may chat with that agent
    if(p==='/ui/code/handoff'&&req.method==='GET'){const v=await codeAgents.handoffGet(url.searchParams.get('id'));if(!v)return send(res,404,{error:'This link has expired. Ask the agent again.'}),true;
-    if(users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),v.agent))return send(res,403,{error:'You can’t use that agent.'}),true;return send(res,200,{agent:v.agent,agentName:NAMES[v.agent]||await displayName(v.agent),text:v.text}),true}
+    if(!users.mayUse(u,v.agent))return send(res,403,{error:'You can’t use that agent.'}),true;return send(res,200,{agent:v.agent,agentName:NAMES[v.agent]||await displayName(v.agent),text:v.text}),true}
    if(p==='/ui/code/pair'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}return send(res,200,{token:await code.pair(u.id,b.name)}),true}
    if(p==='/ui/code/online'&&req.method==='GET'){if(!onlineCodeOn())return send(res,410,{error:ONLINE_CODE_MSG}),true;return send(res,200,{url:codeOnline.url(u.id),origin:new URL(codeOnline.url(u.id)).origin}),true}
    // Files: search a folder and everything inside it (names only), and which of the quick places exist

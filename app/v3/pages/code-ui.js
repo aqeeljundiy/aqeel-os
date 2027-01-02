@@ -5,7 +5,7 @@ import { icon } from '../icons.js';
 import { esc, plural, when } from '../fmt.js';
 import { btn, two } from '../ui.js';
 import { brandLogo } from '../cues.js';
-import { ring, dialog, listMenu } from './chat-ui.js';
+import { ring, dialog, listMenu, modelName } from './chat-ui.js';
 import { BRAND, OWN_APP } from '../brand.js';
 import { isMac } from './code-api.js';
 
@@ -24,12 +24,7 @@ export const slug = s => String(s || '').toLowerCase().normalize('NFKD').replace
 // ---------- models: a name people know, its maker's logo ----------
 const HARNESS = { claude: 'claude', codex: 'openai', gemini: 'gemini' };
 export const modelLogo = (m, size = 16) => brandLogo([m?.name || '', String(m?.id || '').split('::').pop(), HARNESS[m?.harness] || ''].filter(Boolean), size, 'cpu');
-// "Claude Opus 5.6 · Claude" is the engine's own way to say it; people read "Opus 5.6"
-export const modelName = n => String(n || '').replace(/ · New\b/, '').replace(/ · .*$/, '').replace(/^Claude (?=\w)/, '').replace(/^Default \((.+)\)$/, '$1')
-  // a raw id (an answer from a computer that is off now): claude-opus-5-6 reads Opus 5.6
-  .replace(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/, (x, a, b, c) => a[0].toUpperCase() + a.slice(1) + ' ' + b + (c ? '.' + c : ''))
-  // gpt-6-sol reads GPT 6 Sol, gemini-3.8-flash reads Gemini 3.8 Flash
-  .replace(/^(gpt|gemini)-\d[\w.-]*$/, x => x.split('-').map(w => (w === 'gpt' ? 'GPT' : w[0].toUpperCase() + w.slice(1))).join(' ')).trim() || 'Default model';
+export { modelName };
 // two models with one name (one model from two accounts, or in two sizes): the words that tell them apart. The message box says the same
 export const twin = (m, l) => {
   if (!m.id && l.length > 1) return 'The usual one';
@@ -41,14 +36,14 @@ export const EFFORT = { none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Me
 
 // ---------- when Code asks (the computer's own four permission modes) ----------
 export const MODES = [
-  { id: 'ask', label: 'Ask me', sub: 'Before every command', icon: 'lock' },
-  { id: 'auto', label: 'Smart', sub: 'Only before risky commands', icon: 'key' },
-  { id: 'plan', label: 'Plan first', sub: 'It writes a plan and changes nothing', icon: 'note' },
-  { id: 'full', label: 'Allow all', sub: 'It never asks in this project', icon: 'bolt' },
+  { id: 'ask', label: 'Ask me', sub: 'Ask before edits and commands', icon: 'lock' },
+  { id: 'auto', label: 'Auto-edit', sub: 'Allow edits, ask before commands', icon: 'key' },
+  { id: 'plan', label: 'Plan only', sub: 'Read files and propose changes', icon: 'note' },
+  { id: 'full', label: 'Allow all', sub: 'Allow edits and commands without asking', icon: 'bolt' },
 ];
 export const modeOf = id => MODES.find(m => m.id === id) || MODES[0];
 // "Allow all" lets Code run anything on that computer, so it is confirmed each time it is chosen
-export const allowAll = (A, pc) => A.confirm({ title: 'Let Code work without asking?', body: `It can then change files and run any command on ${pc} without asking you first. Choose this only for work you trust.`, yes: 'Allow All', no: 'Cancel', danger: true });
+export const allowAll = (A, pc) => A.confirm({ title: 'Allow all edits and commands?', body: `Code can edit files and run any command on ${pc} without asking. Only allow this for work you trust.`, yes: 'Allow all', no: 'Cancel', danger: true });
 
 // ---------- an answer's parts ----------
 export const stepRow = o => `<div class="cx-step${o.fail ? ' fail' : ''}${o.open ? ' open' : ''}"${o.key != null ? ` data-step="${o.key}"` : ''}><button type="button" class="cx-step-h"${o.body ? ` aria-expanded="${!!o.open}"` : ''}><span class="cx-step-i">${icon(o.ic)}</span><span class="two"><span>${esc(o.name)}</span>${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</span><span class="cx-step-r">${o.run ? ring(14) : ''}${o.pm || ''}${o.right ? `<span class="num">${esc(o.right)}</span>` : ''}${o.body ? icon('down', 'chev') : ''}</span></button>${o.body ? `<div class="cx-step-b">${o.body}</div>` : ''}</div>`;
@@ -74,7 +69,7 @@ export function win(o) {
       const c = e.target.closest('[data-check]'); if (c) { c.setAttribute('aria-checked', String(c.getAttribute('aria-checked') !== 'true')); box.dispatchEvent(new CustomEvent('pick', { detail: c.dataset.check })); }
     });
     // Enter in a one-line field presses the main button
-    box.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input.input') && !e.isComposing) { const b = box.querySelector('.dialog-acts .btn-dark, .dialog-acts .btn-danger'); if (b && !b.disabled) { e.preventDefault(); b.click(); } } });
+    box.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input.input') && !e.isComposing) { const b = box.querySelector('.dialog-acts .btn-dark, .dialog-acts .btn-danger'); if (b && !b.hidden && !b.disabled) { e.preventDefault(); b.click(); } } });
     const v = name => { const f = box.querySelector(`[name="${name}"]`); if (f) return f.value; const r = box.querySelector(`[data-radio="${name}"][aria-checked="true"]`); if (r) return r.dataset.v; const c = box.querySelector(`[data-check="${name}"]`); return c ? c.getAttribute('aria-checked') === 'true' : undefined; };
     o.wire?.(box, end, v);
   }, { cls: 'cn-dialog' + (o.cls ? ' ' + o.cls : ''), label: o.title, onClose: o.onClose });

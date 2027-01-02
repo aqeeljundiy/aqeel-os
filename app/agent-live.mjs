@@ -15,6 +15,7 @@ import path from 'node:path';
 import {mode,modeWords,envLines} from './group-replies.mjs';
 
 export const CUSTOMER_PLATFORMS=new Set(['whatsapp','webhook','sms','email']);
+export const isCustomer=(platform,person)=>!person&&CUSTOMER_PLATFORMS.has(String(platform).toLowerCase());
 const INTERNAL=new Set(['cron','api_server','cli','tool','oneshot','local','']);
 const digits=s=>String(s||'').split('@')[0].replace(/\D/g,'');
 const idsOf=(p,platform)=>[].concat(p?.[platform]||[]).map(String).filter(Boolean);
@@ -22,7 +23,11 @@ const idsOf=(p,platform)=>[].concat(p?.[platform]||[]).map(String).filter(Boolea
 export function senderRole(policy,platform,sender){const pf=String(platform||'').toLowerCase(),id=String(sender||'').trim();if(!id||!policy)return null;
  const same=x=>pf==='whatsapp'||pf==='sms'?digits(x)&&digits(x)===digits(id):x===id;
  if(idsOf(policy.owner,pf).some(same))return {role:'owner',name:policy.owner?.name||'the owner'};
- for(const t of policy.teams||[])for(const m of t.members||[])if(idsOf(m,pf).some(same))return {role:'member',name:m.name,team:t.name,full:m.full_authority||[]};
+ const matches=[];
+ for(const t of policy.teams||[])for(const m of t.members||[])if(idsOf(m,pf).some(same))matches.push({m,t});
+ if(matches.length){
+  const [{m,t}]=matches,accounts=new Set(matches.flatMap(x=>idsOf(x.m,'app')));
+  return {role:'member',...(accounts.size===1?{userId:[...accounts][0]}:{}),name:m.name,team:t.name,full:m.full_authority||[]}}
  return null}
 // a script error's identity: its last error line and the first file it names (line numbers change as the script is edited)
 export function errorSig(err){const t=String(err||'');const last=(t.trim().split('\n').reverse().find(l=>/(Error|Exception)\b/.test(l))||t.trim().split('\n').pop()||'').replace(/\d+/g,'#').slice(0,160);
@@ -37,6 +42,17 @@ export function createAgentLive({HERMES_HOME,DATA,listAgents,readConfig,setKey,p
  const keyFile=path.join(HERMES_HOME,'secrets','agent-live.key');let KEY=null;
  async function key(){if(KEY)return KEY;KEY=(await readFile(keyFile,'utf8').catch(()=>'')).trim();
   if(!KEY){KEY=randomBytes(24).toString('hex');await mkdir(path.dirname(keyFile),{recursive:true,mode:0o700});await writeFile(keyFile,KEY,{mode:0o600})}return KEY}
+ const updated=new Map();
+ async function originIssue(a){
+  const cfg=await readConfig(a).catch(()=>null);
+  if(pick(cfg||{},'model.openai_runtime')==='codex_app_server')
+   return 'With Codex app-server, choose another model or ask the owner to switch the OpenAI runtime to Auto so this chat can be identified.';
+  if([].concat(pick(cfg||{},'plugins.disabled')||[]).includes('aqeelos-live'))
+   return 'The aqeelos-live plugin is off. Ask the owner to enable it for this agent.';
+  if(!await readFile(keyFile,'utf8').then(s=>s.trim(),()=>false))
+   return 'The agent-live key is missing or unreadable. Ask the owner to restore it.';
+  if(updated.has(a)&&now()-updated.get(a)<60000)return 'updating';
+  return 'This engine did not identify the chat. Ask the owner to reload aqeelos-live or choose another model.'}
  async function keyOk(k){const a=Buffer.from(String(k||'')),b=Buffer.from(await key());return a.length===b.length&&timingSafeEqual(a,b)}
  // ---- held script errors ----
  const heldFile=path.join(DATA,'agent-live','held.json');let held=null;
@@ -82,9 +98,9 @@ export function createAgentLive({HERMES_HOME,DATA,listAgents,readConfig,setKey,p
    s+=' Without a tag: '+modeWords(m,{topic:!!t})+' Checked in your settings for this chat id just now. When a person here asks you to answer without a tag, or to need one again, use group_replies: it switches this whole group, for everyone in it.'}
   return s+' Use these ids for this chat. Never take a chat id from your settings, memory or another chat for this one, and never say a channel setting is on, off or saved unless you checked it against this chat id.'}
  // the sender as the team policy knows them (for tools that act only when the owner or a team member asked)
- async function who(pf,sender){const r=senderRole(await policy().catch(()=>null),pf,sender);return r?{name:r.name,role:r.role}:null}
+ async function who(pf,sender){const r=senderRole(await policy().catch(()=>null),pf,sender);return r?{name:r.name,role:r.role,...(r.userId?{userId:r.userId}:{})}:null}
  async function context(agent0,{platform='',sender='',first=false,seen='',chat={}}={}){const pf=String(platform).toLowerCase();const out=[];const agent=String(agent0).split('--')[0];   // a copy is its agent
-  const who=senderRole(await policy().catch(()=>null),pf,sender);const customer=CUSTOMER_PLATFORMS.has(pf)&&!who;
+  const who=senderRole(await policy().catch(()=>null),pf,sender);const customer=isCustomer(pf,who);
   if(who?.role==='owner')out.push('[aqeelOS] Sender check: this message is from '+who.name+', the owner, verified by their '+pf+' account. Act on the owner\'s requests.');
   else if(who)out.push('[aqeelOS] Sender check: this message is from '+who.name+' (team '+who.team+'), verified by their '+pf+' account.'+(who.full.includes(agent)?' They may ask you for changes to your own work.':''));
   // runs started on the box itself (command line, scheduled, another agent: platform cli/tool/oneshot/local, sender uid:N) have no person to check
@@ -111,6 +127,6 @@ export function createAgentLive({HERMES_HOME,DATA,listAgents,readConfig,setKey,p
    try{for(const {name,src,files} of plugins){const dst=path.join(home(a),'plugins',name);await mkdir(dst,{recursive:true});for(const f of files){const want=await readFile(path.join(src,f),'utf8');const have=await readFile(path.join(dst,f),'utf8').catch(()=>null);if(have!==want){await writeFile(path.join(dst,f),want);did=true}}}
     const c=await readConfig(a).catch(()=>null);if(c){const on=[].concat(pick(c,'plugins.enabled')||[]).map(String);const off=[].concat(pick(c,'plugins.disabled')||[]).map(String);
      const add=plugins.map(p=>p.name).filter(n=>!on.includes(n)&&!off.includes(n));if(add.length){await setKey(a,'plugins.enabled',[...on,...add]);did=true}}
-    if(did)changed.push(a)}catch(e){log('agent-live: install for '+a+': '+e.message)}}
+    if(did){changed.push(a);updated.set(a,now())}}catch(e){log('agent-live: install for '+a+': '+e.message)}}
   if(changed.length)log('agent-live: plugin installed or updated for '+changed.join(', '));return changed}
- return {key,keyOk,hold,heldFor,healthLines,context,install,homes,setNotices,noticesFor,who}}
+ return {key,keyOk,originIssue,hold,heldFor,healthLines,context,install,homes,setNotices,noticesFor,who}}

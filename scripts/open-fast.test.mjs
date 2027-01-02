@@ -34,7 +34,8 @@ test('the first three reads go out together for someone who was here before', ()
 });
 
 test('a sent message is drawn before the engine has made the chat, and taken back when it cannot', () => {
-  const go = src('v3/pages/chat-thread.js').split('async function go(p) {')[1].split('async function readStream')[0];
+  const go = src('v3/pages/chat-thread.js').split('async function go(p, accepted) {')[1].split('async function readStream')[0];
+  assert.match(go, /rn\.conn = 'live'; accepted\?\.\(\);/);
   assert.ok(go.indexOf('draw();') > 0 && go.indexOf('draw();') < go.indexOf("A.g('/api/sessions', agent"));
   assert.match(go, /rn\.done = true; C\.run = null; C\.items = C\.items\.filter\(it => !put\.includes\(it\)\)/);
   assert.match(go, /comp\.setText\(p\.text\); return;/);

@@ -4,6 +4,7 @@
 // /ui/mcp/prepare-signin, /ui/mcp/oauth-redirect, /ui/share/duplicate, /ui/share/rename-mcp, /ui/channels, /ui/secrets/*, /ui/local-browser/*,
 // /ui/browser-choice/<id>). They used to sit in server.mjs inside the signed-in /ui/ gate. Same checks in the same order; server.mjs calls this
 // where the block was (the person `u` is already signed in and the x-hui header already checked) and it answers true when it handled the request.
+import {ownCard} from './browser-ask.mjs';
 import path from 'node:path';
 import {readConfig,pick,setKey} from './agentops.mjs';
 import {visibleChannels} from './role-scope.mjs';
@@ -65,10 +66,11 @@ async function useSecret(rec,value,{admin=false}={}){
     try{await saveSecret(base,name,value,{admin:users.isAdmin(u)})}catch(e){return send(res,400,{error:e.message}),true}console.log('secret saved for',base,'('+name+')');
     return send(res,200,{ok:true,name,message:'🔒 '+label+' — saved for you as '+name+'. You cannot see the value. '+secretHow(base,name)}),true}
    if(p==='/ui/secrets/pending'&&req.method==='GET'){const ag=String(url.searchParams.get('agent')||'default').split('--')[0];
-    if(!users.isAdmin(u)&&users.gate(u,'/ui/screens/'+ag,'GET',new URLSearchParams(),ag))return send(res,200,{items:[]}),true;
-    browserCardSeen(ag);   // someone who may answer this agent's cards is looking (choose_browser waits only then)
-    return send(res,200,{items:[...[...secretAsks.values()].filter(x=>x.base===ag).map(x=>({id:x.id,label:x.label,mode:x.mode,name:x.name,enter:x.enter,t:x.t,expires:x.t+270000})),
-     ...[...browserAsks.values()].filter(x=>x.base===ag).map(x=>({id:x.id,kind:'browser',task:x.task,suggest:x.suggest,why:x.why,t:x.t,expires:x.t+270000,connected:localBrowser.connected(u.id)}))]}),true}
+    if(!users.mayUse(u,ag))return send(res,200,{items:[]}),true;
+    const session=url.searchParams.get('session')||'',mine=x=>x.base===ag&&ownCard(x,u.id,session);
+    browserCardSeen(ag,u.id,session);
+    return send(res,200,{items:[...[...secretAsks.values()].filter(mine).map(x=>({id:x.id,session:x.session,label:x.label,mode:x.mode,name:x.name,enter:x.enter,t:x.t,expires:x.t+270000})),
+     ...[...browserAsks.values()].filter(mine).map(x=>({id:x.id,session:x.session,kind:'browser',task:x.task,suggest:x.suggest,why:x.why,t:x.t,expires:x.t+270000,connected:localBrowser.connected(u.id)}))]}),true}
    if(p==='/ui/local-browser/pair'&&req.method==='POST')return send(res,200,{token:await localBrowser.pair(u.id)}),true;
    if(p==='/ui/local-browser/version'&&req.method==='GET')return send(res,200,{latest:await localBrowser.latest()}),true;
    if(p==='/ui/local-browser/status'&&req.method==='GET')return send(res,200,{connected:localBrowser.connected(u.id),version:localBrowser.version(u.id),latest:await localBrowser.latest(),session:url.searchParams.get('session')?localBrowser.linked(url.searchParams.get('session')):undefined}),true;
@@ -77,17 +79,17 @@ async function useSecret(rec,value,{admin=false}={}){
    if(p==='/ui/local-browser/focus'&&req.method==='POST'){const ses=url.searchParams.get('session')||'';return send(res,200,await localBrowser.ask(u.id,'focus',6000,ses?{session:ses}:{})),true}
    if(p==='/ui/local-browser/off'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}return send(res,200,{ok:localBrowser.unlink(String(b.session||''),users.isAdmin(u)?null:u.id)}),true}
    {const bm=/^\/ui\/browser-choice\/([\w-]+)$/.exec(p);if(bm&&req.method==='POST'){const rec=browserAsks.get(bm[1]);if(!rec)return send(res,404,{error:'This question has ended. Ask the agent again.'}),true;
-    if(!users.isAdmin(u)&&users.gate(u,'/ui/screens/'+rec.base,'GET',new URLSearchParams(),rec.base))return send(res,403,{error:'Not your agent.'}),true;
     let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const session=String(b.session||'');
     // the chat named must be the caller's own, whichever browser they pick
-    if(session&&!users.isAdmin(u)&&users.ownerOf(session)!==u.id)return send(res,403,{error:'That chat is not yours.'}),true;
+    if(!users.mayUse(u,rec.base)||!ownCard(rec,u.id,b.session)||rec.session&&rec.session!==b.session)return send(res,403,{error:'That question is not yours.'}),true;
+    if(session&&users.ownerOf(session)!==u.id)return send(res,403,{error:'That chat is not yours.'}),true;
     if(b.where==='yours'){if(!session)return send(res,400,{error:'Open the chat the agent is working in, then choose.'}),true;
      try{await localBrowser.link(u.id,rec.base,session,String(b.title||''))}catch(e){return send(res,409,{error:e.message}),true}
      browserAsks.delete(rec.id);rec.resolve({text:'The person chose their own browser. Its tools (browser_navigate, browser_snapshot, browser_click, browser_type, browser_press, browser_scroll, browser_back) are added from your next turn and run in their Chrome, in a separate window they can watch, with the sign-ins they already have there. End this turn now with one short line saying you are ready; aqeelOS then tells you to go ahead. In this chat do not use browser_exec (that one runs on the AI box). Screenshots and browser_vision are not available in their browser; read pages with browser_snapshot. Ask before you submit anything that sends, pays, deletes or invites.'});return send(res,200,{ok:true}),true}
-    if(session)localBrowser.unlink(session,users.isAdmin(u)?null:u.id);browserAsks.delete(rec.id);rec.resolve({text:'The person chose your screen on the AI box. Use your browser as usual there.'});return send(res,200,{ok:true}),true}}
+    if(session)localBrowser.unlink(session,u.id);browserAsks.delete(rec.id);rec.resolve({text:'The person chose your screen on the AI box. Use your browser as usual there.'});return send(res,200,{ok:true}),true}}
    {const sm=/^\/ui\/secrets\/([\w-]+)$/.exec(p);if(sm&&req.method==='POST'){const rec=secretAsks.get(sm[1]);if(!rec)return send(res,404,{error:'This request has ended. Ask the agent again.'}),true;
-    if(!users.isAdmin(u)&&users.gate(u,'/ui/screens/'+rec.base,'GET',new URLSearchParams(),rec.base))return send(res,403,{error:'Not your agent.'}),true;
     let b={};try{b=JSON.parse(await readBody(req,20000))}catch{}
+    if(!users.mayUse(u,rec.base)||!ownCard(rec,u.id,b.session)||rec.session&&rec.session!==b.session)return send(res,403,{error:'That question is not yours.'}),true;
     if(b.cancel){secretAsks.delete(rec.id);rec.resolve({text:'The person chose not to give it. Do not ask again unless they say so.',isError:true});return send(res,200,{ok:true}),true}
     const value=String(b.value||'');if(!value||value.length>8000)return send(res,400,{error:'Type or paste the value first.'}),true;
     try{const text=await useSecret(rec,value,{admin:users.isAdmin(u)});secretAsks.delete(rec.id);rec.resolve({text});console.log('secret given to',rec.agent,'('+rec.mode+(rec.name?' '+rec.name:'')+')');return send(res,200,{ok:true,text:rec.mode==='type'?'Typed into the screen.':'Saved as '+rec.name+'.'}),true}

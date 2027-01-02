@@ -22,7 +22,7 @@ WIDE?.addEventListener?.('change', wideBar);
 
 // the bar button "Showing Donna" with the agent list; fn(agent) runs on a pick
 export function agentPick(A, cur, fn, o = {}) {
-  const html = `<button class="btn ab-pick" type="button" data-pick-agent aria-haspopup="menu">${A.av(cur, 18)}<span>${esc((o.prefix ?? 'Showing ') + A.agentName(cur))}</span>${icon('down', 'chev')}</button>`;
+  const html = `<button class="btn ab-pick" type="button" data-pick-agent aria-haspopup="menu">${A.av(cur, 18)}<span>${esc((o.prefix ?? (A.phone() ? '' : 'Showing ')) + A.agentName(cur))}</span>${icon('down', 'chev')}</button>`;
   const wire = root => root.querySelector('[data-pick-agent]')?.addEventListener('click', e => A.popover(e.currentTarget, [
     ...(o.all ? [{ label: o.all, on: cur === '*', run: () => fn('*') }, '-'] : []),
     ...A.agents.map(a => ({ label: A.agentName(a), av: A.av(a, 18), on: a === cur, run: () => fn(a) }))]));

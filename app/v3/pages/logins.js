@@ -82,7 +82,7 @@ export async function render(A, r, el) {
     const rows = d.rows || [], need = rows.filter(needs), cnt = k => k === 'all' ? rows.length : k === 'need' ? need.length : rows.filter(x => x.type === k).length, total = (d.agents || A.agents).length;
     drawBar(!rows.length ? 'empty' : need.length ? 'need' : '');
     const part = d.partial === true || d.partial?.length ? `<div class="cn-note">${note('Some agents did not answer, so this list may miss a few of their connections', 'warn', 'cau')}</div>` : '';
-    if (!rows.length) { el.innerHTML = head('No connections yet', '', `${ABOUT} Open one to choose which agents may use it and how much.`) + part + said('Add an app, a login or a key to start', btn('Add a Connection', { kind: 'dark', icon: 'plus', href: path[0] })); el.append(more); return; }
+    if (!rows.length) { el.innerHTML = head(part ? 'Connections unavailable' : 'No connections yet', '', `${ABOUT} Open one to choose which agents may use it and how much.`) + part + said('Add an app, a login or a key to start', btn('Add a Connection', { kind: 'dark', icon: 'plus', href: path[0] })); el.append(more); return; }
     // a chip with nothing in it is not shown, so the page never opens on one
     if (S.t !== 'all' && !cnt(S.t)) S.t = 'all';
     const pool = (S.t === 'all' ? rows : S.t === 'need' ? need : rows.filter(x => x.type === S.t)).filter(x => !S.q || [nameOf(x), x.name, x.service, x.what, x.ownerName, A.agentName(x.owner)].join(' ').toLowerCase().includes(S.q));
@@ -92,7 +92,7 @@ export async function render(A, r, el) {
     const tbl = pool.length ? table([{ l: 'Connection' }, { l: 'Kind', mid: 1 }, { l: 'Belongs to', mid: 1 }, { l: 'Shared with', mid: 1 }, { l: 'State', end: 1 }],
       pool.map(x => ({ a: `data-open="${esc(x.key)}" tabindex="0"`, cls: 'click', c: [`<span class="who">${picOf(x)}<span class="two"><span>${esc(nameOf(x))}</span><small>${esc(sayOf(x).replace(/\.$/, ''))}</small></span></span>`, KIND[x.type] || esc(x.type), esc(x.owner ? A.agentName(x.owner) : x.ownerName || 'Nobody'), esc(shared(x)), stTag(x, idOf(x))] })))
       : `<div class="card-body">${empty(`Nothing matches ${esc(S.q)}`, 'Try fewer letters', 'link')}</div>`;
-    el.innerHTML = head(esc(title), need.length ? '' : rows.length === 1 ? 'It works' : 'None needs you', `${ABOUT} Open one to choose which agents may use it and how much.`)
+    el.innerHTML = head(esc(title), part ? 'Partial list' : '', `${ABOUT} Open one to choose which agents may use it and how much.`)
       + (need.length ? needRows(A, need, { idOf, stopped, total }) : '')
       + ctl(ctlSearch('Find a connection', S.q), scopes('cx', TYPES.filter(([k]) => k === 'all' || cnt(k)).map(([k, l]) => [k, l, cnt(k)]), S.t))
       + part + card('Every connection', tbl, { flush: true, right: `<span class="ch-meta">${pool.length} of ${rows.length}</span>`, cls: 'ab-cxlist' });

@@ -62,7 +62,8 @@ test('with several actions on a phone the bar shows only ⋯, the main action fi
 });
 
 test('the rails never show a second count, and Settings keeps its Advanced switch on narrow screens', () => {
-  assert.match(src('aqeelos.css'), /@media \(min-width: 641px\) and \(max-width: 1023px\) \{ \.nav-item > \.count, \.nav-item > \.count\.hot \{ display: none !important; \} \}/);
+  assert.match(src('aqeelos.css'), /html\.rail \.nav-item > \.count, html\.rail \.nav-item > \.count\.hot \{ display: none !important; \}/);
+  assert.match(src('aqeelos.css'), /html\.rail \.nav-item\[data-count\]::after \{ content: attr\(data-count\)/);
   assert.doesNotMatch(src('pages/system.css'), /\.sy-cats \.sy-adv \{ display: none; \}/);
 });
 

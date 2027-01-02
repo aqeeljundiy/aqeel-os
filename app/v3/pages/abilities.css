@@ -139,7 +139,8 @@ button.hub-card:hover { box-shadow: 0 0 0 1px var(--ring2); }
   .hub-grid, .ap-grid, .cx-needs, .ac-recent { grid-template-columns: minmax(0, 1fr); }
   .ab-line { flex-wrap: wrap; }
   .ab-line .ab-end { margin-left: auto; }
-  .ab-pick > span:not(.av) { max-width: 120px; }
+  .ab-pick { min-width: 0; max-width: 100%; }
+  .ab-pick > span:not(.av) { max-width: none; }
   .ab-radio { min-height: 44px; }
   .ac-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pl-gh { flex-direction: column; align-items: stretch; }

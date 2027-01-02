@@ -161,7 +161,7 @@ export function createResume({DATA,actMs=180e3,now=()=>Date.now(),log=m=>console
   if(result!=='skipped'||why!=='it finished')log('resume: '+what(e)+' '+(result==='resumed'?'continued':result==='gaveup'?'not continued: '+why:'left alone: '+why))};
 
  /* a chat reply starts: {agent,session,user,userName,text,opts,gw,from,n,cut0} → id. Ends with end() or cut(). */
- function begin(o){if(!on)return '';load();const e={id:randomBytes(8).toString('hex'),kind:'chat',agent:String(o.agent||'default'),session:String(o.session||''),user:o.user||'',userName:o.userName||'',
+ function begin(o){if(!on)return '';load();const e={id:randomBytes(8).toString('hex'),kind:'chat',sendId:o.sendId,agent:String(o.agent||'default'),session:String(o.session||''),user:o.user||'',userName:o.userName||'',
    text:String(o.text||'').slice(0,20000),opts:o.opts||{},channel:o.channel||'app',gw:o.gw||0,at:now(),proc:PROC,state:'open',n:o.n||0,...(o.from?{from:o.from}:{}),...(o.cut0?{cut0:o.cut0}:{})};
   j.entries.push(e);save();return e.id}
  function end(id){if(!id)return;const e=find(id);if(!e||e.state!=='open')return;drop(e);save()}

@@ -11,3 +11,19 @@ test('the engine\'s own checklist is the checklist of the run, not a step in it'
  const body=(async function*(){for(const e of sent)yield Buffer.from('event: '+e.type+'\ndata: '+JSON.stringify(e)+'\n\n')})();
  const r=await runEngine(run,{aqeelos:{engineRun:async()=>({body})},act:'',path:'',prompt:'x',session:''});
  assert.equal(r.state,'complete');assert.deepEqual(plans.map(l=>l[0].status),['inProgress','completed']);assert.deepEqual(events.map(e=>e.type),['tool','message'])});
+
+import {AgentRun} from './agent.mjs';
+import {createBridge} from './bridge.mjs';
+test('automatic fixes decline every engine approval and project command, including Full access',async()=>{
+ for(const mode of ['plan','ask','auto','full']){
+  const run=new AgentRun({mode,automaticFix:true,projectDir:process.cwd()}),answers=[],bridge=createBridge();
+  run.bridge=bridge.open(run);
+  const events=[{type:'aqeelos.code',handle:'test'},...['command','another action'].map(request_id=>({type:'approval.request',request_id,choices:['once','session','deny']})),{type:'run.completed'}];
+  await runEngine(run,{path:run.projectDir,prompt:'test',aqeelos:{engineRun:async()=>new Response(events.map(e=>'data: '+JSON.stringify(e)+'\n\n').join('')),engine:async(_,a)=>answers.push([a.request_id,a.choice])}});
+  assert.deepEqual(answers,[['command','deny'],['another action','deny']]);
+  assert.equal(run.events.some(e=>e.type==='approval'),false);
+  assert.equal((await bridge.job({run:run.bridge,tool:'project_run',args:{}})).state,'failed');
+  assert.equal(run.events.filter(e=>e.status==='failed'&&/Automatic fixes/.test(e.name)).length,3);
+  bridge.close(run.bridge)
+ }
+});

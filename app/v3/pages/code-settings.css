@@ -1,6 +1,10 @@
 /* What Code's settings, their windows, and Code's parts of Usage, Skills and Schedules add (cs-*). The rows, windows and fields are
    the ones of Code (code.css) and of the page they stand on. */
 
+.cs-more { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; margin: 16px 0; padding: 8px 16px; text-align: left; border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--ring); color: var(--ink2); }
+.cs-more .two { flex: 1; } .cs-more .two > span { color: var(--ink); font-weight: 500; } .cs-more .chev { transition: transform .15s; } .cs-more[aria-expanded="true"] .chev { transform: rotate(180deg); }
+@media (hover: hover) { .cs-more:hover { background: var(--sunk); } }
+
 .cs-on { width: 16px; height: 16px; color: var(--blue); flex: none; }
 
 /* the windows: the list or the form scrolls, the title and the buttons stay */
@@ -20,7 +24,7 @@
 .cs-choice { width: 100%; text-align: left; } .cs-choice > .ic { width: 16px; height: 16px; color: var(--blue); flex: none; }
 .cs-win .cn-mid { padding: 24px 16px; }
 .cs-win .cs-start { align-self: flex-start; }
-.cs-pre { margin: 0; padding: 12px; max-height: min(400px, 50dvh); overflow: auto; border-radius: var(--r-btn); background: var(--sunk); font: 13px/20px var(--mono, ui-monospace, Consolas, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cs-pre { margin: 0; padding: 12px; max-height: min(400px, 50dvh); overflow: auto; border-radius: var(--r-btn); background: var(--sunk); font: 13px/20px var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
 .cs-write textarea { min-height: 200px; max-height: 50dvh; line-height: 20px; resize: vertical; }
 .cs-keys { display: flex; flex-direction: column; gap: 8px; } .cs-keys:empty { display: none; }
 .cs-key { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; gap: 8px; align-items: center; } .cs-key .input { min-width: 0; }
@@ -52,9 +56,9 @@
 .cs-stack { display: flex; flex-direction: column; gap: 16px; }
 .cs-stack > [data-busy]:empty, .cs-stack > [data-t]:empty { display: none; } .cs-stack .note { margin: 0; }
 .cs-swrow { display: flex; align-items: center; gap: 12px; } .cs-swrow .two { flex: 1; min-width: 0; } .cs-swrow .two small { white-space: normal; }
-.cs-path { font: 12px/18px var(--mono, ui-monospace, Consolas, monospace); overflow-wrap: anywhere; }
+.cs-path { font: 12px/18px var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); overflow-wrap: anywhere; }
 .cs-md { padding: 12px; border-radius: var(--r-btn); background: var(--sunk); overflow-wrap: anywhere; } .cs-md pre { white-space: pre-wrap; }
-.cs-edit { min-height: 280px; font: 12px/1.6 var(--mono, ui-monospace, Consolas, monospace); }
+.cs-edit { min-height: 280px; font: 12px/1.6 var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); }
 .cs-hint { margin: 0; font-size: 12px; line-height: 18px; color: var(--ink3); } .cs-hint:empty { display: none; }
 .cs-stack .cs-h4 { margin: 0; }
 .cs-price { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -64,4 +68,17 @@
   .cs-plan { grid-template-columns: minmax(0, 1fr); }
   .cs-part .card-head > .btn, .cs-part .card-foot > .btn { min-height: 44px; }
   .cs-price .input { height: 44px; }
+}
+
+/* Keep labels and actions lined up even with a narrow settings column. */
+.cs-grid .cn-r .two { overflow-wrap: anywhere; }
+.cs-grid .cn-r .btn, .cs-grid .card-head .btn { min-height: 32px; }
+.cs-grid .cn-r .btn { min-width: 68px; justify-content: center; }
+@media (max-width: 1024px), (any-pointer: coarse) {
+  .cs-grid .cn-r .btn, .cs-grid .card-head .btn { min-height: 44px; }
+  .cs-grid .cn-r { gap: 10px; padding-inline: 12px; }
+}
+@media (max-width: 360px) {
+  .cs-grid .cn-r { gap: 8px; }
+  .cs-grid .cn-r .btn { min-width: 60px; padding-inline: 8px; }
 }

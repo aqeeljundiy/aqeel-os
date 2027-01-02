@@ -8,7 +8,7 @@
 import {randomBytes} from 'node:crypto';
 
 const WAIT_MS=270000,SEEN_MS=20000;
-const NOBODY='The person is not looking at an aqeelOS chat page, so no card can be shown. Ask them in this chat, in one short line, whether to use "yours" (their own Chrome, via the aqeelOS extension: only possible from an aqeelOS web chat) or "server" (your screen on the AI box), and follow their reply. If they want their own Chrome, tell them to open this agent in the aqeelOS web app, press Connect in the extension, and ask again there; until then use the AI box screen for read-only work and say so.';
+export const NOBODY='The person is not looking at an aqeelOS chat page, so no card can be shown. Ask them in this chat, in one short line, whether to use "yours" (their own Chrome, via the aqeelOS extension: only possible from an aqeelOS web chat) or "server" (your screen on the AI box), and follow their reply. If they want their own Chrome, tell them to open this agent in the aqeelOS web app, press Connect in the extension, and ask again there; until then use the AI box screen for read-only work and say so.';
 const TOO_LATE='The person did not choose in time. Use your own screen on the AI box and tell them you did.';
 
 // true when a web chat page asked for this agent's cards recently enough that a card would be seen (pure)
@@ -17,10 +17,17 @@ export function cardWatched(lastPoll,now,windowMs=SEEN_MS){return lastPoll>0&&no
 export function createBrowserAsks({now=()=>Date.now(),waitMs=WAIT_MS,seenMs=SEEN_MS}={}){
  const asks=new Map(),polled=new Map();
  // the agent's chat page asked for its cards (base agent name, without --<chat>)
- const seen=base=>{polled.set(String(base),now())};
- const ask=(agent,a)=>new Promise(resolve=>{const base=String(agent).split('--')[0];
-  if(!cardWatched(polled.get(base)||0,now(),seenMs))return resolve({text:NOBODY});
+ const key=(base,user,session)=>JSON.stringify([base,user,session]);
+ const seen=(base,user,session='')=>{polled.set(key(base,user,session),now());
+  if(polled.size>500)for(const [id,t] of polled)if(!cardWatched(t,now(),seenMs))polled.delete(id)};
+ const ask=(agent,a,origin={})=>new Promise(resolve=>{const base=String(agent).split('--')[0];
+  // A chat watches only its own questions.
+  const watched=[...polled].some(([id,t])=>{const [b,u,s]=JSON.parse(id);return b===base&&u===(origin.user??null)&&(!origin.session||s===origin.session)&&cardWatched(t,now(),seenMs)});
+  if(!watched)return resolve({text:NOBODY});
   const id=randomBytes(9).toString('base64url');
-  const rec={id,kind:'browser',agent,base,task:String(a?.task||'a browser job').slice(0,160),suggest:a?.suggest==='yours'?'yours':'server',why:String(a?.why||'').slice(0,220),t:now(),resolve};asks.set(id,rec);
+  const rec={...origin,id,kind:'browser',agent,base,task:String(a?.task||'a browser job').slice(0,160),suggest:a?.suggest==='yours'?'yours':'server',why:String(a?.why||'').slice(0,220),t:now(),resolve};asks.set(id,rec);
   setTimeout(()=>{if(asks.get(id)===rec){asks.delete(id);resolve({text:TOO_LATE})}},waitMs).unref?.()});
  return {asks,ask,seen}}
+
+export function ownCard(rec,user,session){
+ return rec.user===user&&(!rec.session||session===rec.session)&&(!rec.active||rec.active())}

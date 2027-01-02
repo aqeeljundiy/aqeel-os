@@ -1,7 +1,7 @@
-// An agent's instructions and changes, Bottlenecks, Code's devices and app download, n8n and Models: an agent's own changes and undo, its
+// An agent's instructions and changes, Bottlenecks, Code's devices and app download, and Models: an agent's own changes and undo, its
 // instructions (history, a version, save, bring back, proposals, check), what is stuck until a person acts, Team folders, paired devices and
-// unpairing, the aqeelOS app installer, n8n spaces, sharing, base, owner login and opening it, and every agent's model and fallbacks
-// (/ui/agent-versions, /ui/instructions, /ui/bottlenecks, /ui/team-folders, /ui/code/devices, /ui/code/unpair, /ui/code/download, /ui/n8n/*,
+// unpairing, the aqeelOS app installer, and every agent's model and fallbacks
+// (/ui/agent-versions, /ui/instructions, /ui/bottlenecks, /ui/team-folders, /ui/code/devices, /ui/code/unpair, /ui/code/download,
 // /ui/models/agents, /ui/models/fallbacks). They used to sit in server.mjs inside the signed-in /ui/ gate. Same checks in the same order;
 // server.mjs calls this where the block was (the person `u` is already signed in and the x-hui header already checked) and it answers true
 // when it handled the request.
@@ -10,7 +10,7 @@ import {stat} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {readConfig,listedAgent} from './agentops.mjs';
 import {stableKey} from './bottlenecks.mjs';
-export function createInstructionsRoutes({accountsApi,backupModels,bottlenecks,cfgLimit,channelAttention,code,DATA,DESKTOP_RELEASES,displayName,help,instructions,listAgents,localAppVersions,namedApp,n8n,NAMES,needsFor,newerApp,readBody,releaseAppVersions,security,send,signinsDue,teamFolders,users,versions}){
+export function createInstructionsRoutes({accountsApi,backupModels,bottlenecks,cfgLimit,channelAttention,code,DATA,DESKTOP_RELEASES,displayName,help,instructions,listAgents,localAppVersions,namedApp,NAMES,needsFor,newerApp,readBody,releaseAppVersions,security,send,signinsDue,teamFolders,users,versions}){
  return async function handle(req,res,p,url,u){
    // an agent's instructions (instructions.mjs): history, a version with its changes, save, bring back, rewrites waiting for approval, flags
    // an agent's own changes (agent-versions.mjs): list, and undo one (Edit agent › Changes); same rights as its instructions
@@ -41,7 +41,7 @@ export function createInstructionsRoutes({accountsApi,backupModels,bottlenecks,c
     if(id.startsWith('ticket|')){try{return send(res,200,await help.decide(id,p.endsWith('/done')?'done':'later',u)),true}catch(e){return send(res,e.status||400,{error:e.message}),true}}
     // only what this person is shown: a report from an agent they may use, anything else for admins and only when it is there
     let hit=null;
-    if(id.startsWith('report|')){const r=await bottlenecks.find(id);if(!r)return send(res,404,{error:'That one is already gone.'}),true;if(users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),r.agent))return send(res,403,{error:'That agent is not shared with you.'}),true}
+    if(id.startsWith('report|')){const r=await bottlenecks.find(id);if(!r)return send(res,404,{error:'That one is already gone.'}),true;if(!users.mayUse(u,r.agent))return send(res,403,{error:'That agent is not shared with you.'}),true}
     else{if(!admin)return send(res,403,{error:'Only admins.'}),true;const shown=await needsFor(u).catch(()=>[]);hit=shown.find(x=>x.id===id||(x.also||[]).includes(id));if(!hit){const cur=await bottlenecks.list({admin:true,mayUse:()=>false,signins:[...signinsDue.values()],invites:users.expiredInvites(),accounts:await accountsApi.signedOut().catch(()=>[]),channels:await channelAttention(false).catch(()=>[])});hit=cur.find(x=>x.id===id)}if(!hit)return send(res,404,{error:'That one is already gone.'}),true}
     const sk=hit?stableKey(hit):'';
     await (p.endsWith('done')?bottlenecks.done(id,sk):bottlenecks.later(id,admin?null:u.id,sk));return send(res,200,{ok:true}),true}
@@ -65,19 +65,6 @@ export function createInstructionsRoutes({accountsApi,backupModels,bottlenecks,c
      if(useRel){res.writeHead(302,{location:DESKTOP_RELEASES+'/'+path.basename(f),'cache-control':'no-store',...security});return res.end(),true}
      if(st){res.writeHead(200,{'content-type':'application/octet-stream','content-disposition':'attachment; filename="'+(dm[1]==='mac'?'aqeelOS.dmg':'aqeelOS Setup.exe')+'"','content-length':st.size,...security});return createReadStream(f).pipe(res),true}}
     return send(res,404,{error:'The aqeelOS app for '+(dm[1]==='mac'?'Mac':'Windows')+' isn’t ready yet.'}),true}}
-   // an agent's n8n is its workflows, signed in as it: a member needs to be able to change that agent, chatting is not enough
-   if(p==='/ui/n8n/spaces'&&req.method==='GET'){const mine=users.isAdmin(u)?null:new Set((await listAgents()).filter(a=>users.atLeast(u,a,'edit')));const all=await n8n.spaces({fresh:url.searchParams.has('fresh')}),l=all.filter(x=>!mine||mine.has(x.agent));
-    return send(res,200,{spaces:l.map(x=>({...x,name:NAMES[x.agent]||x.agent,shared:x.shared.filter(a=>!mine||mine.has(a))})),agents:(await listAgents()).filter(a=>!mine||mine.has(a)).map(a=>({id:a,name:NAMES[a]||a})),canEdit:users.isAdmin(u),...(all.partial?{partial:true}:{})}),true}
-   if(p==='/ui/n8n/share'&&req.method==='POST'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins can share an agent’s n8n.'}),true;let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}
-    try{return send(res,200,await n8n.share(String(b.space||''),String(b.agent||''),!!b.on)),true}catch(e){return send(res,409,{error:e.message}),true}}
-   if(p==='/ui/n8n/base'&&req.method==='POST'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins can change the n8n address.'}),true;let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}try{return send(res,200,await n8n.setBase(b.url)),true}catch(e){return send(res,400,{error:e.message}),true}}
-   if(p==='/ui/n8n/owner'&&req.method==='POST'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins can connect n8n.'}),true;let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}
-    try{await n8n.setOwner(String(b.email||'').trim(),String(b.password||''));console.log('n8n: owner login saved');return send(res,200,{ok:true}),true}catch(e){return send(res,400,{error:e.message}),true}}
-   if(p==='/ui/n8n/open'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const a=String(b.agent||'default');
-    // admins can open n8n as its owner, to see every agent's workflows
-    if(b.owner){if(!users.isAdmin(u))return send(res,403,{error:'Only admins can open n8n as its owner.'}),true;if(!await n8n.ready())return send(res,409,{error:'n8n is not connected yet.'}),true;const st=await n8n.status(a);return send(res,200,{url:st.base+'/aqeelos-login?t='+n8n.ticket('__owner')}),true}if(!(await listAgents()).includes(a))return send(res,400,{error:'Unknown agent'}),true;
-    if(!users.isAdmin(u)&&!users.atLeast(u,a,'edit'))return send(res,403,{error:'You can chat with this agent but not open its n8n.'}),true;
-    try{const r=await n8n.ensure(a);const st=await n8n.status(a);return send(res,200,{url:st.base+'/aqeelos-login?t='+n8n.ticket(a),email:r.email}),true}catch(e){return send(res,409,{error:e.message}),true}}
    if(p==='/ui/models/agents'&&req.method==='GET'){const ag=(await listAgents()).filter(a=>listedAgent(a)&&(users.isAdmin(u)||users.level(u,a)));   // the agents this person may use (owned or shared)
     // side by side, a few at a time (each a config read; it was one after another)
     const out=await Promise.all(ag.map(a=>cfgLimit(async()=>{const c=await readConfig(a).catch(()=>null)||{};return {id:a,name:NAMES[a]||await displayName(a),model:c.model?.default||'',provider:c.model?.provider||''}})));return send(res,200,{agents:out}),true}

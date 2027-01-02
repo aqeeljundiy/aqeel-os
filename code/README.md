@@ -27,7 +27,7 @@ On the computer, click **Phone** and turn on phone access. Then open the address
 
 **Agent runs.**
 - One model list, the one aqeelOS has for the first attached agent (Models page; Default follows its priority list and auto-switch). The model decides where it runs: Claude models on Claude Code, ChatGPT models on Codex, every other model (and Default) on the aqeelOS engine. For a project on this computer the engine reaches it through aqeelOS's code bridge: each file read, change or command comes back here over the app's link and is done in the project folder with the run's permission mode (Plan only reads; Ask before changes asks about every change and command). Then effort.
-- Agents: attach one or more of your aqeelOS agents above the message. The AI asks them for what they can reach with their own access (Docs, Drive, Gmail, Slack, Notion, n8n, WhatsApp) and their files land in `from-agents/<agent>/`. Agents never change a project themselves (one way, since 25 Oct 2026); in a chat they can offer an "Open in Code" link instead.
+- Agents: attach one or more of your aqeelOS agents above the message. The AI asks them for what they can reach with their own access (Docs, Drive, Gmail, Slack, Notion, WhatsApp) and their files land in `from-agents/<agent>/`. Agents never change a project themselves (one way, since 25 Oct 2026); in a chat they can offer an "Open in Code" link instead.
 - Permission modes: Ask, Auto-edit, Plan only and Full access. Shift+Tab cycles the first three.
 - Approval cards for commands and file changes, and questions from the AI.
 - A live checklist and reasoning summaries.

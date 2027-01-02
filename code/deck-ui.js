@@ -272,6 +272,6 @@ export function createDeckView(root,ctx){
 
  return {
   // new data from disk: keep the current slide, and never overwrite text the user is typing
-  set(next,{designSystem,resolver}){ds=designSystem;resolve=resolver;if(editing||pending)return;const first=!deck;deck={title:next.title||'',...next,slides:Array.isArray(next.slides)?next.slides:[]};const fresh=JSON.stringify(deck);if(fresh!==lastSaved){if(lastSaved!==null&&!first){undo.push(lastSaved);redo=[]}lastSaved=fresh}if(first)current=0;current=Math.min(current,Math.max(0,deck.slides.length-1));render()},
+  set(next,{designSystem,resolver}){ds=designSystem;resolve=resolver;if(editing||pending)return;const first=!deck;deck={title:next.title||'',...next,slides:Array.isArray(next.slides)?next.slides:[]};const fresh=JSON.stringify(deck);if(fresh!==lastSaved){if(lastSaved!==null&&!first){undo.push(lastSaved);redo=[]}lastSaved=fresh}if(first)current=0;current=Math.min(current,Math.max(0,deck.slides.length-1));render();return true},
   current:()=>current,present,
  }}

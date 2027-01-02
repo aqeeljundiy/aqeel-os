@@ -36,7 +36,6 @@ Cost: P = starts a process, F = reads files of every agent, N = network call.
 | Run gates | 10 min | F | Every schedule that starts the AI needs its gate script | Task, reads schedules + settings + the off marker; sweep 1 h |
 | Rule conflicts | 10 min | F | Schedules that disagree are raised | Task, reads schedules + `posting-limits.json` |
 | Graphify | 10 min | F, P (`pip`) | Shared Python package and the skill in every agent | Task, reads skills + settings; sweep 1 h |
-| n8n users | 10 min | N, F | Each agent gets an n8n user once n8n is connected | Task, reads settings + `n8n.json`; sweep 1 h |
 | Notify tool | 10 min | F, N (engine MCP call when missing) | Every agent needs the aqeelOS tools server | Task, reads settings; sweep 1 h |
 | Connectors, sign-ins | 10 min | F | Tool catalog copies and the sign-in list | Task, reads settings + sign-in files; sweep 1 h |
 | Tool lists | 10 min | N (one HTTP call per agent) | The engine reads a tool list once; a changed list needs a reload | Task, reads settings; sweep 1 h (an app restart, which is what changes the lists, runs it at start) |
@@ -44,6 +43,12 @@ Cost: P = starts a process, F = reads files of every agent, N = network call.
 | Schedule descriptions | 10 min | N (a helper model for new or changed jobs) | Plain-language description of each schedule | Task, reads schedules; sweep 1 h |
 | Agent care | 2 min | F | Turns "run this and repeat it" prompts into script-only jobs, checks script files | Task, reads schedules + settings + its policy files; sweep 30 min |
 | Resume check | 30 s | **P: two Python processes** (every agent's run ledger and chat records) | Finds what a restart or update interrupted | Python starts only when the engine's run ledger (or its write-ahead log) moved, the engine's process changed, something is waiting to continue, or 5 minutes passed. The fixer's records are read in-process every time |
+
+## Flows
+
+Flows share the five-second self-runs tick on the live app. With no flows the tick returns before any file read. A start that the runner accepts wakes it immediately. The regular tick handles waits, retries, time starts, due list reads and expired questions. Each list has one read in flight and keeps the next poll time in memory. Its file changes only when the remembered rows or the state of the start change.
+
+The gateway learns which channels have message starts from the normal context reply and keeps that answer for one minute. Kirimdev reports customer messages after its duplicate checks. Neither path waits for the flow. While an agent step with tools runs, its supervisor watches for app exit and the app reads that run's usage every two seconds. The CLI also enforces the step timeout, capped at 15 minutes.
 
 ## Left alone, and why
 

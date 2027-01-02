@@ -12,7 +12,7 @@ import {createPlanning} from './planning.mjs';
 import {Accounts,readCodexAccount} from './accounts.mjs';
 import * as platform from './platform.mjs';
 import {Remote,isLoopback,pairPage} from './remote.mjs';
-import {CLAUDE_MODELS,EFFORTS,listCodexModels,modelIdOk,niceModel} from './models.mjs';
+import {CLAUDE_MODELS,EFFORTS,listCodexModels,modelIdOk,niceModel,osCatalog,managedComputer,managedHint} from './models.mjs';
 import {GEMINI_MODELS,locateGemini,geminiAuth,geminiSignIn} from './gemini.mjs';
 let codexModels={at:0,list:[]};
 // connected to aqeelOS, the Models page is the only source of models; this computer's own sign-ins count only when Code stands alone
@@ -187,6 +187,8 @@ const server=http.createServer(async(req,res)=>{
    const origin=req.headers.origin;if(origin&&origin!==`http://${req.headers.host}`)return send(403,{error:'Origin rejected.'});
    if(req.headers['x-local-token']!==token)return send(403,{error:'Reload the page before sending.'});
   }
+  // Another desktop window may have paired this helper since the frame opened.
+  if(req.headers['x-aq-device']&&req.headers['x-aq-device']!==aqeelos.device()){res.setHeader('x-aq-pairing','changed');return send(409,{error:'Computer access changed.'})}
   // aqeelOS: this computer's link (shown inside aqeelOS, paired by the page with a key aqeelOS gives it)
   if(url.pathname==='/api/aqeelos'&&req.method==='GET')return send(200,await aqeelos.state());
   if(url.pathname==='/api/aqeelos/pair'&&req.method==='POST'){let body='';for await(const c of req){body+=c;if(body.length>4000)return send(413,{error:'Too large.'})}const d=JSON.parse(body||'{}');try{return send(200,await aqeelos.pair(String(d.base||''),String(d.token||'')))}catch(e){return send(400,{error:e.message})}}
@@ -207,7 +209,10 @@ const server=http.createServer(async(req,res)=>{
    if(url.pathname==='/api/login/stop')return send(200,{session:loginConsole.stop(data.id)});
    return send(404,{error:'Not found.'});
   }
-  if(req.method==='GET'&&url.pathname==='/api/models')return send(200,{...await models(url.searchParams.has('agent')?String(url.searchParams.get('agent')).slice(0,64):undefined,act),ready:await readyNow()});
+  if(req.method==='GET'&&url.pathname==='/api/models'){
+   const agent=url.searchParams.has('agent')?String(url.searchParams.get('agent')).slice(0,64):undefined;
+   if(url.searchParams.get('osOnly')==='1'||await managedComputer(aqeelos))return send(200,osCatalog(await aqeelos.agentModel(agent||'',act).catch(()=>null)));
+   return send(200,{...await models(agent,act),ready:await readyNow()})}
   if(req.method==='GET'&&url.pathname==='/api/share-hosts'){const port=server.address().port;return send(200,{lan:remote.state.enabled?remote.addresses(port).map(a=>'http://'+new URL(a.url).hostname+':'+(port+1)):[]})}
   if(req.method==='GET'&&url.pathname==='/api/status')return send(200,{online:Boolean(process.env.CBA_ONLINE),busy:aqeelos.busy(),...(process.env.CBA_ONLINE?{modelsAt:(await aqeelos.origins()).find(o=>!/\/\/(127\.|localhost)/.test(o))||''}:await aqeelos.state().then(s=>s.paired&&s.base?{modelsAt:s.base}:{}).catch(()=>({}))),token,preview:previewOrigin(req.headers.host),platform:{os:process.platform,shell:platform.shell('').label,prompt:platform.shell('').prompt,fileManager:platform.fileManagerName},providers:url.searchParams.has('quick')?[]:await providerList()});
   if(req.method==='GET'&&url.pathname==='/api/accounts'){const prov=url.searchParams.get('provider')==='claude'?'claude':'codex',s=await store(prov).reload();return send(200,{...s.state,provider:prov,profiles:await Promise.all(s.state.profiles.map(async p=>({...await status(prov,p.id),...p})))})}
@@ -222,6 +227,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='POST'&&url.pathname==='/api/run'){
    const origin=req.headers.origin;if(origin&&origin!==`http://${req.headers.host}`)return send(403,{error:'Origin rejected.'});
    if(req.headers['x-local-token']!==token)return send(403,{error:'Reload the page before sending.'});
+   if(await managedComputer(aqeelos))return send(403,{error:managedHint});
    let body='';for await(const chunk of req){body+=chunk;if(body.length>20000)return send(413,{error:'Prompt too long.'})}
    const data=JSON.parse(body);const prompt=validatePrompt(data.prompt);if(!['codex','claude'].includes(data.provider))return send(400,{error:'Choose Claude or Codex.'});
    if(active>=2)return send(429,{error:'Two requests are running. Wait for one to finish.'});

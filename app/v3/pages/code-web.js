@@ -12,16 +12,16 @@ const KEYS = new Set(['Enter', 'Tab', 'Backspace', 'Escape', 'ArrowUp', 'ArrowDo
 const SIZES = [['fit', 'Fit', ''], ['desktop', 'Desktop', '1440'], ['laptop', 'Laptop', '1280'], ['tablet', 'Tablet', '768'], ['mobile', 'Phone', '390']];
 const FRAME = { mobile: { pad: 12, radius: 36 }, tablet: { pad: 16, radius: 16 }, laptop: { pad: 12, radius: 8 } };   // the edge drawn around a phone, a tablet and a laptop
 const hostOf = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch (e) { return ''; } };
-const blank = u => !u || u === 'about:blank';
+const blank = u => !u || u === 'about:blank' || u.startsWith('chrome-error:');   // the browser's own error page is no page
 
 export function webTab(ctx, tools, body) {
-  const A = ctx.A, id = ctx.p.id; let st = { state: '' }, dev = null, err = '', gone = false, on = true, seq = 0, loop = false, busy = '', url = '', picking = false, still = '', rect = null, hist = [], asked = '', poll = 0, size = { w: 1280, h: 800 }, fitAt = '';
+  const A = ctx.A, id = ctx.p.id; let st = { state: '' }, dev = null, err = '', gone = false, on = true, seq = 0, loop = false, busy = '', picking = false, still = '', rect = null, hist = [], asked = '', poll = 0, size = { w: 1280, h: 800 }, fitAt = '';
   body.classList.add('sunk', 'cn-web');
   tools.innerHTML = `${ib('back', 'Back', '', 'data-w="back"')}${ib('refresh', 'Load it again', '', 'data-w="reload"')}<label class="cn-addr"><span class="cn-addr-i"></span><input type="text" aria-label="Address" placeholder="Search or write an address" autocomplete="off" spellcheck="false" enterkeyhint="go"></label><button class="cn-drop" type="button" data-w="size" aria-haspopup="menu" aria-expanded="false"></button>${ib('pick', 'Point at something on the page', '', 'data-w="pick" aria-pressed="false"')}<button class="icbtn" type="button" data-w="tabs" aria-haspopup="menu" aria-expanded="false" aria-label="Open tabs" title="Open tabs"><span class="cn-tabn num">1</span></button>${ib('more', 'More', '', 'data-w="more" aria-haspopup="menu" aria-expanded="false"')}`;
   body.innerHTML = '<div class="cn-stage0"><i class="cn-device" hidden></i><img class="cn-view" alt="The open page" tabindex="0" draggable="false" hidden><div class="cn-outline" hidden><span></span></div></div><div class="cn-say" hidden></div><p class="cn-foot cn-webnote" hidden></p><textarea class="cn-kb" aria-label="Write on the page" autocapitalize="off" autocomplete="off" spellcheck="false" tabindex="-1"></textarea>';
   const stage = body.querySelector('.cn-stage0'), view = body.querySelector('.cn-view'), device = body.querySelector('.cn-device'), outline = body.querySelector('.cn-outline'), say = body.querySelector('.cn-say'), foot = body.querySelector('.cn-webnote'), kb = body.querySelector('.cn-kb');
   const addr = tools.querySelector('input'), addrI = tools.querySelector('.cn-addr-i'), sizeB = tools.querySelector('[data-w="size"]'), tabsN = tools.querySelector('.cn-tabn'), pickB = tools.querySelector('[data-w="pick"]');
-  const chat = () => ctx.c?.id || '', own = () => ({ projectId: id, chatId: chat() }), native = () => st.native && desk() && ctx.pc.here, running = () => st.state === 'running';
+  const chat = () => ctx.c?.id || '', own = () => ({ projectId: id, chatId: chat() }), native = () => st.native && desk() && ctx.pc.here && !!(window.aqDesktop.stage || C.hello?.desktop), running = () => st.state === 'running';
   const pref = () => store.get('aq3-cn-size', 'fit');
 
   // ---------- the project itself: its own page, or its server when it needs one ----------
@@ -32,18 +32,47 @@ export function webTab(ctx, tools, body) {
   const readDev = async () => { try { dev = await ctx.api('/dev?projectId=' + id); } catch (e) { /* the page still works for sites */ } };
 
   // ---------- one request of the browser; its answer is how the browser is now ----------
-  const call = async (action, more, quiet) => { try { const x = await ctx.api('/browser/' + action, { ...own(), ...more }); if (gone) return; if (x.state) { st = x; err = running() ? '' : x.error || err; draw(); watch(); } return x; } catch (e) { if (!quiet && !gone) A.toast(e.message, 'neg'); } };
-  const status = async () => { try { const x = await ctx.api(`/browser/status?projectId=${id}&chatId=${chat()}`); if (gone) return; st = x; err = running() ? '' : x.error || err; draw(); watch(); } catch (e) { if (!st.state) { err = e.message; draw(); } } };
+  let generation = 0, request = 0, accepted = 0, ready, wanted = '', missing = 0, frameTimer, put0 = '';
+  const valid = gen => !gone && gen === generation;
+  function update(x, n) {
+    if (!x?.state || n < accepted) return; accepted = n;
+    if (st.tab !== x.tab || blank(x.url)) { seq = 0; view.hidden = true; missing = 0; clearTimeout(frameTimer); }   // the page before stays in view until the next one comes
+    st = x; err = running() ? '' : x.error || err; draw(); watch();
+  }
+  const call = async (action, more, quiet) => {
+    const gen = generation, n = ++request;
+    try { const x = await ctx.api('/browser/' + action, { ...own(), ...more }); if (valid(gen)) { update(x, n); return x; } }
+    catch (e) { if (!valid(gen)) return; if (action === 'navigate' || action === 'tab') await status(); if (!quiet && !st.loadError && valid(gen)) A.toast(e.message, 'neg'); }
+  };
+  const status = async () => {
+    const gen = generation, n = ++request;
+    try { const x = await ctx.api(`/browser/status?projectId=${id}&chatId=${chat()}`); if (valid(gen)) update(x, n); }
+    catch (e) { if (valid(gen) && !st.state) { err = e.message; draw(); } }
+  };
   async function begin() {
-    if (!dev) await readDev(); if (gone) return; draw();
-    err = ''; await status(); if (gone) return;
-    if (!running()) { err = ''; const x = await ctx.api('/browser/start', own()).catch(e => { err = e.message; }); if (gone) return; if (x) st = x; if (!running()) { draw(); watch(); return; } }
-    await call('view', { dpr: Math.max(1, Math.min(2, devicePixelRatio || 1)) }, true); await fit(true);
-    if (home() && blank(st.url) && (st.tabs || []).filter(t => !blank(t.url)).length === 0) { url = home(); await call('navigate', { url }); }
+    const gen = generation;
+    if (!dev) await readDev(); if (!valid(gen)) return; draw();
+    err = ''; await status(); if (!valid(gen)) return;
+    if (!running()) { err = ''; const x = await ctx.api('/browser/start', own()).catch(e => { if (valid(gen)) err = e.message; }); if (!valid(gen)) return; if (x) st = x; if (!running()) { draw(); return; } }
+    await call('view', { dpr: Math.max(1, Math.min(2, devicePixelRatio || 1)) }, true); if (!valid(gen)) return; await fit(true);
+    if (!valid(gen) || wanted || st.loading || st.loadError) return;
+    if (home() && blank(st.url) && !(st.tabs || []).some(t => !blank(t.url))) await visit(home());
     draw(); watch();
   }
   const goHome = () => { const t = (st.tabs || []).find(x => isHome(x.url)); return t ? call('tab', { id: t.id }) : home() ? call(blank(st.url) ? 'navigate' : 'tab', { url: home() }) : draw(); };
-  const visit = u => call('navigate', { url: u });
+  async function visit(u) {
+    const gen = generation; busy = u; draw();
+    await call('navigate', { url: u }); if (valid(gen) && busy === u) { busy = ''; draw(); watch(); }
+  }
+  // Reuse the actual tab, including its form state. A later Show can still reopen a page that has since gone away.
+  async function look(u) {
+    const gen = generation; wanted = u; await ready;
+    if (!valid(gen) || !on || wanted !== u) return; await status();
+    if (!valid(gen) || !on || wanted !== u) return; wanted = '';
+    const tabs = st.tabs || [], t = tabs.find(t => t.id === st.aiTab && t.url === u) || tabs.find(t => t.url === u);
+    if (t) { if (t.id !== st.tab) await call('tab', { id: t.id }); else draw(); }
+    else if (blank(st.url)) await visit(u); else await call('tab', { url: u });
+  }
   // the server of a project: started, stopped, its packages put in
   const server = async (what, b) => { const x = await A.act(b, () => ctx.api('/dev/' + what, { projectId: id })); if (x) { dev = { ...dev, server: x }; draw(); } };
 
@@ -55,6 +84,8 @@ export function webTab(ctx, tools, body) {
     if (g.perm) return mid('key', `${hostOf(g.perm.origin)} wants your ${g.perm.what.join(' and ')}`, 'Say yes once and it is remembered for this site in this project', btn('Allow It', { attrs: 'data-w="perm-yes"' }) + btn('Not Now', { kind: 'ghost', attrs: 'data-w="perm-no"' }), 'cau');
     if (g.file) return mid('upload', `${hostOf(g.file.origin)} wants a file`, ctx.pc.here ? 'Only you pick files. Code never picks one for you.' : 'The window to pick it opens on the computer itself', btn('Pick a File', { attrs: 'data-w="file-yes"' }) + btn('Not Now', { kind: 'ghost', attrs: 'data-w="file-no"' }), 'cau');
     if (err && !running()) return mid('warn', 'The browser did not start', err, btn('Try Again', { attrs: 'data-w="again"' }), 'neg');
+    if ((busy || st.loading) && (blank(st.url) || st.loadError)) return mid('ring', 'Loading page', nameOf(busy || st.loading));
+    if (st.loadError) return mid('warn', 'The page did not load', st.loadError, btn('Try Again', { attrs: 'data-w="retry"' }), 'neg');
     if (blank(st.url) && node() && s !== 'running') {
       if (s === 'starting' || s === 'installing') return `<div class="cn-mid">${preMark(40)}<b>${esc(s === 'starting' ? 'Starting ' + n : 'Getting ' + n + ' ready')}</b>${s === 'installing' ? '<small>It downloads what the project needs, this can take a few minutes</small>' : ''}</div>`;
       if (s === 'failed' || s === 'crashed') return mid('warn', `${n} did not start`, why(dev.server.log), btn('Ask Code to Fix It', { attrs: 'data-w="fix"' }) + btn('Open the Log', { kind: 'ghost', attrs: 'data-w="log"' }), 'neg');
@@ -63,24 +94,31 @@ export function webTab(ctx, tools, body) {
     }
     if (!running() || !st.url && !dev) return `<div class="cn-mid">${preMark(40)}<b>${esc('Opening ' + n)}</b></div>`;
     if (blank(st.url)) return mid('globe', 'A new tab', 'Write an address above, or go back to your project', btn('Open ' + n, { attrs: 'data-w="home"' }));
+    if (!native() && view.hidden) {
+      if (!missing) { missing = Date.now(); frameTimer = setTimeout(draw, 8000); }
+      if (Date.now() - missing >= 7900) return mid('warn', 'No picture yet', 'Update Code on the computer, then try again.', btn('Try Again', { attrs: 'data-w="retry"' }), 'neg');
+      return mid('ring', 'Loading page', nameOf(busy || st.loading || st.url));
+    }
     return '';
   }
   const why = log => String(log || '').split('\n').map(l => l.replace(/\x1b\[[0-9;]*m/g, '').trim()).filter(l => /error|EADDRINUSE|not found|cannot|failed/i.test(l) && !/^at /.test(l)).pop()?.slice(0, 160).replace(/.*EADDRINUSE.*?(\d{4,5}).*/, 'Port $1 is used by another program on this computer') || 'Its log says why';
   function draw() {
-    if (gone) return; const g = st.guard || {}, u = st.url || '';
+    if (gone) return; const g = st.guard || {}, u = busy || st.loading || st.retryUrl || st.url || '';
     if (st.width) size = { w: st.width, h: st.height };
-    if (document.activeElement !== addr) addr.value = blank(u) ? '' : nameOf(u); addr.title = blank(u) ? '' : u; addrI.innerHTML = busy ? ring(14) : icon(isHome(u) || blank(u) ? 'laptop' : 'globe');
+    if (document.activeElement !== addr) addr.value = blank(u) ? '' : nameOf(u); addr.title = blank(u) ? '' : u; addrI.innerHTML = busy || st.loading ? ring(14) : icon(isHome(u) || blank(u) ? 'laptop' : 'globe');
     const p = pref(); sizeB.innerHTML = `${esc((SIZES.find(x => x[0] === p) || [0, `${size.w} x ${size.h}`])[1])}${icon('down', 'chev')}`; tabsN.textContent = String(Math.max(1, (st.tabs || []).length));
     showSay(picking ? '' : sayWhat()); layout();
-    const newest = Math.max(0, ...(st.log || []).filter(x => x.by === 'ai').map(x => x.time)), robot = g.paused && g.reason === 'robot', at = st.aiTab && st.aiTab !== st.tab, work = Date.now() - newest < 12000;
-    const f = robot ? `${icon('warn')}<span>A robot check is on Code’s tab. Solve it there and Code goes on by itself.</span>${at ? sm('Show It', { attrs: 'data-w="aitab"' }) : ''}` : work && running() ? `${ring(14)}<span>${at ? 'Code works in its own tab' : 'Code works on this page, you can use it too'}</span>${at ? sm('Show It', { attrs: 'data-w="aitab"' }) : ''}` : '';
+    const robot = g.paused && g.reason === 'robot', t = (st.tabs || []).find(t => t.id === st.aiTab && t.id !== st.tab && !blank(t.url));
+    const show = sm('Show', { attrs: 'data-w="aitab"' });
+    const f = robot ? `${icon('warn')}<span>A robot check is on Code’s tab. Solve it there and Code goes on by itself.</span>${t ? show : ''}`
+      : t && running() && t.url !== put0 ? `${icon('globe')}<span>Code opened ${esc(t.title || nameOf(t.url))}</span>${show}${ib('x', 'Hide this line', '', 'data-w="put"')}` : '';
     if (foot.dataset.h !== f) { foot.dataset.h = f; foot.innerHTML = f; } foot.hidden = !f;
     // a question in here is also said out loud once, because another tab may be open
     const q = g.ask?.host || g.perm?.origin || g.file?.origin || ''; if (q && q !== asked && !on) A.toast('Code has a question in the Browser'); asked = q;
   }
   // where the page goes in this place: as large as fits, in the middle, with an edge for a phone, a tablet and a laptop
   function layout() {
-    const W = stage.clientWidth, H = stage.clientHeight; if (!W || !H) return; const p = pref(), f = FRAME[p], all = p === 'fit', m = all ? 0 : 16, pad = f?.pad || 0;
+    const W = stage.clientWidth, H = stage.clientHeight; if (!W || !H) return hold(); const p = pref(), f = FRAME[p], all = p === 'fit', m = all ? 0 : 16, pad = f?.pad || 0;
     const k = all ? 1 : Math.min(1, (W - 2 * m - 2 * pad) / size.w, (H - 2 * m - 2 * pad) / size.h), w = all ? W : Math.round(size.w * k), h = all ? H : Math.round(size.h * k);
     rect = { x: Math.round((W - w) / 2), y: Math.round((H - h) / 2), w, h, r: all ? 0 : Math.round((f?.radius || 8) * Math.max(.5, k)) };
     Object.assign(view.style, { left: rect.x + 'px', top: rect.y + 'px', width: w + 'px', height: h + 'px', borderRadius: rect.r + 'px' });
@@ -96,24 +134,29 @@ export function webTab(ctx, tools, body) {
 
   // ---------- the real browser view of the app: told where to lie, and hidden while something of aqeelOS is over it ----------
   let held = '';
-  const over = () => [...document.querySelectorAll('.cx-menu, .pop, .cn-dialog, .dialog, .cn-full, .cx-lb, .toast, .cmd, [role="dialog"], [role="menu"], [role="listbox"]')].filter(e => e.offsetWidth && !body.contains(e)).map(e => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
+  // 2 Jan 2027: /link has no preload in sandboxed apps. Older shells without either bridge use pictures.
+  const place = r => { if (window.aqDesktop?.stage) window.aqDesktop.stage(r); else if (C.hello?.desktop) C.hold?.(r); };
+  // what lies over the page. A panel that fills the window is a dialog too, but it holds the page
+  const over = () => [...document.querySelectorAll('.cx-menu, .pop, .cn-dialog, .dialog, .cn-full, .cx-lb, .toast, .cmd, [role="dialog"], [role="menu"], [role="listbox"]')].filter(e => e.offsetWidth && !body.contains(e) && !e.contains(body)).map(e => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
   function hold() {
     if (!desk() || !ctx.pc.here) return; const s = stage.getBoundingClientRect(), vis = on && !gone && native() && !picking && say.hidden && s.width > 20 && !document.documentElement.classList.contains('cn-drag') && document.visibilityState !== 'hidden', o = vis ? over() : [];
     const r = rect || { x: 0, y: 0, w: s.width, h: s.height, r: 0 }, stageRect = { x: s.left + r.x, y: s.top + r.y, width: vis ? r.w : 0, height: vis ? r.h : 0, radius: r.r, visible: vis, overlays: [] }, frame = { x: 0, y: 0, width: innerWidth, height: innerHeight, visible: vis, overlays: o, radius: 0 }, key = JSON.stringify([stageRect, frame]);
-    if (key === held) return; held = key; window.aqDesktop?.frame?.(frame); C.hold(stageRect);
+    if (key === held) return; held = key; window.aqDesktop?.frame?.(frame); place(stageRect);
   }
   const ro = new ResizeObserver(() => { layout(); clearTimeout(ro.t); ro.t = setTimeout(() => fit(), 350); }); ro.observe(stage);
 
   // ---------- the pictures of the page, one after the other, while this tab is open ----------
   const put = u => { const old = view.dataset.u; view.src = u; view.dataset.u = u.startsWith('blob:') ? u : ''; if (old) URL.revokeObjectURL(old); view.hidden = false; };
   async function watch() {
-    if (loop || native() || !on || gone || !running()) return; loop = true;
+    const gen = generation; if (loop || native() || !on || gone || !running() || blank(st.url)) return; loop = true;
     try {
-      while (on && !gone && running() && !native() && document.visibilityState !== 'hidden') {
-        const x = await C.api(ctx.pc, `/browser/frame?projectId=${id}&chatId=${chat()}&after=${seq}`, undefined, { raw: true, ms: 40000 });
-        if (x.bytes?.byteLength) { seq = x.seq || seq + 1; put(URL.createObjectURL(new Blob([x.bytes], { type: x.type || 'image/jpeg' }))); } else await new Promise(r => setTimeout(r, 400));
+      while (on && valid(gen) && running() && !native() && !blank(st.url) && document.visibilityState !== 'hidden') {
+        const tab = st.tab, t0 = Date.now();
+        const x = await C.api(ctx.pc, `/browser/frame?projectId=${id}&chatId=${chat()}&tab=${tab}&after=${seq}`, undefined, { raw: true, ms: 40000 });
+        if (!on || !valid(gen) || tab !== st.tab) continue;
+        if (x.bytes?.byteLength) { const first = view.hidden; seq = x.seq || seq + 1; put(URL.createObjectURL(new Blob([x.bytes], { type: x.type || 'image/jpeg' }))); if (first) { clearTimeout(frameTimer); draw(); } } else if (Date.now() - t0 < 1000) await new Promise(r => setTimeout(r, 400));
       }
-    } catch (e) { await new Promise(r => setTimeout(r, 1500)); } finally { loop = false; }
+    } catch (e) { await new Promise(r => setTimeout(r, 1500)); } finally { loop = false; if (!valid(gen) && !gone) watch(); }
   }
 
   // ---------- pressing, scrolling and writing on the page ----------
@@ -165,7 +208,7 @@ export function webTab(ctx, tools, body) {
   addr.addEventListener('keydown', async e => {
     if (e.key === 'Escape') { e.stopPropagation(); addr.blur(); } if (e.key !== 'Enter') return; const v = addr.value.trim(); addr.blur(); to(v);
   });
-  async function to(v) { if (!v) return; if (v === ctx.p.name) return goHome(); busy = '1'; draw(); await visit(v); busy = ''; draw(); }
+  async function to(v) { if (!v) return; if (v === ctx.p.name) return goHome(); await visit(v); }
   // a phone has no room for the address: it is asked in a small window
   const ask = async () => to(((await A.prompt({ title: 'Go to an address', label: 'Search or write an address', value: blank(st.url) || isHome(st.url) ? '' : st.url, yes: 'Go' })) || '').trim());
 
@@ -207,9 +250,10 @@ export function webTab(ctx, tools, body) {
       { label: 'Sites It May Open', icon: 'lock', note: n ? String(n) : '', run: sites }, { label: 'Clear What the Site Saved', icon: 'trash', disabled: !here, run: async () => { if (await A.confirm({ title: `Clear what ${nameOf(u)} saved?`, body: 'You are signed out of it in this browser and it forgets what you did there. Your files stay.', yes: 'Clear It', no: 'Cancel', danger: true })) { await call('clear', {}); A.toast('Cleared'); } } }], { width: 280, alignLeft: false, label: 'More for this page' });
   }
   const DO = {
-    back: () => call('back', {}), reload: b => { b.classList.add('cn-spin'); setTimeout(() => b.classList.remove('cn-spin'), 600); return blank(st.url) ? goHome() : call('reload', {}); }, size: sizeMenu, pick: () => pickMode(!picking), tabs: tabsMenu, more, home: goHome, again: () => { err = ''; st = { state: '' }; draw(); begin(); },
+    retry: () => { missing = 0; draw(); return st.retryUrl ? visit(st.retryUrl) : watch(); },
+    back: () => call('back', {}), reload: b => { b.classList.add('cn-spin'); setTimeout(() => b.classList.remove('cn-spin'), 600); return st.retryUrl ? visit(st.retryUrl) : blank(st.url) ? goHome() : call('reload', {}); }, size: sizeMenu, pick: () => pickMode(!picking), tabs: tabsMenu, more, home: goHome, again: () => { err = ''; st = { state: '' }; draw(); ready = begin(); },
     'ask-yes': () => call('guard', { answer: true }), 'ask-no': () => call('guard', { answer: false }), 'perm-yes': () => call('guard', { perm: true }), 'perm-no': () => call('guard', { perm: false }), 'file-yes': () => call('guard', { file: 'pick' }), 'file-no': () => call('guard', { file: 'cancel' }),
-    aitab: () => call('tab', { id: st.aiTab }), start: b => server('start', b), install: b => server('install', b), log: () => ctx.open('terminal', 'dev'), fix: () => ctx.tell(`The dev server of this project does not start. Its log ends with:\n\`\`\`\n${String(dev?.server?.log || '').slice(-3000)}\n\`\`\`\nFind the cause, fix it and start it again.`),
+    aitab: () => call('tab', { id: st.aiTab }), put: () => { put0 = (st.tabs || []).find(t => t.id === st.aiTab)?.url || ''; draw(); }, start: b => server('start', b), install: b => server('install', b), log: () => ctx.open('terminal', 'dev'), fix: () => ctx.tell(`The dev server of this project does not start. Its log ends with:\n\`\`\`\n${String(dev?.server?.log || '').slice(-3000)}\n\`\`\`\nFind the cause, fix it and start it again.`),
   };
   const press = e => { const b = e.target.closest('[data-w]'); if (b && !b.disabled) DO[b.dataset.w]?.(b); }; tools.addEventListener('click', press); body.addEventListener('click', press);
 
@@ -220,17 +264,24 @@ export function webTab(ctx, tools, body) {
       ticks++; const s = dev?.server?.state; if (node() && (['starting', 'installing'].includes(s) || ticks % 5 === 0)) { await readDev(); const n = dev?.server?.state; if (s !== n && n === 'running' && blank(st.url)) await goHome(); if (s === 'installing' && n === 'installed') await server('start'); }
       await status();
     }
-    poll = setTimeout(tick, 2000);
+    if (!gone) poll = setTimeout(tick, st.loading ? 500 : 2000);
   };
+  const overlays = desk() && ctx.pc.here && new MutationObserver(hold);
+  if (overlays) overlays.observe(document.body, { childList: true });
   const lay = setInterval(hold, 400), seen = () => { hold(); watch(); }; document.addEventListener('visibilitychange', seen); addEventListener('resize', hold);
-  draw(); begin().finally(() => { if (!gone) poll = setTimeout(tick, 2000); });
+  draw(); ready = begin(); ready.finally(() => { if (!gone) poll = setTimeout(tick, 2000); });
 
   return {
-    shown() { on = true; layout(); fit(); status(); watch(); hold(); }, hid() { on = false; if (picking) pickMode(false); hold(); },
+    busy: () => !!(busy || picking || document.activeElement === addr || !blank(st.url) && !isHome(st.url) && st.tab !== st.aiTab),
+    look,
+    shown() { on = true; if (!ready) ready = begin(); else { layout(); fit(); status(); watch(); hold(); } }, hid() { on = false; if (picking) pickMode(false); hold(); },
     // another chat has tabs of its own
-    pointed() { seq = 0; view.hidden = true; st = { ...st, url: '', tabs: [] }; draw(); begin(); },
+    pointed() {
+      generation++; seq = missing = 0; view.hidden = true; st = { state: '' }; busy = wanted = fitAt = err = '';
+      clearTimeout(frameTimer); draw(); ready = on ? begin() : null;
+    },
     changed(done) { if (done && isHome(st.url) && !node()) call('reload', {}, true); if (done) readDev().then(draw); },
     go(what) { if (what === 'home') goHome(); else if (what) visit(what); },
-    leave() { gone = true; clearTimeout(poll); clearInterval(lay); ro.disconnect(); clearTimeout(ro.t); document.removeEventListener('visibilitychange', seen); removeEventListener('resize', hold); on = false; held = ''; if (desk() && ctx.pc?.here) { window.aqDesktop?.frame?.({ x: 0, y: 0, width: 0, height: 0, visible: false, overlays: [], radius: 0 }); C.hold({ x: 0, y: 0, width: 0, height: 0, visible: false, overlays: [] }); } if (view.dataset.u) URL.revokeObjectURL(view.dataset.u); },
+    leave() { gone = true; clearTimeout(frameTimer); clearTimeout(poll); clearInterval(lay); if (overlays) overlays.disconnect(); ro.disconnect(); clearTimeout(ro.t); document.removeEventListener('visibilitychange', seen); removeEventListener('resize', hold); on = false; held = ''; if (desk() && ctx.pc?.here) { window.aqDesktop?.frame?.({ x: 0, y: 0, width: 0, height: 0, visible: false, overlays: [], radius: 0 }); place({ x: 0, y: 0, width: 0, height: 0, visible: false, overlays: [] }); } if (view.dataset.u) URL.revokeObjectURL(view.dataset.u); },
   };
 }

@@ -102,7 +102,7 @@ async function callRaw(base,path,opt={}){const nav=S._nav,read=!opt.method||opt.
 }
 // The active agent (Hermes profile): dashboard calls get ?profile=, gateway calls go through /p/<profile>/.
 // pages that belong to one agent: a picker in the header shows another agent's without switching who you chat with
-const VIEW_RE=/^#\/(abilities\/(skills|mcp|plugins|files)|agents\/(files|memory)|automations\/(webhooks|n8n)|channels\/channels|models\/models|system\/(keys|logs|settings|usage))(\/|$)/;
+const VIEW_RE=/^#\/(abilities\/(skills|mcp|plugins|files)|agents\/(files|memory)|automations\/webhooks|channels\/channels|models\/models|system\/(keys|logs|settings|usage))(\/|$)/;
 const agentProfile=()=>{if(S.chOverride)return S.chOverride;   // chOverride: setting up an extra connection (WhatsApp 2…)
  if(S.viewAgent){if(VIEW_RE.test(location.hash))return S.viewAgent==='default'?'':S.viewAgent;S.viewAgent=null}
  return S.profile&&S.profile!=='default'?S.profile:''};
@@ -373,7 +373,6 @@ const SECTIONS=[
   {id:'schedules',label:'Schedules',icon:'clock',desc:'Prompts that run on a timetable and deliver the result where you want it.'},
   {id:'webhooks',label:'Webhooks',icon:'hook',desc:'Let other services trigger aqeelOS with an event.'},
   {id:'selfruns',label:'Runs itself',icon:'retry',desc:'Agents can start a fresh run of themselves to test or redo their work: who may ask, how often, and every run.'},
-  {id:'n8n',label:'n8n',icon:'layers',desc:'Each agent has its own n8n space for its workflows, and you choose who else can use it.'},
   {id:'kanban',label:'Task board',icon:'list',desc:'Tasks your agents pick up and work through on their own.'}]},
  {id:'channels',label:'Channels',icon:'radio',key:'4',pages:[
   {id:'channels',label:'Channels',icon:'radio',desc:'Talk to your agents on WhatsApp, Telegram, Slack and more, and choose who may message them.'},

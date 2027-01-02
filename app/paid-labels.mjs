@@ -15,7 +15,9 @@
 // +2, +10 and +30 min after the payment was confirmed, until it says the PDF was sent or the team was told; the record's protocol.end says which.
 // Events (12 Nov 2026, event-hooks.mjs): the provider is polled, nothing calls us when a payment succeeds, so this is the moment aqeelOS learns it.
 // onEvent(agent,{type,data:{kind}}) is told 'payment.paid' (a payment of the agent's is now confirmed PAID) and 'order.posted' (its order
-// form went to the Orders topic, now or on a retry), once the state is saved; never an amount, a name or a number. A failing listener changes nothing.
+// form went to the Orders topic, now or on a retry), once the state is saved; data never holds an amount, a name or a number, and two payments of one
+// moment are told once. What a flow needs of each payment (who, how much, what; 2 Jan 2027) is in "each", and only Flows reads that (flows-wire.mjs
+// takes it off before anything else hears the event). A failing listener changes nothing.
 import {customerHistory} from './customer-history.mjs';
 import {writeStore,readStore,storeBad} from './store.mjs';
 import {readFile,writeFile,rename,mkdir} from 'node:fs/promises';
@@ -33,7 +35,8 @@ export function orderContextOf(pr){const c=pr?.orderContext||{};return {title:St
 
 export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>null,post=async()=>false,failed=async()=>{},onEvent=()=>{},callbackActive=async()=>false,protocol=null,fetchImpl=fetch,now=()=>Date.now(),log=m=>console.log(m),base=TRIPAY,xendit=XENDIT}){
  const F=path.join(DATA,'paid-labels.json');
- const tell=list=>{for(const k of new Set(list.map(e=>e.agent+'|'+e.type+'|'+e.kind))){const [agent,type,kind]=k.split('|');Promise.resolve().then(()=>onEvent(agent,{type,data:{kind}})).catch(()=>{})}};
+ const saleOf=(p,refs=[])=>({id:p.at+'|'+p.total,name:p.name||'',contact:p.phone?'+'+String(p.phone).replace(/^\+/,''):'',total:p.total,products:(p.products||[]).join(', '),order:String(p.orders?.[0]||refs[0]||p.refs?.[0]||''),method:p.kind||'qris',form:p.form||'',test:p.mode==='test'});
+ const tell=list=>{for(const [k,l] of Map.groupBy(list,e=>e.agent+'|'+e.type+'|'+e.kind)){const [agent,type,kind]=k.split('|');Promise.resolve().then(()=>onEvent(agent,{type,data:{kind},each:l.map(e=>saleOf(e.p,e.refs))})).catch(()=>{})}};
  const readJson=async(f,d)=>{try{return JSON.parse(await readFile(f,'utf8'))}catch{return d}};
  const put=async v=>{await mkdir(DATA,{recursive:true});await writeStore(F,JSON.stringify(v,null,1),{mode:0o600})};
  // the provider keys: the app's own store (agent-keys.mjs) when given, else the agent's .secrets as before (audit H3)
@@ -113,7 +116,7 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
   const db=await readStore(F,{done:{}});db.done||={};let seen=false,unsure=false;if(storeBad(F))return {posted:false,why:'The record of posted orders cannot be read right now. Tell the team.'};
   for(const p of mine){const key=p.agent+'|'+p.at+'|'+p.total,d=db.done[key]||{tries:0};let x;try{x=await look(p,d)}catch(e){log('paid check: '+agent+' '+e.message);continue}if(overall(x.states)!=='PAID')continue;if(d.order?.state==='posted'){seen=true;continue}
    if(['sending','unsure'].includes(d.order?.state)){unsure=true;continue}
-   if(!(await orders(p.agent).catch(()=>null))?.chatId)return {posted:false,why:'No Orders topic is set for this line.'};const o=await postOnce(db,key,p,x.refs,form,d,ctx);if(o.state==='posted')tell([{agent:p.agent,type:'order.posted',kind:p.kind||'qris'}]);
+   if(!(await orders(p.agent).catch(()=>null))?.chatId)return {posted:false,why:'No Orders topic is set for this line.'};const o=await postOnce(db,key,p,x.refs,form,d,ctx);if(o.state==='posted')tell([{agent:p.agent,type:'order.posted',kind:p.kind||'qris',p,refs:x.refs}]);
    if(o.state==='unsure'){unsure=true;break}return o.state==='posted'?{posted:true}:{posted:false,why:'Telegram did not take the post. Tell the team.'}}
   if(unsure)return {posted:false,already:true,why:'The post of this order was not confirmed. The team was told to look in the Orders topic. Do not post it again.'};
   return seen?{posted:false,already:true,why:'This order is already in the Orders topic.'}:{posted:false,why:'No payment of this customer is PAID yet.'}});
@@ -131,7 +134,7 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
    // a paid order whose post did not go through: tried again each minute, a few times
    if(db.done[key]?.order?.state==='sending'&&p.ok){db.done[key].order=await unsureOrder(p,await orders(p.agent).catch(()=>null),true);changed=true}   // cut off by a restart
    if(db.done[key]?.told==='sending'){await toldPart(p,db.done[key],null);db.done[key].told=false;changed=true}
-   if(db.done[key]?.order?.state==='failed'&&p.ok){await postOnce(db,key,p,db.done[key].refs||[],'',db.done[key]);changed=true;if(db.done[key].order.state==='posted')tell([{agent:p.agent,type:'order.posted',kind:p.kind||'qris'}]);if(db.done[key].state)continue}
+   if(db.done[key]?.order?.state==='failed'&&p.ok){await postOnce(db,key,p,db.done[key].refs||[],'',db.done[key]);changed=true;if(db.done[key].order.state==='posted')tell([{agent:p.agent,type:'order.posted',kind:p.kind||'qris',p,refs:db.done[key].refs}]);if(db.done[key].state)continue}
    // the protocol after a paid order: the next of its checks, once it is due (shortcut: it runs inside this serial tick, so a slow member app delays post_order; move it out if that shows)
    const pr=db.done[key]?.protocol;if(protocol&&pr&&!pr.end&&t-pr.at>=PROTO[pr.n]){const r=await protocol(p.agent,{phone:p.phone,conversation:p.conversation,since:at,paidAt:pr.at,last:pr.n===PROTO.length-1}).catch(e=>{log('paid orders: '+p.agent+' protocol check: '+e.message);return 'wait'});
     pr.n++;if(r!=='wait'||pr.n>=PROTO.length)pr.end=r;changed=true}
@@ -162,7 +165,7 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
    // first: whoever listens to payment.paid counts the paid orders in this very record, through the feed copy, which already calls this order
    // labelled (event-hooks.mjs writeFeed, scripts/paid-feed-race.test.mjs)
    const fresh=!d.order;if(fresh){d.order=await postOnce(db,key,p,refs,'',{...d,refs});d.refs=refs;changed=true}
-   const who={agent:p.agent,kind:p.kind||'qris'},evs=d.paid?[]:[{...who,type:'payment.paid'}];if(fresh&&d.order.state==='posted')evs.push({...who,type:'order.posted'});
+   const who={agent:p.agent,kind:p.kind||'qris',p,refs},evs=d.paid?[]:[{...who,type:'payment.paid'}];if(fresh&&d.order.state==='posted')evs.push({...who,type:'order.posted'});
    if(!d.paid){d.paid=true;d.refs=refs;d.at=t;if(protocol)d.protocol={at:t,n:0};db.done[key]=d;await put(db)}
    if(evs.length)tell(evs);
    try{const r=await label(p.agent,{conversationId:p.conversation,phone:p.phone,add:['Customer',...(p.products||[])],remove:['Checkout'],source:'payment',run:p.run||'pay',...(p.form?{form:p.form}:{})});

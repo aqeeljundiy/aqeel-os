@@ -21,7 +21,10 @@ test('a group chat is drawn as people with their pictures, and own messages can 
   assert.match(js, /if \(isGroup\(u\.text\)\) return groupHtml\(u, i\);/);
   assert.match(js, /\/ui\/chat\/pic\?agent=/);
   assert.match(js, /A\.ui\('\/chat\/rewind'/);
-  assert.match(js, /if \(C\.edit\) return sendEdited\(p\);/);
+  assert.match(js, /if \(prepare && p\.edit && C\.edit\) \{ C\.edit = null; editNote\.hidden = true; \}\s+return later\(p, prepare\);/);
+  assert.match(js, /const later = box\.line\(deliver,/);
+  assert.match(src('pages/drafts.js'), /await dispatch\(p, \(q, valid\) => deliver\(q, valid, job\?\.prepare, owners\.size > 1\)\)/);
+  assert.match(js, /if \(p\.edit\) await rewind\(p, valid\);[\s\S]*acceptedMessage\(accepted => go\(p, accepted\)\)/);
   assert.match(js, /ctx\.row\.source === 'api_server'/);   // never a channel's chat
   assert.match(src('pages/chat-composer.js'), /<span>Memory<\/span><span class="num">\$\{v\}%<\/span>/);   // its own word beside the account limit
 });
@@ -33,4 +36,10 @@ test('audit fixes: phone tabs fit their words, Health is one switch, the page ed
   assert.match(css, /\.sw::before \{ content: ""; position: absolute; inset: -8px 0; \}/);
   assert.match(src('pages/health.js'), /\$\{seg\('h-tab'/);
   assert.match(src('app.js'), /\$\{on \? icon\('check', 'pop-check'\) : ''\}/);   // the page you are on: a check (round 7 More sheet)
+});
+
+test('a restored Chat draft measures wrapping after the textarea has a width', () => {
+  const js = src('pages/chat-composer.js');
+  assert.match(js, /const grow = .*ta\.scrollHeight/);
+  assert.match(js, /if \(ta\.value\) requestAnimationFrame\(grow\);[\s\S]*?ready = true;/);
 });

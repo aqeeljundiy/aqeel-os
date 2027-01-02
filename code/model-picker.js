@@ -50,7 +50,8 @@ let signedIn=[],forAgent='';
 // paired with aqeelOS, the list is the one the chat's model menu has for the agent picked here (a member: only the
 // models they may use, so an AI with none of those is not offered)
 // on the box, aqeelOS models comes first unless another AI was picked (Claude being merely the old first choice)
-function applyReady(){ready=(catalog.restricted?signedIn.filter(p=>(catalog[p]||[]).length):signedIn).filter(p=>p!=='aqeelos'||(catalog.aqeelos||[]).length);
+export const managedOnly=()=>catalog.managed===true&&Array.isArray(catalog.ready)&&!catalog.list;
+function applyReady(){if(managedOnly())signedIn=catalog.ready;ready=(catalog.restricted?signedIn.filter(p=>(catalog[p]||[]).length):signedIn).filter(p=>p!=='aqeelos'||(catalog.aqeelos||[]).length);
  for(const o of $('provider-pick').options){o.disabled=!ready.includes(o.value);o.textContent=providerName(o.value)+(o.disabled?(signedIn.includes(o.value)?' · not allowed':' · not connected'):'')}
  // one list: the harness of the model in use, else of Default, else any that is ready (only ones with models)
  const has=p=>ready.includes(p)&&(!catalog.list||(catalog[p]||[]).length),cur=$('provider-pick').value;

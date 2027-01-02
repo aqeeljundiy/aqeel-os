@@ -65,7 +65,7 @@ test('a plain word in a name is not taken for a brand', () => {
 
 test('the lists that were only text draw a picture in every row', () => {
   for (const [f, re] of [['plugins.js', /withPic\(pic\(p\.name/], ['skills.js', /withPic\(pic\(s\.name/], ['skills.js', /class="hub-top">\$\{pic\(x\.name/], ['skills.js', /\$\{toolPic\(t\.name/], ['keys.js', /\$\{pic\(\[v\.provider_label, k/], ['webhooks.js', /\$\{pic\(\[s\.name/],
-    ['memory.js', /\$\{key \? pic\(key/], ['box-maintenance.js', /topicPic\(JOB_PIC\[id\]/], ['agents-edit.js', /toolPic\(k\)\)/], ['settings.js', /topicSvg\(GROUP_PIC/], ['activity.js', /A\.av\(x\.agent, 20\)/], ['n8n.js', /A\.av\(s\.agent, 24\)/], ['people.js', /lead: pic\(ro\.name/]]) assert.match(src('pages/' + f), re, f);
+    ['memory.js', /\$\{key \? pic\(key/], ['box-maintenance.js', /topicPic\(JOB_PIC\[id\]/], ['agents-edit.js', /toolPic\(k\)\)/], ['settings.js', /topicSvg\(GROUP_PIC/], ['activity.js', /A\.av\(x\.agent, 20\)/], ['people.js', /lead: pic\(ro\.name/]]) assert.match(src('pages/' + f), re, f);
 });
 
 test('pressing the menu group you are in folds it, and pressing again opens it', () => {

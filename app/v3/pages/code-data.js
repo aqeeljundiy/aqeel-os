@@ -29,15 +29,17 @@ export async function dataView(E) {
   // ---------- the files ----------
   const textOf = s => { if (s.kind === 'csv') return toCsv(s.rows, s.sep); const [h, ...r] = s.rows, l = r.map(x => Object.fromEntries(h.map((k, i) => [k, asNumber(x[i]) ?? x[i]]))); return JSON.stringify(s.wrap ? { ...s.whole, [s.wrap]: l } : l, null, 2) + '\n'; };
   async function read(path) {
-    const text = await K.read(path); if (/\.csv$/i.test(path)) { const rows = parseCsv(text); return rows.length ? { path, kind: 'csv', rows: level(rows), sep: rows.sep } : null; }
+    const source = await K.source(path), text = source.content; if (/\.csv$/i.test(path)) { const rows = parseCsv(text); return rows.length ? { path, source, kind: 'csv', rows: level(rows), sep: rows.sep } : null; }
     const j = JSON.parse(text), l = Array.isArray(j) ? j : Object.values(j).find(v => Array.isArray(v) && v.length && typeof v[0] === 'object'); if (!Array.isArray(l) || !l.length || !l.every(x => x && typeof x === 'object' && !Array.isArray(x))) return null;
-    const head = [...new Set(l.flatMap(x => Object.keys(x)))].filter(k => l.every(x => x[k] == null || typeof x[k] !== 'object')); return head.length ? { path, kind: 'json', rows: [head, ...l.map(x => head.map(k => String(x[k] ?? '')))], wrap: Array.isArray(j) ? null : Object.keys(j).find(k => j[k] === l), whole: j } : null;
+    const head = [...new Set(l.flatMap(x => Object.keys(x)))].filter(k => l.every(x => x[k] == null || typeof x[k] !== 'object')); return head.length ? { path, source, kind: 'json', rows: [head, ...l.map(x => head.map(k => String(x[k] ?? '')))], wrap: Array.isArray(j) ? null : Object.keys(j).find(k => j[k] === l), whole: j } : null;
   }
   const level = rows => { const w = Math.max(...rows.map(r => r.length)); return rows.map((r, i) => Array.from({ length: w }, (_, c) => r[c] ?? (i ? '' : 'Column ' + (c + 1)))); };
   async function load() {
     const files = (await K.files()).filter(p => p.startsWith(base) && /\.(csv|json)$/i.test(p) && !/(output|charts)\.json$/i.test(p)), got = (await Promise.all(files.map(p => read(p).catch(() => null)))).filter(Boolean), was = S()?.path;
-    sheets = got.map(s => { const old = sheets.find(x => x.path === s.path); s.saver = old?.saver || E.saver(s.path, () => textOf(sheets.find(x => x.path === s.path)), 700, saved); return s; }); for (const s of sheets) s.saver.known(textOf(s)); cur = Math.max(0, sheets.findIndex(s => s.path === was));
-    const l = await K.json(base + 'charts.json', []); charts = (Array.isArray(l) ? l : []).filter(c => c && typeof c === 'object'); chartsS.known(JSON.stringify(charts, null, 2)); at = Math.min(at, Math.max(0, charts.length - 1)); link();
+    const { value: l, source } = await K.meta(base + 'charts.json', []);
+    if (gone || G.typing || [...sheets.map(x => x.saver), chartsS].some(s => s.dirty)) return;
+    sheets = got.map(s => { const old = sheets.find(x => x.path === s.path); s.saver = old?.saver || E.saver(s.path, () => textOf(sheets.find(x => x.path === s.path)), 700, saved); return s; }); for (const s of sheets) s.saver.known(textOf(s), s.source); cur = Math.max(0, sheets.findIndex(s => s.path === was));
+    charts = (Array.isArray(l) ? l : []).filter(c => c && typeof c === 'object'); chartsS.known(JSON.stringify(charts, null, 2), source); at = Math.min(at, Math.max(0, charts.length - 1)); link();
   }
   // which charts take their numbers from the table: their labels and values stand in it, column for column
   function link() {
@@ -69,9 +71,9 @@ export async function dataView(E) {
   }
   function addCol(i) { const R = S().rows; change(() => R.forEach((r, k) => r.splice(i, 0, k ? '' : 'Column ' + (R[0].length + 1)))); table(); G.pick(1, i); G.focus(); }
   async function replace() {
-    const [f] = await pickFiles('.csv,.xlsx,.xls,text/csv'); if (!f) return; const path = S()?.path || base + 'data.csv'; await flush();
+    const [f] = await pickFiles('.csv,.xlsx,.xls,text/csv'); if (!f) return; const sheet = S(), path = sheet?.path || base + 'data.csv'; if (!await flush() || gone || sheet !== S()) return;
     const had = links.map(l => (l?.path === path && S()?.path === path ? { a: S().rows[0][l.a], v: l.v.map(x => S().rows[0][x]) } : null));
-    if (!await A.act(null, async () => K.api('/output/data', { projectId: K.pid, slug: E.o.slug, path, name: f.name, data: await base64(f) })) || gone) return;
+    if (!await A.act(null, async () => K.api('/output/data', { projectId: K.pid, slug: E.o.slug, path, expected: await (sheet?.saver || K.edit(path, { revision: null })).expected(), name: f.name, data: await base64(f) })) || gone) return;
     see.sort = see.group = null; see.filter = ''; await load(); undo = []; redo = [];
     // charts of this table go on with the columns of the same names. One whose column is gone keeps its numbers, and that is said
     const head = (sheets.find(x => x.path === path)?.rows[0] || []).map(x => String(x).trim().toLowerCase()), col1 = n => head.indexOf(String(n).trim().toLowerCase()); let lost = 0;

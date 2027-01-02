@@ -1,22 +1,27 @@
 // The live screen beside the chat (frame board "Live Screen"): what the agent sees, from the AI box's screen or from
 // your own browser, docked on the right of the chat (drag its left edge to resize) or popped out into its own tab.
-// Take over to click and type yourself; Done hands it back. Server calls (old front end screen.js):
+// Take over to click and type yourself; Done hands it back. The same panel shows Flows (src 'flows', flow-host.js). Server calls:
 //   AI box      /ui/screens/<agent> (running, waking, asleep), /ui/screens/<agent>/start, the noVNC page /screen/vnc.html
 //   my browser  /ui/local-browser/frame?session=&title= (a picture every 1.5 s), /ui/local-browser/focus?session=
 import { icon } from '../icons.js';
 import { esc } from '../fmt.js';
 import { tag } from '../ui.js';
 import { ring, copy, cssReady } from './chat-ui.js';
+import { mountTab } from './flow-host.js';
 
 const W = { get: () => +localStorage.getItem('aq3-screen-w') || 480, set: v => localStorage.setItem('aq3-screen-w', String(Math.round(v))) };
-const setW = w => document.documentElement.style.setProperty('--scr-w', Math.round(w) + 'px');
+
 const vncSrc = (agent, control) => '/screen/vnc.html?autoconnect=0&reconnect=1&reconnect_delay=1500&resize=scale&show_dot=1&path=' + encodeURIComponent('screen/websockify?agent=' + agent) + '&view_only=' + (control ? 0 : 1);
 
-// o: { agent, name, src: 'box'|'mine', sid(), title(), onSrc(src), onClose() }
+// o: { agent, name, src: 'box'|'mine'|'flows', flow, sid(), title(), onSrc(src), onClose() }
 function screenPanel(A, o) {
   const el = document.createElement('section');
   el.className = 'cx-scr'; el.setAttribute('aria-label', 'Live screen');
-  setW(W.get());
+  let big = false, flows = null, flow = o.flow || '', turn = 0;
+  const setW = w => A.sizePanel(Math.round(Math.min(innerWidth * .65, w)));
+  // wide: over the chat and its list, like Code's side panel
+  const resize = () => { el.classList.toggle('is-big', big); document.documentElement.classList.toggle('scr-open', !big); if (big) A.sizePanel(0); else setW(W.get()); };
+  resize(); addEventListener('resize', resize);
   let boxAt = 0, boxScr; let src = o.src, st = null, control = false, frame = null, quiet = 0, shown = false, timer = 0, busy = false, setup = false;
   el.innerHTML = `<div class="cx-scr-grip" role="separator" aria-orientation="vertical" aria-label="Drag to resize the screen" tabindex="0"></div>
     <div class="cx-scr-in"><div class="cx-scr-h"></div><div class="cx-scr-v"></div><div class="cx-scr-f"></div></div>`;
@@ -34,11 +39,14 @@ function screenPanel(A, o) {
     return { tag: frame.tag };
   };
   const drawHead = () => {
+    const tabs = `<div class="seg" role="tablist" aria-label="What to show">${[['flows', 'Flows'], ['box', 'AI box'], ['mine', 'My browser']].map(([v, l]) => `<button type="button" role="tab" data-src="${v}" aria-selected="${src === v}"${v === 'flows' ? ` aria-label="Flows" title="Flows"` : ''}>${v === 'flows' ? icon('bolt') + (src === v ? l : '') : l}</button>`).join('')}</div>`;
+    const shut = name => `<button class="icbtn" type="button" data-s="close" aria-label="${name}" title="${name}">${icon('x')}</button>`;
+    if (src === 'flows') { head.innerHTML = `${tabs}<span class="grow"></span>${A.phone() ? '' : `<button class="icbtn" type="button" data-s="big" aria-label="${big ? 'Restore panel' : 'Expand panel'}" title="${big ? 'Restore panel' : 'Expand panel'}">${icon(big ? 'panel' : 'expand')}</button>`}${shut('Close panel')}`; return; }
     const s = state(), addr = src === 'mine' ? frame?.url : '';
-    head.innerHTML = `<div class="seg" role="tablist" aria-label="Which screen">${[['box', 'AI box'], ['mine', 'My browser']].map(([v, l]) => `<button type="button" role="tab" data-src="${v}" aria-selected="${src === v}">${l}</button>`).join('')}</div>${s.tag}<span class="grow"></span>
+    head.innerHTML = `${tabs}${s.tag}<span class="grow"></span>
       <button class="icbtn" type="button" data-s="copy" aria-label="Copy the page address" title="Copy the page address"${addr ? '' : ' disabled'}>${icon('copy')}</button>
       <button class="icbtn" type="button" data-s="pop" aria-label="Open in its own tab" title="Open in its own tab">${icon('external')}</button>
-      <button class="icbtn" type="button" data-s="close" aria-label="Close the screen" title="Close the screen">${icon('x')}</button>`;
+      ${shut('Close the screen')}`;
   };
   const say = (title, text, btn = '', spin = false) => {
     const h = `<div class="cx-scr-say">${spin ? ring(20) : ''}<b>${esc(title)}</b><span>${esc(text)}</span>${btn}</div>`;
@@ -101,8 +109,16 @@ function screenPanel(A, o) {
 
   // ---------- switching, clicks and resizing ----------
   function start() {
-    clearInterval(timer); view.dataset.h = ''; view.innerHTML = ''; foot.innerHTML = ''; quiet = 0; shown = false; frame = null; control = false;
+    clearInterval(timer); flows?.leave(); flows = null; const mine = ++turn;
+    view.dataset.h = ''; view.innerHTML = ''; foot.innerHTML = ''; quiet = 0; shown = false; frame = null; control = false;
+    if (src !== 'flows' && big) { big = false; resize(); }
+    el.classList.toggle('is-flows', src === 'flows'); el.setAttribute('aria-label', src === 'flows' ? 'Flows' : 'Live screen');
     drawHead();
+    if (src === 'flows') {
+      const was = flow;
+      mountTab(view, A, { agent: o.agent, chat: () => o.sid() || '', flow, gone: () => mine !== turn, onAway: () => { if (matchMedia('(max-width: 1023px)').matches) o.onClose(); } }).then(t => { if (mine !== turn) return t?.leave(); flows = t; if (flow !== was) t?.open(flow); }, () => { if (mine === turn) { view.innerHTML = `<div class="cx-scr-say"><b>Flows did not open</b><span>aqeelOS was updated while it was open, or the connection broke</span><button class="btn" type="button" data-s="flows">Try Again</button></div>`; } });
+      return;
+    }
     if (src === 'box') { st = null; drawBox(); boxRefresh(); timer = setInterval(() => { if (!document.hidden) boxRefresh(); }, 5000); }
     else { say('Connecting', 'Reaching your Chrome', '', true); mineTick(); timer = setInterval(mineTick, 1500); }
   }
@@ -111,6 +127,8 @@ function screenPanel(A, o) {
     const b = e.target.closest('[data-s]'); if (!b) return;
     const a = b.dataset.s;
     if (a === 'close') o.onClose();
+    else if (a === 'big') { big = !big; resize(); drawHead(); }
+    else if (a === 'flows') start();
     else if (a === 'copy') { if (frame?.url) copy(A, frame.url, 'Copied the page address'); }
     else if (a === 'pop') window.open(src === 'box' ? vncSrc(o.agent, false) : '/' + location.hash, '_blank', 'noopener');
     else if (a === 'on') { await A.act(b, () => A.ui('/screens/' + encodeURIComponent(o.agent) + '/start', { body: {} })); boxAt = 0; boxRefresh(); }
@@ -131,11 +149,14 @@ function screenPanel(A, o) {
   });
   grip.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); const w = Math.min(900, Math.max(320, el.getBoundingClientRect().width + (e.key === 'ArrowLeft' ? 24 : -24))); setW(w); W.set(w); });
   start();
-  return { el, src: () => src, setSrc(v) { if (v !== src) { src = v; start(); } }, destroy() { clearInterval(timer); leave(el); } };
+  return { el, src: () => src, setSrc(v) { if (v !== src) { src = v; start(); } },
+    // point Flows at one flow, or at the list with ''
+    flow(id) { flow = id || ''; if (src !== 'flows') return this.setSrc('flows'); if (flow) flows?.open(flow); else flows?.list(); }, refresh() { flows?.refresh?.(); },
+    destroy() { turn++; removeEventListener('resize', resize); A.sizePanel(0); flows?.leave(); flows = null; clearInterval(timer); leave(el); } };
 }
 
 // ---------- from any page: openScreen(A, src, o), isOpen(), close(), onScreenChange(fn), screenContext(o) ----------
-// src 'box' (the AI box screen) or 'mine' (my browser). o.agent picks the agent (else the one the frame has, else the
+// src 'box' (the AI box screen), 'mine' (my browser) or 'flows' (o.flow: which one, '' the list). o.agent picks the agent (else the one the frame has, else the
 // first). A page that knows its chat tells the panel with screenContext({ agent, sid(), title() }), and clears it with
 // screenContext(null) when it leaves; the panel then follows that chat's agent and session.
 let open = null, ctx = null; const subs = new Set();
@@ -154,11 +175,12 @@ export function close() {
   document.documentElement.classList.remove('scr-open'); open = null; tell();
 }
 export async function openScreen(A, src = 'box', o = {}) {
+  A.exitFocus?.();
   await cssReady(A, 'chat-screen');
   const agent = o.agent || ctx?.agent || (A.curAgent && A.curAgent()) || A.agents[0];
-  if (open && open.agent === agent) { open.panel.setSrc(src); tell(); return open.panel; }
+  if (open && open.agent === agent) { if (o.flow !== undefined && src === 'flows') open.panel.flow(o.flow); else open.panel.setSrc(src); tell(); return open.panel; }
   close();
-  const panel = screenPanel(A, { agent, name: A.agentName(agent), src, sid: () => (ctx && ctx.agent === agent ? ctx.sid() : '') || '', title: () => (ctx && ctx.agent === agent ? ctx.title() : '') || '', onSrc: () => tell(), onClose: () => close() });
+  const panel = screenPanel(A, { agent, name: A.agentName(agent), src, flow: o.flow, sid: () => (ctx && ctx.agent === agent ? ctx.sid() : '') || '', title: () => (ctx && ctx.agent === agent ? ctx.title() : '') || '', onSrc: () => tell(), onClose: () => close() });
   let scrim = null;
   if (matchMedia('(max-width: 640px)').matches) { scrim = document.createElement('div'); scrim.className = 'cx-scr-scrim'; scrim.addEventListener('click', close); document.body.append(scrim); }
   const key = e => { if (e.key === 'Escape' && scrim) { e.stopPropagation(); close(); } };
@@ -168,6 +190,8 @@ export async function openScreen(A, src = 'box', o = {}) {
   open = { panel, agent, scrim, key }; tell();
   return panel;
 }
+// the open chat's agent wrote to a flow: what stands in the panel is read again
+export const freshFlows = () => open?.panel.refresh();
 export const toggleScreen = (A, src, o) => (isOpen() === src ? close() : openScreen(A, src, o));
 export function screenContext(c) {
   const was = ctx?.agent; ctx = c;

@@ -1,6 +1,6 @@
 // The agent picker (owner's notes, 22 Dec 2026): "Customer Care Support" was cut to "Customer Care Supp..." with room to spare, and the
 // picker's rows had no avatars unlike every other list of agents. 23 Dec: the picker stands on top of the chat list, which is one
-// agent's at a time (v3-chats-per-agent.test.mjs), and Manage chats at its foot opens that agent's chats, so its number is theirs.
+// agent's at a time (v3-chats-per-agent.test.mjs), and Manage chats in its filter menu opens that agent's chats, so its number is theirs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -19,5 +19,5 @@ test('the picker shows each agent with its avatar', () => {
 });
 
 test('the number beside Manage chats is this agent\'s', () => {
-  assert.match(read('pages/chat.js'), /querySelector\('#cx-total'\)\.textContent = L\.rows && L\.total \? n0\(L\.total\) : '';/);
+  assert.match(read('pages/chat.js'), /label: 'Manage chats', icon: 'archive', note: cur\(\)\.rows && cur\(\)\.total \? n0\(cur\(\)\.total\) : ''/);
 });

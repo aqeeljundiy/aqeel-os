@@ -16,7 +16,8 @@ const catOf = e => e.category || appKind(e.name, e.title);
 
 export async function render(A, r, el) {
   await A.css('abilities');
-  const agent = abAgent(A);
+  // #/abilities/mcp/connect/<app>/<agent>: a flow sends you to the one app it needs, with the way to connect it open (flow-host.js)
+  const [go, want, whose] = r.arg || [], agent = go === 'connect' && A.agents.includes(whose) ? abAgent(A, whose) : abAgent(A);
   const pick = agentPick(A, agent, a => { abAgent(A, a); render(A, r, el); });
   bar(A, { buttons: btn('Add by Address', { href: A.href('abilities', 'logins', 'add', 'address'), icon: 'plus', attrs: 'data-main aria-label="Add an app by its address"' }) }); // round 3: on a phone the icon is all that shows, and + says Add; the link icon said nothing
   el.innerHTML = skHead() + `<div class="ap-grid">${`<div class="card ap-card">${skLines(3)}</div>`.repeat(6)}</div>`;
@@ -33,6 +34,8 @@ export async function render(A, r, el) {
   for (const [k, ws] of seen) { const pick = ws.find(w => mine0.has(w.name)) || ws.find(w => !/\(/.test(w.title || '')) || ws[0]; seen.set(k, { ...pick, title: baseT(pick), ways: ws }); }
   const list = [...seen.values()], mine = new Map((Array.isArray(have) ? have : have.servers || []).map(s => [s.name, s]));
   const cats = [...new Set(list.map(catOf))].sort((a, b) => (APP_KINDS.indexOf(a) + 1 || 90) - (APP_KINDS.indexOf(b) + 1 || 90) || a.localeCompare(b));
+  const wanted = go === 'connect' && want && list.find(e => (e.ways || [e]).some(w => w.name === want) || baseT(e).toLowerCase() === want.toLowerCase());
+  if (go === 'connect' && want) { S.q = wanted ? '' : want.toLowerCase(); S.cat = 'all'; }
   let paint = () => {
     const shown = list.filter(e => (S.cat === 'all' || catOf(e) === S.cat) && (!S.q || (e.title + ' ' + e.name + ' ' + e.description).toLowerCase().includes(S.q)));
     const used = e => (e.ways || [e]).map(w => mine.get(w.name)).find(Boolean);
@@ -46,10 +49,11 @@ export async function render(A, r, el) {
         return `<section class="card ap-card"><div class="ap-top">${appLogo([e.name, e.title], 32, `${e.description || ''} ${catOf(e)}`)}<span class="two ab-grow"><span>${esc(e.title || e.name)}</span><small>${esc(catOf(e))}</small></span>${st}</div><p>${esc(alone(e.description || ''))}</p>
           <div class="ap-foot">${s ? (s.auth === 'oauth' && s.signed_in === false ? btn('Sign In', { attrs: `data-signin="${esc(s.name)}"` }) : btn('Manage', { href: A.href('abilities', 'logins') })) : btn('Connect', { attrs: `data-connect="${esc(e.name)}"` })}</div></section>`; }).join('')}</div>`
         : card(null, empty(S.q ? `No app matches ${esc(S.q)}` : 'The catalog is empty', 'Try fewer letters, or add an app by its address', 'search', '', btn('Add by Address', { href: A.href('abilities', 'logins', 'add', 'address') }))))
-      + (extra.length ? `<a class="card ap-extra" href="${A.href('abilities', 'logins', 'apps')}">${icon('link')}<span class="two ab-grow"><span>${esc(extra.length === 1 ? `Also on Connections: ${plainName(extra[0].name)}` : `Also on Connections: ${wordsLow(extra.length)} apps from outside the catalog`)}</span><small>${esc(extra.length === 1 && extra[0].kind === 'code' ? 'Each person connects these apps inside Code on their own computer' : 'They were added outside the catalog')}</small></span>${icon('right', 'chev')}</a>` : '');
+      + (extra.length ? `<a class="card ap-extra" href="${A.href('abilities', 'logins', 'apps')}">${icon('link')}<span class="two ab-grow"><span>${esc(extra.length === 1 ? `${plainName(extra[0].name)} in Connections` : `Also on Connections: ${wordsLow(extra.length)} apps from outside the catalog`)}</span><small>${esc(extra.length === 1 && extra[0].kind === 'code' ? 'Connect in Code on your computer' : 'Added outside the catalog')}</small></span>${icon('right', 'chev')}</a>` : '');
   };
   const paint0 = paint; paint = () => { paint0(); wireCtl(el, { pick, onSearch: q => { S.q = q; paint(); } }); };
   paint();
+  if (wanted && !(wanted.ways || [wanted]).some(w => mine.has(w.name))) { r.arg = []; connect(A, agent, wanted, () => render(A, r, el)); }
   el.onclick = async e => {
     const c = e.target.closest('[data-scope="apc"] [data-v]'); if (c) { S.cat = c.dataset.v; paint(); return; }
     const si = e.target.closest('[data-signin]'); if (si) { const x = list.find(y => (y.ways || [y]).some(w => w.name === si.dataset.signin)); return startSignIn(A, si, { agent, name: si.dataset.signin, label: x?.title || si.dataset.signin }, () => render(A, r, el)); }

@@ -1,0 +1,52 @@
+.cn-chg .cn-dh { padding-left: 6px; gap: 4px; }
+.cn-chg .cn-dt small { flex: none; }
+.cn-chg .cn-dh .cn-dim { max-width: 42%; line-height: 1.25; }
+.cr-tick { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 32px; min-height: 32px; cursor: pointer; flex: none; }
+.cr-tick input { appearance: auto; width: 16px; height: 16px; margin: 0; accent-color: var(--blue); cursor: pointer; }
+.cr-tick input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.cr-hunk, .cr-note, .cr-choices { font: 500 12px/1.4 var(--font,system-ui); display: flex; align-items: center; color: var(--ink2); }
+.cr-hunk { position: sticky; left: 0; margin-left: 14px; width: fit-content; }
+.cr-note { margin: 6px 12px; }
+.cr-error, .cn-chg [role=alert] { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--neg); }
+.cr-choices { gap: 4px; margin: -4px 0; }
+.cr-choices > :last-child { margin-left: auto; }
+@media (max-width: 768px), (pointer: coarse) {
+  .cr-tick { min-width: 44px; min-height: 44px; }
+  .cn-chg .cn-dh { min-height: 48px; padding-left: 0; }
+  .cr-choices .btn { min-height: 44px; }
+}
+.cr-hunk { margin: 0; padding: 2px 12px 2px 14px; width: 100%; }
+.cr-hunk .cn-undo1 { position: static; height: 32px; }
+@media (max-width: 768px), (pointer: coarse) {
+  .cr-hunk .cn-undo1 { height: 44px; box-shadow: none; }
+  .cn-chg .cn-dh .icbtn { width: 44px; height: 44px; }
+}
+.cr-layout { display: flex; justify-content: flex-end; padding: 2px 8px; }
+.cn-chg button.cn-ln { font: inherit; text-align: left; }
+.cn-chg button.cn-ln:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.cr-pair { display: grid; grid-template-columns: 1fr 1fr; }
+.cn-chg .cn-diff .cr-pair .cn-ln { white-space: pre-wrap; width: auto; min-width: 0; height: auto; min-height: 20px; overflow-wrap: anywhere; padding-right: 4px; }
+.cr-pair > :last-child { border-left: 1px solid var(--line); }
+.cr-pair .cn-ln > i { width: 32px; padding-right: 6px; }
+@media (max-width: 768px), (pointer: coarse) {
+  .cr-layout .btn, .cn-chg .cn-skip { min-height: 44px; }
+}
+.cr-sides > span { padding: 2px 12px 6px; font: 500 12px/18px Inter, sans-serif; color: var(--ink2); }
+.cr-place:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; border-top: 1px solid var(--line); margin-top: 6px; padding: 4px 6px 0; font-size: 12px; color: var(--ink2); }
+.cr-place .cx-pick { min-height: 32px; flex: none; color: var(--ink); }
+.cr-place .cx-pick span { display: inline; }
+.cr-branch, .cr-path, .cr-kept { overflow-wrap: anywhere; }
+.cr-branch { font-weight: 550; }
+.cr-path { min-width: 0; }
+.cr-busy { flex-basis: 100%; padding-bottom: 4px; }
+.cr-kept { overflow: auto; max-height: 22vh; white-space: pre-wrap; }
+@media (max-width: 768px), (pointer: coarse) {
+  .cr-place .cx-pick { min-height: 44px; }
+  /* Code is read before it is pressed: room for a finger, and still about thirty lines on a phone. */
+  .cn-chg .cn-diff button.cn-ln, .cn-chg .cn-diff .cr-pair button.cn-ln { height: auto; min-height: 26px; padding-block: 3px; }
+}
+.cr-place { grid-column: 1 / -1; grid-row: 6; min-width: 0; }
+@media (max-width: 768px) {
+  .cn .cn-comp .cr-place { margin: 0 8px; padding: 0 0 6px; }
+  .cr-path { flex-basis: 100%; }
+}

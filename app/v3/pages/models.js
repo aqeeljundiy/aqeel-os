@@ -17,7 +17,7 @@ import { needCard } from './needs.js';
 import { addAccount, provName } from './models-add.js';
 import { agentsTab, picturesTab } from './models-agents.js';
 
-const TABS = [['', 'AI accounts'], ['agents', 'Agents’ models'], ['pictures', 'Pictures and teams']];
+const TABS = [['', 'Accounts'], ['agents', 'Agents'], ['pictures', 'Images & teams']];
 // one status, said the same way everywhere (old ACCT_WORD)
 export const WORD = { ok: 'Connected', out: 'Needs sign-in', dead: 'Needs sign-in', limit: 'At its limit', rejected: 'Not working', credit: 'Out of credit', refused: 'Refused', checking: 'Checking' };
 // a model's name for people: claude-opus-5-5 is Opus 5.5, gpt-5.5 is GPT 5.5
@@ -110,6 +110,29 @@ export const repairBtn = (s, dark) => isRefused(s) ? btn('Open Billing', { kind:
 const kindOf = key => (key.startsWith('claude:') ? 'claude' : /antigravity/.test(key) ? 'google' : /openai-codex/.test(key) ? 'chatgpt' : 'other');
 const MORE_OF = { claude: 'Claude', google: 'Google AI Pro', chatgpt: 'ChatGPT' };
 
+// A pool exception belongs to a single account + model. Always send the remaining list,
+// including [] when the last account rejoins. Omitting it preserves the old exceptions.
+export function priorityBody(groups) {
+  const priority = groups.flatMap(g => g.members.map(e => ({ key: e.key, model: e.model || '' })));
+  const solo = groups.filter(g => g.alone).map(g => g.members[0].key + '|' + (g.members[0].model || ''));
+  return { priority, solo };
+}
+export function joinGroup(groups, index) {
+  const source = groups[index];
+  if (!source?.alone || source.members.length !== 1) return null;
+  const pool = groups.find(g => g.kind === source.kind && !g.alone);
+  if (!pool) return null;
+  return groups.filter(g => g !== source).map(g => g === pool ? { ...g, members: [...g.members, ...source.members] } : g);
+}
+export function accountSummary(src) {
+  if (!src.length) return 'No AI account yet';
+  const ready = src.filter(s => s.status === 'ok').length;
+  if (ready === src.length) return `${plural(ready, 'AI account')} ${ready === 1 ? 'works' : 'work'} for your agents`;
+  if (src.every(s => s.status === 'checking')) return 'Checking AI accounts';
+  if (src.every(s => s.status === 'limit')) return src.length === 1 ? 'Your AI account is at its limit' : 'All AI accounts are at their limits';
+  return `${ready} of ${src.length} AI accounts ready`;
+}
+
 // ------------------------------------------------------------------ AI accounts
 async function accountsTab({ A, r, el, tabs }) {
   let fresh = false;
@@ -158,10 +181,12 @@ async function accountsTab({ A, r, el, tabs }) {
       ${s.models.length ? modelBtn(gi, mi ?? 0, e.model, s) : '<span></span>'}
       <span class="md-use">${barHtml(s)}</span>
       <span class="md-st">${stateTag(s)}</span>
-      <button class="icbtn" type="button" data-menu="${esc(s.key)}" aria-label="More for ${esc(s.name)}">${icon('more')}</button></div>`;
+      <button class="icbtn" type="button" data-menu="${esc(s.key)}" data-entry="${gi}:${mi ?? 0}" aria-label="More for ${esc(s.name)}">${icon('more')}</button></div>`;
   };
+  const providerName = g => g.kind === 'claude' ? 'Claude' : MORE_OF[byKey[g.members[0].key]?.kind] || byKey[g.members[0].key]?.short || 'provider';
+  const separate = (g, gi) => g.alone ? `<div class="md-separate"><span>${icon('info')}Separate account</span>${groups.some(x => !x.alone && x.kind === g.kind) ? `<button type="button" class="txtbtn" data-join="${gi}">Join ${esc(providerName(g))} pool</button>` : ''}</div>` : '';
   const poolHead = (g, gi) => {
-    const s0 = byKey[g.members[0].key], name = g.kind === 'claude' ? 'Claude' : kindOf(g.kind) === 'google' ? 'Gemini' : s0.sub;
+    const s0 = byKey[g.members[0].key], name = providerName(g);
     return `<div class="md-pool" data-g="${gi}" draggable="true"><span class="md-grip" aria-hidden="true">${icon('grip')}</span>${mark(s0, 24)}
       <span class="md-pool-t">${esc(name)} pool. ${g.mode === 'room' ? 'The account with the most room goes first.' : 'Used in your order, top to bottom.'}</span>
       ${g.canRoom === false ? '' : `<div class="seg seg-sm" role="tablist" aria-label="How the ${esc(name)} accounts are picked">${[['room', 'Most room first'], ['order', 'In my order']].map(([m, l]) => `<button type="button" role="tab" data-pool-mode="${m}" data-kind="${esc(g.kind)}" aria-selected="${g.mode === m}">${l}</button>`).join('')}</div>`}
@@ -169,16 +194,16 @@ async function accountsTab({ A, r, el, tabs }) {
   };
 
   function draw(fb, pool) {
-    const outs = [...(d.signedOut || []).filter(x => !(byKey[x.key] && isRefused(byKey[x.key]))), ...src.filter(s => s.status === 'dead' && !(d.signedOut || []).some(x => x.key === s.key)).map(s => ({ key: s.key, name: s.name, state: 'dead' }))];
+    const outs = src.filter(x => x.status === 'out' || x.status === 'dead');
     const auto = d.auto || {};
     let n = 0;
-    const list = groups.map((g, gi) => { if (g.members.length > 1) { n++; return `<div class="md-grp">${poolHead(g, gi)}${g.members.map((e, mi) => row(g, gi, e, mi, n)).join('')}</div>`; } n++; return row(g, gi, g.members[0], null, n); }).join('');
+    const list = groups.map((g, gi) => { if (g.members.length > 1) { n++; return `<div class="md-grp">${poolHead(g, gi)}${g.members.map((e, mi) => row(g, gi, e, mi, n)).join('')}</div>`; } n++; return separate(g, gi) + row(g, gi, g.members[0], null, n); }).join('');
     const left = src.filter(s => !(d.priority || []).some(e => e.key === s.key));
     // accounts that exist but are not in Priority: say what agents do now, and add them all in one go
     const notIn = [...src.filter(s => s.ok), ...src.filter(s => !s.ok)].filter(s => !(d.priority || []).some(e => e.key === s.key) && !s.gone);
-    const priCard = card('Priority', list ? `<div class="md-list" id="mdList">${list}</div>` : notIn.length ? `<div class="md-pri-hint"><p class="md-why">${notIn.length === 1 ? 'Your account is not' : notIn.length === 2 ? 'Neither account is' : 'None of the ' + wordsLow(notIn.length) + ' accounts is'} in Priority yet, so each agent stays on the account it was given and nothing moves when one runs low. Add ${notIn.length === 1 ? 'it' : 'them'} to set the order: ${esc(notIn.map(s => sentenceName(s.name)).join(', then '))}.</p>${btn(notIn.length === 1 ? 'Add to Priority' : 'Add All in This Order', { act: 'md-pri-all', cls: 'btn-sm' })}</div>` : empty('Nothing in Priority yet', 'Add an AI account first', 'sort'), {
+    const priCard = card('OS priority', list ? `<div class="md-list" id="mdList">${list}</div>` : notIn.length ? `<div class="md-pri-hint"><p class="md-why">${notIn.length === 1 ? 'Your account is not' : notIn.length === 2 ? 'Neither account is' : 'None of the ' + wordsLow(notIn.length) + ' accounts is'} in Priority yet, so each agent stays on the account it was given and nothing moves when one runs low. Add ${notIn.length === 1 ? 'it' : 'them'} to set the order: ${esc(notIn.map(s => sentenceName(s.name)).join(', then '))}.</p>${btn(notIn.length === 1 ? 'Add to Priority' : 'Add All in This Order', { act: 'md-pri-all', cls: 'btn-sm' })}</div>` : empty('Nothing in Priority yet', 'Add an AI account first', 'sort'), {
       flush: true, right: left.length && list ? `<button class="txtbtn" type="button" data-act="md-pri-add">${icon('plus')}<span>Add to Priority</span></button>` : '',
-      foot: list ? `<span>Used from top to bottom. ${A.phone() ? 'Open the 3 dots on a row to move it.' : 'Drag a row to change the order.'}</span>` : '',
+      foot: list ? `<span>Applies to agents that follow OS priority. ${A.phone() ? 'Open the 3 dots on a row to move it.' : 'Drag a row to change the order.'}</span>` : '',
     });
     const pctBtn = (id, v, unit) => `<button class="btn" type="button" id="${id}" aria-haspopup="menu"><span>At ${v}% ${unit}</span>${icon('down', 'chev')}</button>`;
     const lowCard = card('If an account runs low', `<div class="md-rows">
@@ -214,7 +239,7 @@ async function accountsTab({ A, r, el, tabs }) {
     const readAt = (d.accounts || []).map(a => a.usageAt).filter(Boolean).sort().pop();
     // what really happens to a signed-out account's agents (audit round 3): they move only when Switch automatically is on
     // and another account in Priority works; otherwise they cannot answer until it is signed in again
-    const pri = d.priority || [], nextOk = k => auto.on ? pri.map(e => byKey[e.key]).find(x => x && x.key !== k && x.ok) : null;
+    const pri = d.priority || [], nextOk = k => auto.on ? pri.map(e => byKey[e.key]).find(x => x && x.key !== k && x.status === 'ok') : null;
     const agentWords = u => { const all = A.agents.filter(n => !n.includes('--')).length; return u.length > 2 && u.length >= all ? 'all ' + wordsLow(u.length) + ' agents' : u.length > 3 ? A.agentName(u[0]) + ', ' + A.agentName(u[1]) + ' and ' + wordsLow(u.length - 2) + ' more agents' : listWords(u.map(n => A.agentName(n))); };
     const outWhy = x => {
       const name = sentenceName(byKey[x.key]?.name || x.name), u = usedBy(x.key), nx = nextOk(x.key);
@@ -227,11 +252,11 @@ async function accountsTab({ A, r, el, tabs }) {
       : auto.on ? 'Agents use the accounts from the top of Priority down. When one runs low they move to the next' + (auto.backHome !== false ? ', and they go back up when it has room again.' : '.')
       : 'Agents use the accounts from the top of Priority down. Switch automatically is off, so an agent stays on its account when it runs low.';
     // what is wrong, on top: signed-out accounts first, then keys a provider refused. The first repair is the page's dark button
-    const bad = [...outs.map(x => byKey[x.key] || { key: x.key, name: x.name, status: x.state === 'dead' ? 'dead' : 'out' }), ...src.filter(isRefused), ...src.filter(isKey)], keys0 = bad.filter(isKey), unpaid = bad.filter(isRefused), solo = bad.length === 1 && !keys0.length;
+    const bad = [...outs, ...src.filter(isRefused), ...src.filter(isKey)], keys0 = bad.filter(isKey), unpaid = bad.filter(isRefused), solo = bad.length === 1 && !keys0.length;
     const setUp = `${words(src.length)} AI ${src.length === 1 ? 'account is' : 'accounts are'} set up`;
     const keyWord = n0 => (keys0.every(x => x.status === 'rejected') ? `${plural(n0, 'key')} ${n0 === 1 ? 'was' : 'were'} rejected` : keys0.every(x => x.status === 'credit') ? `${plural(n0, 'account')} ${n0 === 1 ? 'is' : 'are'} out of credit` : `${plural(n0, 'key')} ${n0 === 1 ? 'does' : 'do'} not work`);
     // short, the state first (23 Dec 2026): which account it is stands in the card under the tabs
-    const nOut = bad.length - keys0.length, title = !src.length ? 'No AI account yet' : !bad.length ? `${plural(src.length, 'AI account')} ${src.length === 1 ? 'works' : 'work'} for your agents` : unpaid.length === bad.length ? `Claude refuses ${unpaid.length} of ${src.length} AI accounts` : unpaid.length ? `${bad.length} AI accounts need you` : !keys0.length ? outTitle(nOut, src.length)
+    const nOut = bad.length - keys0.length, title = !bad.length ? accountSummary(src) : unpaid.length === bad.length ? `Claude refuses ${unpaid.length} of ${src.length} AI accounts` : unpaid.length ? `${bad.length} AI accounts need you` : !keys0.length ? outTitle(nOut, src.length)
       : nOut ? `${bad.length} AI accounts need you` : keyWord(keys0.length);
     const line = !bad.length || !keys0.length ? '' : setUp;
     // alone, the headline has said which account it is, so its row says what that stops; several name themselves
@@ -260,8 +285,12 @@ async function accountsTab({ A, r, el, tabs }) {
   // ---- changes
   const reread = () => { fresh = false; return load(); };
   const savePri = async (gs, msg) => {
-    const list = gs.flatMap(g => g.members), solo = gs.filter(g => g.alone).map(g => g.members[0].key + '|' + (g.members[0].model || ''));
-    const res = await A.act(null, () => A.ui('/accounts/priority', { method: 'PUT', body: { priority: list.map(e => ({ key: e.key, model: e.model || '' })), ...(solo.length ? { solo } : {}) } }), msg || 'Priority saved');
+    // A partial provider response must never remove accounts from the actual list.
+    if ((d.priority || []).some(e => !byKey[e.key])) return A.toast('Some accounts are unavailable. Refresh before changing priority.', 'neg');
+    const body = priorityBody(gs);
+    if (new Set(body.priority.map(e => e.key + '|' + e.model)).size !== body.priority.length) return A.toast('This account and model are already in priority.', 'neg');
+    if (body.priority.length > 20) return A.toast('Priority already has 20 entries.', 'neg');
+    const res = await A.act(null, () => A.ui('/accounts/priority', { method: 'PUT', body }), msg || 'Priority saved');
     if (res !== undefined) reread();
   };
   const copy = () => groups.map(g => ({ ...g, members: g.members.map(e => ({ ...e })) }));
@@ -273,12 +302,19 @@ async function accountsTab({ A, r, el, tabs }) {
     return res;
   };
   function menuFor(btnEl, s) {
-    const gi = groups.findIndex(g => g.members.some(e => e.key === s.key)), more = MORE_OF[s.kind];
+    const [gi, mi] = btnEl.dataset.entry ? btnEl.dataset.entry.split(':').map(Number) : [groups.findIndex(g => g.members.some(e => e.key === s.key)), -1], more = MORE_OF[s.kind];
+    const group = groups[gi], canOrder = mi >= 0 && group?.members.length > 1 && !group.pool;
+    const shift = delta => {
+      const gs = copy(), members = gs[gi].members;
+      members.splice(mi + delta, 0, members.splice(mi, 1)[0]); savePri(gs);
+    };
     const items = [
       ...(more ? [{ label: 'Add another ' + more + ' account', icon: 'plus', run: () => addAccount(A, { provider: s.kind === 'claude' ? 'claude' : s.kind === 'google' ? 'antigravity-subscription' : 'openai-codex', done: load }) }, '-'] : []),
       { label: isKey(s) ? 'Replace key' : s.ok ? 'Reconnect' : 'Sign in again', icon: 'refresh', disabled: !!s.extra, run: () => addAccount(A, { again: s, done: load }) },
       { label: 'Rename', icon: 'note', run: () => rename(s) },
       { label: 'Choose agents', icon: 'users', run: () => chooseAgents(s) }, '-',
+      ...(canOrder ? [{ label: 'Move up in pool', icon: 'up', disabled: mi === 0, run: () => shift(-1) },
+        { label: 'Move down in pool', icon: 'down', disabled: mi === group.members.length - 1, run: () => shift(1) }] : []),
       ...(gi < 0 ? [{ label: 'Add to Priority', icon: 'plus', run: () => savePri([...copy(), { members: [{ key: s.key, model: '' }] }], s.name + ' is at the bottom of Priority') }]
         : [{ label: 'Move up in priority', icon: 'updown', disabled: gi === 0, run: () => { const l = copy(); [l[gi], l[gi - 1]] = [l[gi - 1], l[gi]]; savePri(l); } },
           { label: 'Move down in priority', icon: 'updown', disabled: gi >= groups.length - 1, run: () => { const l = copy(); [l[gi], l[gi + 1]] = [l[gi + 1], l[gi]]; savePri(l); } }]), '-',
@@ -344,13 +380,27 @@ async function accountsTab({ A, r, el, tabs }) {
       const rf = e.target.closest('[data-act="md-refresh"]'); if (rf) { fresh = true; rf.disabled = true; rf.querySelector('span').textContent = 'Checking'; Promise.all([A.isAdmin() && A.ui('/connect/check', { body: {} }), A.g('/api/model/options', undefined, { q: { refresh: 1 } })].map(p => p && p.catch(() => null))).then(load); return; }
       if (e.target.closest('[data-act="md-pri-all"]')) { const l = [...src.filter(s => s.ok), ...src.filter(s => !s.ok)].filter(s => !s.gone && !(d.priority || []).some(e2 => e2.key === s.key)); savePri([...copy(), ...l.map(s => ({ members: [{ key: s.key, model: '' }] }))], 'Priority saved. Agents use the accounts from the top down.'); return; }
       if (e.target.closest('[data-act="md-xkey"]')) { extraKey(); return; }
+      const join = e.target.closest('[data-join]');
+      if (join) {
+        const gi = Number(join.dataset.join), g = groups[gi], next = joinGroup(groups, gi);
+        if (!next) return;
+        const name = providerName(g), pool = next.find(x => !x.alone && x.kind === g.kind);
+        const effect = pool.mode === 'room' ? 'The pool will choose the account with the most room.' : 'It will be last in this pool. The other accounts keep their order.';
+        const account = sentenceName(byKey[g.members[0].key].name);
+        A.confirm({ title: 'Join the ' + name + ' pool?', body: account + ' will join this pool. ' + effect + ' Automatic switching will be checked again.', yes: 'Join pool', no: 'Cancel' }).then(ok => { if (ok && join.isConnected && r.alive()) savePri(next, account + ' joined the ' + name + ' pool'); });
+        return;
+      }
       const pm = e.target.closest('[data-pool-mode]');
       if (pm) { if (pm.getAttribute('aria-selected') === 'true') return; A.act(null, () => A.ui('/accounts/group-mode', { method: 'PUT', body: { kind: pm.dataset.kind, mode: pm.dataset.poolMode } }), pm.dataset.poolMode === 'room' ? 'The account with the most room goes first' : 'Used in your order, top to bottom').then(x => x !== undefined && reread()); return; }
       const mb = e.target.closest('[data-pm]');
       if (mb) {
         const [gi, mi] = mb.dataset.pm.split(':').map(Number), g = groups[gi], s = byKey[g.members[mi].key];
-        const setM = model => { const l = copy(); if (g.members.length > 1 && g.mode === 'room') l[gi].members.forEach(x => { x.model = model; }); else l[gi].members[mi].model = model; savePri(l, model ? sentenceName(s.name) + ' uses ' + mname(model) + ' now' : sentenceName(s.name) + ' keeps each agent’s model'); };
-        A.popover(mb, [{ label: 'Each agent’s model', on: !g.members[mi].model, run: () => setM('') }, '-', ...s.models.map(id => ({ label: mname(id), av: brandLogo([id, s.kind], 16, false), on: g.members[mi].model === id, run: () => setM(id) }))], { alignLeft: true, checks: true, title: 'Model on ' + sentenceName(s.name) });
+        const setM = async model => {
+          const shared = g.members.length > 1 && g.mode === 'room';
+          if (model && !(await A.confirm({ title: 'Set ' + mname(model) + ' for ' + (shared ? 'this pool' : 'this account') + '?', body: 'This can change the default model of any agent that switches here. Choose “Each agent’s model” to keep compatible agent defaults.', yes: 'Set model', no: 'Cancel' }))) return;
+          if (!r.alive() || !mb.isConnected) return;
+          const l = copy(); if (shared) l[gi].members.forEach(x => { x.model = model; }); else l[gi].members[mi].model = model; savePri(l, model ? sentenceName(s.name) + ' uses ' + mname(model) + ' now' : sentenceName(s.name) + ' keeps each agent’s model'); };
+        A.popover(mb, [{ label: 'Each agent’s model', on: !g.members[mi].model, run: () => setM('') }, '-', ...s.models.map(id => ({ label: mname(id), av: brandLogo([id, s.kind], 16, false), on: g.members[mi].model === id, run: () => setM(id) }))], { alignLeft: true, checks: true, title: g.pool ? 'Model for the whole pool' : 'Model on ' + sentenceName(s.name) });
         return;
       }
       const pa = e.target.closest('[data-act="md-pri-add"]');
