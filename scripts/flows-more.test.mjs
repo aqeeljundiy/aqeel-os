@@ -34,7 +34,7 @@ test('only once per person: the second message in seven days does not, another p
  const id=await R.live(f);await R.runner.test({...f,id},{sid:'s1',contact:'+62 800 0000 0001',text:'Hi',data:{platform:'whatsapp'}},{yes:true});
  await R.start(id);await R.start(id);await R.start(id,{contact:'0800 0000 0001'});assert.equal(R.sends().length,1,'a try-out does not count, and one number written two ways is one person');
  await R.start(id,{contact:'+62 800 0000 0002'});assert.equal(R.sends().length,2);await R.later(8*DAY);await R.start(id);assert.equal(R.sends().length,3);
- const kept=await readFile(path.join(R.DATA,'flows','usage.json'),'utf8');assert.ok(!/0000 ?0001|800/.test(kept.replace(/\d{13}|[0-9a-f]{64}/g,'')),kept.slice(0,200));
+ const kept=await readFile(path.join(R.DATA,'flows','usage.json'),'utf8');assert.ok(!/0000 ?0001|800/.test(kept.replace(/\d{13}|[0-9a-f]{64}|run_[0-9a-f]{24}/g,'')),kept.slice(0,200));
  const both=await rig(t),two=await both.live(f);await Promise.all([1,2,3].map(()=>both.start(two)));assert.equal(both.sends().length,1,'three at the same moment are one first time')});
 
 test('somebody who is stopped by another part of the check is still the first one next time',async t=>{const R=await rig(t),id=await R.live(msg('Price',[{id:'a1',do:'if',test:{and:[{first:['start.contact',7]},{has:['start.text',['price']]}]},then:[reply('a2','Here it is')],else:[]}]));

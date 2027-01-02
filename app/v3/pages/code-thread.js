@@ -716,6 +716,7 @@ export function openThread(A, r, host, X, w0, o) {
     if (!pc.on) {
       if (pc.sendVersion == null) return false;
       if (p.attachments?.length) { A.toast('Files can only be sent while the computer is on', 'neg'); return false; }
+      if (!p.provider) { const { m, effort } = comp.choice(); if (!m) throw Error('Choose an available model.'); Object.assign(p, { provider: m.provider, model: m.id, effort }); } // the same, from the last list known
       box.issue(p);
       const x = await C.wait(pc, { ...address(p), sendId: p.sendId, projectId: pr.id, chatId: W.c?.id || '', prompt: text, provider: p.provider || 'aqeelos', model: p.model || '', effort: p.effort || '', mode: p.mode, agents: p.agents, agent: p.agents?.[0] || '', kind: kind || '' });
       if (x?.cancelled || x?.error) return refuse(p, x.error || 'This message was cancelled. Review it before sending.');

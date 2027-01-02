@@ -56,6 +56,13 @@ test('only a list that is here can refuse a press, and the model is never guesse
   assert.match(code, /const now = found\(\); if \(!now\?\.m\) throw Error\(noModel\(\)\);/);
 });
 
+test('the model is the one of the press: not one chosen while its files go up, and not left open when the computer is off', () => {
+  const chat = src('chat-composer.js'), i = chat.indexOf('await info.ready; if (settle(s))'), j = chat.indexOf('await Promise.all(files.map(a => a.ready));\n      payload.files');
+  assert.ok(i > 0 && j > i);
+  const thread = src('code-thread.js'), off = thread.slice(thread.indexOf('if (pc.sendVersion == null) return false;'), thread.indexOf('await C.wait(pc'));
+  assert.match(off, /if \(!p\.provider\) \{ const \{ m, effort \} = comp\.choice\(\); if \(!m\) throw Error\('Choose an available model\.'\)/);
+});
+
 test('the answer to a correction does not stick to the words before it', () => {
   assert.equal(apart('1\n2\nready' + 'second', 'second'), '1\n2\nready\n\nsecond');
   for (const [all, last] of [['second', 'second'], ['one\n\nsecond', 'second'], ['\nsecond', 'second'], ['one two', ''], ['one two', undefined], ['one two', 'three']]) assert.equal(apart(all, last), all);

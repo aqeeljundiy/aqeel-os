@@ -3,6 +3,7 @@
 // The card of a flow hangs on both, and every step was named "Tool call" or "Used notify".
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { toItems, fillSteps } from '../app/v3/pages/chat-thread.js';
 import { flowsOf, mend } from '../app/v3/pages/flow-host.js';
 import { stepInfo } from '../app/v3/pages/chat-ui.js';
@@ -40,6 +41,34 @@ test('the steps of a live answer get what came back from the saved chat, and wit
   assert.match(live[1].out, /Say when it starts/); assert.ok(live[1].slip && !live[1].failed, 'put right by the next draft');
   assert.equal(live[3].out, '{"flows":[]}'); assert.equal(live[3].secs, 1);
   assert.deepEqual(fillSteps(live, toItems(saved())), [], 'once');
+});
+
+// From the review of this change: a step took the answer of another one, and with it the card of another flow.
+test('a step never gets the answer of another step', () => {
+  const user = { role: 'user', content: 'Go' }, live = (tool, args, more) => ({ tool, args, done: true, ...more });
+  const run = (id, command, out) => [{ role: 'assistant', content: '', tool_calls: [{ id, function: { name: 'terminal', arguments: JSON.stringify({ command }) } }] }, { role: 'tool', tool_call_id: id, content: out }];
+  // the same test twice: the first has its answer already
+  const twice = [live('terminal', { command: 'npm test' }, { out: '3 FAILED', failed: true }), live(FLOWS, { action: 'change' }, { out: '{}' }), live('terminal', { command: 'npm test' })];
+  const chat = [user, ...run('t1', 'npm test', '3 FAILED'), call('f1', { action: 'change' }), answer('f1', {}), ...run('t2', 'npm test', 'all passed')];
+  assert.deepEqual(fillSteps(twice, toItems(chat)), [twice[2]]); assert.equal(twice[2].out, 'all passed');
+  // and while the second one is not saved yet
+  const early = [live('terminal', { command: 'npm test' }, { out: '3 FAILED' }), live('terminal', { command: 'npm test' })];
+  assert.deepEqual(fillSteps(early, toItems(chat.slice(0, 3))), []); assert.ok(!('out' in early[1]));
+  // a list and a change are saved, the draft is not: no card of the flow that was first in the list
+  const list = { flows: [{ id: 'fl_old' }] }, known = [user, call('l', { action: 'list' }), answer('l', list), call('h', { action: 'change' }), answer('h', { id: 'fl_old' })];
+  const steps = () => [live(FLOWS, { action: 'list' }), live(FLOWS, { action: 'change' }), live(FLOWS, { action: 'draft', flow: {} })];
+  const a = steps(); assert.deepEqual(fillSteps(a, toItems(known)), a.slice(0, 2)); assert.ok(!('out' in a[2]));
+  // two drafts that were saved as one call of the engine
+  const both = { role: 'assistant', content: '', tool_calls: [{ id: 'b', function: { name: 'tool_call', arguments: JSON.stringify({ calls: [1, 2].map(n => ({ name: FLOWS, arguments: { action: 'draft', n, run: 'private-key' } })) }) } }] };
+  const c = [live(FLOWS, { action: 'list' }), live(FLOWS, { action: 'draft', n: 1 }), live(FLOWS, { action: 'draft', n: 2 })], read = toItems([...known.slice(0, 3), both, answer('b', [{ id: 'fl_1' }, { id: 'fl_2' }])]);
+  assert.deepEqual(fillSteps(c, read), [c[0]]); assert.ok(!JSON.stringify(read).includes('private-key'));
+  // saved with other words, all of them there: by place
+  const d = [live(FLOWS, { action: 'list' }), live(FLOWS, { action: 'change', flow: '{"a":1}' })];
+  fillSteps(d, toItems([...known.slice(0, 3), call('h', { action: 'change', flow: { a: 1 } }), answer('h', { id: 'fl_old' })]));
+  assert.match(d[1].out, /^{"id":"fl_old"}$/);
+  // an earlier turn with the same call is not this one
+  const js = readFileSync(new URL('../app/v3/pages/chat-thread.js', import.meta.url), 'utf8');
+  assert.match(js, /if \(askedIn\(history\) !== askedIn\(C\.items\)\) return;.*\n\s+const filled = fillSteps\(steps, history\)/);
 });
 
 test('a step that still works, or that the saved chat does not hold, stays as it is', () => {

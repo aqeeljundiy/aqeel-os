@@ -103,7 +103,8 @@ const parse = a => { if (a && typeof a === 'object') return a; try { return JSON
 const WRAP = /^<untrusted_tool_result[^>]*>\n[\s\S]*?\n\n([\s\S]*)\n<\/untrusted_tool_result>\s*$/;
 const calledTool = (name, a) => {
   const c = name === 'tool_call' ? Array.isArray(a.calls) ? a.calls.length === 1 && a.calls[0] : a : null;
-  return typeof c?.name === 'string' ? { tool: c.name, args: stepFields(parse(c.arguments), true) } : { tool: name, args: a };
+  if (typeof c?.name === 'string') return { tool: c.name, args: stepFields(parse(c.arguments), true) };
+  return { tool: name, args: Array.isArray(a.calls) ? { ...a, calls: a.calls.map(x => (x?.arguments ? { ...x, arguments: stepFields(parse(x.arguments), true) } : x)) } : a };
 };
 const outOf = c => { const s = textOf(c).replace(WRAP, '$1'); try { const j = stepFields(JSON.parse(s)); return typeof j === 'object' && j ? (j.output ?? j.result ?? j.error ?? JSON.stringify(j, null, 2)) : s; } catch (e) { return s; } };
 const failedOut = s => /"error":\s*"(?!null)|BLOCKED:|^Error:/m.test(String(s || ''));
@@ -116,17 +117,20 @@ function readTodos(ai, args, result) {
   if (l) ai.todos = l.map(x => ({ text: String(x.content || x.text || ''), status: todoStatus(x.status) }));
 }
 // The engine does not send what a step gave back while it works. The saved chat has it, and the card of a flow needs it.
+// A saved step belongs to one step only, and every step takes its own, also one that has its answer already: the same test run
+// twice gives two answers. One saved with other words is taken by its place, and only when the chat holds all of that tool.
 export function fillSteps(steps, items) {
-  const saved = items.slice(items.findLastIndex(x => x.k === 'u' && !x.steer) + 1).flatMap(x => x.steps || []), same = s => JSON.stringify(s.args);
+  const saved = items.slice(items.findLastIndex(x => x.k === 'u' && !x.steer) + 1).flatMap(x => x.steps || []), free = new Set(saved), own = new Map();
+  const take = (s, x) => { if (x && free.delete(x)) own.set(s, x); }, same = s => s.tool + JSON.stringify(s.args), of = (l, s) => l.filter(x => x.tool === s.tool);
+  for (const s of steps) take(s, [...free].find(x => same(x) === same(s)));
+  for (const s of steps) if (!own.has(s) && of(steps, s).length === of(saved, s).length) take(s, of(saved, s)[of(steps, s).indexOf(s)]);
   return steps.filter(s => {
-    if (!s.done || s.out != null) return false;
-    const exact = saved.findIndex(x => x.tool === s.tool && same(x) === same(s)), at = exact < 0 ? saved.findIndex(x => x.tool === s.tool) : exact;
-    if (at < 0) return false;
-    const [{ out, failed, slip }] = saved.splice(at, 1);
-    if (out == null) return false;
-    return Object.assign(s, { out, failed, slip });
+    const { out, failed, slip } = own.get(s) || {};
+    return s.done && s.out == null && out != null && Object.assign(s, { out, failed, slip });
   });
 }
+// the last words a person said, to know whether the saved chat has this turn yet
+const askedIn = l => l.findLast(x => x.k === 'u' && !x.steer)?.text?.trim();
 const progressOf = ai => { const l = (ai?.todos || []).filter(x => x.status !== 'cancelled'); if (!l.length) return null; return { done: l.filter(x => x.status === 'completed').length, total: l.length, waiting: l.filter(x => x.status === 'pending').length, now: l.find(x => x.status === 'in_progress')?.text || '', items: l }; };
 const modelLabel = id => id ? modelName(String(id).split('/').pop()) : '';
 
@@ -884,7 +888,8 @@ export function openChat(A, r, host, ctx) {
     try {
       const j = await A.h(`/sessions/${encodeURIComponent(sid)}/messages`, agent, { q: { limit: Math.min(150, 2 * steps.length + 20), order: 'latest' } });
       if (away()) return;
-      const filled = fillSteps(steps, toItems(j.messages || [], ctx.row)); if (!filled.length) return;
+      const history = toItems(j.messages || [], ctx.row); if (askedIn(history) !== askedIn(C.items)) return;   // this turn is not saved yet
+      const filled = fillSteps(steps, history); if (!filled.length) return;
       mend(steps, !rn.done); const made = flowsOf(filled).at(-1);
       if (made) { cards.again(); if (r.alive() && C.view === view) ctx.onFlows?.(made, true); }
       keep(); C.view?.paint();
@@ -931,8 +936,8 @@ export function openChat(A, r, host, ctx) {
       if (away()) return;
       const read = retire(j.messages), at = C.items.indexOf(ai);
       if (!r.alive()) return;
-      const history = toItems(j.messages || [], ctx.row), last = history.at(-1), asked = l => l.findLast(x => x.k === 'u' && !x.steer)?.text;
-      const answered = last?.k === 'a' && asked(history) === asked(C.items);
+      const history = toItems(j.messages || [], ctx.row), last = history.at(-1);
+      const answered = last?.k === 'a' && askedIn(history) === askedIn(C.items);
       if (at >= 0) {
         C.items.splice(at, 0, ...read.map(q => ({ k: 'u', text: q.text, imgs: [], files: [], tools: [], at: q.at, steer: 'delivered' })));
         // Keep even a partial answer. History may still end at the user message.
