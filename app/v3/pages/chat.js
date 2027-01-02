@@ -181,6 +181,7 @@ export async function render(A, r, el) {
     const s = listsOf(ag).map(L => L.rows?.find(x => includesSession(x, id))).find(Boolean);
     return s && sessionRow(s, id);
   };
+  let answered = false;   // a reply came while you were in the chat: what it added is read, not new
   const read = (id, count) => {
     if (!r.alive() || A.me !== viewer || historyView || document.hidden || count == null) return;
     const m = seen(); m[agent + '|' + id] = count; ls.set(storageKey('aq3-seen'), m);
@@ -318,7 +319,10 @@ export async function render(A, r, el) {
       // a chat you just started here has no message on the box yet, and stays
       if (scope === 'all') for (const s of L.rows || []) if (LIVE.get(a + '|' + s.id)?.run && !got.some(x => x.id === s.id)) got.unshift(s);
       Object.assign(L, { authorized: A.me, rows: got, total: j.total ?? got.length, at: Date.now(), err: null });
-      if (mine()) chat?.known();
+      if (mine()) {
+        chat?.known();
+        if (sid && answered) { const s = got.find(x => includesSession(x, sid)); if (s) read(sid, sessionRow(s, sid).message_count); }
+      }
       const save = () => { if (me && A.me === owner) kept.set(key, { rows: L.rows, total: L.total }); };
       save(); draw();
       // the last words and what works now come after the rows, so the list never waits for them
@@ -594,7 +598,7 @@ export async function render(A, r, el) {
       history: opened?.external && opened.conversation ? historyHref(A, opened) : null, find: () => sid && rowOf(agent, sid), actions,
       title: () => { const s = sid && rowOf(agent, sid); return chatTitle || (s && titleOf(s)) || ''; },
       onCreated: (id, text) => { chatTitle = alone(String(text || '').replace(/\s+/g, ' ').slice(0, 80)); if (r.alive()) { crumb(chatTitle || 'Chat'); drawPhoneHead(); } for (const k of ['chats', 'all']) { const L = listOf(agent, k); if (L.rows) { L.rows.unshift({ id, agent, title: '', preview: text, source: 'api_server', started_at: Date.now() / 1000, last_active: Date.now() / 1000, message_count: 1 }); L.total++; } } drawList(); setTimeout(() => r.alive() && loadList(), 1500); },
-      onChanged: () => { drawList(); clearTimeout(S.lt); S.lt = setTimeout(() => r.alive() && loadList(), 1200); },
+      onChanged: () => { answered = true; drawList(); clearTimeout(S.lt); S.lt = setTimeout(() => r.alive() && loadList(), 1200); },
       onState: () => { drawHead(); drawPhoneHead(); },   // the ring on the agent's picture
       flowsOpen, onFlows, openFlow: showFlow,
     });
