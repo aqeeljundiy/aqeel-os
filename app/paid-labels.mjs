@@ -59,7 +59,8 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
  // the line's own order details (orderContextOf): from post_order, else from the payment; rows logged before the setting keep them at the top level
  const contextOf=t=>orderContextOf({orderContext:t?.context}),filled=(c,o)=>{const s=o?.context||o||{};return Object.fromEntries(c.fields.map(f=>[f.key,String(s[f.key]||'').trim()]))};
  const buyerContext=(c,v)=>'*'+c.title+'*\n'+c.fields.map(f=>'- '+f.label+': '+(v[f.key]||c.missing)).join('\n');
- const orderText=(p,refs,form,t,ctx,hist='')=>(p.mode==='test'?'🧪 TEST ':'')+(p.simulated?'SIMULATED, NO MONEY RECEIVED ':'')+'🧾 PAID ORDER ('+t.persona+', '+(p.name||'customer')+', +'+p.phone+')\n'+money(p.total,t.currency)+', '+String(p.kind||'qris').toUpperCase()+(refs.length?', ref '+refs.join(' '):'')+((p.products||[]).length?'\nProducts: '+p.products.join(', '):'')+((p.lines||[]).some(l=>l.bundle)?'\nItems: '+p.lines.map(l=>l.qty+'x '+l.name+' '+money(l.amount,t.currency)).join(', '):'')+'\n\n'+(form||p.form||'The order form was not recorded with this payment; it is in the customer\'s chat.')+(contextOf(t).fields.length?'\n\n'+buyerContext(contextOf(t),filled(contextOf(t),ctx||p)):'')+(hist?'\n\n'+hist:'');
+ const changeLines=(t,v)=>contextOf(t).fields.filter(f=>v[f.key]).map(f=>'- '+f.label+': '+v[f.key]).join('\n');
+ const orderText=(p,refs,form,t,ctx,hist='')=>(p.mode==='test'?'🧪 TEST ':'')+(p.simulated?'SIMULATED, NO MONEY RECEIVED ':'')+'🧾 PAID ORDER ('+t.persona+', '+(p.name||'customer')+', +'+p.phone+')\n'+money(p.total,t.currency)+', '+String(p.kind||'qris').toUpperCase()+(refs.length?', ref '+refs.join(' '):'')+((p.products||[]).length?'\nProducts: '+p.products.join(', '):'')+((p.lines||[]).some(l=>l.bundle)?'\nItems: '+p.lines.map(l=>l.qty+'x '+l.name+' '+money(l.amount,t.currency)).join(', '):'')+(p.update?'\n\n⚠️ CHANGED AFTER THE FORM BELOW\n'+changeLines(t,p.update):'')+'\n\n'+(form||p.form||'The order form was not recorded with this payment; it is in the customer\'s chat.')+(contextOf(t).fields.length?'\n\n'+buyerContext(contextOf(t),filled(contextOf(t),ctx||p)):'')+(hist?'\n\n'+hist:'');
  // the line's other topics an order is copied to; a Test order only where the target says test:true
  const copies=(p,t)=>(t?.forward||[]).filter(f=>p.mode!=='test'||f.test===true).map(f=>({...t,chatId:f.chatId,threadId:f.threadId||null}));
  // Once (27 Dec 2026): Telegram gave no answer, or aqeelOS restarted between the post and its record (cut). The order may be in the topic already,
@@ -71,8 +72,8 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
   await failed(p.agent,'order-check|'+p.at,'A paid order may be missing from the Orders topic','Payment of '+money(p.total,t?.currency)+' from …'+String(p.phone).slice(-4)+'. The post was not confirmed, so it is not sent again. A person looks in the Orders topic'+(cut&&copies(p,t).length?' and the other topics it is copied to':'')+', and posts it by hand where it is missing.').catch(()=>{});
   return {state:'unsure',at:now()}}
  // the record says "sending" before the post leaves and gets the result right after it, so a restart in between can never post an order twice
- async function postOnce(db,key,p,refs,form,rest,ctx){const prev=db.done[key]?.order;db.done[key]={...rest,at:now(),order:{...prev,state:'sending'}};await put(db);
-  const o=await sendOrder(rest.simulated?{...p,simulated:true}:p,refs,form,prev||undefined,ctx);db.done[key].order=o;await put(db);return o}
+ async function postOnce(db,key,p,refs,form,rest,ctx){if(rest.update)ctx={...p,...p.context,...ctx,...rest.update,context:null};const prev=db.done[key]?.order;db.done[key]={...rest,at:now(),order:{...prev,state:'sending'}};await put(db);
+  const o=await sendOrder({...p,...(rest.simulated?{simulated:true}:{}),...(rest.update?{update:rest.update}:{})},refs,form,prev||undefined,ctx);db.done[key].order=o;await put(db);return o}
  async function sendOrder(p,refs,form,prev={tries:0},ctx=null){const t=await orders(p.agent).catch(()=>null);if(!t?.chatId)return {state:'none'};
   // the customer's earlier orders and their past-use answers go with the order (owner, 14 Nov 2026: a forwarded order needs the context of
   // the customer's previous use), from the payments the install already keeps (customer-history.mjs)
@@ -117,6 +118,23 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
    if(o.state==='unsure'){unsure=true;break}return o.state==='posted'?{posted:true}:{posted:false,why:'Telegram did not take the post. Tell the team.'}}
   if(unsure)return {posted:false,already:true,why:'The post of this order was not confirmed. The team was told to look in the Orders topic. Do not post it again.'};
   return seen?{posted:false,already:true,why:'This order is already in the Orders topic.'}:{posted:false,why:'No payment of this customer is PAID yet.'}});
+ // update_order (iba65fb4d): an order detail the customer settled after the payment was made. Before the order is posted it is kept and goes out
+ // with it; after that a correction goes to every topic the order went to. The same answer twice is posted once.
+ const updateOrder=(agent,phone,conversation,ctx)=>serial(async()=>{const mine=(await paymentsOf(agent,phone,3)).filter(p=>p.conversation===conversation);
+  const db=await readStore(F,{done:{}});db.done||={};if(storeBad(F))return {ok:false,why:'The record of orders cannot be read right now. Tell the team.'};
+  const keyOfPay=p=>p.agent+'|'+p.at+'|'+p.total,p=mine.find(p=>{const d=db.done[keyOfPay(p)];return d?.order||!d?.state});
+  if(!p)return {ok:false,why:'There is no open or paid order of this customer to change. Put it on the order form instead.'};
+  const key=keyOfPay(p),d=db.done[key]||{tries:0,at:now()},t=await orders(agent).catch(()=>null);if(!t?.chatId)return {ok:false,why:'No Orders topic is set for this line. Tell the team.'};
+  const had={...filled(contextOf(t),p),...d.update},v=Object.fromEntries(contextOf(t).fields.map(f=>[f.key,String(ctx?.[f.key]||'').trim()]).filter(([k,x])=>x&&x!==had[k]));
+  if(!Object.keys(v).length)return {ok:true,already:true};
+  const before=db.done[key];db.done[key]={...d,update:{...d.update,...v}};await put(db);   // saved before the post: never twice
+  if(!['posted','unsure','sending'].includes(d.order?.state))return {ok:true,waiting:true};
+  const text=(p.mode==='test'?'🧪 TEST ':'')+'⚠️ ORDER CHANGED ('+t.persona+', '+(p.name||'customer')+', +'+p.phone+')\n'+money(p.total,t.currency)+((d.refs||[]).length?', ref '+d.refs.join(' '):'')+'\n'+changeLines(t,v)+'\n\nThis corrects the paid order already posted here. It is not a new order.';
+  const mid=await post(agent,t,text).catch(()=>false);
+  if(mid===false){db.done[key]=before;await put(db);return {ok:false,why:'Telegram did not take the post. Tell the team.'}}
+  const to=copies(p,t),missed=(await Promise.all(to.map(x=>post(agent,x,text).catch(()=>false)))).filter(x=>!x).length+(mid?0:1);
+  if(missed)await failed(agent,'order-check|update|'+p.at+'|'+now(),'A changed order did not reach every topic','Order of '+money(p.total,t.currency)+' from …'+String(p.phone).slice(-4)+': '+missed+' of '+(to.length+1)+' posts were not confirmed. A person looks in those topics and posts the change by hand where it is missing:\n'+changeLines(t,v)).catch(()=>{});
+  return {ok:true,posted:true,missed}});
  let running=false,again=false;const forced=new Set();
  // a provider's paid callback arrived (payment-callbacks.mjs): ask the provider about this agent's payments now, whatever the slow poll says
  async function nudge(agent){forced.add(agent);if(running){again=true;return {queued:true}}return tick()}
@@ -183,4 +201,4 @@ export function createPaidLabels({DATA,WORK,keyOf=null,label,orders=async()=>nul
   const db=await readStore(F,{done:{}});db.done||={};const key=p.agent+'|'+p.at+'|'+p.total,d=db.done[key];if(d?.paid||d?.state)return {found:true,already:true};
   db.done[key]={tries:0,...d,simulated:true,at:t};await put(db);return {found:true}});
   if(r.found&&!r.already&&!r.held)await nudge(agent);return r};
- return {tick,nudge,statusFor,postOrder,simulate}}
+ return {tick,nudge,statusFor,postOrder,updateOrder,simulate}}
