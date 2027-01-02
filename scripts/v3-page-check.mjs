@@ -77,7 +77,7 @@ async function walk(bin, base, cookie, W, pages, strict, tmp) {
       const say = t => out.push(`${pg} at ${W}: ${t}`);
       if (why) say(`still loading after ${LOAD_MAX / 1000} s ("${why.slice(0, 80)}")`);
       if (!moved) say('drew in the page element of the last visit, so a press would act twice');
-      const v = await ev(`(()=>{const d=document.documentElement,p=document.querySelector('#page');const c=p.cloneNode(true);c.querySelectorAll('pre,code,textarea,.log,[data-user-content]').forEach(e=>e.remove());
+      const v = await ev(`(()=>{const d=document.documentElement,p=document.querySelector('#page');const c=p.cloneNode(true);c.querySelectorAll('pre,code,textarea,.log,.sy-log .sy-lm:not(.ok),[data-user-content]').forEach(e=>e.remove());
         const wide=d.scrollWidth-innerWidth;let who='';if(wide>1)for(const e of document.querySelectorAll('#app *')){const r=e.getBoundingClientRect();if(r.right>innerWidth+1&&r.width&&getComputedStyle(e).position!=='fixed'){let x=e.parentElement,cut=false;for(;x&&x!==document.body;x=x.parentElement)if(getComputedStyle(x).overflowX!=='visible'){cut=true;break}if(!cut){who=e.tagName.toLowerCase()+'.'+String(e.className).split(' ')[0];break}}}
         const t=c.textContent||'';return {wide,who,shift:window.__shift.reduce((a,x)=>a+x[0],0),by:[...new Set(window.__shift.filter(x=>x[0]>.01).map(x=>x[1]))].slice(0,3).join(', '),
         nul:(/(?<![\\/\\w.-])null\\b|\\bundefined\\b|\\bNaN\\b|\\[object Object\\]/.exec(t)||{index:-1}).index<0?'':t.slice(Math.max(0,/(?<![\\/\\w.-])null\\b|\\bundefined\\b|\\bNaN\\b|\\[object Object\\]/.exec(t).index-40)).slice(0,90),
