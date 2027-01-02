@@ -131,6 +131,20 @@ test('a start file that does not come reloads the page once, then says so with a
   assert.equal(blocked.reloads, 0, 'a page that cannot count its tries leaves the reload to the person'); assert.match(blocked.words(), /did not open/);
 });
 
+test('a file that somebody else added to the page is no failed start', () => {
+  const foreign = [{ type: 'module', src: 'https://static.example.com/beacon.min.js/v1' }, { rel: 'stylesheet', href: 'chrome-extension://example/extra.css' }];
+  for (const store of [new Map(), new Map([['aq3-again', 1e6]])]) for (const file of foreign) {
+    const a = opening({ store }); a.lose(file); a.lose(file);
+    assert.equal(a.reloads, 0); assert.equal(a.words(), '');
+    a.wait(9500); assert.match(a.words(), /^Still opening aqeelOS/, 'the slow start is still watched');
+    a.page.app.hidden = false; a.wait(250); assert.equal(a.words(), '');
+  }
+  // Our own files still count, by their full address too: that is how a browser gives it.
+  for (const own of [{ type: 'module', src: 'https://os.example.com/app/v3/_b/0123456789ab/app.js' }, { rel: 'stylesheet', href: 'https://os.example.com/app/v3/_b/0123456789ab/pages/chat.css' }]) {
+    const a = opening(); a.lose(own); assert.equal(a.reloads, 1);
+  }
+});
+
 test('a slow start says it is still opening and gets out of the way by itself', () => {
   for (const part of ['app', 'signin']) {
     const a = opening(); a.wait(8000); assert.equal(a.words(), '');

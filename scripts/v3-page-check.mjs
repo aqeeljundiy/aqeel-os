@@ -61,9 +61,12 @@ async function walk(bin, base, cookie, W, pages, strict, tmp) {
     const eq = cookie.indexOf('='); await cdp('Network.setCookie', { name: cookie.slice(0, eq), value: cookie.slice(eq + 1), url: base });
     await cdp('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: W < 700 });
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__shift=[];new PerformanceObserver(l=>{for(const e of l.getEntries())if(!e.hadRecentInput){const n=[...(e.sources||[])].map(s=>s.node).filter(n=>n&&n.nodeType===1)[0];window.__shift.push([e.value,n?(n.id?'#'+n.id:n.tagName.toLowerCase()+'.'+String(n.className?.baseVal??n.className??'').trim().split(/\\s+/)[0]):''])}}).observe({type:'layout-shift',buffered:true})` });
+    // Behind Cloudflare the page also holds a script of theirs, which the page policy blocks. It must open all the same.
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((_,o)=>{if(!document.body)return;o.disconnect();const s=document.createElement('script');s.type='module';s.src='https://static.example.com/beacon.js';document.body.append(s)}).observe(document,{childList:true,subtree:true})` });
     await cdp('Page.navigate', { url: base + '/#/' + pages[0] });
     let up = false; for (let i = 0; i < 160 && !up; i++) { await sleep(150); up = await ev(`!!document.querySelector('#app:not([hidden]) #page')?.childElementCount`); }
     if (!up) throw new Error('the app did not open: ' + await ev(`(document.body?.innerText || '').slice(0, 200)`));
+    await sleep(300); const cover = await ev(`document.querySelector('body>[role=alert]')?.textContent||''`); if (cover) throw new Error('the open app is covered: ' + cover);
     // still loading: the page is empty, or a loader (ui.js preCard, sk) stands in it
     const busy = `(()=>{const p=document.querySelector('#page');if(!p||!p.childElementCount)return 'an empty page';if(document.querySelector('.ldr')?.getClientRects().length)return 'the opening screen';if(document.querySelector('.page-hold'))return 'the page before it';const l=p.querySelector('[data-loading],.sk');return l?(l.closest('[data-loading]')?.innerText.trim()||'a loader'):''})()`;
     for (const pg of pages) {

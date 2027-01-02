@@ -170,19 +170,27 @@ export const holdSkip=(h,now=Date.now())=>h&&h.until>now?{skipped:true,inconclus
 // unchanged: a gateway that never answers, or a chat that does not start, still fails it.
 export async function waitGate(url,{max=240e3,every=5000,get=u=>fetch(u,{signal:AbortSignal.timeout(10000)}),pause=sleep,now=Date.now}={}){
  const t0=now();for(;;){const r=await get(url).catch(()=>null);if(r&&r.status>0)return {up:true,ms:now()-t0};if(now()-t0>=max)return {up:false,ms:now()-t0};await pause(every)}}
+// one answer, or why there was none
+const said=p=>p.then(async r=>({ok:r.ok,status:r.status,text:await r.text().catch(()=>'')}),e=>({ok:false,status:0,text:e.message}));
+// 2 Jan 2027: an engine that listens again can still answer 503 "runtime_draining" for minutes, while it takes up its chats. That put a
+// good version back. It is asked again for up to 5 minutes; an engine that never gets ready still fails the check.
+export const stillStarting=(status,text='')=>status===503&&/runtime_draining|still starting/i.test(String(text));
+export async function whenReady(ask,{max=300e3,every=10000,pause=sleep,now=Date.now}={}){
+ const t0=now();for(;;){const r=await ask();if(!stillStarting(r.status,r.text)||now()-t0>=max)return r;await pause(every)}}
 async function checkAgent(){{const s=holdSkip(readHold(DATA));if(s)return s}const key=process.env.API_SERVER_KEY||'';const h={authorization:'Bearer '+key,'content-type':'application/json'};
  const st=await ensureTestAgent();let fresh=st==='made';
  try{if(await equipTestAgent())fresh=true}catch(e){return {skipped:true,setup:true,why:'the test agent is not set up: '+e.message}}
  const gate=await waitGate(GATE+'/');
+ const t1=Date.now(),ready=ask=>whenReady(ask,{max:300e3-(Date.now()-t1)});   // 5 minutes for the whole check: the deploy gives the live test 25
  // a test agent made or equipped just now may need a minute or two before the engine serves it
- let sid=null,last={status:0,text:''};for(let i=0;i<(fresh?24:3)&&!sid;i++){const x=await fetch(GATE+'/p/'+TEST_AGENT+'/api/sessions',{method:'POST',headers:h,body:'{}',signal:AbortSignal.timeout(60000)}).catch(e=>({status:0,text:async()=>e.message}));
-  const t=await x.text();last={status:x.status,text:t};let j={};try{j=JSON.parse(t)}catch{}sid=j.id||j.session?.id||j.session_id;if(!sid)await sleep(5000)}
+ let sid=null,last={status:0,text:''};for(let i=0;i<(fresh?24:3)&&!sid;i++){last=await ready(()=>said(fetch(GATE+'/p/'+TEST_AGENT+'/api/sessions',{method:'POST',headers:h,body:'{}',signal:AbortSignal.timeout(60000)})));
+  const t=last.text;let j={};try{j=JSON.parse(t)}catch{}sid=j.id||j.session?.id||j.session_id;if(!sid)await sleep(5000)}
  if(!sid){const why=' ('+(last.status||'no answer')+': '+String(last.text).slice(0,120)+')';return fresh||startFault(last.status,last.text)==='setup'?{skipped:true,setup:true,why:'the test agent is not set up'+why}:{ok:false,why:'the test agent could not start a chat'+why+(gate.up?'':' (the gateway did not answer for '+Math.round(gate.ms/1000)+' s)')}}
  const nonce='LT'+randomBytes(3).toString('hex').toUpperCase(),png=(await readFile(new URL('./fixtures/live-test-red.png',import.meta.url))).toString('base64');
  // one short reply, on the chat route that takes a picture: the check word and the picture's colour
- const r=await fetch(GATE+'/p/'+TEST_AGENT+'/v1/chat/completions',{method:'POST',headers:h,signal:AbortSignal.timeout(180000),body:JSON.stringify({model:'default',stream:false,messages:[{role:'user',content:[
-  {type:'text',text:'Deploy check. Reply with exactly two words and nothing else: '+nonce+' and then the main colour of this picture.'},{type:'image_url',image_url:{url:'data:image/png;base64,'+png}}]}]})}).catch(e=>({ok:false,status:e.message,json:async()=>({})}));
- const body=await r.text().catch(()=>'');let reply='';try{reply=JSON.parse(body).choices?.[0]?.message?.content||''}catch{}
+ const r=await ready(()=>said(fetch(GATE+'/p/'+TEST_AGENT+'/v1/chat/completions',{method:'POST',headers:h,signal:AbortSignal.timeout(180000),body:JSON.stringify({model:'default',stream:false,messages:[{role:'user',content:[
+  {type:'text',text:'Deploy check. Reply with exactly two words and nothing else: '+nonce+' and then the main colour of this picture.'},{type:'image_url',image_url:{url:'data:image/png;base64,'+png}}]}]})})));
+ const body=r.text;let reply='';try{reply=JSON.parse(body).choices?.[0]?.message?.content||''}catch{}
  {const p=providerPause(reply,body,nonce);if(p)return p}
  if(!r.ok&&startFault(r.status,body)==='setup')return {skipped:true,setup:true,why:'the test agent is not set up ('+r.status+': '+body.slice(0,120)+')'};
  if(answered(reply,nonce)&&!sawRed(reply))return {ok:false,advisory:true,why:'the test agent answered but did not name the colour of the picture ('+String(reply).slice(0,80)+')'};

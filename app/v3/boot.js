@@ -64,7 +64,9 @@ try {
     (document.body || h).append(box);
   }
   function failed(e) {
-    var t = e.target, css = t && t.rel === 'stylesheet';
+    var t = e.target, css = t && t.rel === 'stylesheet', file = (t && (t.src || t.href)) || '';
+    // Only our own files count. Cloudflare and browser extensions add scripts of their own, and the page policy blocks them.
+    if (file && file.indexOf('/app/v3/') < 0) return;
     if (leaving || !(css || (t && t.type === 'module' && t.src)) || (!css && open())) return;
     clearInterval(timer);
     try {

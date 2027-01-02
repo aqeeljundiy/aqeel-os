@@ -13,14 +13,16 @@ async function shop(t,extra={}){
   relay:{sendAs:async(...x)=>{if(state.no)throw Object.assign(Error('requires a message in the last 24 hours'),{code:'outside_24h'});sent.push(x);return {ok:true}}},...extra});
  await writeFile(path.join(R.DATA,'agent-setup.json'),'{}');
  const said=()=>sent.filter(x=>x[2]==='whatsapp').map(x=>x[3]),one=async id=>(await R.store.openRuns()).find(r=>r.flow===id);
- return {R,line,state,sent,said,one,yes:async(id,run,b={})=>R.go(id,'/runs/'+run.id+'/answer',{step:'a4',choice:'yes',...b}),settled:(id,run,s)=>until(async()=>(await R.store.getRun(id,run.id)).state===s)}}
+ // a run is there a moment before its question is
+ const asked=id=>until(async()=>{const r=await one(id);return r?.state==='asked'&&r});
+ return {R,line,state,sent,said,one,asked,yes:async(id,run,b={})=>R.go(id,'/runs/'+run.id+'/answer',{step:'a4',choice:'yes',...b}),settled:(id,run,s)=>until(async()=>(await R.store.getRun(id,run.id)).state===s)}}
 
 test('a yes is for the text that was shown: another text, place or step behind the question asks again, the same one does not',async t=>{
  const text='Hello {start.name}, the price is 100',shown={id:'a4',do:'ask',question:'Send it?',show:text},change=(at,key,value)=>({op:{op:'set',at,key,value}});
  for(const [what,ops,again] of [['the text',[change('a9','text','Hello {start.name}, the price is 999')],true],['only its name',[change('flow','name','Other')],false],['where it goes',[change('a9','app','telegram')],true],
   ['one more step behind it',[{op:{op:'add',after:'a4',step:{do:'send',app:'telegram',to:'-100',text:'Sent'}}}],true]]){
   const S=await shop(t),id=await S.R.on(flow([shown,{...reply,text}]));S.state.no=true;
-  assert.equal(await S.R.F.turn(a,msg('1')),'flow');const run=await until(()=>S.one(id));assert.equal(run.ask.text,'Hello Pat, the price is 100');
+  assert.equal(await S.R.F.turn(a,msg('1')),'flow');const run=await S.asked(id);assert.equal(run.ask.text,'Hello Pat, the price is 100');
   await S.yes(id,run);await S.settled(id,run,'failed');
   for(const b of ops)await S.R.go(id,'/draft',b);await S.R.go(id,'/save',{});S.state.no=false;
   await S.R.go(id,'/runs/'+run.id+'/again',{});await S.settled(id,run,again?'asked':'done');
@@ -28,14 +30,14 @@ test('a yes is for the text that was shown: another text, place or step behind t
 
 test('what went out already keeps its yes, and the run goes on with the version it began with',async t=>{
  const S=await shop(t),id=await S.R.on(flow([{id:'a4',do:'ask',question:'Send it?',show:'Price 100 for {start.name}'},{id:'a8',do:'send',app:'telegram',to:'-100',text:'Price 100'},{id:'a7',do:'look',reads:[{app:'google',tool:'google_sheets',args:{action:'read',spreadsheet:'s',range:'A:B'},expect:'any',as:'rows'}]},{...reply,text:'Price 100'}]));
- await S.R.F.turn(a,msg('1'));const run=await until(()=>S.one(id));S.state.no=false;
+ await S.R.F.turn(a,msg('1'));const run=await S.asked(id);S.state.no=false;
  const send=S.sent.push.bind(S.sent);S.sent.push=(...x)=>{if(x[0][2]==='whatsapp')throw Object.assign(Error('last 24 hours'),{code:'outside_24h'});return send(...x)};
  await S.yes(id,run);await S.settled(id,run,'failed');S.sent.push=send;
  await S.R.go(id,'/draft',{op:{op:'set',at:'a9',key:'text',value:'Price 999'}});await S.R.go(id,'/save',{});
  assert.match((await S.R.go(id,'/runs/'+run.id+'/again',{})).note,/version it began with/);await S.settled(id,run,'done');assert.deepEqual(S.said(),['Price 100'])});
 
 test('a question says everything that goes out after it, unless that is just what it shows',async t=>{
- const seen=async(steps,x={})=>{const S=await shop(t),id=await S.R.on(flow(steps));await S.R.F.turn(a,msg('1',x));await until(()=>S.one(id));return (await S.R.go(id)).asks[0]};
+ const seen=async(steps,x={})=>{const S=await shop(t),id=await S.R.on(flow(steps));await S.R.F.turn(a,msg('1',x));await S.asked(id);return (await S.R.go(id)).asks[0]};
  const shown={id:'a4',do:'ask',question:'Send it?',show:'The price is 100, {start.name}'},where='Send to the contact on WhatsApp',team={id:'a8',do:'send',app:'telegram',to:'-100',text:'A note'};
  assert.deepEqual((await seen([shown,{...reply,text:'The price is 999, {start.name}'}])).goes,[{line:where,text:'The price is 999, Pat'}]);
  assert.equal((await seen([shown,{...reply,text:'The price is  100, {start.name}'}])).goes,undefined,'the same words are not said twice');
@@ -57,7 +59,7 @@ test('a question says everything that goes out after it, unless that is just wha
 test('a flow that asks you first and cannot start keeps the message: full for today, a full disk, a file that cannot be read, switched off in a hurry',async t=>{
  const first=()=>flow([ask,{...reply,text:'{a4.text}'}]),bell=async S=>(await S.R.open()).map(q=>q.questions?.[0]?.question||q.question).join();
  {const S=await shop(t),id=await S.R.on(first());await S.R.go(id,'/draft',{op:{op:'set',at:'flow',key:'limits.startsPerDay',value:1}});await S.R.go(id,'/save',{});
-  await S.R.F.turn(a,msg('1'));await S.yes(id,await S.one(id),{text:'Hi'});await until(()=>S.said().length);
+  await S.R.F.turn(a,msg('1'));await S.yes(id,await S.asked(id),{text:'Hi'});await until(()=>S.said().length);
   const late=msg('2',{contact:'62822',chat:'c2'});assert.equal(await S.R.F.turn(a,late),'held');assert.equal(await S.R.F.turn(a,late,{again:true}),'held');
   await until(async()=>/waits until tomorrow/.test(await bell(S)));
   assert.equal(await S.line.ask(a,'62822',0,true,['2'],[{id:'2',text:'Hello',chat:'c2',name:'Pat'}]),'held','the same on a line that aqeelOS answers itself');
@@ -67,7 +69,7 @@ test('a flow that asks you first and cannot start keeps the message: full for to
  {const S=await shop(t),id=await S.R.on(first()),dir=path.join(S.R.DATA,'flows','open');await S.R.F.turn(a,msg('1'));await chmod(dir,0o500);
   assert.equal(await S.R.F.turn(a,msg('2',{contact:'62822'})),process.getuid?.()===0?'flow':'held');await chmod(dir,0o700);
   if(process.getuid?.()!==0){await until(async()=>/people wait for an answer/.test(await bell(S)));assert.equal(await S.R.F.turn(a,msg('2',{contact:'62822'}),{again:true}),'flow')}}
- {const S=await shop(t),id=await S.R.on(first());await S.R.F.turn(a,msg('1'));await S.yes(id,await S.one(id),{choice:'no'});
+ {const S=await shop(t),id=await S.R.on(first());await S.R.F.turn(a,msg('1'));await S.yes(id,await S.asked(id),{choice:'no'});
   const h=path.join(S.R.DATA,'flows','history');await until(async()=>(await readdir(h)).length);await writeFile(path.join(h,(await readdir(h))[0]),'{broken');await S.R.boot();
   assert.equal(await S.R.F.turn(a,msg('2',{contact:'62822'})),'held');await until(async()=>/could not start, so people wait for an answer/.test(await bell(S)))}
  {const S=await shop(t),file=x=>path.join(S.R.DATA,...x);await S.R.on(first());await writeFile(file(['ESTOP']),'x');assert.equal(await S.R.F.turn(a,msg('1')),'held');assert.equal(await S.line.ask(a,'62811',0),'held');assert.equal(S.said().length,0)}
@@ -138,7 +140,7 @@ test('the chat tool knows who asks: a customer hears nothing, a stranger and som
  const call=(args,sid='s1',platform='api_server',sender='')=>{const source=[a,'flows',sid,randomBytes(16).toString('hex'),Date.now(),platform,sender],body=JSON.stringify([source,args]);return invoke(a,{name:'flows',arguments:{...args,_aq_origin:[body,createHmac('sha256',key).update(body).digest('hex')]}})};
  const r=await call({action:'draft',flow:flow([{...ask,show:undefined,edit:undefined},reply])}),id=JSON.parse(r.text).flow;assert.ok(id,r.text);assert.equal((await S.R.store.get(id)).chat,'s1','the chat on screen');
  const run=async()=>{for(const [p,b] of [['/save',{}],['/on',{on:true}]]){const url=new URL('https://x/ui/flows/'+id+p),x={};await S.R.F.routes({method:'POST',headers:{'x-hui':'1'},b},x,url.pathname,url,{id:'ann'});assert.equal(x.status,200,JSON.stringify(x.body))}};
- await run();await S.R.F.turn(a,msg('1',{name:'Budi Santoso'}));await until(()=>S.one(id));
+ await run();await S.R.F.turn(a,msg('1',{name:'Budi Santoso'}));await S.asked(id);
  const runs={action:'runs',id};
  for(const who of [['s1'],['ended'],['c','cron'],['x','telegram','ann1']])assert.match((await call(runs,...who)).text,/Budi/,who.join());
  for(const who of [['s2'],['x','telegram','tom1'],['x','telegram','team1'],['x','telegram','nobody'],['x','whatsapp','628999'],['gone'],['x','subagent'],['x','']]){
