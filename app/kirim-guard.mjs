@@ -93,7 +93,7 @@ const linkKey=u=>{try{const x=new URL(String(u).replace(/[.,;!?]+$/,''));for(con
 // The customer's own address in other words (iae9aca7f: "Kec." left out, a note added): every word and every number of it stands close together
 // in this chat. A changed house number, or words picked from different places in the chat, is not their address.
 const ADDRESS_NOTE=new Set('alamat lengkap address guest hotel phone telp telepon tel no nomor as you sent sesuai yang kakak kirim'.split(' '));
-export function sameAddress(addr,ownSquash){const want=new Set(squash(String(addr).replace(/^(alamat(\s+lengkap)?|address)\s*:/i,'')).split(' ').filter(w=>w&&!ADDRESS_NOTE.has(w)));
+function sameAddress(addr,ownSquash){const want=new Set(squash(String(addr).replace(/^(alamat(\s+lengkap)?|address)\s*:/i,'')).split(' ').filter(w=>w&&!ADDRESS_NOTE.has(w)));
  if(want.size<3)return false;const words=ownSquash.trim().split(' '),span=want.size*2+10,seen=new Map();let left=0;
  for(let i=0;i<words.length;i++){if(want.has(words[i]))seen.set(words[i],(seen.get(words[i])||0)+1);
   if(i-left>=span){const w=words[left++];if(seen.has(w)){const n=seen.get(w)-1;if(n)seen.set(w,n);else seen.delete(w)}}
