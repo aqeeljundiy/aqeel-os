@@ -60,7 +60,7 @@ test('the model is the one of the press: not one chosen while its files go up, a
   const chat = src('chat-composer.js'), i = chat.indexOf('await info.ready; if (settle(s))'), j = chat.indexOf('await Promise.all(files.map(a => a.ready));\n      payload.files');
   assert.ok(i > 0 && j > i);
   const thread = src('code-thread.js'), off = thread.slice(thread.indexOf('if (pc.sendVersion == null) return false;'), thread.indexOf('await C.wait(pc'));
-  assert.match(off, /if \(!p\.provider\) \{ const \{ m, effort \} = comp\.choice\(\); if \(!m\) throw Error\('Choose an available model\.'\)/);
+  assert.match(off, /if \(!p\.provider\) \{ const \{ m, effort \} = comp\.choice\(osModels\(session, pc, p\.agents\?\.\[0\] \|\| ''\)\.list\); if \(!m\) throw Error\('Choose an available model\.'\)/);
 });
 
 test('the answer to a correction does not stick to the words before it', () => {

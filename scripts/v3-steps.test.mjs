@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { toItems, fillSteps } from '../app/v3/pages/chat-thread.js';
+import { toItems, fillSteps, sameTurn } from '../app/v3/pages/chat-thread.js';
 import { flowsOf, mend } from '../app/v3/pages/flow-host.js';
 import { stepInfo } from '../app/v3/pages/chat-ui.js';
 
@@ -66,9 +66,15 @@ test('a step never gets the answer of another step', () => {
   const d = [live(FLOWS, { action: 'list' }), live(FLOWS, { action: 'change', flow: '{"a":1}' })];
   fillSteps(d, toItems([...known.slice(0, 3), call('h', { action: 'change', flow: { a: 1 } }), answer('h', { id: 'fl_old' })]));
   assert.match(d[1].out, /^{"id":"fl_old"}$/);
-  // an earlier turn with the same call is not this one
+  // a turn so long that its start was not read: the exact ones only
+  const e = [live(FLOWS, { action: 'list' }), live(FLOWS, { action: 'change', flow: 'other words' })];
+  assert.deepEqual(fillSteps(e, toItems(known.slice(1))), [e[0]]);
+  // an earlier turn is not this one, also when both say the same
+  const u = text => ({ k: 'u', text }), a1 = { k: 'a', steps: [] }, here = [u('Hi'), a1, u('Yes'), a1, u('Yes'), a1];
+  assert.equal(sameTurn(here.slice(0, 4), here), false); assert.equal(sameTurn(here.slice(0, 2), here), false);
+  for (const ok of [here, here.slice(2), [a1], [...here, { k: 'u', text: 'And blue', steer: 'delivered' }, a1]]) assert.equal(sameTurn(ok, here), true);
   const js = readFileSync(new URL('../app/v3/pages/chat-thread.js', import.meta.url), 'utf8');
-  assert.match(js, /if \(askedIn\(history\) !== askedIn\(C\.items\)\) return;.*\n\s+const filled = fillSteps\(steps, history\)/);
+  assert.match(js, /if \(!sameTurn\(history, C\.items\)\) return;\s+const filled = fillSteps\(steps, history\)/);
 });
 
 test('a step that still works, or that the saved chat does not hold, stays as it is', () => {

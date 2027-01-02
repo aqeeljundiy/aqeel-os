@@ -10,10 +10,10 @@ const app = readFileSync(new URL('../app/v3/app.js', import.meta.url), 'utf8').r
 const part = app.slice(app.indexOf('const ownPage ='), app.indexOf('function openMenu()'));
 const links = n => Array.from({ length: n }, (_, i) => ({ cloneNode: () => ({ href: 'f' + i }) }));
 function rig({ phone = false, connection, children = links(6) } = {}) {
-  const asked = [], timers = [], page = {};
-  const X = runInNewContext(part + '\n({ readRest, sayWait, ownPage })', { navigator: { connection }, phone: () => phone, preMark: () => '<mark>', esc: s => s.replace(/</g, '&lt;'),
+  const asked = [], timers = [], page = { isConnected: true, innerHTML: '' }, cur = {};
+  const X = runInNewContext(part + '\n({ readRest, sayWait, ownPage })', { cur, navigator: { connection }, phone: () => phone, preMark: () => '<mark>', esc: s => s.replace(/</g, '&lt;'),
     $: s => (s === '#landing' ? children && { content: { children } } : null), window: { requestIdleCallback: f => f() }, setTimeout: (f, ms) => timers.push([f, ms]), document: { head: { append: l => asked.push(l) } } });
-  return { ...X, asked, timers, page };
+  return { ...X, asked, timers, page, cur };
 }
 
 test('the files of the other pages come after the first one, four at a time, behind everything else, and once', () => {
@@ -42,8 +42,13 @@ test('what comes ahead holds every file the four pages ask for on the way', asyn
 });
 
 test('Chat and Code say what is coming while their page is empty, other pages keep their own way', () => {
-  const x = rig(); x.sayWait(x.page, { sec: { id: 'code', label: 'Code <1>' } });
-  assert.match(x.page.innerHTML, /^<div class="pg-pre" role="status"/); assert.match(x.page.innerHTML, /Loading Code &lt;1>/);
+  const open = (now, change = () => {}) => { const x = rig(); x.cur.r = { sec: { id: 'code', label: 'Code <1>' } }; x.sayWait(x.page, x.cur.r, now); const at = x.page.innerHTML; change(x); x.timers.forEach(([f]) => f()); return [at, x.page.innerHTML, x.timers[0]?.[1]]; };
+  const [at, later, ms] = open();
+  assert.equal(at, '', 'a quick page never shows it'); assert.equal(ms, 240);
+  assert.match(later, /^<div class="pg-pre" role="status"/); assert.match(later, /Loading Code &lt;1>/);
+  assert.match(open(true)[0], /Loading Code/, 'one that says it already goes on saying it');
+  for (const change of [x => { x.page.firstChild = {}; }, x => { x.cur.r = {}; }, x => { x.page.isConnected = false; }]) assert.equal(open(false, change)[1], '', 'drawn, left or gone');
+  const x = rig();
   assert.deepEqual([['chat', 'chat'], ['code', 'code/build'], ['code', 'code/settings'], ['agents', 'agents/profiles']].map(([id, key]) => x.ownPage({ sec: { id }, key })), [true, true, false, false]);
-  assert.match(app, /if \(ownPage\(r\) && !chatHop\) \{ sayWait\(page, r\);/, 'not from one chat to another');
+  assert.match(app, /if \(ownPage\(r\) && !chatHop\) sayWait\(page, r, said\);/, 'not from one chat to another');
 });
