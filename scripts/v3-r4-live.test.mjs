@@ -45,7 +45,9 @@ test('Chat says the agent\'s real state, not "is ready." while it stopped', () =
   const t = src('pages/chat-thread.js');
   // 23 Dec 2026: the chat reads the engine's state itself (down), says it in the title and holds what you send
   assert.match(t, /const e = A\._eng\?\.\[agent\]; if \(e\) return e\.run && !e\.busy \? null : e; const st = A\.agentSt\?\.\(agent\); return st && st\[0\] === 'Stopped'/);
-  assert.match(t, /if \(!online\(\) \|\| down\(\)\) \{ C\.queue\.push\(p\);/);
+  assert.match(t, /if \(!online\(\) \|\| down\(\)\) \{ p\.net = true; return 'wait'; \}/);
+  assert.match(t, /box\.line\(deliver, p => [^\n]+online\(\) && !down\(\)/);
+  assert.match(src('pages/drafts.js'), /update\(p, ok === 'wait' \? 'waiting' : 'failed'/);
   assert.match(src('frame.js'), /agentSt: agentState \}\);/);
 });
 

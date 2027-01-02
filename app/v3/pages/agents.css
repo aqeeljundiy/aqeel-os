@@ -280,7 +280,7 @@ select.input { padding-right: 28px; }
   .ag-hide-s { display: none; }
   /* phones: the save bar sits after the fields, never over them (audit 21 Dec) */
   .ag-save { position: static; margin-top: 16px; box-shadow: 0 0 0 1px var(--ring); }
-  .ag-show > span { max-width: 120px; }
+  .ag-show > span { max-width: none; }
   .ag-show .ag-show-k { display: none; }
   .ag-emo-b { height: 48px; }
   /* round 3: Upload Photo and Emoji stay on one line at 375 */
@@ -418,8 +418,8 @@ select.input { padding-right: 28px; }
   .ag-tools.ag-ft1 .search input { min-width: 0; width: 100%; }
   .ag-tools.ag-ft2 { flex-wrap: nowrap; gap: 8px; }
   .ag-ft2 .ag-show { min-width: 0; height: 44px; }
-  .ag-ft2 .ag-show > span { max-width: 170px; }
-  .ag-ft2 .ag-show-k { display: inline; }
+  .ag-ft2 .ag-show { max-width: 58%; }
+  .ag-ft2 .ag-show > span { max-width: none; }
   .ag-ft2 [data-sortm] { flex: 1 1 0; justify-content: space-between; padding-left: 10px; }
   .ag-places { flex-wrap: wrap; gap: 4px; padding: 4px; }
   .ag-ftop { padding: 12px 16px; justify-content: space-between; }
@@ -438,6 +438,12 @@ select.input { padding-right: 28px; }
 @media (max-width: 640px) {
   .ag-mtools { gap: 8px; }
   .ag-mtools .ag-show { max-width: calc(100% - 52px); }
-  .ag-mtools .ag-show-k { display: inline; }
+  .ag-mtools .ag-show > span { min-width: 0; }
   .ag-mtools .icbtn { width: 44px; height: 44px; }
 }
+@media (max-width: 365px) {
+  .ag-ft2 [data-sortm] > .ic:first-child { display: none; }
+  .ag-ft2 .ag-show { gap: 4px; }
+}
+
+@media (any-pointer: coarse) { .ag-pl { min-height: 44px; } }

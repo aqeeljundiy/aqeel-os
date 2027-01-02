@@ -6,11 +6,11 @@ test('access_list names the agent a request was sent to',async()=>{
  const handle=createNotifyToolsRoutes({
   NAMES:{boss:'The Boss'},relayKeys:{ok:()=>true},
   readBody:async()=>JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'access_list',arguments:{}}}),
-  accessAsk:{others:async()=>[],mine:async()=>[],of:async()=>[{what:'google',label:'Sheet',to:'boss',done:false}]},
+  accessAsk:{others:async()=>[],mine:async()=>[],publicItem:()=>({label:'Google account'}),of:async()=>[false,true].map(done=>({kind:'google',label:'Hidden address',to:'boss',done}))},
   adminTier:()=>true,lockedAgent:()=>false,users:{agentMayManage:()=>true},
   send:(res,status,body)=>{res.out={status,body}}});
  const res={},req={method:'POST',socket:{remoteAddress:'127.0.0.1'}};
  assert.equal(await handle(req,res,'/mcp/notify/agent-a/sig'),true);
  assert.equal(res.out.status,200);
- const text=res.out.body.result.content[0].text;assert.ok(!res.out.body.result.isError,text);assert.match(text,/for The Boss/);
+ const text=res.out.body.result.content[0].text;assert.ok(!res.out.body.result.isError,text);assert.match(text,/for The Boss/);assert.doesNotMatch(text,/Hidden address/);assert.match(text,/Google account for The Boss: declined/);
 });

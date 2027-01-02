@@ -124,7 +124,7 @@ async function logo(req,res){
    // the one model list (model-catalog.mjs): anyone who may chat with that agent gets its list, the same the engine's own model
    // options give them (the chat's and Code's pickers read it)
    if(p==='/ui/accounts/models'&&req.method==='GET'){const a=String(url.searchParams.get('agent')||'default');
-    if(users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),a))return send(res,403,{error:'You can’t use that agent.'}),true;
+    if(!users.mayUse(u,a))return send(res,403,{error:'You can’t use that agent.'}),true;
     return accountsApi(req,res,p,send,readBody,x=>x===a),true}
    const no=users.gate(u,p,req.method,url.searchParams,'default');if(no)return send(res,no.status,{error:no.error}),true;
    // connecting, reconnecting, renaming and removing a model account, its priority and switching: admins only, every

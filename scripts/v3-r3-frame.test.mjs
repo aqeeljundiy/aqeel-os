@@ -53,7 +53,8 @@ test('the chosen row is lit itself, also under the pointer, and the rail lights 
   const a = src('app.js'), css = src('aqeelos.css');
   assert.doesNotMatch(a + css, /nav-pill|navPill|placePill/);
   for (const k of ['nav-item', 'nav-sub']) assert.match(css, new RegExp(`\\.${k}\\[aria-current="page"\\], \\.${k}\\[aria-current="page"\\]:hover \\{[^}]*background: var\\(--nav-on\\); \\}`));
-  assert.match(css, /\n  \.nav-item\[data-here\], \.nav-item\[data-here\]:hover \{[^}]*var\(--nav-on\)/);
+  assert.match(css, /@media \(min-width: 641px\) \{\s+html:not\(\.rail\) \{ --side-w: clamp\([^}]+var\(--side-user/);
+  assert.doesNotMatch(css, /:root \{ --side-w: 64px/);
   assert.match(css, /html\.rail \.nav-item\[data-here\], html\.rail \.nav-item\[data-here\]:hover \{[^}]*var\(--nav-on\)/);
 });
 

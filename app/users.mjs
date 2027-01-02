@@ -48,7 +48,9 @@ function realish(p){let cur=path.resolve(String(p||'')),rest=[];for(;;){try{retu
 // is locked out. relaxed: a test copy (deploy checks), where the owner may still sign in with the password alone.
 const AGENT_ID={test:a=>/^[a-z0-9][a-z0-9_-]{0,63}$/.test(String(a))&&!(String(a) in Object.prototype)};   // an agent's id in an address or a body: never a name every object has (constructor, __proto__)
 export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=async()=>'aqeelOS',relaxed=true,ownerSeesAll=()=>false,limiter=createSignInGuard(),scrypt=scryptAsync}={}){
- const hooks={};   // onJoin(person): the server makes their lead agent
+ const listeners=new Set();
+ const watchAccess=fn=>{listeners.add(fn);return ()=>listeners.delete(fn)};
+ const hooks={accessChanged(){for(const check of listeners)check()}};   // onJoin(person): the server makes their lead agent
  const FILE=path.join(DATA,'users.json');
  let db=null;
  // A damaged people file is left as it is and never saved over (store.mjs). With no good copy to fall back on it must not look like a
@@ -73,7 +75,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
   await save();await rename(F,path.join(DATA,'login-emails.done.json'));if(Object.keys(left).length)await atomicWrite(path.join(DATA,'login-emails.left.json'),JSON.stringify(left,null,1));return done}
  // saves run one after another so two never share the .tmp file; a failed one still lets the next run
  let saving=Promise.resolve();
- const save=()=>{const p=saving.then(async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(db,null,1),{mode:0o600})});saving=p.catch(()=>{});return p};   // password hashes: the box user only (audit triage, 5 Dec 2026)
+ const save=()=>{hooks.accessChanged?.();const p=saving.then(async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(db,null,1),{mode:0o600})});saving=p.catch(()=>{});return p};   // password hashes: the box user only (audit triage, 5 Dec 2026)
  // `scrypt` is injectable so a test counts the hash work behind each sign-in answer instead of timing it
  const hash=async pw=>{const salt=randomBytes(16);return 'scrypt:'+salt.toString('hex')+':'+(await scrypt(String(pw),salt,64)).toString('hex')};
  // an unknown name and an account without a usable hash cost one scrypt, like a wrong password (the old lazy dummy hash cost two the first time)
@@ -106,6 +108,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  // An admin may also make their own agent private (Edit agent › Sharing, 11 Nov 2026): then other admins open it only when
  // it is shared with them. Members cannot hide theirs from admins. The owner of aqeelOS still gets in, and each time is logged.
  const agentOwner=a=>db.agentOwners[a]||'owner';
+ const sharedWithOthers=a=>Object.keys(db.shares[a]||{}).some(id=>id!==agentOwner(a)&&mayUse(byId(id),a));
  const isPrivate=a=>{const o=byId(agentOwner(a));return !!o&&!isAdmin(o)};
  const lockedByOwner=a=>{a=String(a||'').split('--')[0];if(!db.privateAgents?.[a])return false;const o=byId(agentOwner(a));return !!o&&isAdmin(o)};
  function level(u,agent){
@@ -211,12 +214,36 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  // a chat a member (employee) started: admins may read it
  const memberChat=id=>{const p=byId(sessionOwner(id));return !!p&&!isAdmin(p)};
 
+ // Named operations do not have a gateway URL. Never infer their agent from a synthetic default route.
+ // who may stop, steer or answer a running reply: the person it was started for. After a restart aqeelOS no longer knows whose
+ // it was ('' means it was taken away): then the owner and admins still can, as for a reply started outside the app
+ const mayRun=(u,own)=>own?own.user===u.id:isAdmin(u);
+ const mayUse=(person,a)=>{const u=person&&byId(person.id);return !!u&&!!a&&!u.disabled&&atLeast(u,a,'chat')};
+ const readableChat=(u,id,all=u?.role==='owner'&&ownerSeesAll())=>!!u&&(all||mine(u,id)||isAdmin(u)&&memberChat(id));
+ const mayRead=(u,a,id)=>mayUse(u,a)&&readableChat(byId(u.id),id);
+
+ function watchChat(key,rec,close){
+  const [agent,sid]=key.split('|');
+  const check=()=>{if(!mayRead(byId(rec.user),agent,sid)){
+   rec.release();for(const sub of rec.subs)sub.end();rec.subs.clear();close()}};
+  rec.release=watchAccess(check);check()}
+ async function progress(u,sid,rows,agent){
+  // A request parameter by itself is no proof that legacy progress belongs to this agent.
+  let verified=false;
+  if(rows.some(x=>!x.agent&&x.by===u.id)&&/^[\w-]{1,64}$/.test(agent)&&mayRead(u,agent,sid)){
+   let store;try{
+    const {homeOf}=await import('./agentops.mjs'),{DatabaseSync}=await import('node:sqlite');
+    store=new DatabaseSync(path.join(homeOf(agent),'state.db'),{readOnly:true});
+    verified=!!store.prepare('select 1 from sessions where id=?').get(sid)
+   }catch{}finally{store?.close()}}
+  return rows.filter(x=>x.agent?(!agent||x.agent===agent)&&mayRead(u,x.agent,sid):verified&&x.by===u.id&&mayRead(u,agent,sid)).map(({u:q,think})=>({u:q,think}))}
+
  // which app chats a person may read, by the rule filter() uses for their chat list: {rest} chats nobody is recorded for (older ones,
  // the owner's), {mine} the ones they may read, {not} the owner's exceptions: another admin's chats, unless Team view shows all, {own} the ones
  // they opened themselves
  function readable(u,{all=false}={}){const ids=Object.keys(db.owners),own=ids.filter(id=>u&&db.owners[id]===u.id);
-  if(u?.id==='owner'||u?.role==='owner'&&all)return {rest:true,not:all?[]:ids.filter(id=>db.owners[id]!=='owner'&&!memberChat(id)),mine:[],own};
-  return {rest:false,not:[],own,mine:ids.filter(id=>db.owners[id]===u?.id||isAdmin(u)&&memberChat(id))}}
+  if(u?.id==='owner'||u?.role==='owner'&&all)return {rest:true,not:all?[]:ids.filter(id=>!readableChat(u,id,false)),mine:[],own};
+  return {rest:false,not:[],own,mine:ids.filter(id=>readableChat(u,id,false))}}
 
  /* ---------- what a member may call ----------
     Returns null (allowed), or {status,error}. `agent` is the profile the call is for. */
@@ -298,7 +325,9 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  // A member's file calls must stay inside ~/people/<id>. A change (delete, rename, write) is for what is in it, never the folder itself.
  function filePathOk(u,fp,change){if(isAdmin(u))return true;const base=realish(home(u));const r=realish(fp);if(!change&&r===base||r.startsWith(base+path.sep))return true;
   // the workspace of an agent they own or edit (roles design, 19 Nov 2026), by its real location (an agent's link out of it never counts); never the main agent's
-  const a=workspaceAgent(fp,{root:WORKSPACES,real:realish});return !!a&&a!=='default'&&channelRouteOk({admin:false,level:level(u,a),agent:a})&&(!change||realish(fp)!==realish(path.join(WORKSPACES,a)))}
+  // its saved keys are shown to admins only (/env/reveal), so their files are not read, listed or changed here either
+  const a=workspaceAgent(fp,{root:WORKSPACES,real:realish});if(a&&path.relative(realish(WORKSPACES),r).split(path.sep).some(x=>/^\.(secrets|env(\..*)?)$/i.test(x)))return false;
+  return !!a&&a!=='default'&&channelRouteOk({admin:false,level:level(u,a),agent:a})&&(!change||realish(fp)!==realish(path.join(WORKSPACES,a)))}
 
  /* ---------- filtering what comes back ---------- */
  // the engine's status: an admin sees all of it (Help's profile left out); a member only whether the engine runs and their own agents
@@ -314,7 +343,7 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
   // chats are private per person; untracked (older, Telegram…) chats are the owner's. With Team view on, the owner's list has everyone's, each marked with whose it is
   // an admin's list also has every member's chats (the rule above), marked the same way
   // the owner without Team view reads as an admin does (members' chats, marked), never another admin's (13 Nov 2026)
-  const seeAll=u.role==='owner'&&ownerSeesAll(),staff=isAdmin(u)&&!seeAll,keep=id=>seeAll||mine(u,id)||staff&&memberChat(id);
+  const seeAll=u.role==='owner'&&ownerSeesAll(),staff=isAdmin(u)&&!seeAll,keep=id=>readableChat(u,id,seeAll);
   const mark=x=>{const o=seeAll||staff?sessionOwner(x.session_id||x.id):null;return o&&o!==u.id?{...x,person:byId(o)?.name||'Someone'}:x};
   if(/^\/hapi\/sessions$/.test(p)&&Array.isArray(data.sessions)){inherit(data.sessions);const s=data.sessions.filter(x=>keep(x.id)).map(mark);return {...data,sessions:s,total:s.length}}
   if(/^\/hapi\/sessions\/search$/.test(p)&&Array.isArray(data.results)){inherit(data.results);return {...data,results:data.results.filter(x=>keep(x.session_id||x.id)).map(mark)}}
@@ -514,5 +543,5 @@ export function createUsers(DATA,mail,{ownerCheck,envOwner=()=>false,brandName=a
  async function finishReset(tok,pw){const h=await hash(pw);await load();sweep();const GONE={error:'This reset link has expired or was already used. Ask for a new one.'};if(limiter.wait('resettok:any'))return GONE;const r=db.resets.find(y=>safeEq(y.h,tokHash(tok)));const x=r&&byId(r.uid);if(!x||x.disabled){badLink();return GONE}
   if(String(pw||'').length<8)return {error:'Use a password of at least 8 characters.'};
   if(x.id==='owner')db.ownerPw=h;else db.users.find(y=>y.id===x.id).pw=h;db.resets=db.resets.filter(y=>y.uid!==x.id);await save();return {ok:true,user:byId(x.id)}}
- return {readable,isPrivate,statusFor,limits:limiter,loginKey,needsOwner,createOwner,makeRecovery,recoverOwner,forgot,resetInfo,finishReset,hooks,leadOf,leadPerson,setLead,agentPerson,tierOf,agentMayManage,powerOf,needLead,face,expiredInvites,agentOwner,byId,ownerOf,sessionOwner,memberChat,lockedByOwner,modelOk,allowedModels,limitOf,people:()=>[owner(),...db.users],loginNote,emailOnly,applyEmailMoves,loginCode,finishLogin,created,reserve,can,canOn,load,login,user,own,gate,filter,filePathOk,api,inviteInfo,accept,isAdmin,home,level,atLeast,schedOk,dropAgent,restoreAgent,addonCheck};
+ return {sharedWithOthers,watchAccess,watchChat,progress,mayRun,mayUse,mayRead,readable,isPrivate,statusFor,limits:limiter,loginKey,needsOwner,createOwner,makeRecovery,recoverOwner,forgot,resetInfo,finishReset,hooks,leadOf,leadPerson,setLead,agentPerson,tierOf,agentMayManage,powerOf,needLead,face,expiredInvites,agentOwner,byId,ownerOf,sessionOwner,memberChat,lockedByOwner,modelOk,allowedModels,limitOf,people:()=>[owner(),...db.users],loginNote,emailOnly,applyEmailMoves,loginCode,finishLogin,created,reserve,can,canOn,load,login,user,own,gate,filter,filePathOk,api,inviteInfo,accept,isAdmin,home,level,atLeast,schedOk,dropAgent,restoreAgent,addonCheck};
 }

@@ -1659,12 +1659,6 @@ button.who-line .who-t{text-decoration:underline;text-decoration-color:var(--bor
 .all-row .acc-owner-name{font-size:14px;font-weight:500;margin-right:var(--sp-xs)}
 .all-row .txt .acc-nosign{margin-top:var(--sp-2xs)}
 @media (max-width:760px){.all-row{flex-wrap:wrap}.all-row .act{width:100%;justify-content:flex-end;flex-wrap:wrap}}
-/* Automations › n8n */
-.n8n-setup input{max-width:420px}
-.n8n-row .act{display:flex;align-items:center;gap:var(--sp-sm)}.n8n-row .ab-lbl{font-size:13px;color:var(--muted)}.n8n-row .acc-owner-name{min-width:90px}
-.n8n-row .act{display:grid;grid-template-columns:230px 170px auto auto;align-items:center;gap:var(--sp-sm)}
-.n8n-row .acc-btn{justify-self:start}
-@media (max-width:900px){.n8n-row{flex-wrap:wrap}.n8n-row .act{grid-template-columns:minmax(0,1fr) auto auto;width:100%}.n8n-row .acc-btn{display:none}.n8n-row .acc-ownbox{overflow:hidden}}
 /* Code: the aqeelOS Code app fills the main area */
 .page.page-full{padding:0;max-width:none;height:calc(100dvh - 60px)}.page.page-full>.page-head{display:none}.page.page-full #pg{height:100%}
 .code-host{position:relative;height:100%;background:var(--bg)}
@@ -2296,7 +2290,7 @@ button.acct-more{font:inherit;cursor:pointer;width:100%;background:var(--surface
  .cn-row .cn-own,.cn-row .cn-who{padding-left:var(--sp-2xl)}.cn-row .cn-who{padding-left:0}
  .cn-bar .search{max-width:none;flex-basis:100%}.cn-bar .tabs{overflow-x:auto;max-width:100%;scrollbar-width:none}
 }
-/* the same table on Channels (no Who can use: a channel answers as one agent) and n8n (Open at the end), 10 Nov 2026 */
+/* the same table on Channels (no Who can use: a channel answers as one agent), 10 Nov 2026 */
 .ch-all{margin-bottom:var(--sp-lg)}
 .k-add-head{margin-top:var(--sp-lg)}.ul-slot>.ul-host:first-child{margin-top:0}
 .cn-3 .cn-head,.cn-3 .cn-row{grid-template-columns:minmax(0,1fr) 190px 150px}

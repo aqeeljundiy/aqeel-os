@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Flows · aqeelOS demo</title><link rel="icon" href="data:,">
+<script>
+const query = new URLSearchParams(location.search);
+document.documentElement.classList.toggle('dark',query.get('theme')==='dark');
+document.documentElement.style.setProperty('--width',(+query.get('width') || 480) + 'px');
+</script>
+<link rel="stylesheet" href="/app/v3/aqeelos.css"><link rel="stylesheet" href="/app/v3/pages/chat.css"><link rel="stylesheet" href="/app/v3/pages/chat-screen.css"><link rel="stylesheet" href="/app/v3/pages/code.css">
+<style>
+body { display:flex; height:100dvh; padding:8px; gap:8px; }
+#chat,aside { display:flex; flex-direction:column; min-width:0; border-radius:var(--r-card); background:var(--card); box-shadow:0 0 0 1px var(--ring),var(--sh-card); overflow:hidden; }
+#chat { flex:1; }
+aside { flex-direction:row; width:var(--width,480px); max-width:100%; }
+#thread { max-width:650px; margin:32px auto; width:100%; padding:0 24px 12px; overflow:auto; }
+#thread > p { margin:12px 0; font-size:15px; line-height:23px; }
+#thread .user { margin:0 0 32px auto; max-width:85%; background:var(--sunk); border-radius:var(--r-card); padding:10px 14px; }
+#thread h3 { display:flex; align-items:center; gap:10px; font-size:14px; font-weight:600; }
+#thread h3 small { font-size:12px; color:var(--ink3); font-weight:400; }
+#composer { margin:auto 20px 20px; padding:12px; border-radius:var(--r-panel); box-shadow:0 0 0 1px var(--ring2),var(--sh-card); color:var(--ink3); }
+#composer p { display:flex; align-items:center; justify-content:space-between; margin-top:20px; }
+.cx-scr-h { height:48px; }
+@media (max-width:640px){body{padding:0}aside{position:fixed;inset:0;z-index:3;width:100%;border-radius:0}.cx-scr-h{height:56px}.icbtn{height:44px;width:44px}}
+</style></head>
+<body><div id="chat"><div class="cx-scr-h"><b class="grow">New leads flow</b><button id="show" class="btn" type="button">Flows</button></div><div id="thread"></div><div id="composer">Say what to change<p>＋ <span>↑</span></p></div></div>
+<aside aria-label="Flows"><div class="cx-scr-in"><div class="cx-scr-h"><b class="grow">Flows</b><button class="icbtn" id="hide" type="button" aria-label="Close panel"></button></div><div class="cn-panes"><div class="cn-pane" data-tab="flows"></div></div></div></aside>
+<div class="toasts"></div>
+<script type="module">
+import { mountFlows } from '/app/v3/pages/flow-tab.js';
+import { flowCard, flowAsk, wire } from '/app/v3/pages/flow-cards.js';
+import { picOf, picTile } from '/app/v3/cues.js';
+import { esc } from '/app/v3/fmt.js';
+import { icon } from '/app/v3/icons.js';
+const $ = s => document.querySelector(s), params = new URLSearchParams(location.search), state = params.get('state') || 'live';
+const css = new Map(), A = {
+  av:(id,size) => picTile(picOf(id,'sun:violet'),size),
+  css(name) { if (!css.has(name)) css.set(name,new Promise(resolve => {
+    const l = document.createElement('link'); l.href='/app/v3/pages/'+name+'.css'; l.rel='stylesheet'; l.onload=resolve; document.head.append(l);
+  })); return css.get(name); },
+  async api(path,{body,signal}={}) {
+    const r = await fetch(path,{signal,method:body ? 'POST':'GET',body:JSON.stringify(body),headers:{'content-type':'application/json'}});
+    const result = await r.json();
+    if (!r.ok) throw Object.assign(Error(result.error),{status:r.status}); return result;
+  },
+  href:(...args)=>'#/'+args.join('/'),go:href=>{location.hash=href},
+  toast(text,tone) { const el=document.createElement('div'); el.className='toast'+(tone==='neg'?' bad':''); el.role='status'; el.textContent=text; $('.toasts').append(el); setTimeout(()=>el.remove(),3500); }
+};
+const tool = await A.api('/tool'), panel=$('aside'), chat=$('#thread'), hide=$('#hide');
+hide.innerHTML=icon('x');
+if (matchMedia('(max-width:640px)').matches) { hide.innerHTML=icon('left'); hide.setAttribute('aria-label','Back to chat'); hide.parentElement.prepend(hide); } hide.onclick=()=>panel.hidden=true; $('#show').onclick=()=>panel.hidden=false;
+panel.hidden=state==='chat';
+if (panel.hidden) $('#chat').style.maxWidth='var(--width)';
+chat.innerHTML=`<p class="user">Check each new lead in Sheets and Notion. Score new contacts and draft a reply, then ask me before sending it.</p><h3>${A.av('donna',28)}Donna <small>11:03</small></h3><p>I wrote the flow. Nothing runs until you turn it on.</p>${flowCard(tool,A)}${flowAsk(tool,A)}`;
+const tab = window.demo = mountFlows($('.cn-pane'), A, {chat:'demo',agent:'donna',flow:['list','empty'].includes(state)?'':tool.sketch.flow,onPick:id=>panel.dataset.selected=id});
+chat.addEventListener('flow-open',e=>{ panel.hidden=false; tab.open(e.detail.flow); });
+wire(chat,A,{say:text=>chat.insertAdjacentHTML('beforeend',`<p class="user">${esc(text)}</p>`)});
+if(state==='run'){ const watch = new MutationObserver(()=>{ const b=$('[data-run]'); if(b){ watch.disconnect(); b.click(); } }); watch.observe(panel,{childList:true,subtree:true}); }
+</script></body></html>

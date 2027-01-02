@@ -3,7 +3,7 @@
 // Remove access), and where it applies "General access" (only those added, or every agent). It stays short with 100
 // agents: only the ones with access are listed, and the rest are found by typing.
 //  - mount(): changes wait for Save (skills), with what will happen said in words first
-//  - live(): each change saves at once (a connection's agents, an n8n space, the people an agent is shared with)
+//  - live(): each change saves at once (a connection's agents, the people an agent is shared with)
 const AccessBlock={
  and:x=>x.length<3?x.join(' and '):x.slice(0,-1).join(', ')+' and '+x.at(-1),
  // one row: avatar, name (and a note), and on the right the owner label or the menu

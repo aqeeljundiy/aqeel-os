@@ -7,6 +7,27 @@ const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className
 // ['a/b.html','c.css'] → {folders:{a:{folders:{},files:['a/b.html']}},files:['c.css']}
 export function buildTree(files){const root={folders:{},files:[]};for(const f of files){const parts=f.split('/');let node=root;for(const p of parts.slice(0,-1))node=node.folders[p]??={folders:{},files:[]};node.files.push(f)}return root}
 
+// One base per open buffer. Never advance it to a different editor’s save.
+export async function fileRevision(api,projectId,path){
+ const x=await api('/files?'+new URLSearchParams({projectId,check:path}));
+ if(!x.safety||x.revision===undefined)throw Error('Update Code on the project computer before editing files.');return x.revision}
+export function editorFile(api,projectId,path,source){
+ const read=()=>api('/file?'+new URLSearchParams({projectId,path}));
+ const expected=async()=>{if(source?.revision!==undefined)return source.revision;
+  const disk=await read();if(!disk.revision)throw Error('Update Code on the project computer before editing files.');
+  if(disk.content!==source?.content)throw Error(path+' changed. Read the file again.');return disk.revision};
+ let busy=Promise.resolve(),failed=false;
+ return {projectId,path,expected,read,get failed(){return failed},get content(){return source?.content},
+  save(content){const next=busy.then(async()=>{const r=await api('/file',{projectId,path,content,expected:await expected()});source={content,revision:r.revision||undefined};failed=false;return r});
+   busy=next.catch(()=>{failed=true});return next},
+  async compare(err){if(!/changed|read .*again/i.test(err.message))return;
+   if(await confirmDialog({title:path+' changed',message:'Keep your edits open and check the copy on the computer.',confirm:'Read again'})){
+    const x=await read();await confirmDialog({title:'Copy on the computer',message:x.content||'Empty file',confirm:'Back to my edits'})}}
+ }}
+export async function createFile(api,projectId,path,body){
+ if(await fileRevision(api,projectId,path)!==null)throw Error(path+' already exists. Choose another name.');
+ return api(body.data===undefined?'/file':'/asset',{projectId,path,...body,expected:null})}
+
 export function createFileTree(ctx){
  const nav=el('nav','file-tree');nav.setAttribute('aria-label','Project files');const list=el('ul');list.setAttribute('role','tree');list.setAttribute('aria-label','Project files');nav.append(list);
  let files=[],selected='';const open=new Set(JSON.parse(localStorage.getItem('cba-tree-open')||'[]'));
@@ -20,10 +41,11 @@ export function createFileTree(ctx){
   'separator',{label:'Delete…',danger:true,action:()=>remove(name)},
  ],{anchor,label:name})}
 
- async function move(name){if(!ctx.canChange(name))return;const to=await promptDialog({title:'Rename or move '+name.split('/').pop(),label:'New path in the project (use / for folders)',value:name,confirm:'Move',max:180});if(!to||to.trim()===name)return;
-  try{const r=await ctx.api('/file/move',{projectId:ctx.projectId(),from:name,to:to.trim()});ctx.notify('Moved to '+to.trim()+(r.undoable?'. Undo it from Changes.':'.'));await ctx.moved(name,to.trim())}catch(e){ctx.notify(e.message)}}
- async function remove(name){if(!ctx.canChange(name))return;const image=/\.(png|jpe?g|gif|webp|avif|ico)$/i.test(name);if(!(await confirmDialog({title:'Delete '+name+'?',message:image?'Images are deleted from the folder and cannot be restored here.':'You can restore it from the Changes tab.',confirm:'Delete',danger:true})))return;
-  try{await ctx.api('/file/delete',{projectId:ctx.projectId(),path:name});ctx.notify('Deleted '+name+'.');await ctx.moved(name,null)}catch(e){ctx.notify(e.message)}}
+ const check=name=>ctx.buffer(name)?.expected()||fileRevision(ctx.api,ctx.projectId(),name);
+ async function move(name){if(!ctx.canChange(name))return;try{const projectId=ctx.projectId(),expected=await check(name),to=await promptDialog({title:'Rename or move '+name.split('/').pop(),label:'New path in the project (use / for folders)',value:name,confirm:'Move',max:180});if(!to||to.trim()===name)return;
+  if(projectId!==ctx.projectId()||!ctx.canChange(name))return;const r=await ctx.api('/file/move',{projectId,from:name,to:to.trim(),expected});ctx.notify('Moved to '+to.trim()+(r.undoable?'. Undo it from Changes.':'.'));await ctx.moved(name,to.trim())}catch(e){ctx.notify(e.message);await ctx.buffer(name)?.compare(e).catch(x=>ctx.notify(x.message))}}
+ async function remove(name){if(!ctx.canChange(name))return;try{const projectId=ctx.projectId(),expected=await check(name),image=/\.(png|jpe?g|gif|webp|avif|ico)$/i.test(name);if(!(await confirmDialog({title:'Delete '+name+'?',message:image?'Images are deleted from the folder and cannot be restored here.':'You can restore it from the Changes tab.',confirm:'Delete',danger:true})))return;
+  if(projectId!==ctx.projectId()||!ctx.canChange(name))return;await ctx.api('/file/delete',{projectId,path:name,expected});ctx.notify('Deleted '+name+'.');await ctx.moved(name,null)}catch(e){ctx.notify(e.message);await ctx.buffer(name)?.compare(e).catch(x=>ctx.notify(x.message))}}
 
  function item(label,{file,folder,depth}){const li=el('li');li.setAttribute('role','treeitem');li.tabIndex=-1;li.dataset.path=file||folder;li.style.setProperty('--depth',depth);
   const row=el('div','ftree-row');const twist=el('span','ftree-twist',folder?(open.has(folder)?'▾':'▸'):'');const name=el('span','ftree-name',label);row.append(twist,name);

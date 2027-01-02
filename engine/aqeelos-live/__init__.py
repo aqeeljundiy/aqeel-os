@@ -12,6 +12,9 @@ Installed by aqeelOS into every agent's home (app/agent-live.mjs) and switched o
 
 Any failure here leaves the turn as it is (fail open): aqeelOS being down must never stop an agent answering.
 """
+import hashlib
+import hmac
+import secrets
 import json
 import logging
 import os
@@ -261,8 +264,266 @@ def _note_gateway(event, gateway):
         _gateways[key] = (gateway, src, event, loop)
 
 
+# What a flow only hears (a row in a sheet, a note to the team) decides nothing about who answers, so the message goes on at once and aqeelOS is told beside
+# it. aqeelOS can be away for some minutes (an update): then the messages wait here in their order, for half an hour at most. It knows a message by its id,
+# so one that is told twice is one.
+NOTE_AGAIN, NOTE_TRIES, NOTE_KEEP, NOTE_MAX = 10, 5, 1800, 500
+_flow_notes = []  # [context, payload, since, refused]
+_flow_teller = [None]
+
+
+def _flow_tell(data, busy=False):
+    from contextvars import copy_context
+    with _lock:
+        if len(_flow_notes) >= NOTE_MAX:
+            logger.error("aqeelos-live: too many messages wait for the flows, this one did not reach them")
+            return
+        _flow_notes.append([copy_context(), {"data": data, **({"busy": True} if busy else {})}, time.monotonic(), 0])
+        if _flow_teller[0] is not None and _flow_teller[0].is_alive():
+            return
+        _flow_teller[0] = threading.Thread(target=_flow_tell_all, daemon=True)
+        _flow_teller[0].start()
+
+
+def _flow_tell_all():
+    while True:
+        with _lock:
+            if not _flow_notes:
+                _flow_teller[0] = None
+                return
+            x = _flow_notes[0]
+        try:
+            x[0].run(_post, "/flow", x[1], 5)
+            told = True
+        except Exception as e:
+            x[3] += hasattr(e, "code")  # it is there, and does not take this one
+            told = None if x[3] >= NOTE_TRIES or time.monotonic() - x[2] > NOTE_KEEP else False
+            if told is None:
+                logger.error("aqeelos-live: a message did not reach the flows")
+        if told is False:
+            time.sleep(NOTE_AGAIN)
+            continue
+        with _lock:
+            _flow_notes[:] = [y for y in _flow_notes if y is not x]
+
+
+_LINK_CODE = re.compile(r"^\s*/?link\s+\d{4}\s?\d{4}\s*$", re.I)  # a code that proves who somebody is: never into a flow
+
+
+def _flow_channel(event):
+    platform = getattr(getattr(event, "source", None), "platform", "")
+    channel = str(getattr(platform, "value", platform) or "").lower()
+    return "" if channel in ("cron", "cli", "api_server", "webhook", "webui", "local", "tool") else channel
+
+
+_FLOW_KINDS = {"photo": "picture", "video": "video", "voice": "voice", "audio": "voice", "document": "file", "location": "location", "sticker": "sticker"}
+_FLOW_PIC = re.compile(r"img_[0-9a-f]{6,64}\.(?:jpe?g|png|webp|gif)", re.I)
+
+
+def _flow_kind(event):
+    """"picture" for a photo, also one that is sent as a file. A flow gets the word, and of a picture the name of the saved copy. Never a path."""
+    kind = getattr(event, "message_type", None)
+    kind = _FLOW_KINDS.get(str(getattr(kind, "value", kind) or "").lower(), "text")
+    types = getattr(event, "media_types", None) or []
+    return "picture" if kind == "file" and types and str(types[0]).lower().startswith("image/") else kind
+
+
+def _flow_data(event, channel):
+    """What a flow hears about a person's message, None for a bot's or one without an id."""
+    src, raw, text = getattr(event, "source", None), getattr(event, "raw_message", None), str(getattr(event, "text", "") or "")
+    kind, typed = _flow_kind(event), getattr(event, "typed_text", None)
+    if kind != "text" and isinstance(typed, str):
+        text = typed  # without the line the engine writes about the file
+    if getattr(src, "is_bot", False) or getattr(getattr(raw, "from_user", None), "is_bot", False) or _LINK_CODE.match(text):
+        return None
+    mid = getattr(event, "message_id", None) or getattr(raw, "message_id", None)
+    chat, sender = getattr(src, "chat_id", None), getattr(src, "user_id", None)
+    if not mid or not chat or not sender:
+        return None
+    data = {"platform": channel, "id": str(mid)[:240], "chat": str(chat)[:240], "contact": str(sender)[:240],
+            "name": str(getattr(src, "user_name", "") or "")[:160], "text": text[:8000], "kind": kind}
+    # the names in the engine's own picture cache, so a person who is asked "is the money in?" sees what was sent
+    pics = [n for n in (re.split(r"[\\/]", str(p))[-1] for p in getattr(event, "media_urls", None) or []) if _FLOW_PIC.fullmatch(n)]
+    if pics:
+        data["pics"] = pics[:6]
+    if str(getattr(src, "chat_type", "") or "dm").lower() not in ("dm", "private", "direct"):
+        data["group"] = True
+    return data
+
+
+# Who answers, the flow or the agent (2 Jan 2027, app/flows-turn.mjs). An agent answers everybody in its own chats, so a flow that also
+# writes back gave that person two replies. aqeelOS writes <root>/aqeelos-flows.json: which agent waits on which channel. Such a message is
+# held here until aqeelOS says who answers it; if it is the agent, or aqeelOS is away, slow or confused, the message goes its normal way.
+# The one thing that must never happen is a message nobody answers, so every path that does not hear "flow" ends in _flow_release.
+# Except for a careful flow ("!agent" in that file): it shows its owner the reply first, or says that nobody answers. There the agent may not
+# answer out of doubt, so the message is parked: asked about again every half minute until the flow has it or aqeelOS gives it to the agent.
+# "~agent" are the channels where a flow hears what is written, whoever answers.
+FLOW_WAIT = 150  # seconds; aqeelOS itself decides within 120
+PARK_ASK, PARK_MAX, PARK_KEEP = 25, 200, 24 * 3600  # ask again after, messages at once, and what is a day old is for a person
+_flow_parked = []  # [event, adapter, loop, data, context, since]
+_flow_parker = [None]
+_flow_held = threading.BoundedSemaphore(40)
+_flow_file = {"at": None, "who": {}}
+_flow_skip = []  # [True/False]: can this engine leave a message out when a plugin says so
+
+
+def _flow_waits(channel, mark=""):
+    agent, root = _agent_and_root()
+    try:
+        f = root / "aqeelos-flows.json"
+        at = f.stat().st_mtime_ns
+        if at != _flow_file["at"]:
+            _flow_file.update(who=json.loads(f.read_text()), at=at)
+    except FileNotFoundError:
+        return False
+    who = _flow_file["who"].get(mark + agent) or ()
+    return "*" in who or channel in who
+
+
+def _can_skip():
+    """Only an engine that knows "skip" may be told it. Another one would answer at once, and once more after the release."""
+    if not _flow_skip:
+        ok = False
+        for name, mod in list(sys.modules.items()):
+            if ok or not name.startswith(("gateway", "hermes_cli")):
+                continue
+            try:
+                code = Path(getattr(mod, "__file__", "") or "-").read_text(encoding="utf-8")
+                ok = "pre_gateway_dispatch" in code and re.search(r"""["']skip["']""", code) is not None
+            except Exception:
+                continue
+        _flow_skip.append(ok)
+    return _flow_skip[0]
+
+
+def _flow_release(event, adapter, loop):
+    """The message goes the way it would have gone, once. Also when nothing answers us: then the engine's own log has it."""
+    import asyncio
+
+    def done(f):
+        e = None if f.cancelled() else f.exception()
+        if e is not None:
+            logger.error("aqeelos-live: a message held for a flow could not be handed back: %s", type(e).__name__)
+    asyncio.run_coroutine_threadsafe(adapter.handle_message(event), loop).add_done_callback(done)
+
+
+def _flow_park(event, adapter, loop, data, context):
+    with _lock:
+        if len(_flow_parked) >= PARK_MAX:
+            logger.error("aqeelos-live: too many messages wait for a flow, this one has to be answered by a person")
+            return
+        _flow_parked.append([event, adapter, loop, data, context, time.monotonic()])
+        if _flow_parker[0] is not None and _flow_parker[0].is_alive():
+            return
+        _flow_parker[0] = threading.Thread(target=_flow_watch, daemon=True)
+        _flow_parker[0].start()
+
+
+def _flow_watch():
+    while True:
+        time.sleep(PARK_ASK)
+        with _lock:
+            waiting = list(_flow_parked)
+        for x in waiting:
+            event, adapter, loop, data, context, since = x
+            try:
+                answer = str(context.run(_post, "/flow", {"data": data, "hold": True, "again": True}, FLOW_WAIT).get("answer") or "")
+            except Exception:
+                answer = ""  # aqeelOS is away: the message stays
+            old = time.monotonic() - since > PARK_KEEP
+            if answer not in ("flow", "agent") and not old:
+                continue
+            with _lock:
+                _flow_parked[:] = [y for y in _flow_parked if y is not x]
+            if answer == "agent" and not old:
+                try:
+                    _flow_release(event, adapter, loop)
+                except Exception as e:
+                    logger.error("aqeelos-live: a message held for a flow could not be handed back: %s", type(e).__name__)
+        with _lock:
+            if not _flow_parked:
+                _flow_parker[0] = None
+                return
+
+
+def _flow_hold(event, gateway):
+    """{"action": "skip"} when this message waits for a flow's decision, None when it goes on as always."""
+    channel = _flow_channel(event)
+    if not channel or gateway is None or getattr(event, "internal", False) or str(getattr(event, "text", "") or "").lstrip().startswith("/"):
+        return None
+    if not _flow_waits(channel) or not _can_skip():
+        return None
+    data = _flow_data(event, channel)
+    if not data or data.get("group"):
+        return None
+    import asyncio
+    from contextvars import copy_context
+    loop = asyncio.get_running_loop()
+    adapter = gateway._delivery_adapter_for(event.source) if hasattr(gateway, "_delivery_adapter_for") else None
+    if adapter is None or not hasattr(adapter, "handle_message"):
+        return None
+    careful = _flow_waits(channel, "!")
+    if not _flow_held.acquire(blocking=False):
+        if careful:
+            event._aqeelos_flow_done = True
+            _flow_park(event, adapter, loop, data, copy_context())
+            return {"action": "skip", "reason": "a flow decides who answers"}
+        event._aqeelos_flow_busy = True  # the agent answers this one; aqeelOS hears that nobody waited, so the flow does not answer too
+        return None
+
+    def ask():
+        began, answer = time.monotonic(), ""
+        try:
+            try:
+                answer = str(_post("/flow", {"data": data, "hold": True}, FLOW_WAIT).get("answer") or "")
+            except Exception:
+                answer = "held" if careful else ""
+                logger.warning("aqeelos-live: nobody said who answers this message, so %s", "it waits" if careful else "the agent does")
+            if answer == "held":
+                _flow_park(event, adapter, loop, data, copy_context())
+            elif answer != "flow":
+                time.sleep(max(0, 0.3 - (time.monotonic() - began)))  # the chat's own turn has to end first
+                _flow_release(event, adapter, loop)
+        except Exception as e:
+            logger.error("aqeelos-live: a message held for a flow could not be handed back: %s", type(e).__name__)
+        finally:
+            _flow_held.release()
+    event._aqeelos_flow_done = True
+    try:
+        threading.Thread(target=copy_context().run, args=(ask,), daemon=True).start()
+    except Exception:
+        _flow_held.release()
+        if not careful:
+            event._aqeelos_flow_done = False
+            return None
+        try:
+            _flow_park(event, adapter, loop, data, copy_context())
+        except Exception:
+            logger.error("aqeelos-live: nobody can ask about a message that waits for a flow yet")  # it is kept, the next one starts the asking
+    return {"action": "skip", "reason": "a flow decides who answers"}
+
+
+def _flow_note(event):
+    channel = _flow_channel(event)
+    data = _flow_data(event, channel) if channel and _flow_waits(channel, "~") else None
+    if data:
+        _flow_tell(data, getattr(event, "_aqeelos_flow_busy", False) is True)
+
+
 def _dispatch(event=None, gateway=None, session_store=None, **_):
     watch_start()  # only the gateway dispatches messages, so only the gateway watches its loop
+    if not getattr(event, "_aqeelos_flow_done", False):  # a message handed back has been to the flows already
+        try:
+            held = _flow_hold(event, gateway)
+            if held:
+                return held
+        except Exception as e:
+            logger.warning("aqeelos-live: could not hold a message for a flow: %s", type(e).__name__)
+        try:
+            if not getattr(event, "_aqeelos_flow_done", False):
+                _flow_note(event)
+        except Exception:
+            logger.warning("aqeelos-live: could not check flows for this message")
     try:
         _note_gateway(event, gateway)
     except Exception as e:
@@ -768,11 +1029,11 @@ def _context(session_id="", platform="", sender_id="", is_first_turn=False, **_)
             chat["tagged"] = tag[0]
         except Exception:
             pass
-        if session_id and sender_id:
+        if session_id:
             with _lock:
                 while len(_senders) >= 5000:
                     _senders.pop(next(iter(_senders)), None)
-                _senders[session_id] = {"sender": str(sender_id), "tagged": tag[0], "bot": tag[1]}
+                _senders[session_id] = {"sender": str(sender_id or ""), "platform": platform or "", "tagged": tag[0], "bot": tag[1]}
         r = _post("/context", {"platform": platform or "", "sender": sender_id or "", "session": session_id or "",
                                "first": bool(is_first_turn), "seen": last, "chat": chat}, 3)
         if r.get("hash"):
@@ -835,6 +1096,37 @@ GROUP_REPLIES_SCHEMA = {
         "action": {"type": "string", "enum": ["status", "add", "remove"]},
         "why": {"type": "string", "description": "Who asked and what they said, in a few words"}}, "required": ["action"]},
 }
+
+
+def _origin(tool_name="", args=None, next_call=None, session_id="", **_):
+    # Native middleware runs once per execution, outside the MCP transport retry.
+    if not isinstance(tool_name, str):
+        return next_call(args)
+    match = re.fullmatch(r"(?:mcp__aqeelos_notify__|mcp_aqeelos_notify_)(computer_browser|choose_browser|ask_secret|flows)", tool_name)
+    if not match or not isinstance(args, dict):
+        return next_call(args)
+    sent = dict(args)
+    sent.pop("_aq_origin", None)
+    try:
+        key = _key()
+        if key and session_id:
+            try:
+                from tools.arg_coercion import coerce_tool_args
+                sent = coerce_tool_args(tool_name, dict(sent))
+            except ImportError:
+                pass
+            with _lock:
+                turn = _senders.get(session_id, {})
+            agent, _ = _agent_and_root()
+            source = [agent, match[1], str(session_id), secrets.token_hex(16), int(time.time()*1000),
+                      turn.get("platform", ""), turn.get("sender", "")]
+            # Carry the exact bytes. Numbers and lone surrogates serialize
+            # differently in JavaScript. Check parsed values at the receiver.
+            body = json.dumps([source, sent], ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+            sent["_aq_origin"] = [body, hmac.new(key.encode(), body.encode(), hashlib.sha256).hexdigest()]
+    except Exception:
+        logger.debug("aqeelos-live could not identify this call")
+    return next_call(sent)
 
 
 def _group_replies(args=None, session_id="", **_):
@@ -1001,6 +1293,8 @@ def watch_start():
 
 
 def register(ctx) -> None:
+    if hasattr(ctx, "register_middleware"):
+        ctx.register_middleware("tool_execution", _origin)
     if _agent_and_root()[0] == os.environ.get("AQEELOS_MAIN_AGENT", "default"):
         ctx.register_tool("team_view", "aqeelos-team-view", TEAM_VIEW_SCHEMA, _team_view)
     ctx.register_tool("group_replies", "aqeelos-group-replies", GROUP_REPLIES_SCHEMA, _group_replies)

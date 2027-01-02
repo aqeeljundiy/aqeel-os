@@ -2,7 +2,7 @@
 // rename, copy, versions and going back, the design system, share, download, delete.
 import { esc, plural, when, whenLong } from '../fmt.js';
 import { btn } from '../ui.js';
-import { listMenu, copy } from './chat-ui.js';
+import { listMenu, copy, cssReady } from './chat-ui.js';
 import { APP, isMac } from './code-api.js';
 import { win, field, col, check, mid } from './code-ui.js';
 import { full } from './code-full.js';
@@ -17,14 +17,22 @@ export function more(T) {
   const act = (fn, done) => A.act(null, fn, done);
   const M = {
     async rename(o) {
-      if (off()) return; const v = String(await A.prompt({ title: 'Rename this artifact', label: 'Name', value: o.title }) || '').trim().slice(0, 80); if (!v || v === o.title) return;
-      const path = `outputs/${o.slug}/output.json`, meta = await K.json(path, {});
-      if (await act(() => K.write(path, JSON.stringify({ kind: o.kind, entry: o.entry, ...meta, title: v }, null, 2)), 'Renamed')) { o.title = v; await T.reload(); return v; }
+      if (off()) return; const path = `outputs/${o.slug}/output.json`; let draft = o.title;
+      while (true) {
+        const meta = await act(() => K.meta(path)); if (!meta) return;
+        const v = String(await A.prompt({ title: 'Rename this artifact', label: 'Name', value: draft }) || '').trim().slice(0, 80); if (!v || v === (meta.value.title || o.title)) return;
+        try { await meta.edit.save(JSON.stringify({ kind: o.kind, entry: o.entry, ...meta.value, title: v }, null, 2)); }
+        catch (e) { if (!/changed/i.test(e.message)) return A.toast(e.message, 'neg'); if (!await A.confirm({ title: 'The name changed', body: v, yes: 'Read again', no: 'Cancel', danger: false })) return; draft = v; continue; }
+        o.title = v; await T.reload(); return v;
+      }
     },
     async copy(o) { if (off()) return; const x = await act(() => K.api('/output/copy', { projectId: K.pid, slug: o.slug }), 'Copied'); if (x) { await T.reload(); return x.slug; } },
     async remove(o) {
-      if (off() || !await A.confirm({ title: `Delete “${o.title}”?`, body: 'Its files leave the project. The text can be brought back from the Changes tab, the pictures in it cannot. Links you shared keep working until you stop them.', yes: 'Delete', no: 'Cancel', danger: true })) return;
-      const x = await act(() => K.api('/output/delete', { projectId: K.pid, slug: o.slug }), 'Deleted'); if (x) await T.reload(); return x;
+      if (off()) return;
+      const check = await act(() => K.api('/files' + K.Q({ output: o.slug })));
+      if (!check) return; if (!check.token || !Array.isArray(check.paths)) return A.toast('Update Code on the computer to save a copy before deleting.', 'neg');
+      if (!await A.confirm({ title: `Delete “${o.title}”?`, list: check.paths.map(p => ['doc', p]), body: 'Its files leave the project. A copy stays in Versions. Links you shared keep working until you stop them.', yes: 'Delete', no: 'Cancel', danger: true })) return;
+      const x = await act(() => K.api('/output/delete', { projectId: K.pid, slug: o.slug, token: check.token })); if (x) await T.reload(); return x;
     },
     system(o) { designSystems(A, ctx.pc, { p: ctx.p, onPick: async () => { await K.systems().catch(() => {}); T.restyled?.(); }, chat: ctx.chat }); },
 
@@ -34,25 +42,33 @@ export function more(T) {
       if (!l.length) return listMenu(b, [{ label: 'No versions yet', sub: 'One is kept after each change', icon: 'clock', disabled: true }], { width: 260 });
       listMenu(b, [{ head: 'Versions' }, ...l.map((v, i) => ({ label: 'Version ' + n(i), sub: `${who(v)}, ${whenLong(v.time)}`, icon: 'clock', on: !i, note: i ? '' : 'Now', run: () => (i ? M.compare(o, i, n(i), done) : A.toast('This is the version you see now')) }))], { width: 280, label: 'Versions' });
     },
-    // what the files were at version i (0 is the newest): what stood there before the first later change of each file
-    async at(o, i) {
-      const l = o.versions, files = {}; let own = true;
-      for (let k = i - 1; k >= 0; k--) for (const f of (await K.api('/changes' + K.Q({ versionId: l[k].id }))).files || []) { if (!f.path.startsWith(`outputs/${o.slug}/`)) own = false; else if (!(f.path in files)) files[f.path] = f.before; }
-      return { files, own };
-    },
     async compare(o, i, n, done) {
-      const r = await act(async () => { const x = await M.at(o, i); return { ...x, now: await K.read(o.path) }; }); if (!r) return;
-      const was = o.path in r.files ? r.files[o.path] : r.now, same = was === r.now, F = full(A, {
-        ic: 'clock', name: `Version ${n} of ${o.title}`, ver: `From ${whenLong(o.versions[i].time)}`, plain: true, share: false, download: false, main: btn('Go Back to This Version', { kind: 'dark', attrs: 'data-h="back-to"' + (on() ? '' : ' disabled') }),
+      const versionId = o.versions[i].id, artifact = o.slug;
+      const r = await act(async () => {
+        const x = await K.api('/changes' + K.Q({ versionId, artifact, preview: 1 }));
+        if (!x.token || x.artifact !== artifact) throw Error('Update Code on the computer to go back safely.');
+        const blocked = x.files.find(f => f.blocked);
+        if (blocked) throw Error(blocked.path + ' · ' + blocked.reason);
+        const entry = x.files.find(f => f.path === o.path);
+        if (entry?.skipped) throw Error('The main file is too large or is not text.');
+        const now = entry ? entry.after : await K.read(o.path);
+        return { ...x, now, was: entry ? entry.before : now };
+      });
+      if (!r) return;
+      const { was, files, token } = r, same = was === r.now, paths = files.map(f => f.path), conflicts = files.filter(f => f.conflict).map(f => f.path);
+      await cssReady(A, 'code-restore');
+      const F = full(A, {
+        ic: 'clock', name: `Version ${n} of ${o.title}`, ver: `From ${whenLong(o.versions[i].time)}`, plain: true, share: false, download: false, main: btn('Go Back to This Version', { kind: 'dark', attrs: 'data-h="back-to"' + (on() && paths.length ? '' : ' disabled') }),
         on: async what => {
-          if (what !== 'back-to' || !await A.confirm({ title: `Go back to version ${n}?`, body: `“${o.title}” becomes what it was then. Nothing is lost: what you have now stays in Versions.`, yes: 'Go Back', no: 'Cancel', danger: false })) return;
-          const x = await act(async () => {
-            if (r.own) for (const v of o.versions.slice(0, i)) await K.api('/restore', { projectId: K.pid, versionId: v.id });   // the computer keeps each step, so this can be undone too
-            else for (const [p, t] of Object.entries(r.files)) await (t == null ? K.api('/file/delete', { projectId: K.pid, path: p }) : K.write(p, t));
-            return true;
-          }, `Back to version ${n}`);
+          const warning = conflicts.length ? 'Another edit may be replaced in ' + conflicts.join(', ') + '. ' : '';
+          const other = files.filter(f => !f.conflict).map(f => f.action + ' ' + f.path).join(', ');
+          if (what !== 'back-to' || !await A.confirm({ title: `Go back to version ${n}?`, body: warning + (other ? other + '. ' : '') + 'The current files stay in Versions.', yes: 'Go Back', no: 'Cancel', danger: !!conflicts.length })) return;
+          const x = await act(() => K.api('/restore', { projectId: K.pid, versionId, artifact, paths, token }), `Back to version ${n}`);
           if (x) { await F.close(true); await T.reload(); done?.(); }
         } });
+      F.el.classList.add('ca-full', 'ca-restore');
+      const name = F.head.querySelector('[data-h=name]'), title = name.querySelector('b');
+      title.className = 'cn-fn'; name.replaceWith(title); F.head.querySelector('[data-h=more]').remove();
       const pane = (title, text) => `<section class="ca-cmp"><h4>${esc(title)}</h4><div class="ca-cmp-b" tabindex="0">${show(o, text)}</div></section>`;
       F.body.innerHTML = `<div class="ca-cmps">${pane('Version ' + n, was)}${pane('Now', r.now)}</div>`; if (same) A.toast('The text is the same in both versions');
     },

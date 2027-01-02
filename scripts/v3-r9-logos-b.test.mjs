@@ -1,5 +1,5 @@
-// Round 9, lane B (21 Dec 2026): makers' and apps' logos where round 8 left text, on Automations (webhooks, Runs itself,
-// n8n), the AI box (channels cell), System (keys, health, the model pickers in Settings, People and Help, memory providers,
+// Round 9, lane B (21 Dec 2026): makers' and apps' logos where round 8 left text, on Automations (webhooks, Runs
+// itself), the AI box (channels cell), System (keys, health, the model pickers in Settings, People and Help, memory providers,
 // Telegram ids under Teams) and Abilities (where a plugin or skill comes from). Each check fails if its change is undone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,8 +11,8 @@ const v3 = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'app', 
 const read = f => readFileSync(path.join(v3, f), 'utf8').replace(/\r\n/g, '\n');
 const IMP = /import \{ brandLogo \} from '\.\.\/cues\.js';/;
 
-test('automations: webhooks deliver with the app logo, Runs itself shows chat apps as logos, n8n shows its mark', () => {
-  const wh = read('pages/webhooks.js'), sr = read('pages/selfruns.js'), n8 = read('pages/n8n.js'), css = read('pages/automations.css');
+test('automations: webhooks deliver with the app logo, Runs itself shows chat apps as logos', () => {
+  const wh = read('pages/webhooks.js'), sr = read('pages/selfruns.js'), css = read('pages/automations.css');
   assert.match(wh, /import \{ whereLogo \} from '\.\/schedules\.js';/);
   assert.match(wh, /<span class="au-logo">\$\{whereLogo\(s\.deliver\)\}/);                       // Delivers to column
   assert.match(wh, /label: t\.name, av: whereLogo\(t\.id, 18\)/);                                 // the Delivers to menu
@@ -20,8 +20,6 @@ test('automations: webhooks deliver with the app logo, Runs itself shows chat ap
   assert.match(sr, /class="au-segl"[^`]*\$\{brandLogo\(v, 16, false\)/);                          // Telegram, WhatsApp, Discord tabs
   assert.match(sr, /au-plat">\$\{brandLogo\(p\.platform, 16, 'chat'\)/);                           // trusted people
   assert.doesNotMatch(sr, /\$\{tag\(PLAT\(p\.platform\), 'grey'\)\}/);
-  assert.match(n8, IMP);
-  assert.equal(n8.split("${brandLogo('n8n', 24)}").length - 1, 2);                                 // connect card and connection card
   assert.match(css, /\.seg \.au-segl \{ display: inline-flex;/);
   // merge, 21 Dec 2026: the lanes' local copies moved into one shared rule in aqeelos.css, as both lanes asked
   assert.match(read('aqeelos.css'), /\.pop-item > span:not\(\.two\):not\(\.av\):not\(\.chl\) \{ flex: 1;/);

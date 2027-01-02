@@ -42,4 +42,4 @@ test('no page builds a pill or chip per agent, service or tag again',()=>{
  for(const f of files){const s=src(f);for(const r of bad)assert.ok(!r.test(s),f+' still has '+r)}
  // the shared component is what the pages call
  assert.match(src('access.js'),/who\(it,o=\{\}\)\{return whoLine\(/);
- for(const f of ['connections.js','n8n-page.js','people.js','teams-page.js','connected-accounts.js','google-connect.js'])assert.match(src(f),/whoLine\(|whoMenu\(|Access\.who\(/,f)});
+ for(const f of ['connections.js','people.js','teams-page.js','connected-accounts.js','google-connect.js'])assert.match(src(f),/whoLine\(|whoMenu\(|Access\.who\(/,f)});

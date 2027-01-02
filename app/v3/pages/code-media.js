@@ -55,14 +55,16 @@ function doer(T, S, made) {
       if (what === 'more') return listMenu(b, [
         { label: 'Look at It Large', icon: 'expand', run: () => D.look(p) }, { label: 'Use in My Message', icon: 'chat', run: () => T.toBox(`Use the ${isVideo(p) ? 'video' : 'image'} ${p} `, S.E) }, { label: 'Copy the Path', icon: 'copy', run: () => copy(A, p, 'Path copied') }, { label: 'Download', icon: 'download', run: async () => { const u = await A.act(null, () => K.url(p)); if (u) saveBlob(await (await fetch(u.url)).blob(), p.split('/').pop()); } },
         ...(isPic(p) ? ['-', { label: 'Take Away the Background With Code', icon: 'sparkle', disabled: off0(ctx), run: () => S.tell(AI.bg(p)) }, { label: 'Make 3 Variations', icon: 'layers', disabled: off0(ctx), run: () => S.tell(AI.more(p)) }] : []),
-        '-', { label: 'Delete', icon: 'trash', danger: true, disabled: off0(ctx), run: async () => { if (!await A.confirm({ title: `Delete ${p.split('/').pop()}?`, body: 'It leaves the project and cannot be brought back. Pages and slides that show it will miss it.', yes: 'Delete', no: 'Cancel', danger: true })) return; if (await A.act(null, () => K.api('/file/delete', { projectId: K.pid, path: p }), 'Deleted')) made(null); } },
+        '-', { label: 'Delete', icon: 'trash', danger: true, disabled: off0(ctx), run: async () => { const check = await A.act(null, () => K.api('/files' + K.Q({ check: p })));
+          if (!check?.safety || !check.revision) return A.toast('Check the file and update Code on the computer before deleting.', 'neg');
+          if (!await A.confirm({ title: `Delete ${p.split('/').pop()}?`, body: 'A copy stays in Versions. Pages and slides that show it will miss it.', yes: 'Delete', no: 'Cancel', danger: true })) return; if (await A.act(null, () => K.api('/file/delete', { projectId: K.pid, path: p, expected: check.revision }), 'Deleted')) made(null); } },
       ], { width: 312, alignLeft: false, label: nameOf(p) });
     },
     async look(p) { const u = await A.act(null, () => K.url(p)); if (u) isVideo(p) ? video(p, u.url) : lightbox([{ url: u.url, name: p.split('/').pop() }]); },
     async add(folder) {
       if (off()) return; const l = await pickFiles(PICS + ',video/mp4,video/webm', true); let last = null;
       for (const f of l) { const v = /^video/.test(f.type); if (f.size > (v ? 9e6 : 8e6)) { A.toast(`${f.name} is larger than ${v ? 9 : 8} MB, so it was not added`, 'neg'); continue; } const p = await A.act(null, () => K.asset(`${folder}/${f.name.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^[.-]+/, '')}`, f)); if (p) last = p; }
-      if (last) { A.toast(l.length === 1 ? 'Added' : `${l.length} files added`); made(last); }
+      if (last) made(last);
     },
   };
   return D;
@@ -87,7 +89,7 @@ async function trim(T, p, o, made) {
           v.pause(); v.currentTime = s; await new Promise(r => { v.onseeked = r; }); const vp9 = 'video/webm;codecs=vp9', rec = new MediaRecorder(v.captureStream(), { mimeType: MediaRecorder.isTypeSupported(vp9) ? vp9 : 'video/webm' }), parts = []; rec.ondataavailable = x => x.data.size && parts.push(x.data); const done = new Promise(r => { rec.onstop = r; }); rec.start(250); await v.play();
           await new Promise((r, j) => { let last = -1, still = 0; const t = setInterval(() => { if (stop) { clearInterval(t); v.pause(); return j(Error('Stopped')); } if (v.currentTime >= e || v.ended) { clearInterval(t); v.pause(); return r(); } if (v.currentTime !== last) still = 0; else if (++still > 60) { clearInterval(t); v.pause(); return j(Error('The video stopped playing. Keep this window open while it records.')); } last = v.currentTime; }, 50); });
           rec.stop(); await done; const blob = new Blob(parts, { type: 'video/webm' }); if (blob.size > 9e6) throw Error('The part is larger than 9 MB. Pick a shorter one.'); const to = await K.asset(bare(p) + '-cut.webm', blob);
-          if (o) { const mp = `outputs/${o.slug}/output.json`, meta = await K.json(mp, { kind: o.kind, entry: o.entry, title: o.title }), f = to.slice(`outputs/${o.slug}/`.length); await K.write(mp, JSON.stringify({ ...meta, files: [...new Set([...(meta.files || []), f])] }, null, 2)); } return to;
+          if (o) { const mp = `outputs/${o.slug}/output.json`, { value: meta, edit } = await K.meta(mp, { kind: o.kind, entry: o.entry, title: o.title }), f = to.slice(`outputs/${o.slug}/`.length); await edit.save(JSON.stringify({ ...meta, files: [...new Set([...(meta.files || []), f])] }, null, 2)); } return to;
         }, 'The part is saved beside the video');
         if (name) { end(); made(name); } else { a.disabled = b.disabled = false; show(); }
       };
@@ -135,7 +137,10 @@ export async function mediaView(E) {
   const list = async () => { const meta = await K.json(root + 'output.json', {}); let x = (meta.files || []).map(f => inside(E.o, f)).filter(p => p && (isPic(p) || isVideo(p))); if (!x.length) x = (await K.files()).filter(p => p.startsWith(root) && (isPic(p) || isVideo(p))); return x; };
   F.body.innerHTML = '<div class="cn-stagec"><div class="cn-stage ca-mstage"></div><div class="cn-foot ca-mfoot"></div></div>'; const stage = F.body.querySelector('.ca-mstage'), foot = F.body.querySelector('.ca-mfoot');
   // a new file beside the others belongs to the artifact too
-  const D = doer(T, { E, ask: t => E.write(t), tell: t => E.say(t) }, async p => { K.fresh(); if (p?.startsWith(root) && !(await list()).includes(p)) { const f = [...l, p].map(x => x.slice(root.length)); await K.write(root + 'output.json', JSON.stringify({ kind: E.o.kind, entry: E.o.entry, title: E.o.title, ...await K.json(root + 'output.json', {}), files: f }, null, 2)).catch(() => {}); } read(p); });
+  const D = doer(T, { E, ask: t => E.write(t), tell: t => E.say(t) }, async p => { K.fresh(); if (p?.startsWith(root)) await A.act(null, async () => {
+    const { value, edit } = await K.meta(root + 'output.json'), files = value.files || (await list()).map(x => x.slice(root.length)), name = p.slice(root.length);
+    if (!files.includes(name)) await edit.save(JSON.stringify({ kind: E.o.kind, entry: E.o.entry, title: E.o.title, ...value, files: [...files, name] }, null, 2));
+  }); read(p); });
   E.side({ ph: 'Change this picture', wrap: t => (on && !t.includes(on) ? `In ${E.o.title} (${root}), about ${on}: ${t}` : t) });
   const bar = () => toolbar(E, on ? `<span class="cn-fname">${esc(nameOf(on))}</span><span class="cn-dim num" data-size></span><span class="grow"></span>${acts(on, false).replace(/data-m=/g, 'data-k=')}${E.sideB()}` : `<span class="grow"></span>${E.sideB()}`, (k, b) => D.run(k, b, on, E.o));
   async function draw() {

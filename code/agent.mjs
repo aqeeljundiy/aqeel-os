@@ -1,3 +1,4 @@
+import {displayCard,displayEvent} from './display-text.mjs';
 import {spawn} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -18,10 +19,10 @@ export function whatItDoes(cmd,said){const t=String(said||'').trim().replace(/\s
  if(/New-Item|mkdir/i.test(c))parts.push('Make folders');if(/Out-File|Set-Content|\bCopy-Item|\bMove-Item|\bmv\b|\bcp\b|>\s*\S/i.test(c))parts.push('Save or move files');
  if(/Remove-Item|\brm\b|del\s/i.test(c))parts.push('Delete files');if(/\bgit\s+(push|commit|reset|checkout|pull|clone)/i.test(c))parts.push('Use git ('+c.match(/\bgit\s+(\w+)/)[1]+')');
  return (parts.length?parts.slice(0,3).join(', '):'Run a command on your computer')+'?'}
-export const INSTRUCTIONS=`You are working inside "aqeelOS Code", a local app and website builder that is part of the person's aqeelOS. When the aqeelos tools are available, use aqeelos_ask for anything outside this project folder (read or update a Google Sheet, run or build an n8n workflow, send a WhatsApp or Slack message, set up a schedule, look something up in Notion or memory): one of the person's agents does it with its own access and tells you the result. aqeelos_agents lists who can help.
+export const INSTRUCTIONS=`You are working inside "aqeelOS Code", a local app and website builder that is part of the person's aqeelOS. When the aqeelos tools are available, use aqeelos_ask for anything outside this project folder (read or update a Google Sheet, send a WhatsApp or Slack message, set up a schedule, look something up in Notion or memory): one of the person's agents does it with its own access and tells you the result. aqeelos_agents lists who can help.
 The current working directory is the user's project folder: keep every change inside it.
 You may run shell commands (${shell('').label} on ${process.platform==='win32'?'Windows':process.platform==='darwin'?'macOS':'Linux'}). The user approves commands and edits from the app, so run what the task needs and explain briefly why.
-For anything on the web, use the browser_* tools of the 'browser' MCP server (browser_open, browser_snapshot, browser_click, browser_type, browser_read, browser_screenshot). They drive the shared side browser the user watches live in the app's Browser tab, so prefer them over curl, fetch, web search or any other browser or computer-use tool. Never enter passwords or payment details and never complete purchases; ask the user to do that.
+For anything on the web, use the browser_* tools of the 'browser' MCP server (browser_open, browser_snapshot, browser_click, browser_type, browser_read, browser_screenshot). They drive the shared side browser in Preview. Prefer them over curl, fetch, web search or any other browser or computer-use tool. Only report a load after confirmation. The person may need to press Show, so do not say the panel is open. Never enter passwords or payment details and never complete purchases; ask the user to do that.
 git and the GitHub CLI (gh) are installed and signed in; use them for GitHub tasks such as clone, pull, status, commit and pull requests. Never push or open a pull request unless the user asked.
 To show a small chart in a reply, write a fenced code block with the language chart containing JSON: {"type":"bar|line|pie","title":"…","labels":[…],"series":[{"name":"…","values":[…]}]}.`;
 
@@ -38,6 +39,12 @@ export function codexPolicy(mode,cwd,extra=[]){if(mode==='full')return {approval
 export const claudeMode=mode=>({ask:'default',auto:'acceptEdits',plan:'plan',full:'bypassPermissions'})[mode]||'default';
 const MAX_EVENTS=600,MAX_OUTPUT=20000;
 
+export const approvalReasons={
+ stopped:'Stopped.',declined:'You said no.',expired:'Approval timed out.',
+ access_changed:'Access changed. This action was not carried out.',
+ check_failed:'Could not check access. Try again.'};
+export function approvalError(reason){
+ return Object.assign(Error(approvalReasons[reason]),{code:reason,status:reason==='check_failed'?503:reason==='access_changed'?403:409})}
 export class AgentRun{
  constructor(job){Object.assign(this,job);this.id=randomUUID();this.usage={calls:0,input:0,cachedInput:0,cacheWrite:0,output:0,reasoning:0,models:{}};
   // moved: told whenever the state changes, so aqeelOS hears at once that a chat waits for a yes (from-browser.mjs)
@@ -48,20 +55,81 @@ export class AgentRun{
   event.name='Asked '+((this.agentList||[]).find(a=>a.id===id)?.name||id||'an agent');event.detail=task.replace(/\\n/g,' ').replace(/\\"/g,'"').slice(0,240)}
   event.seq=++this.seq;event.key=event.seq;event.time=Date.now();this.events.push(event);if(this.events.length>MAX_EVENTS)this.events.splice(0,this.events.length-MAX_EVENTS);return event}
  // how long a step took: from when it started to when it was no longer running
- update(event,patch){if(event.status==='running'&&patch.status&&patch.status!=='running')event.took=Date.now()-event.time;Object.assign(event,patch);event.seq=++this.seq}
- since(after){return this.events.filter(e=>e.seq>after)}
- view(after=0){return {id:this.id,projectId:this.projectId,chatId:this.chatId,provider:this.provider,team:this.team||null,draft:Boolean(this.cwd),model:this.model,effort:this.effort,account:this.account,accountNote:this.accountNote||'',agent:this.agent||'',engine:this.engineInfo||null,actualModel:this.actualModel||'',state:this.state,startedAt:this.startedAt,error:this.error||null,warning:this.warning||null,seq:this.seq,events:this.since(after)}}
- ask(kind,title,detail,respond){const event=this.emit({type:'approval',kind,title,detail,status:'pending'});this.pending.set(event.key,{event,respond});this.state='waiting';return event}
- decide(key,decision){const p=this.pending.get(Number(key));if(!p)throw Error('This approval is no longer pending.');if(!['accept','acceptForSession','decline'].includes(decision))throw Error('Unknown decision.');
-  this.pending.delete(Number(key));this.update(p.event,{status:decision==='decline'?'denied':'approved',decision});if(!this.pending.size&&this.state==='waiting')this.state='running';p.respond(decision)}
+ update(event,patch){if(event.status==='running'&&patch.status&&patch.status!=='running')event.took=Date.now()-event.time;Object.assign(event,patch);event.seq=++this.seq;if(this.state==='waiting'&&patch.status&&patch.status!=='pending')this.moved?.()}
+ since(after){const events=this.events.filter(e=>e.seq>after);
+  for(const {event} of this.pending.values())if(event.seq>after&&!events.includes(event))events.unshift(event);
+  return events}
+ changes(){return [...(this.versions||[]),...(this.external||[])].sort((a,b)=>a.time-b.time)}
+ view(after=0){return {id:this.id,versionIds:this.versionIds||this.changes().map(v=>v.id),sendId:this.sendId,turnId:this.turnId,projectId:this.projectId,chatId:this.chatId,provider:this.provider,team:this.team||null,draft:Boolean(this.cwd),model:this.model,effort:this.effort,account:this.account,accountNote:this.accountNote||'',agent:this.agent||'',engine:this.engineInfo||null,actualModel:this.actualModel||'',canSteer:this.canSteer?.()??!!(this.steer&&!this.stopped),state:this.stopped&&['running','waiting'].includes(this.state)?'stopping':this.state,startedAt:this.startedAt,error:this.error||null,warning:this.warning||null,seq:this.seq,pending:[...this.pending.values()].map(p=>displayEvent(p.event)),events:this.since(after).map(displayEvent)}}
+ refusedFix(){const text='Automatic fixes can edit project files only. This action was declined.';this.emit({type:'tool',name:text,status:'failed'});return text}
+ ask(kind,title,detail,respond,{once=false,reviewed=false,timeout=0,verify}={}){
+  detail=String(detail??'');const more=detail.length>2000,{hidden,detail:preview}=displayCard({title,detail});
+  const event=this.emit({type:'approval',kind,title,detail:more?preview.slice(0,2000)+'…':detail,status:'pending',once,reviewed,more,...(hidden?{hidden:true}:{}),...(timeout?{expires:Date.now()+timeout}:{})});
+  const p={event,respond,verify,...(more||hidden?{full:detail}:{})};this.pending.set(event.key,p);
+  if(timeout){p.timer=setTimeout(()=>this.expire(event.key),timeout);p.timer.unref?.()}
+  this.state='waiting';return event}
+ review(key,offset=0){const p=this.pending.get(Number(key));if(!p?.full||!Number.isSafeInteger(offset)||offset<0)throw Error('This approval is no longer pending.');
+  const text=p.full.slice(offset,offset+48000),end=offset+text.length,next=end<p.full.length?end:null;
+  if(offset===(p.read||0))p.read=end;
+  return {text,next,...(next===null&&p.read===p.full.length&&text?{reviewToken:p.reviewToken??=randomUUID()}:{})}}
+ closeApproval(p,status,reason=status==='denied'?'declined':status==='expired'?'expired':null){
+  clearTimeout(p.timer);this.pending.delete(p.event.key);this.update(p.event,{status,reason,error:reason?approvalReasons[reason]:null});
+  if(!this.events.includes(p.event)){this.events.shift();this.events.push(p.event)}
+  if(!this.pending.size&&this.state==='waiting')this.state='running';p.closed?.resolve()}
+ expire(key,reason='expired'){const p=this.pending.get(Number(key));if(!p||p.question)return;
+  this.closeApproval(p,reason==='expired'?'expired':'cancelled',reason);
+  if(p.event.decision)return;
+  // A verified project action waits on a Promise resolver. Reject it with the
+  // actual failure so the bridge reports the same words as the decision card.
+  if(p.verify)p.respond(Promise.reject(approvalError(reason)));
+  else if(!p.engine||reason==='expired')Promise.resolve(p.respond('expired')).catch(()=>{})}
+ decide(key,decision,request){const p=this.pending.get(Number(key));if(!p||p.question){
+   const reason=this.events.find(e=>e.type==='approval'&&e.key===Number(key))?.reason;
+   if(reason)throw approvalError(reason);throw Error('This approval is no longer pending.')}
+  if(!['accept','acceptForSession','decline'].includes(decision))throw Error('Unknown decision.');
+  if(p.event.expires&&Date.now()>=p.event.expires){this.expire(key);throw approvalError('expired')}
+  if(request&&(p.full||p.event.hidden)&&decision!=='decline'&&(!p.reviewToken||request.reviewToken!==p.reviewToken))throw Error('Reload Code in your browser to review the whole change before approving it.');
+  if(p.event.once&&decision==='acceptForSession'&&request)throw Error('Reload Code in your browser to approve this action once.');
+  if(p.event.once&&decision==='acceptForSession')throw Error('This action can only be approved once.');
+  if(p.event.status==='sending')throw Error('Still sending this decision.');
+  if(p.event.decision&&decision!==p.event.decision)throw Error('Retry the same decision.');
+  const status=decision==='decline'?'denied':'approved';
+  if(p.verify&&decision!=='decline'){
+   this.update(p.event,{status:'sending',reason:null,error:null});
+   return p.verify().then(()=>{
+    if(!this.pending.has(p.event.key)||this.stopped)throw Error('This approval is no longer pending.');
+    p.event.decision=decision;this.closeApproval(p,status);p.respond(decision)
+   },e=>{
+    if(!this.pending.has(p.event.key))throw approvalError(p.event.reason||'access_changed');
+    if(e.code==='check_failed'||e instanceof TypeError||e.status>=500||e.name==='TimeoutError'){
+     const error=approvalError('check_failed');this.update(p.event,{status:'pending',reason:error.code,error:error.message});this.moved?.();throw error}
+    this.expire(key,'access_changed');throw approvalError('access_changed')})}
+  if(!p.engine){p.event.decision=decision;this.closeApproval(p,status);
+   p.respond(p.verify&&decision==='decline'?Promise.reject(approvalError('declined')):decision);return}
+  this.update(p.event,{status:'sending',decision,error:null});p.closed=Promise.withResolvers();
+  return Promise.race([p.respond(decision),p.closed.promise]).then(()=>{
+   if(this.pending.has(p.event.key))this.closeApproval(p,status);
+   if(p.event.status!==status)throw Error('The engine closed this approval.')},e=>{
+   if(!this.pending.has(p.event.key)){if(p.event.status===status)return;throw Error('The engine closed this approval.')}
+   if([401,403,404,409].includes(e.status)){this.closeApproval(p,'cancelled','access_changed');throw approvalError('access_changed')}
+   const error='The decision did not reach the engine. '+e.message;this.update(p.event,{status:'failed',error});throw Error(error)})}
  // questions from the AI: [{id, header, question, options:[{label,description}], multi, other, secret}]
- askQuestions(questions,respond){const event=this.emit({type:'question',questions,status:'pending'});this.pending.set(event.key,{event,respond,question:true});this.state='waiting';return event}
- answer(key,answers){const p=this.pending.get(Number(key));if(!p?.question)throw Error('This question is no longer open.');if(!answers||typeof answers!=='object')throw Error('Send an answer.');
+ askQuestions(questions,respond,timeout=0){const event=this.emit({type:'question',questions,status:'pending',runId:this.id}),p={event,respond,question:true};
+  if(timeout){event.expires=event.time+timeout;p.timer=setTimeout(()=>this.deferQuestion(event.key),timeout);p.timer.unref?.()}
+  this.pending.set(event.key,p);this.state='waiting';return event}
+ deferQuestion(key){const p=this.pending.get(Number(key));if(!p?.question)return;
+  clearTimeout(p.timer);this.pending.delete(p.event.key);this.update(p.event,{next:true});if(!this.pending.size&&this.state==='waiting')this.state='running';p.respond(null)}
+ answer(key,answers){const p=this.pending.get(Number(key));if(!p?.question)throw Error('This question is no longer open. It was already answered or closed. Your answer was not sent.');if(!answers||typeof answers!=='object')throw Error('Send an answer.');
   const clean={};for(const q of p.event.questions){const a=[].concat(answers[q.id]??[]).map(x=>String(x).slice(0,2000)).filter(Boolean);clean[q.id]=a}
-  this.pending.delete(Number(key));this.update(p.event,{status:'answered',answers:clean});if(!this.pending.size&&this.state==='waiting')this.state='running';p.respond(clean)}
+  clearTimeout(p.timer);this.pending.delete(Number(key));this.update(p.event,{status:'answered',answers:clean});if(!this.pending.size&&this.state==='waiting')this.state='running';p.respond(clean)}
  // the AI's to-do list, kept as one event that updates in place
  setPlan(items,explanation){if(this.planEvent)this.update(this.planEvent,{items,explanation});else this.planEvent=this.emit({type:'plan',items,explanation})}
- denyAll(){for(const [seq,p] of this.pending)try{p.question?(this.pending.delete(seq),this.update(p.event,{status:'cancelled'}),p.respond(null)):this.decide(seq,'decline')}catch{}}
+ denyAll(){for(const [seq,p] of this.pending)try{
+  if(p.engine||!p.question&&(p.verify||this.revoked))this.expire(seq,this.revoked?'access_changed':this.stopped?'stopped':'check_failed');
+  else if(!p.question)this.decide(seq,'decline');
+  else if(p.timer&&!this.revoked&&!this.thenId)this.deferQuestion(seq);
+  else{clearTimeout(p.timer);this.pending.delete(seq);this.update(p.event,{status:'cancelled'});p.respond(null)}
+ }catch{}}
 }
 
 const clip=s=>s.length>MAX_OUTPUT?'…'+s.slice(-MAX_OUTPUT):s;

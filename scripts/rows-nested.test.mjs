@@ -10,8 +10,7 @@ test('Schedules: a job row and a folder bar',()=>{const s=src('schedules.js');
  assert.doesNotMatch(s,/class="row sj-row"[^>]*tabindex="0"/);assert.match(s,/class="row-main" data-act="cron-open"/);
  assert.doesNotMatch(s,/class="sf-more"[^>]*role="button"/);assert.match(s,/<div class="sf-bar"><button class="sf-head"/);assert.match(s,/<button type="button" class="sf-more" data-act="sched-folder-menu"/);
  assert.doesNotMatch(s,/ACT\['cron-open'\]=\(a,e\)=>\{if\(e\.target\.closest\('[^']*button/,'the row-main button must not be skipped by the click handler')});
-test('n8n rows, channel tiles, bell items and Activity rows',()=>{
- assert.doesNotMatch(src('n8n-page.js'),/cn-row"[^>]*role="button"/);assert.match(src('n8n-page.js'),/class="row-main" data-act="n8n-panel"/);
+test('channel tiles, bell items and Activity rows',()=>{
  const p=src('pages.js');assert.doesNotMatch(p,/<button class="card tile" \$\{st\(i\)\} data-act="ch-open"/);assert.match(p,/class="row-main" data-act="ch-open"/);
  assert.doesNotMatch(src('people.js'),/class="add-another" role="button"/);
  assert.doesNotMatch(src('notices.js'),/class="ib-item [^>]*tabindex="0"/);assert.match(src('notices.js'),/class="row-main">\$\{esc\(x\.title\)\}/);

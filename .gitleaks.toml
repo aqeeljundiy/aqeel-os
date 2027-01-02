@@ -53,3 +53,20 @@ description = "Made-up run key in the exit guard leak table (kirim-guard-leaks.t
 condition = "AND"
 paths = ['''^scripts/kirim-guard-leaks\.test\.mjs$''']
 regexes = ['''^Zk3J[A-Za-z0-9_-]+$''']
+
+[[allowlists]]
+description = "Made-up keys in the Flows tests: a key must never reach the disk, a page or a log"
+condition = "AND"
+paths = ['''^scripts/flows-(web|accept-run)\.test\.mjs$''']
+regexes = ['''^sk-(very-secret|abcdefghijklmnop)-?1234567890$''']
+
+# targetRules: without it a scan of the whole folder skips these files completely (gitleaks 8.30.1 reads only the path there)
+[[allowlists]]
+description = "Made-up passwords, tokens and an empty key block that the tests of the Code redaction must recognise"
+targetRules = ["generic-api-key", "private-key"]
+condition = "AND"
+paths = ['''^code/(git-review|git-review-push|redact)\.test\.mjs$''', '''^scripts/code-binding\.test\.mjs$''']
+regexes = [
+  '''^(demoFixture12345|otherFixture56789|0123456789abcdefghij)$''',
+  '''^-{5}BEGIN OPENSSH PRIVATE KEY-{5}\\nEXAMPLE\\n-{5}END OPENSSH PRIVATE KEY-{5}(','-{5}BEGIN PRIVATE KEY-{5})?$''',
+]

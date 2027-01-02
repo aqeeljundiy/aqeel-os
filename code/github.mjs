@@ -1,3 +1,4 @@
+import {redact} from './redact.mjs';
 import {spawn} from 'node:child_process';
 import {access} from 'node:fs/promises';
 
@@ -9,11 +10,17 @@ export async function locate(name,findExecutable){
 
 // on the AI box agents' own users may write in a project, so the repo's own hooks and fsmonitor (run as this user) are off
 const HARDEN=['-c','core.fsmonitor=','-c','core.hooksPath=/dev/null'];
-export function tool(exe,args,{cwd,env,timeout=180000}={}){if(process.env.CBA_ONLINE&&/^git(\.exe)?$/i.test(String(exe).split(/[\\/]/).pop()))args=[...HARDEN,...args];return new Promise(resolve=>{
+export function tool(exe,args,{cwd,env,timeout=180000,onLine}={}){if(process.env.CBA_ONLINE&&/^git(\.exe)?$/i.test(String(exe).split(/[\\/]/).pop()))args=[...HARDEN,...args];return new Promise(resolve=>{
  let stdout='',stderr='',done=false;const child=spawn(exe,args,{cwd,env,windowsHide:true,shell:false});
- const finish=r=>{if(done)return;done=true;clearTimeout(timer);resolve(r)};
+ const finish=r=>{if(done)return;done=true;clearTimeout(timer);
+  if(/^(?:git|gh)(?:\.exe)?$/i.test(String(exe).split(/[\\/]/).pop())){
+   r.stderr=redact(r.stderr,{git:true});
+   if(r.code||['fetch','pull','merge','switch','push','commit'].includes(args[0])||args[0]==='pr'&&args[1]==='merge')r.stdout=redact(r.stdout,{git:true})}
+  resolve(r)};
  const timer=setTimeout(()=>{child.kill();finish({code:-1,stdout,stderr:stderr+'\nTimed out.'})},timeout);
- child.stdout.on('data',d=>{stdout=(stdout+d).slice(-200000)});child.stderr.on('data',d=>{stderr=(stderr+d).slice(-20000)});
+ let rest='';child.stdout.setEncoding('utf8').on('data',d=>{
+  if(!onLine){stdout=(stdout+d).slice(-200000);return}
+  const lines=(rest+d).split('\n');rest=lines.pop();for(const line of lines)onLine(line)});child.stderr.on('data',d=>{stderr=(stderr+d).slice(-20000)});
  child.on('error',e=>finish({code:-1,stdout,stderr:e.message}));child.on('close',code=>finish({code,stdout,stderr}));child.stdin.end();
 })}
 
@@ -37,6 +44,18 @@ export function parseStatus(text){
  if(status.branch==='(detached)')status.branch='detached';
  return status;
 }
+
+// Keep the branch and tip separate from the file stream. Count complete Git
+// records as they arrive, regardless of the diagnostic output limit.
+export async function projectStatus(git,cwd,env){
+ const options={cwd,env:{...env,GIT_OPTIONAL_LOCKS:'0'},timeout:20000};let headers='',changed=0,conflicts=0;
+ const onLine=line=>{if(line.startsWith('# branch.'))headers+=line+'\n';
+  else if(/^[12u?] /.test(line)){changed++;if(line[0]==='u')conflicts++}};
+ const [identity,s]=await Promise.all([tool(git,['symbolic-ref','--quiet','HEAD'],options),
+  tool(git,['status','--porcelain=v2','--branch','--untracked-files=all'],{...options,onLine})]);
+ const status=parseStatus(headers);
+ return {...status,branch:identity.code===0?identity.stdout.trim().replace(/^refs\/heads\//,''):status.branch,
+  head:/^# branch.oid ([a-f0-9]+)$/m.exec(headers)?.[1]||'',changed,conflicts,error:s.code?s.stderr.trim().slice(-200):null}}
 
 // accounts from `gh auth status`: [{user, active}]
 export function parseAccounts(text){const out=[];let cur=null;for(const line of String(text).split(/\r?\n/)){const m=line.match(/Logged in to github\.com (?:account|as) ([\w-]+)/);if(m){cur={user:m[1],active:false};out.push(cur);continue}if(cur&&/Active account:\s*true/.test(line))cur.active=true}if(out.length===1)out[0].active=true;return out}

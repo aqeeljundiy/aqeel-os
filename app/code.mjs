@@ -35,7 +35,7 @@ const UPDATE_REPO=repoSlug(process.env.AQ_REPO||DEFAULT_REPO);
 export {sourceFiles};
 export function createCode({DATA,SRC,PUBLIC_URL,ROOT}){
  const FILE=path.join(DATA,'code-devices.json');let db=null;
- const load=async()=>{if(db)return db;db=await readStore(FILE);db.devices||={};return db};
+ const load=async()=>{if(db)return db;const data=await readStore(FILE);db??=data;db.devices||={};return db};
  // one write at a time with its own temp name: two quick saves shared one .tmp and the second rename failed (ENOENT, 25 Oct)
  let saving=Promise.resolve();const save=()=>saving=saving.catch(()=>{}).then(async()=>{await mkdir(DATA,{recursive:true});await writeStore(FILE,JSON.stringify(db,null,1),{mode:0o600})});
  const hash=t=>createHash('sha256').update(String(t)).digest('hex');
@@ -43,14 +43,15 @@ export function createCode({DATA,SRC,PUBLIC_URL,ROOT}){
  async function pair(user,name,{box=false}={}){await load();const token='aqc_'+randomBytes(24).toString('base64url');db.devices[hash(token)]={user,name:String(name||'Computer').slice(0,60),created:Date.now(),last:0,...(box?{box:true}:{})};await save();return token}
  // the box's own copy is known by this flag (set only by aqeelOS itself when it pairs it), never by the device's name
  async function markBox(token){await load();const d=db.devices[hash(token||'')];if(d&&!d.box){d.box=true;await save()}}
- async function who(token){await load();const h=hash(token||''),d=db.devices[h];if(!d)return null;if(Date.now()-d.last>60000){d.last=Date.now();save().catch(()=>{})}return {...d,key:h.slice(0,16)}}
+ async function who(token,protocol){await load();const h=hash(token||''),d=db.devices[h];if(!d)return null;if(Date.now()-d.last>60000||protocol!==undefined&&protocol!==d.protocol){
+  d.last=Date.now();if(protocol!==undefined)d.protocol=protocol;save().catch(()=>{})}return {...d,key:h.slice(0,16)}}
  /* Every paired Code app (a person's computer, or the box's own copy) asks here for work about every 25 s: the guarded
     browser jobs agents send to a person's own computer (computer_browser). Code is one-way (25 Oct 2026): agents never
     change Code projects, so no project work comes this way any more; a Code run asks agents instead (/ui/code/ask). */
  const live=new Map(),jobs=new Map();let seq=0;
  function poll(dev){const k=dev.key,cur=live.get(k);if(cur?.wake)cur.wake(null);
   const e={user:dev.user,name:dev.name,box:!!dev.box,seen:Date.now(),queue:cur?.queue||[]};live.set(k,e);
-  if(e.queue.length)return Promise.resolve(e.queue.shift());
+  while(e.queue.length){const job=e.queue.shift();if(wanted(job))return Promise.resolve(job)}
   return new Promise(r=>{const t=setTimeout(()=>{e.wake=null;r(null)},25000);e.wake=j=>{clearTimeout(t);e.wake=null;r(j)}})}
  /* Its long-poll dropped without an answer: the app was closed or the internet went. It asks again within seconds when
     it is still there, so after a few it counts as off (on()), instead of after the 75 s without a sign of life. */
@@ -58,14 +59,38 @@ export function createCode({DATA,SRC,PUBLIC_URL,ROOT}){
  function left(dev){const e=live.get(dev.key);if(!e?.wake)return;e.left=Date.now();e.wake(null)}
  const on=key=>{const e=live.get(key);return Boolean(e&&Date.now()-e.seen<75e3&&!(e.left&&Date.now()-e.left>LEFT))};
  // a job handed to a long-poll whose connection had already dropped goes back to the front (or to the poll waiting now)
- function requeue(dev,job){const e=live.get(dev.key);if(!e||!job||!jobs.has(job.id)&&!pushed.get(job.id)?.())return;if(e.wake)e.wake(job);else e.queue.unshift(job)}
+ function requeue(dev,job){const e=live.get(dev.key);if(!e||!job||!wanted(job))return;if(e.wake)e.wake(job);else e.queue.unshift(job)}
  /* A job for one computer's Code by its key, from another module (the code bridge, app/code-bridge.mjs, 25 Oct 2026):
     handed to its long-poll at once, or queued for the next one; alive() says whether it is still wanted, so a job given to
     a poll whose connection had dropped goes back only while its caller still waits. seen() is when it last asked. */
  const pushed=new Map();
- function push(key,job,alive){const e=live.get(key);if(!e)return false;pushed.set(job.id,alive);if(pushed.size>500)for(const [k,f] of pushed)if(!f())pushed.delete(k);if(e.wake)e.wake(job);else e.queue.push(job);return true}
+ function wanted(job){
+  const j=jobs.get(job.id);
+  if(j){if(!j.closed&&j.active())return true;
+   // A type followed by Enter can be half done. Wait briefly for that fact,
+   // never for page text or another action, after the first approved step.
+   if(j.typing){
+    j.closed??=setTimeout(()=>{jobs.delete(j.id);j.resolve({state:'failed',text:'Access changed. Check whether the text was entered.'})},1000);
+    return false}
+   jobs.delete(j.id);j.resolve({state:'failed',text:'The chat ended or access changed.'});return false}
+  if(job.kind==='sync')return true;
+  return !!pushed.get(job.id)?.alive()}
+ function isWanted(dev,id){
+  const j=jobs.get(id)??pushed.get(id);
+  if(j?.dev!==dev.key||!wanted({id}))return false;
+  if(j.job?.action==='type'&&j.job.submit)j.typing=true;
+  return true}
+ function prune(){
+  for(const j of jobs.values())wanted(j.job);
+  for(const e of live.values())e.queue=e.queue.filter(wanted);
+  for(const [id,{alive}] of pushed)if(!alive())pushed.delete(id)}
+
+ function push(key,job,alive){const e=live.get(key);if(!e)return false;pushed.set(job.id,{dev:key,alive});if(pushed.size>500)for(const [k,f] of pushed)if(!f.alive())pushed.delete(k);if(e.wake)e.wake(job);else e.queue.push(job);return true}
  const seen=key=>live.get(key)?.seen||0;
- function done(dev,id,out){const j=jobs.get(String(id));if(!j||j.dev!==dev.key)return false;jobs.delete(j.id);j.resolve(out||{});return true}
+ function done(dev,id,out){const j=jobs.get(String(id));if(!j||j.dev!==dev.key)return false;
+  if(j.typing&&out?.typed)out={state:'failed',typed:true,text:'Typed. Submit was not confirmed.'};
+  else if(!wanted(j.job))return false;
+  clearTimeout(j.closed);jobs.delete(j.id);j.resolve(out||{});return true}
 
  async function devices(user){await load();return Object.entries(db.devices).filter(([,d])=>d.user===user).map(([h,d])=>({id:h.slice(0,12),...d}))}
  // the same with the key the live list and the copies (code-work.mjs) go by; allKeys: every paired computer's
@@ -73,9 +98,10 @@ export function createCode({DATA,SRC,PUBLIC_URL,ROOT}){
  const allKeys=async()=>{await load();return Object.keys(db.devices).map(h=>h.slice(0,16))};
  // the id is the 12 characters devices() shows: an empty or short one used to match (and remove) every computer of theirs;
  // a removed computer also leaves the live list at once (its key is the hash's first 16), so agents stop sending it browser jobs
- async function unpair(user,id){id=String(id||'');if(!/^[0-9a-f]{12,64}$/.test(id))return 0;await load();let n=0;
-  for(const [h,d] of Object.entries(db.devices))if(d.user===user&&h.startsWith(id)){delete db.devices[h];n++;const e=live.get(h.slice(0,16));if(e?.user===user){e.wake?.(null);live.delete(h.slice(0,16))}}
-  if(n){await save();await work.clean().catch(()=>{})}return n}
+ let removed;
+ async function unpair(user,id){id=String(id||'');if(!/^[0-9a-f]{12,64}$/.test(id))return 0;await load();const gone=[];
+  for(const [h,d] of Object.entries(db.devices))if(d.user===user&&h.startsWith(id)){delete db.devices[h];gone.push(h.slice(0,16));const e=live.get(h.slice(0,16));if(e?.user===user){e.wake?.(null);live.delete(h.slice(0,16))}}
+  if(gone.length){removed?.();for(const k of gone)await work.retire(user,k);await save();await work.clean().catch(()=>{})}return gone.length}
  // the version is the commit the box's copy of the source is at (it changes with every pull)
  const version=async()=>{const v=(await readFile(path.join(SRC,'VERSION'),'utf8').catch(()=>'')).trim();if(v)return v.slice(0,12);try{const head=(await readFile(path.join(SRC,'.git','HEAD'),'utf8')).trim();if(!head.startsWith('ref:'))return head.slice(0,12);const ref=head.slice(4).trim();
    const sha=await readFile(path.join(SRC,'.git',ref),'utf8').catch(async()=>((await readFile(path.join(SRC,'.git','packed-refs'),'utf8')).split('\n').find(l=>l.endsWith(' '+ref))||'').split(' ')[0]);return String(sha).trim().slice(0,12)||'0'}catch{return '0'}};
@@ -93,10 +119,10 @@ export function createCode({DATA,SRC,PUBLIC_URL,ROOT}){
  async function usedToday(uid){await uload();return ub.u[uid]||0}
  async function addUsage(uid,tokens){await uload();ub.u[uid]=(ub.u[uid]||0)+Math.max(0,Number(tokens)||0);await writeStore(UFILE,JSON.stringify(ub)).catch(()=>{})}
  // the guarded browser on a person's own computer: the most recently connected computer of these people (never the AI box's copy)
- function computerOf(uids){let best=null;for(const [k,e] of live)if(uids.includes(e.user)&&Date.now()-e.seen<120000&&!e.box&&!/AI box/.test(e.name||'')&&(!best||e.seen>best[1].seen))best=[k,e];return best?{key:best[0],name:best[1].name}:null}
- function browse(uids,payload,ms=150000){const c=computerOf(uids);if(!c)return Promise.reject(Error('No computer of yours has aqeelOS Code running right now.'));const e=live.get(c.key);
-  const j={id:String(++seq)+'-'+Date.now().toString(36),dev:c.key,job:null};j.job={id:j.id,kind:'browser',...payload};
-  const result=new Promise(res=>{j.resolve=res;setTimeout(()=>{if(jobs.has(j.id)){jobs.delete(j.id);res({state:'failed',text:'The computer did not answer in time.'})}},ms)});jobs.set(j.id,j);if(e.wake)e.wake(j.job);else e.queue.push(j.job);return result}
+ function computerOf(uids,device){let best=null;for(const [k,e] of live)if((!device||k===device)&&uids.includes(e.user)&&Date.now()-e.seen<120000&&!e.box&&!/AI box/.test(e.name||'')&&(!best||e.seen>best[1].seen))best=[k,e];return best?{key:best[0],name:best[1].name}:null}
+ function browse(uids,payload,ms=150000,device,active=()=>true){const c=computerOf(uids,device);if(!c)return Promise.reject(Error('No computer of yours has aqeelOS Code running right now.'));const e=live.get(c.key);
+  const j={id:String(++seq)+'-'+Date.now().toString(36),dev:c.key,active:()=>live.has(c.key)&&active(),job:null};j.job={id:j.id,kind:'browser',...payload,verify:true};
+  const result=new Promise(res=>{const t=setTimeout(()=>{if(jobs.has(j.id)){jobs.delete(j.id);res({state:'failed',text:'The computer did not answer in time.'})}},ms);t.unref?.();j.resolve=r=>{clearTimeout(t);res(r)}});jobs.set(j.id,j);if(!wanted(j.job))return result;if(e.wake)e.wake(j.job);else e.queue.push(j.job);return result}
  // every Code run, reported by the app after it finishes: who started it, for which agent, in which project, and its tokens
  const RUNS=path.join(DATA,'code-runs.jsonl');
  async function addRun(dev,r){const line={time:Date.now(),user:dev.user,device:dev.name,agent:/^[a-z0-9][a-z0-9_-]{0,63}(--[a-z0-9_-]{1,64})?$/.test(String(r.agent||''))?String(r.agent):'',project:String(r.projectName||r.projectId||'').slice(0,80),provider:String(r.provider||'').slice(0,80),model:String(r.model||'').slice(0,120),input:Math.max(0,+r.input||0),output:Math.max(0,+r.output||0),cache:Math.max(0,+r.cachedInput||0),state:String(r.state||'').slice(0,40)};
@@ -110,4 +136,6 @@ export function createCode({DATA,SRC,PUBLIC_URL,ROOT}){
  async function allDevices(){await load();return Object.entries(db.devices).map(([h,d])=>({id:h.slice(0,12),name:d.name,user:d.user,last:d.last,report:d.report||null}))}
  // the projects and chats of people's computers, from any browser (28 Dec 2026)
  const work=createCodeWork({DATA,code:{own,allKeys,seen,push,on}});
- return {work,report,allDevices,addRun,runs,computerOf,browse,push,seen,left,usedToday,addUsage,pair,markBox,who,devices,unpair,version,update,download,poll,requeue,done}}
+ const paired=dev=>Object.entries(db.devices).some(([h,d])=>h.slice(0,16)===dev.key&&d.user===dev.user);
+ async function installId(){await load();if(!db.installId){db.installId=randomBytes(24).toString('hex');await save()}return db.installId}
+ return {prune,wanted,isWanted,installId,onUnpair:fn=>{removed=fn},paired,work,report,allDevices,addRun,runs,computerOf,browse,push,seen,left,usedToday,addUsage,pair,markBox,who,devices,unpair,version,update,download,poll,requeue,done}}

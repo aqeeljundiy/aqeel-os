@@ -40,12 +40,12 @@ export async function startApp({seed=async()=>{},engine=()=>undefined,agents=['a
   const ans=own!==undefined?own:u.pathname==='/api/status'&&req.method==='GET'?{gateway_running:true,gateway_state:'running',active_agents:1,gateway_pid:4242,hermes_home:hh,gateway_platforms:{},gateway_shared_with:names,profiles:names.map(name=>({name}))}
    :u.pathname==='/api/profiles'&&req.method==='GET'?{profiles:names.map(name=>({name}))}:u.pathname.endsWith('/api/sessions')&&req.method==='POST'?{id:'s-'+randomBytes(4).toString('hex')}:{ok:true,jobs:[],profiles:[],sessions:[]};
   res.writeHead(ans?.__status||200,{'content-type':'application/json'});res.end(JSON.stringify(ans))})};
- for(const k of ['dash','gate','hooks','wa','n8n'])servers.push(stubs[k]=await listen(stub(k)));
+ for(const k of ['dash','gate','hooks','wa'])servers.push(stubs[k]=await listen(stub(k)));
  const url=k=>'http://127.0.0.1:'+stubs[k].address().port;
  await seed({data,hh,home,tmp});
  const port=await freePort(),base='http://127.0.0.1:'+port;let log='';
  const app=spawn(process.execPath,['--import',pathToFileURL(preload).href,path.join(ROOT,'app','server.mjs')],{cwd:home,stdio:['ignore','pipe','pipe'],env:{UI_SIGNIN_FREE_TRIES:'1000000',PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,HOME:home,USERPROFILE:home,TMPDIR:tmp,TEMP:tmp,TMP:tmp,
-  HERMES_HOME:hh,UI_DATA_DIR:data,UI_PORT:String(port),UI_HOST:'127.0.0.1',UI_INSECURE_COOKIE:'1',AQEELOS_LIVE:'0',HERMES_DASH:url('dash'),HERMES_API:url('gate'),HERMES_WEBHOOKS:url('hooks'),HERMES_WA_CLOUD:url('wa'),N8N_URL:url('n8n'),
+  HERMES_HOME:hh,UI_DATA_DIR:data,UI_PORT:String(port),UI_HOST:'127.0.0.1',UI_INSECURE_COOKIE:'1',AQEELOS_LIVE:'0',HERMES_DASH:url('dash'),HERMES_API:url('gate'),HERMES_WEBHOOKS:url('hooks'),HERMES_WA_CLOUD:url('wa'),
   API_SERVER_KEY:'k',HERMES_DASHBOARD_SESSION_TOKEN:'engine-token',HERMES_BIN:path.join(tmp,'no-engine'),UI_SECRET:'rig-'+randomBytes(8).toString('hex'),PUBLIC_URL:'https://aqeelos.example',...env}});
  app.stdout.on('data',d=>log+=d);app.stderr.on('data',d=>log+=d);
  const stop=async()=>{app.kill('SIGKILL');for(const s of servers)s.close();await new Promise(r=>setTimeout(r,200));await rm(tmp,{recursive:true,force:true}).catch(()=>{})};

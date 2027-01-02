@@ -1,6 +1,6 @@
 // aqeelOS v3, round 3 audit (21 Dec 2026), Automations and System pages: one date format for schedule runs, Save Rules
-// with a save icon, task runs shown at their end time, a task board that opens on the columns that need you, n8n account
-// words, true webhook headings with the full address, a plain Runs itself hint, Usage reuse from the shown numbers and
+// with a save icon, task runs shown at their end time, a task board that opens on the columns that need you,
+// true webhook headings with the full address, a plain Runs itself hint, Usage reuse from the shown numbers and
 // balanced columns, Run rules balanced, Settings on a phone, friendly log words, an Expired key tag and People chevrons.
 // Each test reads the page sources, the way v3-pages.test.mjs does.
 import { test } from 'node:test';
@@ -40,12 +40,6 @@ test('the task board opens with the columns that need you in full view', () => {
   assert.match(k, /const ORDER = \['blocked', 'review', /);
   assert.match(k, /bd\.scrollLeft = sx \?\? 0;/);
   assert.match(css, /@media \(min-width: 640px\) and \(max-width: 1023px\) \{ \.au-board \{ grid-auto-columns: minmax\(200px, 1fr\); \} \}/, 'tablet columns are not narrower');
-});
-
-test('n8n says "n8n account", never owner', () => {
-  const n = src('n8n.js');
-  assert.match(n, /n8n account email/); assert.match(n, /n8n account password/);
-  assert.doesNotMatch(n, /Owner email|Owner password|has no owner yet|'Owner'/);
 });
 
 test('webhooks: the heading follows Direct webhooks, and the sheet shows the full address', () => {

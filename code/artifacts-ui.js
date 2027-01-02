@@ -1,6 +1,7 @@
 // Artifacts tab: everything the AI makes besides the app itself (decks, documents, designs, reports, dashboards, media).
 // One output open at a time, with a switcher, its versions, downloads and full screen; it refreshes live while the AI writes.
 import {openMenu,confirmDialog,promptDialog} from './ui-kit.js';
+import {editorFile,fileRevision,createFile} from './file-tree.js';
 import {createDocView} from './doc-ui.js';
 import {slideBlock,paintSlides,chartSvg,dsStyle} from './deck-render.js';
 import {toHtml} from './md-lite.mjs';
@@ -19,6 +20,9 @@ const DOWNLOADS={deck:[['copy-text','Copy the text','Every slide as plain text, 
 const ago=t=>{const s=(Date.now()-t)/1000;return s<60?'just now':s<3600?Math.round(s/60)+' min ago':s<86400?Math.round(s/3600)+' h ago':new Date(t).toLocaleDateString()};
 
 export function createArtifactsUI(ctx){
+ const file=async(path,optional=false)=>{const id=ctx.projectId(),data=optional&&await fileRevision(ctx.api,id,path)===null?{revision:null}:await ctx.api('/file?'+new URLSearchParams({projectId:id,path}));return editorFile(ctx.api,id,path,data)};
+ const save=async(base,text)=>{if(!base||base.projectId!==ctx.projectId())throw Error('Open this file again first.');try{await base.save(text)}catch(e){await base.compare(e);throw e}};
+ let canvasFile;
  const root=ctx.container();let wasRunning=false,lastVersion=null,outputs=[],open=null,lastMtime=0,timer=null,deckView=null,docView=null,frames=[],designSystems=[],forProject=null,pendingOpen=null,unseen=new Set();
  const bar=el('div','art-bar'),body=el('div','art-body'),empty=el('div','art-empty');root.replaceChildren(bar,body,empty);
  const sw=el('button','art-switch');sw.type='button';sw.setAttribute('aria-haspopup','menu');
@@ -34,8 +38,12 @@ export function createArtifactsUI(ctx){
  splitB.addEventListener('click',()=>{const on=!body.classList.contains('art-split');body.classList.toggle('art-split',on);splitB.setAttribute('aria-pressed',String(on));splitB.classList.toggle('on',on);body.querySelector('.art-app')?.remove();
   if(on){const f=el('iframe','art-app');f.title='The built app';f.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms');f.src=ctx.preview()+'/preview/'+ctx.projectId()+'/index.html?v='+Date.now();const lab=el('div','art-split-labels');lab.append(el('span','','Design'),el('span','','Built app'));body.append(f,lab)}else body.querySelector('.art-split-labels')?.remove()});
  chartsB.addEventListener('click',()=>{if(!open)return;if(frames[0])post({cba:'chart-pick',on:true});else chartsView(open)});
- dataB.addEventListener('click',()=>open&&openDataView({body,o:open,api:(r,b)=>ctx.api(r,b),projectId:()=>ctx.projectId(),notify:t=>ctx.notify(t),save:(p,t)=>ctx.save(p,t),reload:()=>{skipReload=false;if(frames[0])frames[0].src=frames[0].src},
-  upload:async(file,p)=>{const data=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(file)});const r=await ctx.api('/output/data',{projectId:ctx.projectId(),slug:open.slug,path:p,name:file.name,data});return parseCsv(r.csv)}}));
+ dataB.addEventListener('click',()=>{if(!open)return;const id=ctx.projectId(),o=open,files=new Map();
+  return openDataView({body,o,api:async route=>{const r=await ctx.api(route);if(route.startsWith('/file?')){const path=new URLSearchParams(route.split('?')[1]).get('path');files.set(path,editorFile(ctx.api,id,path,r))}return r},
+   projectId:()=>id,notify:t=>ctx.notify(t),save:(p,t)=>save(files.get(p),t),reload:()=>{skipReload=false;if(frames[0])frames[0].src=frames[0].src},
+   upload:async(file,p)=>{const base=files.get(p),expected=await base.expected(),data=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(file)});
+    try{const r=await ctx.api('/output/data',{projectId:id,slug:o.slug,path:p,expected,name:file.name,data});
+     if(p.endsWith('.json'))dataB.click();else files.set(p,editorFile(ctx.api,id,p,{content:r.csv}));return parseCsv(r.csv)}catch(e){await base.compare(e);throw e}}})});
  const media=tool('media','Media library','icon');const shareBtn=tool('share','Share','icon');shareBtn.addEventListener('click',()=>open&&shareDialog(open));
  const slidesBtn=tool('build','Make slides from this','hide-label');slidesBtn.addEventListener('click',()=>open&&ctx.makeSlides(open));
  // tools that fold into More on narrow panels (CSS decides when; the menu lists the ones currently folded)
@@ -44,9 +52,9 @@ export function createArtifactsUI(ctx){
  bar.append(sw,ver,el('span','art-grow'),canvas,slidesBtn,media,dsBtn,changes,shareBtn,dl,openTab,full,moreB);
  let svgWanted=null,zoom=1,frameList=[],pageWidth=0,pageHeight=0,picking=false,skipReload=false;
  const post=m=>frames[0]?.contentWindow?.postMessage(m,'*');
- async function uploadAsset(file,folder='images'){const o=open;const data=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(file)});const name=folder+'/'+Date.now().toString(36)+'-'+file.name.toLowerCase().replace(/[^a-z0-9.]+/g,'-').slice(-40);await ctx.api('/asset',{projectId:ctx.projectId(),path:'outputs/'+o.slug+'/'+name,data});return name}
- const cv=createCanvasEditor({body,post:m=>post(m),win:()=>frames[0]?.contentWindow,path:()=>open?.path,notify:t=>ctx.notify(t),ask:t=>ctx.ask(t),title:()=>(open?.title||'the design')+' ('+(open?.path||'')+')',
-  save:(h,p)=>{if(!p)return Promise.resolve();skipReload=open?.path===p;return ctx.save(p,h)},
+ async function uploadAsset(file,folder='images'){const o=open,id=ctx.projectId();const data=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(file)});const name=folder+'/'+Date.now().toString(36)+'-'+file.name.toLowerCase().replace(/[^a-z0-9.]+/g,'-').slice(-40);await createFile(ctx.api,id,'outputs/'+o.slug+'/'+name,{data});return name}
+ const cv=createCanvasEditor({body,post:m=>post(m),win:()=>frames[0]?.contentWindow,path:()=>canvasFile,notify:t=>ctx.notify(t),ask:t=>ctx.ask(t),title:()=>(open?.title||'the design')+' ('+(open?.path||'')+')',
+  save:(h,p)=>{if(!p)return Promise.resolve();skipReload=open?.path===p.path;return save(p,h)},
   upload:async f=>{const name=await uploadAsset(f);return '../'.repeat((open.entry.match(/\//g)||[]).length)+name}});
  const setZoom=z=>{zoom=Math.max(.1,Math.min(2,Math.round(z*100)/100));zl.textContent=Math.round(zoom*100)+'%';post({cba:'zoom',value:zoom})};
  let needFit=false;new ResizeObserver(()=>{if(body.clientWidth>=80&&(needFit||!pageWidth)&&frames[0]){needFit=false;post({cba:'frames'})}}).observe(body);
@@ -83,12 +91,12 @@ export function createArtifactsUI(ctx){
  ver.addEventListener('click',()=>{const o=open;const who=v=>/^(Claude|GPT|Gemini)/.exec(v.label)?.[1]||(/^Restore/.test(v.label)?'Restored':'You');const n=i=>o.versions.length-i;
   openMenu(ver,[...o.versions.map((v,i)=>({label:'Version '+n(i)+(i===0?' · now':''),hint:who(v)+' · '+ago(v.time),disabled:i===0,action:async()=>{
    if(!await confirmDialog({title:'Go back to version '+(o.versions.length-i)+'?',message:'The project goes back to how it was after this change. Later changes stay in Changes, so you can undo this.',confirm:'Go back'}))return;
-   try{for(const v of o.versions.slice(0,i))await ctx.restore(v.id);ctx.notify('Back to version '+(o.versions.length-i)+'.');await refresh(true)}catch(e){ctx.notify(e.message)}}})),...(o.versions.length>1?['separator',...o.versions.slice(1,8).map((v,j)=>({label:'Compare version '+n(j+1)+' with now',hint:who(v)+' · '+ago(v.time),action:()=>compare(o,o.versions[j],n(j+1))}))]:[])],{anchor:ver,label:'Versions'})});
+   try{await ctx.restore(v.id,o.slug);ctx.notify('Back to version '+(o.versions.length-i)+'.');await refresh(true)}catch(e){ctx.notify(e.message)}}})),...(o.versions.length>1?['separator',...o.versions.slice(1,8).map((v,j)=>({label:'Compare version '+n(j+1)+' with now',hint:who(v)+' · '+ago(v.time),action:()=>compare(o,o.versions[j],n(j+1))}))]:[])],{anchor:ver,label:'Versions'})});
  async function mediaView(){const q='projectId='+encodeURIComponent(ctx.projectId());const shell=el('div','art-compare art-library');const head=el('div','art-compare-head');const up=el('button','primary','Upload');up.type='button';const x=el('button','','Close');x.type='button';x.onclick=()=>shell.remove();
   const tools=el('div','art-lib-tools');tools.append(up,x);head.append(el('strong','','Media library'),el('span','art-lib-note','Images in this project. Use their paths in decks, documents and pages.'),tools);const grid=el('div','art-gallery');shell.append(head,grid);root.append(shell);x.focus()
   const pickFile=el('input');pickFile.type='file';pickFile.multiple=true;pickFile.accept='image/png,image/jpeg,image/webp,image/gif';up.onclick=()=>pickFile.click();
   const toBase64=blob=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(blob)});
-  const saveAs=async(path,blob)=>{await ctx.api('/asset',{projectId:ctx.projectId(),path,data:await toBase64(blob)});ctx.notify('Saved '+path+'.');paint()};
+  const saveAs=async(path,blob)=>{await createFile(ctx.api,ctx.projectId(),path,{data:await toBase64(blob)});ctx.notify('Saved '+path+'.');paint()};
   pickFile.onchange=async()=>{for(const f of pickFile.files){if(f.size>8e6){ctx.notify(f.name+' is larger than 8 MB.');continue}try{await saveAs('media/'+f.name.toLowerCase().replace(/[^a-z0-9.]+/g,'-'),f)}catch(e){ctx.notify(e.message)}}pickFile.value=''};
   // crop to a common shape (centred) or upscale 2×, saved as a new file next to the original
   const ready=img=>img.complete&&img.naturalWidth?Promise.resolve(img):new Promise((res,rej)=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>res(i);i.onerror=()=>rej(Error('The image could not be loaded.'));i.src=img.src});
@@ -106,10 +114,16 @@ export function createArtifactsUI(ctx){
     more.onclick=()=>openMenu(more,[{label:'Copy path',action:async()=>{try{await navigator.clipboard.writeText(n);ctx.notify('Copied '+n+'.')}catch{ctx.notify('Copy failed.')}}},{label:'Use in my message',action:()=>ctx.ask('Use the image '+n+' ')},'separator',{label:'Crop to square',action:()=>edit(n,img,'square')},{label:'Crop to portrait (4:5)',action:()=>edit(n,img,'portrait')},{label:'Crop to wide (16:9)',action:()=>edit(n,img,'wide')},{label:'Upscale 2×',action:()=>edit(n,img,'upscale')},{label:'Remove a plain background',hint:'In the app',action:()=>noBg(n,img)},{label:'Remove the background with AI…',action:()=>ctx.ask('Remove the background of '+n+' (use a connected image tool if one is available) and save it as a new PNG next to it.')},{label:'Make variations…',action:()=>ctx.send('Make three variations of the image '+n+' with a connected image tool (keep its subject, try different angles, light or backgrounds), save them next to it with -v1, -v2, -v3 in the names, and show them to me. If no image tool is connected, say so and suggest which tool to connect.')}],{anchor:more,label:'Image actions'});
     fig.append(img,cap,more);grid.append(fig)}}
   paint()}
- async function rename(slug){const o=outputs.find(x=>x.slug===slug);if(!o)return;const name=await promptDialog({title:'Rename',confirm:'Rename',input:{label:'Name',value:o.title,max:80}});if(!name||name===o.title)return;const path='outputs/'+slug+'/output.json';let meta={};try{meta=JSON.parse((await ctx.api('/file?projectId='+encodeURIComponent(ctx.projectId())+'&path='+encodeURIComponent(path))).content)}catch{}
-  try{await ctx.save(path,JSON.stringify({kind:o.kind,entry:o.entry,...meta,title:name},null,2));await refresh(true);ctx.listChanged?.()}catch(e){ctx.notify(e.message)}}
- async function remove(slug){const o=outputs.find(x=>x.slug===slug);if(!o)return;if(!await confirmDialog({title:'Delete '+o.title+'?',message:'Its files are removed from the project. Text files (the deck, document or page) can be brought back from Changes; images inside it cannot. Share links you made stay until you remove them.',confirm:'Delete',danger:true}))return;
-  try{await ctx.api('/output/delete',{projectId:ctx.projectId(),slug});if(open?.slug===slug){open=null;deckView=docView=null;body.replaceChildren()}ctx.notify('Deleted '+o.title+'.');await refresh(true)}catch(e){ctx.notify(e.message)}}
+ async function rename(slug){const o=outputs.find(x=>x.slug===slug);if(!o)return;let name=o.title;
+  try{for(;;){const base=await file('outputs/'+slug+'/output.json',true),meta=JSON.parse(base.content??'{}');
+   name=await promptDialog({title:'Rename',confirm:'Rename',input:{label:'Name',value:name,max:80}});if(!name||name===(meta.title||o.title))return;
+   try{await save(base,JSON.stringify({kind:o.kind,entry:o.entry,...meta,title:name},null,2));break}catch(e){if(!/changed/i.test(e.message))throw e}}
+   await refresh(true);ctx.listChanged?.()}catch(e){ctx.notify(e.message)}}
+ async function remove(slug){const o=outputs.find(x=>x.slug===slug),projectId=ctx.projectId();if(!o)return;
+  try{const {paths,token}=await ctx.api('/files?'+new URLSearchParams({projectId,output:slug}));
+   if(!token||!Array.isArray(paths))throw Error('Update Code on the project computer before deleting.');
+   if(!await confirmDialog({title:'Delete '+o.title+'?',message:'A copy stays in Versions. Shared links stay open. Files to delete: '+paths.join(', '),confirm:'Delete',danger:true}))return;
+   await ctx.api('/output/delete',{projectId,slug,token});if(open?.slug===slug){open=null;deckView=docView=null;body.replaceChildren()}await refresh(true)}catch(e){ctx.notify(e.message)}}
  // a chart as a PNG file, drawn from its data with the design system's colours
  function chartPng(c){const art=el('div','art-chart-art');art.style.cssText=dsStyle(ds())+';position:fixed;left:-9999px;top:0;width:800px';art.innerHTML=chartSvg(c);document.body.append(art);const svg=art.querySelector('svg');if(!svg){art.remove();return}const clone=svg.cloneNode(true),cs=getComputedStyle(art);
   clone.querySelectorAll('[fill^="var("],[stroke^="var("]').forEach(n=>{for(const a of ['fill','stroke']){const v=n.getAttribute(a);if(v?.startsWith('var('))n.setAttribute(a,cs.getPropertyValue(v.slice(4,-1)).trim()||'#0158cb')}});clone.querySelectorAll('text').forEach(n=>n.setAttribute('fill','#646875'));art.remove();
@@ -119,11 +133,11 @@ export function createArtifactsUI(ctx){
   const fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')+'.'+Math.floor((t%1)*10);const show=()=>{if(Number(a.value)>Number(b.value)-0.3)a.value=String(Math.max(0,Number(b.value)-0.3));label.textContent=fmt(Number(a.value))+' – '+fmt(Number(b.value))+' · '+(Number(b.value)-Number(a.value)).toFixed(1)+' s'};
   const init=()=>{a.max=b.max=String(v.duration);a.value='0';b.value=String(v.duration);show()};v.onloadedmetadata=()=>{if(Number.isFinite(v.duration))return init();v.currentTime=1e7;v.ontimeupdate=()=>{if(!Number.isFinite(v.duration))return;v.ontimeupdate=null;v.currentTime=0;init()}};a.oninput=()=>{show();v.currentTime=Number(a.value)};b.oninput=()=>{show();v.currentTime=Number(b.value)};
   const la=el('label','','Start');la.append(a);const lb=el('label','','End');lb.append(b);d.append(el('h2','','Trim '+f.split('/').pop()),v,la,lb,label,row);document.body.append(d);d.showModal();const close=()=>{v.pause();d.close();setTimeout(()=>d.remove(),180)};cancel.onclick=close;
-  ok.onclick=async()=>{const s=Number(a.value),e=Number(b.value);if(!(e>s))return;if(!v.captureStream||!window.MediaRecorder)return ctx.notify('This browser cannot record video here.');ok.disabled=true;ok.textContent='Recording the cut…';
+  ok.onclick=async()=>{const id=ctx.projectId(),s=Number(a.value),e=Number(b.value);if(!(e>s))return;if(!v.captureStream||!window.MediaRecorder)return ctx.notify('This browser cannot record video here.');ok.disabled=true;ok.textContent='Recording the cut…';
    try{v.currentTime=s;await new Promise(r=>v.onseeked=r);const rec=new MediaRecorder(v.captureStream(),{mimeType:MediaRecorder.isTypeSupported('video/webm;codecs=vp9')?'video/webm;codecs=vp9':'video/webm'}),parts=[];rec.ondataavailable=ev=>ev.data.size&&parts.push(ev.data);
     const done=new Promise(r=>rec.onstop=r);rec.start(250);v.muted=false;await v.play();await new Promise((r,j)=>{let last=-1,still=0;const t=setInterval(()=>{if(v.currentTime>=e||v.ended){clearInterval(t);v.pause();r();return}if(v.currentTime===last&&++still>60){clearInterval(t);v.pause();j(Error('The video stopped playing. Keep this window open while the cut records.'))}if(v.currentTime!==last)still=0;last=v.currentTime},50)});rec.stop();await done;const blob=new Blob(parts,{type:'video/webm'});if(blob.size>9e6)throw Error('The cut is larger than 9 MB. Pick a shorter part.');
-    const name=f.replace(/(\.[a-z0-9]+)$/i,'')+'-cut.webm',data=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(blob)});await ctx.api('/asset',{projectId:ctx.projectId(),path:'outputs/'+o.slug+'/'+name,data});
-    const mp='outputs/'+o.slug+'/output.json';const meta=JSON.parse((await ctx.api('/file?projectId='+encodeURIComponent(ctx.projectId())+'&path='+encodeURIComponent(mp))).content);meta.files=[...new Set([...(meta.files||[]),name])];await ctx.save(mp,JSON.stringify(meta,null,2));ctx.notify('Saved '+name+'.');close();void refresh(true)}catch(err){ctx.notify(err.message);ok.disabled=false;ok.textContent='Save the cut'}}}
+    const name=f.replace(/(\.[a-z0-9]+)$/i,'')+'-cut.webm',data=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(blob)});await createFile(ctx.api,id,'outputs/'+o.slug+'/'+name,{data});
+    const base=await file('outputs/'+o.slug+'/output.json'),meta=JSON.parse(base.content);meta.files=[...new Set([...(meta.files||[]),name])];await save(base,JSON.stringify(meta,null,2));ctx.notify('Saved '+name+'.');close();void refresh(true)}catch(err){ctx.notify(err.message);ok.disabled=false;ok.textContent='Save the cut'}}}
  async function copyOutput(slug){try{const r=await ctx.api('/output/copy',{projectId:ctx.projectId(),slug});ctx.notify('Made a copy.');pendingOpen=r.slug;await refresh();ctx.listChanged?.()}catch(e){ctx.notify(e.message)}}
  // search the titles and text of every output in this project
  function searchWork(){const d=el('dialog','kit-dialog search-dialog work-search');const f=el('form');f.method='dialog';const input=el('input');input.type='search';input.placeholder='Search slides, documents, designs and data';input.setAttribute('aria-label','Search your work');const list=el('div','search-results');list.setAttribute('role','listbox');
@@ -132,10 +146,10 @@ export function createArtifactsUI(ctx){
    list.replaceChildren(...(r.length?r.map(x=>{const b=el('button','search-result');b.type='button';b.setAttribute('role','option');const s=el('span','search-snippet');const at=x.snippet.toLowerCase().indexOf(q.toLowerCase());if(at>=0){s.append(x.snippet.slice(0,at),el('mark','',x.snippet.slice(at,at+q.length)),x.snippet.slice(at+q.length))}else s.textContent=x.snippet;
     b.append(el('strong','',x.title),el('span','search-meta',kindOf(x.kind).name+(x.where==='title'?'':' · '+x.where)),s);b.onclick=()=>{close();show(x.slug);ctx.reveal?.()};return b}):[el('p','kit-message small-print','Nothing found for “'+q+'”.')]))};
   input.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(run,180)});input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();list.querySelector('button')?.click()}});run()}
- async function chartsView(o,focus){const path='outputs/'+o.slug+'/charts.json',q='projectId='+encodeURIComponent(ctx.projectId());let charts=[];try{charts=JSON.parse((await ctx.api('/file?'+q+'&path='+encodeURIComponent(path))).content)}catch{}
+ async function chartsView(o,focus){const path='outputs/'+o.slug+'/charts.json',q='projectId='+encodeURIComponent(ctx.projectId());let charts=[],base;try{base=await file(path);charts=JSON.parse(base.content)}catch{}
   if(!Array.isArray(charts)||!charts.length){ctx.notify('This output has no charts.json yet. Ask the AI to add one.');return}
   const shell=el('div','art-compare art-charts');const head=el('div','art-compare-head');const x=el('button','','Close');x.type='button';x.onclick=()=>shell.remove();head.append(el('strong','','Charts in '+o.title),el('span',''),x);const grid=el('div','art-chart-grid');shell.append(head,grid);body.append(shell);
-  const save=()=>ctx.save(path,JSON.stringify(charts,null,2)).then(()=>{lastMtime=0;frames[0]&&(frames[0].src=frames[0].src)}).catch(e=>ctx.notify(e.message));
+  const save=()=>base.save(JSON.stringify(charts,null,2)).catch(async e=>{await base.compare(e);throw e}).then(()=>{lastMtime=0;frames[0]&&(frames[0].src=frames[0].src)}).catch(e=>ctx.notify(e.message));
   const paint=()=>{grid.replaceChildren();charts.forEach((c,i)=>{const card=el('div','art-chart-card');const t=el('input','art-chart-title');t.value=c.title||'';t.setAttribute('aria-label','Chart title');t.onchange=()=>{c.title=t.value;save()};
    const art=el('div','art-chart-art');art.innerHTML=chartSvg(c);art.style.cssText=dsStyle(ds());const type=el('select');for(const k of ['bar','line','pie'])type.append(new Option(k[0].toUpperCase()+k.slice(1),k));type.value=c.type||'bar';type.onchange=()=>{c.type=type.value;save();paint()};
    const data=el('textarea','chart-grid');data.rows=5;data.spellcheck=false;data.value=['Label',...(c.series||[]).map(s=>s.name||'Series')].join('\t')+'\n'+(c.labels||[]).map((l,j)=>[l,...(c.series||[]).map(s=>s.values?.[j]??'')].join('\t')).join('\n');
@@ -175,29 +189,31 @@ export function createArtifactsUI(ctx){
 
  // renderers
  async function paintBody(force){const o=open;if(!o)return;const type=entryType(o);if(o.kind!=='design')await cv.stop();
-  if(type==='deck'){let deck;try{deck=JSON.parse((await ctx.api('/file?projectId='+encodeURIComponent(ctx.projectId())+'&path='+encodeURIComponent(o.path))).content)}catch{if(!deckView)body.replaceChildren(el('div','art-wait','The AI is still writing this deck…'));return}
-   if(!deckView||!body.querySelector('.dk')){const wrap=el('div','dk');body.replaceChildren(wrap);deckView=createDeckView(wrap,{locked:()=>ctx.running(),send:t=>ctx.send(t),comments:()=>ctx.api('/output/comments?projectId='+encodeURIComponent(ctx.projectId())+'&slug='+o.slug).then(r=>r.comments),saveComments:list=>ctx.api('/output/comments',{projectId:ctx.projectId(),slug:o.slug,comments:list}),
-    upload:uploadAsset,ask:t=>ctx.ask(t),notify:t=>ctx.notify(t),title:()=>open?.title||'the deck',save:d=>ctx.save(o.path,JSON.stringify(d,null,2)).then(()=>{lastMtime=Date.now()})})}
-   const base=ctx.preview()+'/preview/'+ctx.projectId()+'/outputs/'+o.slug+'/';deckView.set(deck,{designSystem:ds(),resolver:src=>/^[\w][\w./-]*$/.test(src)&&!src.includes('..')?base+src.split('/').map(encodeURIComponent).join('/'):''});return}
+  if(type==='deck'){let deck,source;try{source=await file(o.path);deck=JSON.parse(source.content)}catch{if(!deckView)body.replaceChildren(el('div','art-wait','The AI is still writing this deck…'));return}
+   if(open?.path!==o.path||deckView?.file?.failed)return;if(!deckView||!body.querySelector('.dk')){const wrap=el('div','dk');body.replaceChildren(wrap);const view=deckView=createDeckView(wrap,{locked:()=>ctx.running(),send:t=>ctx.send(t),comments:()=>ctx.api('/output/comments?projectId='+encodeURIComponent(ctx.projectId())+'&slug='+o.slug).then(r=>r.comments),saveComments:list=>ctx.api('/output/comments',{projectId:ctx.projectId(),slug:o.slug,comments:list}),
+    upload:uploadAsset,ask:t=>ctx.ask(t),notify:t=>ctx.notify(t),title:()=>open?.title||'the deck',save:d=>save(view.file,JSON.stringify(d,null,2)).then(()=>{lastMtime=Date.now()})})}
+   const base=ctx.preview()+'/preview/'+ctx.projectId()+'/outputs/'+o.slug+'/';if(deckView.set(deck,{designSystem:ds(),resolver:src=>/^[\w][\w./-]*$/.test(src)&&!src.includes('..')?base+src.split('/').map(encodeURIComponent).join('/'):''}))deckView.file=source;return}
   deckView=null;
-  if(type==='md'){const q='projectId='+encodeURIComponent(ctx.projectId());const md=(await ctx.api('/file?'+q+'&path='+encodeURIComponent(o.path))).content;
+  if(type==='md'){const q='projectId='+encodeURIComponent(ctx.projectId());const source=await file(o.path),md=source.content;
    // what the AI just changed: the file as it was before the newest AI version, until you keep or undo it
    const v=o.versions[0];let previous=null;if(v&&AI_VERSION.test(v.label)&&!reviewed.has(v.id))try{const r=await ctx.api('/changes?'+q+'&versionId='+v.id);const ch=(Array.isArray(r)?r:r.files||r.changes||[]).find(c=>c.path===o.path);previous=ch?(ch.before??''):null}catch{}
    let notes=[];try{notes=(await ctx.api('/output/comments?'+q+'&slug='+o.slug)).comments}catch{}
-   if(!docView||!body.querySelector('.doc')){const wrap=el('div','doc');body.replaceChildren(wrap);docView=createDocView(wrap,{locked:()=>ctx.running(),notify:t=>ctx.notify(t),ask:t=>ctx.ask(t),send:t=>ctx.send(t),title:()=>open?.title||'the document',
+   if(open?.path!==o.path||docView?.file?.failed)return;if(!docView||!body.querySelector('.doc')){const wrap=el('div','doc');body.replaceChildren(wrap);const view=docView=createDocView(wrap,{locked:()=>ctx.running(),notify:t=>ctx.notify(t),ask:t=>ctx.ask(t),send:t=>ctx.send(t),title:()=>open?.title||'the document',
      kind:()=>o.kind,upload:(f,folder)=>uploadAsset(f,folder).then(n=>folder==='sources'?'outputs/'+o.slug+'/'+n:n),resolve:src=>{if(/^(https?:|data:image\/)/.test(src))return src;if(!/^[\w][\w./ -]*$/.test(src)||src.includes('..'))return '';const dir=o.entry.includes('/')?o.entry.replace(/[^/]+$/,''):'';return ctx.preview()+'/preview/'+ctx.projectId()+'/outputs/'+o.slug+'/'+(dir+src).split('/').map(encodeURIComponent).join('/')},
-    save:text=>ctx.save(o.path,text).then(()=>{lastMtime=Date.now()}),saveComments:list=>ctx.api('/output/comments',{projectId:ctx.projectId(),slug:o.slug,comments:list}),
-    reviewed:()=>{if(o.versions[0])reviewed.add(o.versions[0].id);saveReviewed()},undo:async()=>{const id=o.versions[0]?.id;if(!id)return;try{await ctx.restore(id);ctx.notify('The AI’s changes were undone.');await refresh(true)}catch(e){ctx.notify(e.message)}}})}
-   docView.set(md,{previous,notes});return}
+    save:text=>save(view.file,text).then(()=>{lastMtime=Date.now()}),saveComments:list=>ctx.api('/output/comments',{projectId:ctx.projectId(),slug:o.slug,comments:list}),
+    reviewed:()=>{if(o.versions[0])reviewed.add(o.versions[0].id);saveReviewed()},undo:async()=>{const id=o.versions[0]?.id;if(!id)return;try{await ctx.restore(id,o.slug,true);ctx.notify('The AI’s changes were undone.');await refresh(true)}catch(e){ctx.notify(e.message)}}})}
+   if(docView.set(md,{previous,notes}))docView.file=source;return}
   docView=null;
   if(o.kind==='media'){let meta={};try{meta=JSON.parse((await ctx.api('/file?projectId='+encodeURIComponent(ctx.projectId())+'&path='+encodeURIComponent('outputs/'+o.slug+'/output.json'))).content)}catch{}
    const files=(Array.isArray(meta.files)?meta.files:[]).filter(f=>typeof f==='string'&&/^[\w][\w./ -]*\.(png|jpe?g|webp|gif|mp4|webm)$/i.test(f)&&!f.includes('..')).slice(0,60);
    if(files.length){const g=el('div','art-gallery');for(const f of files){const u=ctx.preview()+'/preview/'+ctx.projectId()+'/outputs/'+o.slug+'/'+f.split('/').map(encodeURIComponent).join('/');const fig=el('figure','art-media');const m=/\.(mp4|webm)$/i.test(f)?Object.assign(el('video'),{src:u,controls:true,preload:'metadata'}):Object.assign(el('img'),{src:u,alt:f,loading:'lazy'});fig.append(m,el('figcaption','',f));if(m.tagName==='VIDEO'){m.crossOrigin='anonymous';const tb=el('button','art-media-more','Trim');tb.type='button';tb.title='Trim this video';tb.onclick=()=>trimVideo(o,f,u);fig.append(tb)}g.append(fig)}body.replaceChildren(g);frames=[];return}}
   // html: load the new version in a hidden frame and swap when it is ready, so the page never flashes blank
   const src=previewUrl(o)+'?v='+Math.round(o.mtime);if(skipReload&&!force&&frames[0]){skipReload=false;frames[0].dataset.src=src;return}if(!force&&frames[0]?.dataset.src===src)return;await cv.stop();
+  if(canvasFile?.path===o.path&&canvasFile.failed)return;
+  const base=o.kind==='design'?await file(o.path):null;if(open?.path!==o.path)return;
   const f=el('iframe','art-frame');f.title=o.title;f.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-modals');f.dataset.src=src;f.src=src;f.style.opacity='0';
   if(!body.querySelector('.art-frames'))body.replaceChildren(el('div','art-frames'));if(o.kind==='design'){if(!cv.dock.isConnected)body.append(cv.dock)}else cv.dock.remove();const holder=body.querySelector('.art-frames');holder.append(f);
-  f.addEventListener('load',()=>{f.style.opacity='1';for(const old of frames.filter(x=>x!==f)){old.style.opacity='0';setTimeout(()=>old.remove(),220)}frames=[f];setTimeout(()=>post({cba:'frames'}),400);if(o.kind==='design'){cv.start();if(ctx.running())cv.busy(true)}},{once:true});frames.push(f)}
+  f.addEventListener('load',()=>{f.style.opacity='1';for(const old of frames.filter(x=>x!==f)){old.style.opacity='0';setTimeout(()=>old.remove(),220)}frames=[f];setTimeout(()=>post({cba:'frames'}),400);if(o.kind==='design'){canvasFile=base;cv.start();if(ctx.running())cv.busy(true)}},{once:true});frames.push(f)}
 
  async function refresh(force=false){const id=ctx.projectId();if(!id){outputs=[];open=null;paintBar();return}
   if(forProject!==id){forProject=id;open=null;deckView=null;docView=null;lastMtime=0;unseen.clear();body.replaceChildren()}

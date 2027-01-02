@@ -16,6 +16,13 @@ import {brandAppOff} from './icons-off.mjs';
 // names kept for aqeelOS or for later; any other address that already answers is taken too (taken())
 const RESERVED=new Set(['www','app','apps','ai','api','code','code-preview','n8n','mail','admin','deploy','dokploy','live','dashboard','status','static','cdn','test','staging','preview','auth','login','signin','smtp','imap','ftp','vpn','git','blog','shop','store','docs','help','support','assets','files','media','pub']);
 const VIS=['public','unlisted','private'];
+// A site keeps who can open it. approved is the widest audience the person agreed to for this upload.
+// An older helper does not send it. There, only a chosen "private" is certain: its AI always says "unlisted".
+export function publishAudience(site,{visibility,approved}){
+ const audience=site?site.visibility||'unlisted':VIS.includes(visibility)?visibility:'unlisted';
+ const limit=VIS.includes(approved)?approved:visibility==='private'?'private':'public';
+ if(VIS.indexOf(audience)<VIS.indexOf(limit))throw Error('More people can open this site than you chose. Nothing was published. Open Publish again to check it.');
+ return audience}
 const PRIVATE_MW='aq-live-private@file';
 const RAILPACK='0.15.4';   // the version Dokploy 0.30 sets by itself on the server's other apps
 const DAY=864e5,dayKey=t=>new Date(t).toISOString().slice(0,10);
@@ -33,7 +40,7 @@ export function createLive({DATA,DOMAIN='app.localhost',SECRET,PUBLIC_URL,AUTH_U
  const busy=new Set();
  // Dokploy's API: POST /api/<procedure> with the key in x-api-key (GET with ?input= for reads); trpc for the few
  // procedures its OpenAPI leaves out (the request log)
- async function dk(proc,body,{get=false,form=null,trpc=false}={}){const c=(await load()).dokploy;if(!c.url||!c.key)throw Error('Live isn’t connected to the server yet. An admin connects it under Code › Live.');
+ async function dk(proc,body,{get=false,form=null,trpc=false}={}){const c=(db||await load()).dokploy;if(!c.url||!c.key)throw Error('Live isn’t connected to the server yet. An admin connects it under Code › Live.');
   // (the REST reads take their fields as plain query parameters; ?input= is refused as "Input validation failed")
   const u=c.url.replace(/\/$/,'')+(trpc?'/api/trpc/'+proc+'?input='+encodeURIComponent(JSON.stringify({json:body})):'/api/'+proc+(get&&body?'?'+new URLSearchParams(body):''));
   const r=await fetch(u,{method:get||trpc?'GET':'POST',headers:{'x-api-key':c.key,...(form?{}:{'content-type':'application/json'})},body:get||trpc?undefined:form||JSON.stringify(body||{}),signal:AbortSignal.timeout(form?300000:30000)});
@@ -136,13 +143,14 @@ export function createLive({DATA,DOMAIN='app.localhost',SECRET,PUBLIC_URL,AUTH_U
    if(/SSL|TLS|CERT|EPROTO|alert/i.test(c))return 'Addresses on '+DOMAIN+' have no valid HTTPS certificate. Cloudflare covers one level only: set LIVE_DOMAIN to your main domain (example.com, not app.example.com).';return ''}}
  async function publish(u,o={}){const slug=clean(o.slug||o.name);{const bad=await domainProblem();if(bad)throw Error(bad)}if(busy.has(slug))throw Error('Someone is publishing '+slug+'.'+DOMAIN+' right now. Try again in a minute.');
   busy.add(slug);try{return await publishOne(u,o)}finally{busy.delete(slug)}}
- async function publishOne(u,{name,slug,repo,database,zip,visibility}){await load();slug=clean(slug||name);
+ async function publishOne(u,options){let {name,slug,repo,database,zip}=options;await load();slug=clean(slug||name);
   if(!zip?.length)throw Error('The project is empty.');let a=db.apps.find(x=>x.slug===slug);
   if(!a){const n=await nameCheck(u,slug);if(!n.ok)throw Error(n.reason)}else if(a.owner!==u.id)throw Error(slug+'.'+DOMAIN+' already belongs to '+(a.ownerName||'someone else')+'. Choose another name.');
+  const visibility=publishAudience(a,options);
   // any failure from here on marks the app failed with its reason
   try{const env=await envId();
   // setup:false until its build type and address are made, so a failed first publish redoes them on retry (older records have no field: done)
-  if(!a){a={id:'l'+randomBytes(6).toString('hex'),slug,name:String(name||slug).slice(0,80),owner:u.id,ownerName:u.name||u.username||'',repo:'',created:Date.now(),status:'building',setup:false,visibility:VIS.includes(visibility)?visibility:'unlisted'};
+  if(!a){a={id:'l'+randomBytes(6).toString('hex'),slug,name:String(name||slug).slice(0,80),owner:u.id,ownerName:u.name||u.username||'',repo:'',created:Date.now(),status:'building',setup:false,visibility};
    const app=await dk('application.create',{name:'live-'+slug,appName:'live-'+slug,description:'Published by '+a.ownerName+' from aqeelOS Code',environmentId:env});
    a.appId=app?.applicationId;if(!a.appId){const all=await dk('project.all',null,{get:true});a.appId=(all||[]).flatMap(p=>p.environments||[]).flatMap(e=>e.applications||[]).find(x=>x.name==='live-'+slug)?.applicationId}
    if(!a.appId)throw Error('The server did not make the app.');
@@ -153,7 +161,7 @@ export function createLive({DATA,DOMAIN='app.localhost',SECRET,PUBLIC_URL,AUTH_U
    // with Dokploy's own Railpack version (no version made it fetch "railpack vnull" and every build failed)
    await dk('application.saveBuildType',{applicationId:a.appId,buildType:'railpack',dockerfile:null,dockerContextPath:null,dockerBuildStage:null,herokuVersion:null,railpackVersion:RAILPACK});
    await dk('domain.create',{host:slug+'.'+DOMAIN,path:'/',port:3000,https:true,certificateType:'letsencrypt',applicationId:a.appId,domainType:'application'});a.setup=true;a.railpack=RAILPACK;await save()}
-  a.name=String(name||a.name).slice(0,80);if(repo)a.repo=String(repo).slice(0,200);a.ownerName=u.name||u.username||a.ownerName;if(VIS.includes(visibility))a.visibility=visibility;
+  a.name=String(name||a.name).slice(0,80);if(repo)a.repo=String(repo).slice(0,200);a.ownerName=u.name||u.username||a.ownerName;
   // a database the first time it asks for one
   if(database&&!a.dbId){const pw=randomBytes(18).toString('base64url');const pg=await dk('postgres.create',{name:'live-'+slug+'-db',appName:'live-'+slug+'-db',databaseName:'app',databaseUser:'app',databasePassword:pw,environmentId:env});
    let id=pg?.postgresId;if(!id){const all=await dk('project.all',null,{get:true});id=(all||[]).flatMap(p=>p.environments||[]).flatMap(e=>e.postgres||[]).find(x=>x.name==='live-'+slug+'-db')?.postgresId}
@@ -166,6 +174,8 @@ export function createLive({DATA,DOMAIN='app.localhost',SECRET,PUBLIC_URL,AUTH_U
   {const r=await brandAppOff(zip,{name:a.name,mono:a.mono}).catch(e=>({zip,added:[],kept:[],source:'',needsLogo:false,skipped:'Its icons were not made: '+String(e.message).slice(0,200)}));if(r.zip!==zip)zip=r.zip;a.icons={at:Date.now(),source:r.source,added:r.added.length,kept:r.kept,needsLogo:r.needsLogo,why:r.why||'',skipped:r.skipped||''};await save();onIcons(a,testApp(a)?{...r,needsLogo:false}:r).catch(e=>console.warn('live icons',e.message))}
   const form=new FormData();form.append('applicationId',a.appId);form.append('zip',new Blob([zip],{type:'application/zip'}),'app.zip');
   a.status='building';a.error='';a.stopped=false;a.updated=Date.now();await save();
+  // Visibility may have changed during setup. With db loaded, dk starts the request synchronously.
+  publishAudience(a,options);
   await dk('application.dropDeployment',null,{form})}catch(e){if(a){a.status='failed';a.error=e.message;await save()}throw e}
   return view(a,u,false)}
  const mineOr=(u,admin,id,what)=>{const a=db.apps.find(x=>x.id===id);if(!a)throw Error('No such app.');if(a.owner!==u.id&&!admin)throw Error('Only its publisher or an admin can '+what+'.');return a};

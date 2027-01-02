@@ -28,6 +28,7 @@ TAKEN_OUT = {
     "hourly": (("        _put_back[sid] = now\n", ""),),
     "narrow": (('if here and here["source"] not in WEB | RUNS', "if False"),),
     "joined": (("(5 if hit", "(60 if hit"),),
+    "flows": (("or owner_notes_ok(_reader({**here", "or bool({**here"), ('here["source"] + ":" + here["chat_id"]}))\n\n\ndef _pre_tool', 'here["source"] + ":" + here["chat_id"]})\n\n\ndef _pre_tool')),
 }
 code = pathlib.Path(SRC).read_text(encoding="utf-8")
 for a, b in TAKEN_OUT.get(BREAK, ()):
@@ -668,6 +669,30 @@ def test_owner_notes_stay_out():
     mem._cache.clear()
     mem._room = lambda: {"id": "", "parent_session_id": "", "source": "telegram", "user_id": "1001", "chat_id": "1001", "chat_type": "dm", "thread_id": "", "chain": []}
     assert "USER" in p._memory_parts(a)
+
+
+def test_flows_answer_the_team_only():
+    mem._guarded, mem._post = True, fake_post
+    was = mem._room
+    for (src, uid, chat, kind), want in {("telegram", "1001", "1001", "dm"): True, ("telegram", "1002", "1002", "dm"): True, ("telegram", "1999", "1999", "dm"): False,
+                                         ("whatsapp", "628999@s.whatsapp.net", "628999@s.whatsapp.net", "dm"): False, ("telegram", "1001", "-100500", "group"): False,
+                                         ("cron", "", "", "dm"): True, ("api_server", "", "api_9", "dm"): True}.items():
+        mem._cache.clear()
+        mem._room = lambda: {"id": "", "parent_session_id": "", "source": src, "user_id": uid, "chat_id": chat, "chat_type": kind, "thread_id": "", "chain": []}
+        for name in ("flows", "mcp_aqeelos_notify_flows", "mcp__aqeelos_notify__flows"):
+            got = mem._pre_tool(name, {"action": "runs"})
+            assert (got is None) == want, (src, uid, chat, name)
+            assert want or got["action"] == "block"
+        for other in ("workflows", "mcp_github_list_workflows", "mcp__klaviyo__get_flows", "mcp_power_automate_list_flows"):
+            assert mem._pre_tool(other, {}) is None, "only this tool"
+
+    def down(*_, **__):
+        raise OSError("down")
+    mem._cache.clear()
+    mem._post = down
+    mem._room = lambda: {"id": "", "parent_session_id": "", "source": "telegram", "user_id": "1999", "chat_id": "1999", "chat_type": "dm", "thread_id": "", "chain": []}
+    assert mem._pre_tool("mcp_aqeelos_notify_flows", {})["action"] == "block", "nobody known while the app is away"
+    mem._post, mem._room = fake_post, was
 
 
 def test_owner_notes_while_the_app_is_away():

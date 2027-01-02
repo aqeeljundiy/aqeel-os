@@ -6,10 +6,11 @@
 import { icon } from '../icons.js';
 import { esc, n0, when, plural, words as numWord, wordsLow, listWords, alone } from '../fmt.js';
 import { plainTitle } from './chat-people.js';
+import { needsLabel, sessionTitle } from './chat-title.js';
 import { head, scopes, sk, empty, tag, preCard } from '../ui.js';
 import { AUTO, srcName, listMenu, dialog } from './chat-ui.js';
 import { chatNeeds } from './chat-agents.js';
-import { chatsNow } from './needs.js';
+import { chatActivity } from './chat-bell.js';
 import { toItems } from './chat-thread.js';
 import { reply } from './chat-md.js';
 import { deleteMany, emptyChats, importChats, oldChats } from './chat-change.js';
@@ -42,7 +43,7 @@ export async function renderManage(A, r, el, actions) {
   async function load(soft) {
     const f = filt(), n = ++asked;
     // which of your chats wait for you: they stand first
-    const nowP = chatsNow(A);
+    const nowP = chatActivity(A);
     const per = await Promise.all(agents().map(async a => {
       const [st, list, em] = await Promise.all([
         A.h('/sessions/stats', a).catch(() => null),
@@ -67,7 +68,7 @@ export async function renderManage(A, r, el, actions) {
     const rows = [];
     for (const p of per) {
       if (!p.list || p.list.error) continue;
-      const l = M.q ? (p.list.results || p.list.sessions || []).map(x => ({ id: x.session_id || x.id, title: x.title || x.session_title, preview: strip(x.preview), snippet: x.snippet, source: x.source, last_active: x.last_active || x.timestamp, started_at: x.started_at, message_count: x.message_count, is_active: x.is_active })) : p.list.sessions || [];
+      const l = M.q ? (p.list.results || p.list.sessions || []).map(x => ({ id: x.session_id || x.id, title: x.title || x.session_title, title_source: x.title_source, preview: strip(x.preview), snippet: x.snippet, source: x.source, last_active: x.last_active || x.timestamp, started_at: x.started_at, message_count: x.message_count, is_active: x.is_active })) : p.list.sessions || [];
       data.perAgent[p.a] = { total: M.q ? l.length : p.list.total ?? l.length, got: l.length };
       for (const s of l) rows.push({ ...s, agent: p.a, title: strip(s.title), preview: strip(s.preview) });
     }
@@ -88,6 +89,25 @@ export async function renderManage(A, r, el, actions) {
     if (!M.q && data.rows) c[M.scope] = data.total;
     return c;
   };
+  // Search results omit channel context. Ask once for visible matches, per agent,
+  // without downloading messages or holding up the table.
+  async function fillLabels(shown) {
+    const n = asked, me = A.me, batches = new Map();
+    for (const s of shown) if (needsLabel(s) && s.listInfo === undefined) {
+      s.listInfo = '';
+      if (!batches.has(s.agent)) batches.set(s.agent, []);
+      batches.get(s.agent).push(s);
+    }
+    if (!batches.size) return;
+    await Promise.all([...batches].map(async ([agent, rows]) => {
+      for (let i = 0; i < rows.length && n === asked && r.alive() && me === A.me; i += 50) {
+        const part = rows.slice(i, i + 50), sids = part.map(s => s.id);
+        const j = await A.ui('/chat/last', { body: { agent, sids, labels: sids, labelsOnly: true } }).catch(() => null);
+        for (const s of part) s.listInfo = j?.labels?.[s.id] || '';
+      }
+    }));
+    if (n === asked && r.alive() && me === A.me && !M.peek) draw(true);
+  }
   function draw(soft) {
     const S = data.stats, c = counts(), src = Object.entries(S?.by || {}).sort((x, y) => y[1] - x[1]);
     const shown = data.rows.slice(0, M.shown);
@@ -112,6 +132,7 @@ export async function renderManage(A, r, el, actions) {
       <div class="cx-mg-grid${M.peek ? ' peek' : ''}"><section class="card cx-mg-list">${rowsHtml(shown)}</section>${M.peek ? `<aside class="cx-mg-side"></aside>` : ''}</div>`;
     if (typed) { const q = root().querySelector('#mg-q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
     if (soft) root().querySelectorAll('tr').forEach(x => { x.style.animation = 'none'; });
+    fillLabels(shown);
     if (M.peek) drawPeek();
   }
   const rowsHtml = shown => {
@@ -119,7 +140,7 @@ export async function renderManage(A, r, el, actions) {
     const n = M.picked.size, all = shown.length && shown.every(s => M.picked.has(s.agent + '|' + s.id));
     return `${n ? `<div class="cx-mg-bulk"><span>${numWord(n)} ${n === 1 ? 'chat' : 'chats'} selected</span><span class="grow"></span><button class="btn btn-ghost btn-sm" type="button" data-m="clear">Clear</button><button class="btn btn-sm btn-danger-ghost" type="button" data-m="bulk">${icon('trash')}<span>Delete Selected</span></button></div>` : ''}
       <div class="tbl-wrap"><table class="tbl cx-mg-tbl"><thead><tr><th class="cx-cbc"><input type="checkbox" class="cx-cbx" data-m="all" aria-label="Select every chat shown"${all ? ' checked' : ''}></th><th>Chat</th><th class="hide-s">Agent</th><th class="hide-m">From</th><th class="end hide-m">Messages</th><th class="end">Last</th><th class="cx-mc"></th></tr></thead><tbody>
-      ${shown.map((s, i) => { const k = s.agent + '|' + s.id, on = M.picked.has(k), ask = data.need.get(k), title = s.title || s.preview || String(s.snippet || '').replace(/>>>|<<</g, '') || 'A chat with no title'; return `<tr data-k="${esc(k)}" data-i="${i}" class="${on ? 'on' : ''}${M.peek === k ? ' peeked' : ''}" tabindex="0"><td class="cx-cbc"><input type="checkbox" class="cx-cbx" data-pick="${i}" aria-label="Select ${esc(title)}"${on ? ' checked' : ''}></td><td class="cx-mg-t"><span class="two"><span>${esc(alone(title))}${ask ? ` <span class="cx-mg-tag">${tag('Needs you', 'cau')}</span>` : s.is_active ? ' ' + tag('Live', 'blue') : ''}</span>${M.q && s.snippet ? `<small class="cx-snip">${esc(A.agentName(s.agent))}: ${snip(s.snippet)}</small>` : ask ? `<small class="show-s cx-mg-need">${esc(chatNeeds(A.agentName(s.agent), ask.ask, ask.label))}</small>` : `<small class="show-s">${esc(A.agentName(s.agent))}, ${esc(srcIn(s.source))}</small>`}</span></td><td class="hide-s"><span class="cx-mg-ag">${A.av(s.agent, 20)}<span>${esc(A.agentName(s.agent))}</span></span></td><td class="hide-m">${esc(srcName(s.source))}</td><td class="end num hide-m">${s.message_count === 0 ? 'None' : s.message_count != null ? n0(s.message_count) : ''}</td><td class="end num">${s.is_active ? 'Now' : esc(when(s.last_active || s.started_at))}</td><td class="cx-mc"><button class="icbtn" type="button" data-more="${i}" aria-label="More for ${esc(title)}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></td></tr>`; }).join('')}</tbody></table></div>
+      ${shown.map((s, i) => { const k = s.agent + '|' + s.id, on = M.picked.has(k), ask = data.need.get(k), title = sessionTitle(s, plainTitle); return `<tr data-k="${esc(k)}" data-i="${i}" class="${on ? 'on' : ''}${M.peek === k ? ' peeked' : ''}" tabindex="0"><td class="cx-cbc"><input type="checkbox" class="cx-cbx" data-pick="${i}" aria-label="Select ${esc(title)}"${on ? ' checked' : ''}></td><td class="cx-mg-t"><span class="two"><span>${esc(alone(title))}${ask ? ` <span class="cx-mg-tag">${tag('Needs you', 'cau')}</span>` : s.is_active ? ' ' + tag('Live', 'blue') : ''}</span>${M.q && s.snippet ? `<small class="cx-snip">${esc(A.agentName(s.agent))}: ${snip(s.snippet)}</small>` : ask ? `<small class="show-s cx-mg-need">${esc(chatNeeds(A.agentName(s.agent), ask.ask, ask.label))}</small>` : `<small class="show-s">${esc(A.agentName(s.agent))}, ${esc(srcIn(s.source))}</small>`}</span></td><td class="hide-s"><span class="cx-mg-ag">${A.av(s.agent, 20)}<span>${esc(A.agentName(s.agent))}</span></span></td><td class="hide-m">${esc(srcName(s.source))}</td><td class="end num hide-m">${s.message_count === 0 ? 'None' : s.message_count != null ? n0(s.message_count) : ''}</td><td class="end num">${s.is_active ? 'Now' : esc(when(s.last_active || s.started_at))}</td><td class="cx-mc"><button class="icbtn" type="button" data-more="${i}" aria-label="More for ${esc(title)}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></td></tr>`; }).join('')}</tbody></table></div>
       <div class="card-foot"><span>${n0(shown.length)} of ${plural(M.q ? data.rows.length : Math.max(data.total, data.rows.length), 'chat')}</span>${!M.q && (data.rows.length > M.shown || data.total > data.rows.length) ? `<button class="btn btn-sm" type="button" data-m="more">Load More</button>` : ''}</div>`;
   };
   const words = t => { t = String(t || ''); const a = t.indexOf('>>>'); let i = 0; if (a > 0 && /\S/.test(t[0])) { const sp = t.slice(0, a).search(/\s\S/); i = sp >= 0 ? sp + 1 : a; } let o = (i > 0 ? '...' : '') + t.slice(i); const z = o.lastIndexOf('<<<'); const tail = o.slice(z + 3), cut = tail.search(/\s\S*$/); if (z >= 0 && cut > 0 && tail.length > 30) o = o.slice(0, z + 3) + tail.slice(0, cut) + '...'; return o; };
@@ -129,7 +150,7 @@ export async function renderManage(A, r, el, actions) {
   async function drawPeek() {
     const side = root().querySelector('.cx-mg-side'), wide = matchMedia('(min-width: 1280px)').matches;
     const s = data.rows.find(x => x.agent + '|' + x.id === M.peek); if (!s) return;
-    const title = alone(s.title || s.preview || 'Untitled chat');
+    const title = alone(sessionTitle(s, plainTitle));
     const shell = body => `<div class="card cx-peek"><div class="card-head"><h3>${esc(title)}</h3><button class="icbtn" type="button" data-m="unpeek" aria-label="Close the peek">${icon('x')}</button></div><div class="cx-peek-b"><p class="cx-peek-sub">${esc([A.agentName(s.agent), srcIn(s.source), s.message_count ? plural(s.message_count, 'message') : s.message_count === 0 ? 'no messages' : ''].filter(Boolean).join(', '))}</p>${body}</div><div class="cx-peek-a"><button class="btn btn-danger-ghost" type="button" data-m="p-delete">Delete</button><span class="grow"></span><button class="btn btn-ghost" type="button" data-m="p-rename">Rename</button><button class="btn btn-ghost" type="button" data-m="p-export">Export</button><a class="btn btn-dark" href="${A.href('chat', s.agent, s.id)}">Open</a></div></div>`;
     const put = h => { if (wide && side) side.innerHTML = h; else A.drawer({ title: esc(title), body: h.replace(/<div class="card-head">[\s\S]*?<\/div><div class="cx-peek-b">/, '<div class="cx-peek-b">').replace(/^<div class="card cx-peek">/, '<div class="cx-peek flat">'), onClose: () => { if (!matchMedia('(min-width: 1280px)').matches) { M.peek = null; root().querySelector('.peeked')?.classList.remove('peeked'); } } }); };
     put(shell(`<div class="cx-peek-l">${sk(70)}${sk(90)}${sk(50)}</div>`));

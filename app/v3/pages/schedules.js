@@ -10,7 +10,7 @@
 // Under the list: the prompts Code runs by itself on the person's own computers (code-parts.js).
 import { icon } from '../icons.js';
 import { brandLogo } from '../cues.js';
-import { esc, words, clock, dm, t as tms, alone } from '../fmt.js';
+import { esc, words, clock, dm, t as tms, alone, plural } from '../fmt.js';
 import { tag, btn, toggle, empty, sk, skHead, stateCard, head, setHead } from '../ui.js';
 import { wireSwitch, lower, dot, arr } from './lib.js';
 import { linkTabs } from './abilities-kit.js';
@@ -66,6 +66,17 @@ export const folderOf = (j, info) => info.meta?.[key(j)]?.folder || bracketOf(j.
 export const lateNow = j => isOn(j) && j.state !== 'running' && !!j.next_run_at && tms(j.next_run_at) < Date.now() - 12e4;
 // the two tabs under the heading, and the page's buttons, the same on both
 export const schedTabs = (A, on) => { const b = A.href('automations', 'schedules'); return `<div>${linkTabs([[b, 'Schedules'], [b + '/runs', 'Runs']], on === 'runs' ? b + '/runs' : b, 'Schedule views')}</div>`; };
+// No schedule is not "nothing runs here": flows have a page of their own, and a phone only shows it in the small menu of the heading
+export async function flowsToo(A, el, alive, runs = null) {
+  const l = await A.ui('/flows').then(x => x?.flows || [], () => []), on = l.filter(f => f.on).length, box = l.length && alive() && el.querySelector('[data-flows]');
+  // the ones that start at a time stand here with their next start: somebody looked for the morning flow on this page and thought it was lost
+  const next = l.filter(f => f.next).sort((a, b) => a.next - b.next).slice(0, 6), say = on ? `${plural(on, 'flow')} ${on === 1 ? 'runs' : 'run'} by ${on === 1 ? 'itself' : 'themselves'}` : `${plural(l.length, 'flow')}, all off`;
+  // the page of runs: what each flow did today, with its own runs one tap away. Somebody saw "no runs yet" there while four flows had run (2 Jan 2027).
+  if (box && runs !== null) box.innerHTML = stateCard('Flows keep their own runs', l.slice(0, 8).map(f => `<a class="sch-flow" href="${esc(A.href('automations', 'flows', f.id))}"><b>${esc(f.name)}</b><span class="num">${esc(f.text)}</span></a>`).join(''), btn('Open Flows', { href: A.href('automations', 'flows') }));
+  else if (box) box.innerHTML = stateCard(next.length ? 'Flows that start at a time' : 'Flows have a page of their own', next.length ? next.map(f => `<a class="sch-flow" href="${esc(A.href('automations', 'flows', f.id))}"><b>${esc(f.name)}</b><span class="num">${esc(dayWord(f.next, true))}</span></a>`).join('') : 'None of them starts at a set time', btn('Open Flows', { href: A.href('automations', 'flows') }));
+  // "its first job" over a page with flows read as if they were gone
+  const h = box && !runs && el.querySelector('.head h2'), p = h && el.querySelector('.head > p'); if (h) h.textContent = say; if (p) p.textContent = 'A schedule is a job an agent does at a set time, a flow goes step by step';
+}
 export const schedButtons = (A, canMake, list = true) => (A.isAdmin() ? btn('Run Rules', { kind: 'ghost', href: A.href('automations', 'schedules', 'rules') }) + (list ? btn('New Folder', { icon: 'folder', act: 'folder' }) : '') : '') + (canMake ? btn('New Schedule', { icon: 'plus', href: A.href('automations', 'schedules', 'new'), attrs: 'data-main data-keep-ph' }) : '');
 export const summaryOf = (j, info) => info.meta?.[key(j)]?.summary || '';
 
@@ -151,8 +162,8 @@ export async function render(A, r, el) {
     // nothing to find yet: one card with the one button, so the bar's New Schedule and the search row wait (board "No schedules yet", 23 Dec 2026)
     if (!jobs.length) {
       A.bar(schedButtons(A, false));
-      el.innerHTML = top + schedTabs(A, 'list') + stateCard('No schedules yet', canMake ? 'Ask an agent in a chat, or make one here' : 'One shows here as soon as an agent you use has it', canMake ? btn('New Schedule', { kind: 'dark', icon: 'plus', href: A.href('automations', 'schedules', 'new') }) : '');
-      return;
+      el.innerHTML = top + schedTabs(A, 'list') + '<div data-flows></div>' + stateCard('No schedules yet', canMake ? 'Ask an agent in a chat, or make one here' : 'One shows here as soon as an agent you use has it', canMake ? btn('New Schedule', { kind: 'dark', icon: 'plus', href: A.href('automations', 'schedules', 'new') }) : '');
+      flowsToo(A, el, current); return;
     }
     el.innerHTML = top + schedTabs(A, 'list') + `<div id="s-need">${needRows()}</div>` + phTools
       + (info.partial ? `<div class="au-banner" data-tone="blue">${icon('refresh')}<span>Costs and folders are still loading. They show in a moment.</span></div>` : '')

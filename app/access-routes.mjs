@@ -66,14 +66,14 @@ export function createAccessRoutes({access,accessAsk,agentAccess,bottlenecks,con
      else if(p==='/ui/connections/disconnect')r=await connections.disconnect(key,perm);
      else return send(res,404,{error:'Not found'}),true;
      console.log('connections:',p.split('/').pop(),key,agent,b.level||'','by',u.name||u.email||u.id);return send(res,200,{ok:true,...r}),true}catch(e){return send(res,e.status||409,{error:e.message}),true}}
-   if(p==='/ui/access/others'&&req.method==='GET'){const agent=String(url.searchParams.get('agent')||'default');const mayU=a=>users.isAdmin(u)||!users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),a);if(!mayU(agent))return send(res,403,{error:'Not your agent.'}),true;
-    return send(res,200,{items:await accessAsk.others(agent),asked:(await accessAsk.of(agent)).filter(r=>!r.done).map(r=>r.kind+'|'+r.id)}),true}
-   if(p==='/ui/access/ask'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,8192))}catch{}const to=String(b.agent||''),by=String(b.by||to);const mayU=a=>users.isAdmin(u)||!users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),a);
-    if(!mayU(b.dir==='give'?by:to))return send(res,403,{error:'Not your agent.'}),true;try{const r=await accessAsk.ask({kind:String(b.kind||''),id:String(b.id||''),to,by,dir:b.dir==='give'?'give':'get',why:b.why,person:u.name||u.email||''});console.log('access asked:',b.dir||'get',b.kind,b.id,'for',to);return send(res,200,{ok:true,...r}),true}catch(e){return send(res,409,{error:e.message}),true}}
+   if(p==='/ui/access/others'&&req.method==='GET'){const agent=String(url.searchParams.get('agent')||'default');const mayU=a=>users.mayUse(u,a);if(!mayU(agent))return send(res,403,{error:'Not your agent.'}),true;
+    return send(res,200,{items:await accessAsk.others(agent),asked:(await accessAsk.of(agent)).filter(r=>!r.done).map(r=>r.kind+'|'+accessAsk.alias(r.kind,r.id))}),true}
+   if(p==='/ui/access/ask'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,8192))}catch{}const to=String(b.agent||''),by=String(b.by||to);const mayU=a=>users.mayUse(u,a);
+    if(!mayU(b.dir==='give'?by:to))return send(res,403,{error:'Not your agent.'}),true;try{const r=await accessAsk.ask({kind:String(b.kind||''),id:String(b.id||''),to,by,dir:b.dir==='give'?'give':'get',why:b.why,person:u.name||u.email||''});console.log('access asked:',b.dir||'get',b.kind,b.id,'for',to);return send(res,200,{ok:true,...(r.already?r:{rid:r.rid,kind:r.kind,...accessAsk.publicItem(r.kind,r)})}),true}catch(e){return send(res,409,{error:e.message}),true}}
    // an answer to a conflict (rule-conflicts.mjs): admins any; a member only for an agent they may use and not when people disagree
    if(p==='/ui/conflicts/decide'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}
     try{const cid=String(b.cid||'');const r=(await conflicts.list()).find(x=>x.cid===cid);if(!r)return send(res,404,{error:'That one is already gone.'}),true;
-     if(!users.isAdmin(u)&&(r.people||users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),r.agent)))return send(res,403,{error:'Only the owner answers this one.'}),true;
+     if(!users.isAdmin(u)&&(r.people||!users.mayUse(u,r.agent)))return send(res,403,{error:'Only the owner answers this one.'}),true;
      const a=await conflicts.decide(cid,{choice:String(b.choice||''),value:b.value,text:b.text},u.name||u.email||'');return send(res,200,{ok:true,cid:a.cid,applied:a.answered.applied}),true}catch(e){return send(res,409,{error:e.message}),true}}
    // the fixer's GitHub token, pasted in the item that asks for it (fixer-git.mjs reads DATA/fixer-github-token); admins only, never echoed
    if(p==='/ui/health/fixer-token'&&req.method==='POST'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins.'}),true;let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}const tok=String(b.token||'').trim();
@@ -81,7 +81,7 @@ export function createAccessRoutes({access,accessAsk,agentAccess,bottlenecks,con
    // an answer to a question (questions.mjs): admins any; a member only for an agent they may use
    if(p==='/ui/questions/answer'&&req.method==='POST'){let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}
     try{const qid=String(b.qid||'');const r=(await questions.list()).find(x=>x.qid===qid);if(!r)return send(res,404,{error:'That question is gone.'}),true;
-     if(!users.isAdmin(u)&&(!r.agent||users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),r.agent)))return send(res,403,{error:'Only the owner answers this one.'}),true;
+     if(!users.isAdmin(u)&&(!r.agent||!users.mayUse(u,r.agent)))return send(res,403,{error:'Only the owner answers this one.'}),true;
      const a=await questions.answer(qid,{choice:String(b.choice||''),text:b.text},u.name||u.email||'');return send(res,200,{ok:true,qid:a.qid,answer:a.answered.text}),true}catch(e){return send(res,409,{error:e.message}),true}}
    if(p==='/ui/access/decide'&&req.method==='POST'){if(!users.isAdmin(u))return send(res,403,{error:'Only admins can allow access.'}),true;let b={};try{b=JSON.parse(await readBody(req,4096))}catch{}
     try{const r=await accessAsk.decide(String(b.rid||''),!!b.ok,u.name||u.email||'');console.log('access request',r.rid,r.ok?'allowed':'declined');return send(res,200,{ok:true,...r}),true}catch(e){return send(res,409,{error:e.message}),true}}
@@ -89,7 +89,7 @@ export function createAccessRoutes({access,accessAsk,agentAccess,bottlenecks,con
     // everyone sees the agents they may use (admins: every agent); only admins change who uses what, and see keys
     if(req.method==='GET'){const kind=String(url.searchParams.get('kind')||'');if(!KINDS.includes(kind))return send(res,400,{error:'Unknown kind'}),true;
      if(users.isAdmin(u))return send(res,200,{...await access.list(kind),canEdit:true}),true;if(kind==='key')return send(res,403,{error:'Only admins can see keys.'}),true;
-     {const l=await access.list(kind,new Set((await listAgents()).filter(a=>!users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),a))));
+     {const l=await access.list(kind,new Set((await listAgents()).filter(a=>users.mayUse(u,a))));
       const host=d=>{try{return new URL(String(d)).host}catch{return String(d||'').split(/\s+/)[0].split('/').pop().slice(0,40)}};
       return send(res,200,{...l,items:(l.items||[]).filter(x=>!/^aqeelos-/.test(String(x.id))).map(x=>kind==='mcp'?{...x,detail:host(x.detail)}:x),canEdit:false}),true}}
     if(!users.isAdmin(u))return send(res,403,{error:'Only admins can change who uses a connection.'}),true;

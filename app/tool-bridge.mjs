@@ -7,6 +7,7 @@
 //   {op:"list"}                                    the servers and tools this agent may call from a script
 //   {server, tool, arguments}                      one call; the answer is {ok, isError, text, structured}
 //   server "google" + a google_* tool               the same Google tools as in chat (google-tools.mjs), with the same rules
+//   {…, once:true}                                 never a second try: a dropped write says unsure or early instead of being repeated
 //   any other server                                an MCP server in this agent's config.yaml, called with the engine's own MCP client
 //                                                  (scripts/tool-bridge.py): the agent's own sign-in, renewed through the engine's
 //                                                  refresh lock, the server's tool include/exclude kept, no browser sign-in started
@@ -59,30 +60,34 @@ export function createToolBridge({HERMES_HOME,WORK,PORT,sig,python,readConfig,go
     if('ready' in j&&!('id' in j)){clearTimeout(t);if(j.ready){w.tools=j.tools||[];ok(w)}else{no(Object.assign(Error(j.error||'could not connect'),{status:502}));stop(w)}continue}
     const p=w.wait.get(j.id);if(p){w.wait.delete(j.id);p(j)}}});
    child.stderr.on('data',()=>{});
-   child.on('exit',()=>{clearTimeout(t);pool.delete(key);no(Object.assign(Error(server+' stopped.'),{status:502}));for(const p of w.wait.values())p({ok:false,error:server+' stopped during the call.'});w.wait.clear()});
+   child.on('exit',()=>{clearTimeout(t);pool.delete(key);no(Object.assign(Error(server+' stopped.'),{status:502}));for(const p of w.wait.values())p({ok:false,unsure:true,error:server+' stopped during the call.'});w.wait.clear()});
    child.on('error',e=>{clearTimeout(t);pool.delete(key);no(e)})});
   w.ready.catch(()=>{});return w.ready}
- function send(w,tool,args,timeout){clearTimeout(w.idle);const id=++w.n;
-  return new Promise(res=>{w.wait.set(id,j=>{w.idle=setTimeout(()=>stop(w),idleMs);w.idle.unref?.();res(j)});w.child.stdin.write(JSON.stringify({id,tool,arguments:args||{},timeout})+'\n')})}
+ function send(w,tool,args,timeout,once){clearTimeout(w.idle);const id=++w.n;
+  return new Promise(res=>{w.wait.set(id,j=>{w.idle=setTimeout(()=>stop(w),idleMs);w.idle.unref?.();res(j)});w.child.stdin.write(JSON.stringify({id,tool,arguments:args||{},timeout,...(once?{once:true}:{})})+'\n')})}
  async function call(agent,body){const a=String(agent||'').split('--')[0],server=String(body?.server||'').trim(),tool=String(body?.tool||'').trim();
   const cfg=await readConfig(a).catch(()=>null);if(!cfg)return fail(404,'No agent '+a+'.');
   const servers=scriptServers(cfg);
   if(body?.op==='complete'){const user=String(body.prompt??body.user??'').slice(0,200000);if(!user.trim())return fail(400,'Say what to ask: {"op":"complete","prompt":"…","system":"…","json":true,"max_out":1000}.');
    const req={system:String(body.system||'').slice(0,50000),user:body.json?user+'\n\nAnswer with one JSON value only, no other text.':user,max_tokens:Math.min(Math.max(Number(body.max_out)||1000,1),16000),timeout:Math.min(Math.max(Number(body.timeout)||120,5),600)};
+   if(body.model!=null){if(typeof body.model!=='string'||!body.model.trim()||body.model.length>120)return fail(400,'Give a model name.');req.model=body.model.trim()}
+   if(body.think!=null){if(!['none','low','medium','high','xhigh'].includes(body.think))return fail(400,'Choose none, low, medium, high or xhigh for think.');req.think=body.think}
    let r;try{r=await runComplete(a,req)}catch(e){return fail(e.status||502,e.message)}
    const text=String(r?.text||''),usage={prompt_tokens:+r?.usage?.prompt_tokens||0,completion_tokens:+r?.usage?.completion_tokens||0,total_tokens:+r?.usage?.total_tokens||0};
    log('tool bridge: '+a+' completion, '+usage.total_tokens+' tokens');const structured=body.json?parseJson(text):null;
    return {status:200,json:{ok:true,isError:false,text,structured,usage,model:r?.model||null,...(body.json&&structured===null?{jsonError:'The answer was not valid JSON.'}:{})}}}
-  if(body?.op==='list'){const out={google:googleTools?googleTools.TOOLS.map(t=>t.name):[]};for(const s of servers){try{out[s]=(await worker(a,s)).tools}catch(e){out[s]={error:e.message}}}return {status:200,json:{ok:true,servers:out}}}
+  if(body?.op==='list'){const out={google:googleTools?googleTools.TOOLS.map(t=>t.name):[]};for(const s of body.server?servers.filter(x=>x===body.server):servers){try{out[s]=(await worker(a,s)).tools}catch(e){out[s]={error:e.message}}}return {status:200,json:{ok:true,servers:out}}}
   if(!server||!tool)return fail(400,'Say which server and tool: {"server":"airtable","tool":"list_records_for_table","arguments":{…}}, or {"op":"list"}.');
   const args=body.arguments&&typeof body.arguments==='object'?body.arguments:{},timeout=Math.min(Math.max(Number(body.timeout)||120,5),600);
   if(server==='google'){if(!googleTools||!googleTools.TOOLS.some(t=>t.name===tool))return fail(404,'Google tools: '+(googleTools?googleTools.TOOLS.map(t=>t.name).join(', '):'none'));
    const r=await googleTools.call(a,tool,args,{full:true});log('tool bridge: '+a+' google.'+tool+(r.isError?' (refused or failed: '+whyShort(r.text)+')':''));return {status:200,json:{ok:true,isError:!!r.isError,text:r.text,structured:null}}}
   if(!servers.includes(server))return fail(404,server+' is not a tool server this agent can call from a script. Yours: '+(servers.join(', ')||'none')+', and google.');
-  let w;try{w=await worker(a,server)}catch(e){return fail(e.status||502,e.message)}
+  // once: a write that may have arrived is never sent again; its answer says whether it left (flows-steps.mjs)
+  const once=body.once===true,mark=o=>once?{unsure:!!o.unsure,early:!!o.early}:{};
+  let w;try{w=await worker(a,server)}catch(e){const f=fail(e.status||502,e.message);return {...f,json:{...f.json,...mark({early:true})}}}
   if(!w.tools.includes(tool))return fail(404,server+' has no tool '+tool+' for this agent. Its tools: '+w.tools.join(', '));
-  const r=await send(w,tool,args,timeout);log('tool bridge: '+a+' '+server+'.'+tool+(r.ok?(r.isError?' (the tool said no)':''):' failed'));
-  return r.ok?{status:200,json:{ok:true,isError:!!r.isError,text:r.text||'',structured:r.structured??null,...(r.other?.length?{other:r.other}:{})}}:fail(502,r.error||'the call failed')}
+  const r=await send(w,tool,args,timeout,once);log('tool bridge: '+a+' '+server+'.'+tool+(r.ok?(r.isError?' (the tool said no)':''):' failed'));
+  return r.ok?{status:200,json:{ok:true,isError:!!r.isError,text:r.text||'',structured:r.structured??null,...(r.other?.length?{other:r.other}:{})}}:{status:502,json:{ok:false,error:r.error||'the call failed',...mark(r)}}}
  // the helpers in the agent's own folder: aqtool (command line) and aqtools.py (import in a script). Written by aqeelOS; edits are replaced.
  const MOD=u=>`"""aqeelOS: call the tools this agent has connected (Airtable, Google, n8n…) from a script, so big data never goes through
 the chat. Written by aqeelOS; edits are replaced.

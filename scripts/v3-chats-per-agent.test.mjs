@@ -41,7 +41,11 @@ test('a person starts in their own agent; the address or the picker changes it f
   assert.deepEqual(pick({}, ''), ['default', 'default']);
   assert.match(chat, /let agent = a0 && A\.agents\.includes\(a0\) \? a0 : A\.curAgent\(\);/);
   assert.match(chat, /if \(S\.of !== A\.me\?\.id\) \{ S\.of = A\.me\?\.id; S\.by = \{\};/, 'another person on this browser never sees the last one\'s list');
-  assert.equal((app.match(/A\.setAgent\?\.\(''\)/g) || []).length >= 3, true, 'every way of signing out forgets the agent');
+  const session = readFileSync(new URL('../app/v3/session.js',import.meta.url),'utf8');
+  assert.match(app, /hide: hideSession/);
+  assert.match(app, /function hideSession\(explicit\) {[^]*?A\.me = null; A\.setAgent\?\.\(''\)/);
+  for (const action of ['expired','signOut','resume']) assert.match(session.split('function '+action+'(')[1].split('\n  }')[0], /lock\((true|false)\)/);
+  assert.match(session, /function lock\(explicit\) {[^]*?hide\(explicit\)/);
 });
 
 test('the switcher: your agent first, then the others with their pictures; one agent has no switcher', () => {
@@ -58,12 +62,15 @@ test('the switcher: your agent first, then the others with their pictures; one a
 test('every agent\'s chats stay in one place, for admins, and Manage chats of one agent asks only that one', () => {
   assert.match(chat, /A\.isAdmin\(\) \? row\(\{ label: "Every agent's chats", icon: 'archive' \}, 'every'\) : ''/);
   assert.match(chat, /if \(x\.dataset\.i === 'manage'\) A\.go\('#\/agents'\); else if \(x\.dataset\.i === 'every'\) A\.go\('#\/chat\/manage'\)/);
-  assert.match(chat, /class="cx-lf" href="\$\{A\.href\('chat', 'manage', agent\)\}"/);
+  assert.match(chat.slice(chat.indexOf('const filterMenu'), chat.indexOf('const rowFor')), /label: 'Manage chats'.*A\.go\(A\.href\('chat', 'manage', agent\)\)/);
+  assert.doesNotMatch(chat, /class="cx-lf"/);
   assert.match(manage, /S\.total = Math\.max\(data\.total, rows\.length\)/);
 });
 
 test('what a chat row says: the app it came from as a logo, whose chat it is, else the last words', () => {
-  assert.match(chat, /const WEB = \['web', 'api_server'\];/);
+  assert.match(chat, /const WEB = \['web', 'api_server', 'bot_room'\];/);
+  assert.match(chat, /WEB\.includes\(s\.source \|\| 'web'\) && !s\.external\) return ''/);
+  assert.doesNotMatch(chat, /class="cx-r2 cx-source"/);
   assert.match(chat, /role="img" aria-label="\$\{esc\(nm\)\}" title="\$\{esc\(nm\)\}"/, 'the logo has the app\'s name for a screen reader');
   assert.match(chat, /s\.person \? `\$\{s\.person\}'s chat` : s\.said/);
   assert.match(chat, /s\.message_count \? plural\(s\.message_count, 'message'\) : 'No messages yet'/, 'never "no messages" for a chat that has some');
@@ -71,6 +78,8 @@ test('what a chat row says: the app it came from as a logo, whose chat it is, el
 
 test('the tab highlight does not throw when the frame has no More tab', () => {
   assert.match(app, /const more = \$\('#more'\); if \(more\) \{/);
+  // Code is a half of the Chat tab on a phone, so it lights Chat and not More
+  assert.match(app, /const key = r\.sec\.id === 'code' && !\$\('\.tab\[data-k="code"\]'\) \? 'chat' : r\.sec\.id;/);
 });
 
 test('a running reply can always be stopped: in the box, and in the bar above it once something is typed', () => {

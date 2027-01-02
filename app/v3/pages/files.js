@@ -59,13 +59,14 @@ export async function render(A, r, el) {
     bb.onclick = e => {
       if (e.target.closest('[data-upload]')) pick();
       const fm = e.target.closest('[data-fmore]');
-      if (fm) A.popover(fm, [{ label: 'Show hidden files', icon: 'eye', note: V.hidden ? 'On' : 'Off', run: hidden }, { label: 'Check Again', icon: 'refresh', run: again }, { label: 'Go to a folder', icon: 'search', run: goto }, { label: 'New folder', icon: 'folder', run: mkdir }]);
+      if (fm) A.popover(fm, [{ label: 'Show hidden files', icon: 'eye', note: V.hidden ? 'On' : 'Off', run: hidden }, { label: 'Refresh', icon: 'refresh', run: again }, { label: 'Go to a folder', icon: 'search', run: goto }, { label: 'New folder', icon: 'folder', run: mkdir }]);
     };
     const find = () => `<label class="search">${icon('search')}<input type="search" id="ag-fq" placeholder="Find a file" aria-label="Find a file in this folder and the ones below it" value="${esc(V.q)}" autocomplete="off"></label>`;
     const view = () => seg('fview', [['list', 'List'], ['grid', 'Grid']], V.view, 'Show as');
+    const sortButton = () => `<button class="btn ag-show" type="button" data-sortm aria-haspopup="menu" aria-label="Sort by ${esc(SORTS.find(x => x[0] === V.sort)?.[1] || 'Changed')}">${icon('sort')}<span>${esc(SORTS.find(x => x[0] === V.sort)?.[1] || 'Changed')}</span>${icon('down', 'chev')}</button>`;
     const toolsRow = () => (ph
-      ? `<div class="ag-tools ag-ft1">${find()}${btn('Upload', { kind: 'dark', icon: 'upload', attrs: 'data-upload' })}</div><div class="ag-tools ag-ft2">${showingBtn(A, id)}<button class="btn ag-show" type="button" data-sortm aria-haspopup="menu"><span><span class="ag-show-k">Sorted by </span>${SORTS.find(x => x[0] === V.sort)?.[1] || 'Changed'}</span>${icon('down', 'chev')}</button></div>`
-      : `<div class="ag-tools ag-ftl">${find()}${showingBtn(A, id)}<label class="ag-sort"><span>Sort</span><select class="input" id="ag-sort" aria-label="Sort by">${SORTS.map(([v, l2]) => `<option value="${v}"${V.sort === v ? ' selected' : ''}>${l2}</option>`).join('')}</select></label><span class="grow"></span>${btn('Check Again', { kind: 'ghost', icon: 'refresh', attrs: 'data-refresh' })}${view()}</div>`);
+      ? `<div class="ag-tools ag-ft1">${find()}${btn('Upload', { kind: 'dark', icon: 'upload', attrs: 'data-upload' })}</div><div class="ag-tools ag-ft2">${showingBtn(A, id)}${sortButton()}</div>`
+      : `<div class="ag-tools ag-ftl">${find()}${showingBtn(A, id)}${sortButton()}<span class="grow"></span>${btn('Refresh', { kind: 'ghost', icon: 'refresh', attrs: 'data-refresh' })}${view()}</div>`);
     el.innerHTML = skHead() + `<div class="ag-files"><nav class="card ag-places">${skLines(5)}</nav><div class="stack">${card(null, skLines(6))}</div></div>`;
     let d;
     try { d = await A.h('/files', id, { q: { path } }); }
@@ -129,7 +130,6 @@ export async function render(A, r, el) {
       wirePick(el, '[data-seg="fview"]', v => { V.view = v; localStorage.setItem('aq3-files-view', v); draw(); });
       const q = el.querySelector('#ag-fq');
       q.oninput = () => { V.q = q.value.trim().toLowerCase(); const p0 = q.selectionStart; draw(); const n = el.querySelector('#ag-fq'); n.focus(); n.setSelectionRange(p0, p0); };
-      const so = el.querySelector('#ag-sort'); if (so) so.onchange = () => sortBy(so.value);
       const dz = el.querySelector('#ag-drop'); let depth = 0;
       dz.ondragenter = e => { if (e.dataTransfer?.types?.includes('Files')) { depth++; dz.classList.add('dropping'); } };
       dz.ondragleave = () => { if (--depth <= 0) { depth = 0; dz.classList.remove('dropping'); } };

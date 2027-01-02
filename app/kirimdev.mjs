@@ -217,7 +217,7 @@ export const BRIDGE={url:process.env.WHATSAPP_BRIDGE_URL||'http://127.0.0.1:3000
 // The words live in engine-status.mjs (7 Dec 2026), the one list every part reads; a run that failed while the engine's own records
 // show it restarting, frozen or stopping is waited on the same way (engineTrouble), whatever its text said.
 const engineDown=engineText;
-export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,simulatePaid=null,qrSince=null,codesSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,protocolMake=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,engineTrouble=async()=>false,teamPerson=async()=>null,googleFiles=null,pastOwn=async()=>'',repeatCustomer=googleFiles&&createRepeatLookup({call:(a,req)=>googleFiles.call(a,req,{read:[req?.params?.spreadsheetId]}),log}),docCache=a=>path.join(homeOf(a),'cache','documents')}){
+export function createKirimdev({engineBusy=null,onEvent=()=>{},onMessage=onEvent,flowTurn=async()=>'agent',DATA,WORK,apiKey,saveKey=null,bridge=BRIDGE,checkEvery=10*60e3,pollEvery=20e3,runAgent,describeImage=null,reviewReply=null,paidSince=null,simulatePaid=null,qrSince=null,codesSince=null,telegram,teamGroup=async()=>null,tell=async()=>{},problem=null,solved=async()=>{},log=m=>console.log(m),activity=async()=>{},fetchImpl=fetch,now=()=>Date.now(),PUBLIC_URL,wait=ms=>new Promise(r=>setTimeout(r,ms)),maxRuns=2,docLinks=null,protocolMake=null,mediaLink=null,receiptFinal=()=>{},echoWait=4000,setTimer=setTimeout,clearTimer=clearTimeout,routeOf=async()=>'',engineRestarting=async()=>false,engineTrouble=async()=>false,teamPerson=async()=>null,googleFiles=null,pastOwn=async()=>'',repeatCustomer=googleFiles&&createRepeatLookup({call:(a,req)=>googleFiles.call(a,req,{read:[req?.params?.spreadsheetId]}),log}),docCache=a=>path.join(homeOf(a),'cache','documents')}){
  const pub=()=>String(PUBLIC_URL??publicUrl()).replace(/\/+$/,'');   // the address given (tests) or the install's current one
  const ASK_MIN=30;   // minutes a handoff may wait for the team's answer before Health shows it
  const catalog=createCatalog({DATA,log}),CONF=path.join(DATA,'kirimdev.json'),SEC=path.join(DATA,'kirimdev-secrets.json'),ST=path.join(DATA,'kirimdev-state.json');
@@ -346,7 +346,8 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
  // customer messages on a line, from the webhook or from polling: recorded, deduped, and answered after the burst
  // onEvent (design-guard.mjs EVENTS): 'whatsapp.received' once per batch of customer messages, 'whatsapp.unanswered' when a handoff waited ASK_MIN minutes.
  // Told after the fact and never awaited: an event hook or an event-started run must not hold up or break the line.
- const emit=(agent,type)=>{Promise.resolve().then(()=>onEvent(agent,{type,data:{}})).catch(()=>{})};
+ // each: who it was about, for Flows alone (as in paid-labels.mjs).
+ const emit=(agent,type,each)=>{Promise.resolve().then(()=>onEvent(agent,{type,data:{},...(each?{each}:{})})).catch(()=>{})};
  const TEAM_GRACE=3*60e3;   // a team answer to a handoff ends the hold this long after it (i6cd97e7e)
  const holdOf=(agent,num)=>{const h=st.holds[agent+'|'+num];if(h&&h.teamAt&&now()-h.teamAt>=TEAM_GRACE){release(agent,String(num),'the team answered the handoff');return null}return h&&h.until>now()?h:null};   // after a team answer: released properly, its waits cleared too (the Fixer's version of i6cd97e7e)
  async function ingest(agent,line,ms){let told=false;if(ms.length)st.last[agent]={at:now(),from:ms[0].from};
@@ -387,11 +388,15 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
    // payment on the live line. Test mode and testers only, never the agent; real customers are still confirmed only by asking the provider.
    if(tester&&mode==='test'&&simulatePaid&&/^(tes lunas|test paid)$/i.test(String(m.text||'').trim())){const r=await simulatePaid(agent,m.from).catch(e=>({error:e.message}));
     await send(agent,line,m.from,r.error?'🧪 Could not mark the test payment paid: '+r.error:!r.found?'🧪 Nothing to mark paid: make a test payment first (the last 3 hours count).':r.held?'🧪 The paid record cannot be read right now; nothing was marked.':r.already?'🧪 That test payment is already marked paid.':'🧪 SIMULATED: your last test payment is marked PAID (no money). The order post, labels and protocol follow as for a real payment.').catch(e=>log('kirimdev tes lunas reply: '+e.message));continue}
+   // One customer message after both duplicate checks. Polling and webhooks use different ids.
+   const wid=String(m.id||m.pollId||createHash('sha256').update(same||key+now()+m.text).digest('hex'));
+   if(!/^wamid\.aqtest-/.test(m.id||''))Promise.resolve().then(()=>onMessage(agent,{type:'message.in',data:{platform:'whatsapp',id:wid,chat:String(m.conversationId||m.from),
+    contact:String(m.from),name:String(m.name||''),text:String(m.text||''),kind:String(m.type||'text')}})).catch(()=>log('kirimdev: could not tell flows about a message'));
    const until=pausedUntil(agent,m.conversationId,m.from),hold=holdOf(agent,m.from);
    // a message during a team member's pause is kept, not dropped (audit 6 Nov: "mau pakai CC" was never answered): it waits
    // for the pause to end, and is answered then unless the team answered it meanwhile
    const paused=until>now();if(paused)log('kirimdev '+agent+': '+tail(m.from)+' wrote while a team member is answering; kept until '+new Date(until).toISOString());
-   st.pending[key]={agent,from:m.from,conversationId:m.conversationId,name:testerName(line,m),at:st.pending[key]?.at||now(),token:randomUUID(),...(st.pending[key]?.protocol?{protocol:true}:{}),messages:[...(st.pending[key]?.messages||[]),m.text],...(paused||hold||st.pending[key]?.waited?{waited:true}:{})};
+   st.pending[key]={agent,from:m.from,conversationId:m.conversationId,name:testerName(line,m),at:st.pending[key]?.at||now(),token:randomUUID(),...(st.pending[key]?.protocol?{protocol:true}:{}),messages:[...(st.pending[key]?.messages||[]),m.text],ids:[...(st.pending[key]?.ids||(st.pending[key]?.messages||[]).map(()=>'')),wid],...(paused||hold||st.pending[key]?.waited?{waited:true}:{})};
    // handed to the team (audit H4): the agent stays silent in this chat. The message is kept and the team's alert is refreshed; the
    // customer gets no wait text on its own (BUSY_MIN). A person's reply, a release on the page or the long timeout ends it.
    if(hold){log('kirimdev '+agent+': '+tail(m.from)+' wrote while the chat is with the team; the agent stays silent');await nudgeHold(agent,line,hold,m.text);schedule(key,{debounceSec:Math.ceil((Math.max(hold.until,until)-now())/1000)+5});continue}
@@ -460,7 +465,7 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
    if(!p.outbound&&now()-p.at>24*3600e3){log('kirimdev '+p.agent+': a message from '+tail(p.from)+' waited more than 24 hours; let go');if(st.pending[key]?.token===p.token)delete st.pending[key];delete st.turns[key];await saveState();return}
    if(!p.outbound&&now()-p.at>TURN_MAX&&!p.late){p.late=true;const lastQ=(p.messages||[]).slice(-1)[0]||'-';if(st.pending[key]?.token===p.token)delete st.pending[key];delete st.turns[key];
     log('kirimdev '+p.agent+': a message from '+tail(p.from)+' waited '+Math.round((now()-p.at)/60e3)+' min; handed to the team instead of a late answer');
-    await postHandoff({id:'h'+(++st.seq),agent:p.agent,from:p.from,conversationId:p.conversationId,name:p.name,lastQ,why:'This message waited '+Math.round((now()-p.at)/60e3)+' minutes without an answer (the agent could not run, or the chat was paused), so the agent did not answer it late. A person needs to.',kind:'late',hold:false,tries:0,at:now()},line);await saveState();return}
+    await postHandoff({id:'h'+(++st.seq),agent:p.agent,from:p.from,conversationId:p.conversationId,name:p.name,lastQ,why:'This message waited '+Math.round((now()-p.at)/60e3)+' minutes without an answer ('+(p.flowHeld?'a flow shows the reply to its owner first, and could not go on':'the agent could not run, or the chat was paused')+'), so the agent did not answer it late. A person needs to.',kind:'late',hold:false,tries:0,at:now()},line);await saveState();return}
    // kept during a pause: the team may have answered it since; then it is done
    if(p.waited&&p.conversationId){const l=((await api(line.phoneNumberId+'/messages?'+new URLSearchParams({conversation_id:p.conversationId,limit:'5'}))).data||[]).filter(m=>m.type!=='reaction').sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
     if(l[0]?.direction==='outbound'&&Date.parse(l[0].created_at)>p.at){log('kirimdev '+p.agent+': the team answered '+tail(p.from)+' during the pause; nothing more to send');if(st.pending[key]?.token===p.token)delete st.pending[key];delete st.turns[key];await saveState();return}}
@@ -470,6 +475,18 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
    const ph=st.provider?.[p.agent];if(ph&&ph.until>now()){const r=ph.route?await routeOf(p.agent).catch(()=>''):'';
     if(r&&r!==ph.route){log('kirimdev '+p.agent+': moved from '+ph.route+' to '+r+' since its provider failed; the wait is over');delete st.provider[p.agent];await solved?.(p.agent,'kirimdev|provider').catch(()=>{});await saveState()}
     else{later=true;delete st.turns[key];schedule(key,{debounceSec:Math.ceil((ph.until-now())/1000)});return}}
+   // A flow that writes back to this customer has the first word (flows-turn.mjs): then the agent is silent, and nobody gets two replies. It
+   // looks again every 5 s while the flow is at work, and answers as always when the flow does not, takes too long or cannot be asked.
+   if(!p.outbound&&!p.protocol&&!p.rerun){const t=now()-(p.flowSince||=now()),ask=last=>flowTurn(p.agent,p.from,p.at-5000,last,p.ids?.length===p.messages?.length&&p.ids.every(Boolean)?p.ids:undefined,(p.ids||[]).map((id,i)=>({id,text:String(p.messages?.[i]||''),chat:String(p.conversationId||p.from),name:String(p.name||'')})).filter(m=>!/^wamid\.aqtest-/.test(m.id))).catch(()=>'agent');let who=await ask();
+    if(who==='soon'&&t<120e3||who==='wait'&&t<45e3){later=true;delete st.turns[key];schedule(key,{debounceSec:5});return}
+    if(who==='soon'||who==='wait')who=await ask(true);
+    // the flow shows its owner the reply first and cannot go on: the agent does not answer instead. Asked again every minute, until the team gets it (TURN_MAX)
+    if(who==='held'){if(!p.flowHeld)log('kirimdev '+p.agent+': '+tail(p.from)+' waits for a flow that asks first');p.flowHeld=true;later=true;delete st.turns[key];await saveState();if(st.pending[key])schedule(key,{debounceSec:60});return}
+    // a flow answered some of these messages: the agent gets only the others
+    if(Array.isArray(who)){const done=new Set(p.ids.filter(id=>!who.includes(id)));for(const x of new Set([p,st.pending[key]]))if(x?.ids){const keep=(_,i)=>!done.has(x.ids[i]);x.messages=x.messages.filter(keep);x.ids=x.ids.filter(keep)}await saveState()}
+    if(who==='flow'){log('kirimdev '+p.agent+': a flow answers '+tail(p.from)+'; the agent stays silent');const n=st.pending[key];
+     if(n?.token===p.token)delete st.pending[key];else if(n)Object.assign(n,{messages:n.messages.slice((p.messages||[]).length),ids:n.ids?.slice((p.messages||[]).length),at:now()});
+     delete st.turns[key];await saveState();return}}
    const epoch=st.cut[key]||'';
    try{await answer(p.agent,line,p,key);
     if(p.superseded){later=true;delete st.turns[key];await saveState();if(st.pending[key])schedule(key,{debounceSec:quietWait(line,st.pending[key])});return}}
@@ -520,7 +537,7 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
    delete st.fails?.[key];
    // Only consume the snapshot we answered, never a newer arrival.
    if(st.pending[key]?.token===p.token)delete st.pending[key];
-   else if(st.pending[key]&&(st.cut[key]||'')===epoch){const cur=st.pending[key].messages||[],ans=p.messages||[];if(ans.length&&cur.length>=ans.length&&ans.every((m,i)=>cur[i]===m))st.pending[key].messages=cur.slice(ans.length);if(p.protocol)delete st.pending[key].protocol}   // the protocol was checked in this turn
+   else if(st.pending[key]&&(st.cut[key]||'')===epoch){const cur=st.pending[key].messages||[],ans=p.messages||[];if(ans.length&&cur.length>=ans.length&&ans.every((m,i)=>cur[i]===m)){st.pending[key].messages=cur.slice(ans.length);st.pending[key].ids=st.pending[key].ids?.slice(ans.length)}if(p.protocol)delete st.pending[key].protocol}   // the protocol was checked in this turn
    delete st.turns[key];await saveState();
   }finally{running.delete(key);if(acquired)active--;
    if(st?.pending[key]&&!later)schedule(key,{debounceSec:5})}}
@@ -810,7 +827,7 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
    if(age>24*3600e3){delete st.asked[id];ch=true;if(a.told)await solved?.(a.agent,'unanswered|'+id).catch(()=>{});continue}
    if(a.told||age<ASK_MIN*60e3)continue;const line=await lineOf(a.agent);
    await alertTeam(a.agent,line,{key:'unanswered|'+id,topic:'unanswered|'+id,title:'a handoff has no answer after '+ASK_MIN+' minutes',detail:'Customer asked: '+String(a.lastQ||'').slice(0,300)+'\nAnswer the customer in Kirimdev, or reply to the HANDOFF post.',from:a.from,conversationId:a.conversationId,name:a.name});
-   a.told=now();ch=true;emit(a.agent,'whatsapp.unanswered')}
+   a.told=now();ch=true;emit(a.agent,'whatsapp.unanswered',[{id:id+'|'+a.at,platform:'whatsapp',contact:a.from?'+'+String(a.from).replace(/\D/g,''):'',name:a.name||'',text:String(a.lastQ||'')}])}
   if(ch)await saveState()}
 
  // Draft: the reply waits in the Questions topic (and on the Channels page) for a PERSON to approve it (audit H5). The draft is one post; a
@@ -1332,7 +1349,7 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
     const ms=(Array.isArray(r?.data)?r.data:[]).filter(m=>m&&m.type!=='reaction'&&String(m.created_at||'')>cur.since).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
     for(const m of ms){if(String(m.created_at)>max)max=String(m.created_at);
      if(m.direction==='inbound'){if(!/^\d{6,16}$/.test(phone))continue;n++;
-      await ingest(agent,line,[{pid,from:phone,name:String(c.contact?.name||''),id:'',ts:Math.floor(Date.parse(m.created_at)/1000)||0,type:String(m.type||''),text:String(m.content||''),conversationId:String(c.id)}])}
+      await ingest(agent,line,[{pid,from:phone,name:String(c.contact?.name||''),id:'',pollId:m.id,ts:Math.floor(Date.parse(m.created_at)/1000)||0,type:String(m.type||''),text:String(m.content||''),conversationId:String(c.id)}])}
      else if(m.direction==='outbound'){const k='out|'+agent+'|'+m.id;if(!m.id||st.ours[m.id]||st.seen.includes(k))continue;st.seen.push(k);
       const to=String(m.to||phone).replace(/\D/g,'');await teamSent(agent,line,{pid,id:String(m.id),source:inflight.has(pid+'|'+to)?'':'poll',to,text:String(m.content??m.text?.body??'').trim(),conversationId:String(c.id),name:String(c.contact?.name||'')})}}}
    cur.since=max;cur.at=now();delete cur.error}
@@ -1375,4 +1392,4 @@ export function createKirimdev({engineBusy=null,onEvent=()=>{},DATA,WORK,apiKey,
    for(const t of [base,'kirimdev-'+createHash('sha256').update(base+'|customer-tools').digest('hex')])m[t]={name:k.name||'',phone:num}}
   for(const [a,m] of Object.entries(saved||{}))Object.assign(out[a]||={},m);
   return out}
- return {chatNames,msgText,teamPost:telegram,receive,reply,sendResi,teamMessage,paidProtocol,external,alertTeam,sweepQueries,release:async(agent,num,by='')=>{await state();const r=release(agent,String(num||'').replace(/\D/g,''),'released by '+(by||'an admin'));if(r){for(const [k,p] of Object.entries(st.pending))if(p.agent===agent&&p.from===String(num).replace(/\D/g,''))schedule(k,{debounceSec:5});await saveState()}return r},releaseRef:async(agent,ref,by='')=>{await state();const h=Object.values(st.holds).find(x=>x.agent===agent&&x.until>now()&&holdRef(x.from)===String(ref||''));if(!h)return false;const num=String(h.from);const r=release(agent,num,'released by '+(by||'an admin'));if(r){for(const [k,p] of Object.entries(st.pending))if(p.agent===agent&&p.from===num)schedule(k,{debounceSec:5});await saveState()}return r},sendDocument,deliveryCheck,draft,labelContact,clearTesterLabels,labelList,connect,webhook,ensureEvents,status,check,health,setKey,numbers,saveLine,connectWebhook,disconnect,renewSecret,testSend,poll,fixQuiet,account:async()=>{await state();return health().account},setMode,setPause,resume,lines,_api:api,_tick:tick,_state:state}}
+ return {askFlows:f=>{flowTurn=f},chatNames,msgText,teamPost:telegram,receive,reply,sendResi,teamMessage,paidProtocol,external,alertTeam,sweepQueries,release:async(agent,num,by='')=>{await state();const r=release(agent,String(num||'').replace(/\D/g,''),'released by '+(by||'an admin'));if(r){for(const [k,p] of Object.entries(st.pending))if(p.agent===agent&&p.from===String(num).replace(/\D/g,''))schedule(k,{debounceSec:5});await saveState()}return r},releaseRef:async(agent,ref,by='')=>{await state();const h=Object.values(st.holds).find(x=>x.agent===agent&&x.until>now()&&holdRef(x.from)===String(ref||''));if(!h)return false;const num=String(h.from);const r=release(agent,num,'released by '+(by||'an admin'));if(r){for(const [k,p] of Object.entries(st.pending))if(p.agent===agent&&p.from===num)schedule(k,{debounceSec:5});await saveState()}return r},sendDocument,deliveryCheck,draft,labelContact,clearTesterLabels,labelList,connect,webhook,ensureEvents,status,check,health,setKey,numbers,saveLine,connectWebhook,disconnect,renewSecret,testSend,poll,fixQuiet,account:async()=>{await state();return health().account},setMode,setPause,resume,lines,_api:api,_tick:tick,_state:state}}

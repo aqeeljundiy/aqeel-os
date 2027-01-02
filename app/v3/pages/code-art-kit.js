@@ -1,6 +1,7 @@
 // What every artifact page needs from its project: the kinds and their icons, the files (read, save, pictures as addresses this
 // page can show), and a small copy of a chart as a picture. An artifact is a folder outputs/<slug>/ with output.json (kind, title,
 // entry) on the person's computer; code/outputs.mjs lists them, code/workspace-api.mjs has the routes.
+import { fileCheck, fileEdit, newFile } from './code-edit.js';
 import { C } from './code-api.js';
 import { chartSvg, dsStyle, DEFAULT_DS } from './code-deck-render.js';
 import { saveAs } from './code-ui.js';
@@ -29,10 +30,28 @@ export function kit(ctx) {
     systems: async () => (K.dss = (await api('/design-systems')).designSystems),
     dss: null,
     ds: () => (K.dss || []).find(d => d.id === ctx.p?.settings?.designSystem) || K.dss?.[0] || DEFAULT_DS,
-    read: async path => (await api('/file' + Q({ path }))).content,
+    source: path => api('/file' + Q({ path })),
+    read: async path => (await K.source(path)).content,
+    edit: (path, source) => fileEdit(api, pid, path, source),
+    async meta(path, or = {}) {
+      const source = await fileCheck(api, pid, path) === null ? { revision: null } : await K.source(path);
+      return { value: source.revision === null ? or : JSON.parse(source.content), edit: K.edit(path, source), source };
+    },
+    // Editor reads stay separate from card previews. Only known() adopts a read, even after a background refresh.
+    editor() {
+      const reads = new Map();
+      return { ...K, async read(path) { const x = await K.source(path); reads.set(path, x); return x.content; },
+        accepted(path, text, source) { const x = reads.get(path); return K.edit(path, source || (x?.content === text ? x : { content: text })); } };
+    },
+    retry(path, e, again) {
+      const changed = /changed|read .*again/i.test(e.message);
+      ctx.A.toast(e.message || 'This could not be saved', 'neg', changed ? { label: 'Read again', run: () => ctx.A.act(null, async () => {
+        const disk = await K.read(path);
+        await ctx.A.confirm({ title: 'Copy on the computer', body: 'Your edits are still open. Copy what you need before reopening the file.', list: [['doc', disk]], yes: 'Close', no: 'Back', danger: false });
+      }) } : { label: 'Try Again', run: again });
+    },
     json: async (path, or = null) => { try { return JSON.parse(await K.read(path)); } catch (e) { return or; } },
-    write: (path, content) => api('/file', { projectId: pid, path, content }),
-    asset: async (path, blob) => (await api('/asset', { projectId: pid, path, data: await base64(blob) })).path,
+    asset: async (path, blob) => (await newFile(api, pid, path, { data: await base64(blob) })).path,
     // a picture picked on this device goes into the artifact's own folder, under a name that is free
     async add(o, file, folder = 'images') { const name = `${folder}/${Date.now().toString(36)}-${file.name.toLowerCase().replace(/[^a-z0-9.]+/g, '-').slice(-40)}`; await K.asset(`outputs/${o.slug}/${name}`, file); return name; },
     files: async () => (await api('/files' + Q())).files,

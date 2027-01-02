@@ -19,7 +19,7 @@ const all = async (A, q) => (await Promise.all(searcher(A).find(q))).flatMap(x =
 
 test('search asks only the places whose page the person may open', async () => {
   const A = person({ pages: ['chat'] }); await all(A, 'invoice');
-  assert.deepEqual([...new Set(A.asked)].sort(), ['/sessions/search@one', '/sessions@one']);
+  assert.deepEqual([...new Set(A.asked)].sort(), ['/chat/conversations']);
   const none = person({ pages: [] }); await all(none, 'invoice');
   assert.deepEqual(none.asked, []);
 });

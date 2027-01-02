@@ -24,7 +24,6 @@ const srv=sourceOf('app/server.mjs');
 assert.ok(srv.includes('createAgentDefaults({DATA,isTest:a=>isTestAgent(a),'),'server passes the test-agent list');
 assert.ok(/agentLive\.install\(\)\.then\(async c0=>\{const c=\[\];for\(const a of c0\)if\(!await isTestAgent/.test(srv),'plugin install ignores test agents');
 assert.ok(/async function toolSigs\(\)\{const out=\{\};for\(const a of await agentLive\.homes\(\)\)\{if\(await isTestAgent\(a\)/.test(srv),'tool lists ignore test agents');
-assert.ok(srv.includes("restart:why=>{if(/^n8n connected for /.test(why)&&testAgentShown(why))return;"),'n8n setup for a test agent restarts nothing');
 // EN-13 (owner, 19 Nov 2026): a second message waits its turn (busy_input_mode queue), set once per agent so a later change sticks
 assert.ok(src.includes("if(!once[a]?.queue){if(String(pick(c,'display.busy_input_mode')??'')!=='queue')changes.push(['display.busy_input_mode','queue']);"),'messages queue by default, once');
 // 1 Dec 2026: lower excessive max_turns / delegation.max_iterations caps once per agent; values raised later stay

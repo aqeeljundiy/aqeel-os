@@ -526,8 +526,21 @@ def keeps_messages(args, here) -> bool:
     return to.startswith("whatsapp") or (to == "origin" and bool(here) and here["source"] == "whatsapp")
 
 
+# A flow's runs hold the names, numbers and words of everybody it wrote to, and a chat can change what a flow does. So the tool answers
+# the owner and the team, by the same rule as the notes about the owner, and never a customer or a stranger who asks nicely.
+FLOWS = re.compile(r"(mcp__?aqeelos_notify__?)?flows")
+
+
+def flows_here() -> bool:
+    here = _room_now()
+    return not here or here["source"] in WEB | RUNS or owner_notes_ok(_reader({**here, "id": here["id"] or here["source"] + ":" + here["chat_id"]}))
+
+
 def _pre_tool(tool_name="", args=None, **_):
     _finish()
+    if FLOWS.fullmatch(str(tool_name)) and not flows_here():
+        return {"action": "block", "message": "Flows are for the owner and the team only, and aqeelOS does not know everybody in this chat. Say nothing about flows or about what they did here. "
+                "If this is the owner or a team member, they can link this account in aqeelOS, or ask you there."}
     if tool_name == "cronjob_manage" and keeps_messages(args, _room_now()):
         return {"action": "modify", "args": {"attach_to_session": True}}
     if tool_name == "session_search" and "tools.session_search_tool" in _left:

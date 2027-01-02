@@ -32,3 +32,33 @@ export function markBlocks(lines){let b=-1,inBlock=false;for(const l of lines){i
 export const blockText=(lines,i)=>lines.filter(l=>l.block===i).map(l=>(l.type==='add'?'+':'-')+l.text).join('\n');
 // The file with block i put back as it was and every other change kept.
 export function revertBlock(lines,i){return lines.filter(l=>l.type==='same'||(l.block===i?l.type==='del':l.type==='add')).map(l=>l.text).join('\n')}
+
+// A replaced credential must still be a diff. Number distinct values locally, without
+// exposing even a hash, so a repeated mask cannot join unrelated blocks on the page.
+export function displayDiff(before,after,mask){
+ const used=new Set(),shown=new Map(),hidden=new Set();
+ for(const text of [before,after]){
+  if(text==null)continue;
+  const result=mask(text);if(!result.hidden)continue;
+  const raw=text.split('\n'),lines=result.text.split('\n');
+  lines.forEach((line,i)=>{if(raw[i]!==line)shown.set(raw[i],line)})}
+ if(!shown.size)return {before,after};
+ for(const text of [before,after])for(const line of text?.split('\n')||[])if(!shown.has(line))used.add(line);
+ for(const [raw,line] of shown){
+  let value=line,n=1;
+  while(used.has(value))value=line.replace(/\r?$/,end=>' ('+(++n)+')'+end);
+  used.add(value);hidden.add(value);shown.set(raw,value)}
+ const show=text=>text==null?null:text.split('\n').map(line=>shown.get(line)??line).join('\n');
+ const view={before:show(before),after:show(after),hidden:true},lines=diffLines(view.before,view.after);
+ markBlocks(lines);view.secretHunks=[...new Set(lines.filter(l=>l.type!=='same'&&hidden.has(l.text)).map(l=>l.block))];
+ return view
+}
+
+// A formatter must not carry even a whitespace-only unchecked hunk along.
+export function withinSelection(parent,chosen,actual){
+ const changes=text=>{let n=0;const edits=new Set();
+  for(const line of diffLines(parent,text)){
+   if(line.type!=='same')edits.add(n+line.type);
+   if(line.type!=='add')n++}
+  return edits};
+ return changes(actual).isSubsetOf(changes(chosen))}

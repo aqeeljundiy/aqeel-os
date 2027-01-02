@@ -123,8 +123,6 @@ test('relay-keys hides newly added signed routes and includes tool-call in LABEL
 test('frontend XSS, redirect, and desktop sandbox protections stay in place',async()=>{
  const rs=await readFile(new URL('../app/run-status.js',import.meta.url),'utf8');
  assert.match(rs,/todoStatus\(x\.status\)/);
- const n8=await readFile(new URL('../app/n8n.mjs',import.meta.url),'utf8');
- assert.match(n8,/\/\^\\\/\(\?!\\\/\|\\\\\)\/\.test\(go\)/);
  const og=await readFile(new URL('../code/online-gate.mjs',import.meta.url),'utf8');
  assert.match(og,/try\{return read\(decodeURIComponent/);
  const dk=await readFile(new URL('../code/desktop/main.cjs',import.meta.url),'utf8');

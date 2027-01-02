@@ -87,8 +87,13 @@ test('it is wired: the frame starts it, sends are counted, Code answers, and the
   assert.match(src('app/v3/frame.js'), /startFresh\(\{ build, sending: \(\) => A\.sending, watching: \(\) => scrOpen\(\), onReady: newVersion \}\)/);
   assert.match(src('app/v3/app.js'), /if \(sends\) A\.sending\+\+;\n {2}try \{ r = await fetch\(path, init\); \} finally \{ if \(sends\) A\.sending--; \}/);
   const c = src('app/v3/pages/code.js');
-  // Code is part of the page since 28 Dec 2026, so its own fields count like any other; only an older helper's frame still answers for itself
-  assert.match(c, /if \(m\.type === 'pong'\) codeSays\(m\);/); assert.match(c, /chat\?\.leave\(\); codeSays\(null\);/);
+  // The old embedded editor could show a different person's projects. Its controls
+  // now live in the page and the hidden /link frame must never take its place.
+  assert.doesNotMatch(c, /<iframe|embed=aqeelos|oldApp\(/);
+  assert.match(c, /chat = openThread\(A, r, host/);
+  assert.match(src('app/v3/pages/code-api.js'), /src: APP \+ '\/link'/);
+  assert.match(src('app/v3/fresh.js'), /textarea/);
+  assert.match(c, /chat\?\.leave\(\); codeSays\(null\);/);
   assert.match(src('code/studio.js'), /post\(\{type:'pong',quiet:quiet\(\),still:Date\.now\(\)-touched\}\)/);
   const p = JSON.parse(src('code/desktop/package.json')), l = JSON.parse(src('code/desktop/package-lock.json'));
   assert.equal(l.version, p.version); assert.equal(l.packages[''].version, p.version);

@@ -49,11 +49,30 @@ export async function render(A, r, el) {
   });
   el.innerHTML = skHead() + `<div class="sy-split"><div class="stack"><section class="card"><div class="card-body">${sk(100, 320)}</div></section></div><div class="stack"><section class="card"><div class="card-head"><h3>All agents at once</h3></div><div class="card-body">${sk(60)}${sk(50)}${sk(55)}</div></section></div></div>`;
 
+  const filterFields = [
+    ['level', 'Level', LEVELS], ['component', 'Source', PARTS], ['lines', 'History', LINES.map(v => [v, n0(v) + ' lines'])],
+  ];
+  function filters() {
+    const choices = { ...o };
+    const fields = () => filterFields.map(([key, label, items]) => `<div class="field"><span>${label}</span>${pick(key, items.find(([v]) => choices[key] === v)[1], { attrs: 'aria-label="' + label + '"' })}</div>`).join('');
+    const dr = A.drawer({ title: 'Filters', body: `<div class="stack" data-fields>${fields()}</div>`,
+      foot: '<button class="btn" data-reset>Reset</button><button class="btn btn-dark" data-apply>Apply</button>' });
+    wireMenus(A, dr, (key, b) => filterFields.find(([k]) => k === key)?.[2].map(([v, l]) => ({ label: l, on: choices[key] === v, run: () => { choices[key] = v; b.querySelector('span').textContent = l; } })));
+    dr.querySelector('[data-reset]').onclick = () => {
+      Object.assign(choices, { level: 'ALL', component: 'all', lines: 500 });
+      dr.querySelector('[data-fields]').innerHTML = fields();
+    };
+    dr.querySelector('[data-apply]').onclick = () => {
+      for (const [k] of filterFields) o[k] = choices[k];
+      keep(); A.closeDrawer(); lines = []; held = 0; draw(); load(true); counts();
+    };
+  }
   const draw = () => {
     const nErr = errs[o.agent];
     el.innerHTML = head(esc(logsTitle(A.agentName(o.agent), nErr, o.lines)), 'The newest line is at the bottom', 'What the engine wrote while it worked: chats, tools, schedules and channels. The newest line is at the bottom.')
       + barH() + `<div class="sy-split"><div class="stack">
         <div class="sy-tabsrow sy-logfilters" style="margin:0">${scopes('lg-file', FILES.map(([v, l]) => [v, l, v === 'errors' && nErr ? nErr : null]), o.file)}
+          <button type="button" id="lg-filters" class="btn">${icon('filter')}Filters${o.level !== 'ALL' || o.component !== 'all' || o.lines !== 500 ? ' on' : ''}</button>
           <span class="grow"></span>${pick('level', LEVELS.find(x => x[0] === o.level)[1])}${pick('part', PARTS.find(x => x[0] === o.component)[1])}${pick('lines', `${n0(o.lines)} lines`)}</div>
         <div id="lg-box"><section class="card"><div class="card-body">${skLines(6)}</div></section></div></div>
         <div class="stack" id="lg-side"></div></div>`;
@@ -78,28 +97,32 @@ export async function render(A, r, el) {
     const np = b.querySelector('.sy-log'); np.scrollTop = atEnd ? np.scrollHeight : top;
     np.addEventListener('scroll', () => { if (held && np.scrollHeight - np.scrollTop - np.clientHeight < 40) { held = 0; load(); } }, { passive: true });
   };
+  let request = 0, readCounts = 0;
   const load = async (force) => {
+    const seq = ++request;
     const pre = el.querySelector('#lg-box .sy-log');
     const reading = pre && pre.scrollHeight - pre.scrollTop - pre.clientHeight >= 40;
     try {
       const d = await A.h('/logs', o.agent, { q: { file: o.file, lines: o.lines, level: o.level === 'ALL' ? '' : o.level, component: o.component === 'all' ? '' : o.component } });
-      if (!r.alive()) return;
+      if (!r.alive() || seq !== request) return;
       const nl = byTime(whole(d.lines));
       if (!force && reading && o.live && lines.length && !lines.err) { const n = Math.max(0, nl.length - lines.length) || (nl[nl.length - 1] !== lines[lines.length - 1] ? 1 : 0); if (n) { held += n; paint(); } return; }
       lines = nl; held = 0;
       if (o.file === 'errors' && o.level === 'ALL' && o.component === 'all') { errs[o.agent] = failures(nl); side(); }
-    } catch (e) { if (!r.alive()) return; lines = []; lines.err = e; }
+    } catch (e) { if (!r.alive() || seq !== request) return; lines = []; lines.err = e; }
     paint();
   };
   const counts = async () => {
     // one count everywhere: the errors in the same number of lines the picker shows
+    const seq = ++readCounts;
     const res = await each(A.agents, a => A.h('/logs', a, { q: { file: 'errors', lines: o.lines } }));
-    if (!r.alive()) return;
+    if (!r.alive() || seq !== readCounts) return;
     for (const [a, v] of Object.entries(res)) errs[a] = v ? failures(whole(v.lines)) : null;
     side(); title(); const sc = el.querySelector('[data-scope="lg-file"] [data-v="errors"]'); if (sc) { const c = sc.querySelector('.cnt'); if (!errs[o.agent]) c?.remove(); else if (c) c.textContent = errs[o.agent]; else sc.insertAdjacentHTML('beforeend', `<span class="cnt">${errs[o.agent]}</span>`); }
   };
   el.addEventListener('click', e => {
     const t = e.target;
+    if (t.closest('#lg-filters')) return filters();
     const f = t.closest('[data-scope="lg-file"] [data-v]'); if (f) { o.file = f.dataset.v; keep(); t.closest('.scopes').querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-selected', x === f)); lines = []; return load(true); }
     const ag = t.closest('[data-ag]'); if (ag) { o.agent = ag.dataset.ag; keep(); lines = []; draw(); return load(true); }
     if (t.closest('#lg-new')) { held = 0; return load(true).then(() => { const p = el.querySelector('#lg-box .sy-log'); if (p) p.scrollTop = p.scrollHeight; }); }

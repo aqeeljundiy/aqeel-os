@@ -11,6 +11,37 @@ export const modelIdOk=id=>/^[a-zA-Z0-9._:/-]{1,80}(\[[0-9]{1,4}[km]\])?$/.test(
 export const niceModel=id=>{const s=String(id),x=/\[(\d+)([km])\]$/i.exec(s),b=x?s.slice(0,x.index):s;
  return b.replace(/^claude-/,'').replace(/-\d{8}$/,'').replace(/-(\d+)-(\d+)(?=-|$)/g,' $1.$2').split(/[-\s]+/).map(w=>/^gpt$/i.test(w)?'GPT':w.charAt(0).toUpperCase()+w.slice(1)).join(' ').replace(/^GPT (\d)/,'GPT-$1')+(x?' '+x[1]+x[2].toUpperCase():'')};
 
+// The app asks only for models available through the signed-in person's aqeelOS engine.
+// No local CLI probes, saved accounts or last-known catalog on a denied or missing pairing.
+export function osCatalog(r){
+ const aqeelos=[],out={managed:true,catalogOffline:r==null||r.engine===true&&r.engineModels===null,restricted:!!r?.restricted,ready:[],aqeelos};
+ if(!r?.engine||!Array.isArray(r.engineModels))return out;
+ const d=r.agentDefault||{};
+ for(const p of r.engineModels)for(const model of p.models){
+  const id=p.provider+'::'+model;if(!modelIdOk(id))continue;
+  const efforts=(p.efforts?.[model]||[]).filter(e=>EFFORTS.aqeelos.includes(e));
+  aqeelos.push({id,name:p.names?.[model]||niceModel(model),group:p.group||p.name||p.provider,efforts,defaultEffort:p.defaultEfforts?.[model]||''})}
+ if(aqeelos.length){
+  out.ready.push('aqeelos');
+  const def=aqeelos.find(m=>m.id===d.provider+'::'+d.model);
+  aqeelos.unshift({id:'',name:def?'Default ('+def.name+')':'Default',group:'aqeelOS',isDefault:true,efforts:def?.efforts||[],defaultEffort:def?.defaultEffort||''})}
+ return out}
+
+// Never infer a pairing from a page flag or from yesterday's model list.
+export async function managedComputer(aqeelos){
+ return !process.env.CBA_ONLINE && (aqeelos?.paired ? await aqeelos.paired() : !!(await aqeelos?.state?.())?.paired);
+}
+export const managedHint='Choose an aqeelOS model from the aqeelOS Models list and send to one model.';
+
+// Recheck the paired person's catalog immediately before starting a queued or interactive OS turn.
+export async function checkOsModel(aqeelos,data,act=''){
+ if(data.provider!=='aqeelos')throw Error(managedHint);
+ const r=await aqeelos.agentModel(data.agent||'',act,{fresh:true});
+ const catalog=osCatalog(r);if(catalog.catalogOffline)throw Object.assign(Error('The aqeelOS Models list is temporarily unavailable. Check your connection and retry.'),{code:'catalog_offline',status:503});
+ const m=catalog.aqeelos.find(x=>x.id===(data.model||''));
+ if(!m||data.effort&&!m.efforts.includes(data.effort))throw Error('Model, agent or thinking level unavailable. Refresh the aqeelOS Models list and retry.');
+}
+
 // Claude Code takes aliases that always resolve to the newest model of each family.
 export const CLAUDE_MODELS=[
  {id:'',name:'Default',description:'Claude Code’s default model for your plan.',efforts:EFFORTS.claude,defaultEffort:''},

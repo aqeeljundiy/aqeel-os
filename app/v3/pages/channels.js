@@ -116,8 +116,8 @@ async function listView(A, r, el, tabs, quietly = false) {
   const stopped = Object.fromEntries(agentsWith.filter(a => { const s = agentState(states[a]); return a in states && s.needs && !s.run; }).map(a => [a, agentNeed(A, a, { eng: states[a] })]));
   const restart = rows.filter(c => c.state === 'pending_restart' || c.pending);
   // the server shows a member only the channels of agents they may edit, so nothing is said about the others
-  const none = A.agents.filter(a => (A.isAdmin() || (a !== 'default' && A.mayEdit(a))) && !loading.includes(a) && !rows.some(c => baseOf(c.agent) === a));
   const failed = [...new Set((d.failed || []).map(baseOf))].filter(a => A.agents.includes(a));
+  const none = A.agents.filter(a => (A.isAdmin() || (a !== 'default' && A.mayEdit(a))) && !failed.includes(a) && !loading.includes(a) && !rows.some(c => baseOf(c.agent) === a));
   const phone = A.phone(), cut = phone && (rows.length + (kd?.lines || []).length) > 6 ? 5 : Infinity;
   // Kirimdev lines (the team's WhatsApp CRM) are channels too: listed here, opened on their own page
   const klines = (kd?.lines || []).filter(l => A.agents.includes(baseOf(l.agent)) && !l.gone);
@@ -128,9 +128,9 @@ async function listView(A, r, el, tabs, quietly = false) {
   const all = rows.length + klines.length;
   // the headline counts what is down, else who waits, else the channels; which one it is stands in the card under the tabs
   const nW = all ? waiting.length : 0, waitSay = nW ? `${plural(nW, 'person', 'people')} ${nW === 1 ? 'waits' : 'wait'} for your answer` : '';
-  const reach = all - rows.filter(c => c.unset).length;
-  const title = down.length ? `${plural(down.length, 'channel')} ${down.length === 1 ? 'is' : 'are'} down` : waitSay || (reach ? `${plural(reach, 'channel')} ${reach === 1 ? 'reaches' : 'reach'} your agents` : 'No channels yet');
-  const line = down.length ? waitSay : nW ? `${nW === 1 ? 'Someone wants' : 'They want'} to message an agent` : all ? '' : 'Each channel belongs to 1 agent';
+  const reach = all - rows.filter(c => c.unset).length, partial = failed.length || loading.length;
+  const title = down.length ? `${plural(down.length, 'channel')} ${down.length === 1 ? 'is' : 'are'} down` : waitSay || (reach ? `${plural(reach, 'channel')} set up` : failed.length ? 'Channel list unavailable' : loading.length ? 'Checking channels' : 'No channels yet');
+  const line = down.length ? waitSay : nW ? `${nW === 1 ? 'Someone wants' : 'They want'} to message an agent` : all || partial ? '' : 'Each channel belongs to 1 agent';
   const how = all ? 'Each channel belongs to 1 agent. Open a row to see its account, who can send to it and what to do when it stops.' : 'A channel is a place people write to an agent, like Telegram or WhatsApp. Each channel belongs to 1 agent.';
   const asks = p => `${personName(p)} wants to message ${A.agentName(baseOf(p.agent))}`;
   const fixHref = c => `${base}/add/${encodeURIComponent(c.id)}/${encodeURIComponent(c.agent)}`;
@@ -182,7 +182,7 @@ async function listView(A, r, el, tabs, quietly = false) {
     + (restart.length ? `<div class="banner" data-tone="cau">${icon('warn')}<span>${esc(`${listWords([...new Set(restart.map(c => possessive(A.agentName(baseOf(c.agent))) + ' ' + chName(c)))])} ${restart.length === 1 ? 'waits' : 'wait'} for a restart to use the new settings`)}</span><button class="btn btn-ghost" type="button" data-act="later">Later</button><button class="btn${needs.length ? '' : ' btn-dark'}" type="button" data-act="restart">Restart Now</button></div>` : '')
     + (failed.length ? note(esc(`${listWords(failed.map(A.agentName))} did not answer, so ${failed.length === 1 ? 'its' : 'their'} channels are missing here. Check Health.`), 'warn', 'cau') : '')
     + (loading.length ? note(esc(`Still asking ${listWords(loading.map(a => A.agentName(baseOf(a))))}. ${loading.length === 1 ? 'Its' : 'Their'} channels show here in a moment.`), 'refresh') : '')
-    + (all ? card("Every agent's channels", tbl + more + addRow, { flush: true, cls: 'ch-list', foot }) : failed.length ? '' : first)
+    + (all ? card("Every agent's channels", tbl + more + addRow, { flush: true, cls: 'ch-list', foot }) : partial ? '' : first)
     + teamCard;
   A.wire(el);
   const open = i => openRow(A, r, el, i, rows[i], { who, quiet, shares, rows, base, look });

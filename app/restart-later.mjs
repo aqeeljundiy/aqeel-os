@@ -1,6 +1,6 @@
 // Engine restarts that can wait (7 Nov 2026, owner): a restart drops every channel for 2 to 4 minutes, so one that an
 // agent asks for (apply_changes, its own settings) or that aqeelOS wants for itself (agent defaults, the aqeelos-live
-// plugin, new tool lists, n8n) waits for the quiet hours, 01:00 to 05:00 in the install's time zone. They are
+// plugin, new tool lists) waits for the quiet hours, 01:00 to 05:00 in the install's time zone. They are
 // collected and done as one restart. A script on the box asks for one by dropping <data>/restart-request.json {"why"} (the nightly
 // entry of scripts/services.sh does: the same path as everything else, no loop of its own). App and tool-server changes need none: the engine re-reads config.yaml by itself
 // ("MCP servers reconciled with config"). Restarts the owner asks for (Restart agents, channels, a restore) and

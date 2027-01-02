@@ -1,7 +1,8 @@
+import {ownCard} from './browser-ask.mjs';
 // Three things AI chat apps have that the chat did not (boards "R6 Thread Group Chat" and "R6 Thread Edit And Memory",
 // 21 Dec 2026), the server half:
 //  - GET  /ui/chat/pic?agent=&sid=&name=img_….jpg[&dir=<hash>]  a picture a channel sent, from the engine's own saved copy
-//  - GET  /ui/chat/people?agent=                   who each sender id in a group chat is (Pairing's approved names)
+//  - GET  /ui/chat/people?agent=&sid=              approved names of senders in this group chat
 //  - POST /ui/chat/rewind {agent,sid,turns,text}   take back your own message and what came after, to send it again
 //  - GET  /ui/chat/fill?agent=&sid=                about how much of the agent's memory the chat fills
 // and two for the chat list (the new version, 23 Dec 2026):
@@ -13,15 +14,22 @@
 // in the text; it has no route to show one. The rewind is the engine's own (SessionDB.rewind_to_message, the write
 // /undo makes), which refuses while a reply is running; its chat API does not take slash commands, so the app calls it here.
 import path from 'node:path';
+import {conversationView} from './chat-conversations.mjs';
 import {execFile} from 'node:child_process';
 import {readFile,realpath,stat} from 'node:fs/promises';
 import {homeOf,python as enginePython,readConfig as readCfg,pick as pickKey} from './agentops.mjs';
 import {DEFAULTS} from './efficiency.mjs';
+import {channelInfo} from './v3/pages/chat-title.js';
 
 const PIC_NAME=/^img_[0-9a-f]{6,64}\.(jpe?g|png|webp|gif)$/i;
 const PIC_DIR=/^[0-9a-f]{64}$/,PIC_COPY=/^\w[\w.-]{0,150}\.(jpe?g|png|webp|gif)$/i;
 const MIME={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif'};
 const SID=/^[\w.:-]{1,120}$/;
+// a picture that a channel sent, out of the agent's own cache and nowhere else: {buf, headers}, null when the box no longer has it
+const inCache=async(home,name,...d)=>{const dir=path.join(home,'cache',...d),[rd,f]=await Promise.all([realpath(dir).catch(()=>''),realpath(path.join(dir,name)).catch(()=>'')]);return rd&&f&&path.dirname(f)===rd?f:''};
+const asPicture=async(f,name)=>({buf:await readFile(f),headers:{'content-type':MIME[name.split('.').pop().toLowerCase()],'cache-control':'private, no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'"}});
+export const isPicture=name=>typeof name==='string'&&PIC_NAME.test(name);
+export async function channelPicture(home,name){const f=isPicture(name)&&await inCache(home,name,'images');return f?asPicture(f,name):null}
 
 // read-only: is the picture named in that chat, the chat's channel, and the size of what the agent still remembers
 const READ_PY=`import sqlite3,sys,json
@@ -33,12 +41,63 @@ has=bool(pic) and c.execute("select 1 from messages where session_id=? and role=
 print(json.dumps({'source':s[0],'chars':n,'tools':t,'pic':has}))`;
 
 // read-only: the agent's last words in each chat asked for
-const LAST_PY=`import sqlite3,sys,json
-c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True,timeout=5);o={}
+const LAST_PY=String.raw`import sqlite3,sys,json,re
+c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True,timeout=5);o={};meta={}
+want=set(json.loads(sys.argv[3]))
+cols={r[1] for r in c.execute('pragma table_info(sessions)')} if want else set()
+keys=[k for k in ('source','title_source','chat_type','chat_id','thread_id','display_name','origin_json') if k in cols]
 for s in json.loads(sys.argv[2]):
-  r=c.execute("select substr(content,1,12000) from messages where session_id=? and role='assistant' and coalesce(active,1)=1 and trim(coalesce(content,''))<>'' order by id desc limit 1",(s,)).fetchone()
-  if r: o[s]=r[0]
-print(json.dumps(o))`;
+  if sys.argv[4]!='only':
+    r=c.execute("select substr(content,1,12000) from messages where session_id=? and role='assistant' and coalesce(active,1)=1 and trim(coalesce(content,''))<>'' order by id desc limit 1",(s,)).fetchone()
+    if r: o[s]=r[0]
+  if s not in want or not keys: continue
+  row=c.execute('select '+','.join(keys)+' from sessions where id=?',(s,)).fetchone()
+  if not row: continue
+  m=dict(zip(keys,row))
+  if m.get('source') in ('telegram','whatsapp'):
+    meta[s]=m
+  elif m.get('title_source')=='user':
+    meta[s]={'manual':True}
+  elif m.get('source') in ('local','acp','api_server'):
+    # Look only inside the user's block, never the instructions or an assistant/tool reply.
+    for (text,) in c.execute("select substr(content,1,65536) from messages where session_id=? and role='user' and coalesce(active,1)=1 order by id limit 3",(s,)):
+      if not isinstance(text,str): continue
+      if text.lstrip().startswith('['):
+        try:
+          blocks=json.loads(text)
+          text='\n'.join(x['text'] for x in blocks if isinstance(x,dict) and isinstance(x.get('text'),str))
+        except Exception: continue
+      if not text.lstrip().startswith('<t3_code_instructions>'): continue
+      match=re.search(r'</t3_code_instructions>\s*<user_request>(.*?)</user_request>',text,re.S)
+      if match and match[1].strip():
+        meta[s]={'request':match[1].strip()[:512]}
+        break
+print(json.dumps({'last':o,'meta':meta},ensure_ascii=False))`;
+
+// Reuse the local directory the gateway already updates. Never contact a
+// channel from the list or return addresses and unrelated directory entries.
+async function listLabels(agent,meta,teamGroups) {
+ const entries=Object.entries(meta||{}),names=new Map();
+ let team;
+ if(entries.some(([,s])=>s.source)){
+  const dir=await readFile(path.join(homeOf(agent),'channel_directory.json'),'utf8').then(JSON.parse).catch(()=>null);
+  for(const src of ['telegram','whatsapp']){
+   const rows=dir?.platforms?.[src];
+   if(Array.isArray(rows))for(const row of rows)if(row?.id)names.set(src+'|'+row.id,row.name);
+  }
+  team=await teamGroups?.get(agent).catch(()=>null);
+ }
+ return Object.fromEntries(entries.map(([sid,s])=>{
+  if(s.manual)return [sid,{manual:true}];
+  if(s.request){
+   const t=oneLine(s.request).split(/\[Attached file:|\[Image attached|<[^>]+>/i)[0].trim();
+   return [sid,/@|:\/\/|(?:\d[\s().+-]*){7}|\b(?:password|secret|token|api[-_ ]?key)\s*[:=]|\b[A-Za-z0-9_-]{32,}/i.test(t)||!t?null:{title:t.slice(0,96)}];
+  }
+  const k=s.source+'|'+s.chat_id;
+  const info=channelInfo(s,(s.thread_id&&names.get(k+':'+s.thread_id))||names.get(k),team);
+  return [sid,s.title_source==='user'?{manual:true,context:info.context}:info];
+ }).filter(([,t])=>t));
+}
 // one plain line of a reply: no thinking, no code, no tables, no marks; a heading only when there is nothing else
 export const oneLine=t=>{let s=String(t||'');try{const j=JSON.parse(s);if(Array.isArray(j))s=j.map(x=>x?.text||'').join('\n')}catch{}
  s=s.replace(/<think>[\s\S]*?(<\/think>|$)/g,'\n').replace(/```[\s\S]*?(```|$)/g,'\n').replace(/^\s*\|.*$/gm,'').replace(/\*Stopped\.\*/g,'');
@@ -84,42 +143,88 @@ try: o=db.rewind_to_message(sid,users[-n]['_row_id'],expected_active_ids=db.get_
 except Exception as e: print(json.dumps({'error':str(e)[:200] or 'The engine did not take it back.'})); sys.exit()
 print(json.dumps({'ok':True,'count':int((o or {}).get('rewound_count',0)),'turns':n}))`;
 
+// A typed marker in an ordinary web chat is not a contact lookup.
+async function groupSenders(agent,sid){
+ const ids=new Set();let db;
+ try{
+  const {DatabaseSync}=await import('node:sqlite');
+  db=new DatabaseSync(path.join(homeOf(agent),'state.db'),{readOnly:true});
+  const s=db.prepare('select source from sessions where id=?').get(sid);
+  if(!/^(telegram|whatsapp|whatsapp_cloud|slack|discord|signal|matrix|teams)$/.test(s?.source))return ids;
+  const sender=db.prepare('pragma table_info(messages)').all().some(c=>c.name==='sender_id')?'sender_id':'NULL';
+  for(const row of db.prepare(`select ${sender} sender,substr(content,1,100) content from messages where session_id=? and role='user' and coalesce(active,1)=1`).iterate(sid)){
+   const id=row.sender||/^\[[^\]|\n]{1,64}\|(\d{3,20})\]/.exec(row.content)?.[1];
+   if(id)ids.add(String(id))}
+ }catch{}finally{db?.close()}
+ return ids}
+
 // LIVE, secretAsks, browserAsks: the server's running replies, and the agents' open requests for a secret or a browser
-// engineDir: where the engine's code is (found from its venv when not given); DASH and TOKEN: the dashboard API, for Pairing
-export function createChatExtras({LIVE=new Map(),secretAsks=new Map(),browserAsks=new Map(),live=()=>[...LIVE],asks=()=>[...secretAsks.values(),...[...browserAsks.values()].map(x=>({base:x.base,kind:'browser',label:x.task}))],python=enginePython,readConfig=readCfg,pick=pickKey,users,send,readBody,DASH,TOKEN,engineDir=null,dashApi=p=>fetch(DASH+'/api'+p,{signal:AbortSignal.timeout(15000),headers:{'x-hermes-session-token':TOKEN}}).then(r=>r.ok?r.json():{}),log=m=>console.log(m)}){
+// engineDir: where the engine's code is (found from its venv when not given); DASH and DASH_TOKEN: the dashboard API, for Pairing
+export function createChatExtras({sent,DATA,sign,teamGroups,LIVE=new Map(),secretAsks=new Map(),browserAsks=new Map(),live=()=>[...LIVE],asks=()=>[...secretAsks.values(),...[...browserAsks.values()].map(x=>({...x,label:x.task,kind:'browser'}))],python=enginePython,readConfig=readCfg,pick=pickKey,users,send,readBody,DASH,DASH_TOKEN,engineDir=null,dashApi=p=>fetch(DASH.origin+'/api'+p,{signal:AbortSignal.timeout(15000),headers:{'x-hermes-session-token':DASH_TOKEN}}).then(r=>r.ok?r.json():{}),log=m=>console.log(m)}){
  const run=(code,args,cwd)=>python().then(py=>py?new Promise(r=>execFile(py,['-c',code,...args],{timeout:20000,cwd},(e,o)=>{try{r(e?null:JSON.parse(o))}catch{r(null)}})):null);
- // the person may use this agent and, unless an admin, this chat (the same gate as reading its messages)
- const mayAgent=(u,a)=>!users.gate(u,'/gapi/api/model/options','GET',new URLSearchParams(),a);
- const mayChat=(u,a,sid)=>users.isAdmin(u)||(mayAgent(u,a)&&!users.gate(u,'/gapi/api/sessions/'+encodeURIComponent(sid)+'/messages','GET',new URLSearchParams(),a));
+ const {mayUse:mayAgent,mayRead:mayChat}=users;
  const isAgent=async a=>/^[\w-]{1,64}$/.test(a)&&(a==='default'||!!await stat(homeOf(a)).catch(()=>null));
 
  return async function routes(req,res,p,url,u){
   if(!p.startsWith('/ui/chat/'))return false;
   const q=url.searchParams,a=String(q.get('agent')||'');
+  if((req.method==='GET'&&(p==='/ui/chat/conversations'||p==='/ui/chat/history'))||(req.method==='POST'&&(p==='/ui/chat/followup'||p==='/ui/chat/conversations'))){
+   const post=req.method==='POST',list=p==='/ui/chat/conversations',follow=post&&!list;let b={};
+   if(post)try{b=JSON.parse(await readBody(req,list?16384:4096)||'{}')}catch{}
+   const agent=post?String(b?.agent||''):a,sid=list?'':String(follow?b?.sid||'':q.get('sid')||''),privateSid=follow?String(b?.privateSid||''):'';
+   const params=new URLSearchParams({profile:agent}),denied=()=>users.gate(u,'/hapi/sessions','GET',params,agent);
+   if(agent==='all'||!await isAgent(agent)||denied()||(!list&&!SID.test(sid))||(follow&&!SID.test(privateSid)))return send(res,403,{error:'Not your chat.'}),true;
+   if(list&&(q.has('q')||q.has('aliases')))return send(res,400,{error:'Search in an updated page.'}),true;
+   const get=k=>post?b?.[k]:q.get(k);
+   const limit=Math.min(100,Math.max(1,Math.floor(+get('limit')||60))),offset=Math.max(0,Math.floor(+get('offset')||0));
+   const scope=list&&['all','runs'].includes(get('scope'))?get('scope'):'chats';
+   try{
+    const data=await conversationView({home:homeOf(agent),DATA,sign,teamGroups,users,u,agent,scope,offset,limit,sid,privateSid,oneLine,query:list&&post?b.q:null,aliases:list&&post?b.aliases:null});
+    if(!data||denied())return send(res,403,{error:'Not your chat.'}),true;
+    return send(res,200,data,{'cache-control':'private, no-store'}),true;
+   }catch(err){const unsupported=err.code==='ERR_UNKNOWN_BUILTIN_MODULE'||err.message==='Unsupported session store'||err.errcode===14;
+    return send(res,unsupported?501:503,{error:'Conversation history is unavailable.'}),true}
+  }
   if(req.method==='GET'&&p==='/ui/chat/pic'){const sid=String(q.get('sid')||''),name=String(q.get('name')||''),sub=String(q.get('dir')||'');
    if(!await isAgent(a)||!SID.test(sid)||!(sub?PIC_DIR.test(sub)&&PIC_COPY.test(name):PIC_NAME.test(name)))return send(res,400,{error:'Not a picture of a chat.'}),true;
    if(!mayChat(u,a,sid))return send(res,403,{error:'Not your chat.'}),true;
    const r=await run(READ_PY,[path.join(homeOf(a),'state.db'),sid,sub?'native-inputs/'+sub+'/'+name:name]);
    if(!r?.pic)return send(res,404,{error:'That picture is not in this chat.'}),true;
-   const inDir=async(...d)=>{const dir=path.join(homeOf(a),'cache',...d),[rd,f]=await Promise.all([realpath(dir).catch(()=>''),realpath(path.join(dir,name)).catch(()=>'')]);return rd&&f&&path.dirname(f)===rd?f:''};
    // the second copy goes first when the engine clears its cache; its first copy has the same random name
-   const rf=(sub&&await inDir('documents','native-inputs',sub))||(PIC_NAME.test(name)&&await inDir('images'));
-   if(!rf)return send(res,404,{error:'The box no longer has that picture.'}),true;
-   const buf=await readFile(rf);
-   return send(res,200,buf,{'content-type':MIME[name.split('.').pop().toLowerCase()],'cache-control':'private, max-age=86400','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'"}),true}
-  // your own replies only (the same rule as /ui/live). An agent's request for a secret carries no chat, so it marks your running chat with that agent
+   const copy=sub&&await inCache(homeOf(a),name,'documents','native-inputs',sub),pic=copy?await asPicture(copy,name):await channelPicture(homeOf(a),name);
+   if(!pic)return send(res,404,{error:'The box no longer has that picture.'}),true;
+   if(!mayChat(u,a,sid))return send(res,403,{error:'Not your chat.'}),true;
+   return send(res,200,pic.buf,pic.headers),true}
+  // your own replies only (the same rule as /ui/live). A request marks only the turn that asked
+  if(req.method==='GET'&&p==='/ui/chat/sent'){
+   const sid=q.get('sid'),id=q.get('id');
+   if(!sid||!a||!mayChat(u,a,sid)||users.ownerOf(sid)!==u.id)return send(res,403,{error:'That chat is not yours.'}),true;
+   if(!sent.valid(id))return send(res,400,{error:'Invalid message id.'}),true;
+   res.setHeader?.('cache-control','private, no-store');
+   return send(res,200,sent.lookup(u.id,a+'|'+sid,id)),true}
   if(req.method==='GET'&&p==='/ui/chat/now'){const ask=asks().filter(x=>mayAgent(u,x.base)),out=[];
-   for(const [k,r] of live()){if(r.done||r.user!==u.id)continue;const i=k.indexOf('|'),ag=k.slice(0,i),sid=k.slice(i+1),sec=ask.find(x=>x.base===ag.split('--')[0]);
-    out.push({agent:ag,sid,state:r.asking||sec?'you':'run',ask:r.asking?'approve':sec?sec.kind||'secret':'',label:sec&&!r.asking?String(sec.label||'').slice(0,140):'',since:r.t,...liveStep(r.chunks),...(r.asking&&r.runId?{run:r.runId,req:waitingFor(r.chunks)}:{})})}
+   for(const [k,r] of live()){if(r.done||r.code||r.user!==u.id)continue;const i=k.indexOf('|'),ag=k.slice(0,i),sid=k.slice(i+1),sec=ask.find(x=>x.base===ag.split('--')[0]&&ownCard(x,u.id,sid));
+    if(!mayChat(u,ag,sid))continue;
+    out.push({agent:ag,sid,state:r.asking||sec?'you':'run',ask:r.asking?'approve':sec?sec.kind||'secret':'',label:sec&&!r.asking?String(sec.label||'').slice(0,140):'',since:r.asking?r.askedAt||0:sec?sec.t||0:r.t,...liveStep(r.chunks),...(r.asking&&r.runId?{run:r.runId,req:waitingFor(r.chunks)}:{})})}
    return send(res,200,{chats:out}),true}
   if(req.method==='POST'&&p==='/ui/chat/last'){let b={};try{b=JSON.parse(await readBody(req,16384)||'{}')}catch{}
    const ag=String(b.agent||'');if(!await isAgent(ag)||!mayAgent(u,ag))return send(res,403,{error:'Not your agent.'}),true;
    const sids=[...new Set((Array.isArray(b.sids)?b.sids:[]).map(String))].filter(s=>SID.test(s)).slice(0,80).filter(s=>mayChat(u,ag,s));
-   const r=sids.length?await run(LAST_PY,[path.join(homeOf(ag),'state.db'),JSON.stringify(sids)]):{};
-   return send(res,200,{last:Object.fromEntries(Object.entries(r||{}).map(([k,t])=>[k,oneLine(t)]).filter(x=>x[1]))}),true}
+   const labels=Array.isArray(b.labels)?sids.filter(s=>b.labels.includes(s)):[];
+   const r=sids.length?await run(LAST_PY,[path.join(homeOf(ag),'state.db'),JSON.stringify(sids),JSON.stringify(labels),b.labelsOnly?'only':'both']):{};
+   const last=Object.fromEntries(Object.entries(r?.last||{}).map(([k,t])=>[k,oneLine(t)]).filter(([id,t])=>t&&mayChat(u,ag,id)));
+   if(sids.some(id=>!mayChat(u,ag,id)))return send(res,403,{error:'Not your chat.'}),true;
+   return send(res,200,{last,...(labels.length?{labels:await listLabels(ag,r?.meta,teamGroups)}:{})}),true}
   if(req.method==='GET'&&p==='/ui/chat/people'){
    if(!await isAgent(a)||!mayAgent(u,a))return send(res,403,{error:'Not your agent.'}),true;
-   const out={};try{for(const x of (await dashApi('/pairing?profile='+encodeURIComponent(a))).approved||[])if(x.user_id&&x.user_name)out[String(x.user_id)]=String(x.user_name).slice(0,60)}catch{}
+   const sid=q.get('sid'),allowed=()=>sid?SID.test(sid)&&mayChat(u,a,sid):
+    mayAgent(u,a)&&!users.gate(u,'/hapi/pairing','GET',new URLSearchParams({profile:a}),a);
+   if(!allowed())return send(res,403,{names:{}}),true;
+   const ids=sid?await groupSenders(a,sid):null,out={};
+   if(ids?.size===0)return send(res,200,{names:{}}),true;
+   try{for(const x of (await dashApi('/pairing?profile='+encodeURIComponent(a))).approved||[])
+    if(x.user_id&&x.user_name&&(!ids||ids.has(String(x.user_id))))out[String(x.user_id)]=String(x.user_name).slice(0,60)}catch{}
+   if(!allowed())return send(res,403,{names:{}}),true;
    return send(res,200,{names:out}),true}
   if(req.method==='GET'&&p==='/ui/chat/fill'){const sid=String(q.get('sid')||'');
    if(!await isAgent(a)||!SID.test(sid)||!mayChat(u,a,sid))return send(res,403,{error:'Not your chat.'}),true;
@@ -130,7 +235,7 @@ export function createChatExtras({LIVE=new Map(),secretAsks=new Map(),browserAsk
   if(req.method==='POST'&&p==='/ui/chat/rewind'){let b={};try{b=JSON.parse(await readBody(req,65536)||'{}')}catch{}
    const ag=String(b.agent||''),sid=String(b.sid||''),n=Math.floor(Number(b.turns)),text=String(b.text||'');
    if(!await isAgent(ag)||!SID.test(sid)||!(n>=1&&n<=200))return send(res,400,{error:'Not a message of a chat.'}),true;
-   if(!mayChat(u,ag,sid))return send(res,403,{error:'Not your chat.'}),true;
+   if(!mayChat(u,ag,sid)||users.ownerOf(sid)!==u.id)return send(res,403,{error:'Not your chat.'}),true;
    const db=path.join(homeOf(ag),'state.db'),info=await run(READ_PY,[db,sid,'']);
    // only chats in this app: a channel's chat is the channel's record of what was said
    if(info?.source!=='api_server')return send(res,400,{error:'Only chats in this app can be changed.'}),true;

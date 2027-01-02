@@ -1,4 +1,4 @@
-import {readFile} from 'node:fs/promises';import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';import {readFile} from 'node:fs/promises';import {readFileSync} from 'node:fs';
 // /v2 (owner, 13 Nov 2026: "Make a /v2 for aqeelOS now"): the same app page as /, with the v2 layer on top. / is never
 // changed by this; /v2 only adds app/v2-boot.js (before first paint, instead of theme-boot.js), the admin kit's two files
 // (app/vendor/admin-kit/, locked copies of aqeel-admin-kit, 14 Nov 2026) with aqeelOS's theme for it (app/v2-theme.css), app/v2.css
@@ -23,7 +23,7 @@ export const appPage=(page,p,BUILD)=>(isV1(p)?page:v2Html(page)).replace(/(\.(?:
 // function it has is in the new one, and /v2 and /v1 keep opening what they always did.
 export const isOld=p=>/^\/(old|v2|v1)\/?$/.test(p);
 // the new design's page (app/v3/index.html), or null for the old addresses, which get appPage
-export const v3For=async(p,BUILD,file=new URL('./v3/index.html',import.meta.url),signedIn=true)=>isOld(p)?null:v3Page(await readFile(file,'utf8'),BUILD,signedIn);
+export const v3For=async(p,BUILD,file,signedIn=true)=>isOld(p)?null:v3Page(file?await readFile(file,'utf8'):index,BUILD,signedIn);
 export const visitorPage=(p,build)=>v3For(p,build,undefined,false);
 const at=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 // this install's own name and mark in the new design's page (brand.mjs page()); an install that has none keeps the page byte for byte,
@@ -32,20 +32,37 @@ export const brandPage=(p,page,b)=>b&&!isOld(p)?page.replace(/aqeelOS/g,()=>at(b
 // 21 Dec 2026: the build goes in the PATH, not a ?v= on the first file only. Cloudflare keeps every .js for 4 hours (it turns the
 // box's no-cache into max-age=14400), and app.js imports its pages by relative address: with ?v= on app.js alone, round 5's app.js
 // ran with round 4's chat.js. Under /app/v3/_b/BUILD/ every relative import carries the build, so a deploy can never mix versions.
-// 27 Dec 2026: the page names every module it needs to open a chat. The browser used to find them layer by layer (app.js, then what it
-// imports, then what those import), one trip to the server per layer: 7 s before the first chat after an update.
-const V3=new URL('./v3/',import.meta.url),IMP=/^\s*(?:import|export)\s(?:[^'"]*?\sfrom\s*)?['"](\.[^'"]+)['"]/gm;
-export function v3Modules(entry,read=f=>readFileSync(new URL(f,V3),'utf8')){const out=[],go=f=>{if(out.includes(f))return;out.push(f);
- for(const m of read(f).matchAll(IMP))go(new URL(m[1],new URL(f,V3)).href.slice(V3.href.length))};go(entry);return out}
-// The cookie is just a hint for public module downloads. /ui/me still decides access. Visitors need the
-// sign-in form, returning users need the frame and chat together even though the frame loads on demand.
-const hints=new Map();
+// 1 Jan 2027. The server never sees the fragment. Name shared files once, and let boot.js activate only the links for
+// the requested page. Previously Code opened by fetching Chat and then finding three more layers of modules.
+const V3=new URL('./v3/',import.meta.url),read=f=>readFileSync(new URL(f,V3),'utf8');
+const IMP=/(?:^|;)\s*(?:import|export)\s*(?:[\w$*,\s{}]+?\s*from\s*)?['"](\.[^'"]+\.js)['"]/gm;
+export function v3Modules(entry,source=read){
+ const out=new Set(),go=f=>{if(out.has(f))return;out.add(f);
+  for(const m of source(f).matchAll(IMP))go(new URL(m[1],new URL(f,V3)).href.slice(V3.href.length))};
+ go(entry);return [...out]}
+const link=(f,keys)=>`<link ${f.endsWith('.css')?'rel="preload" as="style"':'rel="modulepreload"'} href="/app/v3/${f}"${keys?' data-pages="'+keys.join(' ')+'"':''}>`;
 function preload(signedIn){
- if(!hints.has(signedIn))try{
-  const files=new Set(['app.js',...(signedIn?['frame.js','pages/chat.js']:['signin.js'])].flatMap(f=>v3Modules(f)));
-  files.delete('app.js');
-  hints.set(signedIn,[...files].map(f=>`\n<link rel="modulepreload" href="/app/v3/${f}">`).join(''))
- }catch(e){console.warn('v3 modules',e.message);return ''}
- return hints.get(signedIn)}
-const APP='<link rel="modulepreload" href="/app/v3/app.js">';
-const v3Page=(page,BUILD,signedIn)=>page.replace(APP,()=>APP+preload(signedIn)).replace(/\/app\/v3\/([\w./-]+\.(?:js|css))"/g,`/app/v3/_b/${BUILD}/$1"`).replace('<meta charset="utf-8">',`<meta charset="utf-8"><meta name="build" content="${BUILD}">`);
+ // paintTools() immediately asks for the Watch module, even outside Chat. Treat it as a second frame entry.
+ const entries=signedIn?['app.js','frame.js','pages/chat-screen.js']:['app.js','signin.js'];
+ const shared=new Set(entries.flatMap(f=>v3Modules(f)));
+ let html=[...shared].map(f=>link(f)).join('\n');
+ if(!signedIn)return html;
+ const pages=new Map();
+ for(const page of ['chat','code','agents']){
+  const entry='pages/'+page+'.js',files=v3Modules(entry);
+  // A page starts its own sheets. Sheets used only by a dialog in one of its imports stay on demand.
+  for(const m of read(entry).matchAll(/(?:A\.css\(\s*|cssReady\(A,\s*)['"]([\w-]+)['"]/g))files.push('pages/'+m[1]+'.css');
+  for(const f of new Set(files))if(!shared.has(f))pages.set(f,[...pages.get(f)||[],page]);
+ }
+ return html+'\n<template id="landing">\n'+[...pages].map(([f,keys])=>link(f,keys)).join('\n')+'\n</template>'}
+// Only the exact checked-in boot script may run inline. No URL, brand value or other input goes into its source.
+// The raw index still uses src= for local editing. Normalise CRLF as the HTML parser does before hashing.
+const boot=read('boot.js').replace(/\r\n?/g,'\n'),digest=createHash('sha256').update(boot).digest('base64');
+export const pageSecurity=(security,p)=>isOld(p)?security:{...security,'content-security-policy':security['content-security-policy'].replace("script-src 'self'", "script-src 'self' 'sha256-"+digest+"'")};
+// Keep the template and imports together across the deploy's folder swap, just like the assets in v3-assets.mjs.
+const index=read('index.html'),hints=new Map([true,false].map(s=>[s,preload(s)]));
+const v3Page=(page,BUILD,signedIn)=>{
+ return page.replace(link('app.js'),()=>hints.get(signedIn))
+  .replace(/\/app\/v3\/([\w./-]+\.(?:js|css|woff2))"/g,`/app/v3/_b/${BUILD}/$1"`)
+  .replace('<meta charset="utf-8">',`<meta charset="utf-8"><meta name="build" content="${BUILD}">`)
+  .replace(`<script src="/app/v3/_b/${BUILD}/boot.js"></script>`,()=>'<script>'+boot+'</script>')};

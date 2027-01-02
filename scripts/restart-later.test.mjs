@@ -21,7 +21,7 @@ test('waiting restarts are collected and done once in the quiet hours; an immedi
  assert.equal(await l.tick(),false,'once');
  await l.add('x');await l.covered();assert.deepEqual((await l.pending()).whys,[]);
  assert.ok(JSON.parse(await readFile(path.join(DATA,'restart-later.json'),'utf8')))});
-test('server: agents, defaults, plugin, tool lists, n8n and app sharing wait; nothing restarts at once for them',async()=>{
+test('server: agents, defaults, plugin, tool lists and app sharing wait; nothing restarts at once for them',async()=>{
  const s=src('app/server.mjs');
  for(const w of ["restartGateway('agent defaults')","restartGateway('new agent defaults')","restartGateway('aqeelos-live plugin for '","restartGateway('new or changed aqeelOS tools for '","restartGateway(why+' (asked by '","restartGateway(base+' changed its own '","restartGateway('connected app '+name+' shared')"])
   assert.ok(!s.includes(w),'still restarts at once: '+w);

@@ -3,17 +3,31 @@
 // turned into Sheets API batchUpdate requests. Pure functions, no network: google-tools.mjs sends them with the agent's own
 // Google sign-in (or through google-files.mjs for an agent locked to its own files). Mistakes come back as Ask: the sentence
 // the agent reads, saying what to change.
+import {same} from './flows-shape.mjs';
 export class Ask extends Error{}
 const ask=m=>{throw new Ask(m)};
-export const SHEET_ACTIONS=['read','write','append','create','cells','clear','format','resize','freeze','merge','unmerge','borders','conditional_format','validation','list_sheets','add_sheet','rename_sheet','duplicate_sheet','delete_sheet','move_sheet','batch_update'];
+export const SHEET_ACTIONS=['read','write','append','create','update_row','cells','clear','format','resize','freeze','merge','unmerge','borders','conditional_format','validation','list_sheets','add_sheet','rename_sheet','duplicate_sheet','delete_sheet','move_sheet','batch_update'];
 // actions that name a range (a tab alone is enough for the others)
-export const NEEDS_RANGE=new Set(['read','cells','write','append','clear','format','resize','merge','unmerge','borders','conditional_format','validation']);
+export const NEEDS_RANGE=new Set(['read','cells','write','append','update_row','clear','format','resize','merge','unmerge','borders','conditional_format','validation']);
 const NAMED={black:'#000000',white:'#ffffff',red:'#e53935',green:'#43a047',blue:'#1e88e5',yellow:'#fdd835',orange:'#fb8c00',purple:'#8e24aa',pink:'#ec407a',gray:'#9e9e9e',grey:'#9e9e9e',lightgray:'#eeeeee',lightgrey:'#eeeeee',lightgreen:'#c8e6c9',lightred:'#ffcdd2',lightblue:'#bbdefb',lightyellow:'#fff9c4'};
 export function rgb(c){let s=String(c??'').trim().toLowerCase().replace(/[\s_-]/g,'');s=NAMED[s]||s;const m=/^#?([0-9a-f]{6})$/.exec(s)||/^#?([0-9a-f]{3})$/.exec(s);
  if(!m)ask('"'+c+'" is not a colour. Use a hex like #ff0000 or one of: '+Object.keys(NAMED).join(', ')+'.');let h=m[1];if(h.length===3)h=[...h].map(x=>x+x).join('');
  const n=i=>Math.round(parseInt(h.slice(i,i+2),16)/255*1000)/1000;return {red:n(0),green:n(2),blue:n(4)}}
 const colN=s=>[...s.toUpperCase()].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0);
 export function splitRange(s){s=String(s||'').trim();const i=s.lastIndexOf('!');if(i<0)return {sheet:null,rest:s};let sh=s.slice(0,i);if(/^'.*'$/.test(sh))sh=sh.slice(1,-1).replace(/''/g,"'");return {sheet:sh,rest:s.slice(i+1)}}
+// update_row: the one row whose columns hold these values, by the names in the first row of the range. Nobody should have to know that order A-102 stands
+// in row 8, and a wrong row number writes over somebody else. None or several rows: nothing is changed. values comes as Google reads it, at = its range.
+const letters=n=>{let r='';for(;n>0;n=Math.floor((n-1)/26))r=String.fromCharCode(65+(n-1)%26)+r;return r},cell=x=>String(x??'').replace(/^'(?=[=+@-])/,'').trim();
+export function rowToChange(values,at,match,set){
+ const ok=o=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length&&Object.values(o).every(x=>x===null||['string','number','boolean'].includes(typeof x));
+ if(!ok(match)||Object.values(match).some(x=>!cell(x)))ask('Give match: which row, by its columns, e.g. {"Order":"A-102"}.');if(!ok(set))ask('Give set: what to put in, by column, e.g. {"Status":"Paid"}.');
+ const [head=[],...rows]=values,names=head.map(cell),col=k=>{const i=names.findIndex(x=>x.toLowerCase()===k.trim().toLowerCase());return i<0?ask('There is no column "'+k+'" here. The columns: '+(names.filter(Boolean).join(', ')||'none, the first row is empty')+'.'):i};
+ const want=Object.entries(match).map(([k,v])=>[col(k),v]),put=Object.entries(set).map(([k,v])=>[col(k),v]),said=Object.entries(match).map(([k,v])=>k+' "'+cell(v)+'"').join(' and ');
+ const hits=rows.map((r,i)=>[r,i]).filter(([r])=>want.every(([i,v])=>same(cell(r[i]),cell(v))));
+ if(hits.length!==1)ask((hits.length?hits.length+' rows have ':'No row has ')+said+', so nothing was changed.');
+ const {sheet,rest}=splitRange(at),m=/^([a-z]+)(\d+)/i.exec(rest)||['','A','1'],first=colN(m[1]),n=+m[2]+hits[0][1]+1,last=Math.max(...put.map(([i])=>i)),row=Array(last+1).fill(null);
+ for(const [i,v] of put)row[i]=v??'';
+ return {range:(sheet?"'"+sheet.replace(/'/g,"''")+"'!":'')+letters(first)+n+':'+letters(first+last)+n,values:[row],said:'Changed row '+n+(sheet?' of '+sheet:'')+' ('+said+'): '+Object.keys(set).join(', ')+'.'}}
 function tabOf(tabs,name){if(!name)return tabs[0]||ask('This spreadsheet has no tabs.');const w=String(name).toLowerCase();
  return tabs.find(t=>t.title===name)||tabs.find(t=>t.title.toLowerCase()===w)||ask('No tab called "'+name+'". Its tabs: '+tabs.map(t=>t.title).join(', ')+'.')}
 // A1 text -> a Sheets GridRange (0-based, end exclusive). "A1", "A1:C5", "A:C", "2:4", "Sheet2!B2:D9", "'My tab'!A1", or a tab name alone

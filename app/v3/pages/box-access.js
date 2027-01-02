@@ -1,5 +1,5 @@
 // AI box, Access (board "Apps9 aqeelOS Box Access"): the SSH keys that can sign in to the AI box, one per device or AI tool,
-// the user people sign in as, and how to connect. Give a Device Access adds a public key; Remove asks first.
+// the user people sign in as, and how to connect. Add SSH key adds a public key; Remove asks first.
 // Data: /ui/ssh-keys (owner only): GET { keys: [{ type, name, fp, protected }], host, port, user }; POST { name, key };
 // PUT { fp, protected }; PUT { user }; DELETE { fp }. The server keeps no date a key was added or last used.
 import { esc, plural } from '../fmt.js';
@@ -27,7 +27,7 @@ export async function render(A, r, el) {
       return;
     }
     d = got;
-    A.bar(barBtn(A, 'Give a Device Access', { kind: 'dark', icon: 'plus', act: 'add', main: true })).querySelector('[data-act="add"]').addEventListener('click', add);
+    A.bar(barBtn(A, 'Add SSH key', { kind: 'dark', icon: 'plus', act: 'add', main: true })).querySelector('[data-act="add"]').addEventListener('click', add);
     const keys = d.keys || [], n = keys.length;
     // the box's real address: a loopback name is the machine aqeelOS was opened on, never the box
     const host = [d.host, location.hostname].find(h => h && !loop(h)) || (!sys.err && sys.hostname) || '';
@@ -40,12 +40,12 @@ export async function render(A, r, el) {
         keys.map(k => ({ c: [{ h: two(esc(nice(k.name)), esc(k.type)), v: k.name }, `<span class="mono" title="${esc(k.fp)}">${esc(short(k.fp))}</span>`,
           `<span class="bx-end">${k.protected ? tag('Protected', 'grey') + btn('Allow Removing', { kind: 'ghost', attrs: `data-prot="${esc(k.fp)}" data-on=""` })
             : btn('Protect', { kind: 'ghost', attrs: `data-prot="${esc(k.fp)}" data-on="1" title="Keep it from being removed by mistake"` }) + btn('Remove', { kind: 'danger-ghost', attrs: `data-del="${esc(k.fp)}" data-n="${esc(k.name)}"` })}</span>`] })), { cls: 'bx-keys' })
-        : empty('No keys yet', 'Give a device access to reach the box over SSH', 'key', '', `<div class="empty-act">${btn('Give a Device Access', { act: 'add' })}</div>`), { flush: true })
+        : empty('No keys yet', 'Add a public key to connect over SSH', 'key', '', `<div class="empty-act">${btn('Add SSH key', { act: 'add' })}</div>`), { flush: true })
       // round 3: with no user there is nothing to connect with, so one full-width card says so (two empty cards before, and
       // "as." alone on the last line); with a user, How to connect walks the three steps so it matches the six facts beside it
       + (!user ? card('Sign-in user', empty('The box did not send its sign-in user', 'Set the Linux user, like root or aqeel. The command to connect then shows here.', 'users', '', `<div class="empty-act">${btn('Set the User', { act: 'user' })}</div>`), { flush: true })
         : `<div class="grid2">${card('Sign-in user', `<div class="bx-pad">${facts([['User', esc(user)], ['Home folder', esc(d.home || home)], ['Address', esc(host)], ['Port', esc(String(d.port || 22))], ['Run as admin', d.sudo == null ? (user === 'root' ? 'Yes, it is the admin user' : 'Not reported by the box') : d.sudo ? 'Yes, with sudo' : 'No'], ['Password sign-in', d.password == null ? 'Not reported by the box' : d.password ? 'On' : 'Off, keys only']])}</div>`, { flush: true, right: btn('Change', { kind: 'ghost', act: 'user' }) })}
-        ${card('How to connect', conn ? `<p class="bx-text">On a new device, make a key first</p><div class="bx-gap">${command('ssh-keygen -t ed25519')}</div><p class="bx-text bx-gap">Then paste the line in ~/.ssh/id_ed25519.pub with Give a Device Access</p><p class="bx-text bx-gap">From a device whose key is listed above, connect with this</p><div class="bx-gap">${command(conn)}</div>`
+        ${card('How to connect', conn ? `<p class="bx-text">On a new device, make a key first</p><div class="bx-gap">${command('ssh-keygen -t ed25519')}</div><p class="bx-text bx-gap">Then paste the line in ~/.ssh/id_ed25519.pub with Add SSH key</p><p class="bx-text bx-gap">From a device whose key is listed above, connect with this</p><div class="bx-gap">${command(conn)}</div>`
           : empty('The command shows once the box sends its address', 'The box sent its user but not its address', 'terminal'), conn ? {} : { flush: true })}</div>`);
   };
 

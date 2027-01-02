@@ -70,6 +70,41 @@ export function wireSort(root) {
   });
 }
 
+// List rows and menu choices can move or disappear during a refresh. Keep
+// the same control, then its replacement or the next row in reading order.
+const controls = el => [...el.querySelectorAll('button:enabled,a[href],input:enabled,[role=menuitem]:not(button,a)')]
+  .filter(b => !b.closest('[hidden],[inert],[aria-disabled=true],.ms-sec:not(.open) .ms-pages') && b.offsetWidth);
+export function keepFocus(el) {
+  let item, at, name;
+  const label = b => b.getAttribute('href') || b.getAttribute('aria-label') || b.textContent.trim();
+  const remember = e => { item = e.target; at = controls(el).indexOf(item); name = label(item); };
+  const restore = new MutationObserver(() => {
+    if (!item || !el.isConnected || document.activeElement !== document.body) return;
+    const rows = controls(el), next = rows.includes(item) ? item : rows.find(b => label(b) === name) || rows[Math.min(at, rows.length - 1)];
+    item = null; next?.focus({ preventScroll: true });
+  });
+  restore.observe(el, { subtree: true, childList: true });
+  el.addEventListener('focusin', remember);
+  const leave = e => {
+    if (e.relatedTarget && !el.contains(e.relatedTarget)) item = null;
+    else queueMicrotask(() => { if (item === e.target && item.isConnected && document.activeElement === document.body && item.offsetWidth && !item.disabled) item = null; });
+  };
+  el.addEventListener('focusout', leave);
+  return () => { restore.disconnect(); el.removeEventListener('focusin', remember); el.removeEventListener('focusout', leave); };
+}
+export function menuKeys(el) {
+  el.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.isComposing || !['Home','End','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) return;
+    if (e.target.matches('textarea,select,[contenteditable]') || e.target.matches('input') && (!e.target.matches('[type=search]') || !['ArrowUp','ArrowDown'].includes(e.key))) return;
+    const rows = controls(el).filter(b => !b.matches('input[type=search]'));
+    if (!rows.length) return;
+    const i = rows.indexOf(e.target), back = ['ArrowUp','ArrowLeft'].includes(e.key);
+    const at = e.key === 'Home' ? 0 : e.key === 'End' ? -1 : back ? Math.max(i, 0) - 1 : (i + 1) % rows.length;
+    e.preventDefault(); rows.at(at).focus();
+  });
+  return keepFocus(el);
+}
+
 // A limit meter: label, the amount used, "of what", and how full (0..1)
 export function meter(label, used, of, f, tone) {
   const lvl = tone || (f > 0.9 ? 'neg' : f > 0.8 ? 'cau' : 'blue');
@@ -83,9 +118,13 @@ export const didNotLoad = what => { const w = String(what || 'page').trim(); ret
 export const tryAgain = (attrs = 'data-retry') => btn('Try Again', { icon: 'refresh', attrs });
 // one card in the place of the content, for an empty page and for one that did not load: a title, one or two sentences, its buttons
 export const stateCard = (title, text = '', buttons = '') => `<section class="card"><div class="st-card"><h3>${title}</h3>${text ? `<p>${text}</p>` : ''}${buttons ? `<div class="nd-acts">${buttons}</div>` : ''}</div></section>`;
-export const failBox = (what, err) => stateCard(esc(didNotLoad(what)), `${esc(whyFailed(err))} Check the connection, then try again.`, tryAgain());
+// Failed module imports stay failed in this document, even on a second visit.
+const pageChanged = e => globalThis.navigator?.onLine !== false && /(?:failed to fetch|error loading) dynamically imported module|importing a module script failed/i.test(e?.message || e);
+export const failBox = (what, err) => pageChanged(err)
+  ? stateCard('This page was updated', 'Reload to open the new version.', btn('Reload', { icon: 'refresh', attrs: 'data-reload-page' }))
+  : stateCard(esc(didNotLoad(what)), `${esc(whyFailed(err))} Check the connection, then try again.`, tryAgain());
 // why a page or a check failed, as one sentence: an error of the server's own is said as that, never as its bare words
-export const whyFailed = (e, who = 'The server') => { const m = String((typeof e === 'string' ? e : e?.message) || '').trim(); return !m ? `${who} did not answer.` : /^(server error|internal server error|bad gateway|the server answered \d+)\b/i.test(m) ? `${who} answered with an error.` : m.replace(/[.!?]?$/, '.'); };
+export const whyFailed = (e, who = 'The server') => { if (pageChanged(e)) return 'This page was updated. Reload to continue.'; const m = String((typeof e === 'string' ? e : e?.message) || '').trim(); return !m || /\b(ECONNREFUSED|ECONNRESET|ENETUNREACH|ETIMEDOUT|fetch failed|failed to fetch|networkerror|load failed)\b/i.test(m) ? `${who} did not answer.` : /^(server error|internal server error|bad gateway|the server answered \d+)\b/i.test(m) ? `${who} answered with an error.` : m.replace(/[.!?]?$/, '.'); };
 export const sk = (w, h) => `<span class="sk" style="width:${w}${typeof w === 'number' ? '%' : ''}${h ? `;height:${h}px` : ''}"></span>`;
 // round 12 (board "Apps9 aqeelOS R12 Preloader", owner 22 Dec 2026: "I think a preloader is better"): no grey bars. The aqeelOS
 // mark is the loader: its dots light up in turn, column by column, as on the app's opening screen. A waiting card shows a
@@ -174,4 +213,10 @@ export function pickTime(A, p, cur, set, usual = USUAL) {
   const go = () => { const t = typedTime(f.value); if (!t) return; p.click(); set(t); };
   f.addEventListener('input', () => { const t = typedTime(f.value); pop.querySelectorAll('.pop-item').forEach(b => { b.hidden = false; }); say.hidden = !t; say.innerHTML = `<span>${esc(t ? 'Set ' + t : '')}</span>`; });
   f.addEventListener('keydown', e => { if (e.key !== 'Enter') return; e.preventDefault(); e.stopImmediatePropagation(); if (typedTime(f.value)) go(); else if (f.value) A.toast('Write a time such as 07:30', 'neg'); }, true);
+}
+
+// Closing search restores focus before Chrome dispatches the default edit.
+export function takeEnter(e) {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return false;
+  e.preventDefault(); return true;
 }

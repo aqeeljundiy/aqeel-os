@@ -251,3 +251,21 @@ frames[200]=work
 n=m.loop_sample(frames,{200:"MainThread"},c,active={200})
 print(json.dumps([n,list(c),len(walked),m.LOOP_SAMPLE>=1.0]))`);
  assert.deepEqual(r,[1,['MainThread | encoder.py:iterencode:200'],0,true])});
+test('a reload has a short grace period and persistent failures name the remedy',async()=>{
+ const {L,H,cfg,tick}=await make();cfg.default={};
+ const started=performance.now();await L.install();console.log('Three temporary homes installed in',Math.ceil(performance.now()-started),'ms');
+ assert.equal(await L.originIssue('default'),'updating');tick(60001);
+ assert.match(await L.originIssue('default'),/reload/);
+ cfg.default.plugins.disabled=['aqeelos-live'];assert.match(await L.originIssue('default'),/plugin is off/);
+ cfg.default.model={openai_runtime:'codex_app_server'};assert.match(await L.originIssue('default'),/Auto/);
+ cfg.default={};await (await import('node:fs/promises')).unlink(path.join(H,'secrets','agent-live.key'));
+ assert.match(await L.originIssue('default'),/key is missing/)
+});
+test('a channel sender needs one explicit aqeelOS account in the saved team settings',async()=>{
+ const {cleanPerson}=await import('../app/team-settings.mjs');
+ const member=cleanPerson({name:'Same',telegram:['123456'],app:['person-a']}),policy={teams:[{name:'Demo',members:[member]}]};
+ assert.equal(senderRole(policy,'telegram','123456').userId,'person-a');
+ policy.teams[0].members.push({...member,app:['person-b']});
+ assert.equal(senderRole(policy,'telegram','123456').userId,undefined);
+ policy.teams[0].members=[{...member,app:[]}];assert.equal(senderRole(policy,'telegram','123456').userId,undefined)
+});

@@ -11,21 +11,103 @@ const who = A => String(A.me?.id ?? A.me?.username ?? A.me?.name ?? '');
 const hhmm = t => new Date(t).toTimeString().slice(0, 5);
 
 // small kept values for this person: keep(A).get(k) gives { at, v } or null
-export const keep = A => ({
-  get(k) { try { const s = localStorage.getItem(P + who(A) + ':' + k); return s ? JSON.parse(s) : null; } catch (e) { return null; } },
-  set(k, v) { try { const s = JSON.stringify({ at: Date.now(), v }); if (s.length <= MAX) localStorage.setItem(P + who(A) + ':' + k, s); } catch (e) { /* full, or private mode */ } },
-  drop(k) { try { localStorage.removeItem(P + who(A) + ':' + k); } catch (e) { /* private mode */ } },
-});
+export function keep(A) {
+  const viewer = A.me, id = who(A), prefix = P + id + ':';
+  const current = () => id && viewer === A.me && (!A.session || A.session.current(id));
+  return {
+    get(k) { try { const s = current() && localStorage.getItem(prefix + k); return s ? JSON.parse(s) : null; } catch { return null; } },
+    set(k, v) { try { if (!current()) return; const s = JSON.stringify({ at: Date.now(), v }); if (s.length <= MAX) localStorage.setItem(prefix + k, s); } catch { /* full, or private mode */ } },
+    drop(k) { try { if (current()) localStorage.removeItem(prefix + k); } catch { /* private mode */ } },
+  };
+}
 // What a person typed and set for their chats on this browser is theirs: when somebody else signs in it is put aside, and it is back
 // when they return. The words themselves have no name in their key, so aq3-draft-of says whose they are.
-const OWN = /^(draft:|aq3-tools:|aq3-chatmodel:|allowAll:)/;
+const OWN = /^(draft:|aq3-tools:|aq3-chatmodel:|allowAll:|cwd:|aq3-prompt$)/;
+const park = (L, id) => {
+  if (!id) return;
+  const entries = Object.keys(L).filter(k => OWN.test(k)).map(k => [k, L.getItem(k)]);
+  if (entries.length) L.setItem('aq3-drafts:' + id, JSON.stringify(Object.fromEntries(entries)));
+  for (const [k] of entries) L.removeItem(k);
+  L.removeItem('aq3-draft-of');
+};
+const oldPage = k => k.startsWith(P) && /:page:#\/?(code|chat)(\/|$)/.test(k);
+// 2 Jan 2027. The released Code page kept prompts by chat and file edits in the tab.
+// Before rebinding the account, park them for explicit recovery. Unattributed text stays unclaimed.
+function parkCode(L, owner) {
+  function move(source, from, kind) {
+    for (const k of Object.keys(source)) {
+      if (!k.startsWith(from) || k.startsWith(from + '[')) continue;
+      const value = source.getItem(k), key = [owner, '', 'upgrade', k.slice(from.length)], prefix = P + 'code-' + kind + ':';
+      let to = prefix + JSON.stringify(key);
+      if (L.getItem(to) != null && L.getItem(to) !== value) to = prefix + JSON.stringify([...key, crypto.randomUUID()]);
+      L.setItem(to, value);
+      if (L.getItem(to) === value && source.getItem(k) === value) source.removeItem(k);
+    }
+  }
+  move(L, 'aq3-cn-draft:', 'draft');
+  if (typeof sessionStorage !== 'undefined') move(sessionStorage, 'aq3-cn-d:', 'editor');
+}
+function sweep(owner, all) {
+  if (owner && localStorage.getItem('aq3-pictures'))
+    import('./pages/pictures.js').then(m => m.clearPictures(owner, all)).catch(() => {});
+}
 export const ownDrafts = id => { try {
-  const L = localStorage, K = 'aq3-draft-of', was = L.getItem(K); if (!id || was === id) return;
-  if (was) { const o = {}; for (const k of Object.keys(L).filter(k => OWN.test(k))) { o[k] = L.getItem(k); L.removeItem(k); } if (Object.keys(o).length) L.setItem('aq3-drafts:' + was, JSON.stringify(o)); }
-  for (const [k, v] of Object.entries(JSON.parse(L.getItem('aq3-drafts:' + id) || '{}'))) L.setItem(k, v);
+  sweep(id, false);
+  const L = localStorage, K = 'aq3-draft-of', was = L.getItem(K);
+  parkCode(L, was);
+  for (const k of Object.keys(L)) if (oldPage(k)) L.removeItem(k);
+  if (!id || was === id) return;
+  park(L, was);
+  for (const [k, v] of Object.entries(JSON.parse(L.getItem('aq3-drafts:' + id) || '{}'))) if (OWN.test(k)) L.setItem(k, v);
   L.removeItem('aq3-drafts:' + id); L.setItem(K, id);
 } catch (e) { /* private mode */ } };
-export const forget = () => { try { Object.keys(localStorage).filter(k => k.startsWith(P)).forEach(k => localStorage.removeItem(k)); } catch (e) { /* private mode */ } };
+// The same scope covers the confirmation, deletion and the picture store. A prefix
+// includes the JSON delimiter so two similar account names never share a draft.
+const scoped = /^(?:aq3-keep:code-(?:draft|editor|queue|rewind|agent|edit|waiting|after|answer|commit)|aq3-cn-(?:d|draft|queue|editor|rewind|uploads)):(?=\[)/;
+function draftsOf(id, active, username) {
+  const prefix = '[' + JSON.stringify(id) + ',';
+  return k => {
+    if (scoped.test(k)) return k.replace(scoped, '').startsWith(prefix);
+    if (k.startsWith('aq3-drafts:')) return k === 'aq3-drafts:' + id;
+    if (k.startsWith('aq3-new-agent-')) return k === 'aq3-new-agent-' + id;
+    if (k.startsWith('aq3-sched-draft-')) return k === 'aq3-sched-draft-' + (username || '');
+    if (OWN.test(k) || k === 'aq3-draft-of') return id === active;
+  };
+}
+export function unsent(owner, username) {
+  let count = 0;
+  try {
+    const mine = draftsOf(owner, localStorage.getItem('aq3-draft-of'), username);
+    for (const k of Object.keys(localStorage)) {
+      if (!mine(k) || (OWN.test(k) && !k.startsWith('draft:')) || k === 'aq3-draft-of' || k.startsWith('aq3-cn-uploads:')) continue;
+      let value;
+      try { value = JSON.parse(localStorage.getItem(k)); } catch { value = localStorage.getItem(k); }
+      if (Array.isArray(value)) count += value.length;
+      else if (value) count++;
+    }
+  } catch { /* storage disabled */ }
+  return count;
+}
+export const forget = (viewer = true) => {
+  const personal = /^(aq3-(agents-kept$|alias:|pinned:|seen:|folds:|fresh$|cn-(d:|draft:|queue:|editor:|rewind:|uploads:|tree:|use:|agents:|before:|new-|model|check-tools:|has:|art:|docseen|heard$|pc$))|aq-drafts$)/;
+  try {
+    const active = localStorage.getItem('aq3-draft-of'), owner = viewer?.id ?? active;
+    // Another tab may already be signed in as somebody else.
+    const explicit = !!viewer && !!owner && owner === active;
+    const mine = draftsOf(owner, active, viewer?.username);
+    if (explicit) sweep(owner, true);
+    for (const k of Object.keys(localStorage)) {
+      const draft = mine(k);
+      if (draft === false) continue;
+      if (draft ? explicit : k === 'aq3-code-pair' || k.startsWith(P) || (viewer && personal.test(k))) localStorage.removeItem(k);
+    }
+    const current = localStorage.getItem('aq3-account');
+    if (!viewer && (!current || current === active)) park(localStorage, active);
+    for (const k of Object.keys(sessionStorage)) {
+      if (scoped.test(k) ? explicit && mine(k) : (explicit || !k.startsWith('aq3-cn-d:')) && (k.startsWith(P) || personal.test(k) || OWN.test(k) || k === 'aq3-counts')) sessionStorage.removeItem(k);
+    }
+  } catch { /* private mode */ }
+};
 
 // a page is drawn when it holds something and no loading bar (.sk); a failure card (Try again) is never kept
 const drawn = page => page.childElementCount > 0 && !page.querySelector('.sk');
@@ -91,7 +173,7 @@ export function pageStart(A, key, page, label = 'this page', hold = null) {
   };
   const comeIn = () => { if (came) return; came = true; rise(page); };
   // the chat keeps its own list (pages/chat.js) and a chat changes while you look at it: no kept copy there
-  if (/^#\/?chat(\/|$)/.test(key)) { hold?.remove(); return null; }
+  if (/^#\/?chat(\/|$)/.test(key) || /^#\/?code(\/|$)/.test(key)) { hold?.remove(); return null; }
   const k = keep(A), t0 = Date.now();
   let snap = null, pre = null, timers = [], obs = null, over = false, late = false, came = false, waits = [];
   const tick = document.querySelector('#bar-pre');

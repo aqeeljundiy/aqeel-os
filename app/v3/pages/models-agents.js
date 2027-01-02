@@ -29,7 +29,7 @@ const routine = main => [...main].map((e, i) => ({ e, i })).sort((a, b) => ['goo
 const eff = (main, own) => { if (!Array.isArray(own) || !own.length) return main; const o = own.filter(e => !e.off && main.some(m => ordId(m) === ordId(e))); for (const m of main) if (!own.some(e => ordId(e) === ordId(m))) o.push(m); return o; };
 const same = (a, b) => a.length === b.length && a.every((e, i) => ordId(e) === ordId(b[i]));
 const modeOf = (main, own) => (!Array.isArray(own) || !own.length ? 'priority' : same(eff(main, own), eff(main, routine(main))) ? 'routine' : 'custom');
-const MODES = [['priority', 'Important work', 'Follows Priority, in your order'], ['routine', 'Routine work', 'Accounts other than Claude. It never uses Claude.'], ['custom', 'Custom', 'Its own list: pick which accounts and in what order']];
+const MODES = [['priority', 'OS priority', 'Follows Priority, in your order'], ['routine', 'Non-Claude', 'Accounts other than Claude. It never uses Claude.'], ['custom', 'Custom', 'Its own list: pick which accounts and in what order']];
 // what each mode means with the accounts that exist now (audit round 2: it named Gemini with no Gemini account, and
 // "Claude first" while Priority was empty)
 const KIND_ORDER = ['google', 'chatgpt', 'key', 'other'];
@@ -67,19 +67,19 @@ export async function agentsTab({ A, r, el, tabs }) {
     return r.alive();
   };
   if (!(await load())) return;
-  let pick = A.agents.includes('default') ? 'default' : A.agents[0], perJob = false;
+  let pick = A.agents.includes(r.arg[1]) ? r.arg[1] : A.agents.includes('default') ? 'default' : A.agents[0], perJob = false;
 
   const draw = () => {
     const provs = (opts.providers || []).filter(usable);
     const thinks = m => provs.some(p => (p.models || []).some(x => mid(x) === m && (typeof x !== 'object' || x.reasoning)));
     const main = acc?.priority || [], route = acc?.route || {}, src = acc ? sources(acc) : [];
-    const modeTag = n => { const m = modeOf(main, acc?.orders?.[n]); return `<button class="md-mode" type="button" data-acc="${esc(n)}">${m === 'priority' ? tag('Important work', 'blue') : tag(m === 'routine' ? 'Routine work' : 'Custom', 'grey')}</button>`; };
-    const rows = A.agents.map(n => { const i = infos[n] || {}, c = cfgs[n] || {}; return `<div class="md-ag">
-      <span class="who">${A.av(n, 28)}<span class="two"><span>${esc(A.agentName(n))}</span><small>${esc(A.agentTitle?.(n) || (n === 'default' ? 'Main agent' : ''))}</small></span></span>
+    const modeTag = n => { const m = modeOf(main, acc?.orders?.[n]); return `<button class="md-mode" type="button" data-acc="${esc(n)}">${m === 'priority' ? tag('OS priority', 'blue') : tag(m === 'routine' ? 'Non-Claude' : 'Custom', 'grey')}</button>`; };
+    const rows = [pick, ...A.agents.filter(n => n !== pick)].filter(Boolean).map(n => { const i = infos[n] || {}, c = cfgs[n] || {}; return `<div class="md-ag">
+      <span class="who">${A.av(n, 28)}<span class="two"><span>${esc(A.agentName(n))}</span><small>${esc(A.agentTitle?.(n) || (n === 'default' && A.agentName(n) !== 'Main agent' ? 'Main agent' : ''))}</small></span></span>
       <span class="md-c" data-l="Model">${i.model ? pickBtn(`data-am="${esc(n)}"`, mname(i.model), '@' + i.model) : '<span class="md-muted">Could not be read</span>'}</span>
       <span class="md-c" data-l="Effort">${i.model && !thinks(i.model) ? '<span>Off</span>' : pickBtn(`data-ae="${esc(n)}"`, effName((c.agent?.reasoning_overrides || {})[i.model] ? (o => typeof o === 'object' ? o.effort : o)(c.agent.reasoning_overrides[i.model]) : c.agent?.reasoning_effort || 'medium'))}</span>
       <span class="md-c" data-l="Accounts">${acc ? modeTag(n) : ''}</span></div>`; }).join('');
-    const agCard = card('Each agent’s model', `<p class="md-line">Effort is how long it thinks before answering. More effort costs more.</p><div class="md-ags"><div class="md-ag md-ag-h"><span>Agent</span><span>Model</span><span>Effort</span><span>Accounts</span></div>${rows}</div>`, { flush: true });
+    const agCard = card('Each agent’s model', `<p class="md-line">Chats can override these defaults.${main.some(e => e.model) ? ' Switching accounts may change the model. <a href="' + A.href('models') + '">Review OS priority</a>' : ''}</p><div class="md-ags"><div class="md-ag md-ag-h"><span>Agent</span><span>Model</span><span>Effort</span><span>Accounts</span></div>${rows}</div>`, { flush: true });
     // the default effort per model (the main agent's config): a model with none of its own uses the agent's effort
     const ov = cfg0.agent?.reasoning_overrides || {};
     const allModels = [...new Set(provs.flatMap(p => (p.models || []).map(mid)))];
@@ -107,8 +107,8 @@ export async function agentsTab({ A, r, el, tabs }) {
     const need = needCard(stuck.map((s, i) => ({ tone: 'neg', title: stuck.length === 1 && !isKey(s) ? 'Agents that use it cannot answer until you sign in' : stuck.length === 1 ? 'Agents that use it cannot answer until you replace its key' : badTitle(s),
       text: `${stuck.length === 1 ? `The account is ${sentenceName(s.name)}.` : 'Agents that use it cannot answer.'} You can also move agents to another account.`,
       acts: (s === pickOn ? btn('Set Several Agents', { kind: 'ghost', act: 'md-several' }) + btn(`Move ${titleCase(A.agentName(pick))}`, { act: 'md-move' }) : '') + repairBtn(s, i === 0) })));
-    el.innerHTML = head(esc(!stuck.length ? 'Each agent has its model, its effort and its accounts' : stuck.some(isKey) ? (stuck.length === 1 ? badTitle(stuck[0]) : `${stuck.length} AI accounts need you`) : outTitle(stuck.length, src.length)), '', 'A chat can still pick another model for itself. Helper models do the small jobs, such as chat titles and summaries.') + tabs + need
-      + `<div class="wide-l"><div class="stack">${agCard}<div class="two-col md-two">${effCard}${auxCard}</div></div><div class="stack"><p class="md-cap">Which account each agent uses</p>${accCard || card('Accounts', '<p class="md-why">The accounts could not be read right now</p>')}</div></div>`;
+    el.innerHTML = head(esc(!stuck.length ? 'Agent defaults' : stuck.some(isKey) ? (stuck.length === 1 ? badTitle(stuck[0]) : `${stuck.length} AI accounts need you`) : outTitle(stuck.length, src.length)), '', 'A chat can still pick another model for itself. Helper models do the small jobs, such as chat titles and summaries.') + tabs + need
+      + `<div class="wide-l"><div class="stack">${agCard}<div class="two-col md-two">${effCard}${auxCard}</div></div><div class="stack"><p class="md-cap">Account order</p>${accCard || card('Accounts', '<p class="md-why">The accounts could not be read right now</p>')}</div></div>`;
     showTab(el);
   };
   draw();
@@ -117,7 +117,7 @@ export async function agentsTab({ A, r, el, tabs }) {
   el.addEventListener('click', async e => {
     const provs = (opts.providers || []).filter(usable);
     const am = e.target.closest('[data-am]');
-    if (am) { const n = am.dataset.am, i = infos[n] || {}; A.popover(am, modelItems(provs, i, async (provider, model) => { const x = await A.act(null, () => setModel(A, { scope: 'main', provider, model }, n), A.agentName(n) + ' uses ' + mname(model) + ' now'); if (x) again(); }), { alignLeft: true, checks: true, title: 'Model for ' + A.agentName(n) }); return; }
+    if (am) { const n = am.dataset.am, i = infos[n] || {}; A.popover(am, modelItems(provs, i, async (provider, model) => { const x = await A.act(null, () => setModel(A, { scope: 'main', provider, model }, n), A.agentName(n) + ' uses ' + mname(model) + ' now'); if (x) again(); }), { alignLeft: true, checks: true, title: 'Default model for ' + A.agentName(n) }); return; }
     const ae = e.target.closest('[data-ae]');
     if (ae) { const n = ae.dataset.ae, cur = cfgs[n]?.agent?.reasoning_effort || 'medium'; A.popover(ae, EFF.map(([v, l]) => ({ label: l, on: v === cur, run: async () => { if ((await A.act(null, () => patchConfig(A, c => { c.agent = c.agent || {}; c.agent.reasoning_effort = v; }, n), A.agentName(n) + ': ' + l)) !== undefined) again(); } })), { alignLeft: true, checks: true, title: 'Effort for ' + A.agentName(n) }); return; }
     const me = e.target.closest('[data-me]');
@@ -147,7 +147,7 @@ export async function agentsTab({ A, r, el, tabs }) {
       return;
     }
     const md = e.target.closest('[data-acc]'); if (md) { pick = md.dataset.acc; draw(); if (A.phone()) el.querySelector('.md-which')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-    const mo = e.target.closest('[data-mode]'); if (mo) { setMode(pick, mo.dataset.mode); return; }
+    const mo = e.target.closest('[data-mode]'); if (mo) { if (mo.getAttribute('aria-selected') === 'true' && mo.dataset.mode !== 'custom') return; setMode(pick, mo.dataset.mode); return; }
     if (e.target.closest('[data-act="md-move"]')) { moveNow(e.target.closest('[data-act="md-move"]'), pick); return; }
     if (e.target.closest('[data-act="md-several"]')) { several(); return; }
     const re = e.target.closest('[data-act="md-re"]'); if (re) { const s = sources(acc).find(x => x.key === re.dataset.key); if (s) addAccount(A, { again: s, done: again }); }

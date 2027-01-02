@@ -80,10 +80,15 @@ test('a Kirimdev chat is titled by the person, from the names saved per thread',
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('the chat list can be made wider, and every chat shows its channel logo', () => {
+test('the shell resizes Menu and Chats independently, and outside chats show the channel logo', () => {
   const c = src('pages/chat.js');
-  assert.match(c, /class="cx-grip" role="separator"/);
-  assert.match(c, /Math\.max\(240, Math\.min\(480,/);
+  const shell = src('app.js');
+  assert.match(shell, /edge\.className = 'side-edge'[\s\S]*edge\.setAttribute\('role', 'separator'\)/);
+  assert.match(shell, /Math\.min\(420, Math\.max\(col\.min,/);
+  assert.match(shell, /column\(menuButton, side, 'aq3-rail', 'aq3-side-w', 220, 256\)/);
+  assert.match(shell, /column\(chatsButton, work, 'aq3-chats-folded', 'aq3-cx-list', 240, 288\)/);
+  assert.match(shell, /ArrowLeft: -16, ArrowRight: 16/);
+  assert.doesNotMatch(c, /cx-grip|aq3-cx-list/);
   // 23 Dec 2026, chats per agent: the list is one agent's, so its picture stands once on top and a row has only the app's logo
   assert.match(c, /kind && !AUTO\.includes\(s\.source\) \? chLogo\(kind, 16\) : icon\(srcIcon\(s\.source\)\)/);
 });

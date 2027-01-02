@@ -61,6 +61,7 @@ def main():
     names = [t.name for t in server._tools]
     allowed = [n for n in names if (include is None or n in include) and not (exclude and n in exclude)]
     say({"ready": True, "tools": allowed})
+    stale = False
     try:
         for line in sys.stdin:
             try:
@@ -73,8 +74,10 @@ def main():
                 continue
             # A server that drops once (Airtable answered 502 mid-sync, 19 Nov 2026) leaves server.session None, and every later
             # call failed with "'NoneType' object has no attribute 'call_tool'": connect again and try that call once more.
-            r, err, stale = None, None, False
-            for attempt in (1, 2):
+            # A flow's write asks for "once" (2 Jan 2027): the call may have arrived before the drop, so it's never sent a second
+            # time. "early" says it never left, "unsure" that it may have arrived; the next call starts on a new connection.
+            r, err, left = None, None, False
+            for attempt in (1,) if req.get("once") else (1, 2):
                 try:
                     if stale or getattr(server, "session", None) is None:
                         try:
@@ -82,6 +85,7 @@ def main():
                         except BaseException:
                             pass
                         server, stale = connect(), False
+                    left = True
                     r = _run_on_mcp_loop(server.session.call_tool(tool, req.get("arguments") or {}), timeout=float(req.get("timeout") or 120))
                     err = None
                     break
@@ -94,7 +98,7 @@ def main():
             if err is None:
                 say({"id": rid, "ok": True, **content_of(r)})
             else:
-                say({"id": rid, "ok": False, "error": (type(err).__name__ + ": " + str(err))[:400]})
+                say({"id": rid, "ok": False, "error": (type(err).__name__ + ": " + str(err))[:400], **({"unsure": left and (stale or "Timeout" in type(err).__name__), "early": not left} if req.get("once") else {})})
     finally:
         try:
             _run_on_mcp_loop(server.shutdown(), timeout=20)

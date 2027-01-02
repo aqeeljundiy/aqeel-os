@@ -7,8 +7,24 @@
 import {payHook} from './route-handlers.mjs';
 import {LIVE_APP} from './agentops.mjs';
 import {timingSafeEqual} from 'node:crypto';
-export function createHooksRoutes({askAgent,reader,agentAccess,agentLive,customerTools,designGuard,groupReplies,HOOKS,issues,kirimdev,paymentCallbacks,pressKey,proxy,readBody,readRaw,send,smokeWatch,teamView,tebar,versions,WA_CLOUD}){
+export function createHooksRoutes({flows,askAgent,reader,agentAccess,agentLive,customerTools,designGuard,groupReplies,HOOKS,issues,kirimdev,paymentCallbacks,pressKey,proxy,readBody,readRaw,send,smokeWatch,teamView,tebar,versions,WA_CLOUD}){
  return async function handle(req,res,p,url){
+  // Flow addresses contain a credential. Never echo the path or an error, even for a large chunked body.
+  if(p.startsWith('/hooks/flow/')){
+   const m=/^\/hooks\/flow\/(fl_[a-z0-9]{4,20})\/(s\d{1,2})\/([\w-]{43})$/.exec(p);
+   try{if(m&&req.method==='POST'&&!(+req.headers['content-length']>1e6)){
+    const raw=await readRaw(req.iterator?.({destroyOnReturn:false})??req,1e6);
+    await flows.hook(m[1],m[2],m[3],{raw,headers:req.headers})}}catch{}
+   req.resume?.();return send(res,200,{ok:true}),true}
+  if(p==='/agent-live/flow'){
+   if(!/^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(req.socket.remoteAddress||'')||req.method!=='POST')return send(res,403,{error:'local only'}),true;
+   let b;try{b=JSON.parse(await readBody(req,131072))}catch{}
+   if(!b||!await agentLive.keyOk(b.key))return send(res,403,{error:'bad key'}),true;
+   const ag=String(b.agent||'');
+   if(!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(ag)||!(await agentLive.homes()).includes(ag))return send(res,404,{error:'no such agent'}),true;
+   // hold: the engine keeps the message until it knows who answers it, the flow or the agent. again: it still keeps one and asks anew
+   try{return send(res,200,b.hold?{answer:await flows.turn(ag,b.data,{again:b.again===true})}:{taken:await flows.hear(ag,b.data,b.busy===true)}),true}
+   catch{return send(res,500,{taken:false}),true}}
   // Incoming webhooks (GitHub, Stripe…) reach Hermes' webhook listener here. No sign-in: each
   // subscription checks its own secret signature, and nothing but POST /webhooks/<name> passes.
   if(/^\/webhooks\/[\w.-]{1,64}$/.test(p)&&req.method==='POST')return proxy(req,res,HOOKS,'',{}),true;

@@ -18,9 +18,6 @@
   "all /automations/selfruns": [
    "button: Add a trusted person"
   ],
-  "all /automations/n8n": [
-   "button: All workflows"
-  ],
   "all /automations/kanban": [
    "button: Default",
    "button: New task",
@@ -127,9 +124,6 @@
   "one /automations/webhooks": [],
   "one /automations/selfruns": [
    "button: Add a trusted person"
-  ],
-  "one /automations/n8n": [
-   "button: All workflows"
   ],
   "one /automations/kanban": [
    "button: Default",

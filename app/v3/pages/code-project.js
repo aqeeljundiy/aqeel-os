@@ -1,14 +1,15 @@
 // A project's own page (boards "project", "p-project") and the page with every project (board "manage").
 // The page: is it live, GitHub, the team, what Code knows here, how new chats start, and the folder. Each card reads its own
 // part of the project's computer and is drawn again only when something in it changed, so nothing jumps while you use it.
+import { fileEdit, fileCheck, newFile, readAgain } from './code-edit.js';
 import { icon } from '../icons.js';
 import { esc, plural, alone, when, listWords } from '../fmt.js';
 import { btn, two, note, empty, toggle, avatar, preMark, seg, table, failBox, head, setHead } from '../ui.js';
 import { listMenu, ring, cssReady } from './chat-ui.js';
-import { C, store, pcName, link, busyIn, chatTitle } from './code-api.js';
+import { C, store, pcName, link, busyIn, chatTitle, scopeKey } from './code-api.js';
 import { ib, sm, win, area, check, cancel, col, whoAv, whoName, modelLogo, modelName, twin, EFFORT, MODES, modeOf, allowAll, saveAs, slug, offSince } from './code-ui.js';
-import { explorer } from './code-actions.js';
-import { models, known, find, effortsOf, startEffort } from './code-models.js';
+import { explorer, NEXT } from './code-actions.js';
+import { osModels, osChoice, effortsOf, startEffort } from './code-models.js';
 import { GH, askCode, gitMenu, branchMenu, prCard, putThere, push as pushGit, pull as pullGit, getNew, accounts } from './code-git.js';
 import { share, history, pull, push as pushTeam, conflict, leave } from './code-team.js';
 import { host, WHO, whoWin, online, liveMenu, dokploy, onPublish, publishing } from './code-publish.js';
@@ -39,8 +40,8 @@ export function projectPage(A, r, el, X) {
     team: () => (p().team ? get('/team/status') : null),
     know: async () => {
       const fs = (await get('/files')).files.map(f => f.path || f.name || f), file = fs.find(f => f === 'AGENTS.md') || fs.find(f => f === 'CLAUDE.md') || '';
-      const [a, m] = await Promise.all([file ? get('/file?path=' + file).then(x => x.content) : '', C.api(pc(), '/memory?scope=' + encodeURIComponent(id)).then(x => x.text || '')]);
-      return { file, text: a || '', memory: m, files: fs.filter(f => f.startsWith('knowledge/')) };
+      const [a, m] = await Promise.all([file ? get('/file?path=' + file) : { content: '', revision: null }, C.api(pc(), '/memory?scope=' + encodeURIComponent(id)).then(x => x.text || '')]);
+      return { file, source: a, text: a.content, memory: m, files: fs.filter(f => f.startsWith('knowledge/')) };
     },
     tools: () => (pc().here ? C.api(pc(), '/settings').then(s => (s.mcpServers || []).filter(m => m.enabled !== false)) : null),
     gh: () => (pc().here ? C.api(pc(), '/github/accounts').then(x => x.accounts || []) : null),
@@ -82,9 +83,9 @@ export function projectPage(A, r, el, X) {
     return cardOf('GitHub', right, (g.github ? row(GH, g.github, `Branch ${g.branch}`, sm('Open', { href: 'https://github.com/' + g.github, blank: true })) : g.remote ? row('server', g.remote, `Branch ${g.branch}`) : row(GH, 'Only on ' + own(pc()), `Branch ${g.branch}`, act('Put It on GitHub', 'start')))
       + (g.conflicts ? row('warn', `${plural(g.conflicts, 'file')} ${g.conflicts === 1 ? 'has' : 'have'} two versions`, 'Both sides changed the same lines', act('See Them', 'gitmenu', { menu: true })) : '')
       + (g.behind ? row('download', `${plural(g.behind, 'new commit')} on GitHub`, 'Somebody pushed since you last looked', act(g.behind === 1 ? 'Get It' : 'Get Them', 'gitpull')) : '')
-      + (g.changed && !g.conflicts ? row('pen', `${plural(g.changed, 'file')} not committed yet`, 'Code writes what changed', act('Commit', 'commit')) : '')
+      + (g.changed && !g.conflicts ? row('pen', `${plural(g.changed, 'file')} not committed yet`, 'Choose files or individual changes', act('Review', 'commit')) : '')
       + (g.ahead ? row('upload', `${plural(g.ahead, 'commit')} to push`, `Your team sees ${g.ahead === 1 ? 'it' : 'them'} after that`, act('Push', 'push')) : g.remote && !g.behind && !g.changed ? row('check', 'GitHub has everything', 'Nothing to push', act('Look Again', 'gitnew', { kind: 'ghost' })) : '')
-      + (g.github ? row('sparkle', 'Fix failing checks by itself', 'Code opens a chat and repairs it', toggle(p().settings?.autofix, 'data-g="autofix"', 'Fix failing checks by itself')) : '') + acc);
+      + (g.github ? row('sparkle', g.fix?.on ? 'Automatic fixes on' : 'Automatic fixes off', g.fix?.on ? (g.fix.push ? 'Can push fixes' : 'Ask before pushing') : 'Open a chat when a check fails', toggle(g.fix?.on, 'data-g="autofix"', 'Fix failing checks by itself')) + (g.fix?.last ? `<p class="cn-p1">${esc(g.fix.last)}</p>` : '') : '') + acc);
   };
   const team = () => {
     const t = p().team, off = pc().on ? '' : 'The computer is off'; if (!t) return cardOf('Team', '', row('users', 'Only you work on it', 'Share it, and others get the files and send changes back', act('Share', 'share', { off })));
@@ -105,13 +106,20 @@ export function projectPage(A, r, el, X) {
       + k.files.map(f => row('doc', f.slice(10), 'Code reads it when it needs it', ib('x', `Remove ${f.slice(10)}`, '', `data-g="delfile" data-f="${esc(f)}"`))).join('') + row('note', 'Memory of this project', n ? plural(n, 'note') : 'Code writes here what it should remember', act(n ? 'Edit' : 'Write', 'memory')));
   };
   // how a new chat starts. An older version of Code keeps "model|how long it thinks" in one word, and so does this page
-  const start = () => { const s = p().settings || {}, [mid = '', eff = ''] = String(s.model || '').split('|'), l = known(pc(), s.agent || ''), m = s.provider ? find(l, { provider: s.provider, model: mid }) : null; return { s, mid, eff, l, m }; };
+  let readingModels;
+  const start = () => {
+    const s = p().settings || {}, [mid = '', effort = ''] = String(s.model || '').split('|');
+    const catalog = osModels(A.me, pc(), A.ids[s.agent] ? s.agent : ''), l = catalog.list;
+    if (catalog.busy && catalog.busy !== readingModels) { readingModels = catalog.busy; readingModels.then(() => !gone && draw()); }
+    const choice = osChoice(l, { provider: s.provider, model: mid, effort });
+    return { s, catalog, eff: choice?.effort, l, m: choice?.m };
+  };
   const begin = () => {
-    const { s, mid, eff, m } = start(), off = pc().on ? '' : 'The computer is off', ag = s.agent && A.ids[s.agent] ? s.agent : '', md = MODES.find(x => x.id === s.mode), tl = Array.isArray(S.tools) ? S.tools : null, use = tl && Array.isArray(s.tools) ? tl.filter(t => s.tools.includes(t.name)) : tl;
-    const word = m || s.provider ? modelName(m ? m.name : mid.split('::').pop() || s.provider) + (eff ? ', ' + (EFFORT[eff] || eff).toLowerCase() : '') : 'The same as last time';
-    return cardOf('New chats here start with', '', row(whoAv(A, ag, 32), whoName(A, ag), 'Who does the work', act('Change', 'agent', { menu: true, off, al: 'Change who does the work' }))
-      + row(m || mid ? `<span class="cn-tile">${modelLogo(m || { id: mid, name: mid }, 16)}</span>` : 'cpu', word, 'The model', act('Change', 'model', { menu: true, off, al: 'Change the model' }))
-      + row(modeOf(s.mode).icon || 'lock', md ? md.label : 'The same as last time', md ? md.sub : 'It asks first in a chat that is new to you', act('Change', 'mode', { menu: true, off, al: 'Change what it may do by itself' }))
+    const { s, catalog, eff, m } = start(), off = pc().on ? '' : 'The computer is off', ag = s.agent && A.ids[s.agent] ? s.agent : '', md = MODES.find(x => x.id === s.mode), tl = Array.isArray(S.tools) ? S.tools : null, use = tl && Array.isArray(s.tools) ? tl.filter(t => s.tools.includes(t.name)) : tl;
+    const word = m ? modelName(m.name) + (eff ? ', ' + (EFFORT[eff] || eff).toLowerCase() : '') : catalog.busy ? 'Loading models' : !catalog.list.length ? 'No models available' : 'Last used';
+    return cardOf('Project defaults', '', row(whoAv(A, ag, 32), whoName(A, ag), 'Agent', act('Change', 'agent', { menu: true, off, al: 'Change who does the work' }))
+      + row(m ? `<span class="cn-tile">${modelLogo(m, 16)}</span>` : 'cpu', word, 'The model', act('Change', 'model', { menu: true, off, al: 'Change the model' }))
+      + row(modeOf(s.mode).icon || 'lock', md ? md.label : 'Last used', md ? md.sub : 'It asks first in a chat that is new to you', act('Change', 'mode', { menu: true, off, al: 'Change what it may do by itself' }))
       + (tl?.length ? row('sparkle', use.length === tl.length ? `All ${tl.length === 1 ? 'tools, 1 server' : tl.length + ' tool servers'}` : `${use.length} of ${plural(tl.length, 'tool server')}`, use.length ? listWords([...new Set(use.map(t => t.service || t.name))].slice(0, 4)) : 'Code works without them here', act('Change', 'tools', { off, al: 'Change the tool servers' })) : ''));
   };
   const folder = () => {
@@ -119,7 +127,7 @@ export function projectPage(A, r, el, X) {
     return cardOf('This folder', '', row('folder', short(path) || p().name, 'On ' + own(pc()), away ? act('Copy the Path', 'path') : act('Show in ' + explorer(pc()), 'reveal'))
       + (up ? row('layers', 'A copy of ' + up.name, 'It works on a branch of its own', act('Open That', 'up')) : '')
       + (cl?.length ? row('terminal', `${plural(cl.length, 'chat')} from the command line`, listWords([...new Set(cl.map(x => (x.provider === 'codex' ? 'Codex' : 'Claude Code')))]), act('Open', 'cli')) : '')
-      + row('download', 'Save a copy', 'Everything in it as one ZIP file', act('Download', 'zip', { off }))
+      + row('download', 'Save a copy', 'Project files as one ZIP file', act('Download', 'zip', { off }))
       + (p().archived ? row('archive', 'It is archived', 'It is not in the list of projects', act('Put It Back', 'archive', { off })) : row('archive', 'Archive this project', 'It leaves the list, the folder stays', act('Archive', 'archive', { off })))
       + row('trash', 'Take it out of Code', p().path ? `The folder stays on ${own(pc())}` : 'Its chats and its files go away', act(p().path ? 'Remove' : 'Delete', 'remove', { off })));
   };
@@ -145,13 +153,13 @@ export function projectPage(A, r, el, X) {
       shell = true; for (const k in drawn) delete drawn[k]; prSig = '';
       el.innerHTML = head('') + `<div data-off></div><div class="cn-pg even cp-pg"><div class="cn-col">${['live', 'team', 'start'].map(k => `<section class="card" data-card="${k}"></section>`).join('')}</div><div class="cn-col">${['github', 'know', 'folder'].map(k => `<section class="card" data-card="${k}"></section>${k === 'github' ? '<div data-pr></div>' : ''}`).join('')}</div></div><input type="file" hidden multiple accept=".md,.txt,.csv,.json,.html,.yaml,.yml" data-pick>`;
       const bar = A.bar(ib('more', 'More for this project', '', 'data-g="more" aria-haspopup="menu" aria-expanded="false"') + btn('New Chat', { kind: 'dark', icon: 'compose', attrs: 'data-g="new" data-main data-keep-ph' })); bar.onclick = click;
-      load(...Object.keys(LOAD)); models(w.pc, w.p.settings?.agent || '').busy?.then(() => !gone && draw());
+      load(...Object.keys(LOAD));
     }
     const P = w.p, n = P.chats.filter(c => !c.archived).length; if (drawn.name !== P.name) { drawn.name = P.name; A.crumb(P.name); }
     setHead(el, title(), `${n ? plural(n, 'chat') : 'No chat yet'}, ${work(P)}${A.phone() ? '' : ' on ' + own(w.pc)}`);
     const off = el.querySelector('[data-off]'), o = w.pc.on ? '' : note(`${esc(pcName(w.pc))} is off. You can look, and change things when it is on again.`, 'laptop', 'cau'); if (drawn.off !== o) { drawn.off = o; off.innerHTML = o; }
     for (const [k, fn] of Object.entries(CARDS)) put(el.querySelector(`[data-card="${k}"]`), fn());
-    const pr = w.pc.on && S.git?.pr, ps = pr ? JSON.stringify(pr) : ''; if (ps !== prSig) { prSig = ps; el.querySelector('[data-pr]').innerHTML = pr ? prCard(ctx, pr, again('git')) : ''; }
+    const pr = w.pc.on && S.git?.pr, ps = pr ? JSON.stringify([pr, S.git.head]) : ''; if (ps !== prSig) { prSig = ps; el.querySelector('[data-pr]').innerHTML = pr ? prCard(ctx, pr, again('git'), S.git.head || '') : ''; }
     clearTimeout(tick); if (app()?.status === 'building' && !publishing(id)) tick = setTimeout(() => load('apps'), 6000);   // published from somewhere else
   }
   // something happened in Code: read again only the parts it can have changed
@@ -161,13 +169,16 @@ export function projectPage(A, r, el, X) {
   };
 
   // ---------- the windows of this page ----------
-  const text = (o, save) => win({ title: o.title, text: o.text, width: 640, body: area('t', { rows: 14, value: o.value, ph: o.ph, focus: true }), acts: cancel + btn('Save', { kind: 'dark', attrs: 'data-go' }), wire(box, end, v) { const go = box.querySelector('[data-go]'); go.onclick = async () => { if (await A.act(go, () => save(v('t')).then(() => true), 'Saved')) { end(); load('know'); } }; } });
+  const text = (o, save) => win({ title: o.title, text: o.text, width: 640, body: area('t', { rows: 14, value: o.value, ph: o.ph, focus: true }), acts: cancel + btn('Save', { kind: 'dark', attrs: 'data-go' }), wire(box, end, v) { const go = box.querySelector('[data-go]'), field = box.querySelector('textarea');
+    field.setAttribute('aria-label', o.title);
+    const fail = o.file && readAgain(A, field, o.api, id, o.file, disk => { o.edit = fileEdit(o.api, id, o.file, disk); });
+    go.onclick = async () => { const sent = v('t'); if (await A.act(go, () => o.edit ? o.edit.save(sent).catch(fail) : save(sent).then(() => true)) && v('t') === sent) { end(); load('know'); } }; } });
   const menuModel = b => {
-    const { s, mid, eff, l, m } = start(), to = (x, e) => A.act(null, () => set({ provider: x.provider, model: x.id + '|' + (e || '') }), `New chats start with ${modelName(x.name)}`), efs = effortsOf(m);
-    if (!l.length) { const x = models(pc(), s.agent || ''); if (x.busy) { A.toast('The models are loading. Try again in a moment.'); return; } return A.toast(x.err ? alone(x.err.message) : 'No model is signed in on this computer. Look under Code, Settings.', 'neg'); }
-    listMenu(b, [{ label: 'The Same as Last Time', icon: 'clock', on: !s.provider, run: () => A.act(null, () => set({ provider: null, model: null }), 'New chats start with the model you used last') }, '-',
+    const { s, catalog, eff, l, m } = start(), to = (x, e) => A.act(null, () => set({ provider: x.provider, model: x.id + '|' + (e || '') }), `New chats start with ${modelName(x.name)}`), efs = effortsOf(m);
+    if (!l.length) { if (catalog.busy) { A.toast('The models are loading. Try again in a moment.'); return; } return A.toast(catalog.err ? alone(catalog.err.message) : 'No models available. Refresh or switch agents.', 'neg'); }
+    listMenu(b, [{ label: 'Last used', icon: 'clock', on: !s.provider, run: () => A.act(null, () => set({ provider: null, model: null }), 'New chats start with the model you used last') }, '-',
       ...l.map(x => ({ label: modelName(x.name), sub: x.off || twin(x, l), lead: modelLogo(x, 18), disabled: !!x.off, on: !!m && x.provider === m.provider && x.id === m.id, run: () => to(x, startEffort(x)) })),
-      ...(efs.length > 1 ? ['-', { label: 'How Long It Thinks', icon: 'cpu', more: true, note: eff ? EFFORT[eff] || eff : 'Auto', run: () => listMenu(b, [{ head: 'How long it thinks' }, ...efs.map(e => ({ label: e ? EFFORT[e] || e : 'Auto', on: e === eff, run: () => to({ ...m, id: mid }, e) }))], { width: 240, alignLeft: false }) }] : [])], { width: 300, alignLeft: false, label: 'The model of new chats' });
+      ...(efs.length > 1 ? ['-', { label: 'Thinking time', icon: 'cpu', more: true, note: eff ? EFFORT[eff] || eff : 'Auto', run: () => listMenu(b, [{ head: 'How long it thinks' }, ...efs.map(e => ({ label: e ? EFFORT[e] || e : 'Auto', on: e === eff, run: () => to(m, e) }))], { width: 240, alignLeft: false }) }] : [])], { width: 300, alignLeft: false, label: 'The model of new chats' });
   };
   const tools = () => {
     const l = S.tools || [], s = p().settings?.tools, all = !Array.isArray(s);
@@ -175,7 +186,7 @@ export function projectPage(A, r, el, X) {
       wire(box, end, v) { const go = box.querySelector('[data-go]'); go.onclick = async () => { const on = l.filter(t => v('t:' + t.name)).map(t => t.name); if (await A.act(go, () => set({ tools: on.length === l.length ? null : on }), 'Saved')) end(); }; } });
   };
   const addFiles = async fs => {
-    let n = 0; for (const f of fs) { if (!kFile.test(f.name)) { A.toast(`${f.name} is not a text file. Use .md, .txt, .csv, .json, .html or .yaml.`, 'neg'); continue; } if (f.size > 500000) { A.toast(`${f.name} is bigger than 500 KB`, 'neg'); continue; } if (await A.act(null, async () => { await C.api(pc(), '/file', { projectId: id, path: 'knowledge/' + f.name.replace(/[^\w.-]/g, '_'), content: await f.text() }); return true; })) n++; }
+    let n = 0; for (const f of fs) { if (!kFile.test(f.name)) { A.toast(`${f.name} is not a text file. Use .md, .txt, .csv, .json, .html or .yaml.`, 'neg'); continue; } if (f.size > 500000) { A.toast(`${f.name} is bigger than 500 KB`, 'neg'); continue; } if (await A.act(null, async () => { await newFile(C.api.bind(C, pc()), id, 'knowledge/' + f.name.replace(/[^\w.-]/g, '_'), { content: await f.text() }); return true; })) n++; }
     if (n) { A.toast(n === 1 ? 'Code knows the file now' : `Code knows ${n} more files now`); load('know'); }
   };
 
@@ -184,19 +195,41 @@ export function projectPage(A, r, el, X) {
     new: () => A.go(link(A, id, 'new')), more: b => X.projectMenu(b, pc(), p(), { page: true, gone: () => A.go(A.href('code', 'build', 'manage')) }),
     publish: () => X.publish(pc(), p()), job: () => X.publish(pc(), p()), who: () => whoWin(A, app(), again('apps')), online: b => online(A, app(), true, b, again('apps')), livemenu: b => liveMenu(A, b, pc(), p(), app(), again('apps')), dokploy: () => dokploy(A, pc(), p(), again('apps')),
     branch: b => branchMenu(ctx, b, S.git, again('git')), gitmenu: b => gitMenu(ctx, b, S.git, again('git')), gitnew: b => A.act(b, () => getNew(ctx, again('git')).then(() => true)), gitpull: b => A.act(b, () => pullGit(ctx, again('git')).then(() => true)), push: () => pushGit(ctx, S.git, again('git')), account: () => accounts(ctx, again('gh')),
-    commit: () => askCode(ctx, 'Review the uncommitted changes in this repository and commit them with a clear, conventional commit message. Do not push.'),
+    commit: () => { NEXT.reviewProject = id; A.go(link(A, id, p().chats.find(c => !c.archived)?.id || 'new')); },
     start: () => putThere(ctx),
-    autofix: async b => { const on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(on)); if (!await A.act(null, () => set({ autofix: on }), on ? 'Code repairs failing checks by itself' : 'Code leaves failing checks to you')) b.setAttribute('aria-checked', String(!on)); },
+    autofix: async b => {
+      if (!S.git?.fix) return A.toast('Update Code on the computer first.', 'neg');
+      if (S.git.fix.on) { if (await A.act(b, () => set({ autofix: false }))) load('git'); return; }
+      const { s, m } = start();
+      if (!m || !s.model || s.provider !== 'aqeelos') return A.toast('Choose a signed-in model in Project defaults first.', 'neg');
+      const mode = modeOf(s.mode || 'ask').label;
+      win({ title: 'Fix failed checks?', text: `${modelName(m.name)} · ${mode}. Code opens a chat and commits only its own edits. Commands stay off.`,
+        body: check('push', 'Push fixes automatically', false, 'Leave off to review each commit before pushing.'),
+        acts: cancel + btn('Turn On', { kind: 'dark', attrs: 'data-go' }), wire(box, end, value) {
+          box.querySelector('[data-go]').onclick = async e => {
+            const push = !!value('push'), target = push && await A.act(null, () => get('/git?publish=push'));
+            if (push && (!target?.proof || !await A.confirm({ title: 'Allow automatic pushes?', body: `${target.account} · ${target.remote} · ${target.branch}. Only a fix based on the current remote commit can go.`, yes: 'Allow Pushes' }))) return;
+            const result = await A.act(e.currentTarget, () => C.api(pc(), '/project/update', { projectId: id, settings: { ...s, autofix: true }, fix: { push, proof: target?.proof } }));
+            if (result) { end(); await C.refresh(); load('git'); }
+          };
+        } });
+    },
     share: () => share(A, pc(), p(), again('team')), history: () => history(A, pc(), p(), again('team')), leave: () => leave(A, pc(), p(), again('team')), pull: b => pull(A, pc(), p(), { btn: b, after: again('team', 'git', 'know') }), send: b => pushTeam(A, pc(), p(), { btn: b, after: again('team') }), conflict: () => conflict(A, pc(), p(), { st: S.team, after: again('team') }),
-    rules: () => text({ title: `What Code should know about ${p().name}`, text: `Every chat reads it first. It is the file ${S.know.file || 'AGENTS.md'} in the folder.`, value: S.know.text || NEW_RULES }, v => C.api(pc(), '/file', { projectId: id, path: S.know.file || 'AGENTS.md', content: v })),
+    rules: () => { const { file: name, text: value, source } = S.know, file = name || 'AGENTS.md', api = C.api.bind(C, pc());
+      text({ title: `What Code should know about ${p().name}`, text: `Every chat reads it first. It is the file ${file} in the folder.`, value: value || NEW_RULES, file, api, edit: fileEdit(api, id, file, source) }); },
     memory: () => text({ title: 'Memory of this project', text: 'One note on each line. Code adds to it when you ask it to remember something.', value: S.know.memory, ph: 'The menu changes every Friday' }, v => C.api(pc(), '/memory', { scope: id, text: v.slice(0, 19999) })),
     addfile: () => el.querySelector('[data-pick]').click(),
-    delfile: async b => { const f = b.dataset.f; if (!await A.confirm({ title: `Remove ${f.slice(10)}?`, body: 'It is deleted from the project, and Code does not know it any more.', yes: 'Remove', no: 'Cancel' })) return; if (await A.act(b, () => C.api(pc(), '/file/delete', { projectId: id, path: f }).then(() => true), `${f.slice(10)} is gone`)) load('know'); },
-    agent: b => { const { s } = start(), to = ag => A.act(null, async () => { await set({ agent: ag || null }); store.set('aq3-cn-agents:' + id, null); return true; }, `${whoName(A, ag)} works in new chats here`); listMenu(b, [{ label: 'Code on Its Own', lead: whoAv(A, '', 24), on: !s.agent, run: () => to('') }, ...A.agents.map(a => a.id || a).filter(k => A.ids[k]).map(k => ({ label: A.agentName(k), lead: A.av(k, 24), on: s.agent === k, run: () => to(k) }))], { width: 260, alignLeft: false, label: 'Who does the work' }); },
+    delfile: async b => { const f = b.dataset.f, api = C.api.bind(C, pc()), expected = await A.act(b, () => fileCheck(api, id, f)); if (!expected) return load('know'); if (!await A.confirm({ title: `Remove ${f.slice(10)}?`, body: 'It is deleted from the project, and Code does not know it any more.', yes: 'Remove', no: 'Cancel' })) return; if (await A.act(b, () => api('/file/delete', { projectId: id, path: f, expected }).then(() => true))) load('know'); },
+    agent: b => { const { s } = start(), to = ag => A.act(null, async () => { await set({ agent: ag || null }); store.set('aq3-cn-agents:' + scopeKey(A.me, pc(), id), null); return true; }, `${whoName(A, ag)} works in new chats here`); listMenu(b, [{ label: 'Code on Its Own', lead: whoAv(A, '', 24), on: !s.agent, run: () => to('') }, ...A.agents.map(a => a.id || a).filter(k => A.ids[k]).map(k => ({ label: A.agentName(k), lead: A.av(k, 24), on: s.agent === k, run: () => to(k) }))], { width: 260, alignLeft: false, label: 'Agent' }); },
     model: menuModel, tools,
     mode: b => { const s = p().settings || {}, to = async m => { if (m === 'full' && !await allowAll(A, own(pc()))) return; A.act(null, () => set({ mode: m }), m ? `New chats start with “${modeOf(m).label}”` : 'New chats start the way you used last'); }; listMenu(b, [...MODES.map(m => ({ label: m.label, sub: m.sub, icon: m.icon, on: s.mode === m.id, run: () => to(m.id) })), '-', { label: 'The Way You Used Last', icon: 'clock', on: !s.mode, run: () => to(null) }], { width: 300, alignLeft: false, label: 'What it may do by itself' }); },
     reveal: () => X.reveal(pc(), p()), path: () => X.copyPath(pc(), p()), cli: () => X.cli(pc(), p()), up: () => A.go(link(A, p().worktreeOf, 'project')),
-    zip: b => A.act(b, async () => { const u = await C.blob(pc(), '/project/zip?projectId=' + id); saveAs(u, slug(p().name) + '.zip'); setTimeout(() => URL.revokeObjectURL(u), 60000); return true; }, 'Saved in your downloads'),
+    zip: b => A.act(b, async () => {
+      let left; const u = await C.blob(pc(), '/project/zip?projectId=' + id, note => { left = note; });
+      saveAs(u, slug(p().name) + '.zip'); setTimeout(() => URL.revokeObjectURL(u), 60000);
+      if (left) win({ title: 'Saved in your downloads', body: `<p style="overflow-wrap:anywhere">${esc(left)}</p>`, acts: btn('Close', { attrs: 'data-no' }) });
+      else A.toast('Saved in your downloads');
+    }),
     archive: () => X.archive(pc(), p()), remove: async () => { if (await X.remove(pc(), p())) A.go(A.href('code', 'build', 'manage')); },
   };
   function click(e) {

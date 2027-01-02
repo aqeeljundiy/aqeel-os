@@ -70,6 +70,7 @@ export function artTab(ctx, tools, body) {
     el.querySelector('.ca-open').setAttribute('aria-label', `Open ${o.title}`); el.querySelector('.ca-ic').innerHTML = icon(kindOf(o).ic); const n = el.querySelector('.two > span'); n.innerHTML = `<em>${esc(o.title)}</em>${nw ? '<i class="ca-new">New</i>' : ''}`; n.title = o.title;
     if (el.dataset.key !== key) { el.dataset.key = key; see.unobserve(el); see.observe(el); } under(el); return el;
   }
+  const titles = new Map(), title = t => { let el = titles.get(t); if (!el) { el = document.createElement('h3'); el.className = 'ca-title'; el.textContent = t; titles.set(t, el); } return el; };
   function draw() {
     if (gone || lib) return; head(); const w = q.trim().toLowerCase();
     if (err && !list) return put('err', mid('warn', 'The artifacts did not load', `${pcName(ctx.pc)} did not answer. ${err.message}`, btn('Try Again', { attrs: 'data-a="again"' }), 'neg'));
@@ -78,7 +79,9 @@ export function artTab(ctx, tools, body) {
     const l = list.filter(o => (kind === 'all' || (KIND[o.kind] ? o.kind : 'design') === kind) && (!w || o.title.toLowerCase().includes(w) || hits?.has(o.slug)));
     if (!l.length) return put('no:' + w + kind + !!hits, w && w.length > 1 && !hits ? skLines(4, 'Looking inside them') : mid('search', w ? `Nothing found for “${q.trim()}”` : 'None of this kind', w ? 'The names and the words inside every artifact were searched' : 'Code has not made one in this project yet', btn(w ? 'Clear the Search' : 'Show All Kinds', { attrs: `data-a="${w ? 'clear' : 'all'}"` })));
     let g = body.querySelector('.ca-grid'); if (!g) { put('grid', '<div class="ca-scroll" tabindex="-1"><div class="cn-grid ca-grid"></div></div>'); g = body.querySelector('.ca-grid'); }
-    const els = l.map(card); els.forEach((el, i) => { if (g.children[i] !== el) g.insertBefore(el, g.children[i] || null); }); while (g.children.length > els.length) g.lastChild.remove(); for (const k of cards.keys()) if (!list.some(o => o.slug === k)) cards.delete(k);
+    // an artifact belongs to the project; the ones made in the open chat come first
+    const mine = ctx.chat?.made?.() || new Set(), own = l.filter(o => mine.has(o.slug)), rest = l.filter(o => !mine.has(o.slug));
+    const els = own.length && rest.length ? [title('This chat'), ...own.map(card), title('Project'), ...rest.map(card)] : l.map(card); els.forEach((el, i) => { if (g.children[i] !== el) g.insertBefore(el, g.children[i] || null); }); while (g.children.length > els.length) g.lastChild.remove(); for (const k of cards.keys()) if (!list.some(o => o.slug === k)) cards.delete(k);
   }
   function put(key, h) { if (shown === key && body.firstChild) return; shown = key; body.innerHTML = h; }
 
@@ -102,6 +105,9 @@ export function artTab(ctx, tools, body) {
   return {
     show: async slug => { if (openNow && !openNow.F.closed) { if (openNow.o.slug === slug) return; await openNow.close(); } if (lib) back(); if (!list?.some(o => o.slug === slug)) await T.reload(); await T.open(slug); },
     go(slug) { if (slug) return this.show(slug); },
+    // Code just made it: the list shows it, nothing opens over the chat
+    async point(slug) { if (lib) back(); await T.reload(); const el = cards.get(slug); if (!el) return; el.scrollIntoView({ block: 'nearest' }); el.classList.add('ca-now'); setTimeout(() => el.classList.remove('ca-now'), 2400); },
+    busy: () => !!lib || !!q || !!(openNow && !openNow.F.closed), pointed() { draw(); },
     changed() { K.fresh(); if (lib) return lib.changed?.(); for (const el of cards.values()) if (['data', 'media', 'design'].includes(el.o.kind)) el.dataset.key = ''; return T.reload(true).then(() => openNow?.view?.reread?.(), () => {}); },
     shown() { if (list && !lib) T.reload(true).catch(() => {}); },
     leave() { gone = true; see.disconnect(); lib?.leave(); openNow?.close(true); clearTimeout(timer); document.removeEventListener('keydown', key); K.leave(); },

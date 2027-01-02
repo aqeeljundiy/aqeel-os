@@ -18,7 +18,7 @@ function harness() {
     '({ beginFrame, start, poll, loadBell })'];
   const api = runInNewContext(pieces.join('\n'), context);
   const tick = () => { const [run] = timers; timers.delete(run); return run(); };
-  return { A, timers, reads, bell, document, tick, ...api };
+  return { A, timers, reads, bell, document, tick, context, ...api };
 }
 
 test('a stale poll cannot overwrite the next sign-in or start another timer', async () => {
@@ -71,4 +71,18 @@ test('switching currency reuses the ledger and never restarts a pending date cha
   assert.deepEqual(seen, ['IDR', 'load']);
   click('cur', 'USD'); assert.equal(currency, 'USD');
   assert.deepEqual(seen, ['IDR', 'load']);
+});
+
+test('a member sees a build change after two checks without making admin reads', async () => {
+  const h = harness(), seen = [];
+  h.A.isAdmin = () => false;
+  h.A.ui = path => { throw new Error(path); };
+  Object.assign(h.context, { build: () => 'running', READY: {}, fetch: async path => {
+    seen.push(path); return { json: async () => ({ build: 'next' }) };
+  } });
+  const banner = () => runInNewContext('bans[0]?.key', h.context);
+  h.start(); await h.tick(); assert.equal(banner(), undefined);
+  await h.tick(); assert.equal(banner(), 'build-next');
+  assert.deepEqual(seen, ['/healthz', '/healthz']);
+  assert.deepEqual(h.reads, []);
 });

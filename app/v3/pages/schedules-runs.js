@@ -6,7 +6,7 @@ import { esc, words, secs, t as tms, plural, alone } from '../fmt.js';
 import { btn, tag, empty, scopes, sk, skHead, head } from '../ui.js';
 import { arr, lower } from './lib.js';
 import { money, searchHtml, wireSearch } from './automations-ui.js';
-import { stripB, prof, key, whereTo, whereLogo, dayWord, runTs, schedTabs, schedButtons } from './schedules.js';
+import { stripB, prof, key, whereTo, whereLogo, dayWord, runTs, schedTabs, schedButtons, flowsToo } from './schedules.js';
 import { failedNow, scheduleFix, fixBtn, runAgain } from './needs.js';
 
 const PAGE = 50;
@@ -33,10 +33,11 @@ export async function runs(A, r, el, V) {
   const page = () => {
     list = allRuns(jobs, info);
     const n = list.length, bad = list.filter(x => x.failed).length;
-    const h = info.partial ? 'The runs are loading' : !n ? 'No runs this month yet' : bad ? (n === 1 ? 'The last run failed' : `${bad} of the last ${n} runs failed`) : n === 1 ? 'The last run worked' : `The last ${n} runs all worked`;
-    el.innerHTML = `${head(esc(h), 'Every run this month, newest first', 'Every run this month, newest first. Each schedule keeps its last 12.')}${schedTabs(A, 'runs')}`
-      + (n ? `<div class="au-ph-tools au-tools">${searchHtml('Find a run')}${bad ? scopes('runs', [['all', 'All', n], ['failed', 'Failed', bad]], scope) : ''}</div>` : '') + '<div class="card au-runs-card" id="rc"></div>';
+    const h = info.partial ? 'The runs are loading' : !n ? 'No schedule runs this month yet' : bad ? (n === 1 ? 'The last run failed' : `${bad} of the last ${n} runs failed`) : n === 1 ? 'The last run worked' : `The last ${n} runs all worked`;
+    el.innerHTML = `${head(esc(h), 'Every schedule run this month, newest first', 'Every schedule run this month, newest first. Each schedule keeps its last 12.')}${schedTabs(A, 'runs')}${n ? '' : '<div data-flows></div>'}`
+      + (n ? `<div class="au-ph-tools au-tools">${searchHtml('Find a run')}${bad ? scopes('runs', [['all', 'All', n], ['failed', 'Failed', bad]], scope) : ''}</div>` : '') + '<div class="card au-runs-card" id="rc"></div>' + (n ? '<div data-flows></div>' : '');
     draw(); A.setPageCount('automations', 'schedules', jobs.filter(failedNow).length);
+    flowsToo(A, el, () => r.alive(), n);
     wireSearch(v => { q = v; show = PAGE; draw(); });
   };
 
@@ -52,7 +53,7 @@ export async function runs(A, r, el, V) {
   const prow = o => `<div class="r nd-prow" data-go="${esc(chat(o))}">${A.av(prof(o.j), 32)}<div class="nd-b"><span class="nd-n"><a href="${esc(chat(o))}">${esc(name(o))}</a>${res(o)}</span><small>${esc([dayWord(runTs(o.x) * 1000, true), took(o.x) === 'Running' ? '' : took(o.x), cost(o.x)].filter(Boolean).join(', '))}</small>${line(o) ? `<small class="neg">${esc(line(o))}</small>` : ''}${acts(o) ? `<span class="nd-acts">${acts(o)}</span>` : ''}</div></div>`;
   const draw = () => {
     const box = el.querySelector('#rc'); if (!box) return;
-    if (!list.length) { box.innerHTML = info.partial ? empty('The runs are loading', 'They show here in a moment', 'refresh') : empty('Nothing has run this month yet', 'A run shows here as soon as a schedule starts', 'calendar'); return; }
+    if (!list.length) { box.innerHTML = info.partial ? empty('The runs are loading', 'They show here in a moment', 'refresh') : empty('No schedule has run this month yet', 'A run shows here as soon as a schedule starts', 'calendar'); return; }
     const l = list.filter(o => (scope === 'all' || o.failed) && (!q || lower([name(o), A.agentName(prof(o.j)), line(o), whereTo(o.j.deliver, info.names, A).join(' '), dayWord(runTs(o.x) * 1000)].join(' ')).includes(q)));
     if (!l.length) { box.innerHTML = empty('No run matches', 'Try other words or show all runs', 'search'); return; }
     const some = l.slice(0, show), left = l.length - some.length;

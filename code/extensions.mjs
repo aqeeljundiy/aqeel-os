@@ -42,13 +42,14 @@ export function skillsInstructions(skills){const on=skills.filter(s=>s.enabled);
 export function validateHooks(list){if(!Array.isArray(list)||list.length>20)throw Error('Add up to 20 hooks.');
  return list.map(h=>{if(!HOOK_EVENTS.includes(h.event))throw Error('Unknown hook event.');const command=String(h.command||'').trim();if(!command||command.length>1000)throw Error('Enter the command the hook runs.');return {id:/^[\w-]{1,40}$/.test(h.id||'')?h.id:randomUUID(),event:h.event,command,enabled:h.enabled!==false}})}
 
+import {redact} from './redact.mjs';
 // Run a hook's shell command in the project folder; resolves {code, output}. Never throws.
 export function runHook(hook,{cwd,env={},timeout=60000}){return new Promise(resolve=>{
  // PowerShell: stop on cmdlet errors and pass a native command's exit code through
  const {exe,args}=shell(isWindows?"$ErrorActionPreference='Stop'\n"+hook.command+"\nif($LASTEXITCODE){exit $LASTEXITCODE}":hook.command);let output='',done=false;
- let child;try{child=spawn(exe,args,{cwd,env:{...process.env,...env},windowsHide:true})}catch(e){return resolve({code:-1,output:e.message})}
- const finish=r=>{if(!done){done=true;clearTimeout(timer);resolve(r)}};const timer=setTimeout(()=>{killTree(child);finish({code:-1,output:(output+'\nStopped after '+timeout/1000+' seconds.').slice(-2000)})},timeout);
- const take=d=>{output=(output+d).slice(-4000)};child.stdout.on('data',take);child.stderr.on('data',take);child.on('error',e=>finish({code:-1,output:e.message}));child.on('close',code=>finish({code,output:output.trim().slice(-2000)}))})}
+ let child;try{child=spawn(exe,args,{cwd,env:{...process.env,...env},windowsHide:true})}catch(e){return resolve({code:-1,output:redact(e.message,{git:true})})}
+ const finish=r=>{if(!done){done=true;clearTimeout(timer);resolve({...r,output:redact(r.output,{git:true}).slice(-2000)})}};const timer=setTimeout(()=>{killTree(child);finish({code:-1,output:(output+'\nStopped after '+timeout/1000+' seconds.')})},timeout);
+ const take=d=>{if(output.length<65536)output=(output+d).slice(0,65536)};child.stdout.on('data',take);child.stderr.on('data',take);child.on('error',e=>finish({code:-1,output:e.message}));child.on('close',code=>finish({code,output:output.trim()}))})}
 
 export function validateSchedules(list,projectIds){if(!Array.isArray(list)||list.length>20)throw Error('Add up to 20 schedules.');
  return list.map(s=>{const name=String(s.name||'').trim().slice(0,60);if(!name)throw Error('Name each schedule.');if(!projectIds.includes(s.projectId))throw Error('Choose a project for '+name+'.');
