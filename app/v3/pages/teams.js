@@ -56,6 +56,7 @@ export async function render(A, r, el) {
       <span>On</span><span style="justify-self:end">${toggle(fx.on, `id="fx-on"${admin ? '' : ' disabled'}`, 'The fixer is on')}</span>
       <span>Runs as</span>${pick('fx-agent', name(fx.agent || 'default'), { disabled: !admin })}
       <span>Runs a day, at most</span><input class="input num" id="fx-cap" inputmode="numeric" value="${esc(String(typed.cap ?? fx.cap ?? 20))}"${admin ? '' : ' disabled'}>
+      <span>Push straight to main</span><span style="justify-self:end">${toggle(fx.ship === 'main', `id="fx-ship"${admin ? '' : ' disabled'}`, 'Code fixes go straight to main, with no pull request')}</span>
       <span>Minutes per run</span><input class="input num" id="fx-min" inputmode="numeric" value="${esc(String(typed.minutes ?? fx.minutes ?? 25))}"${admin ? '' : ' disabled'}>
       <span>Minutes per proof run</span><input class="input num" id="fx-proof" inputmode="numeric" value="${esc(String(typed.proof_minutes ?? fx.proof_minutes ?? 15))}"${admin ? '' : ' disabled'}></div>`, { foot: '<span>Runs a day go from 1 to 100; minutes from 5 to 60</span><div class="sy-save-in" id="fx-save"></div>' });
     const tests = new Set(D.tests || []);
@@ -79,6 +80,7 @@ export async function render(A, r, el) {
     if (t.closest('#t-owner')) return person(A, D.owner || {}, `${youOf(A, D).Your} contact`, 'aqeelOS knows it is you by these ids, on any channel. Separate several with commas.', async p => { await A.ui('/teams', { method: 'PUT', body: { teams: D.teams, owner: { ...D.owner, ...p } } }); load(); });
     const tb = t.closest('[data-team]'); if (tb) return team(A, D, +tb.dataset.team, load);
     const tt = t.closest('#t-test'); if (tt) { const v = await A.act(tt, () => A.ui('/alerts/test', { method: 'POST', body: {} })); if (v) A.toast(v.bell ? 'No channel to you yet, so the test is in the bell' : `Test sent on ${v.sent}`); return; }
+    const ship = t.closest('#fx-ship'); if (ship) return saveFixer({ ship: ship.getAttribute('aria-checked') === 'true' ? 'pr' : 'main' }, ship);
     const on = t.closest('#fx-on'); if (on) return saveFixer({ on: on.getAttribute('aria-checked') !== 'true' }, on);
     const ts = t.closest('[data-test]'); if (ts) { const now = ts.getAttribute('aria-checked') !== 'true'; const v = await A.act(ts, () => A.ui('/teams/test', { method: 'PUT', body: { agent: ts.dataset.test, on: now } }), now ? `${name(ts.dataset.test)} is a test agent. Nobody is alerted about it.` : `${name(ts.dataset.test)} is a normal agent again`); if (v) { D.tests = v.tests || D.tests; ts.setAttribute('aria-checked', now); } }
   });

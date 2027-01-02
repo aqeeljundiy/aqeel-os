@@ -9,6 +9,13 @@ that did not hold is sent again (at most 3 sends per issue, then a person).
 Without a routine set up, the older way still runs (the fixer works in a git checkout and opens a pull request with the
 GitHub token, `app/fixer-git.mjs`), and one "Set up the cloud fixer" item shows on Health, once.
 
+## Straight to main (a setting, off unless switched on; 2 Jan 2027)
+
+Teams > The fixer > **Push straight to main** (`fixer.ship: "main"`) is for the server's own fixer: its fix goes onto `main` as one commit, never
+forced, with no pull request, no fixer gate and nobody looking at it first. Tests run after the push; a server still installs the commit only when
+main's `tests` passed. A fix that clashes with the newest `main`, or whose push GitHub refuses, is opened as a pull request instead. The token's
+account must be allowed to push to `main` past the branch rule. An issue's text can come from strangers, so this trades the gate below for speed.
+
 ## What merges by itself, and what waits for the owner (security audit, 12 Nov 2026)
 
 "Auto-merge after tests" was: any pull request whose own copy of the tests passed. An issue's text is written by agents, and

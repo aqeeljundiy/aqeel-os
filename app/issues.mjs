@@ -745,12 +745,12 @@ export function createIssues({rq:runQueue=null,DATA,home,bin,fixerHome,now=()=>D
    'Files: '+fin.files.slice(0,30).join(', '),'','Merge it and the next deploy ships it; aqeelOS then checks the problem again. An engine change is a file in engine/patches.'].join('\n');
   i.git={branch:g.branch,sha:fin.sha,files:fin.files,title,body,state:'waiting',at:now(),tries:0};h.patchFiles=files;h.patch=g.branch;
   await publishOne(i);
-  h.outcome='branch '+g.branch+' committed; '+(i.git.state==='pr'?'pull request opened':'waits for review')+(back.length?' (the live edit was put back)':'');
-  i.state='deploy';i.patch=g.branch;i.patchedAt=now();i.rechecks=0;i.updated=now();i.result={...(i.result||{}),summary:clip((fr.summary||'')+' Waits for review as branch '+g.branch+'.',1600)};
+  h.outcome='branch '+g.branch+' committed; '+(i.git.state==='pr'?'pull request opened':i.git.state==='pushed'?'pushed to main':'waits for review')+(back.length?' (the live edit was put back)':'');
+  i.state='deploy';i.patch=g.branch;i.patchedAt=now();i.rechecks=0;i.updated=now();i.result={...(i.result||{}),summary:clip((fr.summary||'')+(i.git.state==='pushed'?' On main as '+i.git.commit.slice(0,7)+'; the next update installs it.':' Waits for review as branch '+g.branch+'.'),1600)};
   await save();log('issues: '+i.id+' code fix on branch '+g.branch+' ('+i.git.state+')');if(i.git.state==='waiting')await noteToken();return 'done'}
  // push + pull request for one waiting branch; sets i.git.state to pr, waiting (no token) or error (tried again later)
- async function publishOne(i){const g=i.git,p=await git.publish(i.id,{title:g.title,body:g.body}).catch(e=>({state:'error',why:e.message}));
-  g.state=p.state;g.tryAt=now();if(p.state==='pr'){g.url=p.url;g.number=p.number;g.why=null;g.opened=now()}else if(p.state==='error'){g.why=clip(p.why,300);g.tries=(g.tries||0)+1}return p}
+ async function publishOne(i){const g=i.git,p=await git.publish(i.id,{title:g.title,body:g.body,direct:(await policy()).fixer?.ship==='main'}).catch(e=>({state:'error',why:e.message}));
+  g.state=p.state;g.tryAt=now();if(p.state==='pr'){g.url=p.url;g.number=p.number;g.why=null;g.opened=now()}else if(p.state==='pushed'){g.url=p.url;g.commit=p.sha;g.why=null;if(i.result?.summary)i.result.summary=i.result.summary.replace(/ Waits for review as branch \S+\.$/,' On main as '+p.sha.slice(0,7)+'; the next update installs it.')}else if(p.state==='error'){g.why=clip(p.why,300);g.tries=(g.tries||0)+1}return p}
  // the one "Needs you" item: asked once, not once per fix; taken away when a token appears
  async function noteToken(){if(db.tokenAsked)return;db.tokenAsked=now();await save();await needToken().catch(e=>log('issues: token note: '+e.message))}
  async function publishWaiting(){if(!git)return;const w=db.items.filter(x=>x.git&&['waiting','error'].includes(x.git.state));if(!w.length)return;
@@ -759,7 +759,7 @@ export function createIssues({rq:runQueue=null,DATA,home,bin,fixerHome,now=()=>D
   for(const x of w){if(x.git.state==='error'&&now()-(x.git.tryAt||0)<30*60e3)continue;const was=x.git.state;await publishOne(x);await save();log('issues: '+x.id+' branch '+x.git.branch+': '+was+' → '+x.git.state+(x.git.why?' ('+x.git.why+')':''))}}
  // fixes waiting for review (System › Health): every branch whose issue still waits for the merge and the deploy
  // (24 Dec 2026: 'verify' and 'verifying' are past that, the fix is live; four fixes merged on 3 to 7 Dec still stood here as waiting)
- const reviews=async()=>{await load();return db.items.filter(i=>i.git&&i.state==='deploy').map(i=>({issue:i.id,branch:i.git.branch,at:i.git.at,files:i.git.files,note:i.result?.summary||i.missing,url:i.git.url||null,number:i.git.number||null,state:i.git.state,why:i.git.why||null}))};
+ const reviews=async()=>{await load();return db.items.filter(i=>i.git&&i.state==='deploy'&&i.git.state!=='pushed').map(i=>({issue:i.id,branch:i.git.branch,at:i.git.at,files:i.git.files,note:i.result?.summary||i.missing,url:i.git.url||null,number:i.git.number||null,state:i.git.state,why:i.git.why||null}))};
  // a fix run is its own process group (spawnRun: detached), so the whole run ends, the engine inside it too
  const stopRun=async r=>{if(stopProcess)return stopProcess(r);if(r.pid)process.kill(-r.pid,'SIGTERM')};
  async function check(r,pol){const dir=path.join(DIR,r.id);const ex=await readFile(path.join(dir,'exit'),'utf8').catch(()=>null);

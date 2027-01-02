@@ -1,7 +1,7 @@
 // The fixer ships through GitHub (GIT-2, 12 Nov 2026). Until now it edited the live code folder: the next deploy put the old
 // file back, and nobody reviewed the change. Now a fix to aqeelOS's own code is made in a git checkout of its own, on a
 // branch per issue (fix/<issue id>), proven on the test copy (:4402) and with the tests, committed here, then pushed with
-// a GitHub token that may open pull requests (never push to main) and opened as a pull request. A person merges it; the
+// a GitHub token and opened as a pull request (or put straight on main: setting fixer.ship, see toMain). A person merges it; the
 // normal deploy ships it. With no token yet the branch stays committed in the checkout ("waiting"), the live folder is
 // still never touched, and the first time a token exists the waiting branches are pushed and their pull requests opened.
 //   checkout  ~/apps/aqeel-os-src (the deploys' own copy; the repo and its branches live there)
@@ -61,9 +61,23 @@ export function createFixerGit({DATA,home,token=null,repo=()=>process.env.AQ_REP
   return {ok:true,sha,files:names}}
  // the change so far (working tree against main), for the fixer's own route
  async function diffWork(id){const t=(await gitW(id,['diff','origin/main'])).out;return t.length>400e3?t.slice(0,400e3)+'\n… (cut)':t}
- // push the branch and open the pull request. state: waiting (no token), pr, error (retried later)
- async function publish(id,{title,body}){const branch=branchOf(id),tok=await tokenOf().catch(()=>'');if(!tok)return {state:'waiting'};
+ // straight to main (owner, 2 Jan 2027; fixer setting ship:'main'): the fix as one commit on main's newest commit, never forced. A server still installs it
+ // only once main's tests passed. {sha} when it is on main; {pr:why} when it cannot go in this way (it clashes, or GitHub refuses the push)
+ async function toMain(id,tok){const branch=branchOf(id);let why='';
+  for(let k=0;k<3;k++){const f=await git(['fetch','-q','origin','main'],{tok});if(!f.ok)return {error:'fetch failed: '+f.err};
+   const main=(await git(['rev-parse','origin/main'])).out,fix=(await git(['rev-parse','--verify','-q',branch+'^{commit}'])).out;if(!main||!fix)return {error:'the branch '+branch+' is not in the checkout'};
+   const m=await git(['merge-tree','--write-tree','--merge-base='+fix+'^',main,fix]);if(!m.ok)return {pr:'it does not fit on the newest main'};
+   const tree=m.out.split('\n')[0];if(tree===(await git(['rev-parse',main+'^{tree}'])).out)return {sha:main};   // already there: an earlier push whose answer was lost
+   const msg=(await git(['log','-1','--format=%B',fix])).out;
+   const c=await git(['-c','user.name=aqeelOS fixer','-c','user.email=fixer@aqeelos.invalid','commit-tree',tree,'-p',main,'-m',msg]);if(!c.ok)return {error:'commit failed: '+c.err};
+   const p=await git(['push','-q','origin',c.out+':refs/heads/main'],{tok});if(p.ok)return {sha:c.out};why=p.err;
+   if(!/fetch first|non-fast-forward|cannot lock ref/i.test(why))break}   // main moved meanwhile: once more on the new one
+  return /rejected|protected|denied|403/i.test(why)?{pr:'GitHub refused the push to main: '+why}:{error:'push failed: '+why}}
+ // push the branch and open the pull request, or with direct push it to main. state: waiting (no token), pushed, pr, error (retried later)
+ async function publish(id,{title,body,direct=false}){const branch=branchOf(id),tok=await tokenOf().catch(()=>'');if(!tok)return {state:'waiting'};
   const slug=repoSlug(await originUrl());if(!slug)return {state:'error',why:'the checkout\'s origin is not a GitHub address'};
+  if(direct){const d=await toMain(id,tok);if(d.sha)return {state:'pushed',sha:d.sha,url:'https://github.com/'+slug+'/commit/'+d.sha};if(d.error)return {state:'error',why:d.error};
+   log('fixer: '+branch+' goes as a pull request: '+d.pr);body=String(body||'')+'\n\nNot pushed straight to main: '+d.pr}
   const p=await git(['push','-q','--force','origin','refs/heads/'+branch+':refs/heads/'+branch],{tok});if(!p.ok)return {state:'error',why:'push failed: '+p.err};
   const H={Authorization:'Bearer '+tok,Accept:'application/vnd.github+json','User-Agent':'aqeelos-fixer','X-GitHub-Api-Version':'2022-11-28'};
   // best-effort: ask GitHub to squash-merge once all required main checks (fixer-gate, tests-from-main, tests) are green

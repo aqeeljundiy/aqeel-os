@@ -39,6 +39,7 @@ function rejectAcp(p){if(p&&Object.hasOwn(p,'acp'))throw Error('The server manag
 export function cleanFixer(f,known=[],before={}){const o={...FIXER_DEFAULTS,...before};
  if(f?.on!=null)o.on=!!f.on;if(f?.agent!=null){const a=str(f.agent);if(known.length&&!known.includes(a))throw Error('That agent does not exist: '+a);o.agent=a||'default'}
  if(f?.cap!=null)o.cap=int(f.cap,1,100,o.cap);if(f?.minutes!=null)o.minutes=int(f.minutes,5,60,o.minutes);if(f?.proof_minutes!=null)o.proof_minutes=int(f.proof_minutes,5,60,o.proof_minutes);
+ if(f?.ship!=null)o.ship=f.ship==='main'?'main':'pr';   // how a code fix goes out: straight to main, or a pull request a person merges (also when unset)
  if(o.on)delete o.off_why;else if(f?.off_why!=null)o.off_why=str(f.off_why,200);
  return o}
 
